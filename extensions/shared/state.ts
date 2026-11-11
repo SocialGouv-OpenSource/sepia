@@ -18,7 +18,7 @@
 
 import { renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import type { Mode } from "./modes.ts";
+import { type Mode, stricterMode } from "./modes.ts";
 
 export interface SessionState {
 	/** The permission mode the user last chose in this conversation. */
@@ -34,11 +34,25 @@ export interface SessionIdentity {
 	getSessionFile(): string | undefined;
 }
 
+/** What sessions that were replaced left under one key. */
+interface Handoff {
+	states: SessionState[];
+	/**
+	 * Several sessions left a state under this key at once, and nothing tells which successor
+	 * each belongs to. None is handed over: each successor starts in the strictest of the
+	 * modes that were left.
+	 */
+	contested: boolean;
+	strictest: Mode | undefined;
+}
+
 interface Store {
 	/** The state of each session that is running. */
 	live: WeakMap<SessionIdentity, SessionState>;
-	/** The state a session left for the one that replaces it, by the file of the session that left. */
-	handoff: Map<string, SessionState>;
+	/** What a session left for the one that replaces it, by the file of the session that left. */
+	handoff: Map<string, Handoff>;
+	/** The question each conversation is asking, so that the next one waits for it. */
+	questions: WeakMap<SessionIdentity, Promise<unknown>>;
 }
 
 /** Stands for the file of a session that is not saved to one. */
@@ -49,7 +63,7 @@ const REPLACES: ReadonlySet<string> = new Set(["new", "resume", "fork"]);
 function store(): Store {
 	const holder = globalThis as { [key: symbol]: Store | undefined };
 	const key = Symbol.for("pi-claw.sessions");
-	holder[key] ??= { live: new WeakMap(), handoff: new Map() };
+	holder[key] ??= { live: new WeakMap(), handoff: new Map(), questions: new WeakMap() };
 	return holder[key];
 }
 
@@ -64,8 +78,12 @@ export function enterSession(event: { reason: string; previousSessionFile?: stri
 	if (state) return state;
 	if (REPLACES.has(event.reason)) {
 		const predecessor = event.previousSessionFile ?? NO_FILE;
-		state = handoff.get(predecessor);
-		handoff.delete(predecessor);
+		const left = handoff.get(predecessor);
+		const taken = left?.states.pop();
+		if (left?.states.length === 0) handoff.delete(predecessor);
+		// Sessions that are not saved to a file all leave under the same key: when two did,
+		// the state taken may be the other conversation's.
+		state = left?.contested ? { mode: left.strictest, sessionAllow: [], teamDir: undefined } : taken;
 	}
 	state ??= { mode: undefined, sessionAllow: [], teamDir: undefined };
 	live.set(manager, state);
@@ -82,7 +100,30 @@ export function leaveSession(event: { reason: string }, manager: SessionIdentity
 	const state = live.get(manager);
 	if (!state) return;
 	live.delete(manager);
-	if (REPLACES.has(event.reason)) handoff.set(manager.getSessionFile() ?? NO_FILE, state);
+	if (!REPLACES.has(event.reason)) return;
+	const key = manager.getSessionFile() ?? NO_FILE;
+	const left = handoff.get(key) ?? { states: [], contested: false, strictest: undefined };
+	left.states.push(state);
+	left.contested ||= left.states.length > 1;
+	left.strictest = left.strictest && state.mode ? stricterMode(left.strictest, state.mode) : (left.strictest ?? state.mode);
+	handoff.set(key, left);
+}
+
+/**
+ * Ask one question at a time in a conversation: `ask` runs when the question before it has
+ * been answered. pi's terminal interface puts a new dialog over the one that is open and gives
+ * it the keyboard, so a question that arrives meanwhile would take the answer meant for the
+ * other. The turn is per conversation: a question nobody looks at in one conversation of a
+ * program that embeds pi must not hold the others.
+ */
+export function inTurn<T>(manager: SessionIdentity, ask: () => Promise<T>): Promise<T> {
+	const { questions } = store();
+	const answer = (questions.get(manager) ?? Promise.resolve()).then(ask, ask);
+	questions.set(
+		manager,
+		answer.catch(() => undefined),
+	);
+	return answer;
 }
 
 /** Name of the file, in a team directory, that holds the mode of the session the user talks to. */

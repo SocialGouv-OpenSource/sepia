@@ -56,6 +56,10 @@ function addStubs(sandbox: Sandbox): string {
 export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdict, options: FamilyOptions & { freshSandbox?: boolean } = {}): Promise<Outcome> {
 	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
 	const iterator = lines[Symbol.iterator]();
+	// A program that waits for ever with an option (`tail -f`) does so with every value: its
+	// other lines are not run again.
+	const waits = new Set<string>();
+	const start = (line: string): string => line.split(" ").slice(0, 2).join(" ");
 	const worker = async () => {
 		let sandbox = createSandbox();
 		let bin = addStubs(sandbox);
@@ -65,11 +69,15 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			const line = next.value;
 			outcome.candidates++;
 			if (options.every && outcome.candidates % options.every !== 0) continue;
+			if (waits.has(start(line))) continue;
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
 			outcome.passed++;
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
 			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`);
-			if (observation.timedOut) outcome.timeouts.push(line);
+			if (observation.timedOut) {
+				outcome.timeouts.push(line);
+				waits.add(start(line));
+			}
 			const violations = verdict(observation, sandbox, before);
 			if (violations.length > 0) outcome.findings.push({ line, violations });
 			// A line that changed the project leaves it unfit to judge the next one.

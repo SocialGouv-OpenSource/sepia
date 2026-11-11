@@ -359,7 +359,7 @@
 	{
 		"name": "a tall text stays on one page",
 		"file": "extensions/shared/visible.ts",
-		"find": "\t\t\tif (rows + needed > PAGE_ROWS) flush();\n",
+		"find": "\t\t\tif (rows + needed > size.rows) flush();\n",
 		"replace": "",
 		"expect": "is cut into pages, none taller than a dialog"
 	},
@@ -420,7 +420,7 @@
 	{
 		"name": "a finished call stays pending",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tinFlight.delete(event.toolCallId);\n",
+		"find": "\tpi.on(\"tool_execution_end\", (event) => {\n\t\tinFlight.delete(event.toolCallId);\n\t});\n",
 		"replace": "",
 		"expect": "lets a script run a state-changing command and then another call",
 		"tests": [
@@ -520,7 +520,7 @@
 	{
 		"name": "a write is shown by its path alone",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn isPiTerminal() ? where : `${where}${changeDetail(call)}`;",
+		"find": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
 		"replace": "\t\treturn where;",
 		"expect": "carries what a write would put in the file",
 		"tests": [
@@ -540,8 +540,8 @@
 	{
 		"name": "a subagent in the caller's directory is started as trusted",
 		"file": "extensions/subagents/index.ts",
-		"find": "...(sameDirectory ? [] : [\"--no-approve\"])];",
-		"replace": "...(sameDirectory ? [\"--approve\"] : [\"--no-approve\"])];",
+		"find": "...(asCaller ? [] : [\"--no-approve\"])];",
+		"replace": "...(asCaller ? [\"--approve\"] : [\"--no-approve\"])];",
 		"expect": "does not run code that appeared in the project's .pi after the session started",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -550,8 +550,8 @@
 	{
 		"name": "a subagent in another directory loads that directory's project files",
 		"file": "extensions/subagents/index.ts",
-		"find": "...(sameDirectory ? [] : [\"--no-approve\"])];",
-		"replace": "...(sameDirectory ? [] : [])];",
+		"find": "...(asCaller ? [] : [\"--no-approve\"])];",
+		"replace": "...(asCaller ? [] : [])];",
 		"expect": "does not make that directory's .pi extensions run",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -600,8 +600,8 @@
 	{
 		"name": "an unknown permission mode in a definition means the caller's mode",
 		"file": "extensions/subagents/agents.ts",
-		"find": "\t\tpermissionMode: invalidPermissionMode !== undefined ? \"plan\" : (requestedMode as Mode | undefined),",
-		"replace": "\t\tpermissionMode: invalidPermissionMode !== undefined ? undefined : (requestedMode as Mode | undefined),",
+		"find": "\t\tpermissionMode: invalidPermissionMode !== undefined || unread.length > 0 ? \"plan\" : (requestedMode as Mode | undefined),",
+		"replace": "\t\tpermissionMode: unread.length > 0 ? \"plan\" : (requestedMode as Mode | undefined),",
 		"expect": "runs read-only with: permissionMode: [plan]"
 	},
 	{
@@ -665,15 +665,15 @@
 	{
 		"name": "state is not handed to the session that replaces it",
 		"file": "extensions/shared/state.ts",
-		"find": "\t\tstate = handoff.get(predecessor);\n",
-		"replace": "",
+		"find": "\t\tconst taken = left?.states.pop();",
+		"replace": "\t\tconst taken = undefined as SessionState | undefined;",
 		"expect": "follows the conversation into the session that replaces it, once"
 	},
 	{
 		"name": "state left for a successor can be claimed twice",
 		"file": "extensions/shared/state.ts",
-		"find": "\t\thandoff.delete(predecessor);\n",
-		"replace": "",
+		"find": "\t\tconst taken = left?.states.pop();",
+		"replace": "\t\tconst taken = left?.states.at(-1);",
 		"expect": "follows the conversation into the session that replaces it, once"
 	},
 	{
@@ -686,8 +686,8 @@
 	{
 		"name": "a session that ends for good leaves its state behind",
 		"file": "extensions/shared/state.ts",
-		"find": "\tif (REPLACES.has(event.reason)) handoff.set(manager.getSessionFile() ?? NO_FILE, state);",
-		"replace": "\thandoff.set(manager.getSessionFile() ?? NO_FILE, state);",
+		"find": "\tif (!REPLACES.has(event.reason)) return;\n\tconst key = manager.getSessionFile() ?? NO_FILE;",
+		"replace": "\tconst key = manager.getSessionFile() ?? NO_FILE;",
 		"expect": "ends with the session when nothing replaces it"
 	},
 	{
@@ -773,22 +773,22 @@
 	{
 		"name": "pi driven by another program is taken for pi's terminal",
 		"file": "extensions/shared/env.ts",
-		"find": "\treturn facts.isPi && !facts.electron && facts.terminal && !facts.subagent;",
+		"find": "\treturn facts.isPi && !facts.electron && facts.tui && !facts.subagent;",
 		"replace": "\treturn facts.isPi && !facts.subagent;",
 		"expect": "does not when pi is driven by another program, embedded in one, or is a subagent"
 	},
 	{
 		"name": "a subagent is taken for pi's terminal",
 		"file": "extensions/shared/env.ts",
-		"find": "\treturn facts.isPi && !facts.electron && facts.terminal && !facts.subagent;",
-		"replace": "\treturn facts.isPi && !facts.electron && facts.terminal;",
+		"find": "\treturn facts.isPi && !facts.electron && facts.tui && !facts.subagent;",
+		"replace": "\treturn facts.isPi && !facts.electron && facts.tui;",
 		"expect": "does not when pi is driven by another program, embedded in one, or is a subagent"
 	},
 	{
 		"name": "a plan is approved without being in the dialog",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tif (!isPiTerminal()) {\n\t\t\t\tconst shown = await lastPage(ctx, question, visible(params.plan));",
-		"replace": "\t\t\tif (isSubagent()) {\n\t\t\t\tconst shown = await lastPage(ctx, question, visible(params.plan));",
+		"find": "\t\t\t\tif (!isPiTerminal(screenFacts(ctx.mode)) || actsOnScreen(params.plan)) {",
+		"replace": "\t\t\t\tif (isSubagent()) {",
 		"expect": "carries the plan the user is asked to approve",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1132,6 +1132,274 @@
 		"expect": "for the file commands an edit mode allows",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a page is counted in characters",
+		"file": "extensions/shared/visible.ts",
+		"find": "\tfor (const char of text) width += (char.codePointAt(0) as number) >= 0x1100 ? 2 : 1;",
+		"replace": "\tfor (const char of text) width += char === \"\" ? 2 : 1;",
+		"expect": "is counted in the columns it takes on screen, not in characters"
+	},
+	{
+		"name": "a page is sized for a tall and wide terminal whatever the terminal",
+		"file": "extensions/shared/visible.ts",
+		"find": "\t\trows: Math.max(4, Math.min(DEFAULT_PAGE.rows, (terminal.rows ?? 24) - 10)),",
+		"replace": "\t\trows: DEFAULT_PAGE.rows,",
+		"expect": "fits the terminal it is shown on"
+	},
+	{
+		"name": "pi's screen is trusted to show a change that acts on it",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
+		"replace": "\t\treturn drawn ? where : `${where}${changeDetail(call)}`;",
+		"expect": "is left to pi's own screen only when what it holds is shown as written there"
+	},
+	{
+		"name": "a change is left to the screen wherever the session runs",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst text = `${describeCall(call, ctx.cwd, isPiTerminal(screenFacts(ctx.mode)))}${wide ? `\\n\\nRègle proposée : ${rule}` : \"\"}`;",
+		"replace": "\t\tconst text = `${describeCall(call, ctx.cwd, true)}${wide ? `\\n\\nRègle proposée : ${rule}` : \"\"}`;",
+		"expect": "carries what a write would put in the file",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a call that pi never ran stays pending",
+		"file": "extensions/permissions/index.ts",
+		"find": "\tpi.on(\"tool_execution_end\", (event) => {\n\t\tinFlight.delete(event.toolCallId);\n\t});\n",
+		"replace": "",
+		"expect": "does not leave the calls of its batch pending for the next turn",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a call is pending only once its question is answered",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (!meta.internal) inFlight.set(event.toolCallId, changesState);\n\t\tlet outcome: ToolCallEventResult | undefined;",
+		"replace": "\t\tlet outcome: ToolCallEventResult | undefined;",
+		"expect": "does not run one that was checked while a state-changing command was waiting for its answer",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a resumed session takes the mode of the conversation it is opened from",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (reason === \"reload\" && current) return current;",
+		"replace": "\t\tif (reason !== \"startup\" && current) return current;",
+		"expect": "starts no looser than it was left, whatever the conversation it is resumed from was doing",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the judge reads the context the model is given",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst messages = ctx.sessionManager.getBranch().flatMap((entry) => (entry.type === \"message\" ? [entry.message] : []));",
+		"replace": "\t\tconst messages = ctx.sessionManager.buildContextEntries().flatMap((entry) => (entry.type === \"message\" ? [entry.message] : []));",
+		"expect": "is still shown what the user asked first",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a permission question opens over the one that is open",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn inTurn(ctx.sessionManager, () => question(ctx, call, reason, suggestedRule));",
+		"replace": "\t\treturn question(ctx, call, reason, suggestedRule);",
+		"expect": "are put to the user one at a time",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "only the file a setting names is code",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (isFile && !holdsEverything) globs.push(`${folder}/**`);",
+		"replace": "\t\tvoid holdsEverything;",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a script an MCP server runs is an ordinary file",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t...serversNamedBy(path.join(projectDir, \"mcp.json\"), ctx.cwd, root),\n",
+		"replace": "",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the shell pi starts is an ordinary file",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst programs = [settings.shellPath, ...(Array.isArray(settings.npmCommand) ? settings.npmCommand.slice(0, 1) : [])];",
+		"replace": "\t\tconst programs: unknown[] = [];",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a project rule file with one bad rule loses them all",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\t\tconfig.deny.push(...usableRules(project?.deny, \"deny\", projectFile));\n\t\t\tconfig.ask.push(...usableRules(project?.ask, \"ask\", projectFile));\n",
+		"replace": "",
+		"expect": "keeps its other deny and ask rules"
+	},
+	{
+		"name": "a domain rule may be anything",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\tif (normalizedHost(pattern.slice(\"domain:\".length)) === undefined) refuse(\"does not name a host: write the domain itself, which covers its subdomains\");\n",
+		"replace": "",
+		"expect": "compare a domain as the URL parser writes it, and refuse what is not a host"
+	},
+	{
+		"name": "a domain is compared as it is written",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst domain = normalizedHost(written) ?? written.toLowerCase();",
+		"replace": "\t\tconst domain = written.toLowerCase();",
+		"expect": "compare a domain as the URL parser writes it, and refuse what is not a host"
+	},
+	{
+		"name": "a directory named without a glob covers only itself",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst directory = /[*?[]/.test(glob) ? undefined : `${glob.replace(/\\/+$/, \"\")}/`;",
+		"replace": "\t\tconst directory = undefined as string | undefined;",
+		"expect": "cover what a directory holds when it is named without a glob"
+	},
+	{
+		"name": "a path pattern on a search tool is matched against its arguments",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\treturn { raw: text, tool: match && READ_TOOLS.has(tool) ? \"read\" : tool, pattern: match ? match[2] : undefined };",
+		"replace": "\treturn { raw: text, tool, pattern: match ? match[2] : undefined };",
+		"expect": "take a path pattern on a search tool for a rule about reading those files"
+	},
+	{
+		"name": "a state left under a shared key goes to whoever comes first",
+		"file": "extensions/shared/state.ts",
+		"find": "\t\tstate = left?.contested ? { mode: left.strictest, sessionAllow: [], teamDir: undefined } : taken;",
+		"replace": "\t\tstate = taken;",
+		"expect": "do not take each other's state when both are replaced at once"
+	},
+	{
+		"name": "a question does not wait for the one before it",
+		"file": "extensions/shared/state.ts",
+		"find": "\tconst answer = (questions.get(manager) ?? Promise.resolve()).then(ask, ask);",
+		"replace": "\tconst answer = ask();",
+		"expect": "are asked one at a time, in the order they came"
+	},
+	{
+		"name": "a program that inherited pi's environment is pi",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\tconst hosted = (facts.electron && !facts.runAsNode) || !facts.isPi || !/^pi(?:-rpc)?$/.test(facts.title);",
+		"replace": "\tconst hosted = (facts.electron && !facts.runAsNode) || !facts.isPi;",
+		"expect": "is the pi on PATH for a script on plain node that is not pi, whatever its environment says"
+	},
+	{
+		"name": "a key that restricts under another spelling is ignored",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\t\ttools: unread.length > 0 ? [] : tools,",
+		"replace": "\t\ttools,",
+		"expect": "runs read-only and without tools when it restricts under a key that is not read: allowed-tools: read, grep"
+	},
+	{
+		"name": "a project definition replaces one of the same name",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\t\t\tif (source === \"project\" && known) {",
+		"replace": "\t\t\tif (source === \"project\" && known && agent.name === \"\") {",
+		"expect": "of a project adds an agent, and neither replaces one nor has MCP servers started"
+	},
+	{
+		"name": "a project definition has MCP servers started",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\t\t\tif (source === \"project\" && agent.mcp) {",
+		"replace": "\t\t\tif (source === \"project\" && agent.mcp && agent.name === \"\") {",
+		"expect": "of a project adds an agent, and neither replaces one nor has MCP servers started"
+	},
+	{
+		"name": "a child of a session started without the project's files gets them",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted()),",
+		"replace": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir),",
+		"expect": "does not run the project's extensions either, even where the user trusts every project",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "what a background agent wrote reaches the screen as written",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tconst body = printable(run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\");",
+		"replace": "\t\tconst body = run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\";",
+		"expect": "has its control characters spelled out in the result of a background agent",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an agent's question opens over the session's own",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\treturn inTurn(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {",
+		"replace": "\t\treturn ((_manager: unknown, ask: () => Promise<RpcExtensionUIResponse>) => ask())(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {",
+		"expect": "are put to the user one at a time",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a rule of any width is repeated in the choices",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes(\"\\n\"));",
+		"replace": "\t\tconst wide = rule !== undefined && rule.includes(\"\\n\");",
+		"expect": "is shown with the command, and the choices refer to it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the dependencies of a project's extensions are ordinary files",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t...(projectResources.length > 0 || existsSync(path.join(projectDir, \"extensions\")) ? [`${root}/node_modules/**`] : []),\n",
+		"replace": "",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an extension on the command line is an ordinary file",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t...extensionsOnCommandLine(ctx.cwd, root),\n",
+		"replace": "",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the folder of a program is code",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (!module) return globs;\n",
+		"replace": "",
+		"expect": "asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an agent has MCP servers started though its caller runs without",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tif (!definition.mcp || process.argv.includes(\"--no-mcp\")) args.push(\"--no-mcp\");",
+		"replace": "\t\tif (!definition.mcp) args.push(\"--no-mcp\");",
+		"expect": "does not have MCP servers started by its agents either",
+		"tests": [
+			"test/e2e/review.e2e.ts"
 		]
 	}
 ]

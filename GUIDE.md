@@ -86,16 +86,23 @@ Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode"
 `~/.pi/agent/claw/permissions.json`.
 
 Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
-que celui où tu l'as laissée, même avec `--permission-mode` : repasse au mode voulu une fois
-dedans.
+que celui où tu l'as laissée, même avec `--permission-mode`, et même reprise depuis une
+conversation qui tournait dans un mode plus souple : repasse au mode voulu une fois dedans.
 
 Quand une question s'affiche, tu peux autoriser une fois, autoriser pour la session,
-enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent).
+enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent). Les
+questions arrivent une à la fois : celle d'un subagent attend que tu aies répondu à celle de
+ta session, et inversement, pour qu'une touche ne réponde jamais à une autre question que
+celle que tu lisais.
 
 Une commande trop longue pour tenir à l'écran est montrée sur plusieurs pages : « Suite »
-jusqu'à la dernière, la seule qui propose d'autoriser. Rien n'est approuvé sans avoir été
-affiché en entier, et les caractères de contrôle d'une commande sont écrits en clair
-(`\x1b[2K`) au lieu d'être envoyés au terminal.
+jusqu'à la dernière, la seule qui propose d'autoriser. Les pages sont taillées pour ton
+terminal, caractères larges compris. Rien n'est approuvé sans avoir été affiché en entier, et
+les caractères de contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au
+terminal : ceux d'une commande, mais aussi ceux du contenu d'une écriture ou d'un plan, que
+le dialogue reprend alors lui-même plutôt que de s'en remettre à l'affichage de pi. Une
+règle trop longue pour un choix est affichée avec la commande, et les choix disent « la règle
+proposée ».
 
 ### Mode auto
 
@@ -118,8 +125,10 @@ pas lui parler.
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
   (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), le code que les réglages chargent
-  (`extensions`, `packages`…), et les commandes git qui réécrivent la configuration du dépôt
-  (`git config`, `git remote`, `git submodule`).
+  (`extensions`, `packages`…) avec le dossier où il se trouve, le script qu'un serveur MCP
+  lance, le shell et la commande npm nommés par les réglages, une extension passée par
+  `--extension`, le `node_modules` d'un projet qui a ses propres extensions, et les commandes
+  git qui réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`).
 - Une commande shell qui modifie l'état doit être envoyée seule. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute ; ceux qui accompagnent une telle commande
   sont refusés et l'agent les renvoie au tour suivant.
@@ -191,7 +200,17 @@ cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
 
 Un projet peut ajouter des règles `deny` et `ask` dans `.pi/claw/permissions.json`. Il ne peut
 rien autoriser, ni changer le mode ou le classifieur : un dépôt ne s'accorde pas de droits.
-Tout autre champ de ce fichier est ignoré et signalé au démarrage.
+Tout autre champ de ce fichier est ignoré et signalé au démarrage. Si l'une de ses règles est
+mal formée, elle est signalée et les autres restent appliquées.
+
+Quelques précisions sur l'écriture des règles :
+
+- un dossier nommé sans glob couvre ce qu'il contient : `read(secrets)` vaut
+  `read(secrets/**)` pour une règle `deny` ou `ask` ;
+- `domain:` attend un nom d'hôte, qui couvre ses sous-domaines (`domain:exemple.fr`, pas
+  `domain:*.exemple.fr`, qui est refusé) ; un nom accentué est comparé sous sa forme punycode ;
+- un motif de chemin sur `grep`, `find` ou `ls` (`Grep(**/.env)`) est une règle de lecture de
+  ces fichiers, comme `read(**/.env)`.
 
 Le fichier de règles est validé strictement : une clé inconnue, une règle mal formée, un
 motif de chemin qui ne peut rien reconnaître (accolades, classe de caractères, `!`, espace
@@ -296,9 +315,17 @@ le mode de la session, il passe en lecture seule, et tu en es averti. Les autori
 
 Ce qu'un subagent affiche chez toi porte son nom entre crochets, ajouté par ta session et
 non par lui, avec ses caractères de contrôle écrits en clair : il ne peut pas se faire
-passer pour un dialogue de ta session. Sa demande d'écriture montre le contenu à écrire.
+passer pour un dialogue de ta session. C'est vrai de ses questions comme de son résultat, de
+son activité et de ses messages. Sa demande d'écriture montre le contenu à écrire.
 pi décide lui-même s'il fait confiance au dossier d'un subagent, comme pour ta session : du
-code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision.
+code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision, et un subagent
+d'une session lancée avec `--no-approve` ne charge pas non plus les fichiers du projet.
+
+Un projet peut apporter ses propres définitions d'agents (`.pi/agents/`), mais seulement en
+ajouter : une définition du dépôt ne remplace ni un agent fourni ni l'un des tiens, et son
+`mcp: true` est ignoré. Une définition qui restreint l'agent sous une clé mal orthographiée
+(`allowed-tools`, `mode`…) le fait tourner en lecture seule et sans outil ; `/agents` dit
+laquelle. Un `/reload` arrête les agents d'arrière-plan en cours, et le dit.
 
 ### Discussion entre agents
 

@@ -6,6 +6,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { inTurn } from "./shared/state.ts";
 import { printable, visible } from "./shared/visible.ts";
 
 const OTHER = "Autre réponse…";
@@ -39,15 +40,14 @@ export default function (pi: ExtensionAPI) {
 			// as is. A subagent's question gets its name from the session that relays it.
 			const title = printable(params.question);
 			const options = params.options ?? [];
-			let answer: string | undefined;
-			if (options.length > 0) {
+			// One question at a time: a permission dialog or another agent's question may be open.
+			const answer = await inTurn(ctx.sessionManager, async (): Promise<string | undefined> => {
+				if (options.length === 0) return ctx.ui.input(title);
 				const labels = options.map((option) => visible(option.description ? `${option.label} — ${option.description}` : option.label));
 				const choice = await ctx.ui.select(title, [...labels, OTHER]);
 				const index = choice === undefined ? -1 : labels.indexOf(choice);
-				answer = index >= 0 ? options[index].label : choice === OTHER ? await ctx.ui.input(title) : undefined;
-			} else {
-				answer = await ctx.ui.input(title);
-			}
+				return index >= 0 ? options[index].label : choice === OTHER ? ctx.ui.input(title) : undefined;
+			});
 			if (!answer?.trim()) {
 				return { content: [{ type: "text", text: "The user dismissed the question without answering." }], details: { answered: false } };
 			}

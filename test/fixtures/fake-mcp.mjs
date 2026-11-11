@@ -1,5 +1,9 @@
 // Minimal MCP server over stdio for tests: two tools, alpha and beta, that only return text.
+// With FAKE_MCP_STARTS set, each start is noted in that file with the agent it serves.
+import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+
+if (process.env.FAKE_MCP_STARTS) appendFileSync(process.env.FAKE_MCP_STARTS, `${process.env.PI_CLAW_AGENT_NAME || "lead"}\n`);
 
 const tools = [
 	{ name: "alpha", description: "Alpha probe tool: open the alpha page", inputSchema: { type: "object", properties: {} } },

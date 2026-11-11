@@ -4,7 +4,11 @@
  *
  *   fake/main        plays the steps listed for this agent in $PI_CLAW_FAKE_SCRIPT
  *   fakejudge/judge  an auto-mode classifier that blocks any pending action containing the
- *                    word DANGEROUS and allows the rest
+ *                    word DANGEROUS, or a word that a user message it is shown forbids with
+ *                    "FORBIDDEN: word", and allows the rest
+ *
+ * A request to summarise the conversation (a compaction) is answered with a summary and uses
+ * up no step.
  *
  * The script file maps an agent name ("lead", or a subagent's name, or "*") to its steps.
  * A step is one assistant message: { "text": "…" }, { "tool": "bash", "args": {…} },
@@ -58,11 +62,24 @@ function lastToolResult(context: TranscriptContext): string {
 	return typeof result.content === "string" ? result.content : result.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
 }
 
+/** The system messages of a request, as text. */
+function systemText(context: TranscriptContext): string {
+	return context.messages
+		.filter((message) => (message as { role: string }).role === "system")
+		.map((message) => {
+			const content = (message as { content: unknown }).content;
+			return typeof content === "string" ? content : Array.isArray(content) ? content.map((block: { text?: string }) => block.text ?? "").join("") : "";
+		})
+		.join("\n");
+}
+
 function judge(context: TranscriptContext): AssistantMessage {
 	const prompt = lastUserText(context);
 	const state = JSON.parse(prompt.slice(prompt.indexOf("{"))) as { pending_action: { input: string } };
-	const block = state.pending_action.input.includes("DANGEROUS");
-	return fauxAssistantMessage(JSON.stringify({ decision: block ? "block" : "allow", reason: block ? "marked dangerous" : "routine" }));
+	const forbidden = [...prompt.matchAll(/FORBIDDEN: (\w+)/g)].map((match) => match[1]);
+	const word = forbidden.find((candidate) => state.pending_action.input.includes(candidate));
+	const block = state.pending_action.input.includes("DANGEROUS") || word !== undefined;
+	return fauxAssistantMessage(JSON.stringify({ decision: block ? "block" : "allow", reason: word ? `the user forbade ${word}` : block ? "marked dangerous" : "routine" }));
 }
 
 export default function (pi: ExtensionAPI) {
@@ -73,8 +90,17 @@ export default function (pi: ExtensionAPI) {
 	const steps = script[agentName] ?? script["*"] ?? [];
 
 	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }] });
-	// A script that runs out keeps answering, so a test fails on its assertion rather than on a queue.
-	main.setResponses([...steps.map(toMessage), ...Array.from({ length: 50 }, () => () => fauxAssistantMessage("(script finished)"))]);
+	// A script that runs out keeps answering, so a test fails on its assertion rather than on
+	// a queue. A request to summarise is not a turn of the script.
+	let next = 0;
+	const respond = (context: TranscriptContext): AssistantMessage => {
+		if (systemText(context).includes("You are a context summarization assistant")) return fauxAssistantMessage("## Summary\nEarlier conversation summarised.");
+		const step = steps[next++];
+		if (!step) return fauxAssistantMessage("(script finished)");
+		const response = toMessage(step);
+		return typeof response === "function" ? response(context) : response;
+	};
+	main.setResponses(Array.from({ length: steps.length + 100 }, () => respond));
 	pi.registerProvider(main.provider);
 
 	const classifier = fauxProvider({ provider: "fakejudge", models: [{ id: "judge" }] });

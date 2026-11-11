@@ -161,8 +161,8 @@ export const mutations = [
 	{
 		name: "no interactive session means approval",
 		file: permissions,
-		find: `			return { block: true, reason: \`\${reason}. This needs the user's approval and no interactive session is attached.\` };`,
-		replace: `			return undefined;`,
+		find: `			return Promise.resolve({ block: true, reason: \`\${reason}. This needs the user's approval and no interactive session is attached.\` });`,
+		replace: `			return Promise.resolve(undefined);`,
 		expect: "refuses a call that needs approval instead of running it",
 		tests: permissionSessions,
 	},

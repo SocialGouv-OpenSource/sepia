@@ -11,7 +11,7 @@ import { type AgentExit, AgentProcess, type ProcessFacts, piInvocation } from ".
 
 describe("how a subagent's pi is started", () => {
 	const args = ["--mode", "rpc"];
-	const pi: ProcessFacts = { script: "/opt/pi/dist/cli.js", scriptExists: true, execPath: "/usr/bin/node", electron: false, runAsNode: false, isPi: true };
+	const pi: ProcessFacts = { script: "/opt/pi/dist/cli.js", scriptExists: true, execPath: "/usr/bin/node", electron: false, runAsNode: false, isPi: true, title: "pi" };
 
 	it("is the running pi again, by its runtime and its entry point", () => {
 		assert.deepEqual(piInvocation(args, pi), { command: "/usr/bin/node", args: ["/opt/pi/dist/cli.js", ...args] });
@@ -24,7 +24,7 @@ describe("how a subagent's pi is started", () => {
 	});
 
 	it("is the pi on PATH when this process is a program that embeds pi, not pi itself", () => {
-		const app: ProcessFacts = { script: "/opt/app/apps/desktop", scriptExists: true, execPath: "/opt/app/node_modules/electron/dist/electron", electron: true, runAsNode: false, isPi: false };
+		const app: ProcessFacts = { script: "/opt/app/apps/desktop", scriptExists: true, execPath: "/opt/app/node_modules/electron/dist/electron", electron: true, runAsNode: false, isPi: false, title: "electron" };
 		assert.deepEqual(piInvocation(args, app), { command: "pi", args });
 		// Packaged: no script at all.
 		assert.deepEqual(piInvocation(args, { ...app, script: undefined, scriptExists: false, execPath: "/opt/app/pi-gui" }), { command: "pi", args });
@@ -138,14 +138,14 @@ describe("the mode a session starts in", () => {
 });
 
 describe("whether the user's screen shows the session's own tool calls", () => {
-	const terminal = { isPi: true, electron: false, terminal: true, subagent: false };
+	const terminal = { isPi: true, electron: false, tui: true, subagent: false };
 
 	it("does in pi's terminal interface", () => {
 		assert.equal(isPiTerminal(terminal), true);
 	});
 
 	it("does not when pi is driven by another program, embedded in one, or is a subagent", () => {
-		assert.equal(isPiTerminal({ ...terminal, terminal: false }), false);
+		assert.equal(isPiTerminal({ ...terminal, tui: false }), false);
 		assert.equal(isPiTerminal({ ...terminal, isPi: false }), false);
 		assert.equal(isPiTerminal({ ...terminal, electron: true }), false);
 		assert.equal(isPiTerminal({ ...terminal, subagent: true }), false);

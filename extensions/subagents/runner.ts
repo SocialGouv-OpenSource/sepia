@@ -47,8 +47,10 @@ export interface ProcessFacts {
 	electron: boolean;
 	/** …running as plain node. */
 	runAsNode: boolean;
-	/** The process is pi: every entry point of pi says so in its own environment before it starts. */
+	/** The environment says pi: every entry point of pi sets that on its own process, and what it starts inherits it. */
 	isPi: boolean;
+	/** The title of the process: pi names itself `pi` or `pi-rpc` at startup. */
+	title: string;
 }
 
 function processFacts(): ProcessFacts {
@@ -60,6 +62,7 @@ function processFacts(): ProcessFacts {
 		electron: process.versions.electron !== undefined,
 		runAsNode: Boolean(process.env.ELECTRON_RUN_AS_NODE),
 		isPi: process.env.PI_CODING_AGENT === "true",
+		title: process.title,
 	};
 }
 
@@ -69,8 +72,10 @@ function processFacts(): ProcessFacts {
  * it again would open the app a second time: the pi on PATH is started instead.
  */
 export function piInvocation(args: string[], facts: ProcessFacts = processFacts()): { command: string; args: string[] } {
-	// An Electron app started from inside a pi shell inherits the variable pi sets on itself.
-	const hosted = (facts.electron && !facts.runAsNode) || !facts.isPi;
+	// A program started from inside a pi shell inherits the variable pi sets on itself, an
+	// Electron app as well as a script on plain node. The process title is not inherited: pi
+	// gives itself one at startup.
+	const hosted = (facts.electron && !facts.runAsNode) || !facts.isPi || !/^pi(?:-rpc)?$/.test(facts.title);
 	if (hosted) return { command: "pi", args };
 	const { script } = facts;
 	const isBunVirtualScript =

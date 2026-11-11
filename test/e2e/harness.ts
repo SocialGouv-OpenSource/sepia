@@ -101,7 +101,8 @@ function textOf(content: unknown): string {
 }
 
 /** Chooses the answer to a dialog: an option label for a select, text for an input, or undefined to cancel. */
-export type DialogAnswer = (request: { method: string; title: string; options?: string[] }) => string | boolean | undefined;
+type Answer = string | boolean | undefined;
+export type DialogAnswer = (request: { method: string; title: string; options?: string[] }) => Answer | Promise<Answer>;
 
 /** A pi session in RPC mode, with the test in the place of the user. */
 export class Session {
@@ -136,7 +137,7 @@ export class Session {
 					return undefined;
 				}
 				const options = request.method === "select" ? request.options : undefined;
-				const reply = answer({ method: request.method, title: request.title, options });
+				const reply = await answer({ method: request.method, title: request.title, options });
 				this.transcript.dialogs.push({ title: request.title, options, answer: reply === undefined ? undefined : String(reply) });
 				if (reply === undefined) return { type: "extension_ui_response", id: request.id, cancelled: true };
 				if (typeof reply === "boolean") return { type: "extension_ui_response", id: request.id, confirmed: reply };

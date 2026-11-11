@@ -12,11 +12,13 @@
  *   mcp: true                             # optional; connect the MCP servers (default: no)
  *   ---
  *
- * Definitions come from this package, then the user's agent directory, then a trusted
- * project. A later source replaces an earlier definition of the same name.
+ * Definitions come from this package, then the user's agent directory, which may replace
+ * one of the package's by name, then the project, which can only add: a repository does not
+ * get to replace an agent the user knows by name, nor to have MCP servers started.
  *
  * A field that restricts the agent and cannot be read restricts it the most: a mode that is
- * not a mode means read-only, a tool list that names nothing means no tools.
+ * not a mode means read-only, a tool list that names nothing means no tools, and a key that
+ * was meant to restrict under a spelling this does not read means both.
  */
 
 import * as fs from "node:fs";
@@ -67,6 +69,9 @@ function toolList(value: unknown): string[] | undefined {
 
 /** Spellings of the mode field that are not the one read, each of which was meant to restrict. */
 const MODE_KEY_LOOKALIKE = /^permission[-_ ]?mode$/i;
+const KNOWN_KEYS = new Set(["name", "description", "tools", "model", "thinking", "permissionMode", "mcp"]);
+/** A key this does not read that was meant to restrict what the agent may do. */
+const RESTRICTION_LOOKALIKE = /tool|mode|permission|allow|deny|sandbox|read-?only/i;
 
 const optionalString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 
@@ -88,13 +93,18 @@ export function parseAgentFile(content: string, filePath: string, source: AgentS
 	if (invalidPermissionMode !== undefined) problems.push(`"${modeKey}: ${invalidPermissionMode}" is not a permission mode: the agent runs read-only`);
 	const tools = toolList(frontmatter.tools);
 	if (tools !== undefined && tools.length === 0) problems.push('"tools" names no tool: the agent has none');
+	const unknown = Object.keys(fields).filter((key) => !KNOWN_KEYS.has(key) && !MODE_KEY_LOOKALIKE.test(key));
+	const unread = unknown.filter((key) => RESTRICTION_LOOKALIKE.test(key));
+	const ignored = unknown.filter((key) => !RESTRICTION_LOOKALIKE.test(key));
+	if (unread.length > 0) problems.push(`${unread.map((key) => `"${key}"`).join(", ")} is not a field of an agent definition (known: ${[...KNOWN_KEYS].join(", ")}): the agent runs read-only, without tools`);
+	if (ignored.length > 0) problems.push(`${ignored.map((key) => `"${key}"`).join(", ")} ignored: not a field of an agent definition`);
 	return {
 		name,
 		description,
-		tools,
+		tools: unread.length > 0 ? [] : tools,
 		model: optionalString(frontmatter.model),
 		thinking: optionalString(frontmatter.thinking),
-		permissionMode: invalidPermissionMode !== undefined ? "plan" : (requestedMode as Mode | undefined),
+		permissionMode: invalidPermissionMode !== undefined || unread.length > 0 ? "plan" : (requestedMode as Mode | undefined),
 		invalidPermissionMode,
 		problems,
 		mcp: frontmatter.mcp === true,
@@ -138,7 +148,18 @@ export function discoverAgentFiles(packageRoot: string, cwd: string, includeProj
 	];
 	if (includeProject) sources.push([path.join(cwd, CONFIG_DIR_NAME, "agents"), "project"]);
 	for (const [dir, source] of sources) {
-		for (const agent of loadDirectory(dir, source, problems)) byName.set(agent.name, agent);
+		for (const agent of loadDirectory(dir, source, problems)) {
+			const known = byName.get(agent.name);
+			if (source === "project" && known) {
+				problems.push(`${agent.filePath}: an agent named "${agent.name}" already exists (${known.source}); a project cannot replace it, ignored`);
+				continue;
+			}
+			if (source === "project" && agent.mcp) {
+				agent.mcp = false;
+				agent.problems.push('"mcp: true" is ignored in a project definition: only the user decides which agents start MCP servers');
+			}
+			byName.set(agent.name, agent);
+		}
 	}
 	return { definitions: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)), problems };
 }

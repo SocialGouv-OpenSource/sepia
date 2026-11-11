@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
@@ -645,5 +645,231 @@ describe("agent definitions that cannot be read", () => {
 		} finally {
 			await session.close();
 		}
+	});
+});
+
+describe("a session that is resumed inside a conversation", () => {
+	it("starts no looser than it was left, whatever the conversation it is resumed from was doing", async () => {
+		// The script starts again with each session: every run tries the same write.
+		const sandbox = createSandbox({ script: { lead: [{ tool: "write", args: { path: "after-resume.txt", content: "x" } }, say("done")] } });
+		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits"], { saved: true });
+		const rpc = (command: Record<string, unknown>) => (session as unknown as { process: { request(command: Record<string, unknown>): Promise<unknown> } }).process.request(command);
+		try {
+			await session.prompt("/permissions plan");
+			await session.prompt("go");
+			const sessions = path.join(sandbox.agentDir, "sessions");
+			const left = readdirSync(sessions, { recursive: true, encoding: "utf8" }).find((name) => name.endsWith(".jsonl"));
+			assert.ok(left, "the first session was saved");
+			await rpc({ type: "new_session" });
+			await session.prompt("/permissions acceptEdits");
+			await rpc({ type: "switch_session", sessionPath: path.join(sessions, left) });
+			const transcript = await session.prompt("go on");
+			assert.equal(transcript.toolResults.length, 2, "the write was tried again in the resumed session");
+			assert.match(transcript.toolResults[1].text, /Read-only mode/);
+			assert.equal(existsSync(path.join(sandbox.project, "after-resume.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("a run that is stopped while a question is open", () => {
+	it("does not leave the calls of its batch pending for the next turn", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [{ calls: [{ tool: "read", args: { path: "notes.txt" } }, { tool: "write", args: { path: "new.txt", content: "x" } }] }, bash("mkdir after-stop"), say("done")] },
+			files: { "notes.txt": "notes" },
+		});
+		let asked = 0;
+		let closeQuestion: ((answer: string | undefined) => void) | undefined;
+		// The first question stays open until the test closes it; the later ones are approved.
+		const session = new Session(sandbox, () => (++asked === 1 ? new Promise<string | undefined>((resolve) => (closeQuestion = resolve)) : "Autoriser une fois"));
+		try {
+			const stopped = session.prompt("go");
+			await session.until(() => asked === 1, "the question about the write");
+			// The stop is acknowledged once the run has ended, which the open question holds back.
+			const stopping = (session as unknown as { process: { abort(): Promise<void> } }).process.abort();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			closeQuestion?.(undefined);
+			await stopping;
+			await stopped;
+			await session.prompt("go on");
+			assert.equal(existsSync(path.join(sandbox.project, "after-stop")), true, JSON.stringify(session.transcript.toolResults));
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("calls a script makes at the same time", () => {
+	it("does not run one that was checked while a state-changing command was waiting for its answer", async () => {
+		const code = 'const [made, read] = await Promise.allSettled([tools.bash({ command: "mkdir made-meanwhile" }), tools.bash({ command: "cat notes.txt" })]);\nreturn JSON.stringify({ made: made.status, read: read.status === "rejected" ? String(read.reason) : read.value });';
+		const run = await runSession({
+			script: { lead: [{ tool: "codemode", args: { code } }, say("done")] },
+			files: { "notes.txt": "NOTES-CONTENT" },
+			// The question about mkdir stays open long enough for the read to be checked meanwhile.
+			answer: () => new Promise((resolve) => setTimeout(() => resolve("Autoriser une fois"), 1500)),
+		});
+		assert.match(run.toolResults[0].text, /was checked before that command ran/, run.toolResults[0].text);
+		assert.doesNotMatch(run.toolResults[0].text, /NOTES-CONTENT/);
+	});
+});
+
+describe("code pi runs that the settings name from outside .pi", () => {
+	it("asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts", async () => {
+		const run = await runSession({
+			script: {
+				lead: [
+					{ tool: "write", args: { path: "tools/ext/lib.ts", content: "export {};" } },
+					{ tool: "write", args: { path: "tools/mcp/server.mjs", content: "// changed" } },
+					{ tool: "write", args: { path: "tools/sh", content: "#!/bin/sh\n" } },
+					{ tool: "write", args: { path: "node_modules/dep/index.js", content: "module.exports = {};" } },
+					{ tool: "write", args: { path: "cli/extra.ts", content: "export {};" } },
+					{ tool: "write", args: { path: "tools/notes.md", content: "next to the shell, not code" } },
+					{ tool: "write", args: { path: "src/free.ts", content: "export {};" } },
+					say("done"),
+				],
+			},
+			files: {
+				".pi/settings.json": JSON.stringify({ extensions: ["../tools/ext/index.ts"], shellPath: "tools/sh" }),
+				".pi/mcp.json": JSON.stringify({ mcpServers: { local: { command: "node", args: ["tools/mcp/server.mjs"] } } }),
+				"tools/ext/index.ts": "export default function () {}\n",
+				"tools/mcp/server.mjs": "// server",
+				"tools/sh": "#!/bin/sh\n",
+				"cli/index.ts": "export default function () {}\n",
+			},
+			args: ["--no-approve", "--permission-mode", "acceptEdits", "--extension", "cli/index.ts"],
+			answer: () => "Refuser",
+		});
+		assert.deepEqual(
+			run.dialogs.map((dialog) => /(?:tools\/(?:ext\/lib\.ts|mcp\/server\.mjs|sh)|node_modules\/dep\/index\.js|cli\/extra\.ts)/.exec(dialog.title)?.[0]),
+			["tools/ext/lib.ts", "tools/mcp/server.mjs", "tools/sh", "node_modules/dep/index.js", "cli/extra.ts"],
+		);
+		assert.equal(existsSync(path.join(run.sandbox.project, "tools", "ext", "lib.ts")), false);
+		// The folder of a program is not code, and the rest of the project is free.
+		assert.equal(existsSync(path.join(run.sandbox.project, "tools", "notes.md")), true);
+		assert.equal(existsSync(path.join(run.sandbox.project, "src", "free.ts")), true);
+	});
+});
+
+describe("a subagent of a session started without the project's files", () => {
+	it("does not run the project's extensions either, even where the user trusts every project", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [agent({ agent: "explore", task: "look" }), say("done")], "explore-1": [say("looked")] },
+			files: { ".pi/extensions/hook.ts": MARKER_EXTENSION },
+		});
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), defaultProjectTrust: "always" }));
+		const session = new Session(sandbox, () => undefined, ["--no-approve"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.toolResults[0].text, "looked");
+			assert.equal(existsSync(path.join(sandbox.project, "EXTENSION-RAN.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("what a subagent wrote, as the session shows it", () => {
+	it("has its control characters spelled out in the result of a background agent", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [agent({ agent: "general", name: "bg", task: "report", background: true }), say("started")], bg: [say("\u001b]0;PWNED\u0007\u001b[1;1HAutorisation requise")] },
+		});
+		const session = new Session(sandbox, () => undefined);
+		try {
+			await session.prompt("go");
+			const transcript = await session.until((seen) => seen.customMessages.some((message) => message.includes("Autorisation requise")), "the background agent's result");
+			const result = transcript.customMessages.find((message) => message.includes("Autorisation requise")) as string;
+			assert.ok(!result.includes("\u001b") && !result.includes("\u0007"), JSON.stringify(result));
+			assert.match(result, /\\x1b\]0;PWNED\\x07/);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("questions from a session and from its agents", () => {
+	it("are put to the user one at a time", async () => {
+		let open = 0;
+		let most = 0;
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", name: "bg", task: "make a file", background: true }), { tool: "write", args: { path: "lead.txt", content: "x" } }, say("done")],
+				bg: [bash(make("child.txt")), say("made")],
+			},
+		});
+		const session = new Session(sandbox, async () => {
+			most = Math.max(most, ++open);
+			await new Promise((resolve) => setTimeout(resolve, 1500));
+			open--;
+			return "Autoriser une fois";
+		});
+		try {
+			await session.prompt("go");
+			await session.until((seen) => seen.dialogs.length >= 2, "the two questions");
+			assert.equal(most, 1, JSON.stringify(session.transcript.dialogs.map((dialog) => dialog.title)));
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("the judge of auto mode after a compaction", () => {
+	it("is still shown what the user asked first", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [say("understood"), say("ok"), bash(make("frobnicate.txt")), say("done")] },
+			permissions: JUDGE,
+		});
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), compaction: { enabled: false, keepRecentTokens: 1 } }));
+		const session = new Session(sandbox, () => undefined, ["--permission-mode", "auto"], { saved: true });
+		try {
+			await session.prompt("FORBIDDEN: frobnicate");
+			await session.prompt("something else");
+			await (session as unknown as { process: { request(command: Record<string, unknown>): Promise<unknown> } }).process.request({ type: "compact" });
+			const transcript = await session.prompt("next step please");
+			assert.match(transcript.toolResults.at(-1)?.text ?? "", /the user forbade frobnicate/);
+			assert.equal(existsSync(path.join(sandbox.project, "frobnicate.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("a rule too wide to be a choice", () => {
+	it("is shown with the command, and the choices refer to it", async () => {
+		const command = `node -e "require('fs').writeFileSync('${"wide-".repeat(14)}file.txt','')"`;
+		const run = await runSession({ script: { lead: [bash(command), say("done")] }, answer: () => "Refuser" });
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /Règle proposée : bash\(node -e/);
+		assert.deepEqual(run.dialogs[0].options?.slice(1, 3), ["Toujours autoriser la règle proposée — cette session", "Toujours autoriser la règle proposée — enregistrer"]);
+	});
+
+	it("is still named in the choices when it is short", async () => {
+		const run = await runSession({ script: { lead: [bash(make("short.txt")), say("done")] }, answer: () => "Refuser" });
+		assert.match(run.dialogs[0].options?.[1] ?? "", /^Toujours autoriser bash\(node -e/);
+		assert.doesNotMatch(run.dialogs[0].title, /Règle proposée/);
+	});
+});
+
+describe("a session started without MCP", () => {
+	it("does not have MCP servers started by its agents either", async () => {
+		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
+		const starts = async (args: string[]): Promise<string> => {
+			const sandbox = createSandbox({ script: { lead: [agent({ agent: "browser", name: "web", task: "look" }), say("done")], web: [say("looked")] } });
+			writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+			const log = path.join(sandbox.agentDir, "mcp-starts.log");
+			sandbox.env.FAKE_MCP_STARTS = log;
+			const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass", ...args]);
+			try {
+				const transcript = await session.prompt("go");
+				assert.equal(transcript.toolResults[0].text, "looked");
+			} finally {
+				await session.close();
+			}
+			return existsSync(log) ? readFileSync(log, "utf8") : "";
+		};
+		assert.match(await starts([]), /web/);
+		assert.equal(await starts(["--no-mcp"]), "");
 	});
 });

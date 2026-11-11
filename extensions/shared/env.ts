@@ -34,7 +34,8 @@ export function currentAgentName(): string {
 export interface ScreenFacts {
 	isPi: boolean;
 	electron: boolean;
-	terminal: boolean;
+	/** pi runs its terminal interface: the mode pi itself reports, not what its output is connected to. */
+	tui: boolean;
 	subagent: boolean;
 }
 
@@ -44,15 +45,13 @@ export interface ScreenFacts {
  * what the call carries. Anywhere else (pi driven over RPC, embedded in an app, a subagent)
  * the dialog is all the user is sure to see.
  */
-export function isPiTerminal(
-	facts: ScreenFacts = {
-		isPi: process.env.PI_CODING_AGENT === "true",
-		electron: process.versions.electron !== undefined,
-		terminal: Boolean(process.stdout.isTTY),
-		subagent: isSubagent(),
-	},
-): boolean {
-	return facts.isPi && !facts.electron && facts.terminal && !facts.subagent;
+export function isPiTerminal(facts: ScreenFacts): boolean {
+	return facts.isPi && !facts.electron && facts.tui && !facts.subagent;
+}
+
+/** The screen facts of this process, for a session in the mode pi reports. */
+export function screenFacts(mode: string): ScreenFacts {
+	return { isPi: process.env.PI_CODING_AGENT === "true", electron: process.versions.electron !== undefined, tui: mode === "tui", subagent: isSubagent() };
 }
 
 export function isSubagent(): boolean {

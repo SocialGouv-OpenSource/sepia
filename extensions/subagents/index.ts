@@ -42,7 +42,7 @@ import {
 	LEAD_AGENT_NAME,
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
-import { enterSession, publishMode, type SessionState } from "../shared/state.ts";
+import { enterSession, inTurn, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
@@ -225,7 +225,6 @@ export default function (pi: ExtensionAPI) {
 	let latestCtx: ExtensionContext | undefined;
 	let stopWatching: (() => void) | undefined;
 	let inboundMessages = 0;
-	let dialogQueue: Promise<unknown> = Promise.resolve();
 	let nameCounter = 0;
 
 	function deliver(messages: TeamMessage[]): void {
@@ -240,7 +239,7 @@ export default function (pi: ExtensionAPI) {
 			pi.sendMessage(
 				{
 					customType: "claw-team-message",
-					content: `Message from agent "${message.from}":\n\n${message.body}`,
+					content: `Message from agent "${printable(message.from)}":\n\n${printable(message.body)}`,
 					display: true,
 					details: { from: message.from },
 				},
@@ -302,8 +301,9 @@ export default function (pi: ExtensionAPI) {
 			return Promise.resolve(undefined);
 		}
 		if (!ctx?.hasUI) return Promise.resolve(cancelled);
-		// One dialog at a time: several agents may ask at the same moment.
-		const answer = dialogQueue.then(async (): Promise<RpcExtensionUIResponse> => {
+		// One dialog at a time, the session's own included: several agents may ask at the
+		// same moment, and a question that opens over another takes the keys meant for it.
+		return inTurn(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {
 			const options = "timeout" in request && request.timeout ? { timeout: request.timeout } : undefined;
 			switch (request.method) {
 				case "select": {
@@ -325,8 +325,6 @@ export default function (pi: ExtensionAPI) {
 				}
 			}
 		});
-		dialogQueue = answer.catch(() => undefined);
-		return answer;
 	}
 
 	function uniqueName(requested: string | undefined, agentType: string): string {
@@ -343,11 +341,13 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, sameDirectory: boolean): string[] {
-		// In the caller's own directory pi decides by itself whether the project is trusted, as
-		// it did for the caller: this session never vouches for what the directory holds now.
-		// Any other directory is entered without its project files.
-		const args = ["--mode", "rpc", "--no-session", ...(sameDirectory ? [] : ["--no-approve"])];
+	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, asCaller: boolean): string[] {
+		// In the caller's own directory, when the caller itself runs with the project's files,
+		// pi decides by itself whether the project is trusted, as it did for the caller: this
+		// session never vouches for what the directory holds now. In any other case the
+		// directory is entered without its project files: another directory, or a caller the
+		// user started without them.
+		const args = ["--mode", "rpc", "--no-session", ...(asCaller ? [] : ["--no-approve"])];
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
@@ -356,14 +356,16 @@ export default function (pi: ExtensionAPI) {
 		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name) && !name.startsWith("mcp__"));
 		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
 		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS])].join(","));
-		if (!definition.mcp) args.push("--no-mcp");
+		// An agent reaches MCP only if its definition says so and its caller was not started without.
+		if (!definition.mcp || process.argv.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
 		return args;
 	}
 
 	function notifyCaller(agent: LiveAgent): void {
 		const { run } = agent;
-		const body = run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)";
+		// Shown as well as sent to the model: what the agent wrote must not act on the terminal.
+		const body = printable(run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)");
 		pi.sendMessage(
 			{
 				customType: "claw-agent-result",
@@ -483,7 +485,7 @@ export default function (pi: ExtensionAPI) {
 			startedAt: Date.now(),
 			process: new AgentProcess({
 				cwd: childDir,
-				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir),
+				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted()),
 				env: {
 					...inherited,
 					[ENV_AGENT_NAME]: run.name,
@@ -708,15 +710,17 @@ export default function (pi: ExtensionAPI) {
 					container.addChild(
 						new Text(`${icon(run)} ${theme.fg("toolTitle", theme.bold(run.name))} ${theme.fg("muted", `(${run.agent})`)}${usage ? theme.fg("dim", ` · ${usage}`) : ""}`, 0, 0),
 					);
-					if (run.error) container.addChild(new Text(theme.fg("error", `  ${run.error}`), 0, 0));
+					// Everything below is the agent's own text: its error output, the arguments of
+					// its tool calls, its answer. None of it reaches the terminal as written.
+					if (run.error) container.addChild(new Text(theme.fg("error", `  ${printable(run.error)}`), 0, 0));
 					const activity = expanded ? run.activity : run.activity.slice(-3);
-					for (const entry of activity) container.addChild(new Text(theme.fg("muted", `  → ${entry}`), 0, 0));
+					for (const entry of activity) container.addChild(new Text(theme.fg("muted", `  → ${printable(entry)}`), 0, 0));
 					if (expanded && run.output) {
 						container.addChild(new Spacer(1));
-						container.addChild(new Markdown(run.output.trim(), 2, 0, getMarkdownTheme()));
+						container.addChild(new Markdown(printable(run.output.trim()), 2, 0, getMarkdownTheme()));
 						container.addChild(new Spacer(1));
 					} else if (run.output && run.status !== "running") {
-						const preview = run.output.trim().split("\n").slice(0, 3).join("\n  ");
+						const preview = printable(run.output.trim()).split("\n").slice(0, 3).join("\n  ");
 						container.addChild(new Text(theme.fg("toolOutput", `  ${preview}`), 0, 0));
 					}
 				}
@@ -834,9 +838,15 @@ export default function (pi: ExtensionAPI) {
 		latestCtx = ctx;
 	});
 
-	pi.on("session_shutdown", async () => {
+	pi.on("session_shutdown", async (event) => {
 		stopWatching?.();
 		stopWatching = undefined;
+		// A reload ends this instance of the extension and the agents it holds with it: say so,
+		// since the model was last told they were still available.
+		const stopped = [...live.keys()];
+		if (event.reason === "reload" && stopped.length > 0 && latestCtx?.hasUI) {
+			latestCtx.ui.notify(`Rechargement : ${stopped.length} agent(s) en cours arrêté(s) (${stopped.map((name) => printable(name)).join(", ")}).`, "warning");
+		}
 		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
 	});
 }

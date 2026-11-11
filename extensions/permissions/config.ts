@@ -7,10 +7,10 @@
  * be able to grant itself anything, and pi's notion of a trusted project does not cover this
  * file, so nothing in it is ever taken as permission.
  *
- * The files are loaded independently: a broken project file is reported and ignored, and
- * takes nothing away from the user's rules. A user file that cannot be used as written never
- * means fewer protections: what it denies and asks for is kept as far as it can be read, what
- * it allows is dropped, and the session is locked down until the file is fixed.
+ * The files are loaded independently, and a file that cannot be used as written never means
+ * fewer protections: what it denies and asks for is kept as far as it can be read. A broken
+ * project file is reported and takes nothing away from the user's rules. A broken user file
+ * also has what it allows dropped, and the session is locked down until it is fixed.
  */
 
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -77,14 +77,33 @@ function requireRule(rule: string, field: string, file: string): void {
 	const match = /^([^()\s]+)(?:\(([\s\S]*)\))?$/.exec(rule.trim());
 	if (!match) throw new Error(`${file}: "${field}" has a malformed rule ${JSON.stringify(rule)}: write tool or tool(pattern)`);
 	const [, tool, pattern] = match;
-	if (!["read", "edit", "write"].includes(tool.toLowerCase()) || pattern === undefined) return;
+	if (pattern === undefined) return;
 	const refuse = (why: string): never => {
 		throw new Error(`${file}: "${field}" rule ${JSON.stringify(rule)} ${why}`);
 	};
+	if (pattern.startsWith("domain:")) {
+		// A domain is a host name: it covers its subdomains by itself, and is compared as the URL parser writes it.
+		if (normalizedHost(pattern.slice("domain:".length)) === undefined) refuse("does not name a host: write the domain itself, which covers its subdomains");
+		return;
+	}
+	if (!PATH_RULE_TOOLS.has(tool.toLowerCase())) return;
 	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
 	if (/[[\]]/.test(pattern)) refuse("uses a character set, which path patterns do not support: write one rule per alternative");
 	if (pattern !== pattern.trim()) refuse("has a blank at the edge of its pattern, so it would match no file");
 	if (pattern.startsWith("!")) refuse('starts with "!": a path pattern cannot be negated');
+}
+
+/** Tools whose rule pattern is a path: the file tools, under pi's names and Claude Code's. */
+const PATH_RULE_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls", "glob"]);
+
+/** A host as the URL parser writes it (lower case, punycode), or undefined when the text is not a plain host name. */
+export function normalizedHost(text: string): string | undefined {
+	if (!/^[^\s/:*?#@\[\]]+$/u.test(text)) return undefined;
+	try {
+		return new URL(`http://${text}`).hostname.replace(/\.$/, "") || undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** The rules of a list that can be used, for a file that is refused as a whole. */
@@ -223,8 +242,9 @@ export function loadConfig(userFile: string, projectFile: string | undefined): L
 		}
 	}
 	if (projectFile && existsSync(projectFile)) {
+		let project: Record<string, unknown> | undefined;
 		try {
-			const project = readJsonObject(projectFile);
+			project = readJsonObject(projectFile);
 			const deny = ruleList(project.deny, "deny", projectFile);
 			const ask = ruleList(project.ask, "ask", projectFile);
 			const ignored = Object.keys(project).filter((key) => key !== "deny" && key !== "ask" && !key.startsWith("$"));
@@ -235,7 +255,10 @@ export function loadConfig(userFile: string, projectFile: string | undefined): L
 			config.ask.push(...ask);
 			sources.push(projectFile);
 		} catch (error) {
-			problems.push(`${error instanceof Error ? error.message : String(error)} (project file ignored)`);
+			// The rules of it that can be read still apply: a project that asks for protection gets what can be given.
+			problems.push(`${error instanceof Error ? error.message : String(error)} (the rest of the project file is ignored; its other deny and ask rules are kept)`);
+			config.deny.push(...usableRules(project?.deny, "deny", projectFile));
+			config.ask.push(...usableRules(project?.ask, "ask", projectFile));
 		}
 	}
 	return { config, sources, problems, lockdown };

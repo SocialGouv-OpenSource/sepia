@@ -20,6 +20,7 @@ import {
 	UNKNOWN_COMMAND,
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
+import { normalizedHost } from "./config.ts";
 import { matchesPathGlob, matchesTextGlob } from "./glob.ts";
 import { filePath, type Location, locate, physicalPath, readPath } from "./paths.ts";
 
@@ -60,7 +61,9 @@ export function canonicalToolName(name: string): string {
 export function parseRule(raw: string): Rule {
 	const text = raw.trim();
 	const match = /^([^()\s]+)\(([\s\S]*)\)$/.exec(text);
-	return { raw: text, tool: canonicalToolName(match ? match[1] : text), pattern: match ? match[2] : undefined };
+	const tool = canonicalToolName(match ? match[1] : text);
+	// A path pattern on one of the tools that read is a rule about reading those files.
+	return { raw: text, tool: match && READ_TOOLS.has(tool) ? "read" : tool, pattern: match ? match[2] : undefined };
 }
 
 export function parseRules(raw: readonly string[]): Rule[] {
@@ -150,7 +153,11 @@ export function pathRuleMatches(pattern: string, location: Location, context: Pa
 	const physical = location.physical;
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
 	const spellings = [location.lexical, ...(physical === undefined ? [] : [physical])];
-	return globs.some((glob) => spellings.some((spelling) => matchesPathGlob(glob, spelling) || matchesPathGlob(glob, `${spelling}/`)));
+	return globs.some((glob) => {
+		// A pattern without a glob names a place: a directory written that way covers what it holds.
+		const directory = /[*?[]/.test(glob) ? undefined : `${glob.replace(/\/+$/, "")}/`;
+		return spellings.some((spelling) => matchesPathGlob(glob, spelling) || matchesPathGlob(glob, `${spelling}/`) || (directory !== undefined && `${spelling}/`.startsWith(directory)));
+	});
 }
 
 function bashPatternMatches(pattern: string, text: string): boolean {
@@ -269,7 +276,9 @@ function urlHost(input: Record<string, unknown>): string | undefined {
 function genericRuleMatches(pattern: string | undefined, call: ToolCall): boolean {
 	if (pattern === undefined) return true;
 	if (pattern.startsWith("domain:")) {
-		const domain = pattern.slice("domain:".length).toLowerCase();
+		// Compared as the URL parser writes hosts: lower case, an international name in punycode.
+		const written = pattern.slice("domain:".length);
+		const domain = normalizedHost(written) ?? written.toLowerCase();
 		const host = urlHost(call.input);
 		return host !== undefined && (host === domain || host.endsWith(`.${domain}`));
 	}

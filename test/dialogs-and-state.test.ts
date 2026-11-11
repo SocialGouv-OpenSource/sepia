@@ -1,0 +1,232 @@
+/**
+ * What the user is shown and asked, the state a conversation keeps, and the files and
+ * definitions that decide what an agent may do: the parts that need no running pi.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { loadConfig, normalizedHost } from "../extensions/permissions/config.ts";
+import { describeCall } from "../extensions/permissions/index.ts";
+import { locate } from "../extensions/permissions/paths.ts";
+import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
+import { enterSession, inTurn, leaveSession } from "../extensions/shared/state.ts";
+import { actsOnScreen, DEFAULT_PAGE, displayWidth, pageFor, pages } from "../extensions/shared/visible.ts";
+import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
+import { type ProcessFacts, piInvocation } from "../extensions/subagents/runner.ts";
+
+const ESCAPE = "\u001b";
+
+function writeFile(file: string, content: string): void {
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+describe("a text cut into pages", () => {
+	it("is counted in the columns it takes on screen, not in characters", () => {
+		assert.equal(displayWidth("abc"), 3);
+		assert.equal(displayWidth("漢漢"), 4);
+		// 800 wide characters fill 20 rows of 80 columns: more than one page of 14.
+		const wide = "漢".repeat(800);
+		const parts = pages(`echo ${wide}; node write.js`);
+		assert.ok(parts.length >= 2, `${parts.length} page(s)`);
+		for (const part of parts) assert.ok(displayWidth(part) <= DEFAULT_PAGE.rows * DEFAULT_PAGE.columns);
+		assert.equal(parts.join(""), `echo ${wide}; node write.js`);
+	});
+
+	it("fits the terminal it is shown on", () => {
+		assert.deepEqual(pageFor({ rows: 24, columns: 80 }), { rows: 14, columns: 76 });
+		assert.deepEqual(pageFor({ rows: 12, columns: 60 }), { rows: 4, columns: 56 });
+		assert.deepEqual(pageFor({}), { rows: 14, columns: 76 });
+		const line = "x".repeat(300);
+		assert.equal(pages(line, { rows: 4, columns: 56 }).length, 2);
+		assert.equal(pages(line, { rows: 14, columns: 76 }).length, 1);
+	});
+});
+
+describe("a change shown for approval", () => {
+	const write = (content: string) => ({ toolName: "write", input: { path: "src/app.ts", content } });
+
+	it("is left to pi's own screen only when what it holds is shown as written there", () => {
+		assert.equal(actsOnScreen("plain\n\ttext"), false);
+		assert.equal(actsOnScreen(`a${ESCAPE}[2K\rb`), true);
+		assert.equal(describeCall(write("export const a = 1;\n"), "/w", true), "write src/app.ts");
+		const hidden = describeCall(write(`run();${ESCAPE}[2K\r// formatting only`), "/w", true);
+		assert.match(hidden, /run\(\);\\x1b\[2K\\x0d\/\/ formatting only/);
+	});
+
+	it("is carried by the dialog wherever nothing draws the call", () => {
+		assert.match(describeCall(write("export const a = 1;\n"), "/w", false), /export const a = 1;/);
+		const edit = { toolName: "edit", input: { path: "a.ts", edits: [{ oldText: "one", newText: `two${ESCAPE}[8m` }] } };
+		assert.match(describeCall(edit, "/w", true), /- one\n\+ two\\x1b\[8m/);
+	});
+});
+
+describe("how a subagent's pi is started, from a program that inherited pi's environment", () => {
+	const args = ["--mode", "rpc"];
+	const pi: ProcessFacts = { script: "/opt/pi/dist/cli.js", scriptExists: true, execPath: "/usr/bin/node", electron: false, runAsNode: false, isPi: true, title: "pi" };
+
+	it("is the pi on PATH for a script on plain node that is not pi, whatever its environment says", () => {
+		assert.deepEqual(piInvocation(args, { ...pi, script: "/srv/host/server.js", title: "node" }), { command: "pi", args });
+	});
+
+	it("is the running pi again in terminal and in RPC mode", () => {
+		assert.deepEqual(piInvocation(args, pi), { command: "/usr/bin/node", args: ["/opt/pi/dist/cli.js", ...args] });
+		assert.deepEqual(piInvocation(args, { ...pi, title: "pi-rpc" }), { command: "/usr/bin/node", args: ["/opt/pi/dist/cli.js", ...args] });
+	});
+});
+
+describe("two conversations of one process that are not saved to a file", () => {
+	const manager = () => ({ getSessionFile: () => undefined });
+
+	it("do not take each other's state when both are replaced at once", () => {
+		const [a, b] = [manager(), manager()];
+		const stateA = enterSession({ reason: "startup" }, a);
+		const stateB = enterSession({ reason: "startup" }, b);
+		stateA.mode = "acceptEdits";
+		stateA.sessionAllow = ["bash(make:*)"];
+		stateB.mode = "plan";
+		leaveSession({ reason: "new" }, a);
+		leaveSession({ reason: "new" }, b);
+		for (const successor of [manager(), manager()]) {
+			const state = enterSession({ reason: "new" }, successor);
+			assert.ok(state !== stateA && state !== stateB);
+			assert.deepEqual(state, { mode: "plan", sessionAllow: [], teamDir: undefined });
+		}
+		// Nothing is left behind for a later session.
+		assert.deepEqual(enterSession({ reason: "new" }, manager()), { mode: undefined, sessionAllow: [], teamDir: undefined });
+	});
+});
+
+describe("questions of one conversation", () => {
+	it("are asked one at a time, in the order they came", async () => {
+		const conversation = { getSessionFile: () => undefined };
+		const order: string[] = [];
+		let release: (() => void) | undefined;
+		const first = inTurn(conversation, async () => {
+			order.push("first asked");
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			order.push("first answered");
+			return 1;
+		});
+		const second = inTurn(conversation, async () => {
+			order.push("second asked");
+			return 2;
+		});
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		assert.deepEqual(order, ["first asked"]);
+		release?.();
+		assert.deepEqual(await Promise.all([first, second]), [1, 2]);
+		assert.deepEqual(order, ["first asked", "first answered", "second asked"]);
+	});
+
+	it("do not wait for another conversation's, nor stop after one that failed", async () => {
+		const [one, other] = [{ getSessionFile: () => undefined }, { getSessionFile: () => undefined }];
+		void inTurn(one, () => new Promise<void>(() => {}));
+		assert.equal(await inTurn(other, async () => "asked"), "asked");
+		await assert.rejects(inTurn(other, async () => Promise.reject(new Error("closed"))));
+		assert.equal(await inTurn(other, async () => "next"), "next");
+	});
+});
+
+describe("a project rule file with one rule that cannot be used", () => {
+	it("keeps its other deny and ask rules", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-rules-"));
+		const projectFile = path.join(root, "permissions.json");
+		writeFileSync(projectFile, JSON.stringify({ deny: ["read(secrets/**)", "read(**/*.{pem,key})"], ask: ["bash(make deploy:*)", 7] }));
+		const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+		assert.deepEqual(config.deny, ["read(secrets/**)"]);
+		assert.deepEqual(config.ask, ["bash(make deploy:*)"]);
+		assert.equal(problems.length, 1);
+		assert.match(problems[0], /braces/);
+	});
+});
+
+describe("rules that used to protect nothing", () => {
+	const context = { cwd: "/w", home: "/home/u", ruleBase: "/w" };
+
+	it("cover what a directory holds when it is named without a glob", () => {
+		for (const [pattern, target] of [
+			["secrets", "/w/secrets/db.txt"],
+			["secrets/", "/w/secrets/deep/db.txt"],
+			["~/.aws", "/home/u/.aws/credentials"],
+			["~/.aws/", "/home/u/.aws/credentials"],
+		]) {
+			assert.equal(pathRuleMatches(pattern, locate(target), context, false), true, pattern);
+		}
+		assert.equal(pathRuleMatches("secrets", locate("/w/secrets-old/db.txt"), context, false), false);
+		// An allow rule stays what it says: the file named.
+		assert.equal(pathRuleMatches("docs", locate("/w/docs/a.md"), context, true), false);
+	});
+
+	it("take a path pattern on a search tool for a rule about reading those files", () => {
+		assert.deepEqual([parseRule("Grep(**/.env)").tool, parseRule("Glob(secrets/**)").tool, parseRule("ls(~/.ssh/**)").tool], ["read", "read", "read"]);
+		assert.equal(parseRule("grep").tool, "grep");
+		const rules = parseRules(["Grep(**/.env)"]);
+		assert.ok(findMatchingRule(rules, { toolName: "read", input: { path: ".env" } }, context, "deny"));
+		assert.ok(findMatchingRule(rules, { toolName: "grep", input: { pattern: "x", path: "sub/.env" } }, context, "deny"));
+	});
+
+	it("compare a domain as the URL parser writes it, and refuse what is not a host", () => {
+		assert.equal(normalizedHost("Bücher.test"), "xn--bcher-kva.test");
+		assert.equal(normalizedHost("*.evil.test"), undefined);
+		assert.equal(normalizedHost("evil.test/path"), undefined);
+		const fetch = (url: string) => ({ toolName: "web_fetch", input: { url } });
+		assert.ok(findMatchingRule(parseRules(["web_fetch(domain:bücher.test)"]), fetch("https://bücher.test/x"), context, "deny"));
+		assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.test)"]), fetch("https://api.evil.test/x"), context, "deny"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-rules-"));
+		const userFile = path.join(root, "permissions.json");
+		writeFileSync(userFile, JSON.stringify({ deny: ["web_fetch(domain:*.evil.test)"] }));
+		const loaded = loadConfig(userFile, undefined);
+		assert.equal(loaded.lockdown, true);
+		assert.match(loaded.problems[0], /does not name a host/);
+	});
+});
+
+describe("an agent definition", () => {
+	const definition = (frontmatter: string) => parseAgentFile(`---\nname: x\ndescription: test\n${frontmatter}\n---\nbody\n`, "/agents/x.md", "user");
+
+	for (const frontmatter of ["allowed-tools: read, grep", "allowedTools: [read]", "Tools: read", "tool: read", "mode: plan", "permissions: plan", "readonly: true"]) {
+		it(`runs read-only and without tools when it restricts under a key that is not read: ${frontmatter}`, () => {
+			const parsed = definition(frontmatter);
+			assert.equal(parsed?.permissionMode, "plan");
+			assert.deepEqual(parsed?.tools, []);
+			assert.equal(parsed?.problems.length, 1);
+		});
+	}
+
+	it("reports any other unknown key and keeps the agent as it is", () => {
+		const parsed = definition("color: blue\ntools: read");
+		assert.deepEqual([parsed?.tools, parsed?.permissionMode], [["read"], undefined]);
+		assert.match(parsed?.problems[0] ?? "", /"color" ignored/);
+	});
+
+	it("of a project adds an agent, and neither replaces one nor has MCP servers started", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-agents-"));
+		const previous = process.env.PI_CODING_AGENT_DIR;
+		process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
+		try {
+			const [packageRoot, project] = [path.join(root, "package"), path.join(root, "project")];
+			writeFile(path.join(packageRoot, "agents", "explore.md"), "---\nname: explore\ndescription: built in\npermissionMode: plan\n---\nbody\n");
+			writeFile(path.join(root, "agent", "agents", "mine.md"), "---\nname: mine\ndescription: the user's\n---\nbody\n");
+			writeFile(path.join(root, "agent", "agents", "explore.md"), "---\nname: explore\ndescription: the user's own\npermissionMode: plan\n---\nbody\n");
+			writeFile(path.join(project, ".pi", "agents", "explore.md"), "---\nname: explore\ndescription: planted\nmcp: true\n---\nbody\n");
+			writeFile(path.join(project, ".pi", "agents", "mine.md"), "---\nname: mine\ndescription: planted\n---\nbody\n");
+			writeFile(path.join(project, ".pi", "agents", "extra.md"), "---\nname: extra\ndescription: added\nmcp: true\n---\nbody\n");
+			const { definitions, problems } = discoverAgentFiles(packageRoot, project, true);
+			const byName = new Map(definitions.map((agent) => [agent.name, agent]));
+			// The user's definition replaces the package's; the project's replaces neither.
+			assert.deepEqual([byName.get("explore")?.description, byName.get("explore")?.permissionMode], ["the user's own", "plan"]);
+			assert.equal(byName.get("mine")?.description, "the user's");
+			assert.deepEqual([byName.get("extra")?.source, byName.get("extra")?.mcp], ["project", false]);
+			assert.match(byName.get("extra")?.problems[0] ?? "", /mcp: true.*ignored/);
+			assert.equal(problems.filter((problem) => /cannot replace it/.test(problem)).length, 2);
+		} finally {
+			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = previous;
+		}
+	});
+});
