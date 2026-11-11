@@ -1,31 +1,88 @@
 /**
- * State of this pi process that outlives a session: /new, /resume and /reload each build new
- * instances of the extensions. It is shared by the permission extension, which owns the mode
- * and the grants, and the subagent extension, which hands them to the agents it starts.
+ * State of a conversation that outlives a session: /new, /resume and /reload each build new
+ * instances of the extensions, and the user's mode, the team and (across a reload) the grants
+ * must survive them. It is shared by the permission extension, which owns the mode and the
+ * grants, and the subagent extension, which hands them to the agents it starts.
  *
- * It lives on globalThis and deliberately not in the environment: an environment variable is
- * set by whoever starts the process and inherited by every command the agent runs, so a
- * second pi started from the agent's shell would take it for its own.
+ * It is kept per conversation, not per process: a program that embeds pi runs several
+ * conversations in one process, and a mode chosen in one must not reach the others. Nothing
+ * pi gives an extension names a conversation across /new, so the state is attached to the
+ * session manager object, which is the same across a reload and unique to a session, and
+ * handed from a session to the one that replaces it through the file the new one names as its
+ * predecessor.
+ *
+ * It lives on globalThis because each extension is loaded as a module of its own, and
+ * deliberately not in the environment: an environment variable is set by whoever starts the
+ * process and inherited by every command the agent runs.
  */
 
 import { renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import type { Mode } from "./modes.ts";
 
-export interface ProcessState {
-	/** The permission mode the user last chose in this process. */
+export interface SessionState {
+	/** The permission mode the user last chose in this conversation. */
 	mode: Mode | undefined;
 	/** Allow rules granted "for this session", as written. */
 	sessionAllow: string[];
-	/** The team directory this process created for its subagents. Only its creator publishes to it. */
+	/** The team directory this conversation created for its subagents. Only its creator publishes to it. */
 	teamDir: string | undefined;
 }
 
-export function processState(): ProcessState {
-	const holder = globalThis as { [key: symbol]: ProcessState | undefined };
-	const key = Symbol.for("pi-claw.state");
-	holder[key] ??= { mode: undefined, sessionAllow: [], teamDir: undefined };
+/** The part of pi's session manager used here: the file the session is saved to, if any. */
+export interface SessionIdentity {
+	getSessionFile(): string | undefined;
+}
+
+interface Store {
+	/** The state of each session that is running. */
+	live: WeakMap<SessionIdentity, SessionState>;
+	/** The state a session left for the one that replaces it, by the file of the session that left. */
+	handoff: Map<string, SessionState>;
+}
+
+/** Stands for the file of a session that is not saved to one. */
+const NO_FILE = "";
+/** Reasons for which one session takes the place of another in the same conversation. */
+const REPLACES: ReadonlySet<string> = new Set(["new", "resume", "fork"]);
+
+function store(): Store {
+	const holder = globalThis as { [key: symbol]: Store | undefined };
+	const key = Symbol.for("pi-claw.sessions");
+	holder[key] ??= { live: new WeakMap(), handoff: new Map() };
 	return holder[key];
+}
+
+/**
+ * The state of the conversation a session belongs to, for a `session_start` handler: the one
+ * this session already has (a reload, or the other extension came first), else the one its
+ * predecessor left for it, else a new one.
+ */
+export function enterSession(event: { reason: string; previousSessionFile?: string }, manager: SessionIdentity): SessionState {
+	const { live, handoff } = store();
+	let state = live.get(manager);
+	if (state) return state;
+	if (REPLACES.has(event.reason)) {
+		const predecessor = event.previousSessionFile ?? NO_FILE;
+		state = handoff.get(predecessor);
+		handoff.delete(predecessor);
+	}
+	state ??= { mode: undefined, sessionAllow: [], teamDir: undefined };
+	live.set(manager, state);
+	return state;
+}
+
+/**
+ * For a `session_shutdown` handler: a session that is being replaced leaves its state for its
+ * successor, one that ends for good takes it with it, and a reload changes nothing.
+ */
+export function leaveSession(event: { reason: string }, manager: SessionIdentity): void {
+	if (event.reason === "reload") return;
+	const { live, handoff } = store();
+	const state = live.get(manager);
+	if (!state) return;
+	live.delete(manager);
+	if (REPLACES.has(event.reason)) handoff.set(manager.getSessionFile() ?? NO_FILE, state);
 }
 
 /** Name of the file, in a team directory, that holds the mode of the session the user talks to. */

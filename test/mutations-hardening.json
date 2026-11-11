@@ -530,8 +530,8 @@
 	{
 		"name": "a session started in another agent's shell reads that agent's mailbox",
 		"file": "extensions/subagents/index.ts",
-		"find": "\tlet teamDir = isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;",
-		"replace": "\tlet teamDir = process.env[ENV_TEAM_DIR] || processState().teamDir;",
+		"find": "\t\tif (!isSubagent()) teamDir = state.teamDir;",
+		"replace": "\t\tif (!isSubagent()) teamDir = state.teamDir ?? process.env[ENV_TEAM_DIR];",
 		"expect": "leads its own team instead of reading the mailbox it inherited",
 		"tests": [
 			"test/e2e/subagents.e2e.ts"
@@ -654,5 +654,96 @@
 		"find": "\t\tprepare: withRepoRoot,\n",
 		"replace": "",
 		"expect": "starts the bundled MCP servers from this checkout"
+	},
+	{
+		"name": "every conversation of a process shares one state",
+		"file": "extensions/shared/state.ts",
+		"find": "\tstate ??= { mode: undefined, sessionAllow: [], teamDir: undefined };\n\tlive.set(manager, state);",
+		"replace": "\tstate ??= (store() as unknown as { only?: SessionState }).only ??= { mode: undefined, sessionAllow: [], teamDir: undefined };\n\tlive.set(manager, state);",
+		"expect": "is not shared by two conversations of one process"
+	},
+	{
+		"name": "state is not handed to the session that replaces it",
+		"file": "extensions/shared/state.ts",
+		"find": "\t\tstate = handoff.get(predecessor);\n",
+		"replace": "",
+		"expect": "follows the conversation into the session that replaces it, once"
+	},
+	{
+		"name": "state left for a successor can be claimed twice",
+		"file": "extensions/shared/state.ts",
+		"find": "\t\thandoff.delete(predecessor);\n",
+		"replace": "",
+		"expect": "follows the conversation into the session that replaces it, once"
+	},
+	{
+		"name": "a session that merely starts picks up what another left",
+		"file": "extensions/shared/state.ts",
+		"find": "\tif (REPLACES.has(event.reason)) {\n\t\tconst predecessor",
+		"replace": "\tif (event.reason !== \"reload\") {\n\t\tconst predecessor",
+		"expect": "is not picked up by a conversation that merely starts"
+	},
+	{
+		"name": "a session that ends for good leaves its state behind",
+		"file": "extensions/shared/state.ts",
+		"find": "\tif (REPLACES.has(event.reason)) handoff.set(manager.getSessionFile() ?? NO_FILE, state);",
+		"replace": "\thandoff.set(manager.getSessionFile() ?? NO_FILE, state);",
+		"expect": "ends with the session when nothing replaces it"
+	},
+	{
+		"name": "a reload drops the state of the session",
+		"file": "extensions/shared/state.ts",
+		"find": "\tif (event.reason === \"reload\") return;\n",
+		"replace": "",
+		"expect": "is the same across a reload of the session"
+	},
+	{
+		"name": "a program that embeds pi starts itself again",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\tif (hosted) return { command: \"pi\", args };\n",
+		"replace": "",
+		"expect": "is the pi on PATH when this process is a program that embeds pi"
+	},
+	{
+		"name": "Electron running as node is taken for a host",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(facts.electron && !facts.runAsNode) || !facts.isPi",
+		"replace": "facts.electron || !facts.isPi",
+		"expect": "still takes Electron running as plain node"
+	},
+	{
+		"name": "only Electron counts as a program that embeds pi",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(facts.electron && !facts.runAsNode) || !facts.isPi",
+		"replace": "(facts.electron && !facts.runAsNode)",
+		"expect": "is the pi on PATH when this process is a program that embeds pi"
+	},
+	{
+		"name": "a program that is not found fails without saying where it was looked for",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(error as NodeJS.ErrnoException).code === \"ENOENT\" && !path.isAbsolute(invocation.command)",
+		"replace": "(error as NodeJS.ErrnoException).code === \"ENOENT\" && path.isAbsolute(invocation.command)",
+		"expect": "says where it looked when the program to start is not on PATH"
+	},
+	{
+		"name": "a session that is replaced takes the user's mode with it",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tleaveSession(event, ctx.sessionManager);\n",
+		"replace": "",
+		"expect": "keeps the mode the user chose when a new session replaces the current one",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the subagent extension works on a state of its own",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tstate = enterSession(event, ctx.sessionManager);\n\t\tif (!isSubagent()) teamDir = state.teamDir;",
+		"replace": "\t\tif (!isSubagent()) teamDir = state.teamDir;",
+		"expect": "inherits the caller's permission mode",
+		"tests": [
+			"test/e2e/subagents.e2e.ts",
+			"test/e2e/review.e2e.ts"
+		]
 	}
 ]

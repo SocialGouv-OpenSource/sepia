@@ -37,16 +37,49 @@ export interface AgentProcessOptions {
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
-/** How to start pi again from inside pi: the same runtime and entry point as this process. */
-export function piInvocation(args: string[]): { command: string; args: string[] } {
+/** What decides how pi is started again, as read from the running process. */
+export interface ProcessFacts {
+	/** The script the process was started with, if any. */
+	script: string | undefined;
+	scriptExists: boolean;
+	execPath: string;
+	/** The process is Electron… */
+	electron: boolean;
+	/** …running as plain node. */
+	runAsNode: boolean;
+	/** The process is pi: every entry point of pi says so in its own environment before it starts. */
+	isPi: boolean;
+}
+
+function processFacts(): ProcessFacts {
 	const script = process.argv[1];
+	return {
+		script,
+		scriptExists: script !== undefined && fs.existsSync(script),
+		execPath: process.execPath,
+		electron: process.versions.electron !== undefined,
+		runAsNode: Boolean(process.env.ELECTRON_RUN_AS_NODE),
+		isPi: process.env.PI_CODING_AGENT === "true",
+	};
+}
+
+/**
+ * How to start pi for a subagent. Inside pi: the same runtime and entry point as this process.
+ * Inside a program that embeds pi (a desktop app), this process is that program, and starting
+ * it again would open the app a second time: the pi on PATH is started instead.
+ */
+export function piInvocation(args: string[], facts: ProcessFacts = processFacts()): { command: string; args: string[] } {
+	// An Electron app started from inside a pi shell inherits the variable pi sets on itself.
+	const hosted = (facts.electron && !facts.runAsNode) || !facts.isPi;
+	if (hosted) return { command: "pi", args };
+	const { script } = facts;
 	const isBunVirtualScript =
 		script !== undefined && (script.startsWith("/$bunfs/root/") || /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(script));
-	if (script && !isBunVirtualScript && fs.existsSync(script)) {
-		return { command: process.execPath, args: [script, ...args] };
+	if (script && !isBunVirtualScript && facts.scriptExists) {
+		return { command: facts.execPath, args: [script, ...args] };
 	}
-	const runtime = path.basename(process.execPath).toLowerCase();
-	if (!/^(node|bun)(\.exe)?$/.test(runtime)) return { command: process.execPath, args };
+	const runtime = path.basename(facts.execPath).toLowerCase();
+	if (!/^(node|bun)(\.exe)?$/.test(runtime)) return { command: facts.execPath, args };
 	return { command: "pi", args };
 }
 
@@ -96,7 +129,11 @@ export class AgentProcess {
 		});
 		// A child that died makes later writes fail; the exit handler reports it.
 		child.stdin?.on("error", () => {});
-		child.on("error", (error) => this.finish({ code: null, signal: null, error }));
+		child.on("error", (error) => {
+			// Started by name and not found: say where it was looked for.
+			const missing = (error as NodeJS.ErrnoException).code === "ENOENT" && !path.isAbsolute(invocation.command);
+			this.finish({ code: null, signal: null, error: missing ? new Error(`"${invocation.command}" was not found on PATH (${this.options.env?.PATH ?? process.env.PATH ?? ""})`) : error });
+		});
 		child.on("close", (code, signal) => {
 			if (this.buffer.trim()) this.handleLine(this.buffer);
 			this.buffer = "";

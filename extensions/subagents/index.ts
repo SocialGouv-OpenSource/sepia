@@ -42,7 +42,7 @@ import {
 	LEAD_AGENT_NAME,
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
-import { processState, publishMode } from "../shared/state.ts";
+import { enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
@@ -217,9 +217,11 @@ export default function (pi: ExtensionAPI) {
 	const selfName = currentAgentName();
 	const live = new Map<string, LiveAgent>();
 	// Only a subagent joins the team named in its environment. A session the user starts, even
-	// from inside another agent's shell, is the lead of its own team: the one this process
-	// created, which outlives a reload of the extension.
-	let teamDir = isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;
+	// from inside another agent's shell, is the lead of its own team: the one its conversation
+	// created, which it finds again when the session starts.
+	let teamDir = isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : undefined;
+	/** What this conversation keeps across /new, /resume and /reload. Set when the session starts. */
+	let state: SessionState = { mode: undefined, sessionAllow: [], teamDir: undefined };
 	let latestCtx: ExtensionContext | undefined;
 	let stopWatching: (() => void) | undefined;
 	let inboundMessages = 0;
@@ -259,8 +261,8 @@ export default function (pi: ExtensionAPI) {
 			// Running agents follow the mode published here, and work read-only when they cannot
 			// read it: it is written before the first of them starts, and the permission
 			// extension keeps it current.
-			publishMode(teamDir, processState().mode ?? "default");
-			processState().teamDir = teamDir;
+			publishMode(teamDir, state.mode ?? "default");
+			state.teamDir = teamDir;
 			const now = Date.now();
 			writeMember(teamDir, { name: selfName, agent: LEAD_AGENT_NAME, task: "", status: "running", startedAt: now, updatedAt: now });
 		}
@@ -469,7 +471,6 @@ export default function (pi: ExtensionAPI) {
 		}
 		// The child is handed this session's state as it is now. Nothing is taken from the
 		// environment this process was started with.
-		const state = processState();
 		const childMode = state.mode && definition.permissionMode ? stricterMode(state.mode, definition.permissionMode) : (state.mode ?? definition.permissionMode);
 		const inherited = { ...process.env };
 		for (const name of HARNESS_STATE_VARIABLES) delete inherited[name];
@@ -820,8 +821,10 @@ export default function (pi: ExtensionAPI) {
 		});
 	}
 
-	pi.on("session_start", (_event, ctx) => {
+	pi.on("session_start", (event, ctx) => {
 		latestCtx = ctx;
+		state = enterSession(event, ctx.sessionManager);
+		if (!isSubagent()) teamDir = state.teamDir;
 		if (depth < MAX_DEPTH) registerAgentTool(discoverAgents(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted()));
 		// A subagent joins the team it was started in; the lead creates one on first use.
 		if (isSubagent()) watchOwnInbox();

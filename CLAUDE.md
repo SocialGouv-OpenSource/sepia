@@ -28,8 +28,9 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 550 unit tests, 90 real pi sessions); the 128
-mutations of `test/mutations.mjs` killed in one full pass; the TUI driven through tmux (mode cycling, permission dialog and
+Verified here: `task check` green (types, 561 unit tests, 92 real pi sessions); the
+mutations of `test/mutations.mjs` killed (128 in one full pass, the 13 that came with the
+per-conversation state each on its own); the TUI driven through tmux (mode cycling, permission dialog and
 its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
 through the web tools on the live network; `task egress`: no connection attempt at an
 interactive start, where pi alone makes six (pi.dev, the npm registry).
@@ -39,7 +40,8 @@ Not verified, because no credentials were available:
 - the logins and the model ids of the five subscriptions;
 - a real browser action through Playwright (the server connects and lists its tools);
 - typed classifier models (`classify()`), which no test reaches;
-- the options of `tree` in the read-only table: the parity test skips a program that is not installed.
+- the options of `tree` in the read-only table: the parity test skips a program that is not installed;
+- pi-claw inside a program that embeds pi (pi-gui): the launcher and the per-conversation state are unit-tested, the app itself has not been run.
 
 ## Locked decisions
 
@@ -148,6 +150,9 @@ Known and still open:
 - In an e2e script, `echo` repeats the latest user-side text, which for a subagent is its task. `echoResult` repeats the latest tool result.
 - pi prepares every tool call of an assistant message before it runs the first one. A hook cannot wait for an earlier call of the same batch: it would never come.
 - `PI_OFFLINE` set to any value, `0` included, means offline.
+- pi loads each extension entry as a module of its own: a variable of a module under `shared/` is not shared between the permission and the subagent extension. What they share goes through `globalThis`, in `shared/state.ts`.
+- A program that embeds pi runs every conversation in one process, and re-runs the extension factories on each reload. State is kept per conversation, attached to the `ctx.sessionManager` object (same across a reload, new for each session) and handed to the session that replaces it; nothing else pi gives an extension identifies a conversation.
+- Inside such a program `process.execPath` is the program itself. `piInvocation` starts the `pi` on PATH there; it tells pi from a host by `PI_CODING_AGENT=true`, which every entry point of pi sets on its own process.
 - In RPC mode pi asks pi.dev for model catalogs before it loads any package: `extensions/offline.ts` is too late for a pi that another program starts. Subagents inherit the variable from the session that starts them.
 - The e2e harness sets `PI_OFFLINE=1` for every session; `test/e2e/egress.e2e.ts` removes it to see what would leave.
 

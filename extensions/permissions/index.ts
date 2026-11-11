@@ -31,7 +31,7 @@ import { Type } from "typebox";
 import { readFileSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isSubagent } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
-import { MODE_FILE, processState, publishMode } from "../shared/state.ts";
+import { enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { pages, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
 import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
@@ -184,6 +184,8 @@ export default function (pi: ExtensionAPI) {
 	const outputFiles = new Set<string>();
 	/** Calls let through and not finished yet; the value says whether it is a shell command that changes state. */
 	const inFlight = new Map<string, boolean>();
+	/** What this conversation keeps across /new, /resume and /reload. Set when the session starts. */
+	let state: SessionState = { mode: undefined, sessionAllow: [], teamDir: undefined };
 	const sessionAllow: Rule[] = [];
 	let consecutiveBlocks = 0;
 	let totalBlocks = 0;
@@ -202,7 +204,7 @@ export default function (pi: ExtensionAPI) {
 
 	/** The team directory this session publishes to or follows, if it has one. */
 	function teamDirectory(): string | undefined {
-		return isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;
+		return isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : state.teamDir;
 	}
 
 	function engineEnv(ctx: ExtensionContext): EngineEnv {
@@ -324,7 +326,6 @@ export default function (pi: ExtensionAPI) {
 
 	function setMode(next: Mode, ctx: ExtensionContext, persist = true): void {
 		mode = next;
-		const state = processState();
 		state.mode = next;
 		// Subagents started from now on are handed this mode; the ones already running follow
 		// it through the team directory this session created.
@@ -358,7 +359,7 @@ export default function (pi: ExtensionAPI) {
 
 	function startupMode(reason: string, ctx: ExtensionContext): Mode {
 		// Within one process the user's last choice survives /new, /resume and /reload.
-		const current = processState().mode;
+		const current = state.mode;
 		if (reason !== "startup" && current) return current;
 		// Only a subagent takes its mode from the environment: its caller put it there.
 		const inherited = isSubagent() ? process.env[ENV_PERMISSION_MODE] : undefined;
@@ -384,7 +385,7 @@ export default function (pi: ExtensionAPI) {
 		// "For this session" grants last as long as the session: a reload keeps them, a new or
 		// resumed session starts without. A subagent starts with the grants of its caller.
 		sessionAllow.length = 0;
-		const state = processState();
+		state = enterSession(event, ctx.sessionManager);
 		if (event.reason === "reload") {
 			sessionAllow.push(...parseRules(state.sessionAllow));
 		} else {
@@ -403,6 +404,10 @@ export default function (pi: ExtensionAPI) {
 		}
 		totalBlocks = 0;
 		setMode(startupMode(event.reason, ctx), ctx, false);
+	});
+
+	pi.on("session_shutdown", (event, ctx) => {
+		leaveSession(event, ctx.sessionManager);
 	});
 
 	pi.on("before_agent_start", (event) => {
@@ -455,7 +460,7 @@ export default function (pi: ExtensionAPI) {
 		if (action === "once") return undefined;
 		if (suggestedRule && (action === "session" || action === "save")) {
 			sessionAllow.push(parseRule(suggestedRule));
-			processState().sessionAllow = sessionAllow.map((rule) => rule.raw);
+			state.sessionAllow = sessionAllow.map((rule) => rule.raw);
 			if (action === "save") {
 				const file = userConfigPath(getAgentDir());
 				try {

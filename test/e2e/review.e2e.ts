@@ -388,6 +388,27 @@ describe("calls sent in one batch", () => {
 	});
 });
 
+describe("a conversation and the sessions that replace one another in it", () => {
+	it("keeps the mode the user chose when a new session replaces the current one", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ tool: "write", args: { path: "after-new.txt", content: "x" } }, say("done")] } });
+		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits"]);
+		try {
+			await session.prompt("/permissions plan");
+			await (session as unknown as { process: { request(command: Record<string, unknown>): Promise<unknown> } }).process.request({ type: "new_session" });
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults[0].text, /Read-only mode/);
+			assert.equal(existsSync(path.join(sandbox.project, "after-new.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("is run by a process that says it is pi, which is how a subagent knows what to start", async () => {
+		const run = await runSession({ script: { lead: [bash("echo pi=$PI_CODING_AGENT"), say("done")] }, args: ["--permission-mode", "bypass"] });
+		assert.match(run.toolResults[0].text, /pi=true/);
+	});
+});
+
 describe("calls that follow one another", () => {
 	it("lets a script run a state-changing command and then another call, once the first has finished", async () => {
 		const code = 'await tools.bash({ command: "mkdir made-by-script" });\nawait tools.bash({ command: "ls" });\nawait tools.bash({ command: "mkdir second-by-script" });\nreturn "script finished";';
