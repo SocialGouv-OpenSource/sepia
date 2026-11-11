@@ -28,9 +28,8 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 561 unit tests, 92 real pi sessions); the
-mutations of `test/mutations.mjs` killed (128 in one full pass, the 13 that came with the
-per-conversation state each on its own); the TUI driven through tmux (mode cycling, permission dialog and
+Verified here: `task check` green (types, 561 unit tests, 92 real pi sessions); the 140
+mutations of `test/mutations.mjs` killed in one full pass; the TUI driven through tmux (mode cycling, permission dialog and
 its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
 through the web tools on the live network; `task egress`: no connection attempt at an
 interactive start, where pi alone makes six (pi.dev, the npm registry).
