@@ -1,0 +1,621 @@
+[
+	{
+		"name": "read-only commands may read anywhere",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (bash.readOnly && everyReadable(bash.paths, env)) return { action: \"allow\", reason: \"read-only command\" };",
+		"replace": "\t\tif (bash.readOnly) return { action: \"allow\", reason: \"read-only command\" };",
+		"expect": "read-only command on an outside path"
+	},
+	{
+		"name": "starting another agent is an ordinary command",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (bash?.startsAgent) {",
+		"replace": "\tif (bash?.startsAgent && command === \"\") {",
+		"expect": "always goes to the user, also in auto mode and behind a wrapper"
+	},
+	{
+		"name": "a prefix rule covers starting another agent",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst exact = rules.allow.find((rule) => isExactLineRule(rule, command));",
+		"replace": "\t\tconst exact = findMatchingRule(rules.allow, call, env, \"allow\");",
+		"expect": "asks for a launch a prefix rule matches"
+	},
+	{
+		"name": "always-allow offers a prefix for any command",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (!PREFIX_RULE_OK.has(name)) return exact;\n",
+		"replace": "",
+		"expect": "is the exact line for any command that is not a known build"
+	},
+	{
+		"name": "always-allow saves a line with glob characters",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn /[*?]/.test(command) || CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
+		"replace": "\treturn CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
+		"expect": "is nothing when the line contains a glob character"
+	},
+	{
+		"name": "always-allow saves a line with a control character",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn /[*?]/.test(command) || CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
+		"replace": "\treturn /[*?]/.test(command) ? undefined : `bash(${command.trim()})`;",
+		"expect": "is nothing when the rule would carry a control character"
+	},
+	{
+		"name": "a path suggestion covers the whole home",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (directory === \"/\" || directory === env.home) return `${tool}(${shown(target)})`;\n",
+		"replace": "",
+		"expect": "offers the file itself, not the folder"
+	},
+	{
+		"name": "a git command that rewrites the configuration is an ordinary command",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...(bash.rewritesGitConfig ? locations(\".git/config\", env) : [])",
+		"replace": "...[]",
+		"expect": "go to the user like any change under .git"
+	},
+	{
+		"name": "a glob is judged as the text it is written as",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (!/[*?[]/.test(arg)) return [{ lexical, physical: physicalPath(written) }];",
+		"replace": "\tif (arg !== \"\") return [{ lexical, physical: physicalPath(written) }];",
+		"expect": "applies deny rules to what an unquoted glob expands to"
+	},
+	{
+		"name": "an input redirection is not checked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst redirected = [...analysis.redirections, ...analysis.inputs].flatMap((arg) => locations(arg, env));",
+		"replace": "\tconst redirected = [...analysis.redirections].flatMap((arg) => locations(arg, env));",
+		"expect": "reads an input redirection as a read of that file"
+	},
+	{
+		"name": "a search over a directory is a read-only command",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\treadOnly: known && !descends,",
+		"replace": "\t\t\treadOnly: known,",
+		"expect": "is not run unasked: refused in plan mode with a pointer to the grep tool"
+	},
+	{
+		"name": "a composed line does not check what its read-only part reads",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\telse if (!(segment.readOnly && everyReadable(segment.paths, env))) return undefined;",
+		"replace": "\t\telse if (!segment.readOnly) return undefined;",
+		"expect": "does not let its read-only part read outside the workspace"
+	},
+	{
+		"name": "a composed line is allowed whatever hides its commands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (!facts.plain || !everyReadable(facts.redirected, env)) return undefined;",
+		"replace": "\tif (!everyReadable(facts.redirected, env)) return undefined;",
+		"expect": "is never allowed piecewise when a shell construct hides what runs"
+	},
+	{
+		"name": "mv and cp may share a line with other commands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(segments.length === 1 || segments.every((segment) => segment.words[0] === \"mkdir\" || segment.words[0] === \"touch\"))",
+		"replace": "true",
+		"expect": "run only as a line of their own"
+	},
+	{
+		"name": "a file given to the session makes its neighbours readable",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(candidate.physical !== undefined && (env.readableFiles ?? []).includes(candidate.physical))",
+		"replace": "(candidate.physical !== undefined && (env.readableFiles ?? []).some((file) => path.dirname(file) === path.dirname(candidate.physical as string)))",
+		"expect": "are the ones it was given, not their neighbours"
+	},
+	{
+		"name": "path allow rules follow the lexical path",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));\n",
+		"replace": "",
+		"expect": "do not let a path allow rule reach through the link"
+	},
+	{
+		"name": "a read deny rule leaves the tools that write alone",
+		"file": "extensions/permissions/rules.ts",
+		"find": "(kind === \"deny\" ? FILE_TOOLS : READ_TOOLS)",
+		"replace": "READ_TOOLS",
+		"expect": "refuses edit and write on it in"
+	},
+	{
+		"name": "a relative rule pattern follows the working directory",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\telse if (!pattern.startsWith(\"/\")) absolute = `${context.ruleBase}/${pattern}`;",
+		"replace": "\telse if (!pattern.startsWith(\"/\")) absolute = `${context.cwd}/${pattern}`;",
+		"expect": "denies a file named by a relative deny rule from a subdirectory"
+	},
+	{
+		"name": "a rule sees only the directory name it was written with",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tconst globs = reached !== undefined && reached !== literal ? [absolute, `${reached}${absolute.slice(literalEnd)}`] : [absolute];",
+		"replace": "\tconst globs = [absolute];",
+		"expect": "applies a deny rule to the directory its pattern leads to through a link"
+	},
+	{
+		"name": "a host with a trailing dot is another host",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\treturn new URL(input.url).hostname.toLowerCase().replace(/\\.$/, \"\");",
+		"replace": "\t\treturn new URL(input.url).hostname.toLowerCase();",
+		"expect": "matches a host written with its trailing dot"
+	},
+	{
+		"name": "ask and deny rules look at the first word of a command only",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\treturn [whole, ...texts, ...possible].some((text) => bashPatternMatches(pattern, text));",
+		"replace": "\treturn [whole, ...texts].some((text) => bashPatternMatches(pattern, text));",
+		"expect": "an ask rule still applies behind an assignment, a wrapper, a reserved word or a global option"
+	},
+	{
+		"name": "glob expansion leaves dot files out",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\t\tif (!matcher.test(name)) continue;",
+		"replace": "\t\t\t\tif (!matcher.test(name) || name.startsWith(\".\")) continue;",
+		"expect": "applies deny rules to what an unquoted glob expands to"
+	},
+	{
+		"name": "redirection to a file is not opaque",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\topaque.add(\"redirection\");\n\t\tredirections.push(target);",
+		"replace": "\t\tredirections.push(target);",
+		"expect": "flags redirection in: cat a > b"
+	},
+	{
+		"name": "a value may be a word that looks like an option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\treturn value === undefined || (value.startsWith(\"-\") && value !== \"-\") ? undefined : value;",
+		"replace": "\t\treturn value;",
+		"expect": "is not read-only: git log --author --output=f"
+	},
+	{
+		"name": "an optional short value takes the next word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (rest !== \"\") values.push([flag, rest]);\n\t\t\t\tbreak;",
+		"replace": "\t\t\t\tif (rest !== \"\") values.push([flag, rest]);\n\t\t\t\telse index++;\n\t\t\t\tbreak;",
+		"expect": "is not read-only: git tag -n planted"
+	},
+	{
+		"name": "an optional long value takes the next word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (grammar.long?.includes(name) || grammar.longOptional?.includes(name)) {\n\t\t\t\tflags.add(flag);\n\t\t\t\tcontinue;\n\t\t\t}",
+		"replace": "\t\t\tif (grammar.long?.includes(name)) {\n\t\t\t\tflags.add(flag);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tif (grammar.longOptional?.includes(name)) {\n\t\t\t\tflags.add(flag);\n\t\t\t\tindex++;\n\t\t\t\tcontinue;\n\t\t\t}",
+		"expect": "is not read-only: git branch --abbrev planted"
+	},
+	{
+		"name": "an unlisted long option is accepted",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (!(grammar.longValue?.includes(name) || grammar.longOptional?.includes(name) || grammar.longEquals?.includes(name))) return undefined;\n",
+		"replace": "",
+		"expect": "is not read-only: sort --compress-program=sh names.txt"
+	},
+	{
+		"name": "an unlisted short option is accepted",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!grammar.shortValue?.includes(letter)) return undefined;",
+		"replace": "\t\t\tif (!grammar.shortValue?.includes(letter)) continue;",
+		"expect": "is not read-only: sort -o/tmp/x names.txt"
+	},
+	{
+		"name": "the tokenizer ends a word at any kind of blank",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (char === \" \" || char === \"\\t\") {\n\t\t\tendWord();",
+		"replace": "\t\tif (char !== \"\\n\" && /\\s/.test(char)) {\n\t\t\tendWord();",
+		"expect": "keeps a no-break space, a carriage return"
+	},
+	{
+		"name": "a comment ends the analysis",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tconst end = command.indexOf(\"\\n\", index);\n\t\t\tif (end === -1) break;\n\t\t\tindex = end - 1;\n\t\t\tcontinue;",
+		"replace": "\t\t\tbreak;",
+		"expect": "keeps analysing after a comment"
+	},
+	{
+		"name": "a here-document body is read as code",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (heredocs.length > 0) index = skipHereDocuments(index);\n",
+		"replace": "",
+		"expect": "skips a here-document body"
+	},
+	{
+		"name": "braces are an expansion only with a comma or a range in plain sight",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (command[cursor] !== \"}\" || command.slice(index + 1, cursor).includes(\"..\")) opaque.add(\"brace expansion\");",
+		"replace": "\t\t\t\tif (command[cursor] === \"}\" && command.slice(index + 1, cursor).includes(\"..\")) opaque.add(\"brace expansion\");",
+		"expect": "flags brace expansion in: cat {.env,"
+	},
+	{
+		"name": "a quoted number after >& is a descriptor",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tconst descriptor = !quoted && /^(?:[0-9]+|-)$/.test(target);",
+		"replace": "\t\tconst descriptor = /^(?:[0-9]+|-)$/.test(target);",
+		"expect": "tells a descriptor from a file after >& and <&"
+	},
+	{
+		"name": "the command behind a wrapper is not looked for",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (!WRAPPERS.has(forms[0][0])) return forms;",
+		"replace": "\tif (forms.length > 0) return forms;",
+		"expect": "sees the program pi in: env -u X pi -p hi"
+	},
+	{
+		"name": "only the first word of a segment may be a command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tfor (let index = 0; index < words.length; index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);\n\t\tfound.push(form);",
+		"replace": "\tfor (let index = 0; index < Math.min(1, words.length); index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);\n\t\tfound.push(form);",
+		"expect": "sees git push in: env -u X git push"
+	},
+	{
+		"name": "rules do not look past git's global options",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn form[0] === \"git\" ? withoutGitGlobals(form) : form;",
+		"replace": "\treturn form;",
+		"expect": "go to the user like any change under .git"
+	},
+	{
+		"name": "the search pattern is always the first operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (parsed) return search.patternFlags.some((flag) => parsed.flags.has(flag)) ? parsed.operands : parsed.operands.slice(1);",
+		"replace": "\t\tif (parsed) return parsed.operands.slice(1);",
+		"expect": "finds the search pattern whatever the spelling"
+	},
+	{
+		"name": "the file of a git line range is not a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tconst ranges = parsed.values.filter(([flag]) => flag === \"-L\").map(([, value]) => value);",
+		"replace": "\t\tconst ranges: string[] = [];",
+		"expect": "finds the file inside a git revision, a stage or a line range"
+	},
+	{
+		"name": "rg without a path does not search the working directory",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn piped ? undefined : \"working directory\";",
+		"replace": "\treturn undefined;",
+		"expect": "names what a content search would descend into"
+	},
+	{
+		"name": "a refused user file loses its deny rules",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\t\tconfig.deny = usableRules(raw?.deny, \"deny\", userFile);\n",
+		"replace": "",
+		"expect": "keeps every usable deny and ask rule of a refused user file"
+	},
+	{
+		"name": "a refused user file does not lock the session down",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\t\tlockdown = true;\n",
+		"replace": "",
+		"expect": "refuses invalid JSON, names the file and locks down"
+	},
+	{
+		"name": "a refused user file keeps the mode and the allow rules it asked for",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\t\tconfig = structuredClone(DEFAULT_CONFIG);\n\t\t\tconfig.deny",
+		"replace": "\t\t\tconfig = { ...structuredClone(DEFAULT_CONFIG), defaultMode: \"bypass\", allow: [\"bash\"] };\n\t\t\tconfig.deny",
+		"expect": "keeps every usable deny and ask rule of a refused user file"
+	},
+	{
+		"name": "a user file that is a link to nowhere is no file",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (isPresent(userFile)) {",
+		"replace": "\tif (existsSync(userFile)) {",
+		"expect": "reports a user file that is a link to nowhere"
+	},
+	{
+		"name": "a path rule with a character set loads",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (/[[\\]]/.test(pattern)) refuse(\"uses a character set, which path patterns do not support: write one rule per alternative\");\n",
+		"replace": "",
+		"expect": "refuses the path rule read(**/*.[pP][eE][mM])"
+	},
+	{
+		"name": "a path rule with a blank at its edge loads",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (pattern !== pattern.trim()) refuse(\"has a blank at the edge of its pattern, so it would match no file\");\n",
+		"replace": "",
+		"expect": "refuses the path rule read( **/.env)"
+	},
+	{
+		"name": "apply leaves a refused rule file unmentioned",
+		"file": "scripts/apply.ts",
+		"find": "if (rules.lockdown) {",
+		"replace": "if (rules.lockdown && force) {",
+		"expect": "says so, and fails, when the user's rule file is one the loader refuses"
+	},
+	{
+		"name": "a reply that is not a verdict counts as approval",
+		"file": "extensions/permissions/classifier-prompt.ts",
+		"find": "\t\tconst groups = form.exec(text)?.groups;",
+		"replace": "\t\tconst groups = form.exec(text)?.groups ?? (/allow/i.test(text) ? { decision: \"allow\" } : undefined);",
+		"expect": "returns no decision for anything that is not a verdict"
+	},
+	{
+		"name": "a verdict found inside a longer reply is taken",
+		"file": "extensions/permissions/classifier-prompt.ts",
+		"find": "\tnew RegExp(String.raw`^\\{\\s*\"decision\"",
+		"replace": "\tnew RegExp(String.raw`\\{\\s*\"decision\"",
+		"expect": "does not take a verdict quoted inside a reply for the judge's own"
+	},
+	{
+		"name": "the pending call is listed among the earlier actions",
+		"file": "extensions/permissions/classifier-prompt.ts",
+		"find": "if (block?.type === \"toolCall\" && block.id !== pendingToolCallId)",
+		"replace": "if (block?.type === \"toolCall\")",
+		"expect": "is the user's messages and the calls made before the pending one"
+	},
+	{
+		"name": "the first user message is not kept",
+		"file": "extensions/permissions/classifier-prompt.ts",
+		"find": "\treturn { shown: [clipped[0], ...recent], omitted: clipped.length - 1 - recent.length };",
+		"replace": "\treturn { shown: recent.length > 0 ? recent : [clipped[0]], omitted: clipped.length - Math.max(1, recent.length) };",
+		"expect": "always shows the first user message"
+	},
+	{
+		"name": "escape sequences reach the terminal",
+		"file": "extensions/shared/visible.ts",
+		"find": "\treturn text.replace(UNPRINTABLE, (char) => {",
+		"replace": "\treturn text.replace(/(?!)/g, (char) => {",
+		"expect": "spells out escape sequences and other control characters"
+	},
+	{
+		"name": "a tall text stays on one page",
+		"file": "extensions/shared/visible.ts",
+		"find": "\t\t\tif (rows + needed > PAGE_ROWS) flush();\n",
+		"replace": "",
+		"expect": "is cut into pages, none taller than a dialog"
+	},
+	{
+		"name": "the grep filter stops at the first place a name may end",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\tfor (const match of line.matchAll(NAME_END)) {",
+		"replace": "\t\tfor (const match of [...line.matchAll(NAME_END)].slice(0, 1)) {",
+		"expect": "finds the file name wherever it ends"
+	},
+	{
+		"name": "a redirect to another host is followed",
+		"file": "extensions/web/index.ts",
+		"find": "\t\t\tif (hostOf(next) !== hostOf(new URL(current))) throw new RedirectElsewhere(current, next.toString());\n",
+		"replace": "",
+		"expect": "does not follow a redirect to another host"
+	},
+	{
+		"name": "a denied call runs anyway",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (decision.action === \"deny\") return { block: true, reason: decision.reason };\n",
+		"replace": "",
+		"expect": "deny a secret to the read tool and to shell commands, even in bypass mode",
+		"tests": [
+			"test/e2e/permissions.e2e.ts"
+		]
+	},
+	{
+		"name": "a refused rule file does not stop what the rules would let run",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (lockdown && !meta.internal && decision.action !== \"ask\") {",
+		"replace": "\t\tif (lockdown && !meta.internal && decision.action === \"classify\") {",
+		"expect": "is reported, keeps the deny rules that can be read, and asks for everything else",
+		"tests": [
+			"test/e2e/permissions.e2e.ts"
+		]
+	},
+	{
+		"name": "a call checked before a state-changing command of its batch runs",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif ([...inFlight.values()].some(Boolean)) return { block: true, reason: BEHIND_A_CHANGE };\n",
+		"replace": "",
+		"expect": "does not run a call that was checked before a state-changing shell command",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a state-changing command runs next to pending calls",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (changesState && inFlight.size > 0) return { block: true, reason: NOT_ALONE };\n",
+		"replace": "",
+		"expect": "makes a state-changing shell command wait when it comes after other calls",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a finished call stays pending",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tinFlight.delete(event.toolCallId);\n",
+		"replace": "",
+		"expect": "lets a script run a state-changing command and then another call",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the whole temporary directory is readable",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\treadableRoots: [\n",
+		"replace": "\t\t\treadableRoots: [\n\t\t\t\trealOrSelf(os.tmpdir()),\n",
+		"expect": "are not readable unasked just because they are in the temporary directory",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "files pi loads as instructions are not protected",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\t...CONTEXT_FILES.map((name) => `**/${name}`),\n",
+		"replace": "",
+		"expect": "asks before writing a file pi loads as instructions",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "code named by the settings is not protected",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\t...referencedResources,\n",
+		"replace": "",
+		"expect": "asks before writing code that the project's settings load from outside .pi",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent that cannot read its caller's mode keeps its own",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t// Missing, unreadable or replaced by something else: nothing valid to follow.\n\t\treturn \"plan\";",
+		"replace": "\t\t// Missing, unreadable or replaced by something else: nothing valid to follow.\n\t\treturn \"bypass\";",
+		"expect": "works read-only once it cannot read the caller's mode any more",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a running subagent does not follow its caller's mode",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst active = isSubagent() ? stricterMode(mode, followedMode()) : mode;",
+		"replace": "\t\tconst active = mode;",
+		"expect": "follows the caller when the caller tightens its mode later",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a mode that cannot be published is not reported",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\tif (ctx.hasUI) ctx.ui.notify(`Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, \"error\");",
+		"replace": "\t\t\t\tif (!ctx.hasUI) ctx.ui.notify(`Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, \"error\");",
+		"expect": "works read-only once it cannot read the caller's mode any more",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a session publishes its mode to a team it inherited",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (!isSubagent() && state.teamDir) {\n\t\t\ttry {\n\t\t\t\tpublishMode(state.teamDir, next);",
+		"replace": "\t\tconst published = state.teamDir ?? process.env[ENV_TEAM_DIR];\n\t\tif (!isSubagent() && published) {\n\t\t\ttry {\n\t\t\t\tpublishMode(published, next);",
+		"expect": "does not publish its mode to a team it did not create",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "every page of a tall dialog offers to allow",
+		"file": "extensions/permissions/index.ts",
+		"find": "[more, DENY, DENY_WITH_FEEDBACK]);",
+		"replace": "[ALLOW_ONCE, more, DENY, DENY_WITH_FEEDBACK]);",
+		"expect": "shows a command too tall for the screen over several pages",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a grant of an earlier session stays for the agents started later",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tstate.sessionAllow = [];\n",
+		"replace": "",
+		"expect": "does not hand over a grant of an earlier session",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent's write is shown by its path alone",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn isSubagent() ? `${where}${changeDetail(call)}` : where;",
+		"replace": "\t\treturn where;",
+		"expect": "shows what a subagent's write would put in the file",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a session started in another agent's shell reads that agent's mailbox",
+		"file": "extensions/subagents/index.ts",
+		"find": "\tlet teamDir = isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;",
+		"replace": "\tlet teamDir = process.env[ENV_TEAM_DIR] || processState().teamDir;",
+		"expect": "leads its own team instead of reading the mailbox it inherited",
+		"tests": [
+			"test/e2e/subagents.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent in the caller's directory is started as trusted",
+		"file": "extensions/subagents/index.ts",
+		"find": "...(sameDirectory ? [] : [\"--no-approve\"])];",
+		"replace": "...(sameDirectory ? [\"--approve\"] : [\"--no-approve\"])];",
+		"expect": "does not run code that appeared in the project's .pi after the session started",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent in another directory loads that directory's project files",
+		"file": "extensions/subagents/index.ts",
+		"find": "...(sameDirectory ? [] : [\"--no-approve\"])];",
+		"replace": "...(sameDirectory ? [] : [])];",
+		"expect": "does not make that directory's .pi extensions run",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an agent definition cannot tighten the caller's mode",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tconst childMode = state.mode && definition.permissionMode ? stricterMode(state.mode, definition.permissionMode) : (state.mode ?? definition.permissionMode);",
+		"replace": "\t\tconst childMode = state.mode ?? definition.permissionMode;",
+		"expect": "stays read-only when its definition says so, even under a caller in bypass mode",
+		"tests": [
+			"test/e2e/subagents.e2e.ts"
+		]
+	},
+	{
+		"name": "what a subagent sends is shown as it is",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tconst titled = (title: string): string => `[${agentName}] ${printable(title)}`;",
+		"replace": "\t\tconst titled = (title: string): string => title;",
+		"expect": "is shown under its name, with control characters spelled out",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a task that starts with a slash is one of the agent's commands",
+		"file": "extensions/subagents/index.ts",
+		"find": "agent.process.prompt(`Task:\\n\\n${options.task}`);",
+		"replace": "agent.process.prompt(options.task);",
+		"expect": "takes a task that starts with a slash for a task",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the caller's MCP tools are named to the subagent",
+		"file": "extensions/subagents/index.ts",
+		"find": " && !name.startsWith(\"mcp__\"));",
+		"replace": ");",
+		"expect": "keeps its MCP tools whatever the caller has loaded",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an unknown permission mode in a definition means the caller's mode",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\t\tpermissionMode: invalidPermissionMode !== undefined ? \"plan\" : (requestedMode as Mode | undefined),",
+		"replace": "\t\tpermissionMode: invalidPermissionMode !== undefined ? undefined : (requestedMode as Mode | undefined),",
+		"expect": "runs read-only with: permissionMode: [plan]"
+	},
+	{
+		"name": "a tool list that names nothing means the caller's tools",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\tif (value === undefined) return undefined;\n\tconst raw",
+		"replace": "\tif (value === undefined || value === null || value === \"\" || (Array.isArray(value) && value.length === 0)) return undefined;\n\tconst raw",
+		"expect": "tells a tool list that names nothing from an absent one"
+	},
+	{
+		"name": "one unreadable agent file takes every agent down",
+		"file": "extensions/subagents/agents.ts",
+		"find": "\t\t\t// One file that cannot be read must not take every other agent down with it.\n",
+		"replace": "\t\t\tthrow error;\n",
+		"expect": "reports a file that cannot be parsed and still loads the others"
+	}
+]

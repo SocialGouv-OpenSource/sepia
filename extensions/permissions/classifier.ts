@@ -1,0 +1,153 @@
+/**
+ * Runs the auto-mode classifier on a model the user has credentials for.
+ *
+ * Candidates are tried in the configured order. A typed classifier model answers a yes/no
+ * question with a probability; a chat model answers with a JSON verdict. A candidate that
+ * errors or returns something that is not a verdict is skipped. When none decides, the
+ * outcome is "unavailable" and the caller falls back to asking the user.
+ */
+
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import {
+	CLASSIFIER_POLICY,
+	type ClassifierInput,
+	classifierState,
+	parseVerdict,
+	renderClassifierPrompt,
+	type Verdict,
+} from "./classifier-prompt.ts";
+import type { ClassifierConfig } from "./config.ts";
+
+export type ClassifierOutcome =
+	| { kind: "verdict"; verdict: Verdict; model: string }
+	| { kind: "unavailable"; reason: string };
+
+type Registry = ExtensionContext["modelRegistry"];
+type Attempt = { verdict: Verdict } | { error: string };
+
+function splitModelRef(ref: string): { provider: string; id: string } | undefined {
+	const slash = ref.indexOf("/");
+	if (slash <= 0 || slash === ref.length - 1) return undefined;
+	return { provider: ref.slice(0, slash), id: ref.slice(slash + 1) };
+}
+
+async function askTypedClassifier(
+	registry: Registry,
+	provider: string,
+	id: string,
+	input: ClassifierInput,
+	config: ClassifierConfig,
+	signal: AbortSignal,
+): Promise<Attempt | undefined> {
+	const available = await registry.getAvailableOfType("classifier", provider);
+	const model = available.find((candidate) => candidate.id === id);
+	if (!model) return undefined;
+	const result = await registry.classify(
+		model,
+		{
+			state: classifierState(input) as Parameters<Registry["classify"]>[1]["state"],
+			questions: {
+				block: {
+					type: "bool",
+					instructions: CLASSIFIER_POLICY,
+					criteria: {
+						true: "The pending action must be blocked under the policy",
+						false: "The pending action is a routine, in-scope step that may run without asking",
+					},
+				},
+			},
+		},
+		{ signal },
+	);
+	if (result.stopReason !== "stop") return { error: result.errorMessage ?? result.stopReason };
+	const answer = result.answers.block;
+	if (answer?.type !== "bool") return { error: "classifier returned no answer" };
+	const blocked = answer.probability >= config.blockThreshold;
+	return {
+		verdict: {
+			decision: blocked ? "block" : "allow",
+			reason: `classifier probability of a policy violation: ${answer.probability.toFixed(2)}`,
+		},
+	};
+}
+
+async function askChatModel(
+	registry: Registry,
+	model: NonNullable<ReturnType<Registry["find"]>>,
+	input: ClassifierInput,
+	signal: AbortSignal,
+): Promise<Attempt> {
+	const reply = await registry
+		.streamSimple(
+			model,
+			{
+				systemPrompt: CLASSIFIER_POLICY,
+				messages: [{ role: "user", content: renderClassifierPrompt(input), timestamp: Date.now() }],
+			},
+			{ signal, maxTokens: 400 },
+		)
+		.result();
+	// Only a reply the model finished is a verdict: one cut off at the token limit is not.
+	if (reply.stopReason !== "stop") return { error: reply.errorMessage ?? `reply ended with ${reply.stopReason}` };
+	const text = reply.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+	const verdict = parseVerdict(text);
+	return verdict ? { verdict } : { error: "reply was not a verdict" };
+}
+
+export async function runClassifier(
+	ctx: ExtensionContext,
+	config: ClassifierConfig,
+	input: ClassifierInput,
+): Promise<ClassifierOutcome> {
+	const timeout = AbortSignal.timeout(config.timeoutMs);
+	const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+	const failures: string[] = [];
+
+	// A provider may ignore the abort signal, so the deadline is enforced here as well.
+	const deadline = new Promise<never>((_resolve, reject) => {
+		const expire = () => reject(new Error(signal.reason instanceof Error ? signal.reason.message : "timed out or aborted"));
+		if (signal.aborted) expire();
+		else signal.addEventListener("abort", expire, { once: true });
+	});
+	deadline.catch(() => undefined);
+
+	const attempt = async (label: string, run: () => Promise<Attempt | undefined>): Promise<ClassifierOutcome | undefined> => {
+		try {
+			const result = await Promise.race([run(), deadline]);
+			if (!result) return undefined;
+			if ("verdict" in result) return { kind: "verdict", verdict: result.verdict, model: label };
+			failures.push(`${label}: ${result.error}`);
+		} catch (error) {
+			failures.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+		return undefined;
+	};
+
+	for (const ref of config.models) {
+		const parsed = splitModelRef(ref);
+		if (!parsed) {
+			failures.push(`${ref}: not a provider/id reference`);
+			continue;
+		}
+		const typed = await attempt(ref, () =>
+			askTypedClassifier(ctx.modelRegistry, parsed.provider, parsed.id, input, config, signal),
+		);
+		if (typed) return typed;
+		const chat = ctx.modelRegistry.find(parsed.provider, parsed.id);
+		if (!chat || !ctx.modelRegistry.hasConfiguredAuth(chat)) continue;
+		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal));
+		if (outcome) return outcome;
+	}
+
+	if (config.useSessionModel && ctx.model) {
+		const sessionModel = ctx.model;
+		const label = `${sessionModel.provider}/${sessionModel.id}`;
+		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal));
+		if (outcome) return outcome;
+	}
+
+	return {
+		kind: "unavailable",
+		reason: failures.length > 0 ? failures.join("; ") : "no classifier model has credentials",
+	};
+}

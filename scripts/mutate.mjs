@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+/**
+ * Mutation check: prove that the tests can fail.
+ *
+ * For every mutation in test/mutations.mjs: plant the defect in the source, run the tests,
+ * require that the named test goes red, then restore the file byte for byte. A mutation whose
+ * test stays green means the guard it removes is not actually tested.
+ *
+ * A mutation runs the unit tests unless it names its own test files in `tests`, as the ones
+ * that need a real pi session do.
+ *
+ * Usage: node scripts/mutate.mjs [filter]
+ */
+
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { mutations } from "../test/mutations.mjs";
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const filter = process.argv[2];
+const unitTests = readdirSync(path.join(root, "test"))
+	.filter((name) => name.endsWith(".test.ts"))
+	.map((name) => path.join("test", name));
+
+function failedTests(testFiles = unitTests) {
+	const run = spawnSync(process.execPath, ["--test", "--test-concurrency=4", "--test-reporter=tap", ...testFiles], {
+		cwd: root,
+		encoding: "utf8",
+		// A mutant that hangs a session should fail fast rather than wait out the normal timeout.
+		env: { ...process.env, PI_CLAW_E2E_TIMEOUT_MS: "20000" },
+	});
+	const failed = [...run.stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((match) => match[1]);
+	return { failed, crashed: run.status !== 0 && failed.length === 0, output: run.stdout + run.stderr };
+}
+
+let survivors = 0;
+const selected = mutations.filter((mutation) => !filter || mutation.name.includes(filter));
+
+// Every test file a selected mutation relies on must be green before anything is mutated.
+for (const files of new Set(selected.map((mutation) => JSON.stringify(mutation.tests ?? unitTests)))) {
+	const baseline = failedTests(JSON.parse(files));
+	if (baseline.failed.length > 0 || baseline.crashed) {
+		console.error(`Not green before mutating (${files}):\n${baseline.failed.join("\n") || baseline.output}`);
+		process.exit(2);
+	}
+}
+
+for (const mutation of selected) {
+	const file = path.join(root, mutation.file);
+	const original = readFileSync(file, "utf8");
+	const occurrences = original.split(mutation.find).length - 1;
+	if (occurrences !== 1) {
+		console.error(`✖ ${mutation.name}: expected exactly one occurrence of the text to mutate in ${mutation.file}, found ${occurrences}`);
+		survivors++;
+		continue;
+	}
+	let result;
+	try {
+		writeFileSync(file, original.replace(mutation.find, mutation.replace));
+		result = failedTests(mutation.tests);
+	} finally {
+		writeFileSync(file, original);
+	}
+	if (readFileSync(file, "utf8") !== original) {
+		console.error(`✖ ${mutation.name}: ${mutation.file} was not restored. Stopping.`);
+		process.exit(2);
+	}
+	const killers = result.failed.filter((name) => name.includes(mutation.expect));
+	if (result.crashed) {
+		console.error(`✖ ${mutation.name}: the mutant did not run (syntax or import error), so it proves nothing`);
+		survivors++;
+	} else if (killers.length === 0) {
+		console.error(`✖ ${mutation.name}: survived. No failing test matches "${mutation.expect}". Failed instead: ${result.failed.join(" | ") || "nothing"}`);
+		survivors++;
+	} else {
+		console.log(`✔ ${mutation.name}: killed by "${killers[0]}"`);
+	}
+}
+
+console.log(`\n${selected.length - survivors}/${selected.length} mutations killed`);
+process.exit(survivors === 0 ? 0 : 1);

@@ -1,0 +1,253 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { loadConfig, userConfigPath } from "../extensions/permissions/config.ts";
+import { htmlToText, parseDuckDuckGoResults } from "../extensions/web/html.ts";
+import {
+	createTeamDir,
+	isValidMemberName,
+	listMembers,
+	messageId,
+	sendMessage,
+	takeMessages,
+	type TeamMember,
+	watchInbox,
+	writeMember,
+} from "../extensions/subagents/team.ts";
+import { type Json, mergeMissing } from "../scripts/merge.ts";
+
+function member(name: string, status: TeamMember["status"] = "running"): TeamMember {
+	return { name, agent: "general", task: "", status, startedAt: Date.now(), updatedAt: Date.now() };
+}
+
+function team(...names: string[]): string {
+	const dir = createTeamDir();
+	for (const name of names) writeMember(dir, member(name));
+	return dir;
+}
+
+describe("team mailbox", () => {
+	it("rejects names that could escape the team directory", () => {
+		for (const name of ["../x", "a/b", "..", "", ".hidden", "a b", "x".repeat(41), "a\\b", "a\0b"]) {
+			assert.equal(isValidMemberName(name), false, JSON.stringify(name));
+		}
+		const dir = team("lead");
+		assert.throws(() => sendMessage(dir, "lead", "../../etc", "x"), /Invalid agent name/);
+		assert.throws(() => sendMessage(dir, "../lead", "lead", "x"), /Invalid agent name/);
+		assert.throws(() => takeMessages(dir, "../lead"), /Invalid agent name/);
+		assert.throws(() => writeMember(dir, member("../evil")), /Invalid agent name/);
+		assert.deepEqual(readdirSync(path.dirname(dir)).filter((entry) => entry === "evil.json" || entry === "etc"), []);
+	});
+
+	it("delivers messages to the recipient only, oldest first, and only once", () => {
+		const dir = team("lead", "a", "b");
+		sendMessage(dir, "lead", "a", "first");
+		sendMessage(dir, "b", "a", "second");
+		sendMessage(dir, "lead", "b", "for b");
+		assert.deepEqual(
+			takeMessages(dir, "a").map((message) => [message.from, message.body]),
+			[
+				["lead", "first"],
+				["b", "second"],
+			],
+		);
+		assert.deepEqual(takeMessages(dir, "a"), []);
+		assert.deepEqual(
+			takeMessages(dir, "b").map((message) => message.body),
+			["for b"],
+		);
+	});
+
+	it("orders ids by time, then by the sender's sequence", () => {
+		// Both orders of the same-instant pair are built, so the check cannot pass by luck.
+		const late = messageId(1000, 7, 10, "b");
+		const early = messageId(1000, 7, 2, "z");
+		const before = messageId(999, 7, 99, "m");
+		const after = messageId(1001, 7, 1, "a");
+		assert.deepEqual([late, early, after, before].sort(), [before, early, late, after]);
+		assert.deepEqual([early, late, before, after].sort(), [before, early, late, after]);
+	});
+
+	it("keeps taken messages in an archive instead of deleting them", () => {
+		const dir = team("lead", "a");
+		const [sent] = sendMessage(dir, "lead", "a", "keep me");
+		takeMessages(dir, "a");
+		assert.equal(existsSync(path.join(dir, "read", "a", `${sent.id}.json`)), true);
+	});
+
+	it("refuses a recipient that is unknown or has ended, naming who is there", () => {
+		const dir = team("lead", "a");
+		writeMember(dir, member("gone", "stopped"));
+		writeMember(dir, member("broken", "failed"));
+		assert.throws(() => sendMessage(dir, "lead", "nobody", "x"), /No agent named "nobody".*Members: .*a/);
+		assert.throws(() => sendMessage(dir, "lead", "gone", "x"), /Agent "gone" has ended \(stopped\)/);
+		assert.throws(() => sendMessage(dir, "lead", "broken", "x"), /Agent "broken" has ended \(failed\)/);
+	});
+
+	it("broadcasts to every live member except the sender", () => {
+		const dir = team("lead", "a", "b");
+		writeMember(dir, member("idle-one", "idle"));
+		writeMember(dir, member("gone", "stopped"));
+		const recipients = sendMessage(dir, "a", "*", "hello all").map((message) => message.to);
+		assert.deepEqual(recipients.sort(), ["b", "idle-one", "lead"]);
+		assert.deepEqual(takeMessages(dir, "a"), []);
+	});
+
+	it("lists members in the order they joined", () => {
+		const dir = createTeamDir();
+		writeMember(dir, { ...member("second"), startedAt: 2 });
+		writeMember(dir, { ...member("first"), startedAt: 1 });
+		assert.deepEqual(
+			listMembers(dir).map((entry) => entry.name),
+			["first", "second"],
+		);
+	});
+
+	it("hands arriving messages to a watcher, including ones sent before it started", async () => {
+		const dir = team("lead", "a");
+		sendMessage(dir, "lead", "a", "early");
+		const received: string[] = [];
+		const stop = watchInbox(dir, "a", (messages) => received.push(...messages.map((message) => message.body)), 50);
+		try {
+			sendMessage(dir, "lead", "a", "late");
+			const deadline = Date.now() + 5000;
+			while (received.length < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.deepEqual(received, ["early", "late"]);
+		} finally {
+			stop();
+		}
+	});
+});
+
+describe("mergeMissing", () => {
+	const defaults: Json = {
+		defaultTools: ["+grep", "+find"],
+		enableInstallTelemetry: false,
+		mcpServers: { playwright: { command: "npx", args: ["-y", "@playwright/mcp@1"] } },
+		classifier: { models: ["a/b"], timeoutMs: 30000 },
+	};
+	const options = { setPaths: ["defaultTools"], unitPaths: ["mcpServers"] };
+
+	it("returns the defaults for a missing file", () => {
+		const { value, changes } = mergeMissing(defaults, undefined, options);
+		assert.deepEqual(value, defaults);
+		assert.deepEqual(changes, [{ path: "", kind: "added" }]);
+	});
+
+	it("adds missing keys and keeps every value the user set", () => {
+		const current: Json = { theme: "dark", enableInstallTelemetry: true, classifier: { timeoutMs: 5 } };
+		const { value, changes } = mergeMissing(defaults, current, options);
+		assert.deepEqual(value, {
+			theme: "dark",
+			enableInstallTelemetry: true,
+			classifier: { timeoutMs: 5, models: ["a/b"] },
+			defaultTools: ["+grep", "+find"],
+			mcpServers: { playwright: { command: "npx", args: ["-y", "@playwright/mcp@1"] } },
+		});
+		assert.deepEqual(
+			changes.map((change) => `${change.kind} ${change.path}`),
+			["added defaultTools", "kept enableInstallTelemetry", "added mcpServers", "added classifier.models", "kept classifier.timeoutMs"],
+		);
+	});
+
+	it("extends a set-like list without dropping or duplicating the user's entries", () => {
+		const { value } = mergeMissing(defaults, { defaultTools: ["+find", "-write"] }, options);
+		assert.deepEqual((value as { defaultTools: string[] }).defaultTools, ["+find", "-write", "+grep"]);
+	});
+
+	it("treats any other list as one value and leaves a different one alone", () => {
+		const { value, changes } = mergeMissing(defaults, { classifier: { models: ["x/y"] } }, options);
+		assert.deepEqual((value as { classifier: { models: string[] } }).classifier.models, ["x/y"]);
+		assert.ok(changes.some((change) => change.kind === "kept" && change.path === "classifier.models"));
+	});
+
+	it("keeps an existing unit whole instead of merging into it", () => {
+		const mine = { command: "bunx", args: ["@playwright/mcp"], env: { DEBUG: "1" } };
+		const { value, changes } = mergeMissing(defaults, { mcpServers: { playwright: mine, other: { url: "https://x" } } }, options);
+		assert.deepEqual((value as { mcpServers: Json }).mcpServers, { playwright: mine, other: { url: "https://x" } });
+		assert.ok(changes.some((change) => change.kind === "kept" && change.path === "mcpServers.playwright"));
+	});
+
+	it("overwrites differing values only when forced, and never removes the user's own keys", () => {
+		const current: Json = { theme: "dark", enableInstallTelemetry: true, defaultTools: ["-write"] };
+		const { value, changes } = mergeMissing(defaults, current, { ...options, force: true });
+		const merged = value as { theme: string; enableInstallTelemetry: boolean; defaultTools: string[] };
+		assert.equal(merged.enableInstallTelemetry, false);
+		assert.equal(merged.theme, "dark");
+		assert.deepEqual(merged.defaultTools, ["-write", "+grep", "+find"]);
+		assert.ok(changes.some((change) => change.kind === "overwritten" && change.path === "enableInstallTelemetry"));
+	});
+
+	it("is idempotent and does not modify its arguments", () => {
+		const current: Json = { defaultTools: ["-write"] };
+		const snapshot = structuredClone(current);
+		const first = mergeMissing(defaults, current, options);
+		assert.deepEqual(current, snapshot);
+		const second = mergeMissing(defaults, first.value, options);
+		assert.deepEqual(second.value, first.value);
+		assert.deepEqual(
+			second.changes.filter((change) => change.kind !== "kept"),
+			[],
+		);
+	});
+});
+
+describe("applying the defaults to an agent directory", () => {
+	const apply = (agentDir: string) =>
+		spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "scripts", "apply.ts")], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir } });
+
+	it("ends with a rule file the loader accepts", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const run = apply(agentDir);
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(loadConfig(userConfigPath(agentDir), undefined).lockdown, false);
+	});
+
+	it("says so, and fails, when the user's rule file is one the loader refuses", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+		writeFileSync(userConfigPath(agentDir), JSON.stringify({ deny: ["read(**/*.{crt,p12})"] }));
+		const run = apply(agentDir);
+		assert.equal(run.status, 1);
+		assert.match(run.stderr, /is not valid/);
+		assert.ok(run.stderr.includes(userConfigPath(agentDir)));
+	});
+});
+
+describe("web text extraction", () => {
+	it("turns a page into readable text and drops scripts and styles", () => {
+		const html = `<html><head><title>T</title><style>p{color:red}</style></head><body>
+			<script>alert("x")</script>
+			<h1>Guide &amp; notes</h1>
+			<p>Read the <a href="/docs/start">start page</a> first.</p>
+			<ul><li>One</li><li>Two &lt;3</li></ul>
+			<pre><code>const a = 1;\n  indented();</code></pre>
+			<p>Use <code>npm test</code>.</p>
+		</body></html>`;
+		const text = htmlToText(html, "https://example.com/guide/");
+		assert.equal(
+			text,
+			["# Guide & notes", "", "Read the [start page](https://example.com/docs/start) first.", "", "- One", "- Two <3", "", "```", "const a = 1;", "  indented();", "```", "", "Use `npm test`."].join(
+				"\n",
+			),
+		);
+		assert.ok(!text.includes("alert") && !text.includes("color:red"));
+	});
+
+	it("extracts search results and unwraps the redirect links", () => {
+		const html = `
+			<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fpi.dev%2Fdocs&amp;rut=abc">Pi <b>docs</b></a>
+			<a class="result__snippet" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fpi.dev%2Fdocs">The <b>official</b> documentation.</a>
+			<a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad_domain=ads.example">Sponsored</a>
+			<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F">No snippet here</a>`;
+		assert.deepEqual(parseDuckDuckGoResults(html, 10), [
+			{ title: "Pi docs", url: "https://pi.dev/docs", snippet: "The official documentation." },
+			{ title: "No snippet here", url: "https://example.org/", snippet: "" },
+		]);
+		assert.equal(parseDuckDuckGoResults(html, 1).length, 1);
+		assert.deepEqual(parseDuckDuckGoResults("<html>blocked</html>", 10), []);
+	});
+});

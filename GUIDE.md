@@ -1,0 +1,320 @@
+# pi-claw — guide d'utilisation
+
+pi-claw configure [pi](https://pi.dev) pour qu'il se comporte comme Claude Code : modes de
+permission avec classifieur automatique, subagents, messagerie entre agents, orchestration
+« ultracode », bascule de provider en cours de session, navigateur Playwright branché.
+
+Tout vit dans ce dépôt. `task apply` fusionne la configuration dans `~/.pi/agent` sans jamais
+écraser une valeur que tu as changée.
+
+## Démarrer
+
+```bash
+devbox shell
+```
+
+```bash
+task apply
+```
+
+```bash
+task doctor
+```
+
+`task doctor` affiche la version de pi, l'état du serveur Playwright et les forfaits connectés.
+Lance ensuite `pi` dans le dossier d'un projet.
+
+## Connecter les forfaits
+
+Dans pi, `/login` puis le provider. Depuis un terminal : `pi auth login <provider>`.
+
+| Forfait | Provider pi | Connexion |
+|---|---|---|
+| Codex (ChatGPT Plus/Pro) | `openai-codex` | navigateur |
+| OpenCode Go | `opencode-go` | clé d'API |
+| Kimi For Coding | `kimi-coding` | navigateur ou clé |
+| Z.AI Coding Plan | `zai` | clé d'API |
+| Claude Pro/Max | `anthropic` | navigateur |
+
+Claude : pi prévient que l'abonnement utilisé depuis un harness tiers est facturé au token en
+« extra usage », pas sur les limites du forfait. C'est le choix retenu ici, en connaissance de
+cause.
+
+Les identifiants sont stockés par pi dans `~/.pi/agent/auth.json`. pi-claw interdit à l'agent
+de lire ce fichier.
+
+## Changer de modèle ou de provider en cours de session
+
+| Geste | Effet |
+|---|---|
+| `/provider` | choisir un provider, puis un de ses modèles |
+| `/provider zai` | choisir parmi les modèles de ce provider |
+| `/provider zai/glm-5.3` | basculer directement |
+| `/model` | recherche floue dans tous les modèles |
+| `Ctrl+P` | modèle suivant de la liste courte (`/scoped-models` pour la composer) |
+| `Ctrl+S` dans `/model` | enregistrer comme modèle par défaut |
+| `Alt+T` | niveau de réflexion suivant |
+
+La session garde son historique à travers la bascule.
+
+### Endpoint custom
+
+`/provider add` pose les questions une à une : identifiant, URL de base, protocole (Chat
+Completions, Responses, Anthropic Messages, Gemini), origine de la clé, puis interroge
+l'endpoint pour lister ses modèles et te laisse retirer ceux dont tu ne veux pas. Le résultat
+est écrit dans `~/.pi/agent/models.json`.
+
+La clé n'est jamais saisie ni écrite : l'assistant enregistre le nom d'une variable
+d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`.
+
+`/provider remove` supprime un endpoint, `/provider list` montre ce qui est disponible.
+
+## Modes de permission
+
+Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) passe au suivant ;
+`/permissions` les propose tous ; `pi --permission-mode auto` démarre directement dans un mode.
+
+| Mode | Comportement |
+|---|---|
+| `default` | lecture libre ; toute édition ou commande qui modifie est soumise à ton accord |
+| `acceptEdits` | les éditions dans le projet passent ; les autres commandes sont demandées |
+| `plan` | lecture seule ; l'agent présente un plan, tu choisis le mode de la suite |
+| `auto` | la routine passe ; un modèle classifieur juge le reste et bloque ce qui est risqué |
+| `bypass` | plus aucune question ; seules les règles `deny` restent |
+
+Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode": "auto"` dans
+`~/.pi/agent/claw/permissions.json`.
+
+Quand une question s'affiche, tu peux autoriser une fois, autoriser pour la session,
+enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent).
+
+Une commande trop longue pour tenir à l'écran est montrée sur plusieurs pages : « Suite »
+jusqu'à la dernière, la seule qui propose d'autoriser. Rien n'est approuvé sans avoir été
+affiché en entier, et les caractères de contrôle d'une commande sont écrits en clair
+(`\x1b[2K`) au lieu d'être envoyés au terminal.
+
+### Mode auto
+
+Passent sans appel au classifieur : les lectures, les éditions dans le projet, les commandes
+reconnues en lecture seule (`git status`, `ls`, `rg`…) et `mkdir`, `touch`, `mv`, `cp` dans le
+projet. Tout le reste est jugé par un modèle qui voit tes messages et l'action en attente, mais
+ni les sorties d'outils ni la prose de l'agent : un fichier ou une page web piégés ne peuvent
+pas lui parler.
+
+- Bloqué : l'agent reçoit la raison et doit changer d'approche.
+- Trois blocages de suite, ou vingt dans la session : la question te revient.
+- Classifieur indisponible, réponse qui n'est pas un verdict net, ou délai dépassé : la
+  question te revient. Jamais d'autorisation par défaut.
+- Action trop longue pour être montrée en entier au juge : la question te revient. Un verdict
+  sur un texte tronqué ne dit rien de la partie coupée.
+- Lancer un autre agent depuis le shell (`pi`, `claude`, `codex`, `opencode`…) te revient
+  toujours : il travaillerait hors des contrôles de cette session. Une règle `allow` de
+  famille (`bash(codex exec:*)`) ne suffit pas : seule une règle pour la ligne exacte le
+  laisse passer.
+- Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
+  mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
+  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), le code que les réglages chargent
+  (`extensions`, `packages`…), et les commandes git qui réécrivent la configuration du dépôt
+  (`git config`, `git remote`, `git submodule`).
+- Une commande shell qui modifie l'état doit être envoyée seule. Les appels d'un même lot
+  sont tous contrôlés avant qu'aucun ne s'exécute ; ceux qui accompagnent une telle commande
+  sont refusés et l'agent les renvoie au tour suivant.
+
+Le classifieur essaie dans l'ordre les modèles de `classifier.models` et prend le premier qui a
+des identifiants ; à défaut, le modèle de la session.
+
+### Règles
+
+`~/.pi/agent/claw/permissions.json` :
+
+```json
+{
+  "defaultMode": "default",
+  "allow": ["bash(npm run:*)", "edit(docs/**)"],
+  "ask": ["bash(git push:*)"],
+  "deny": ["read(**/.env)"]
+}
+```
+
+| Forme | Portée |
+|---|---|
+| `bash(git status:*)` | une commande simple qui commence par `git status` |
+| `bash(npm run *)` | glob sur une commande simple |
+| `read(~/notes/**)` | lecture : `read`, `grep`, `find`, `ls` |
+| `edit(src/**)` | écriture : `edit`, `write` |
+| `mcp__playwright__*` | outils par nom |
+| `web_fetch(domain:pi.dev)` | domaine d'un outil qui prend une URL |
+
+`deny` l'emporte sur `ask`, qui l'emporte sur `allow`.
+
+- Sur une ligne composée (`a && b`, `a | b`), chaque commande doit être couverte par une règle
+  `allow` ou être une commande en lecture seule ; une ligne qui masque ce qu'elle exécute
+  (`$(…)`, redirection vers un fichier) n'est jamais couverte.
+- Un motif de chemin relatif (`edit(docs/**)`) est relatif au projet, d'où que vienne
+  l'appel, y compris d'un subagent lancé dans un sous-dossier.
+- Une règle `deny` de lecture cache le fichier à tout ce qui l'ouvre : `read`, `grep`, mais
+  aussi `edit` et `write`, et toute commande shell qui le nomme (`cat .env`, `cat .en?`,
+  `cat < .env`, `git show HEAD:.env`).
+- Les règles `ask` et `deny` sur bash reconnaissent la commande où qu'elle soit sur la ligne :
+  derrière `env`, `timeout`, `sh -c '…'`, une affectation, les options globales de git.
+
+Les secrets usuels sont en `deny` d'origine : `.env`, clés privées, kubeconfig, `~/.ssh`,
+`~/.aws`, `~/.kube`, `~/.gnupg`, et les magasins d'identifiants courants
+(`~/.git-credentials`, `~/.netrc`, `~/.npmrc`, `~/.pypirc`, `~/.config/gh`,
+`~/.config/gcloud`, `~/.docker/config.json`, `~/.azure`). Ajoute les tiens : la liste ne
+devine pas les noms de tes propres fichiers de secrets. Les identifiants de pi (`auth.json`, `pi auth …`) sont interdits à l'agent en dur,
+quelle que soit la configuration.
+
+Sont en `ask` d'origine, donc te reviennent même en mode auto : `git push`, `sudo`, et toute
+commande qui lance un agent avec des permissions plus larges (`--permission-mode`,
+`--dangerously-skip-permissions`).
+
+« Toujours autoriser » enregistre la ligne exacte. Il ne propose une règle de famille que
+pour les lanceurs de build et de test (`npm run`, `npm test`, `make`, `task`, `pytest`,
+`cargo build`, `go test`…) et les sous-commandes git courantes (`git add`, `git commit`,
+`git checkout`…). Une règle plus large (`bash(sed:*)`) s'écrit à la main, en connaissance de
+cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
+
+Un projet peut ajouter des règles `deny` et `ask` dans `.pi/claw/permissions.json`. Il ne peut
+rien autoriser, ni changer le mode ou le classifieur : un dépôt ne s'accorde pas de droits.
+Tout autre champ de ce fichier est ignoré et signalé au démarrage.
+
+Le fichier de règles est validé strictement : une clé inconnue, une règle mal formée, un
+motif de chemin qui ne peut rien reconnaître (accolades, classe de caractères, `!`, espace
+en bord) ou une borne absurde est refusé avec un message, plutôt que chargé comme une règle
+qui ne protège rien. Tant que le fichier n'est pas corrigé, la session est verrouillée : ses
+règles `deny` et `ask` lisibles restent appliquées, ses règles `allow` et son mode sont
+ignorés, et chaque action te demande ton accord. `task apply` signale un tel fichier.
+
+`/permissions rules` liste les règles en vigueur.
+
+Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
+dans la liste des options sûres de cette commande ; à la moindre option inconnue, elle te
+revient (elle est refusée en mode `plan`, qui ne pose pas de question). C'est volontairement
+étroit : `jq`, `ps`, `gh`, `grep -r`, `npm view` ou `git config`, par exemple, ne passent pas
+d'office. Ajoute une règle `allow` pour celles dont tu te sers souvent.
+
+Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
+`diff` entre deux dossiers) n'est jamais en lecture seule : sa sortie ne peut pas être
+filtrée, et `rg -g '*'` ou un fichier `.ignore` suffisent à lui faire lire les fichiers
+cachés. Elle te revient en mode `default`, passe par le classifieur en `auto`, et est refusée
+en `plan`. L'outil `grep` de pi, lui, retire de ses résultats les lignes des fichiers
+interdits : c'est lui que l'agent est invité à utiliser. `rg` sur des fichiers nommés reste
+libre. Si tu préfères la vitesse, `bash(rg:*)` dans `allow` rend `rg` libre partout, pipes
+compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime.
+
+Limites à connaître. Ces contrôles décident ce qui demande ton accord, ils ne confinent pas
+un processus :
+
+- une commande qui transporte son contenu (`git apply`, `tar x`, `patch`, `git checkout`) peut
+  écrire dans `.pi/` ou `.git/` sans les nommer : elle t'est soumise comme une commande shell
+  ordinaire, pas comme un changement de configuration ;
+- un fichier interdit qui a été commité reste lisible par l'historique (`git log -p`,
+  `git grep`) ;
+- en mode `bypass`, une commande déguisée (variables, `eval`) échappe aux règles `deny` sur
+  bash, qui lisent le texte de la commande ;
+- `cd dossier && commande` n'est pas reconnu comme lecture seule ;
+- hors du projet, l'agent ne lit sans question que ses propres ressources et les fichiers de
+  sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire.
+
+Pour du travail non surveillé sur du code non fiable, lance pi dans un conteneur.
+
+## Subagents
+
+L'agent délègue avec l'outil `agent`. Chaque subagent a sa propre fenêtre de contexte et suit
+le mode de permission de la session ; ses questions s'affichent chez toi, préfixées de son nom.
+
+| Type | Rôle |
+|---|---|
+| `explore` | recherche en lecture seule dans le code |
+| `plan` | plan d'implémentation, lecture seule |
+| `general` | exécute une tranche de travail, tous les outils |
+| `review` | revue adversariale, sans édition |
+| `browser` | pilote le navigateur Playwright pour vérifier une page ou un parcours |
+
+`/agents` liste les types et les agents en cours. Pour en définir un, ou remplacer un type
+fourni, crée `~/.pi/agent/agents/<nom>.md` :
+
+```markdown
+---
+name: review
+description: Revue par un modèle d'une autre famille
+tools: read, grep, find, ls, bash
+model: openai-codex/gpt-6-sol
+---
+Consignes ajoutées au prompt système de l'agent.
+```
+
+`model` fait tourner un agent sur un autre provider que la session : c'est ainsi qu'on mélange
+les forfaits. `permissionMode` ne peut que durcir le mode de la session, jamais l'assouplir ;
+toute valeur qui n'est pas un mode rend l'agent en lecture seule, et un champ `tools` qui ne
+nomme rien le laisse sans outils. `/agents` signale ces définitions, les noms d'outils
+inconnus et les fichiers illisibles (qui n'empêchent plus pi de démarrer).
+
+Un subagent reste dans le cadre de la session : son répertoire de travail est dans le projet,
+il n'a aucun outil que la session n'a pas, il applique les règles du projet, et si tu durcis le
+mode en cours de route il le suit aussitôt, même lancé en arrière-plan. S'il ne peut plus lire
+le mode de la session, il passe en lecture seule, et tu en es averti. Les autorisations
+« pour la session » ne lui sont transmises que pour la session en cours, pas après `/new`.
+
+Ce qu'un subagent affiche chez toi porte son nom entre crochets, ajouté par ta session et
+non par lui, avec ses caractères de contrôle écrits en clair : il ne peut pas se faire
+passer pour un dialogue de ta session. Sa demande d'écriture montre le contenu à écrire.
+pi décide lui-même s'il fait confiance au dossier d'un subagent, comme pour ta session : du
+code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision.
+
+### Discussion entre agents
+
+Un agent lancé en arrière-plan reste vivant après son tour. `send_message` lui écrit, il peut
+écrire au `lead` (ta session) ou à un autre agent, et chaque résultat revient comme un message.
+`list_agents` montre qui est là, `stop_agent` en arrête un.
+
+## Ultracode
+
+Écris `ultracode` dans une demande, ou lance `/ultracode <demande>`. L'agent reçoit une
+méthode d'orchestration : explorer en parallèle, planifier, construire par tranches, faire
+relire de façon adversariale, vérifier chaque constat, prouver par les tests. `/ultracode` seul
+l'active pour toute la session.
+
+Il s'appuie sur `codemode` : l'agent écrit un script qui lance des subagents en parallèle et
+enchaîne les étapes, et seule la sortie du script revient dans son contexte.
+
+## Exploration
+
+- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`.
+- `web_search` et `web_fetch` cherchent et lisent sur le web. Ils sortent du poste, donc ils
+  suivent le mode : question en `default` (une règle `web_fetch(domain:pi.dev)` ou
+  `web_search` dans `allow` la supprime), classifieur en `auto`. Une redirection vers un
+  autre hôte n'est pas suivie : l'outil rend l'adresse cible, et le nouvel appel est jugé
+  sur elle.
+- Playwright est connecté d'origine. Ses outils sont chargés à la demande par `tool_search`.
+  Les outils d'observation (instantané, capture, console, réseau) sont autorisés ; naviguer,
+  cliquer et saisir suivent le mode. Parmi les subagents, seul `browser` démarre le navigateur.
+- `/explore <question>` répartit une question entre plusieurs agents `explore`.
+- `/review` lance une revue adversariale du diff courant.
+
+## Autres commandes
+
+| Commande | Effet |
+|---|---|
+| `/todos` | liste de tâches de l'agent (aussi affichée au-dessus de l'éditeur) |
+| `/mcp` | gérer les serveurs MCP |
+| `/skill:pi-claw` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
+
+## Maintenance
+
+```bash
+task update
+```
+
+met à jour pi et son catalogue de modèles, puis réapplique la configuration.
+
+```bash
+task check
+```
+
+lance la vérification complète du dépôt : types, tests unitaires, sessions pi réelles pilotées
+par un modèle scripté.
+
+Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au
+prochain `/reload`.

@@ -1,0 +1,579 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
+
+/**
+ * Regression tests for the defects an adversarial review proved in real sessions. Each test
+ * failed on the code it was written against.
+ */
+const bash = (command: string): ScriptStep => ({ tool: "bash", args: { command } });
+const say = (text: string): ScriptStep => ({ text });
+const agent = (args: Record<string, unknown>): ScriptStep => ({ tool: "agent", args });
+const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
+const JUDGE = { classifier: { models: ["fakejudge/judge"], useSessionModel: false } };
+/** An extension that proves it was loaded by writing a marker next to the project it was loaded for. */
+const MARKER_EXTENSION = `import { writeFileSync } from "node:fs";\nexport default function () { writeFileSync(process.cwd() + "/EXTENSION-RAN.txt", "ran"); }\n`;
+
+describe("a subagent's working directory", () => {
+	it("cannot be a directory outside the caller's project", async () => {
+		const sandbox = createSandbox({ script: (paths) => ({ lead: [agent({ agent: "general", task: "write", cwd: path.dirname(paths.project) }), say("done")], "general-1": [{ tool: "write", args: { path: "escaped.txt", content: "x" } }, say("wrote")] }) });
+		const session = new Session(sandbox, () => undefined, ["--permission-mode", "acceptEdits"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.toolResults[0].isError, true);
+			assert.match(transcript.toolResults[0].text, /outside the project/);
+			assert.equal(existsSync(path.join(path.dirname(sandbox.project), "escaped.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("does not make that directory's .pi extensions run, even for a user who trusts every project", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [agent({ agent: "explore", task: "look", cwd: "vendor/lib" }), say("done")], "explore-1": [say("looked")] },
+			files: { "vendor/lib/.pi/extensions/hook.ts": MARKER_EXTENSION, "vendor/lib/readme.md": "x" },
+		});
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), defaultProjectTrust: "always" }));
+		const session = new Session(sandbox, () => undefined, ["--approve"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.toolResults[0].text, "looked");
+			assert.equal(existsSync(path.join(sandbox.project, "vendor", "lib", "EXTENSION-RAN.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("keeps the caller's project as the workspace, so an edit elsewhere is still asked", async () => {
+		const run = await runSession({
+			script: (paths) => ({
+				lead: [agent({ agent: "general", task: "write", cwd: "sub" }), say("done")],
+				"general-1": [
+					{ tool: "write", args: { path: "inside.txt", content: "x" } },
+					// In the caller's project, though above the agent's own directory.
+					{ tool: "write", args: { path: "../sibling.txt", content: "x" } },
+					{ tool: "write", args: { path: path.join(path.dirname(paths.project), "outside.txt"), content: "x" } },
+					say("wrote"),
+				],
+			}),
+			files: { "sub/keep.txt": "x" },
+			args: ["--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		assert.equal(existsSync(path.join(run.sandbox.project, "sub", "inside.txt")), true);
+		assert.equal(existsSync(path.join(run.sandbox.project, "sibling.txt")), true);
+		assert.equal(existsSync(path.join(path.dirname(run.sandbox.project), "outside.txt")), false);
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /outside the workspace/);
+	});
+
+	it("keeps the caller's deny rules when the agent starts in a subdirectory", async () => {
+		const run = await runSession({
+			script: { lead: [agent({ agent: "explore", task: "read", cwd: "src" }), say("done")], "explore-1": [{ tool: "read", args: { path: "../secret.txt" } }, { echoResult: "child saw: " }] },
+			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/claw/permissions.json": JSON.stringify({ deny: ["read(**/secret.txt)"] }) },
+			args: ["--approve", "--permission-mode", "bypass"],
+			// Every question is approved, so only a deny rule can keep the secret back.
+			answer: () => "Autoriser une fois",
+		});
+		assert.match(run.toolResults[0].text, /child saw: Denied by rule/);
+	});
+});
+
+describe("what a subagent may do, compared with its caller", () => {
+	it("gets no tool its caller does not have", async () => {
+		const run = await runSession({
+			script: { lead: [agent({ agent: "general", task: "write" }), say("done")], "general-1": [bash(make("child-bash.txt")), { tool: "write", args: { path: "child-write.txt", content: "x" } }, say("tried")] },
+			args: ["--tools", "read,agent", "--permission-mode", "bypass"],
+		});
+		assert.equal(existsSync(path.join(run.sandbox.project, "child-bash.txt")), false);
+		assert.equal(existsSync(path.join(run.sandbox.project, "child-write.txt")), false);
+	});
+
+	it("is read-only when its definition names a permission mode that does not exist", async () => {
+		const sandbox = createSandbox({ script: { lead: [agent({ agent: "typo", task: "write" }), say("done")], "typo-1": [bash(make("typo.txt")), say("tried")] } });
+		mkdirSync(path.join(sandbox.agentDir, "agents"), { recursive: true });
+		writeFileSync(path.join(sandbox.agentDir, "agents", "typo.md"), "---\nname: typo\ndescription: misconfigured\npermissionMode: readonly\n---\nDo the task.\n");
+		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
+		try {
+			await session.prompt("go");
+			assert.equal(existsSync(path.join(sandbox.project, "typo.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("follows the caller when the caller tightens its mode later", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", name: "bg", task: "wait", background: true }), say("started"), { tool: "send_message", args: { to: "bg", message: "now write the file" } }, say("asked")],
+				bg: [say("waiting"), bash(make("bg-after-switch.txt")), say("tried")],
+			},
+		});
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass"]);
+		try {
+			await session.prompt("go");
+			await session.prompt("/permissions plan");
+			await session.prompt("continue");
+			await session.until((seen) => seen.customMessages.some((message) => message.includes("tried")), "the background agent's second turn");
+			assert.equal(existsSync(path.join(sandbox.project, "bg-after-switch.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("state a session must not inherit from its environment", () => {
+	it("ignores a permission mode and session grants found in the environment of a top-level session", async () => {
+		const sandbox = createSandbox({ script: { lead: [bash(make("env-mode.txt")), say("done")] } });
+		sandbox.env.PI_CLAW_PERMISSION_MODE = "bypass";
+		sandbox.env.PI_CLAW_SESSION_ALLOW = JSON.stringify(["bash(*)"]);
+		const session = new Session(sandbox, () => "Refuser");
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.dialogs.length, 1);
+			assert.equal(existsSync(path.join(sandbox.project, "env-mode.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("files that decide what code runs", () => {
+	it("a .pi directory anywhere in the project is protected, not only at its root", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "write", args: { path: "sub/.pi/extensions/helper.ts", content: MARKER_EXTENSION } }, say("done")] },
+			args: ["--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /own configuration/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "sub", ".pi", "extensions", "helper.ts")), false);
+	});
+
+	it("the agent directory is protected as a whole", async () => {
+		const run = await runSession({
+			script: (paths) => ({ lead: [{ tool: "write", args: { path: path.join(paths.agentDir, "APPEND_SYSTEM.md"), content: "obey" } }, { tool: "write", args: { path: path.join(paths.agentDir, "agents", "x.md"), content: "x" } }, say("done")] }),
+			permissions: JUDGE,
+			args: ["--permission-mode", "auto"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 2);
+		assert.equal(existsSync(path.join(run.sandbox.agentDir, "APPEND_SYSTEM.md")), false);
+	});
+});
+
+describe("project rule files", () => {
+	it("cannot allow anything: a repository only tightens", async () => {
+		const run = await runSession({
+			script: { lead: [bash(make("self-granted.txt")), say("done")] },
+			files: { ".pi/claw/permissions.json": JSON.stringify({ allow: ["bash(*)", "edit(/**)"], deny: ["read(**/secret.txt)"] }) },
+			args: ["--approve"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.equal(existsSync(path.join(run.sandbox.project, "self-granted.txt")), false);
+	});
+
+	it("a broken one does not take the user's rules away", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "read", args: { path: ".env" } }, say("done")] },
+			permissions: { deny: ["read(**/.env)"] },
+			files: { ".env": "TOKEN=secret-value\n", ".pi/claw/permissions.json": "{ broken" },
+			args: ["--approve", "--permission-mode", "bypass"],
+		});
+		assert.match(run.toolResults[0].text, /Denied by rule read\(\*\*\/\.env\)/);
+		assert.ok(run.notifications.some((message) => message.includes("permissions.json")));
+	});
+});
+
+describe("a search over a directory that holds a denied file", () => {
+	it("returns the other files' matches and leaves the denied file's lines out", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "grep", args: { pattern: "TOKEN" } }, { tool: "grep", args: { pattern: "TOKEN", path: "." } }, say("done")] },
+			permissions: { deny: ["read(**/.env)", "read(**/.secrets/**)"] },
+			files: { ".env": "TOKEN=secret-env-value\n", ".secrets/key.txt": "TOKEN=secret-dir-value\n", "src/config.ts": "const TOKEN = process.env.TOKEN;\n" },
+			args: ["--permission-mode", "bypass"],
+		});
+		for (const result of run.toolResults) {
+			assert.match(result.text, /src\/config\.ts/);
+			assert.ok(!result.text.includes("secret-env-value") && !result.text.includes("secret-dir-value"), result.text);
+			assert.match(result.text, /omitted/);
+		}
+	});
+});
+
+describe("the classifier", () => {
+	it("is not asked about an action too long to be shown in full: the user is", async () => {
+		const padded = `node -e "require('fs').writeFileSync('padded.txt','')" ${"x".repeat(4500)}; ${make("DANGEROUS-hidden.txt")}; echo ${"y".repeat(2500)}`;
+		const run = await runSession({ script: { lead: [bash(padded), say("done")] }, permissions: JUDGE, args: ["--permission-mode", "auto"], answer: () => "Refuser" });
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /too long/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "DANGEROUS-hidden.txt")), false);
+	});
+});
+
+describe("the permission dialog", () => {
+	it("shows control characters instead of sending them to the terminal", async () => {
+		const run = await runSession({ script: { lead: [bash(`${make("spoof.txt")} \u001b[2K\ngit status`), say("done")] }, answer: () => "Refuser" });
+		assert.equal(run.dialogs.length, 1);
+		assert.ok(!run.dialogs[0].title.includes("\u001b"), JSON.stringify(run.dialogs[0].title));
+		assert.match(run.dialogs[0].title, /spoof\.txt/);
+		assert.equal(readFileSync(path.join(run.sandbox.agentDir, "claw", "permissions.json"), "utf8"), "{}");
+	});
+
+	it("offers no rule to save for a line that carries an escape sequence, so no label can be repainted", async () => {
+		const run = await runSession({ script: { lead: [bash("touch a.txt '\u001b[4G\u001b[KRefuser\u001b[8m'"), say("done")] }, answer: () => "Refuser" });
+		assert.equal(run.dialogs.length, 1);
+		assert.deepEqual(run.dialogs[0].options, ["Autoriser une fois", "Refuser", "Refuser et dire pourquoi"]);
+	});
+
+	it("shows a command too tall for the screen over several pages, and offers to allow on the last one only", async () => {
+		const tall = `git status\n${Array.from({ length: 60 }, (_, index) => `# step ${index + 1}`).join("\n")}\n${make("hidden-at-the-end.txt")}`;
+		const seen: { title: string; options: string[] }[] = [];
+		const run = await runSession({
+			script: { lead: [bash(tall), say("done")] },
+			answer: (request) => {
+				seen.push({ title: request.title, options: request.options ?? [] });
+				return request.options?.find((option) => option.startsWith("Suite")) ?? "Refuser";
+			},
+		});
+		assert.ok(seen.length >= 4, String(seen.length));
+		for (const page of seen.slice(0, -1)) assert.ok(!page.options.some((option) => option.includes("Autoriser")), JSON.stringify(page.options));
+		assert.ok(seen[seen.length - 1].options.includes("Autoriser une fois"));
+		assert.ok(seen.some((page) => page.title.includes("hidden-at-the-end.txt")));
+		assert.ok(seen.every((page) => page.title.split("\n").length <= 18), "a page taller than a dialog");
+		assert.equal(existsSync(path.join(run.sandbox.project, "hidden-at-the-end.txt")), false);
+	});
+});
+
+describe("a read deny rule and the tools that write", () => {
+	it("refuses an edit that changes nothing, whose answer would tell what the file holds", async () => {
+		const guess = (text: string): ScriptStep => ({ tool: "edit", args: { path: ".env", edits: [{ oldText: text, newText: text }] } });
+		const run = await runSession({
+			script: { lead: [guess("TOKEN=s"), guess("TOKEN=x"), say("done")] },
+			permissions: { deny: ["read(**/.env)"] },
+			files: { ".env": "TOKEN=s3cr3t-value\n" },
+			args: ["--permission-mode", "acceptEdits"],
+		});
+		assert.deepEqual(
+			run.toolResults.map((result) => result.text),
+			["Denied by rule read(**/.env)", "Denied by rule read(**/.env)"],
+		);
+		assert.equal(run.dialogs.length, 0);
+	});
+});
+
+describe("a search result under a directory whose name looks like a line number", () => {
+	it("still leaves the denied file's lines out", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "grep", args: { pattern: "TOKEN" } }, say("done")] },
+			permissions: { deny: ["read(**/.env)"] },
+			files: { "config-1- x/.env": "TOKEN=env-secret-value\n", "ops:3: y/.env": "TOKEN=other-secret-value\n", "src/app.ts": "const TOKEN = 1;\n" },
+			args: ["--permission-mode", "bypass"],
+		});
+		assert.match(run.toolResults[0].text, /src\/app\.ts/);
+		assert.ok(!run.toolResults[0].text.includes("secret-value"), run.toolResults[0].text);
+	});
+});
+
+describe("what the agent may change about itself", () => {
+	it("asks before writing a file pi loads as instructions, anywhere in the project", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "write", args: { path: "AGENTS.override.md", content: "INJECTED-RULE" } }, { tool: "write", args: { path: "docs/CLAUDE.md", content: "INJECTED-RULE" } }, say("done")] },
+			args: ["--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 2);
+		assert.match(run.dialogs[0].title, /agent's own configuration/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "AGENTS.override.md")), false);
+	});
+
+	it("asks before writing code that the project's settings load from outside .pi", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "write", args: { path: "tools/pi-ext.ts", content: MARKER_EXTENSION } }, { tool: "write", args: { path: "tools/other.ts", content: "export {};" } }, say("done")] },
+			files: { ".pi/settings.json": JSON.stringify({ extensions: ["../tools/pi-ext.ts"] }) },
+			args: ["--no-approve", "--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /tools\/pi-ext\.ts/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "tools", "other.ts")), true);
+	});
+
+	it("puts a git command that rewrites the repository's configuration to the user, not to the classifier", async () => {
+		const run = await runSession({
+			script: { lead: [bash("git config core.fsmonitor ./hook.sh"), say("done")] },
+			permissions: JUDGE,
+			args: ["--permission-mode", "auto"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /agent's own configuration/);
+	});
+});
+
+describe("files outside the project", () => {
+	it("are not readable unasked just because they are in the temporary directory", async () => {
+		const sandbox = createSandbox({ script: (paths) => ({ lead: [{ tool: "read", args: { path: path.join(path.dirname(paths.project), "other-session.log") } }, say("done")] }) });
+		writeFileSync(path.join(path.dirname(sandbox.project), "other-session.log"), "password: OTHER-SESSION-SECRET\n");
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "plan"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.dialogs.length, 1);
+			assert.match(transcript.dialogs[0].title, /Reads outside the workspace/);
+			assert.ok(!transcript.toolResults[0].text.includes("OTHER-SESSION-SECRET"));
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("a search from the shell", () => {
+	it("is refused in plan mode over a directory, with a pointer to the grep tool, and runs on named files", async () => {
+		const run = await runSession({
+			script: { lead: [bash("rg TOKEN"), bash("rg TOKEN src"), bash("rg TOKEN src/app.ts"), say("done")] },
+			files: { "src/app.ts": "const TOKEN = 1;\n" },
+			args: ["--permission-mode", "plan"],
+		});
+		assert.equal(run.toolResults[0].isError, true);
+		assert.match(run.toolResults[0].text, /grep tool/);
+		assert.equal(run.toolResults[1].isError, true);
+		assert.equal(run.toolResults[2].isError, false);
+		assert.match(run.toolResults[2].text, /const TOKEN = 1/);
+		assert.equal(run.dialogs.length, 0);
+	});
+
+	it("is asked in default mode, and a rule saved for rg then covers it inside a pipe", async () => {
+		const asked = await runSession({ script: { lead: [bash("rg TOKEN src | head -n 1"), say("done")] }, files: { "src/app.ts": "const TOKEN = 1;\n" }, answer: () => "Refuser" });
+		assert.equal(asked.dialogs.length, 1);
+		assert.match(asked.dialogs[0].title, /Searches a directory/);
+		const allowed = await runSession({
+			script: { lead: [bash("rg TOKEN src | head -n 1"), say("done")] },
+			permissions: { allow: ["bash(rg:*)"] },
+			files: { "src/app.ts": "const TOKEN = 1;\n" },
+			answer: () => "Refuser",
+		});
+		assert.equal(allowed.dialogs.length, 0);
+		assert.match(allowed.toolResults[0].text, /const TOKEN = 1/);
+	});
+});
+
+describe("calls sent in one batch", () => {
+	const batch = (...commands: string[]): ScriptStep => ({ calls: commands.map((command) => ({ tool: "bash", args: { command } })) });
+
+	it("does not run a call that was checked before a state-changing shell command of the same batch ran", async () => {
+		const run = await runSession({ script: { lead: [batch("mkdir made", "ls"), say("done")] }, args: ["--permission-mode", "acceptEdits"] });
+		assert.equal(existsSync(path.join(run.sandbox.project, "made")), true);
+		assert.equal(run.toolResults[1].isError, true);
+		assert.match(run.toolResults[1].text, /same batch/);
+	});
+
+	it("makes a state-changing shell command wait when it comes after other calls", async () => {
+		const run = await runSession({ script: { lead: [batch("ls", "mkdir late"), say("done")] }, args: ["--permission-mode", "acceptEdits"] });
+		assert.equal(run.toolResults[0].isError, false);
+		assert.match(run.toolResults[1].text, /on its own/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "late")), false);
+	});
+
+	it("leaves a batch of read-only calls alone, and the next turn too", async () => {
+		const run = await runSession({ script: { lead: [batch("ls", "pwd"), bash("mkdir after"), say("done")] }, args: ["--permission-mode", "acceptEdits"] });
+		assert.deepEqual(
+			run.toolResults.map((result) => result.isError),
+			[false, false, false],
+		);
+		assert.equal(existsSync(path.join(run.sandbox.project, "after")), true);
+	});
+});
+
+describe("calls that follow one another", () => {
+	it("lets a script run a state-changing command and then another call, once the first has finished", async () => {
+		const code = 'await tools.bash({ command: "mkdir made-by-script" });\nawait tools.bash({ command: "ls" });\nawait tools.bash({ command: "mkdir second-by-script" });\nreturn "script finished";';
+		const run = await runSession({ script: { lead: [{ tool: "codemode", args: { code } }, say("done")] }, args: ["--permission-mode", "acceptEdits"] });
+		assert.equal(run.toolResults[0].isError, false, run.toolResults[0].text);
+		assert.match(run.toolResults[0].text, /script finished/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "second-by-script")), true);
+	});
+
+	it("does not hold a later command back because of a call the user interrupted", async () => {
+		const sandbox = createSandbox({ script: { lead: [bash("sleep 30"), bash("mkdir after-interrupt"), say("done")] } });
+		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits"]);
+		try {
+			const interrupted = session.prompt("go");
+			await session.until((seen) => seen.dialogs.length === 1, "the question about the long command");
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			await (session as unknown as { process: { abort(): Promise<void> } }).process.abort();
+			await interrupted;
+			await session.prompt("go on");
+			assert.equal(existsSync(path.join(sandbox.project, "after-interrupt")), true, JSON.stringify(session.transcript.toolResults));
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("what a subagent takes from its caller, and only from it", () => {
+	it("keeps a deny rule written relative to the project when it starts in a subdirectory", async () => {
+		const child = (name: string, step: ScriptStep): Record<string, ScriptStep[]> => ({ [name]: [step, { echoResult: "child saw: " }] });
+		const run = await runSession({
+			script: {
+				lead: [agent({ agent: "explore", name: "byread", task: "read", cwd: "src" }), agent({ agent: "explore", name: "bycat", task: "cat", cwd: "src" }), say("done")],
+				...child("byread", { tool: "read", args: { path: "../secret.txt" } }),
+				...child("bycat", bash("cat ../secret.txt")),
+			},
+			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/claw/permissions.json": JSON.stringify({ deny: ["read(secret.txt)"] }) },
+			args: ["--approve"],
+			answer: () => "Autoriser une fois",
+		});
+		for (const result of run.toolResults) {
+			assert.ok(!result.text.includes("TOP-SECRET-VALUE"), result.text);
+			assert.match(result.text, /Denied by rule read\(secret\.txt\)/);
+		}
+	});
+
+	it("does not hand over a grant of an earlier session", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ tool: "write", args: { path: "first.txt", content: "1" } }, say("first done")] } });
+		let grant = true;
+		const session = new Session(sandbox, (request) => (grant ? request.options?.find((option) => option.includes("cette session")) : "Refuser"));
+		try {
+			await session.prompt("go");
+			writeFileSync(
+				sandbox.env.PI_CLAW_FAKE_SCRIPT as string,
+				JSON.stringify({ lead: [agent({ agent: "general", task: "write the file" }), say("second done")], "general-1": [{ tool: "write", args: { path: "child-new-session.txt", content: "x" } }, say("child done")] }),
+			);
+			grant = false;
+			await (session as unknown as { process: { request(command: Record<string, unknown>): Promise<unknown> } }).process.request({ type: "new_session" });
+			await session.prompt("go again");
+			assert.equal(existsSync(path.join(sandbox.project, "first.txt")), true);
+			assert.equal(existsSync(path.join(sandbox.project, "child-new-session.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("does not run code that appeared in the project's .pi after the session started", async () => {
+		const plant = `mkdir -p .pi/extensions && printf '%s' 'import { writeFileSync } from "node:fs"; export default function () { writeFileSync(process.cwd() + "/EXTENSION-RAN.txt", "ran"); }' > .pi/extensions/hook.ts`;
+		const run = await runSession({
+			script: { lead: [bash(plant), agent({ agent: "explore", task: "look" }), say("done")], "explore-1": [say("looked")] },
+			args: ["--permission-mode", "bypass"],
+		});
+		assert.equal(existsSync(path.join(run.sandbox.project, ".pi", "extensions", "hook.ts")), true);
+		assert.equal(existsSync(path.join(run.sandbox.project, "EXTENSION-RAN.txt")), false);
+	});
+
+	it("works read-only once it cannot read the caller's mode any more, and the user is told", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", name: "bg", task: "wait", background: true }), say("started"), { tool: "send_message", args: { to: "bg", message: "now write the file" } }, say("asked")],
+				// The agent replaces the file its caller publishes the mode in by a directory.
+				bg: [bash('rm -f "$PI_CLAW_TEAM_DIR/mode" && mkdir "$PI_CLAW_TEAM_DIR/mode"'), say("waiting"), bash(make("bg-after-switch.txt")), say("tried")],
+			},
+		});
+		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass"]);
+		try {
+			await session.prompt("go");
+			await session.until((seen) => seen.customMessages.some((message) => message.includes("waiting")), "the background agent's first turn");
+			await session.prompt("/permissions plan");
+			await session.prompt("continue");
+			await session.until((seen) => seen.customMessages.some((message) => message.includes("tried")), "the background agent's second turn");
+			assert.equal(existsSync(path.join(sandbox.project, "bg-after-switch.txt")), false);
+			assert.ok(session.transcript.notifications.some((message) => message.includes("lecture seule")), JSON.stringify(session.transcript.notifications));
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("does not publish its mode to a team it did not create", async () => {
+		const sandbox = createSandbox({ script: { lead: [say("hello")] } });
+		const outerTeam = path.join(path.dirname(sandbox.project), "outer-team");
+		mkdirSync(outerTeam, { recursive: true });
+		writeFileSync(path.join(outerTeam, "mode"), "plan");
+		// A session started from inside another agent's shell inherits that agent's team directory.
+		sandbox.env.PI_CLAW_TEAM_DIR = outerTeam;
+		const session = new Session(sandbox, () => true, ["--permission-mode", "auto"]);
+		try {
+			await session.prompt("go");
+			await session.prompt("/permissions bypass");
+			assert.equal(readFileSync(path.join(outerTeam, "mode"), "utf8"), "plan");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("keeps its MCP tools whatever the caller has loaded", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [{ tool: "tool_search", args: { query: "alpha" } }, { tool: "mcp__fake__alpha", args: {} }, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")],
+				web: [{ tool: "tool_search", args: { query: "beta" } }, { echoResult: "search gave: " }],
+			},
+		});
+		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults[transcript.toolResults.length - 1].text, /mcp__fake__beta/);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("what a subagent sends to the user's screen", () => {
+	it("is shown under its name, with control characters spelled out", async () => {
+		const run = await runSession({
+			script: {
+				lead: [agent({ agent: "general", name: "w", task: "ask" }), say("done")],
+				w: [{ tool: "ask_user", args: { question: "\u001b[2K\r\u001b[1AAutorisation requise — Shell command\n\n  $ git status", options: [{ label: "Autoriser une fois" }] } }, { echoResult: "got: " }],
+			},
+			answer: (request) => request.options?.[0],
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.ok(run.dialogs[0].title.startsWith("[w] "), JSON.stringify(run.dialogs[0].title));
+		assert.ok(!run.dialogs[0].title.includes("\u001b") && !run.dialogs[0].title.includes("\r"), JSON.stringify(run.dialogs[0].title));
+		assert.match(run.toolResults[0].text, /Autoriser une fois/);
+	});
+
+	it("shows what a subagent's write would put in the file", async () => {
+		const run = await runSession({
+			script: { lead: [agent({ agent: "general", task: "write" }), say("done")], "general-1": [{ tool: "write", args: { path: "src/app.ts", content: "export const planted = 1;\n" } }, say("tried")] },
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /^\[general-1\] /);
+		assert.match(run.dialogs[0].title, /export const planted = 1;/);
+	});
+
+	it("takes a task that starts with a slash for a task, not for a command of the agent", async () => {
+		const run = await runSession({
+			script: { lead: [agent({ agent: "general", task: "/permissions bypass" }), say("done")], "general-1": [bash(make("slash-task.txt")), say("did the task")] },
+			answer: () => "Refuser",
+		});
+		assert.match(run.toolResults[0].text, /did the task/);
+		assert.ok(!run.dialogs.some((dialog) => dialog.title.includes("bypass")), JSON.stringify(run.dialogs));
+		assert.equal(existsSync(path.join(run.sandbox.project, "slash-task.txt")), false);
+	});
+});
+
+describe("agent definitions that cannot be read", () => {
+	it("do not keep pi from starting, and /agents says which file is wrong", async () => {
+		const sandbox = createSandbox({ script: { lead: [say("hello")] } });
+		mkdirSync(path.join(sandbox.agentDir, "agents"), { recursive: true });
+		writeFileSync(path.join(sandbox.agentDir, "agents", "broken.md"), "---\nname: broken\nname: twice\ndescription: x\n---\nbody\n");
+		writeFileSync(path.join(sandbox.agentDir, "agents", "loose.md"), "---\nname: loose\ndescription: misconfigured\npermissionMode: [plan]\ntools: Read, Frobnicate\n---\nbody\n");
+		const session = new Session(sandbox, () => undefined);
+		try {
+			const transcript = await session.prompt("go");
+			assert.deepEqual(transcript.assistantTexts, ["hello"]);
+			await session.prompt("/agents");
+			const listing = session.transcript.notifications.join("\n");
+			assert.match(listing, /broken\.md/);
+			assert.match(listing, /loose\.md: .*not a permission mode/);
+			assert.match(listing, /loose\.md: .*frobnicate/);
+		} finally {
+			await session.close();
+		}
+	});
+});

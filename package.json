@@ -1,0 +1,43 @@
+{
+  "name": "pi-claw",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Claude Code-like configuration for the pi coding agent: permission modes with an auto classifier, subagents, agent-to-agent messaging, ultracode orchestration, provider presets.",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/permissions/index.ts",
+      "./extensions/subagents/index.ts",
+      "./extensions/ultracode.ts",
+      "./extensions/todo.ts",
+      "./extensions/ask-user.ts",
+      "./extensions/web/index.ts",
+      "./extensions/providers.ts"
+    ],
+    "skills": [
+      "./skills"
+    ],
+    "prompts": [
+      "./prompts"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-agent-core": "*",
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}

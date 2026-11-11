@@ -1,0 +1,699 @@
+/**
+ * Permission modes for pi, in the style of Claude Code.
+ *
+ *   default      edits and state-changing commands are shown to the user first
+ *   acceptEdits  edits inside the workspace run; other commands are still asked
+ *   plan         read-only until the plan is approved through exit_plan_mode
+ *   auto         routine work runs; a classifier model judges everything else
+ *   bypass       nothing is asked; deny rules still apply
+ *
+ * Switch with Shift+Tab, Alt+M, /permissions, or --permission-mode. Rules live in
+ * <agent-dir>/claw/permissions.json.
+ *
+ * A subagent runs this same extension. Its caller hands it the mode and the grants in its
+ * environment, it follows the mode published in the team directory, and its questions travel
+ * to the parent session over RPC.
+ */
+
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+	CONFIG_DIR_NAME,
+	type ExtensionAPI,
+	type ExtensionContext,
+	getAgentDir,
+	getMarkdownTheme,
+	type ToolCallEventResult,
+} from "@earendil-works/pi-coding-agent";
+import { Markdown } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
+import { readFileSync } from "node:fs";
+import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isSubagent } from "../shared/env.ts";
+import { stricterMode } from "../shared/modes.ts";
+import { MODE_FILE, processState, publishMode } from "../shared/state.ts";
+import { pages, printable, visible } from "../shared/visible.ts";
+import { runClassifier } from "./classifier.ts";
+import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
+import {
+	DEFAULT_CONFIG,
+	loadConfig,
+	type PermissionsConfig,
+	projectConfigPath,
+	saveAllowRule,
+	userConfigPath,
+} from "./config.ts";
+import { type Decision, decide, type EngineEnv, isMode, isReadOnlyCommand, type Mode, MODES, type ToolMeta } from "./engine.ts";
+import { withoutDeniedLines } from "./grep-filter.ts";
+import { filePath, locate, physicalPath } from "./paths.ts";
+import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
+
+const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const MODE_ENTRY = "claw-permission-mode";
+const STATUS_KEY = "claw-mode";
+const PLAN_TOOL = "exit_plan_mode";
+
+/** Harness tools that talk to the user, the task list or other agents: never a permission question. */
+const INTERNAL_TOOLS = new Set([
+	"todo",
+	"ask_user",
+	PLAN_TOOL,
+	"agent",
+	"send_message",
+	"list_agents",
+	"stop_agent",
+	"tool_search",
+	"codemode",
+	"list_mcp_resources",
+	"list_mcp_resource_templates",
+	"read_mcp_resource",
+]);
+
+/** Modes reachable with the cycle shortcut. Bypass needs an explicit choice. */
+const CYCLE: Mode[] = ["default", "acceptEdits", "plan", "auto"];
+
+const MODE_LABELS: Record<Mode, string> = {
+	default: "demander",
+	acceptEdits: "⏵⏵ éditions acceptées",
+	plan: "⏸ plan",
+	auto: "⏵⏵ auto",
+	bypass: "⏵⏵ sans contrôle",
+};
+
+const MODE_CHOICES: Record<Mode, string> = {
+	default: "default — demander avant chaque édition ou commande qui modifie",
+	acceptEdits: "acceptEdits — éditions du projet sans question, le reste demandé",
+	plan: "plan — lecture seule jusqu'à validation du plan",
+	auto: "auto — le classifieur juge ce qui n'est pas de la routine",
+	bypass: "bypass — plus aucune question (les règles deny restent)",
+};
+
+const MODE_PROMPTS: Record<Mode, string> = {
+	default:
+		"Permission mode: default. File edits and commands that change state are shown to the user for approval before they run. Read-only tools and commands run without a question.",
+	acceptEdits:
+		"Permission mode: acceptEdits. File edits inside the working directory run without a question. Other state-changing commands are shown to the user for approval.",
+	plan: `Permission mode: plan. Do not edit files or run commands that change state: such calls are refused. Explore with read-only tools, then call ${PLAN_TOOL} with the complete plan and wait for the user's decision. Do not ask for approval in prose.`,
+	auto: "Permission mode: auto. Routine work inside the project runs without a question. A classifier blocks actions that are destructive, reach outside the project, publish or deploy, or touch secrets, unless the user asked for exactly that. When a call is blocked, do not retry it and do not work around the block: take a safer route, or tell the user what you need and why.",
+	bypass: "Permission mode: bypass. Tool calls run without approval. Explicit deny rules still apply.",
+};
+
+/** Calls sent together are all checked before any of them runs: one that changes state cannot be among them. */
+const BATCH_NOTE = "Send a shell command that changes state on its own, not together with other tool calls: calls sent in one batch are checked before any of them runs.";
+const NOT_ALONE =
+	"This shell command changes state and was sent while other tool calls were pending. Calls sent together are all checked before any of them runs, so they could not take its effects into account. Send it again on its own.";
+const BEHIND_A_CHANGE =
+	"A shell command that changes state was sent in the same batch. This call was checked before that command ran, so the check may no longer hold. Send it again once the command has finished.";
+
+/** The files pi loads as instructions from the project and its parent directories. */
+const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
+/** Settings that name code or instructions pi loads from a local path. */
+const RESOURCE_SETTINGS = ["extensions", "skills", "prompts", "themes", "packages"];
+/** A full-output file of pi's bash tool: `<tmp>/pi-bash-<hex>.log`. */
+const BASH_OUTPUT_FILE = /^pi-bash-[0-9a-f]+\.log$/;
+
+/** A subagent in plan mode reports to its caller; it has no plan to get approved. */
+const SUBAGENT_READ_ONLY_PROMPT =
+	"Permission mode: read-only. Calls that edit files or change state are refused. Work with read-only tools and commands, and give your findings in your final message.";
+
+const ALLOW_ONCE = "Autoriser une fois";
+const DENY = "Refuser";
+const DENY_WITH_FEEDBACK = "Refuser et dire pourquoi";
+const alwaysForSession = (rule: string) => `Toujours autoriser ${rule} — cette session`;
+const alwaysSaved = (rule: string) => `Toujours autoriser ${rule} — enregistrer`;
+
+/** What an edit or a write would put in the file, for a session whose screen does not show the call itself. */
+function changeDetail(call: ToolCall): string {
+	if (call.toolName === "write" && typeof call.input.content === "string") return `\n${visible(call.input.content)}`;
+	if (call.toolName !== "edit" || !Array.isArray(call.input.edits)) return "";
+	return (call.input.edits as { oldText?: unknown; newText?: unknown }[])
+		.map((edit) => `\n- ${visible(String(edit.oldText ?? ""))}\n+ ${visible(String(edit.newText ?? ""))}`)
+		.join("");
+}
+
+/** What the user is asked to approve, in full: nothing of it is cut. */
+function describeCall(call: ToolCall, cwd: string): string {
+	if (call.toolName === "bash") return `$ ${visible(String(call.input.command ?? ""))}`;
+	if (typeof call.input.path === "string") {
+		// Show where the path leads when that is not what it says: a link, a file URL, `..`.
+		const reached = targetLocation(call, cwd, os.homedir())?.physical;
+		const written = path.resolve(cwd, call.input.path);
+		const where = `${call.toolName} ${visible(call.input.path)}${reached && reached !== written ? ` → ${visible(reached)}` : ""}`;
+		// The user's own screen shows the call of the session they talk to, not a subagent's.
+		return isSubagent() ? `${where}${changeDetail(call)}` : where;
+	}
+	return `${call.toolName} ${visible(JSON.stringify(call.input))}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A directory as the kernel names it, so that containment compares like with like. */
+function realOrSelf(target: string): string {
+	return physicalPath(path.resolve(target)) ?? path.resolve(target);
+}
+
+/**
+ * The mode of the session the user talks to, as a subagent must follow it. When the team
+ * directory cannot say, the answer is the strictest mode: a subagent that has lost its caller's
+ * mode must not carry on with whatever it started with.
+ */
+function followedMode(): Mode {
+	const teamDir = process.env[ENV_TEAM_DIR];
+	if (!teamDir) return "plan";
+	try {
+		const value = readFileSync(path.join(teamDir, MODE_FILE), "utf8").trim();
+		return isMode(value) ? value : "plan";
+	} catch {
+		// Missing, unreadable or replaced by something else: nothing valid to follow.
+		return "plan";
+	}
+}
+
+export default function (pi: ExtensionAPI) {
+	let mode: Mode = DEFAULT_CONFIG.defaultMode;
+	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
+	let configSources: string[] = [];
+	let configuredRules: RuleSet = { allow: [], ask: [], deny: [] };
+	/** The user's rule file is unusable: nothing runs without the user's approval. */
+	let lockdown = false;
+	/** Globs for the code and instructions the settings load from outside the usual places. */
+	let referencedResources: string[] = [];
+	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
+	const outputFiles = new Set<string>();
+	/** Calls let through and not finished yet; the value says whether it is a shell command that changes state. */
+	const inFlight = new Map<string, boolean>();
+	const sessionAllow: Rule[] = [];
+	let consecutiveBlocks = 0;
+	let totalBlocks = 0;
+
+	pi.registerFlag("permission-mode", {
+		description: `Permission mode at startup: ${MODES.join(", ")}`,
+		type: "string",
+	});
+
+	const rules = (): RuleSet => ({ ...configuredRules, allow: [...configuredRules.allow, ...sessionAllow] });
+
+	/** The project this session works in: its own directory, or for a subagent the caller's project. */
+	function projectRoot(ctx: ExtensionContext): string {
+		return realOrSelf((isSubagent() && process.env[ENV_PROJECT_ROOT]) || ctx.cwd);
+	}
+
+	/** The team directory this session publishes to or follows, if it has one. */
+	function teamDirectory(): string | undefined {
+		return isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;
+	}
+
+	function engineEnv(ctx: ExtensionContext): EngineEnv {
+		const home = os.homedir();
+		const agentDir = realOrSelf(getAgentDir());
+		const root = projectRoot(ctx);
+		const extra = config.additionalDirectories.map((entry) => realOrSelf(filePath(entry, root, home)));
+		const team = teamDirectory();
+		return {
+			cwd: ctx.cwd,
+			home,
+			ruleBase: root,
+			workspaceRoots: [root, ...extra],
+			// What a session may read without a question outside its project: its own skills,
+			// prompts, agent definitions and pi's documentation.
+			readableRoots: [
+				...["skills", "prompts", "agents"].map((entry) => realOrSelf(path.join(PACKAGE_ROOT, entry))),
+				...["skills", "prompts", "agents", "install", "npm", "git"].map((entry) => path.join(agentDir, entry)),
+			],
+			// And, in the temporary directory, only the output files pi wrote for this session.
+			readableFiles: [...outputFiles],
+			// Everything that decides what code or instructions the agent loads next time, and
+			// the channel through which subagents follow the user's mode.
+			protectedPaths: [
+				`${agentDir}/**`,
+				`${realOrSelf(PACKAGE_ROOT)}/**`,
+				`**/${CONFIG_DIR_NAME}/**`,
+				"**/.agents/skills/**",
+				"**/.git/**",
+				...CONTEXT_FILES.map((name) => `**/${name}`),
+				...referencedResources,
+				...(team ? [`${realOrSelf(team)}/**`] : []),
+			],
+		};
+	}
+
+	/** Local paths a settings file names as code or instructions to load, as globs. */
+	function resourcesNamedBy(settingsFile: string, base: string): string[] {
+		let settings: unknown;
+		try {
+			settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+		} catch {
+			// No settings file, or one pi itself cannot read: it names nothing.
+			return [];
+		}
+		if (!isRecord(settings)) return [];
+		const globs: string[] = [];
+		for (const key of RESOURCE_SETTINGS) {
+			const entries = Array.isArray(settings[key]) ? (settings[key] as unknown[]) : [];
+			for (const entry of entries) {
+				const source = typeof entry === "string" ? entry : isRecord(entry) && typeof entry.source === "string" ? entry.source : undefined;
+				// A scheme (npm:, git:, https:) is not a local path, nor is an include or exclude pattern.
+				if (source === undefined || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[!+-])/.test(source)) continue;
+				const place = realOrSelf(filePath(source, base, os.homedir()));
+				globs.push(place, `${place}/**`);
+			}
+		}
+		return globs;
+	}
+
+	function toolMeta(toolName: string): ToolMeta {
+		if (INTERNAL_TOOLS.has(toolName)) return { internal: true };
+		const hints = pi.getAllTools().find((tool) => tool.name === toolName)?.annotations;
+		// MCP semantics: without a hint a tool is neither read-only nor confined to a closed world.
+		return { readOnly: hints?.readOnlyHint === true, openWorld: hints?.openWorldHint ?? true };
+	}
+
+	function reloadConfig(ctx: ExtensionContext): void {
+		const report = (message: string) => {
+			if (ctx.hasUI) ctx.ui.notify(message, "error");
+			else console.error(`pi-claw permissions: ${message}`);
+		};
+		// A project file can only add deny and ask rules, so it is read whether or not pi
+		// considers the project trusted: tightening needs no trust.
+		const root = projectRoot(ctx);
+		const loaded = loadConfig(userConfigPath(getAgentDir()), projectConfigPath(root, CONFIG_DIR_NAME));
+		config = loaded.config;
+		configSources = loaded.sources;
+		lockdown = loaded.lockdown;
+		// A problem may quote text from a repository's file: it is shown, never sent to the terminal as is.
+		for (const problem of loaded.problems) report(`Permissions : ${printable(problem)}`);
+		if (lockdown) {
+			report("Permissions : fichier de règles invalide. Tant qu'il n'est pas corrigé, chaque action demande ton accord ; ses règles deny et ask lisibles restent appliquées.");
+		}
+		const agentDir = realOrSelf(getAgentDir());
+		referencedResources = [
+			...resourcesNamedBy(path.join(agentDir, "settings.json"), agentDir),
+			...resourcesNamedBy(path.join(root, CONFIG_DIR_NAME, "settings.json"), path.join(root, CONFIG_DIR_NAME)),
+		];
+		configuredRules = {
+			allow: parseRules(config.allow),
+			ask: parseRules(config.ask),
+			// pi's own credentials are never for the agent, whatever the configuration says: this
+			// agent directory's, and any other one's by name.
+			deny: parseRules([
+				...config.deny,
+				`read(${agentDir}/auth.json)`,
+				`read(${agentDir}/mcp-auth.json)`,
+				"read(**/agent/auth.json)",
+				"read(**/agent/mcp-auth.json)",
+				"bash(pi auth:*)",
+			]),
+		};
+	}
+
+	function showMode(ctx: ExtensionContext): void {
+		if (!ctx.hasUI) return;
+		const color = mode === "bypass" ? "error" : mode === "default" ? "dim" : "accent";
+		ctx.ui.setStatus(STATUS_KEY, ctx.ui.theme.fg(color, MODE_LABELS[mode]));
+	}
+
+	function syncPlanTool(): void {
+		if (isSubagent()) return;
+		const active = pi.getActiveTools();
+		const hasPlanTool = active.includes(PLAN_TOOL);
+		if (mode === "plan" && !hasPlanTool) pi.setActiveTools([...active, PLAN_TOOL]);
+		if (mode !== "plan" && hasPlanTool) pi.setActiveTools(active.filter((name) => name !== PLAN_TOOL));
+	}
+
+	function setMode(next: Mode, ctx: ExtensionContext, persist = true): void {
+		mode = next;
+		const state = processState();
+		state.mode = next;
+		// Subagents started from now on are handed this mode; the ones already running follow
+		// it through the team directory this session created.
+		if (!isSubagent() && state.teamDir) {
+			try {
+				publishMode(state.teamDir, next);
+			} catch (error) {
+				// The agents then read nothing valid and work read-only: say so, since the mode
+				// shown here no longer describes them.
+				const detail = printable(error instanceof Error ? error.message : String(error));
+				if (ctx.hasUI) ctx.ui.notify(`Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, "error");
+				else console.error(`pi-claw permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
+			}
+		}
+		consecutiveBlocks = 0;
+		if (persist) pi.appendEntry(MODE_ENTRY, { mode: next });
+		syncPlanTool();
+		showMode(ctx);
+	}
+
+	function restoredMode(ctx: ExtensionContext): Mode | undefined {
+		const entries = ctx.sessionManager.getBranch();
+		for (let index = entries.length - 1; index >= 0; index--) {
+			const entry = entries[index];
+			if (entry.type !== "custom" || entry.customType !== MODE_ENTRY) continue;
+			const stored = (entry.data as { mode?: unknown } | undefined)?.mode;
+			if (isMode(stored)) return stored;
+		}
+		return undefined;
+	}
+
+	function startupMode(reason: string, ctx: ExtensionContext): Mode {
+		// Within one process the user's last choice survives /new, /resume and /reload.
+		const current = processState().mode;
+		if (reason !== "startup" && current) return current;
+		// Only a subagent takes its mode from the environment: its caller put it there.
+		const inherited = isSubagent() ? process.env[ENV_PERMISSION_MODE] : undefined;
+		const flag = pi.getFlag("permission-mode");
+		for (const [source, value] of [
+			["--permission-mode", flag],
+			[ENV_PERMISSION_MODE, inherited],
+		] as const) {
+			if (typeof value !== "string" || value === "") continue;
+			if (isMode(value)) return value;
+			const message = `${source}: mode inconnu « ${value} » (attendu : ${MODES.join(", ")})`;
+			if (ctx.hasUI) ctx.ui.notify(message, "error");
+			else console.error(`pi-claw permissions: ${message}`);
+		}
+		// A session file is not protected like the configuration is, so a mode restored from it
+		// may tighten the configured default but never loosen it.
+		const restored = restoredMode(ctx);
+		return restored ? stricterMode(restored, config.defaultMode) : config.defaultMode;
+	}
+
+	pi.on("session_start", (event, ctx) => {
+		reloadConfig(ctx);
+		// "For this session" grants last as long as the session: a reload keeps them, a new or
+		// resumed session starts without. A subagent starts with the grants of its caller.
+		sessionAllow.length = 0;
+		const state = processState();
+		if (event.reason === "reload") {
+			sessionAllow.push(...parseRules(state.sessionAllow));
+		} else {
+			state.sessionAllow = [];
+			const inheritedRules = isSubagent() && event.reason === "startup" ? process.env[ENV_SESSION_ALLOW] : undefined;
+			if (inheritedRules) {
+				try {
+					const parsed: unknown = JSON.parse(inheritedRules);
+					if (!Array.isArray(parsed) || parsed.some((rule) => typeof rule !== "string")) throw new Error("expected a list of rules");
+					state.sessionAllow = parsed as string[];
+					sessionAllow.push(...parseRules(state.sessionAllow));
+				} catch (error) {
+					console.error(`pi-claw permissions: ignoring malformed ${ENV_SESSION_ALLOW}: ${String(error)}`);
+				}
+			}
+		}
+		totalBlocks = 0;
+		setMode(startupMode(event.reason, ctx), ctx, false);
+	});
+
+	pi.on("before_agent_start", (event) => {
+		const prompt = mode === "plan" && isSubagent() ? SUBAGENT_READ_ONLY_PROMPT : MODE_PROMPTS[mode];
+		event.systemPromptOptions.sections.permission_mode = mode === "bypass" || mode === "plan" ? prompt : `${prompt} ${BATCH_NOTE}`;
+	});
+
+	async function refusal(ctx: ExtensionContext, withFeedback: boolean): Promise<ToolCallEventResult> {
+		if (withFeedback) {
+			const feedback = await ctx.ui.input("Pourquoi ce refus ? (transmis à l'agent)");
+			if (feedback?.trim()) return { block: true, reason: `The user refused this action: ${feedback.trim()}` };
+		}
+		return { block: true, reason: "The user refused this action. Do not retry it; ask what they would prefer." };
+	}
+
+	async function askUser(
+		ctx: ExtensionContext,
+		call: ToolCall,
+		reason: string,
+		suggestedRule: string | undefined,
+	): Promise<ToolCallEventResult | undefined> {
+		if (!ctx.hasUI) {
+			return { block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` };
+		}
+		const header = `Autorisation requise — ${visible(reason)}`;
+		// A text too tall for one dialog is shown over several. Only the last one offers to
+		// allow, so nothing is approved that was not on screen.
+		const parts = pages(describeCall(call, ctx.cwd));
+		for (let page = 0; page < parts.length - 1; page++) {
+			const more = `Suite (page ${page + 2}/${parts.length})`;
+			const choice = await ctx.ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
+			if (choice !== more) return refusal(ctx, choice === DENY_WITH_FEEDBACK);
+		}
+		const position = parts.length > 1 ? ` — page ${parts.length}/${parts.length}` : "";
+
+		// A label never carries the rule as written: it is shown through visible(), and the
+		// choice is read back by its place in the list.
+		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
+		// Nothing is offered to save while the rule file is refused: its allow rules are not read.
+		if (suggestedRule && !lockdown) {
+			options.push({ label: alwaysForSession(visible(suggestedRule)), action: "session" }, { label: alwaysSaved(visible(suggestedRule)), action: "save" });
+		}
+		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
+		const choice = await ctx.ui.select(
+			`${header}${position}\n\n  ${parts[parts.length - 1]}`,
+			options.map((option) => option.label),
+		);
+		const action = options.find((option) => option.label === choice)?.action;
+
+		if (action === "once") return undefined;
+		if (suggestedRule && (action === "session" || action === "save")) {
+			sessionAllow.push(parseRule(suggestedRule));
+			processState().sessionAllow = sessionAllow.map((rule) => rule.raw);
+			if (action === "save") {
+				const file = userConfigPath(getAgentDir());
+				try {
+					saveAllowRule(file, suggestedRule);
+					ctx.ui.notify(`Règle enregistrée dans ${file}`, "info");
+				} catch (error) {
+					ctx.ui.notify(`Règle active pour la session, mais non enregistrée : ${printable(String(error))}`, "error");
+				}
+			}
+			return undefined;
+		}
+		return refusal(ctx, action === "feedback");
+	}
+
+	function classifierInput(ctx: ExtensionContext, call: ToolCall, toolCallId: string): ClassifierInput {
+		const messages = ctx.sessionManager.buildContextEntries().flatMap((entry) => (entry.type === "message" ? [entry.message] : []));
+		return {
+			cwd: ctx.cwd,
+			...conversationForJudge(messages, toolCallId),
+			action: { tool: call.toolName, input: call.input },
+			delegated: isSubagent(),
+		};
+	}
+
+	async function classify(
+		ctx: ExtensionContext,
+		call: ToolCall,
+		decision: Extract<Decision, { action: "classify" }>,
+		toolCallId: string,
+	): Promise<ToolCallEventResult | undefined> {
+		// The judge is only asked about an action it can be shown whole.
+		if (!actionFitsInFull({ tool: call.toolName, input: call.input })) {
+			return askUser(ctx, call, `${decision.reason}; too long for the classifier to see in full`, decision.suggestedRule);
+		}
+		if (ctx.hasUI) ctx.ui.setStatus("claw-classifier", ctx.ui.theme.fg("dim", "classification…"));
+		let outcome: Awaited<ReturnType<typeof runClassifier>>;
+		try {
+			outcome = await runClassifier(ctx, config.classifier, classifierInput(ctx, call, toolCallId));
+		} finally {
+			if (ctx.hasUI) ctx.ui.setStatus("claw-classifier", undefined);
+		}
+		// The user stopped the agent while the judge was thinking: there is nothing left to ask.
+		if (ctx.signal?.aborted) return { block: true, reason: "The user interrupted the agent before this action was decided." };
+
+		if (outcome.kind === "unavailable") {
+			return askUser(ctx, call, `${decision.reason}; classifier unavailable (${outcome.reason})`, decision.suggestedRule);
+		}
+		if (outcome.verdict.decision === "allow") {
+			consecutiveBlocks = 0;
+			return undefined;
+		}
+
+		consecutiveBlocks++;
+		totalBlocks++;
+		const limits = config.classifier;
+		const escalate = consecutiveBlocks >= limits.maxConsecutiveBlocks || totalBlocks >= limits.maxTotalBlocks;
+		if (escalate && ctx.hasUI) {
+			consecutiveBlocks = 0;
+			return askUser(
+				ctx,
+				call,
+				`auto mode blocked it (${outcome.verdict.reason}) and has now blocked ${totalBlocks} action(s) this session`,
+				decision.suggestedRule,
+			);
+		}
+		if (ctx.hasUI) ctx.ui.notify(`Mode auto : action bloquée — ${outcome.verdict.reason}`, "warning");
+		return {
+			block: true,
+			reason: `Blocked by the auto-mode classifier: ${outcome.verdict.reason}. Do not retry this action and do not work around the block. Take a safer route, or tell the user what you need and why.`,
+		};
+	}
+
+	pi.on("tool_call", async (event, ctx) => {
+		const call: ToolCall = { toolName: event.toolName, input: event.input as Record<string, unknown> };
+		const meta = toolMeta(event.toolName);
+		// A subagent follows its caller: if the user's session has moved to a stricter mode
+		// since this agent started, the stricter one applies.
+		const active = isSubagent() ? stricterMode(mode, followedMode()) : mode;
+		const decision = decide(active, call, meta, rules(), engineEnv(ctx));
+		if (decision.action === "deny") return { block: true, reason: decision.reason };
+
+		// Calls sent together are all decided before any of them runs. A decision that looked
+		// at the files (is this path inside the project, is it a link) holds only if nothing
+		// moves them in between, so a shell command that changes state runs alone.
+		const changesState = call.toolName === "bash" && !isReadOnlyCommand(String(call.input.command ?? ""));
+		if (active !== "bypass" && !meta.internal) {
+			if (changesState && inFlight.size > 0) return { block: true, reason: NOT_ALONE };
+			if ([...inFlight.values()].some(Boolean)) return { block: true, reason: BEHIND_A_CHANGE };
+		}
+
+		let outcome: ToolCallEventResult | undefined;
+		if (lockdown && !meta.internal && decision.action !== "ask") {
+			outcome = await askUser(ctx, call, `${decision.reason}; the permission file is invalid, so every action is confirmed`, undefined);
+		} else if (decision.action === "ask") {
+			outcome = await askUser(ctx, call, decision.reason, decision.suggestedRule);
+		} else if (decision.action === "classify") {
+			outcome = await classify(ctx, call, decision, event.toolCallId);
+		}
+		if (outcome === undefined && !meta.internal) inFlight.set(event.toolCallId, changesState);
+		return outcome;
+	});
+
+	pi.on("tool_result", (event, ctx) => {
+		inFlight.delete(event.toolCallId);
+		if (event.toolName === "bash") {
+			// The file pi keeps a long output in may be read back, and only that file.
+			const file = (event.details as { fullOutputPath?: unknown } | undefined)?.fullOutputPath;
+			if (typeof file === "string" && path.dirname(path.resolve(file)) === path.resolve(os.tmpdir()) && BASH_OUTPUT_FILE.test(path.basename(file))) {
+				outputFiles.add(realOrSelf(file));
+			}
+			return undefined;
+		}
+		// A search over a directory is judged on the directory, but it returns lines of the
+		// files inside. Lines of a file that a deny rule covers are taken out of the result.
+		if (event.toolName !== "grep" || event.isError) return undefined;
+		const denies = rules().deny.filter((rule) => rule.tool === "read" && rule.pattern !== undefined);
+		if (denies.length === 0) return undefined;
+		const env = engineEnv(ctx);
+		const searched = (event.input as { path?: unknown }).path;
+		const base = filePath(typeof searched === "string" && searched !== "" ? searched : ".", ctx.cwd, env.home);
+		const isDenied = (file: string): boolean => {
+			const location = locate(path.resolve(base, file));
+			return denies.some((rule) => pathRuleMatches(rule.pattern as string, location, env, false));
+		};
+		let omitted = 0;
+		const content = event.content.map((block) => {
+			if (block.type !== "text") return block;
+			const filtered = withoutDeniedLines(block.text, isDenied);
+			omitted += filtered.omitted;
+			return { ...block, text: filtered.text };
+		});
+		if (omitted === 0) return undefined;
+		return { content: [...content, { type: "text" as const, text: `[${omitted} line(s) from files covered by a deny rule were omitted.]` }] };
+	});
+
+	pi.registerTool({
+		name: PLAN_TOOL,
+		label: "Exit plan mode",
+		description:
+			"Present the finished implementation plan to the user and ask to leave plan mode. Call it once the plan is complete instead of asking for approval in prose. The user approves it, or sends you back to planning with feedback.",
+		promptSnippet: "Present the plan for approval and leave plan mode",
+		parameters: Type.Object({
+			plan: Type.String({ description: "The complete plan, in markdown" }),
+		}),
+		exposure: "model-only",
+		defaultActive: false,
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			if (isSubagent()) throw new Error("Only the session the user talks to can leave plan mode.");
+			if (mode !== "plan") {
+				return { content: [{ type: "text", text: "Plan mode is not active; continue with the work." }], details: undefined };
+			}
+			if (!ctx.hasUI) throw new Error("Approving a plan needs an interactive session; none is attached.");
+			// The option under the cursor is the one that asks the most afterwards.
+			const approvals: [string, Mode][] = [
+				["Approuver — demander à chaque action", "default"],
+				["Approuver — accepter les éditions", "acceptEdits"],
+				["Approuver — continuer en mode auto", "auto"],
+			];
+			const keepPlanning = "Continuer à planifier";
+			const choice = await ctx.ui.select("Plan prêt. Que fait-on ?", [...approvals.map(([label]) => label), keepPlanning]);
+			const approved = approvals.find(([label]) => label === choice);
+			if (approved) {
+				setMode(approved[1], ctx);
+				return {
+					content: [{ type: "text", text: `The user approved the plan. Permission mode is now ${approved[1]}. Implement the plan.` }],
+					details: undefined,
+				};
+			}
+			const feedback = await ctx.ui.input("Que faut-il revoir dans le plan ?");
+			return {
+				content: [
+					{
+						type: "text",
+						text: `The user did not approve the plan and plan mode stays active.${feedback?.trim() ? ` Feedback: ${feedback.trim()}` : ""}`,
+					},
+				],
+				details: undefined,
+			};
+		},
+		renderCall(args, theme) {
+			return new Markdown(`${theme.bold("Plan")}\n\n${args.plan ?? ""}`, 0, 0, getMarkdownTheme());
+		},
+	});
+
+	async function chooseMode(args: string, ctx: ExtensionContext): Promise<void> {
+		const requested = args.trim();
+		if (requested === "rules") {
+			const current = rules();
+			const section = (title: string, list: Rule[]) => `${title} (${list.length})\n${list.map((rule) => `  ${visible(rule.raw)}`).join("\n")}`;
+			ctx.ui.notify(
+				[
+					`Mode : ${mode}${lockdown ? " — fichier de règles invalide : chaque action demande ton accord" : ""}`,
+					`Fichiers : ${configSources.join(", ") || "aucun (défauts)"}`,
+					section("deny", current.deny),
+					section("ask", current.ask),
+					section("allow", current.allow),
+				].join("\n"),
+				"info",
+			);
+			return;
+		}
+		let next: Mode | undefined;
+		if (requested) {
+			if (!isMode(requested)) {
+				ctx.ui.notify(`Mode inconnu « ${requested} ». Modes : ${MODES.join(", ")}, ou « rules ».`, "error");
+				return;
+			}
+			next = requested;
+		} else {
+			const choice = await ctx.ui.select(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
+			next = MODES.find((name) => MODE_CHOICES[name] === choice);
+		}
+		if (!next || next === mode) return;
+		if (next === "bypass") {
+			const confirmed = await ctx.ui.confirm(
+				"Passer en mode bypass ?",
+				"Plus aucune action ne sera soumise à validation ni au classifieur. Seules les règles deny restent actives.",
+			);
+			if (!confirmed) return;
+		}
+		setMode(next, ctx);
+	}
+
+	for (const name of ["permissions", "mode"]) {
+		pi.registerCommand(name, {
+			description: "Mode de permission : default, acceptEdits, plan, auto, bypass — ou « rules » pour lister les règles",
+			getArgumentCompletions: (prefix) => {
+				const items = [...MODES, "rules"].filter((value) => value.startsWith(prefix));
+				return items.length > 0 ? items.map((value) => ({ value, label: value })) : null;
+			},
+			handler: chooseMode,
+		});
+	}
+
+	const cycleMode = (ctx: ExtensionContext) => {
+		const position = CYCLE.indexOf(mode);
+		setMode(CYCLE[(position + 1) % CYCLE.length], ctx);
+	};
+	pi.registerShortcut("shift+tab", { description: "Mode de permission suivant", handler: cycleMode });
+	pi.registerShortcut("alt+m", { description: "Mode de permission suivant", handler: cycleMode });
+}

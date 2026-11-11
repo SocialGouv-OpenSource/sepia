@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "playwright": {
+      "command": "npx",
+      "args": ["-y", "@playwright/mcp@0.0.85"],
+      "exposure": "deferred",
+      "description": "Drive a real browser: open pages, click, type, take snapshots and screenshots, read console and network activity"
+    }
+  }
+}

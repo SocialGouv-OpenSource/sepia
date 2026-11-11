@@ -1,0 +1,77 @@
+version: "3"
+
+# `task` alone lists everything. Every command of this repository lives here, once.
+
+tasks:
+  default:
+    desc: List the available tasks
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Install the development dependencies (pi itself, pinned, and TypeScript)
+    cmds:
+      - npm ci --ignore-scripts --no-fund --no-audit
+
+  apply:
+    desc: Merge the defaults of config/ into the pi agent directory (adds what is missing, keeps your values)
+    cmds:
+      - node scripts/apply.ts {{.CLI_ARGS}}
+
+  apply:dry:
+    desc: Show what apply would change, without writing
+    cmds:
+      - node scripts/apply.ts --dry-run
+
+  check:
+    desc: Everything CI would run - types, unit tests, end-to-end sessions
+    cmds:
+      - task: typecheck
+      - task: test
+      - task: test:e2e
+
+  typecheck:
+    desc: Type-check the extensions, scripts and tests
+    cmds:
+      - npx tsc --noEmit -p tsconfig.json
+
+  test:
+    desc: Unit tests of the pure logic (permission engine, mailbox, merge)
+    cmds:
+      - node --test "test/*.test.ts"
+
+  test:e2e:
+    desc: End-to-end tests - real pi processes driven by a scripted model, in throwaway agent directories
+    cmds:
+      - node --test --test-concurrency=4 "test/e2e/*.e2e.ts"
+
+  mutate:
+    desc: Mutation check - plant each defect of test/mutations.mjs and require its test to fail (optional name filter after --)
+    cmds:
+      - node scripts/mutate.mjs {{.CLI_ARGS}}
+
+  doctor:
+    desc: Check the installed pi - version, package, MCP servers, and which providers have credentials
+    silent: true
+    cmds:
+      - echo "pi $(pi --version)"
+      - pi list
+      - pi mcp list || true
+      - |
+        for provider in anthropic openai-codex opencode-go kimi-coding zai; do
+          if pi auth check --provider "$provider" >/dev/null 2>&1; then echo "auth $provider: ready"; else echo "auth $provider: not logged in  (pi auth login $provider)"; fi
+        done
+
+  dev:
+    desc: Start pi with an isolated agent directory under .scratch/, to try changes without touching ~/.pi
+    cmds:
+      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" node scripts/apply.ts
+      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" pi {{.CLI_ARGS}}
+
+  update:
+    desc: Update pi and the model catalog, then re-apply the defaults
+    cmds:
+      - pi update
+      - pi update --models
+      - task: apply

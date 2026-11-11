@@ -1,0 +1,52 @@
+---
+name: pi-claw
+description: How this pi harness is configured (permission modes and rules, subagent definitions, custom providers, MCP servers). Use when the user asks to change how pi behaves, for example to allow or deny a command, add an agent type, add a model endpoint or an MCP server.
+---
+
+# pi-claw configuration
+
+This pi installation loads the `pi-claw` package. Every file below lives in the agent directory, `~/.pi/agent` unless `PI_CODING_AGENT_DIR` says otherwise. Changing these files alters what the agent is allowed to do, so the permission system always asks the user before such an edit. Show the user the exact change you intend.
+
+## Permission rules: `claw/permissions.json`
+
+```json
+{
+  "defaultMode": "default",
+  "allow": ["bash(npm run:*)", "edit(docs/**)"],
+  "ask": ["bash(git push:*)"],
+  "deny": ["read(**/.env)"],
+  "additionalDirectories": ["~/notes"],
+  "classifier": { "models": ["zai/glm-5.3-flash"], "useSessionModel": true }
+}
+```
+
+- Modes: `default`, `acceptEdits`, `plan`, `auto`, `bypass`. The user switches with Shift+Tab or `/permissions`.
+- Rule forms: `bash(<prefix>:*)`, `bash(<glob>)`, `read(<path glob>)`, `edit(<path glob>)`, a tool name or glob such as `mcp__playwright__*`, and `web_fetch(domain:example.com)`.
+- Precedence: deny, then ask, then allow. On a compound line, every command must be covered by an allow rule or be a read-only command over readable files.
+- A relative path pattern is relative to the project, wherever a call is made from, a subagent's subdirectory included.
+- A `read` deny rule covers every tool that opens the file, `edit` and `write` included, and every shell command that names it (globs are expanded, `< file` counts).
+- Ask and deny rules for `bash` match the command wherever it stands on the line: behind `env`, `timeout`, `sh -c '…'`, an assignment, git's global options.
+- `classifier.models` lists the models that judge actions in auto mode, tried in order.
+- A project file, `<project>/.pi/claw/permissions.json`, can only tighten: its `deny` and `ask` rules are added, every other field is ignored and reported. To allow something, edit the user's file.
+- The file is validated strictly: an unknown key (other than `$schema` and `$comment`), a malformed rule (`tool` or `tool(pattern)`), braces, a character set, a leading `!` or a blank at the edge of a path pattern, or an out-of-range classifier value is refused with a message. The session is then locked down: its readable `deny` and `ask` rules still apply, its `allow` rules and its mode do not, and every action is put to the user until the file is fixed. `task apply` reports such a file.
+- A shell command counts as read-only only when each of its options is on that command's list of safe options. Others are asked about; an allow rule such as `bash(gh pr view:*)` settles a recurring one.
+- A content search from the shell over a directory (`rg` without a file, `diff` on directories) is never read-only: asked in `default`, judged in `auto`, refused in `plan`. `bash(rg:*)` allows it, at the cost of what deny rules hide from the `grep` tool.
+- "Always allow" saves the exact line, except for build and test runners and everyday git subcommands, for which it offers the family (`bash(npm run:*)`, `bash(git commit:*)`). A wider rule is written by hand.
+- Starting another agent from the shell (`pi`, `claude`, `codex`…) is only ever allowed by a rule for that exact line.
+- Rules apply on `/reload` or at the next start. `/permissions rules` shows the rules in force.
+
+## Agent types: `agents/<name>.md`
+
+Markdown with frontmatter: `name`, `description`, and optionally `tools`, `model` (`provider/id`), `thinking`, `permissionMode` (can only tighten the caller's mode) and `mcp`. The body is appended to the agent's system prompt. A `permissionMode` that is not a mode makes the agent read-only, and a `tools` field that names nothing leaves it without tools; `/agents` lists such problems, and the files it could not read. A file here replaces a built-in agent of the same name. A trusted project can define agents in `<project>/.pi/agents/`. `/agents` lists them.
+
+## Model endpoints: `models.json`
+
+Custom endpoints and model overrides, in pi's own format. `/provider add` writes an entry interactively; `/provider remove` deletes one. Keys are never written here in clear: use `"apiKey": "$ENV_NAME"` or `/login`.
+
+## MCP servers: `mcp.json`
+
+Same format as other MCP clients. Manage with `pi mcp add`, `pi mcp remove`, `pi mcp list`, or `/mcp` in a session.
+
+## Source of the defaults
+
+The defaults come from the pi-claw repository (`config/` there) and are merged into the agent directory by its `apply` task. That task adds what is missing and never overwrites a value the user changed.

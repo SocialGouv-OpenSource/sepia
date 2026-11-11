@@ -1,0 +1,247 @@
+/**
+ * End-to-end harness: runs the real pi binary with this package loaded, a scripted model
+ * instead of a provider, and a throwaway agent directory and project.
+ *
+ * Nothing here touches ~/.pi: every run gets its own PI_CODING_AGENT_DIR under the OS temp
+ * directory.
+ */
+
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
+import { AgentProcess } from "../../extensions/subagents/runner.ts";
+
+export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const PI_BINARY = path.join(REPO_ROOT, "node_modules", ".bin", "pi");
+const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
+const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
+
+export interface ScriptStep {
+	/** Answer with this prefix followed by the latest user-side text the model was given. */
+	echo?: string;
+	/** Answer with this prefix followed by the text of the latest tool result. */
+	echoResult?: string;
+	text?: string;
+	tool?: string;
+	args?: Record<string, unknown>;
+	calls?: { tool: string; args?: Record<string, unknown> }[];
+}
+
+export interface SandboxOptions {
+	/** Steps per agent name; "lead" is the session under test. A function receives the sandbox paths. */
+	script: Record<string, ScriptStep[]> | ((paths: { project: string; agentDir: string }) => Record<string, ScriptStep[]>);
+	/** Content of claw/permissions.json. */
+	permissions?: Record<string, unknown>;
+	/** Files to create in the project, by relative path. */
+	files?: Record<string, string>;
+}
+
+export interface Sandbox {
+	project: string;
+	agentDir: string;
+	env: NodeJS.ProcessEnv;
+}
+
+export function createSandbox(options: SandboxOptions): Sandbox {
+	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-"));
+	const agentDir = path.join(root, "agent");
+	const project = path.join(root, "project");
+	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(project, { recursive: true });
+	writeFileSync(
+		path.join(agentDir, "settings.json"),
+		JSON.stringify({
+			packages: [REPO_ROOT],
+			extensions: [FAKE_PROVIDER],
+			defaultTools: ["+grep", "+find", "+ls", "+codemode"],
+			enableInstallTelemetry: false,
+		}),
+	);
+	writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify(options.permissions ?? {}));
+	const scriptFile = path.join(root, "script.json");
+	const script = typeof options.script === "function" ? options.script({ project, agentDir }) : options.script;
+	writeFileSync(scriptFile, JSON.stringify(script));
+	for (const [relative, content] of Object.entries(options.files ?? {})) {
+		const file = path.join(project, relative);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+	// The harness state of the surrounding session must not leak into the process under test.
+	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CLAW_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };
+	for (const name of Object.keys(env)) {
+		if (name.startsWith("PI_CLAW_") && name !== "PI_CLAW_FAKE_SCRIPT") delete env[name];
+	}
+	return { project, agentDir, env };
+}
+
+export interface ToolResult {
+	toolName: string;
+	isError: boolean;
+	text: string;
+}
+
+export interface Transcript {
+	toolResults: ToolResult[];
+	/** Text of every assistant message, in order. */
+	assistantTexts: string[];
+	/** Content of every custom message injected into the conversation. */
+	customMessages: string[];
+	/** Dialogs the session asked for, with the answer given. */
+	dialogs: { title: string; options?: string[]; answer: string | undefined }[];
+	notifications: string[];
+}
+
+function textOf(content: unknown): string {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content.flatMap((block) => (block?.type === "text" ? [String(block.text)] : [])).join("\n");
+}
+
+/** Chooses the answer to a dialog: an option label for a select, text for an input, or undefined to cancel. */
+export type DialogAnswer = (request: { method: string; title: string; options?: string[] }) => string | boolean | undefined;
+
+/** A pi session in RPC mode, with the test in the place of the user. */
+export class Session {
+	readonly transcript: Transcript = { toolResults: [], assistantTexts: [], customMessages: [], dialogs: [], notifications: [] };
+	private readonly process: AgentProcess;
+	private settled: (() => void) | undefined;
+	private settleCount = 0;
+	private exit: string | undefined;
+
+	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = []) {
+		this.process = new AgentProcess({
+			command: PI_BINARY,
+			cwd: sandbox.project,
+			env: sandbox.env,
+			args: ["--mode", "rpc", "--no-session", "--model", "fake/main", ...extraArgs],
+			onMessage: () => {},
+			onRecord: (record) => {
+				if (record.type !== "message_end") return;
+				const message = record.message as { role: string; content: unknown; toolName?: string; isError?: boolean };
+				if (message.role === "assistant") this.transcript.assistantTexts.push(textOf(message.content));
+				else if (message.role === "toolResult") {
+					this.transcript.toolResults.push({ toolName: String(message.toolName), isError: message.isError === true, text: textOf(message.content) });
+				} else if (message.role === "custom") this.transcript.customMessages.push(textOf(message.content));
+			},
+			onUiRequest: async (request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> => {
+				if (request.method === "notify") {
+					this.transcript.notifications.push(request.message);
+					return undefined;
+				}
+				if (request.method !== "select" && request.method !== "confirm" && request.method !== "input" && request.method !== "editor") {
+					return undefined;
+				}
+				const options = request.method === "select" ? request.options : undefined;
+				const reply = answer({ method: request.method, title: request.title, options });
+				this.transcript.dialogs.push({ title: request.title, options, answer: reply === undefined ? undefined : String(reply) });
+				if (reply === undefined) return { type: "extension_ui_response", id: request.id, cancelled: true };
+				if (typeof reply === "boolean") return { type: "extension_ui_response", id: request.id, confirmed: reply };
+				return { type: "extension_ui_response", id: request.id, value: reply };
+			},
+			onSettled: () => {
+				this.settleCount++;
+				this.settled?.();
+			},
+			onExit: (exit) => {
+				this.exit = `pi exited (code ${exit.code}, signal ${exit.signal})${exit.error ? `: ${exit.error.message}` : ""}\n${this.process.stderr}`;
+				this.settled?.();
+			},
+		});
+		this.process.start();
+	}
+
+	/** Wait until the session has settled `count` more times: once per run it starts. */
+	private async waitForSettles(count: number): Promise<void> {
+		const target = this.settleCount + count;
+		const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+		while (this.settleCount < target) {
+			if (this.exit) throw new Error(this.exit);
+			const remaining = deadline - Date.now();
+			if (remaining <= 0) throw new Error(`The session did not settle within ${SETTLE_TIMEOUT_MS} ms.\n${JSON.stringify(this.transcript, null, 1)}\n${this.process.stderr}`);
+			await new Promise<void>((resolve) => {
+				const timer = setTimeout(resolve, Math.min(remaining, 250));
+				this.settled = () => {
+					clearTimeout(timer);
+					resolve();
+				};
+			});
+		}
+	}
+
+	/** Send a prompt and wait for the run to end. */
+	async prompt(text: string): Promise<Transcript> {
+		const { started } = await this.process.prompt(text);
+		if (started) await this.waitForSettles(1);
+		return this.transcript;
+	}
+
+	/** Wait for runs the session starts by itself, for example on a message from a subagent. */
+	async waitForRuns(count: number): Promise<Transcript> {
+		await this.waitForSettles(count);
+		return this.transcript;
+	}
+
+	/** Poll until `predicate` holds, for effects that arrive between runs. */
+	async until(predicate: (transcript: Transcript) => boolean, what: string): Promise<Transcript> {
+		const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+		while (!predicate(this.transcript)) {
+			if (this.exit) throw new Error(this.exit);
+			if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.\n${JSON.stringify(this.transcript, null, 1)}\n${this.process.stderr}`);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		return this.transcript;
+	}
+
+	async close(): Promise<void> {
+		await this.process.stop();
+	}
+}
+
+/** Run one scripted session to the end and return what happened. */
+export async function runSession(options: SandboxOptions & { args?: string[]; answer?: DialogAnswer; prompt?: string }): Promise<Transcript & { sandbox: Sandbox }> {
+	const sandbox = createSandbox(options);
+	const session = new Session(sandbox, options.answer ?? (() => undefined), options.args);
+	try {
+		const transcript = await session.prompt(options.prompt ?? "go");
+		return { ...transcript, sandbox };
+	} finally {
+		await session.close();
+	}
+}
+
+/**
+ * Run one scripted session in print mode, where no dialog can be shown, and return the tool
+ * results. This is how pi runs in a pipeline or under `pi -p`.
+ */
+export async function runHeadless(options: SandboxOptions & { args?: string[] }): Promise<{ toolResults: ToolResult[]; sandbox: Sandbox }> {
+	const sandbox = createSandbox(options);
+	const child = spawn(PI_BINARY, ["--mode", "json", "-p", "--no-session", "--model", "fake/main", ...(options.args ?? []), "go"], {
+		cwd: sandbox.project,
+		env: sandbox.env,
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	let stdout = "";
+	let stderr = "";
+	child.stdout.on("data", (chunk: Buffer) => {
+		stdout += chunk.toString("utf8");
+	});
+	child.stderr.on("data", (chunk: Buffer) => {
+		stderr += chunk.toString("utf8");
+	});
+	const timer = setTimeout(() => child.kill("SIGKILL"), SETTLE_TIMEOUT_MS);
+	const code = await new Promise<number | null>((resolve) => child.on("close", resolve));
+	clearTimeout(timer);
+	if (code !== 0) throw new Error(`pi -p exited with code ${code}\n${stderr}`);
+	const toolResults: ToolResult[] = [];
+	for (const line of stdout.split("\n")) {
+		if (!line.trim()) continue;
+		const record = JSON.parse(line) as { type?: string; message?: { role: string; content: unknown; toolName?: string; isError?: boolean } };
+		if (record.type === "message_end" && record.message?.role === "toolResult") {
+			toolResults.push({ toolName: String(record.message.toolName), isError: record.message.isError === true, text: textOf(record.message.content) });
+		}
+	}
+	return { toolResults, sandbox };
+}

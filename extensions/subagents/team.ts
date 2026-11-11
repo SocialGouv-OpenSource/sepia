@@ -1,0 +1,210 @@
+/**
+ * Team mailbox: how agents of one session talk to each other.
+ *
+ * A team is a directory shared by the lead session and every agent it starts:
+ *
+ *   <team>/members/<name>.json     who is on the team and what they are doing
+ *   <team>/inbox/<name>/<id>.json  messages waiting for <name>
+ *   <team>/read/<name>/<id>.json   messages <name> has taken
+ *
+ * Files are the transport because each agent is its own process. A message is written under
+ * a temporary name and renamed into place, so a reader never sees half of one.
+ */
+
+import { randomUUID } from "node:crypto";
+import { type FSWatcher, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+export const BROADCAST = "*";
+
+export interface TeamMessage {
+	id: string;
+	from: string;
+	to: string;
+	body: string;
+	sentAt: number;
+}
+
+export type MemberStatus = "running" | "idle" | "failed" | "stopped";
+
+export interface TeamMember {
+	name: string;
+	/** Agent definition the member runs, or "lead" for the session the user talks to. */
+	agent: string;
+	task: string;
+	status: MemberStatus;
+	parent?: string;
+	model?: string;
+	startedAt: number;
+	updatedAt: number;
+}
+
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+
+/** Member names become file names, so they are restricted to a safe alphabet. */
+export function isValidMemberName(name: string): boolean {
+	return NAME_PATTERN.test(name);
+}
+
+function requireValidName(name: string): void {
+	if (!isValidMemberName(name)) {
+		throw new Error(`Invalid agent name "${name}": use letters, digits, "-" and "_", at most 40 characters`);
+	}
+}
+
+export function createTeamDir(): string {
+	const dir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-team-"));
+	mkdirSync(path.join(dir, "members"));
+	mkdirSync(path.join(dir, "inbox"));
+	return dir;
+}
+
+function writeJsonAtomically(file: string, value: unknown): void {
+	mkdirSync(path.dirname(file), { recursive: true });
+	const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
+	writeFileSync(temporary, JSON.stringify(value), { encoding: "utf8", mode: 0o600 });
+	renameSync(temporary, file);
+}
+
+function readJson<T>(file: string): T | undefined {
+	try {
+		return JSON.parse(readFileSync(file, "utf8")) as T;
+	} catch {
+		// A file that vanished or is being replaced is simply not there yet for this reader.
+		return undefined;
+	}
+}
+
+export function writeMember(teamDir: string, member: TeamMember): void {
+	requireValidName(member.name);
+	writeJsonAtomically(path.join(teamDir, "members", `${member.name}.json`), member);
+}
+
+export function readMember(teamDir: string, name: string): TeamMember | undefined {
+	return isValidMemberName(name) ? readJson<TeamMember>(path.join(teamDir, "members", `${name}.json`)) : undefined;
+}
+
+export function listMembers(teamDir: string): TeamMember[] {
+	let files: string[];
+	try {
+		files = readdirSync(path.join(teamDir, "members"));
+	} catch {
+		return [];
+	}
+	return files
+		.filter((file) => file.endsWith(".json") && !file.startsWith("."))
+		.map((file) => readJson<TeamMember>(path.join(teamDir, "members", file)))
+		.filter((member): member is TeamMember => member !== undefined)
+		.sort((a, b) => a.startedAt - b.startedAt || a.name.localeCompare(b.name));
+}
+
+let messageSequence = 0;
+
+/**
+ * An id whose text order is the send order, because an inbox is read by sorting file names.
+ * Wall-clock microseconds order messages across processes; the sequence number orders the
+ * messages one process sends within the same microsecond, where the clock cannot.
+ */
+export function messageId(micros: number, pid: number, sequence: number, unique: string): string {
+	return [String(micros).padStart(17, "0"), String(pid).padStart(8, "0"), String(sequence).padStart(8, "0"), unique].join("-");
+}
+
+function nextMessageId(): string {
+	const micros = Math.floor((performance.timeOrigin + performance.now()) * 1000);
+	return messageId(micros, process.pid, ++messageSequence, randomUUID());
+}
+
+const isReachable = (member: TeamMember): boolean => member.status === "running" || member.status === "idle";
+
+/**
+ * Deliver a message to one member, or to everyone but the sender with `to: "*"`.
+ * Returns the messages written. Throws when the recipient is not on the team or has ended:
+ * nobody would ever read the message.
+ */
+export function sendMessage(teamDir: string, from: string, to: string, body: string): TeamMessage[] {
+	requireValidName(from);
+	let recipients: string[];
+	if (to === BROADCAST) {
+		recipients = listMembers(teamDir)
+			.filter((member) => member.name !== from && isReachable(member))
+			.map((member) => member.name);
+	} else {
+		requireValidName(to);
+		const member = readMember(teamDir, to);
+		if (!member) {
+			const known = listMembers(teamDir).map((candidate) => candidate.name);
+			throw new Error(`No agent named "${to}" on this team. Members: ${known.join(", ") || "none"}`);
+		}
+		if (!isReachable(member)) throw new Error(`Agent "${to}" has ended (${member.status}) and cannot receive messages`);
+		recipients = [to];
+	}
+	const sentAt = Date.now();
+	return recipients.map((recipient) => {
+		const id = nextMessageId();
+		const message: TeamMessage = { id, from, to: recipient, body, sentAt };
+		writeJsonAtomically(path.join(teamDir, "inbox", recipient, `${id}.json`), message);
+		return message;
+	});
+}
+
+/** Take every waiting message for `name`, oldest first. Taken messages move to `read/`. */
+export function takeMessages(teamDir: string, name: string): TeamMessage[] {
+	requireValidName(name);
+	const inbox = path.join(teamDir, "inbox", name);
+	let files: string[];
+	try {
+		files = readdirSync(inbox);
+	} catch {
+		return [];
+	}
+	const taken: TeamMessage[] = [];
+	const archive = path.join(teamDir, "read", name);
+	for (const file of files.filter((entry) => entry.endsWith(".json") && !entry.startsWith(".")).sort()) {
+		const source = path.join(inbox, file);
+		const message = readJson<TeamMessage>(source);
+		if (!message) continue;
+		mkdirSync(archive, { recursive: true });
+		try {
+			renameSync(source, path.join(archive, file));
+		} catch {
+			// Another reader of the same inbox took it first.
+			continue;
+		}
+		taken.push(message);
+	}
+	return taken;
+}
+
+/**
+ * Call `onMessages` whenever messages arrive for `name`. Uses a directory watch and a slow
+ * poll, since watches are not reliable on every filesystem. Returns a function that stops it.
+ */
+export function watchInbox(
+	teamDir: string,
+	name: string,
+	onMessages: (messages: TeamMessage[]) => void,
+	pollMs = 1500,
+): () => void {
+	requireValidName(name);
+	const inbox = path.join(teamDir, "inbox", name);
+	mkdirSync(inbox, { recursive: true });
+	const check = () => {
+		const messages = takeMessages(teamDir, name);
+		if (messages.length > 0) onMessages(messages);
+	};
+	let watcher: FSWatcher | undefined;
+	try {
+		watcher = watch(inbox, check);
+		watcher.on("error", () => watcher?.close());
+	} catch {
+		watcher = undefined;
+	}
+	const timer = setInterval(check, pollMs);
+	timer.unref();
+	check();
+	return () => {
+		clearInterval(timer);
+		watcher?.close();
+	};
+}

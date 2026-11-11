@@ -1,0 +1,839 @@
+/**
+ * Subagents and agent-to-agent messaging.
+ *
+ *   agent         start one or several subagents, each with its own context window
+ *   send_message  write to another agent of the team
+ *   list_agents   who is on the team and what they are doing
+ *   stop_agent    end a background agent
+ *
+ * A subagent is a `pi --mode rpc` child. It loads the same extensions as this session, so it
+ * obeys the same permission mode; what it has to ask travels back here and is put to the
+ * user. A background agent stays alive after its turn: a message sent to it starts its next
+ * turn, and each result comes back to the caller as a message.
+ *
+ * Adapted from pi's subagent example (MIT, Mario Zechner).
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Message, Usage } from "@earendil-works/pi-ai";
+import {
+	type ExtensionAPI,
+	type ExtensionContext,
+	getMarkdownTheme,
+	type RpcExtensionUIRequest,
+	type RpcExtensionUIResponse,
+	truncateHead,
+} from "@earendil-works/pi-coding-agent";
+import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
+import {
+	currentAgentName,
+	ENV_AGENT_NAME,
+	ENV_DEPTH,
+	ENV_PERMISSION_MODE,
+	ENV_PROJECT_ROOT,
+	ENV_SESSION_ALLOW,
+	ENV_TEAM_DIR,
+	HARNESS_STATE_VARIABLES,
+	isSubagent,
+	LEAD_AGENT_NAME,
+} from "../shared/env.ts";
+import { stricterMode } from "../shared/modes.ts";
+import { processState, publishMode } from "../shared/state.ts";
+import { printable, visible } from "../shared/visible.ts";
+import { physicalPath } from "../permissions/paths.ts";
+import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
+import { AgentProcess } from "./runner.ts";
+import {
+	BROADCAST,
+	createTeamDir,
+	isValidMemberName,
+	listMembers,
+	type MemberStatus,
+	readMember,
+	sendMessage,
+	type TeamMessage,
+	watchInbox,
+	writeMember,
+} from "./team.ts";
+
+const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const MAX_DEPTH = 2;
+const MAX_CONCURRENCY = 4;
+const MAX_TASKS = 12;
+const MAX_LIVE_AGENTS = 12;
+/** Messages from other agents that may start a turn here; later ones wait for the user. */
+const MAX_INBOUND_MESSAGES = 60;
+const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
+/** Tools every subagent keeps, whatever its definition lists. */
+const TEAM_TOOLS = ["send_message", "list_agents", "todo"];
+/** Tools of the session the user talks to that make no sense in a subagent. */
+const LEAD_ONLY_TOOLS = new Set(["exit_plan_mode"]);
+
+type RunStatus = "running" | "completed" | "failed" | "aborted";
+
+interface UsageTotals {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+	contextTokens: number;
+	turns: number;
+}
+
+interface AgentRun {
+	name: string;
+	agent: string;
+	task: string;
+	status: RunStatus;
+	background: boolean;
+	model?: string;
+	output: string;
+	error?: string;
+	usage: UsageTotals;
+	/** Recent tool calls, for display. */
+	activity: string[];
+}
+
+interface LiveAgent {
+	run: AgentRun;
+	process: AgentProcess;
+	/** Resolves the wait for the current turn. */
+	settle: (() => void) | undefined;
+	aborted: boolean;
+	/** Set once this process decided to end the agent, so its exit is not reported as a failure. */
+	stopping: boolean;
+	idleTimer: ReturnType<typeof setTimeout> | undefined;
+	startedAt: number;
+}
+
+interface AgentDetails {
+	runs: AgentRun[];
+}
+
+const emptyUsage = (): UsageTotals => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 });
+
+function formatTokens(count: number): string {
+	if (count < 1000) return String(count);
+	if (count < 1_000_000) return `${(count / 1000).toFixed(count < 10_000 ? 1 : 0)}k`;
+	return `${(count / 1_000_000).toFixed(1)}M`;
+}
+
+function formatUsage(usage: UsageTotals, model: string | undefined): string {
+	const parts: string[] = [];
+	if (model) parts.push(model);
+	if (usage.turns) parts.push(`${usage.turns} tour${usage.turns > 1 ? "s" : ""}`);
+	if (usage.input) parts.push(`↑${formatTokens(usage.input)}`);
+	if (usage.output) parts.push(`↓${formatTokens(usage.output)}`);
+	if (usage.cost) parts.push(`$${usage.cost.toFixed(4)}`);
+	return parts.join(" · ");
+}
+
+function describeToolCall(name: string, args: Record<string, unknown>): string {
+	const subject =
+		typeof args.command === "string"
+			? args.command
+			: typeof args.path === "string"
+				? args.path
+				: typeof args.pattern === "string"
+					? args.pattern
+					: typeof args.task === "string"
+						? args.task
+						: "";
+	const text = `${name} ${subject}`.replace(/\s+/g, " ").trim();
+	return text.length > 100 ? `${text.slice(0, 100)}…` : text;
+}
+
+function toUsage(totals: UsageTotals[]): Usage {
+	const sum = (pick: (usage: UsageTotals) => number) => totals.reduce((total, usage) => total + pick(usage), 0);
+	const input = sum((usage) => usage.input);
+	const output = sum((usage) => usage.output);
+	const cacheRead = sum((usage) => usage.cacheRead);
+	const cacheWrite = sum((usage) => usage.cacheWrite);
+	return {
+		input,
+		output,
+		cacheRead,
+		cacheWrite,
+		totalTokens: input + output + cacheRead + cacheWrite,
+		// Only the total is known per child; the split by kind is not carried over.
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: sum((usage) => usage.cost) },
+	};
+}
+
+function clipOutput(text: string): string {
+	const result = truncateHead(text);
+	return result.truncated ? `${result.content}\n\n[Output truncated: ${result.totalBytes - result.outputBytes} bytes omitted.]` : text;
+}
+
+async function mapWithConcurrency<TIn, TOut>(items: TIn[], limit: number, run: (item: TIn, index: number) => Promise<TOut>): Promise<TOut[]> {
+	const results: TOut[] = new Array(items.length);
+	let next = 0;
+	const worker = async () => {
+		for (let index = next++; index < items.length; index = next++) results[index] = await run(items[index], index);
+	};
+	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+	return results;
+}
+
+const TaskItem = Type.Object({
+	agent: Type.String({ description: "Agent type to run" }),
+	task: Type.String({ description: "Complete, self-contained brief. The agent sees nothing of this conversation." }),
+	name: Type.Optional(Type.String({ description: "Short unique name to address the agent with send_message" })),
+	model: Type.Optional(Type.String({ description: 'Model override as "provider/id"' })),
+	cwd: Type.Optional(Type.String({ description: "Working directory, when it differs from the current one" })),
+});
+
+const AgentParams = Type.Object({
+	agent: Type.Optional(Type.String({ description: "Agent type to run (single task)" })),
+	task: Type.Optional(Type.String({ description: "Complete, self-contained brief (single task). The agent sees nothing of this conversation." })),
+	name: Type.Optional(Type.String({ description: "Short unique name to address the agent with send_message" })),
+	model: Type.Optional(Type.String({ description: 'Model override as "provider/id", for example to get a review from another model family' })),
+	cwd: Type.Optional(Type.String({ description: "Working directory, when it differs from the current one" })),
+	background: Type.Optional(
+		Type.Boolean({ description: "Return at once and keep the agent alive; its result arrives later as a message, and send_message reaches it" }),
+	),
+	tasks: Type.Optional(Type.Array(TaskItem, { description: `Several agents run in parallel (at most ${MAX_TASKS}); use instead of agent/task` })),
+});
+
+const AgentOutput = Type.Object({
+	results: Type.Array(
+		Type.Object({
+			name: Type.String(),
+			agent: Type.String(),
+			status: Type.String({ description: "completed, failed, aborted, or running for a background agent" }),
+			output: Type.String(),
+			error: Type.Optional(Type.String()),
+		}),
+	),
+});
+
+export default function (pi: ExtensionAPI) {
+	const depth = Number.parseInt(process.env[ENV_DEPTH] ?? "0", 10) || 0;
+	const selfName = currentAgentName();
+	const live = new Map<string, LiveAgent>();
+	// Only a subagent joins the team named in its environment. A session the user starts, even
+	// from inside another agent's shell, is the lead of its own team: the one this process
+	// created, which outlives a reload of the extension.
+	let teamDir = isSubagent() ? process.env[ENV_TEAM_DIR] || undefined : processState().teamDir;
+	let latestCtx: ExtensionContext | undefined;
+	let stopWatching: (() => void) | undefined;
+	let inboundMessages = 0;
+	let dialogQueue: Promise<unknown> = Promise.resolve();
+	let nameCounter = 0;
+
+	function deliver(messages: TeamMessage[]): void {
+		for (const message of messages) {
+			inboundMessages++;
+			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
+			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
+				const notice = `Plus de ${MAX_INBOUND_MESSAGES} messages reçus d'autres agents : les suivants n'ouvrent plus de tour d'eux-mêmes.`;
+				if (latestCtx?.hasUI) latestCtx.ui.notify(notice, "warning");
+				else console.error(`pi-claw subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
+			}
+			pi.sendMessage(
+				{
+					customType: "claw-team-message",
+					content: `Message from agent "${message.from}":\n\n${message.body}`,
+					display: true,
+					details: { from: message.from },
+				},
+				overBudget ? { deliverAs: "nextTurn" } : { deliverAs: "steer", triggerTurn: true },
+			);
+		}
+	}
+
+	function watchOwnInbox(): void {
+		if (!teamDir || stopWatching) return;
+		stopWatching = watchInbox(teamDir, selfName, deliver);
+	}
+
+	/** The team exists from the first subagent on; the lead creates it. */
+	function ensureTeam(): string {
+		if (!teamDir) {
+			teamDir = createTeamDir();
+			// Running agents follow the mode published here, and work read-only when they cannot
+			// read it: it is written before the first of them starts, and the permission
+			// extension keeps it current.
+			publishMode(teamDir, processState().mode ?? "default");
+			processState().teamDir = teamDir;
+			const now = Date.now();
+			writeMember(teamDir, { name: selfName, agent: LEAD_AGENT_NAME, task: "", status: "running", startedAt: now, updatedAt: now });
+		}
+		watchOwnInbox();
+		return teamDir;
+	}
+
+	function recordMember(agent: LiveAgent, status: MemberStatus): void {
+		if (!teamDir) return;
+		writeMember(teamDir, {
+			name: agent.run.name,
+			agent: agent.run.agent,
+			task: agent.run.task,
+			status,
+			parent: selfName,
+			model: agent.run.model,
+			startedAt: agent.startedAt,
+			updatedAt: Date.now(),
+		});
+	}
+
+	/**
+	 * Put a child's dialog to whoever is above this process: the user, or this agent's own
+	 * parent. What a child sends is text from another agent: its name is put in front here,
+	 * where it cannot change it, and control characters are spelled out, so that it can neither
+	 * pass for the session's own dialog nor repaint the screen.
+	 */
+	function relayDialog(agentName: string, request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> {
+		const ctx = latestCtx;
+		const cancelled: RpcExtensionUIResponse = { type: "extension_ui_response", id: request.id, cancelled: true };
+		const titled = (title: string): string => `[${agentName}] ${printable(title)}`;
+		if (request.method === "notify") {
+			if (ctx?.hasUI) ctx.ui.notify(titled(request.message), request.notifyType ?? "info");
+			return Promise.resolve(undefined);
+		}
+		if (request.method !== "select" && request.method !== "confirm" && request.method !== "input" && request.method !== "editor") {
+			return Promise.resolve(undefined);
+		}
+		if (!ctx?.hasUI) return Promise.resolve(cancelled);
+		// One dialog at a time: several agents may ask at the same moment.
+		const answer = dialogQueue.then(async (): Promise<RpcExtensionUIResponse> => {
+			const options = "timeout" in request && request.timeout ? { timeout: request.timeout } : undefined;
+			switch (request.method) {
+				case "select": {
+					// The child gets back the option it sent, found by its place in the list.
+					const labels = request.options.map((option, index) => `${visible(option)}${request.options.findIndex((other) => visible(other) === visible(option)) === index ? "" : ` (${index + 1})`}`);
+					const chosen = await ctx.ui.select(titled(request.title), labels, options);
+					const index = chosen === undefined ? -1 : labels.indexOf(chosen);
+					return index === -1 ? cancelled : { type: "extension_ui_response", id: request.id, value: request.options[index] };
+				}
+				case "confirm":
+					return { type: "extension_ui_response", id: request.id, confirmed: await ctx.ui.confirm(titled(request.title), printable(request.message), options) };
+				case "input": {
+					const value = await ctx.ui.input(titled(request.title), request.placeholder === undefined ? undefined : printable(request.placeholder), options);
+					return value === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value };
+				}
+				case "editor": {
+					const value = await ctx.ui.editor(titled(request.title), request.prefill === undefined ? undefined : printable(request.prefill));
+					return value === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value };
+				}
+			}
+		});
+		dialogQueue = answer.catch(() => undefined);
+		return answer;
+	}
+
+	function uniqueName(requested: string | undefined, agentType: string): string {
+		const team = ensureTeam();
+		if (requested) {
+			if (!isValidMemberName(requested)) throw new Error(`Invalid agent name "${requested}": use letters, digits, "-" and "_"`);
+			if (readMember(team, requested)) throw new Error(`An agent named "${requested}" already exists on this team`);
+			return requested;
+		}
+		const base = isValidMemberName(agentType) ? agentType : "agent";
+		for (;;) {
+			const candidate = `${base}-${++nameCounter}`;
+			if (!readMember(team, candidate)) return candidate;
+		}
+	}
+
+	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, sameDirectory: boolean): string[] {
+		// In the caller's own directory pi decides by itself whether the project is trusted, as
+		// it did for the caller: this session never vouches for what the directory holds now.
+		// Any other directory is entered without its project files.
+		const args = ["--mode", "rpc", "--no-session", ...(sameDirectory ? [] : ["--no-approve"])];
+		if (model) args.push("--model", model);
+		if (thinking) args.push("--thinking", thinking);
+		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
+		// MCP tools are left out of the list: naming one would make pi hide every other one,
+		// and whether the agent reaches MCP at all is settled by --no-mcp below.
+		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name) && !name.startsWith("mcp__"));
+		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
+		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS])].join(","));
+		if (!definition.mcp) args.push("--no-mcp");
+		args.push("--append-system-prompt", promptFile);
+		return args;
+	}
+
+	function notifyCaller(agent: LiveAgent): void {
+		const { run } = agent;
+		const body = run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)";
+		pi.sendMessage(
+			{
+				customType: "claw-agent-result",
+				content: `Background agent "${run.name}" (${run.agent}) finished a turn.\n\n<result>\n${clipOutput(body)}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
+				display: true,
+				details: { name: run.name, status: run.status },
+			},
+			{ deliverAs: "followUp", triggerTurn: true },
+		);
+	}
+
+	function armIdleTimer(agent: LiveAgent): void {
+		if (agent.idleTimer) clearTimeout(agent.idleTimer);
+		agent.idleTimer = setTimeout(() => void stopAgent(agent, "stopped"), IDLE_TIMEOUT_MS);
+		agent.idleTimer.unref();
+	}
+
+	async function stopAgent(agent: LiveAgent, status: MemberStatus): Promise<void> {
+		if (agent.idleTimer) clearTimeout(agent.idleTimer);
+		agent.stopping = true;
+		live.delete(agent.run.name);
+		await agent.process.stop();
+		recordMember(agent, status);
+	}
+
+	interface StartOptions {
+		agent: string;
+		task: string;
+		name?: string;
+		model?: string;
+		cwd?: string;
+		background: boolean;
+	}
+
+	/** Start an agent and send it its task. Resolves when its first turn is over, or at once in the background. */
+	async function startAgent(
+		options: StartOptions,
+		definitions: AgentDefinition[],
+		ctx: ExtensionContext,
+		signal: AbortSignal | undefined,
+		onProgress: (run: AgentRun) => void,
+	): Promise<AgentRun> {
+		const run: AgentRun = {
+			name: options.name ?? options.agent,
+			agent: options.agent,
+			task: options.task,
+			status: "running",
+			background: options.background,
+			output: "",
+			usage: emptyUsage(),
+			activity: [],
+		};
+		const fail = (error: string): AgentRun => ({ ...run, status: "failed", error });
+
+		const definition = definitions.find((candidate) => candidate.name === options.agent);
+		if (!definition) {
+			return fail(`Unknown agent "${options.agent}". Available: ${definitions.map((candidate) => candidate.name).join(", ") || "none"}`);
+		}
+		if (signal?.aborted) return { ...run, status: "aborted", error: "Aborted before starting" };
+		if (live.size >= MAX_LIVE_AGENTS) {
+			return fail(`${MAX_LIVE_AGENTS} agents are already running; wait for one to finish or stop one with stop_agent`);
+		}
+
+		const team = ensureTeam();
+		try {
+			run.name = uniqueName(options.name, options.agent);
+		} catch (error) {
+			return fail(error instanceof Error ? error.message : String(error));
+		}
+
+		const inheritsModel = !options.model && !definition.model;
+		const model = options.model ?? definition.model ?? (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined);
+		const thinking = definition.thinking ?? (inheritsModel ? ctx.thinkingLevel : undefined);
+		run.model = model;
+
+		const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-claw-agent-"));
+		const promptFile = path.join(promptDir, "prompt.md");
+		fs.writeFileSync(
+			promptFile,
+			[
+				definition.systemPrompt,
+				`You are the agent "${run.name}", started by "${selfName}" to carry out one task. Your final message is returned to "${selfName}" as your result, so make it complete and self-contained: state what you found or did, with file paths, and what remains open.`,
+				`Other agents may be working alongside you. list_agents shows them; send_message reaches one of them, or "${selfName}", when you need information or want to hand something over. Do not use send_message for your final result.`,
+			]
+				.filter(Boolean)
+				.join("\n\n"),
+			{ encoding: "utf8", mode: 0o600 },
+		);
+
+		// The agent works inside the caller's project. Its directory may be a subdirectory, never
+		// somewhere else: its edits there would otherwise count as edits "inside the workspace".
+		const projectRoot = physicalPath(path.resolve((isSubagent() && process.env[ENV_PROJECT_ROOT]) || ctx.cwd)) ?? path.resolve(ctx.cwd);
+		const callerDir = physicalPath(path.resolve(ctx.cwd)) ?? path.resolve(ctx.cwd);
+		const childDir = physicalPath(path.resolve(ctx.cwd, options.cwd ?? "."));
+		if (childDir === undefined || !(childDir === projectRoot || childDir.startsWith(`${projectRoot}${path.sep}`))) {
+			// The prompt file written above for this agent is not needed after all.
+			fs.unlinkSync(promptFile);
+			fs.rmdirSync(promptDir);
+			return fail(`cwd "${options.cwd}" is outside the project (${projectRoot}). Start the agent in a directory inside it.`);
+		}
+		if (!fs.statSync(childDir, { throwIfNoEntry: false })?.isDirectory()) {
+			fs.unlinkSync(promptFile);
+			fs.rmdirSync(promptDir);
+			return fail(`cwd "${options.cwd}" is not an existing directory.`);
+		}
+		// The child is handed this session's state as it is now. Nothing is taken from the
+		// environment this process was started with.
+		const state = processState();
+		const childMode = state.mode && definition.permissionMode ? stricterMode(state.mode, definition.permissionMode) : (state.mode ?? definition.permissionMode);
+		const inherited = { ...process.env };
+		for (const name of HARNESS_STATE_VARIABLES) delete inherited[name];
+		const agent: LiveAgent = {
+			run,
+			aborted: false,
+			stopping: false,
+			settle: undefined,
+			idleTimer: undefined,
+			startedAt: Date.now(),
+			process: new AgentProcess({
+				cwd: childDir,
+				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir),
+				env: {
+					...inherited,
+					[ENV_AGENT_NAME]: run.name,
+					[ENV_TEAM_DIR]: team,
+					[ENV_DEPTH]: String(depth + 1),
+					[ENV_PROJECT_ROOT]: projectRoot,
+					[ENV_SESSION_ALLOW]: JSON.stringify(state.sessionAllow),
+					...(childMode ? { [ENV_PERMISSION_MODE]: childMode } : {}),
+				},
+				onMessage: (message: Message) => {
+					if (message.role !== "assistant") return;
+					if (run.status !== "running") {
+						// A background agent started another turn, for example on a message.
+						run.status = "running";
+						recordMember(agent, "running");
+					}
+					run.usage.turns++;
+					run.usage.input += message.usage.input;
+					run.usage.output += message.usage.output;
+					run.usage.cacheRead += message.usage.cacheRead;
+					run.usage.cacheWrite += message.usage.cacheWrite;
+					run.usage.cost += message.usage.cost.total;
+					run.usage.contextTokens = message.usage.totalTokens;
+					run.model ??= `${message.provider}/${message.model}`;
+					const text = message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+					if (text.trim()) run.output = text;
+					for (const block of message.content) {
+						if (block.type === "toolCall") run.activity.push(describeToolCall(block.name, block.arguments));
+					}
+					run.activity = run.activity.slice(-8);
+					run.error = message.stopReason === "error" || message.stopReason === "aborted" ? (message.errorMessage ?? message.stopReason) : undefined;
+					onProgress(run);
+				},
+				onUiRequest: (request) => relayDialog(run.name, request),
+				onSettled: () => {
+					run.status = agent.aborted ? "aborted" : run.error ? "failed" : "completed";
+					const waiting = agent.settle;
+					agent.settle = undefined;
+					if (waiting) {
+						waiting();
+					} else if (run.background) {
+						// A later turn of a background agent: nobody is waiting, so report it.
+						notifyCaller(agent);
+					}
+					if (run.background) {
+						recordMember(agent, "idle");
+						armIdleTimer(agent);
+					}
+				},
+				onExit: (exit) => {
+					if (agent.idleTimer) clearTimeout(agent.idleTimer);
+					try {
+						// The prompt file and its directory were created above for this agent alone.
+						fs.unlinkSync(promptFile);
+						fs.rmdirSync(promptDir);
+					} catch (error) {
+						console.error(`pi-claw subagents: could not remove ${promptDir}: ${String(error)}`);
+					}
+					live.delete(run.name);
+					const waiting = agent.settle;
+					agent.settle = undefined;
+					if (agent.stopping) {
+						// Ended on purpose; a turn cut short counts as aborted.
+						if (run.status === "running") run.status = "aborted";
+						waiting?.();
+						return;
+					}
+					const stderr = agent.process.stderr.trim();
+					run.status = "failed";
+					run.error =
+						exit.error?.message ??
+						`The agent process ended unexpectedly (${exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`})${stderr ? `: ${stderr.slice(-2000)}` : ""}`;
+					recordMember(agent, "failed");
+					if (waiting) waiting();
+					else if (run.background) notifyCaller(agent);
+				},
+			}),
+		};
+
+		live.set(run.name, agent);
+		recordMember(agent, "running");
+		onProgress(run);
+		agent.process.start();
+
+		const turnOver = new Promise<void>((resolve) => {
+			agent.settle = resolve;
+		});
+		const onAbort = () => {
+			agent.aborted = true;
+			void agent.process.abort().catch(() => undefined);
+			void stopAgent(agent, "stopped");
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+
+		try {
+			// Behind a fixed first line, a task that starts with a slash stays a task: pi would
+			// otherwise run it as one of the child's own commands.
+			const { started } = await agent.process.prompt(`Task:\n\n${options.task}`);
+			if (!started) {
+				agent.settle = undefined;
+				run.status = "failed";
+				run.error = "The agent did not start a run for this task";
+			} else if (options.background) {
+				// The first result is reported like every later one: through a message.
+				agent.settle = undefined;
+				return run;
+			} else {
+				await turnOver;
+			}
+		} catch (error) {
+			if (run.status === "running") {
+				run.status = agent.aborted ? "aborted" : "failed";
+				run.error ??= error instanceof Error ? error.message : String(error);
+			}
+		} finally {
+			signal?.removeEventListener("abort", onAbort);
+		}
+
+		// A foreground agent is done after its turn; a background agent that never started has nothing to wait for.
+		if (!agent.process.exited) await stopAgent(agent, run.status === "failed" ? "failed" : "stopped");
+		return run;
+	}
+
+	function formatRunForModel(run: AgentRun): string {
+		if (run.status === "running") {
+			return `Agent "${run.name}" (${run.agent}) is running in the background. Its result will arrive as a message. Reach it with send_message, end it with stop_agent.`;
+		}
+		if (run.status === "completed") return run.output || "(no output)";
+		return `Agent "${run.name}" ${run.status}: ${run.error ?? "no details"}${run.output ? `\n\nLast output:\n${run.output}` : ""}`;
+	}
+
+	function registerAgentTool(definitions: AgentDefinition[]): void {
+		const catalogue = definitions.map((definition) => `- ${definition.name}: ${definition.description}`).join("\n");
+		pi.registerTool({
+			name: "agent",
+			label: "Agent",
+			description: `Start a subagent with its own context window and return its result. Use agent/task for one, or tasks for several in parallel.\n\nAgent types:\n${catalogue || "(none defined)"}`,
+			promptSnippet: "Delegate a self-contained task to a subagent with its own context window",
+			promptGuidelines: [
+				"Use agent to delegate work that is self-contained: broad exploration of a codebase, a plan, an independent slice of an implementation, or an independent review. Write the task as a complete brief, because the subagent sees nothing of this conversation.",
+				"Issue independent agent calls in one message, or pass them together in tasks, so they run in parallel.",
+				"Use agent with background: true for long work you want to keep talking to: its result arrives later as a message, and send_message reaches it meanwhile.",
+			],
+			parameters: AgentParams,
+			outputSchema: AgentOutput,
+			async execute(_toolCallId, params, signal, onUpdate, ctx) {
+				latestCtx = ctx;
+				const single = params.agent && params.task ? [{ agent: params.agent, task: params.task, name: params.name, model: params.model, cwd: params.cwd }] : [];
+				const requested = params.tasks?.length ? params.tasks : single;
+				if (requested.length === 0 || (params.tasks?.length && (params.agent || params.task))) {
+					throw new Error("Provide either agent and task, or tasks. Not both, and not neither.");
+				}
+				if (requested.length > MAX_TASKS) throw new Error(`Too many tasks (${requested.length}); at most ${MAX_TASKS} per call.`);
+
+				const background = params.background === true;
+				const runs: AgentRun[] = requested.map((task) => ({
+					name: task.name ?? task.agent,
+					agent: task.agent,
+					task: task.task,
+					status: "running",
+					background,
+					output: "",
+					usage: emptyUsage(),
+					activity: [],
+				}));
+				const report = () => {
+					const done = runs.filter((run) => run.status !== "running").length;
+					onUpdate?.({ content: [{ type: "text", text: `${done}/${runs.length} agents done` }], details: { runs: runs.map((run) => ({ ...run })) } });
+				};
+
+				await mapWithConcurrency(requested, MAX_CONCURRENCY, async (task, index) => {
+					runs[index] = await startAgent({ ...task, background }, definitions, ctx, signal, (run) => {
+						runs[index] = run;
+						report();
+					});
+					report();
+				});
+
+				const text =
+					runs.length === 1
+						? formatRunForModel(runs[0])
+						: runs.map((run) => `### ${run.name} (${run.agent}) — ${run.status}\n\n${formatRunForModel(run)}`).join("\n\n---\n\n");
+				return {
+					content: [{ type: "text", text: clipOutput(text) }],
+					details: { runs },
+					structuredContent: {
+						results: runs.map((run) => ({
+							name: run.name,
+							agent: run.agent,
+							status: run.status,
+							output: run.output,
+							...(run.error ? { error: run.error } : {}),
+						})),
+					},
+					usage: toUsage(runs.map((run) => run.usage)),
+					isError: runs.every((run) => run.status === "failed" || run.status === "aborted"),
+				};
+			},
+
+			renderCall(args, theme) {
+				const tasks = args.tasks?.length ? args.tasks : [{ agent: args.agent ?? "…", task: args.task ?? "…" }];
+				const mode = args.background ? " (arrière-plan)" : "";
+				const lines = tasks.slice(0, 4).map((task) => {
+					const preview = task.task.replace(/\s+/g, " ");
+					return `  ${theme.fg("accent", task.agent)} ${theme.fg("dim", preview.length > 90 ? `${preview.slice(0, 90)}…` : preview)}`;
+				});
+				if (tasks.length > 4) lines.push(theme.fg("muted", `  … +${tasks.length - 4}`));
+				return new Text(`${theme.fg("toolTitle", theme.bold("agent"))}${theme.fg("muted", mode)}\n${lines.join("\n")}`, 0, 0);
+			},
+
+			renderResult(result, { expanded }, theme) {
+				const details = result.details as AgentDetails | undefined;
+				if (!details?.runs.length) {
+					const first = result.content[0];
+					return new Text(first?.type === "text" ? first.text : "", 0, 0);
+				}
+				const icon = (run: AgentRun) =>
+					run.status === "running" ? theme.fg("warning", "⏳") : run.status === "completed" ? theme.fg("success", "✓") : theme.fg("error", "✗");
+				const container = new Container();
+				for (const run of details.runs) {
+					const usage = formatUsage(run.usage, run.model);
+					container.addChild(
+						new Text(`${icon(run)} ${theme.fg("toolTitle", theme.bold(run.name))} ${theme.fg("muted", `(${run.agent})`)}${usage ? theme.fg("dim", ` · ${usage}`) : ""}`, 0, 0),
+					);
+					if (run.error) container.addChild(new Text(theme.fg("error", `  ${run.error}`), 0, 0));
+					const activity = expanded ? run.activity : run.activity.slice(-3);
+					for (const entry of activity) container.addChild(new Text(theme.fg("muted", `  → ${entry}`), 0, 0));
+					if (expanded && run.output) {
+						container.addChild(new Spacer(1));
+						container.addChild(new Markdown(run.output.trim(), 2, 0, getMarkdownTheme()));
+						container.addChild(new Spacer(1));
+					} else if (run.output && run.status !== "running") {
+						const preview = run.output.trim().split("\n").slice(0, 3).join("\n  ");
+						container.addChild(new Text(theme.fg("toolOutput", `  ${preview}`), 0, 0));
+					}
+				}
+				return container;
+			},
+		});
+	}
+
+	pi.registerTool({
+		name: "send_message",
+		label: "Send message",
+		description: `Send a message to another agent of the team, by name. "${LEAD_AGENT_NAME}" is the session the user talks to; "${BROADCAST}" reaches everyone. The recipient gets it during its work, or starts a new turn for it when idle.`,
+		promptSnippet: "Send a message to another agent of the team",
+		promptGuidelines: [
+			"Use send_message to ask another agent a question, pass it a finding, or give a background agent its next instruction. Use list_agents to see who is there.",
+		],
+		parameters: Type.Object({
+			to: Type.String({ description: `Name of the recipient, "${LEAD_AGENT_NAME}", or "${BROADCAST}" for everyone` }),
+			message: Type.String({ description: "The message. Write it so that it stands on its own." }),
+		}),
+		async execute(_toolCallId, params) {
+			if (!teamDir) throw new Error("No other agent has been started in this session yet. Start one with the agent tool.");
+			if (params.to === selfName) throw new Error("That is your own name. Address another agent.");
+			const sent = sendMessage(teamDir, selfName, params.to, params.message);
+			if (sent.length === 0) throw new Error("There is nobody else on the team to receive this message.");
+			const recipients = sent.map((message) => message.to);
+			for (const name of recipients) {
+				const target = live.get(name);
+				if (target?.idleTimer) armIdleTimer(target);
+			}
+			return { content: [{ type: "text", text: `Message delivered to ${recipients.join(", ")}.` }], details: { recipients } };
+		},
+	});
+
+	pi.registerTool({
+		name: "list_agents",
+		label: "List agents",
+		description: "List the agents of this team: name, type, status and task.",
+		promptSnippet: "List the agents of the team and their status",
+		parameters: Type.Object({}),
+		annotations: { readOnlyHint: true, openWorldHint: false },
+		async execute() {
+			const members = teamDir ? listMembers(teamDir) : [];
+			if (members.length === 0) return { content: [{ type: "text", text: "No agents have been started in this session." }], details: { members } };
+			const lines = members.map((member) => {
+				const self = member.name === selfName ? " (you)" : "";
+				const task = member.task ? ` — ${member.task.replace(/\s+/g, " ").slice(0, 120)}` : "";
+				return `- ${member.name}${self} [${member.agent}, ${member.status}]${task}`;
+			});
+			return { content: [{ type: "text", text: lines.join("\n") }], details: { members } };
+		},
+	});
+
+	if (depth < MAX_DEPTH) {
+		registerAgentTool(discoverAgents(PACKAGE_ROOT, process.cwd(), false));
+
+		pi.registerTool({
+			name: "stop_agent",
+			label: "Stop agent",
+			description: "End a background agent that is no longer needed.",
+			parameters: Type.Object({ name: Type.String({ description: "Name of the agent to stop" }) }),
+			async execute(_toolCallId, params) {
+				const agent = live.get(params.name);
+				if (!agent) throw new Error(`No running agent named "${params.name}". Running: ${[...live.keys()].join(", ") || "none"}`);
+				agent.aborted = true;
+				await stopAgent(agent, "stopped");
+				return { content: [{ type: "text", text: `Agent "${params.name}" stopped.` }], details: { name: params.name } };
+			},
+		});
+
+		pi.registerCommand("agents", {
+			description: "Lister les types d'agents disponibles et les agents en cours",
+			handler: async (_args, ctx) => {
+				const { definitions, problems } = discoverAgentFiles(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted());
+				const types = definitions.map((definition) => {
+					const settings = [definition.model, definition.permissionMode && `mode ${definition.permissionMode}`].filter(Boolean).join(", ");
+					return `  ${printable(definition.name)} [${definition.source}${settings ? `, ${printable(settings)}` : ""}] — ${printable(definition.description)}`;
+				});
+				const known = new Set(pi.getAllTools().map((tool) => tool.name));
+				const issues = [
+					...problems,
+					...definitions.flatMap((definition) => [
+						...definition.problems,
+						// A name that matches no tool gives the agent nothing: say so rather than leave it without.
+						...(definition.tools ?? []).filter((name) => !known.has(name) && !name.startsWith("mcp__")).map((name) => `"tools" names "${name}", which is not a tool of this session`),
+					].map((problem) => `${definition.filePath}: ${problem}`)),
+				];
+				const members = teamDir ? listMembers(teamDir).filter((member) => member.name !== selfName) : [];
+				const running = members.map((member) => `  ${member.name} [${member.agent}, ${member.status}]`);
+				ctx.ui.notify(
+					[
+						`Types d'agents (${definitions.length})`,
+						...types,
+						...(issues.length ? ["", `À corriger (${issues.length})`, ...issues.map((issue) => `  ${printable(issue)}`)] : []),
+						"",
+						`Agents de la session (${members.length})`,
+						...(running.length ? running : ["  aucun"]),
+					].join("\n"),
+					"info",
+				);
+			},
+		});
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		latestCtx = ctx;
+		if (depth < MAX_DEPTH) registerAgentTool(discoverAgents(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted()));
+		// A subagent joins the team it was started in; the lead creates one on first use.
+		if (isSubagent()) watchOwnInbox();
+	});
+
+	pi.on("agent_start", (_event, ctx) => {
+		latestCtx = ctx;
+	});
+
+	pi.on("session_shutdown", async () => {
+		stopWatching?.();
+		stopWatching = undefined;
+		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
+	});
+}

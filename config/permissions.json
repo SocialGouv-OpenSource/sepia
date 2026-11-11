@@ -1,0 +1,58 @@
+{
+  "defaultMode": "default",
+  "allow": [
+    "mcp__playwright__browser_snapshot",
+    "mcp__playwright__browser_take_screenshot",
+    "mcp__playwright__browser_console_messages",
+    "mcp__playwright__browser_network_requests",
+    "mcp__playwright__browser_network_request",
+    "mcp__playwright__browser_find",
+    "mcp__playwright__browser_wait_for"
+  ],
+  "ask": [
+    "bash(git push:*)",
+    "bash(sudo:*)",
+    "bash(*--permission-mode*)",
+    "bash(*PI_CLAW_PERMISSION_MODE*)",
+    "bash(*--dangerously-skip-permissions*)"
+  ],
+  "deny": [
+    "read(**/.env)",
+    "read(**/.env.*)",
+    "read(**/.secrets/**)",
+    "read(**/*.pem)",
+    "read(**/*.key)",
+    "read(**/id_rsa*)",
+    "read(**/id_ed25519*)",
+    "read(**/*kubeconfig*)",
+    "read(**/.credentials*)",
+    "read(~/.ssh/**)",
+    "read(~/.aws/**)",
+    "read(~/.kube/**)",
+    "read(~/.gnupg/**)",
+    "read(~/.git-credentials)",
+    "read(~/.netrc)",
+    "read(~/.npmrc)",
+    "read(~/.pypirc)",
+    "read(~/.config/gh/**)",
+    "read(~/.config/gcloud/**)",
+    "read(~/.config/ovh.conf)",
+    "read(~/.docker/config.json)",
+    "read(~/.azure/**)"
+  ],
+  "additionalDirectories": [],
+  "classifier": {
+    "models": [
+      "openai-codex/gpt-6-luna",
+      "zai/glm-5.3-flash",
+      "opencode-go/glm-5.3-flash",
+      "kimi-coding/kimi-for-coding-highspeed",
+      "anthropic/claude-haiku-5-5"
+    ],
+    "useSessionModel": true,
+    "blockThreshold": 0.5,
+    "timeoutMs": 30000,
+    "maxConsecutiveBlocks": 3,
+    "maxTotalBlocks": 20
+  }
+}

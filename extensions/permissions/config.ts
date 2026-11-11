@@ -1,0 +1,251 @@
+/**
+ * Permission configuration: `<agent-dir>/claw/permissions.json` for the user, and
+ * `<project>/.pi/claw/permissions.json` for a project.
+ *
+ * The two files are not equals. The user's file sets the mode, the classifier and every kind
+ * of rule. A project file can only tighten: it adds deny and ask rules. A repository must not
+ * be able to grant itself anything, and pi's notion of a trusted project does not cover this
+ * file, so nothing in it is ever taken as permission.
+ *
+ * The files are loaded independently: a broken project file is reported and ignored, and
+ * takes nothing away from the user's rules. A user file that cannot be used as written never
+ * means fewer protections: what it denies and asks for is kept as far as it can be read, what
+ * it allows is dropped, and the session is locked down until the file is fixed.
+ */
+
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+import { isMode, type Mode } from "../shared/modes.ts";
+
+export interface ClassifierConfig {
+	/** Candidate models as `provider/id`, tried in order; the first with credentials is used. */
+	models: string[];
+	/** Fall back to the session's own model when no candidate is available. */
+	useSessionModel: boolean;
+	/** Typed classifier models block at this probability of "must be blocked", between 0 and 1. */
+	blockThreshold: number;
+	timeoutMs: number;
+	/** After this many blocks in a row, the user is asked instead. */
+	maxConsecutiveBlocks: number;
+	/** After this many blocks in one session, the user is asked instead. */
+	maxTotalBlocks: number;
+}
+
+export interface PermissionsConfig {
+	defaultMode: Mode;
+	allow: string[];
+	ask: string[];
+	deny: string[];
+	additionalDirectories: string[];
+	classifier: ClassifierConfig;
+}
+
+export const DEFAULT_CONFIG: PermissionsConfig = {
+	defaultMode: "default",
+	allow: [],
+	ask: [],
+	deny: [],
+	additionalDirectories: [],
+	classifier: {
+		models: [],
+		useSessionModel: true,
+		blockThreshold: 0.5,
+		timeoutMs: 30_000,
+		maxConsecutiveBlocks: 3,
+		maxTotalBlocks: 20,
+	},
+};
+
+const USER_KEYS = new Set(["$schema", "$comment", "defaultMode", "allow", "ask", "deny", "additionalDirectories", "classifier"]);
+const CLASSIFIER_KEYS = new Set(["models", "useSessionModel", "blockThreshold", "timeoutMs", "maxConsecutiveBlocks", "maxTotalBlocks"]);
+/** The largest delay a timer accepts. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+export function userConfigPath(agentDir: string): string {
+	return path.join(agentDir, "claw", "permissions.json");
+}
+
+export function projectConfigPath(projectRoot: string, configDirName: string): string {
+	return path.join(projectRoot, configDirName, "claw", "permissions.json");
+}
+
+/**
+ * A rule is `tool` or `tool(pattern)`. Anything else would load as a rule that matches
+ * nothing, which for a deny rule means protection that silently is not there.
+ */
+function requireRule(rule: string, field: string, file: string): void {
+	const match = /^([^()\s]+)(?:\(([\s\S]*)\))?$/.exec(rule.trim());
+	if (!match) throw new Error(`${file}: "${field}" has a malformed rule ${JSON.stringify(rule)}: write tool or tool(pattern)`);
+	const [, tool, pattern] = match;
+	if (!["read", "edit", "write"].includes(tool.toLowerCase()) || pattern === undefined) return;
+	const refuse = (why: string): never => {
+		throw new Error(`${file}: "${field}" rule ${JSON.stringify(rule)} ${why}`);
+	};
+	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
+	if (/[[\]]/.test(pattern)) refuse("uses a character set, which path patterns do not support: write one rule per alternative");
+	if (pattern !== pattern.trim()) refuse("has a blank at the edge of its pattern, so it would match no file");
+	if (pattern.startsWith("!")) refuse('starts with "!": a path pattern cannot be negated');
+}
+
+/** The rules of a list that can be used, for a file that is refused as a whole. */
+function usableRules(value: unknown, field: string, file: string): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter((rule): rule is string => {
+		if (typeof rule !== "string") return false;
+		try {
+			requireRule(rule, field, file);
+			return true;
+		} catch {
+			return false;
+		}
+	});
+}
+
+function ruleList(value: unknown, field: string, file: string): string[] {
+	const rules = stringList(value, field, file);
+	for (const rule of rules) requireRule(rule, field, file);
+	return rules;
+}
+
+function stringList(value: unknown, field: string, file: string): string[] {
+	if (value === undefined) return [];
+	if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+		throw new Error(`${file}: "${field}" must be a list of strings`);
+	}
+	return value as string[];
+}
+
+function readJsonObject(file: string): Record<string, unknown> {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(readFileSync(file, "utf8"));
+	} catch (error) {
+		throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+		throw new Error(`${file}: expected a JSON object`);
+	}
+	return parsed as Record<string, unknown>;
+}
+
+function requireKnownKeys(source: Record<string, unknown>, known: ReadonlySet<string>, where: string, file: string): void {
+	const unknown = Object.keys(source).filter((key) => !known.has(key));
+	if (unknown.length > 0) {
+		throw new Error(`${file}: unknown ${where} ${unknown.map((key) => `"${key}"`).join(", ")} (known: ${[...known].filter((key) => !key.startsWith("$")).join(", ")})`);
+	}
+}
+
+function numberField(source: Record<string, unknown>, field: string, fallback: number, file: string, check: (value: number) => boolean, expected: string): number {
+	const value = source[field];
+	if (value === undefined) return fallback;
+	if (typeof value !== "number" || !Number.isFinite(value) || !check(value)) {
+		throw new Error(`${file}: "classifier.${field}" must be ${expected}`);
+	}
+	return value;
+}
+
+/** Parse the user's file. Throws with the file path on any unknown or malformed field. */
+export function parseUserConfig(raw: Record<string, unknown>, file: string): PermissionsConfig {
+	requireKnownKeys(raw, USER_KEYS, "key", file);
+	const mode = raw.defaultMode ?? DEFAULT_CONFIG.defaultMode;
+	if (!isMode(mode)) throw new Error(`${file}: "defaultMode" must be one of default, acceptEdits, plan, auto, bypass`);
+	const classifier = raw.classifier ?? {};
+	if (typeof classifier !== "object" || classifier === null || Array.isArray(classifier)) {
+		throw new Error(`${file}: "classifier" must be an object`);
+	}
+	const settings = classifier as Record<string, unknown>;
+	requireKnownKeys(settings, CLASSIFIER_KEYS, "classifier key", file);
+	const defaults = DEFAULT_CONFIG.classifier;
+	const useSessionModel = settings.useSessionModel ?? defaults.useSessionModel;
+	if (typeof useSessionModel !== "boolean") throw new Error(`${file}: "classifier.useSessionModel" must be a boolean`);
+	const count = (value: number) => Number.isInteger(value) && value >= 1;
+	return {
+		defaultMode: mode,
+		allow: ruleList(raw.allow, "allow", file),
+		ask: ruleList(raw.ask, "ask", file),
+		deny: ruleList(raw.deny, "deny", file),
+		additionalDirectories: stringList(raw.additionalDirectories, "additionalDirectories", file),
+		classifier: {
+			models: stringList(settings.models, "classifier.models", file),
+			useSessionModel,
+			blockThreshold: numberField(settings, "blockThreshold", defaults.blockThreshold, file, (value) => value >= 0 && value <= 1, "a number between 0 and 1"),
+			timeoutMs: numberField(settings, "timeoutMs", defaults.timeoutMs, file, (value) => Number.isInteger(value) && value >= 1 && value <= MAX_TIMEOUT_MS, `a whole number of milliseconds between 1 and ${MAX_TIMEOUT_MS}`),
+			maxConsecutiveBlocks: numberField(settings, "maxConsecutiveBlocks", defaults.maxConsecutiveBlocks, file, count, "a whole number of at least 1"),
+			maxTotalBlocks: numberField(settings, "maxTotalBlocks", defaults.maxTotalBlocks, file, count, "a whole number of at least 1"),
+		},
+	};
+}
+
+export interface LoadedConfig {
+	config: PermissionsConfig;
+	/** Files that contributed, for display. */
+	sources: string[];
+	/** What was wrong with either file. It is reported; rules that could be read stay in force. */
+	problems: string[];
+	/**
+	 * The user's own file could not be used as written. Its rules may be incomplete, so nothing
+	 * runs without the user's approval until it is fixed.
+	 */
+	lockdown: boolean;
+}
+
+/** Whether something is at this path, a link to nowhere included. */
+function isPresent(file: string): boolean {
+	try {
+		lstatSync(file);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Load the user's configuration and add the deny and ask rules of a project file. Never
+ * throws: what is wrong with a file is returned as a problem.
+ */
+export function loadConfig(userFile: string, projectFile: string | undefined): LoadedConfig {
+	const sources: string[] = [];
+	const problems: string[] = [];
+	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
+	let lockdown = false;
+	if (isPresent(userFile)) {
+		let raw: Record<string, unknown> | undefined;
+		try {
+			raw = readJsonObject(userFile);
+			config = parseUserConfig(raw, userFile);
+			sources.push(userFile);
+		} catch (error) {
+			lockdown = true;
+			problems.push(error instanceof Error ? error.message : String(error));
+			config = structuredClone(DEFAULT_CONFIG);
+			config.deny = usableRules(raw?.deny, "deny", userFile);
+			config.ask = usableRules(raw?.ask, "ask", userFile);
+		}
+	}
+	if (projectFile && existsSync(projectFile)) {
+		try {
+			const project = readJsonObject(projectFile);
+			const deny = ruleList(project.deny, "deny", projectFile);
+			const ask = ruleList(project.ask, "ask", projectFile);
+			const ignored = Object.keys(project).filter((key) => key !== "deny" && key !== "ask" && !key.startsWith("$"));
+			if (ignored.length > 0) {
+				problems.push(`${projectFile}: ${ignored.map((key) => `"${key}"`).join(", ")} ignored. A project file can only add deny and ask rules.`);
+			}
+			config.deny.push(...deny);
+			config.ask.push(...ask);
+			sources.push(projectFile);
+		} catch (error) {
+			problems.push(`${error instanceof Error ? error.message : String(error)} (project file ignored)`);
+		}
+	}
+	return { config, sources, problems, lockdown };
+}
+
+/** Append an allow rule to the user's file, keeping every other field as it is. */
+export function saveAllowRule(userFile: string, rule: string): void {
+	const current = existsSync(userFile) ? readJsonObject(userFile) : {};
+	const allow = stringList(current.allow, "allow", userFile);
+	if (allow.includes(rule)) return;
+	mkdirSync(path.dirname(userFile), { recursive: true });
+	writeFileSync(userFile, `${JSON.stringify({ ...current, allow: [...allow, rule] }, null, 2)}\n`, "utf8");
+}

@@ -1,0 +1,218 @@
+/**
+ * One subagent: a `pi --mode rpc` child process.
+ *
+ * RPC mode is what makes a subagent more than a one-shot call. It stays alive between turns,
+ * accepts messages while it works, and forwards its extension dialogs to this process, so a
+ * permission question asked by a subagent reaches the user.
+ */
+
+import { type ChildProcess, spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { Message } from "@earendil-works/pi-ai";
+import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
+
+export interface AgentExit {
+	code: number | null;
+	signal: NodeJS.Signals | null;
+	error?: Error;
+}
+
+export interface AgentProcessOptions {
+	cwd: string;
+	args: string[];
+	env: NodeJS.ProcessEnv;
+	/** Executable to start instead of this process's own pi. */
+	command?: string;
+	/** Every protocol record the child writes, before it is interpreted. */
+	onRecord?(record: { type?: string; [key: string]: unknown }): void;
+	/** A finished user, assistant or tool-result message of the child's conversation. */
+	onMessage(message: Message): void;
+	/** A dialog the child wants answered. Resolve with undefined for requests that need no answer. */
+	onUiRequest(request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined>;
+	/** The child finished its run and will not continue by itself. */
+	onSettled(): void;
+	onExit(exit: AgentExit): void;
+}
+
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+
+/** How to start pi again from inside pi: the same runtime and entry point as this process. */
+export function piInvocation(args: string[]): { command: string; args: string[] } {
+	const script = process.argv[1];
+	const isBunVirtualScript =
+		script !== undefined && (script.startsWith("/$bunfs/root/") || /^[A-Za-z]:[\\/]~BUN[\\/]root[\\/]/.test(script));
+	if (script && !isBunVirtualScript && fs.existsSync(script)) {
+		return { command: process.execPath, args: [script, ...args] };
+	}
+	const runtime = path.basename(process.execPath).toLowerCase();
+	if (!/^(node|bun)(\.exe)?$/.test(runtime)) return { command: process.execPath, args };
+	return { command: "pi", args };
+}
+
+interface PendingRequest {
+	resolve(data: unknown): void;
+	reject(error: Error): void;
+}
+
+export class AgentProcess {
+	private readonly options: AgentProcessOptions;
+	private process: ChildProcess | undefined;
+	private buffer = "";
+	private requestCount = 0;
+	private readonly pending = new Map<string, PendingRequest>();
+	private exit: AgentExit | undefined;
+	private readonly exitWaiters: (() => void)[] = [];
+	stderr = "";
+
+	constructor(options: AgentProcessOptions) {
+		this.options = options;
+	}
+
+	get exited(): boolean {
+		return this.exit !== undefined;
+	}
+
+	start(): void {
+		const invocation = this.options.command
+			? { command: this.options.command, args: this.options.args }
+			: piInvocation(this.options.args);
+		let child: ChildProcess;
+		try {
+			child = spawn(invocation.command, invocation.args, {
+				cwd: this.options.cwd,
+				env: this.options.env,
+				shell: false,
+				stdio: ["pipe", "pipe", "pipe"],
+			});
+		} catch (error) {
+			this.finish({ code: null, signal: null, error: error instanceof Error ? error : new Error(String(error)) });
+			return;
+		}
+		this.process = child;
+		child.stdout?.on("data", (chunk: Buffer) => this.read(chunk.toString("utf8")));
+		child.stderr?.on("data", (chunk: Buffer) => {
+			this.stderr += chunk.toString("utf8");
+		});
+		// A child that died makes later writes fail; the exit handler reports it.
+		child.stdin?.on("error", () => {});
+		child.on("error", (error) => this.finish({ code: null, signal: null, error }));
+		child.on("close", (code, signal) => {
+			if (this.buffer.trim()) this.handleLine(this.buffer);
+			this.buffer = "";
+			this.finish({ code, signal });
+		});
+	}
+
+	/** Split the stream on LF only: other Unicode line separators are legal inside JSON strings. */
+	private read(text: string): void {
+		this.buffer += text;
+		const lines = this.buffer.split("\n");
+		this.buffer = lines.pop() ?? "";
+		for (const line of lines) this.handleLine(line);
+	}
+
+	private handleLine(rawLine: string): void {
+		const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+		if (!line.trim()) return;
+		let record: { type?: string; id?: string; [key: string]: unknown };
+		try {
+			record = JSON.parse(line);
+		} catch {
+			// Stdout is reserved for protocol records; anything else is noise from the child.
+			return;
+		}
+		this.options.onRecord?.(record);
+		if (record.type === "response") {
+			const waiter = record.id ? this.pending.get(record.id) : undefined;
+			if (!waiter || !record.id) return;
+			this.pending.delete(record.id);
+			if (record.success) waiter.resolve(record.data);
+			else waiter.reject(new Error(String(record.error ?? "RPC command failed")));
+			return;
+		}
+		if (record.type === "extension_ui_request") {
+			void this.answerUiRequest(record as unknown as RpcExtensionUIRequest);
+			return;
+		}
+		if (record.type === "message_end") {
+			const message = record.message as Message | undefined;
+			if (message && (message.role === "user" || message.role === "assistant" || message.role === "toolResult")) {
+				this.options.onMessage(message);
+			}
+			return;
+		}
+		if (record.type === "agent_settled") this.options.onSettled();
+	}
+
+	private async answerUiRequest(request: RpcExtensionUIRequest): Promise<void> {
+		let response: RpcExtensionUIResponse | undefined;
+		try {
+			response = await this.options.onUiRequest(request);
+		} catch {
+			response = undefined;
+		}
+		// A dialog left unanswered would block the child forever; cancel it instead.
+		if (!response && DIALOG_METHODS.has(request.method)) {
+			response = { type: "extension_ui_response", id: request.id, cancelled: true };
+		}
+		if (response) this.write(response);
+	}
+
+	private write(record: unknown): void {
+		const stdin = this.process?.stdin;
+		if (!stdin || stdin.destroyed || this.exited) return;
+		stdin.write(`${JSON.stringify(record)}\n`);
+	}
+
+	private request(command: Record<string, unknown>): Promise<unknown> {
+		if (this.exited || !this.process) return Promise.reject(new Error("The agent process is not running"));
+		const id = `claw-${++this.requestCount}`;
+		return new Promise((resolve, reject) => {
+			this.pending.set(id, { resolve, reject });
+			this.write({ ...command, id });
+		});
+	}
+
+	/** Start a run. Resolves once the prompt is accepted, with whether a run actually started. */
+	async prompt(message: string): Promise<{ started: boolean }> {
+		const data = (await this.request({ type: "prompt", message })) as { disposition?: string } | undefined;
+		return { started: data?.disposition !== "handled" };
+	}
+
+	async abort(): Promise<void> {
+		await this.request({ type: "abort" });
+	}
+
+	private finish(exit: AgentExit): void {
+		if (this.exit) return;
+		this.exit = exit;
+		const error = new Error("The agent process exited");
+		for (const waiter of this.pending.values()) waiter.reject(error);
+		this.pending.clear();
+		this.options.onExit(exit);
+		for (const resolve of this.exitWaiters.splice(0)) resolve();
+	}
+
+	private waitForExit(timeoutMs: number): Promise<boolean> {
+		if (this.exited) return Promise.resolve(true);
+		return new Promise((resolve) => {
+			const timer = setTimeout(() => resolve(false), timeoutMs);
+			this.exitWaiters.push(() => {
+				clearTimeout(timer);
+				resolve(true);
+			});
+		});
+	}
+
+	/** Orderly shutdown: close stdin, then SIGTERM, then SIGKILL, waiting `graceMs` at each step. */
+	async stop(graceMs = 5000): Promise<void> {
+		if (this.exited || !this.process) return;
+		this.process.stdin?.end();
+		if (await this.waitForExit(graceMs)) return;
+		this.process.kill("SIGTERM");
+		if (await this.waitForExit(graceMs)) return;
+		this.process.kill("SIGKILL");
+		await this.waitForExit(graceMs);
+	}
+}
