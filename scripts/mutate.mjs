@@ -30,6 +30,9 @@ function failedTests(testFiles = unitTests) {
 		encoding: "utf8",
 		// A mutant that hangs a session should fail fast rather than wait out the normal timeout.
 		env: { ...process.env, PI_CLAW_E2E_TIMEOUT_MS: "20000" },
+		// A test run that never exits is stopped, and counts as a mutant that did not run.
+		timeout: 20 * 60_000,
+		killSignal: "SIGKILL",
 	});
 	const failed = [...run.stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((match) => match[1]);
 	return { failed, crashed: run.status !== 0 && failed.length === 0, output: run.stdout + run.stderr };
@@ -58,7 +61,8 @@ for (const mutation of selected) {
 	}
 	let result;
 	try {
-		writeFileSync(file, original.replace(mutation.find, mutation.replace));
+		// A function, so that `$` in the replacement is text and not a pattern of String.replace.
+		writeFileSync(file, original.replace(mutation.find, () => mutation.replace));
 		result = failedTests(mutation.tests);
 	} finally {
 		writeFileSync(file, original);

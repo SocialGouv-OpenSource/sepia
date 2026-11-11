@@ -19,20 +19,21 @@ get going. The user guide is `GUIDE.md` (French).
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
 | `test/*.test.ts` | unit tests of pure logic |
+| `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project (`task test:guarantee`, `task guarantee` at full size) |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts` |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
-## State (2026-11-11)
+## State (2026-11-12)
 
 - pi 1.5.2, managed install: `~/.pi/agent/install`, launcher `~/.local/bin/pi`.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 566 unit tests, 96 real pi sessions); the 147
-mutations of `test/mutations.mjs` killed (140 in one full pass, the 7 that came with the
-pi-gui fixes each on its own); pi-claw run inside pi-gui (permission dialog, a mode per
+Verified here: `task check` green (types, 655 unit tests, the 6 families of the guarantee
+tests, 107 real pi sessions); the 224 mutations of `test/mutations.mjs` killed (221 in one
+full pass, the last 3 each on its own after a fix to the runner and a split); pi-claw run inside pi-gui (permission dialog, a mode per
 thread kept across reload and restart, a subagent); the TUI driven through tmux (mode cycling, permission dialog and
-its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
+its pages, subagent rendering, and the round-3 fixes to what the screen shows); `pi mcp list` connecting Playwright; one search and one fetch
 through the web tools on the live network; `task egress`: no connection attempt at an
 interactive start, where pi alone makes six (pi.dev, the npm registry).
 
@@ -129,8 +130,66 @@ Known and still open:
 - Path deny rules do not reach MCP resource readers or extension tools that take a path
   (noted by a reviewer, not proven).
 - The powershell tool is not analysed (Windows only).
-- The batch rule, the paged dialog, the locking loader and the relay were written in this
-  round and have not been attacked. The next round judges them.
+
+## Adversarial review, round 3 (2026-11-12)
+
+Three reviewers attacked what round 2 had rewritten, and the state per conversation: 5
+critical, a dozen high and some twenty lower findings proven by execution, none refuted, more
+than half of them against a round-2 fix. Reports in `.scratch/rva3/reports/`, the probes and
+my own reruns next to them. It was the second round in a row whose findings hit the round
+before, so the approach changed instead of the round count. What it taught:
+
+- Two rounds enumerated spellings of the same seam and each fix was right on the reported
+  case and wrong next to it. The read-only path is now tested on its outcome: `test/guarantee`
+  generates lines from what defines each set (a program's own help, the characters bash
+  gives a meaning to), asks `decide()`, runs each line that passes in the real bash under
+  strace, and judges what was opened, written, started and printed against a statement of
+  what is hidden that does not use the engine. It found a critical the reviewers had not.
+- The grammar judged the words of a line before bash expanded them: `uniq sub/*` wrote its
+  second file in plan mode. A program is judged on what bash passes it (`asRun`), every
+  expansion is a path whatever role the program gives it, and a glob counts for a command
+  that opens nothing, since bash lists the directory itself.
+- A word reaches the engine without its quotes, so a bracket expression cannot be read back
+  from it. `expandWord` matches anything from the first `[` of a component: a superset, as
+  everything that lists what bash may open must be.
+- A file name may hold a line break. `**` and `*` in a path rule cross it.
+- "any" in the read-only table is a claim about a program, and the claim was false for
+  printf, wc, du and the checksum programs. npm, go and docker left the table: they obey
+  project files, reach the network or start other programs.
+- A rule on a command has two strengths. What a line runs for certain (the command itself,
+  what a wrapper is given, a script handed to a shell) is refused or asked as written. What
+  it may run (an alias, braces, xargs, an argument that holds a command line) goes to the
+  user in every mode, and never applies to a line of read-only commands, whose arguments
+  are text. One over-approximation used as a hard deny refused `grep "pi auth" GUIDE.md`.
+- A rule anchored to a directory is escaped by moving the directory above it. mv and cp of
+  such a directory are refused, and cp into a directory is judged on the entries it writes
+  there, links included.
+- pi ends every call it prepared, but only sends a result for those it ran. Bookkeeping per
+  call hangs on `tool_execution_end`, and a call is pending from before its question is put.
+- A conversation that is not saved has no file to tell it from another: two of them replaced
+  at once share a hand-over key. Neither then gets a state; both start in the stricter mode.
+- pi's terminal draws a write and a plan as they are written. A dialog may leave them to that
+  drawing only when they hold nothing that acts on the terminal.
+- pi stacks dialogs and gives the keyboard to the newest. Every question of a conversation
+  (the session's own, a subagent's, `ask_user`, the plan) waits its turn in `inTurn`.
+- What names code is wider than the file a setting names: its folder, the script of an MCP
+  server, the shell, a project's `node_modules`, an extension on the command line.
+- A project adds agent definitions and never replaces one; a child of a session started with
+  `--no-approve` gets the flag too; pi is told from a program that inherited its environment
+  by the process title.
+
+Known and still open:
+
+- The classifier's judgement, and everything under "Not verified" above.
+- Starting another agent reaches the user by a list of names: an agent the list does not
+  know is an ordinary command.
+- In bypass, what the text of a command does not show (variables, eval, a recursive search,
+  a copy by another tool than mv and cp) still gets past bash and path deny rules.
+- The guarantee tests cover the lines that pass unasked in plan and acceptEdits. They do not
+  cover the file tools, the classifier path, or what an allow rule lets through.
+- The fixes of this round to the dialogs on pi's own terminal (width, a long rule, a change
+  that acts on the screen, one question at a time) were checked by rerunning the reviewers'
+  tmux probes, not by a test of the suite: the suite drives pi over RPC.
 
 ## Pitfalls paid for
 
@@ -148,6 +207,19 @@ Known and still open:
 - Mutating a source file while a pi process loads it skews the result. Do not run `task mutate` alongside anything that starts pi.
 - pi's own `AGENTS.md` under `.repos/pi` gets surfaced when reading that tree. It is that project's contributor guide, not instructions for this one.
 - This directory is not a git repository. `task mutate` restores each file itself; if it is killed mid-run a source file stays mutated, with no copy to compare. Afterwards, every `find` of `test/mutations.mjs` must still occur exactly once.
+- A full-size family of the guarantee tests runs real programs by the thousand: it must
+  run without network (`unshare -rn`, as `observe.ts` does). Run without, `npm ls` asked the
+  registry once per throwaway home.
+- `pkill -f pattern` kills the shell that runs it when its own command line holds the pattern.
+- In the e2e harness `abort()` returns once the run has ended, which an open dialog holds
+  back: close the dialog first. The codemode sandbox has no `setTimeout`. The scripted model
+  starts its steps again with each session of a conversation.
+- A `node --test` run of an e2e file with a failing test may never exit: run it under `timeout`.
+- The mutation runner selects by substring of the name: a name that starts another name
+  selects both. It plants a replacement through a function: given as a string, a `$` followed
+  by a backtick in it is a pattern of `String.replace`, and the mutant does not compile.
+- A mutation outlives the change that made its expectation false: it then fails other tests
+  and "survives" under its old name. A full pass after each round shows them.
 - In an e2e script, `echo` repeats the latest user-side text, which for a subagent is its task. `echoResult` repeats the latest tool result.
 - pi prepares every tool call of an assistant message before it runs the first one. A hook cannot wait for an earlier call of the same batch: it would never come.
 - `PI_OFFLINE` set to any value, `0` included, means offline.
@@ -160,8 +232,9 @@ Known and still open:
 
 ## Working on it
 
-- A permission decision is a pure function (`engine.ts`): add the case to `test/permission-engine.test.ts` first.
-- Adding a read-only command or option: put each option in the list that says how it takes its value; the parity test checks the "next word" ones against the installed program.
+- A permission decision is a pure function (`engine.ts`): add the case to `test/permission-engine.test.ts` or `test/unasked-lines.test.ts` first.
+- Adding a read-only command or option: put each option in the list that says how it takes its value; the parity test checks the "next word" ones against the installed program, and `task guarantee -- options --only <program>` runs every option of the program for real. A command is "any" only if that run is clean.
+- A change to what a shell line may do unasked is not done until `task guarantee` is clean: it runs what the engine lets through instead of trusting what the engine thinks of it.
 - A mutation is data in `test/mutations-hardening.json`: `find` is exact text that occurs once.
 - Anything that depends on pi's runtime gets an e2e test: script the model in the test, assert on files and dialogs.
 - Each guard needs a line in `test/mutations.mjs`. A test that was never seen red proves nothing.
