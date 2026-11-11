@@ -10,7 +10,16 @@
  */
 
 import * as path from "node:path";
-import { analyzeBash, possibleCommands, UNKNOWN_GIT_SUBCOMMAND } from "./bash-analysis.ts";
+import {
+	analyzeBash,
+	commandForms,
+	isReadOnlyInvocation,
+	openEndedCommands,
+	possibleCommands,
+	scriptSegments,
+	UNKNOWN_COMMAND,
+	UNKNOWN_GIT_SUBCOMMAND,
+} from "./bash-analysis.ts";
 import { matchesPathGlob, matchesTextGlob } from "./glob.ts";
 import { filePath, type Location, locate, physicalPath, readPath } from "./paths.ts";
 
@@ -113,6 +122,22 @@ function patternSpellings(pattern: string, context: PathContext): string[] {
 }
 
 /**
+ * Whether a location is a directory above the files a rule names: a parent of the part of
+ * the pattern that comes before its first glob character. Moving or copying such a directory
+ * takes the files out of the rule's reach, or puts others in their place. A rule that starts
+ * with `**` names files wherever they are and has no such directory.
+ */
+export function isAboveRule(pattern: string, location: Location, context: PathContext): boolean {
+	if (pattern.startsWith("**")) return false;
+	const spellings = [location.lexical, ...(location.physical === undefined ? [] : [location.physical])];
+	return patternSpellings(pattern, context).some((glob) => {
+		const firstGlob = glob.search(/[*?[]/);
+		const literal = firstGlob === -1 ? glob : glob.slice(0, glob.lastIndexOf("/", firstGlob));
+		return spellings.some((spelling) => literal.startsWith(spelling === "/" ? "/" : `${spelling}/`));
+	});
+}
+
+/**
  * Whether a path rule covers a location.
  *
  * `strict` is for allow rules: the place the kernel reaches must match, and a location that
@@ -138,12 +163,21 @@ function bashPatternMatches(pattern: string, text: string): boolean {
 
 interface AnalysedCommand {
 	opaque: string[];
-	/** Each simple command as text. */
-	texts: string[];
-	/** Every word sequence that could be a command the line runs, here-document bodies included. */
+	/** Each simple command as words. */
+	segments: string[][];
+	/**
+	 * Commands the line runs for certain: each simple command, what a wrapper on the line is
+	 * given to run, and the lines of a script handed to a shell.
+	 */
+	certain: string[];
+	/** Every other word sequence that could be a command the line runs. */
 	possible: string[];
+	/** Commands whose last arguments come from an input rather than from the line. */
+	openEnded: string[];
 	/** The line runs a git alias whose value is not on it. */
 	unknownGit: boolean;
+	/** The line runs something nested too deep to be read. */
+	unknown: boolean;
 }
 
 /** Every rule is matched against the same command: the analysis is kept for the last one seen. */
@@ -152,36 +186,69 @@ let lastAnalysed: { command: string; value: AnalysedCommand } | undefined;
 function analysed(command: string): AnalysedCommand {
 	if (lastAnalysed?.command === command) return lastAnalysed.value;
 	const analysis = analyzeBash(command);
-	const bodies = analysis.embedded.flatMap((body) => analyzeBash(body).segments);
-	const forms = [...analysis.segments, ...bodies].flatMap((words) => possibleCommands(words));
+	const lines = [...analysis.segments, ...scriptSegments(analysis)];
+	const forms = lines.flatMap((words) => possibleCommands(words));
 	const value: AnalysedCommand = {
 		opaque: analysis.opaque,
-		texts: analysis.segments.map((words) => words.join(" ")),
+		segments: analysis.segments,
+		certain: [...analysis.segments, ...lines.flatMap((words) => commandForms(words))].map((form) => form.join(" ")),
 		possible: forms.map((form) => form.join(" ")),
+		openEnded: lines.flatMap(openEndedCommands).map((form) => form.join(" ")),
 		unknownGit: forms.some((form) => form[0] === "git" && form[1] === UNKNOWN_GIT_SUBCOMMAND),
+		unknown: forms.some((form) => form[0] === UNKNOWN_COMMAND),
 	};
 	lastAnalysed = { command, value };
 	return value;
 }
 
-function bashRuleMatches(pattern: string | undefined, command: string, requireAll: boolean): boolean {
-	if (pattern === undefined) return true;
-	const whole = command.trim();
-	const { opaque, texts, possible, unknownGit } = analysed(command);
-	if (requireAll) {
-		// An allow rule must cover every simple command, and nothing may hide what else runs.
-		if (pattern === whole) return true;
-		return opaque.length === 0 && texts.length > 0 && texts.every((text) => bashPatternMatches(pattern, text));
-	}
-	// Ask and deny rules err towards catching more: anything on the line that could be the
-	// command they name counts, whatever stands in front of it.
-	if (unknownGit && /^git(?:[ :]|$)/.test(pattern)) return true;
-	return [whole, ...texts, ...possible].some((text) => bashPatternMatches(pattern, text));
+/**
+ * Programs for which the engine itself offers a family rule, so that they may search a
+ * directory. Such a rule covers what their read-only grammar accepts, not the options that
+ * run a program or follow links out of the directory.
+ */
+const SEARCH_PROGRAMS = new Set(["rg", "diff"]);
+
+/** Whether an allow pattern covers one simple command. */
+function allowPatternCovers(pattern: string, words: readonly string[]): boolean {
+	if (!bashPatternMatches(pattern, words.join(" "))) return false;
+	const family = pattern.endsWith(":*") ? pattern.slice(0, -2) : undefined;
+	return family === undefined || !SEARCH_PROGRAMS.has(family) || isReadOnlyInvocation(words);
 }
 
-/** The allow rule that covers one simple command of a line, given as text. */
-export function allowRuleForSegment(rules: readonly Rule[], text: string): Rule | undefined {
-	return rules.find((rule) => rule.tool === "bash" && (rule.pattern === undefined || bashPatternMatches(rule.pattern, text)));
+/**
+ * How a bash rule relates to a command line.
+ *   allow     the rule covers every simple command, and nothing hides what else runs;
+ *   certain   the line runs a command the rule names;
+ *   possible  the line may run one: the words are there, behind something that could run
+ *             them, or the rest of a command comes from an input.
+ */
+function bashRuleMatches(pattern: string | undefined, command: string, how: "allow" | "certain" | "possible"): boolean {
+	if (pattern === undefined) return how !== "possible";
+	const whole = command.trim();
+	const { opaque, segments, certain, possible, openEnded, unknownGit, unknown } = analysed(command);
+	if (how === "allow") {
+		if (pattern === whole) return true;
+		return opaque.length === 0 && segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words));
+	}
+	if (how === "certain") return [whole, ...certain].some((text) => bashPatternMatches(pattern, text));
+	if (unknown || (unknownGit && /^git(?:[ :]|$)/.test(pattern))) return true;
+	if (possible.some((text) => bashPatternMatches(pattern, text))) return true;
+	// Behind xargs the end of the command is not on the line: a rule for a longer command may be met.
+	const prefix = pattern.endsWith(":*") ? pattern.slice(0, -2) : pattern.replace(/\*.*$/s, "").trimEnd();
+	return openEnded.some((text) => prefix === text || prefix.startsWith(`${text} `));
+}
+
+/** The allow rule that covers one simple command of a line. */
+export function allowRuleForSegment(rules: readonly Rule[], words: readonly string[]): Rule | undefined {
+	return rules.find((rule) => rule.tool === "bash" && (rule.pattern === undefined || allowPatternCovers(rule.pattern, words)));
+}
+
+/**
+ * The first bash rule a command line may meet without it being certain: an over-approximation
+ * for ask and deny rules, which must not be dodged by what is put in front of a command.
+ */
+export function findPossibleBashRule(rules: readonly Rule[], command: string): Rule | undefined {
+	return rules.find((rule) => rule.tool === "bash" && bashRuleMatches(rule.pattern, command, "possible"));
 }
 
 /** Whether an allow rule names this exact command line, rather than a family of commands. */
@@ -213,12 +280,13 @@ function genericRuleMatches(pattern: string | undefined, call: ToolCall): boolea
 /**
  * Whether `rule` covers `call`. Allow rules (`kind: "allow"`) match strictly: every simple
  * command of a bash line, and the symlink-resolved path of a file tool. Ask and deny rules
- * match on any hit, so they err towards catching more.
+ * match a path on any hit, and a bash line on the commands it certainly runs;
+ * `findPossibleBashRule` tells what else it may run.
  */
 export function ruleMatches(rule: Rule, call: ToolCall, context: PathContext, kind: keyof RuleSet): boolean {
 	const strict = kind === "allow";
 	if (rule.tool === "bash") {
-		return call.toolName === "bash" && bashRuleMatches(rule.pattern, String(call.input.command ?? ""), strict);
+		return call.toolName === "bash" && bashRuleMatches(rule.pattern, String(call.input.command ?? ""), strict ? "allow" : "certain");
 	}
 	// A read deny rule hides the file from every tool that opens it: the edit tool reads what it
 	// replaces, and its answers would tell what the file holds.

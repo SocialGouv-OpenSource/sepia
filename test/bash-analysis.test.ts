@@ -69,7 +69,6 @@ describe("isReadOnlyInvocation", () => {
 		"rg -n TODO src",
 		"sort -u names.txt",
 		"uniq -c names.txt",
-		"npm ls --depth=0",
 	]) {
 		it(`accepts: ${command}`, () => assert.equal(isReadOnlyInvocation(words(command)), true));
 	}

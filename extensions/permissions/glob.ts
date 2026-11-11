@@ -12,8 +12,17 @@ function escapeLiteral(text: string): string {
 	return text.replace(REGEX_SPECIALS, "\\$&");
 }
 
-/** Compile a path glob into an anchored regular expression. */
+/** A rule's glob is compiled once: the same few rules are matched against every path of every call. */
+const compiledPathGlobs = new Map<string, RegExp>();
+const compiledTextGlobs = new Map<string, RegExp>();
+
+/**
+ * Compile a path glob into an anchored regular expression. A file name may hold any character
+ * but `/` and NUL, a line break included: `*`, `?` and `**` match those too.
+ */
 export function pathGlobToRegExp(glob: string): RegExp {
+	const known = compiledPathGlobs.get(glob);
+	if (known) return known;
 	let source = "";
 	let index = 0;
 	while (index < glob.length) {
@@ -38,16 +47,22 @@ export function pathGlobToRegExp(glob: string): RegExp {
 		}
 		index++;
 	}
-	return new RegExp(`^${source}$`);
+	const compiled = new RegExp(`^${source}$`, "s");
+	compiledPathGlobs.set(glob, compiled);
+	return compiled;
 }
 
 /** Compile a text glob into an anchored regular expression where `*` matches anything. */
 export function textGlobToRegExp(glob: string): RegExp {
+	const known = compiledTextGlobs.get(glob);
+	if (known) return known;
 	const source = glob
 		.split("*")
 		.map((part) => part.split("?").map(escapeLiteral).join("."))
 		.join("[\\s\\S]*");
-	return new RegExp(`^${source}$`);
+	const compiled = new RegExp(`^${source}$`);
+	compiledTextGlobs.set(glob, compiled);
+	return compiled;
 }
 
 export function matchesPathGlob(glob: string, path: string): boolean {

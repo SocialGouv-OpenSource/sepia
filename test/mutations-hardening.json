@@ -51,22 +51,22 @@
 	{
 		"name": "a git command that rewrites the configuration is an ordinary command",
 		"file": "extensions/permissions/engine.ts",
-		"find": "...(bash.rewritesGitConfig ? locations(\".git/config\", env) : [])",
+		"find": "...(bash.rewritesGitConfig ? locations(\".git/config\", env.cwd, env.home) : [])",
 		"replace": "...[]",
 		"expect": "go to the user like any change under .git"
 	},
 	{
 		"name": "a glob is judged as the text it is written as",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!/[*?[]/.test(arg)) return [{ lexical, physical: physicalPath(written) }];",
-		"replace": "\tif (arg !== \"\") return [{ lexical, physical: physicalPath(written) }];",
-		"expect": "applies deny rules to what an unquoted glob expands to"
+		"find": "\tif (!/[*?[]/.test(arg)) return [place(arg)];",
+		"replace": "\tif (arg !== \"\") return [place(arg)];",
+		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
 	{
 		"name": "an input redirection is not checked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst redirected = [...analysis.redirections, ...analysis.inputs].flatMap((arg) => locations(arg, env));",
-		"replace": "\tconst redirected = [...analysis.redirections].flatMap((arg) => locations(arg, env));",
+		"find": "\tconst redirected = everywhere([...analysis.redirections, ...analysis.inputs]);",
+		"replace": "\tconst redirected = everywhere([...analysis.redirections]);",
 		"expect": "reads an input redirection as a read of that file"
 	},
 	{
@@ -142,9 +142,9 @@
 	{
 		"name": "ask and deny rules look at the first word of a command only",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn [whole, ...texts, ...possible].some((text) => bashPatternMatches(pattern, text));",
-		"replace": "\treturn [whole, ...texts].some((text) => bashPatternMatches(pattern, text));",
-		"expect": "an ask rule still applies behind an assignment, a wrapper, a reserved word or a global option"
+		"find": "\t\tcertain: [...analysis.segments, ...lines.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
+		"replace": "\t\tcertain: [...analysis.segments].map((form) => form.join(\" \")),",
+		"expect": "is refused when the line runs it for certain"
 	},
 	{
 		"name": "glob expansion leaves dot files out",
@@ -247,9 +247,9 @@
 	{
 		"name": "rules do not look past git's global options",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn form[0] === \"git\" ? withoutGitGlobals(form) : form;",
-		"replace": "\treturn form;",
-		"expect": "go to the user like any change under .git"
+		"find": "\tconst subcommand = afterGitGlobals(words, index + 1);",
+		"replace": "\tconst subcommand = index + 1;",
+		"expect": "reads git's own programs and its options as git does"
 	},
 	{
 		"name": "the search pattern is always the first operand",
@@ -802,6 +802,336 @@
 		"expect": "tells the model that a question was closed, not that the user refused",
 		"tests": [
 			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a line continuation between two pipes leaves two pipes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse if (joinsOperators(index)) opaque.add(\"line continuation\");\n",
+		"replace": "",
+		"expect": "reads two pipes around a line continuation as the one operator bash makes of them"
+	},
+	{
+		"name": "digits in front of &> are a descriptor",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/^[0-9]+$/.test(word) && !operator.startsWith(\"&\")",
+		"replace": "/^[0-9]+$/.test(word)",
+		"expect": "takes digits in front of &> for a command, as bash does"
+	},
+	{
+		"name": "a here-string is dropped",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (operator === \"<<<\") {\n\t\t\tembedded.push(target);\n\t\t\treturn;\n\t\t}",
+		"replace": "\t\tif (operator === \"<<<\") return;",
+		"expect": "keeps a here-string as input that a program may run"
+	},
+	{
+		"name": "printf takes any option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tprintf: (args) => args.length === 0 || args[0] === \"--\" || !args[0].startsWith(\"-\"),",
+		"replace": "\tprintf: \"any\",",
+		"expect": "refuses: printf -v x y"
+	},
+	{
+		"name": "wc reads the names of its files from a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\twc: { short: \"clmwL\", long: [\"bytes\", \"chars\", \"lines\", \"words\", \"max-line-length\"], longEquals: [\"total\"] },",
+		"replace": "\twc: \"any\",",
+		"expect": "refuses: wc --files0-from=names0.txt"
+	},
+	{
+		"name": "a checksum program checks a list of files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const CHECKSUM: Grammar = { short: \"btz\",",
+		"replace": "const CHECKSUM: Grammar = { short: \"btzc\",",
+		"expect": "refuses: md5sum -c sums.txt"
+	},
+	{
+		"name": "a log format may verify signatures",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tvalue: (value) => !value.includes(\"%G\"),",
+		"replace": "\tvalue: () => true,",
+		"expect": "refuses: git log -1 --format=%GG"
+	},
+	{
+		"name": "a ref format may ask for a signature",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const NO_SIGNATURE: Grammar[\"value\"] = (value) => !/signature/i.test(value);",
+		"replace": "const NO_SIGNATURE: Grammar[\"value\"] = () => true;",
+		"expect": "refuses: git for-each-ref --format=%(signature)"
+	},
+	{
+		"name": "reflog judges its first operand only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "!operands.some((operand) => [\"expire\", \"delete\", \"drop\"].includes(operand))",
+		"replace": "![\"expire\", \"delete\", \"drop\"].includes(operands[0] ?? \"\")",
+		"expect": "refuses: git reflog show expire"
+	},
+	{
+		"name": "git's own programs are not git",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (dashed) return [\"git\", dashed[1], ...words.slice(index + 1, index + FORM_WORDS)];\n",
+		"replace": "",
+		"expect": "reads git's own programs and its options as git does"
+	},
+	{
+		"name": "an alias is always a git subcommand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (alias?.[1].startsWith(\"!\")) nestedLine(alias[1].slice(1));\n\t\t\t\telse if (alias)",
+		"replace": "\t\t\t\tif (alias)",
+		"expect": "reads an alias that starts with ! as a shell command line"
+	},
+	{
+		"name": "the parts of a brace expansion are not words",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (parts) found.push(...possibleCommands(parts, depth + 1));",
+		"replace": "\t\tvoid parts;",
+		"expect": "reads the parts of a brace expansion as words"
+	},
+	{
+		"name": "a command nested too deep is no command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (depth > MAX_DEPTH) return [[UNKNOWN_COMMAND]];",
+		"replace": "\tif (depth > MAX_DEPTH) return [];",
+		"expect": "reads nested command lines to a depth, and says so beyond it"
+	},
+	{
+		"name": "any word after git may be its subcommand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (!option && !afterOption) break;\n",
+		"replace": "",
+		"expect": "takes a word for git's subcommand only where one may stand"
+	},
+	{
+		"name": "the command behind xargs is whole",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tfor (let index = reader + 1; index < words.length; index++) found.push(formAt(words, index));\n\treturn found;",
+		"replace": "\treturn found;",
+		"expect": "knows that the end of a command behind xargs is not on the line"
+	},
+	{
+		"name": "a here-document is a script whatever reads it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn mayRun ? analysis.embedded.flatMap((body) => analyzeBash(body).segments) : [];",
+		"replace": "\treturn analysis.embedded.flatMap((body) => analyzeBash(body).segments);",
+		"expect": "takes a here-document for a script only when something on the line may run it"
+	},
+	{
+		"name": "a file of patterns is taken for the pattern",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/^-[A-Za-z]*[ef]/.test(arg) || arg.startsWith(\"--regexp\") || arg.startsWith(\"--file\")",
+		"replace": "/^-[A-Za-z]*e/.test(arg) || arg.startsWith(\"--regexp\") || arg === \"--files\"",
+		"expect": "counts a file of patterns as a file"
+	},
+	{
+		"name": "a bracket expression is taken for a bracket",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\tif (char === \"[\") {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
+		"replace": "\t\tif (char === \"[\") {\n\t\t\tsource += \"\\\\[\";\n\t\t\tcontinue;\n\t\t}",
+		"expect": "lists what a bracket expression may match, however it is written"
+	},
+	{
+		"name": "an expansion is spelled from the root",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\treturn relative ? prefixes.map((match) => match.slice(base.length + 1)) : prefixes;",
+		"replace": "\treturn prefixes;",
+		"expect": "takes only the word for a pattern, not the directory it starts from"
+	},
+	{
+		"name": "a path pattern stops at a line break",
+		"file": "extensions/permissions/glob.ts",
+		"find": "\tconst compiled = new RegExp(`^${source}$`, \"s\");\n\tcompiledPathGlobs.set(glob, compiled);",
+		"replace": "\tconst compiled = new RegExp(`^${source}$`);\n\tcompiledPathGlobs.set(glob, compiled);",
+		"expect": "is still covered by a rule that says ** or *"
+	},
+	{
+		"name": "a path pattern is compiled at every use",
+		"file": "extensions/permissions/glob.ts",
+		"find": "\tif (known) return known;\n\tlet source = \"\";",
+		"replace": "\tlet source = \"\";",
+		"expect": "compiles a rule's pattern once"
+	},
+	{
+		"name": "a program is judged on the pattern, not on what bash passes it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst run = asRun(words, globs, env);",
+		"replace": "\t\tconst run: string[] | undefined = [...words];",
+		"expect": "counts every file a glob expands to as an operand"
+	},
+	{
+		"name": "a file named like an option is passed on",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (names === undefined || names.some((name) => name.startsWith(\"-\"))) return undefined;",
+		"replace": "\t\tif (names === undefined) return undefined;",
+		"expect": "does not let a file that is named like an option through"
+	},
+	{
+		"name": "a glob is a path only for a program that opens files",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"replace": "\t\tconst named = [...pathArguments(judged)];",
+		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
+	},
+	{
+		"name": "a change of directory leaves the paths where they were",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst directories = workingDirectories(analysis.segments, env);",
+		"replace": "\tconst directories = [env.cwd];",
+		"expect": "has its relative paths resolved from there too"
+	},
+	{
+		"name": "cp writes only the operands it names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tpaths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],",
+		"replace": "\t\t\tpaths: [...everywhere(named)],",
+		"expect": "sees the entry cp writes inside a directory, which may be a link out of the project"
+	},
+	{
+		"name": "the links below a copied tree are not looked at",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\telse targets.push(...links.map((link) => ({ lexical: link, physical: physicalPath(link) })));",
+		"replace": "\t\telse targets.push();",
+		"expect": "sees the links below the directory a whole tree is copied onto"
+	},
+	{
+		"name": "a directory above a deny rule may be moved",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));",
+		"replace": "\t\treturn false;",
+		"expect": "refuses to move or copy a directory that holds the files of a deny rule"
+	},
+	{
+		"name": "copying onto a directory above an edit rule is free",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(transfer.sources.some(above) || (write && transfer.destination.some(above)))",
+		"replace": "transfer.sources.some(above)",
+		"expect": "refuses to copy onto a directory that holds files protected from change, and only those"
+	},
+	{
+		"name": "a read rule forbids copying next to its files",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(write && transfer.destination.some(above))",
+		"replace": "transfer.destination.some(above)",
+		"expect": "refuses to copy onto a directory that holds files protected from change, and only those"
+	},
+	{
+		"name": "a command a deny rule names passes in disguise",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (disguised) return mode === \"plan\" && mutating ? planRefusal : { action: \"ask\", reason: `May run a command that rule ${disguised.raw} denies` };\n",
+		"replace": "",
+		"expect": "goes to the user in every mode when the line may run it in disguise"
+	},
+	{
+		"name": "the arguments of a read-only line are commands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(bash && !bash.readOnly ? findPossibleBashRule(candidates, command) : undefined)",
+		"replace": "(bash ? findPossibleBashRule(candidates, command) : undefined)",
+		"expect": "is only text for a line of read-only commands, and for a program that does not run its input"
+	},
+	{
+		"name": "an ask rule is not looked for in disguise",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? mayRun(rules.ask);",
+		"replace": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\");",
+		"expect": "is asked as its ask rule says, whatever stands in front of it"
+	},
+	{
+		"name": "git's configuration is judged on the plain command",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t.flatMap((words) => possibleCommands(words))\n\t\t\t.some((form) => form[0] === \"git\" && (GIT_CONFIGURATION_COMMANDS",
+		"replace": "\t\t\t.flatMap((words) => commandForms(words))\n\t\t\t.some((form) => form[0] === \"git\" && (GIT_CONFIGURATION_COMMANDS",
+		"expect": "goes to the user when an alias or git's own program rewrites it"
+	},
+	{
+		"name": "an agent is known by its program in front only",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),",
+		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean),",
+		"expect": "is recognised behind a program that is not a known wrapper, and in a script handed to a shell"
+	},
+	{
+		"name": "an agent's package is another program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t[\"claude-code\", \"claude\"],\n",
+		"replace": "",
+		"expect": "is recognised by its package, behind a program that runs it"
+	},
+	{
+		"name": "an agent's name is a start among any arguments",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (program === undefined || neverRunsItsInput(program)) return undefined;",
+		"replace": "\tif (program === undefined) return undefined;",
+		"expect": "is not seen in the arguments of a program that leaves them alone"
+	},
+	{
+		"name": "a family rule for a search program covers every option",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\treturn family === undefined || !SEARCH_PROGRAMS.has(family) || isReadOnlyInvocation(words);",
+		"replace": "\treturn true;",
+		"expect": "does not cover the options that run a program or follow links"
+	},
+	{
+		"name": "what xargs reads is not part of the command",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\treturn openEnded.some((text) => prefix === text || prefix.startsWith(`${text} `));",
+		"replace": "\treturn false;",
+		"expect": "goes to the user in every mode when the line may run it in disguise"
+	},
+	{
+		"name": "a rule is met only by a command that runs for certain",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (possible.some((text) => bashPatternMatches(pattern, text))) return true;",
+		"replace": "\tif (possible.length < 0) return true;",
+		"expect": "goes to the user in every mode when the line may run it in disguise"
+	},
+	{
+		"name": "in the real bash: a bracket expression is taken for a bracket",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\tif (char === \"[\") {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
+		"replace": "\t\tif (char === \"[\") {\n\t\t\tsource += \"\\\\[\";\n\t\t\tcontinue;\n\t\t}",
+		"expect": "however a hidden file is spelled",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: a program is judged on the pattern",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst run = asRun(words, globs, env);",
+		"replace": "\t\tconst run: string[] | undefined = [...words];",
+		"expect": "whatever an unquoted glob expands to",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: a line continuation between two pipes leaves two pipes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse if (joinsOperators(index)) opaque.add(\"line continuation\");\n",
+		"replace": "",
+		"expect": "whatever joins two commands",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: printf takes any option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tprintf: (args) => args.length === 0 || args[0] === \"--\" || !args[0].startsWith(\"-\"),",
+		"replace": "\tprintf: \"any\",",
+		"expect": "with any option of a table program and any value",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: a directory above a deny rule may be moved",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));",
+		"replace": "\t\treturn false;",
+		"expect": "for the file commands an edit mode allows",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
 		]
 	}
 ]

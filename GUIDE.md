@@ -160,7 +160,17 @@ des identifiants ; à défaut, le modèle de la session.
   aussi `edit` et `write`, et toute commande shell qui le nomme (`cat .env`, `cat .en?`,
   `cat < .env`, `git show HEAD:.env`).
 - Les règles `ask` et `deny` sur bash reconnaissent la commande où qu'elle soit sur la ligne :
-  derrière `env`, `timeout`, `sh -c '…'`, une affectation, les options globales de git.
+  derrière `env`, `timeout`, `sh -c '…'`, une affectation, les options globales de git, le
+  programme `git-push` de git, un script passé à un shell (`bash <<< '…'`, `bash <<EOF`).
+- Quand la ligne exécute la commande à coup sûr, la règle s'applique telle quelle. Quand elle
+  pourrait seulement l'exécuter (les mots y sont, derrière quelque chose qui peut les lancer :
+  un alias git, des accolades, `xargs`, un argument qui contient une ligne de commande), une
+  règle `deny` ne refuse pas : elle te pose la question, dans tous les modes, `bypass` compris.
+  Une ligne faite uniquement de commandes en lecture seule n'est jamais concernée :
+  `grep "git push" notes.md` ne lance rien.
+- Une règle `deny` sur un dossier précis (`read(deploy/secrets/**)`) interdit aussi de déplacer
+  ou de copier un dossier qui le contient (`mv deploy ailleurs`) : le contenu sortirait de la
+  règle. Pour une règle d'écriture, copier par-dessus un tel dossier est refusé de même.
 
 Les secrets usuels sont en `deny` d'origine : `.env`, clés privées, kubeconfig, `~/.ssh`,
 `~/.aws`, `~/.kube`, `~/.gnupg`, et les magasins d'identifiants courants
@@ -195,8 +205,21 @@ ignorés, et chaque action te demande ton accord. `task apply` signale un tel fi
 Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
 dans la liste des options sûres de cette commande ; à la moindre option inconnue, elle te
 revient (elle est refusée en mode `plan`, qui ne pose pas de question). C'est volontairement
-étroit : `jq`, `ps`, `gh`, `grep -r`, `npm view` ou `git config`, par exemple, ne passent pas
-d'office. Ajoute une règle `allow` pour celles dont tu te sers souvent.
+étroit : `jq`, `ps`, `gh`, `grep -r`, `npm ls`, `go env`, `docker ps` ou `git config`, par
+exemple, ne passent pas d'office (`npm` et `go` obéissent aux fichiers du projet, jusqu'à
+contacter un registre ou télécharger un outil). Ajoute une règle `allow` pour celles dont tu
+te sers souvent.
+
+Ce qui est jugé, c'est la commande telle que bash la lance. Un glob non protégé (`*.txt`)
+compte pour tous les fichiers qu'il désigne : chacun est vérifié contre les règles et le
+projet, y compris pour une commande qui n'ouvre rien (`echo ~/.ssh/*` liste un dossier). Si
+l'un d'eux porte un nom qui commence par un tiret, la commande te revient : le programme le
+lirait comme une option.
+
+Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
+et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
+chaque programme, des milliers d'écritures d'un même chemin, des globs, des opérateurs) dans
+un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté.
 
 Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
 `diff` entre deux dossiers) n'est jamais en lecture seule : sa sortie ne peut pas être
@@ -205,7 +228,10 @@ cachés. Elle te revient en mode `default`, passe par le classifieur en `auto`, 
 en `plan`. L'outil `grep` de pi, lui, retire de ses résultats les lignes des fichiers
 interdits : c'est lui que l'agent est invité à utiliser. `rg` sur des fichiers nommés reste
 libre. Si tu préfères la vitesse, `bash(rg:*)` dans `allow` rend `rg` libre partout, pipes
-compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime.
+compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime. Cette règle de
+famille (c'est celle que « Toujours autoriser » propose pour une recherche) couvre les
+options de recherche de `rg`, pas celles qui exécutent un programme ou suivent les liens
+(`--pre`, `-L`) : celles-là te reviennent toujours.
 
 Limites à connaître. Ces contrôles décident ce qui demande ton accord, ils ne confinent pas
 un processus :
@@ -215,9 +241,16 @@ un processus :
   ordinaire, pas comme un changement de configuration ;
 - un fichier interdit qui a été commité reste lisible par l'historique (`git log -p`,
   `git grep`) ;
-- en mode `bypass`, une commande déguisée (variables, `eval`) échappe aux règles `deny` sur
-  bash, qui lisent le texte de la commande ;
-- `cd dossier && commande` n'est pas reconnu comme lecture seule ;
+- en mode `bypass`, une commande déguisée par ce que le texte ne montre pas (variables,
+  `eval`, substitution de commande) échappe aux règles `deny` sur bash, qui lisent le texte
+  de la commande ; de même une recherche récursive (`grep -r motif ~`) ou une copie par un
+  autre outil que `mv` et `cp` (`rsync`, `tar`) atteignent des fichiers interdits sans les
+  nommer ;
+- lancer un autre agent te revient toujours quand son programme ou son paquet est reconnu
+  (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
+  agent inconnu d'elle passe pour une commande ordinaire ;
+- `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
+  en revanche bien lus depuis `dossier` pour les règles `deny` ;
 - hors du projet, l'agent ne lit sans question que ses propres ressources et les fichiers de
   sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire.
 

@@ -30,12 +30,9 @@ export const mutations = [
 	{
 		name: "bypass mode skips deny rules",
 		file: engine,
-		find: `	if (denied) return { action: "deny", reason: \`Denied by rule \${denied.raw}\` };
-
-	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };`,
+		find: `	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));`,
 		replace: `	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
-	if (denied) return { action: "deny", reason: \`Denied by rule \${denied.raw}\` };
-`,
+	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));`,
 		expect: "win over allow rules and over every mode, bypass included",
 	},
 	{
@@ -62,10 +59,8 @@ export const mutations = [
 	{
 		name: "plan mode lets allow rules through",
 		file: engine,
-		find: `	if (mode === "plan" && mutating) {
-		return {`,
-		replace: `	if (mode === "plan" && mutating && !findMatchingRule(rules.allow, call, env, "allow")) {
-		return {`,
+		find: `	if (mode === "plan" && mutating) return planRefusal;`,
+		replace: `	if (mode === "plan" && mutating && !findMatchingRule(rules.allow, call, env, "allow")) return planRefusal;`,
 		expect: "do not override plan mode",
 	},
 	{
@@ -86,15 +81,15 @@ export const mutations = [
 	{
 		name: "an allow rule needs to match only one command of a line",
 		file: rules,
-		find: `texts.length > 0 && texts.every((text) => bashPatternMatches(pattern, text))`,
-		replace: `texts.length > 0 && texts.some((text) => bashPatternMatches(pattern, text))`,
+		find: `segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words))`,
+		replace: `segments.length > 0 && segments.some((words) => allowPatternCovers(pattern, words))`,
 		expect: "must cover every command of a compound line",
 	},
 	{
 		name: "an allow rule covers an opaque line",
 		file: rules,
-		find: `return opaque.length === 0 && texts.length > 0`,
-		replace: `return texts.length > 0`,
+		find: `return opaque.length === 0 && segments.length > 0`,
+		replace: `return segments.length > 0`,
 		expect: "do not cover a line that hides part of what it runs",
 	},
 	{

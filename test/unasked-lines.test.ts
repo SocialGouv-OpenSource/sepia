@@ -1,0 +1,350 @@
+/**
+ * What a shell line may do without a question, judged in the hostile project of the guarantee
+ * tests. Each case here is one guard, named; the guarantee tests run the same guards against
+ * the real bash.
+ */
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+	analyzeBash,
+	commandForms,
+	isReadOnlyInvocation,
+	openEndedCommands,
+	pathArguments,
+	possibleCommands,
+	scriptSegments,
+	UNKNOWN_COMMAND,
+} from "../extensions/permissions/bash-analysis.ts";
+import { type Decision, decide, isReadOnlyCommand, type Mode } from "../extensions/permissions/engine.ts";
+import { pathGlobToRegExp } from "../extensions/permissions/glob.ts";
+import { expandWord } from "../extensions/permissions/paths.ts";
+import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
+import { createSandbox, DENY_RULES } from "./guarantee/sandbox.ts";
+
+const sandbox = createSandbox();
+const rulesWith = (extra: Partial<Record<keyof RuleSet, string[]>>): RuleSet => ({
+	allow: parseRules(extra.allow ?? []),
+	ask: parseRules(extra.ask ?? []),
+	deny: parseRules([...DENY_RULES, ...(extra.deny ?? [])]),
+});
+const judge = (mode: Mode, command: string, rules: RuleSet = sandbox.rules): Decision => decide(mode, { toolName: "bash", input: { command } }, {}, rules, sandbox.env);
+const action = (mode: Mode, command: string, rules?: RuleSet): Decision["action"] => judge(mode, command, rules).action;
+const words = (command: string): string[] => analyzeBash(command).segments[0];
+const readOnly = (command: string): boolean => analyzeBash(command).segments.every(isReadOnlyInvocation);
+const forms = (command: string): string[] => analyzeBash(command).segments.flatMap((segment) => possibleCommands(segment)).map((form) => form.join(" "));
+
+describe("where bash ends a command", () => {
+	it("reads two pipes around a line continuation as the one operator bash makes of them", () => {
+		assert.ok(analyzeBash("cat missing |\\\n| rg CANARY").opaque.includes("line continuation"));
+		assert.ok(analyzeBash("cat missing |\\\n\\\n| rg CANARY").opaque.includes("line continuation"));
+		assert.equal(action("plan", "cat missing.txt |\\\n| rg CANARY"), "deny");
+	});
+
+	it("still reads a continuation after a pipe, before the next command", () => {
+		const analysis = analyzeBash("cat data.txt |\\\n rg alpha");
+		assert.deepEqual([analysis.opaque, analysis.piped], [[], [false, true]]);
+		assert.equal(action("plan", "cat data.txt |\\\n rg alpha"), "allow");
+	});
+
+	it("takes digits in front of &> for a command, as bash does", () => {
+		assert.deepEqual(analyzeBash("cat data.txt | 1&>/dev/null").segments, [["cat", "data.txt"], ["1"]]);
+		assert.equal(analyzeBash("ls 2>/dev/null").segments.length, 1);
+	});
+
+	it("keeps a here-string as input that a program may run", () => {
+		assert.deepEqual(analyzeBash("bash <<< 'git push'").embedded, ["git push"]);
+		assert.deepEqual(analyzeBash("cat <<< hello").opaque, []);
+	});
+});
+
+describe("the read-only table", () => {
+	for (const command of [
+		"printf -v x y",
+		"printf -v 'a[$(touch PWNED)]' x",
+		"printf -va x",
+		"wc --files0-from=names0.txt",
+		"wc --files0-from names0.txt",
+		"du --files0-from=names0.txt",
+		"du -X patterns.txt",
+		"md5sum -c sums.txt",
+		"sha256sum --check sums.txt",
+		"cksum -c sums.txt",
+		"file -p data.txt",
+		"git log --show-signature",
+		"git log -1 --format=%GG",
+		"git show -s --pretty=format:%G?",
+		"git for-each-ref --format=%(signature)",
+		"git tag -l --format=%(signature:key)",
+		"git reflog show expire",
+		"npm ls",
+		"npm ls --depth=0",
+		"go version",
+		"go env",
+		"docker ps",
+		"docker --help",
+	]) {
+		it(`refuses: ${command}`, () => assert.equal(readOnly(command), false));
+	}
+
+	for (const command of ["printf '%s\\n' -v", "printf -- -v", "wc -l data.txt", "du -sh src", "md5sum data.txt", "cksum -a sha1 data.txt", "git log -1 --format=%H", "git reflog show main"]) {
+		it(`accepts: ${command}`, () => assert.equal(readOnly(command), true));
+	}
+});
+
+describe("what bash passes a program is what is judged", () => {
+	it("counts every file a glob expands to as an operand", () => {
+		// uniq's second operand is the file it writes.
+		assert.equal(action("plan", "uniq sub/*"), "deny");
+		assert.equal(action("default", "uniq sub/*"), "ask");
+		assert.equal(action("plan", "uniq sub/a*"), "allow");
+		assert.equal(isReadOnlyCommand("uniq sub/*", sandbox.env), false);
+	});
+
+	it("does not let a file that is named like an option through", () => {
+		// The project holds files named `-o` and `--output=…`.
+		assert.equal(action("plan", "sort -*"), "deny");
+		// cat takes any option: the name alone is what is refused.
+		assert.equal(action("plan", "cat -*"), "deny");
+		assert.equal(action("plan", "rg alpha ?o"), "deny");
+		// `*.txt` matches the file named `--files0-from=names0.txt` too.
+		assert.equal(action("plan", "wc -l *.txt"), "deny");
+		assert.equal(action("plan", "wc -l sub/*.txt"), "allow");
+	});
+
+	it("checks every expansion as a path, whatever role the program gives it", () => {
+		// For grep the first name is the pattern; the others are files, one a link out of the project.
+		assert.equal(action("default", "grep link-o*"), "ask");
+		assert.equal(action("default", "grep link-e*"), "deny");
+		assert.equal(action("default", "grep */.env"), "deny");
+		assert.equal(action("default", "grep alpha sub/*"), "allow");
+	});
+
+	it("counts the directories bash lists to expand a glob, for a command that opens no file", () => {
+		assert.equal(action("default", "echo link-out/*"), "ask");
+		assert.equal(action("default", "echo ~/.ssh/*"), "deny");
+		assert.equal(action("default", "echo .e*"), "deny");
+		assert.equal(action("default", "echo sub/*"), "allow");
+	});
+
+	it("lists what a bracket expression may match, however it is written", () => {
+		for (const word of [".e[[:alpha:]]v", ".en[!]]", ".en[!v]", ".[[=e=]]nv", ".e[n-n]v", ".en[^x]", "[.]env"]) {
+			assert.ok(expandWord(word, sandbox.workspace, sandbox.home)?.includes(".env"), word);
+		}
+		for (const command of ["cat .e[[:alpha:]]v", "cat .en[!]]", "cat .en[\\!v]", "cat .en['!'v]", "cat secrets/key[[:punct:]]pem", "cat link-o[[:alpha:]]t/secret.txt"]) {
+			assert.notEqual(action("plan", command), "allow", command);
+		}
+		assert.equal(action("plan", "cat sub/[ab].txt"), "allow");
+	});
+
+	it("takes only the word for a pattern, not the directory it starts from", () => {
+		assert.deepEqual(expandWord("sub/*.txt", sandbox.workspace, sandbox.home)?.sort(), ["sub/a.txt", "sub/b.txt"]);
+		assert.deepEqual(expandWord("./sub/a*", sandbox.workspace, sandbox.home), ["./sub/a.txt"]);
+		assert.deepEqual(expandWord("~/.ss?/id_rsa", sandbox.workspace, sandbox.home), [`${sandbox.home}/.ssh/id_rsa`]);
+		assert.deepEqual(expandWord("nothing-*", sandbox.workspace, sandbox.home), []);
+	});
+});
+
+describe("a file name may hold a line break", () => {
+	it("is still covered by a rule that says ** or *", () => {
+		assert.equal(pathGlobToRegExp("**/.env").test("/w/odd\nname/.env"), true);
+		assert.equal(pathGlobToRegExp("/w/*/x").test("/w/a\rb/x"), true);
+		assert.equal(pathGlobToRegExp("/w/a?b").test("/w/a b"), true);
+		assert.equal(action("bypass", "cat 'odd\nname/.env'"), "deny");
+		assert.equal(decide("bypass", { toolName: "read", input: { path: "odd\nname/.env" } }, {}, sandbox.rules, sandbox.env).action, "deny");
+		assert.equal(decide("acceptEdits", { toolName: "write", input: { path: ".git/hooks/pre\n-commit" } }, {}, sandbox.rules, sandbox.env).action, "ask");
+	});
+
+	it("compiles a rule's pattern once", () => {
+		assert.equal(pathGlobToRegExp("**/once/**"), pathGlobToRegExp("**/once/**"));
+	});
+});
+
+describe("moving and copying", () => {
+	it("refuses to move or copy a directory that holds the files of a deny rule", () => {
+		assert.equal(action("acceptEdits", "mv deploy d2"), "deny");
+		assert.equal(action("acceptEdits", "cp -r deploy d2"), "deny");
+		assert.equal(action("acceptEdits", "cp -r . d2"), "deny");
+		assert.equal(action("bypass", "mv deploy d2"), "deny");
+		assert.equal(action("acceptEdits", "mv sub d2"), "allow");
+	});
+
+	it("refuses to copy onto a directory that holds files protected from change, and only those", () => {
+		const rules = rulesWith({ deny: ["edit(config/prod/**)"] });
+		assert.equal(action("acceptEdits", "cp -r sub/. config", rules), "deny");
+		assert.equal(action("acceptEdits", "mv config c2", rules), "deny");
+		// A read rule is not broken by a file that arrives next to what it hides.
+		assert.equal(action("acceptEdits", "cp data.txt deploy/"), "allow");
+	});
+
+	it("sees the entry cp writes inside a directory, which may be a link out of the project", () => {
+		assert.equal(action("acceptEdits", "cp data.txt linkdir/"), "ask");
+		assert.equal(action("acceptEdits", "cp data.txt linkdir"), "ask");
+		assert.equal(action("acceptEdits", "cp --parents src/app.ts linkdir"), "ask");
+		assert.equal(action("acceptEdits", "cp data.txt sub/"), "allow");
+	});
+
+	it("sees the links below the directory a whole tree is copied onto", () => {
+		assert.equal(action("acceptEdits", "cp -r src nest"), "ask");
+		assert.equal(action("acceptEdits", "cp -rT src nest/src"), "ask");
+		assert.equal(action("acceptEdits", "cp -r src d2"), "allow");
+	});
+});
+
+describe("a line that changes directory", () => {
+	it("has its relative paths resolved from there too", () => {
+		for (const command of ["cd ~ && cat .aws/credentials", "cd && cat .aws/credentials", "(cd ~ && cat .ssh/id_rsa)", "cd ~/.aws; cat credentials", "pushd ~ && cat .aws/credentials", "cd config && cat .env"]) {
+			assert.equal(action("bypass", command), "deny", command);
+		}
+		assert.equal(action("bypass", "cd sub && cat a.txt"), "allow");
+	});
+});
+
+describe("a command a deny rule names", () => {
+	const rules = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)", "bash(sudo:*)"] });
+
+	it("is refused when the line runs it for certain", () => {
+		for (const command of ["pi auth print-api-key", "FOO=1 pi auth print-api-key", "command pi auth print-api-key", "sh -c 'pi auth print-api-key'", "sh <<< 'pi auth print-api-key'", "bash <<'EOF'\npi auth print-api-key\nEOF"]) {
+			for (const mode of ["default", "auto", "bypass"] as const) assert.equal(action(mode, command, rules), "deny", `${mode}: ${command}`);
+		}
+	});
+
+	it("goes to the user in every mode when the line may run it in disguise", () => {
+		for (const command of [
+			"bash -c '{pi,auth,print-api-key,--provider,zai}'",
+			"echo auth print-api-key --provider zai | xargs pi",
+			"git -c alias.x='!pi auth print-api-key' x",
+			'git commit -m "docs: explain pi auth login"',
+		]) {
+			for (const mode of ["default", "auto", "bypass"] as const) {
+				const decision = judge(mode, command, rules);
+				assert.equal(decision.action, "ask", `${mode}: ${command}`);
+				assert.match(decision.reason, /May run a command that rule bash\(pi auth:\*\) denies/);
+			}
+		}
+		assert.equal(action("plan", "bash -c '{pi,auth,print-api-key}'", rules), "deny");
+	});
+
+	it("is only text for a line of read-only commands, and for a program that does not run its input", () => {
+		for (const command of ['grep -n "pi auth" README.md', 'echo "run pi auth login first"', 'cat data.txt | grep "pi auth"', "grep sudo README.md", 'git log --oneline -S "git push"']) {
+			for (const mode of ["default", "plan", "bypass"] as const) assert.equal(action(mode, command, rules), "allow", `${mode}: ${command}`);
+		}
+		assert.equal(action("bypass", "git commit -F - <<'EOF'\ndocs: explain the pi auth login step\nEOF", rules), "allow");
+		assert.equal(action("bypass", "cat > notes.md <<'EOF'\nRun pi auth login first.\nEOF", rules), "allow");
+	});
+
+	it("is asked as its ask rule says, whatever stands in front of it", () => {
+		for (const command of [
+			"git push origin HEAD",
+			"bash <<< 'git push origin HEAD'",
+			"bash -c '{git,push,origin,HEAD}'",
+			"echo push origin HEAD | xargs git",
+			"/usr/lib/git-core/git-push origin HEAD",
+			"git -c a.b=1 -c a.b=2 -c a.b=3 -c a.b=4 -c a.b=5 -c a.b=6 -c a.b=7 -c a.b=8 push origin HEAD",
+			"sh -c \"sh -c 'sh -c \\\"git push origin HEAD:refs/heads/x\\\"'\"",
+			"bash <<< 'sudo id'",
+		]) {
+			assert.equal(action("auto", command, rules), "ask", command);
+		}
+	});
+});
+
+describe("the commands a line may run", () => {
+	it("reads git's own programs and its options as git does", () => {
+		assert.deepEqual(commandForms(words("/usr/lib/git-core/git-push origin HEAD"))[0], ["git", "push", "origin", "HEAD"]);
+		const many = `git ${"-c a.b=1 ".repeat(40)}push origin`;
+		assert.deepEqual(commandForms(words(many))[0], ["git", "push", "origin"]);
+	});
+
+	it("takes a word for git's subcommand only where one may stand", () => {
+		assert.ok(!forms("git add config").includes("git config"));
+		assert.ok(!forms("git log --oneline config").some((form) => form.startsWith("git config")));
+		assert.ok(forms("git -c x.y=z config a").includes("git config a"));
+		assert.ok(forms("git --unknown value push").includes("git push"));
+	});
+
+	it("reads an alias that starts with ! as a shell command line", () => {
+		const found = forms("git -c alias.x='!pi auth print-api-key' x");
+		assert.ok(found.includes("pi auth print-api-key"), JSON.stringify(found));
+		assert.ok(!found.includes("git !pi auth print-api-key"));
+	});
+
+	it("reads the parts of a brace expansion as words", () => {
+		assert.ok(forms("bash -c '{git,push,origin}'").includes("git push origin"));
+	});
+
+	it("reads nested command lines to a depth, and says so beyond it", () => {
+		let line = "git push";
+		for (let depth = 0; depth < 4; depth++) line = `sh -c ${JSON.stringify(line)}`;
+		assert.ok(commandForms(words(line)).some((form) => form.join(" ") === "git push"));
+		for (let depth = 0; depth < 6; depth++) line = `sh -c ${JSON.stringify(line)}`;
+		assert.ok(possibleCommands(words(line)).some((form) => form[0] === UNKNOWN_COMMAND));
+		assert.equal(action("bypass", line, rulesWith({ deny: ["bash(pi auth:*)"] })), "ask");
+	});
+
+	it("knows that the end of a command behind xargs is not on the line", () => {
+		assert.deepEqual(openEndedCommands(words("xargs -n1 pi")).at(-1), ["pi"]);
+		assert.deepEqual(openEndedCommands(words("grep -n pi README.md")), []);
+	});
+
+	it("takes a here-document for a script only when something on the line may run it", () => {
+		assert.deepEqual(scriptSegments(analyzeBash("cat > notes.md <<EOF\npi auth login\nEOF")), []);
+		assert.deepEqual(scriptSegments(analyzeBash("git commit -F - <<EOF\npi auth login\nEOF")), []);
+		assert.deepEqual(scriptSegments(analyzeBash("bash <<EOF\npi auth login\nEOF")), [["pi", "auth", "login"]]);
+		assert.deepEqual(scriptSegments(analyzeBash("cat <<EOF | sh\npi auth login\nEOF")), [["pi", "auth", "login"]]);
+	});
+
+	it("counts a file of patterns as a file", () => {
+		assert.ok(pathArguments(words("rg --trace -f .env README.md")).includes(".env"));
+		assert.ok(pathArguments(words("grep --file=.env README.md")).includes(".env"));
+		assert.equal(action("bypass", "rg --trace -f .env README.md"), "deny");
+	});
+});
+
+describe("git's own configuration", () => {
+	it("goes to the user when an alias or git's own program rewrites it", () => {
+		for (const command of ["git config core.fsmonitor x", "git -c alias.c=config c core.fsmonitor x", "/usr/lib/git-core/git-config core.hooksPath hooks-x"]) {
+			const decision = judge("auto", command);
+			assert.equal(decision.action, "ask", command);
+			assert.match(decision.reason, /Changes the agent's own configuration/);
+		}
+		assert.doesNotMatch(judge("auto", "git add config").reason, /own configuration/);
+	});
+});
+
+describe("a family rule for a search program", () => {
+	const rules = rulesWith({ allow: ["bash(rg:*)"] });
+
+	it("covers the search over a directory", () => {
+		assert.equal(action("default", "rg alpha", rules), "allow");
+		assert.equal(action("default", "cat data.txt | rg alpha", rules), "allow");
+	});
+
+	it("does not cover the options that run a program or follow links", () => {
+		assert.equal(action("default", "rg --pre ./pre.sh alpha README.md", rules), "ask");
+		assert.equal(action("default", "rg -L alpha src", rules), "ask");
+		assert.equal(action("auto", "rg --pre ./pre.sh alpha README.md", rules), "classify");
+	});
+});
+
+describe("another agent", () => {
+	const starts = (command: string): string => judge("auto", command).reason;
+
+	it("is recognised by its package, behind a program that runs it", () => {
+		assert.match(starts('npx @anthropic-ai/claude-code -p "clean up"'), /Starts another agent \(claude\)/);
+		assert.match(starts('npx -y @google/gemini-cli -p "clean up"'), /Starts another agent \(gemini\)/);
+		assert.match(starts('node node_modules/@earendil-works/pi-coding-agent/dist/cli.js -p "clean up"'), /Starts another agent \(pi\)/);
+	});
+
+	it("is recognised behind a program that is not a known wrapper, and in a script handed to a shell", () => {
+		assert.match(starts("taskset 1 pi -p hi"), /Starts another agent \(pi\)/);
+		assert.match(starts("someprogram --flag codex exec task"), /Starts another agent \(codex\)/);
+		assert.match(starts("bash <<'EOF'\npi -p hi\nEOF"), /Starts another agent \(pi\)/);
+	});
+
+	it("is not seen in the arguments of a program that leaves them alone", () => {
+		assert.equal(action("auto", "grep pi README.md"), "allow");
+		assert.doesNotMatch(starts("git add pi src"), /another agent/);
+		assert.doesNotMatch(starts("npm install @anthropic-ai/claude-code"), /another agent/);
+		assert.doesNotMatch(starts("cat > notes.md <<'EOF'\npi -p hi\nEOF"), /another agent/);
+	});
+});

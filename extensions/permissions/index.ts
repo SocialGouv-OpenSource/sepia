@@ -554,13 +554,14 @@ export default function (pi: ExtensionAPI) {
 		// A subagent follows its caller: if the user's session has moved to a stricter mode
 		// since this agent started, the stricter one applies.
 		const active = isSubagent() ? stricterMode(mode, followedMode()) : mode;
-		const decision = decide(active, call, meta, rules(), engineEnv(ctx));
+		const env = engineEnv(ctx);
+		const decision = decide(active, call, meta, rules(), env);
 		if (decision.action === "deny") return { block: true, reason: decision.reason };
 
 		// Calls sent together are all decided before any of them runs. A decision that looked
 		// at the files (is this path inside the project, is it a link) holds only if nothing
 		// moves them in between, so a shell command that changes state runs alone.
-		const changesState = call.toolName === "bash" && !isReadOnlyCommand(String(call.input.command ?? ""));
+		const changesState = call.toolName === "bash" && !isReadOnlyCommand(String(call.input.command ?? ""), env);
 		if (active !== "bypass" && !meta.internal) {
 			if (changesState && inFlight.size > 0) return { block: true, reason: NOT_ALONE };
 			if ([...inFlight.values()].some(Boolean)) return { block: true, reason: BEHIND_A_CHANGE };

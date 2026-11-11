@@ -115,41 +115,41 @@ const GLOB_CHARACTERS = /[*?[]/;
 /** Beyond this many results an expansion is given up. */
 const MAX_GLOB_RESULTS = 500;
 
-/** One path component of a shell glob as a pattern over a file name. */
+/**
+ * One path component of a shell glob as a pattern over a file name: a superset of what bash
+ * matches. From the first `[` on, anything matches: the word reaches this code without its
+ * quotes, so the members of a set, its negation and where it ends cannot be read back from it.
+ */
 function componentPattern(component: string): RegExp {
 	let source = "";
-	for (let index = 0; index < component.length; index++) {
-		const char = component[index];
+	for (const char of component) {
+		if (char === "[") {
+			source += ".*";
+			break;
+		}
 		if (char === "*") source += ".*";
 		else if (char === "?") source += ".";
-		else if (char === "[") {
-			// A bracket right after the opening one is a member of the set, not its end.
-			const close = component.indexOf("]", index + 2);
-			if (close === -1) {
-				source += "\\[";
-				continue;
-			}
-			source += `[${component.slice(index + 1, close).replace(/\\/g, "\\\\").replace(/^!/, "^")}]`;
-			index = close;
-		} else source += char.replace(/[.+^${}()|\\\]]/g, "\\$&");
+		else source += char.replace(/[.+^${}()|\\\]]/g, "\\$&");
 	}
-	try {
-		return new RegExp(`^${source}$`, "s");
-	} catch {
-		// A set this cannot express: every name is then a possible match.
-		return /^.*$/s;
-	}
+	return new RegExp(`^${source}$`, "s");
 }
 
 /**
- * The absolute paths an unquoted shell glob may expand to. An over-approximation: names that
- * start with a dot are included, which bash leaves out unless the pattern starts with one.
- * Returns undefined when the expansion cannot be enumerated; the location is then unknown.
+ * What bash may expand an unquoted word to, each name spelled as bash spells it: relative
+ * when the word is, with `~/` replaced by the home directory. An over-approximation: names
+ * that start with a dot are included, which bash leaves out unless the pattern starts with
+ * one, and a bracket expression matches anything. Empty when nothing matches, in which case
+ * bash keeps the word as it is. Undefined when the expansion cannot be listed.
  */
-export function expandGlob(absolutePattern: string): string[] | undefined {
-	if (!GLOB_CHARACTERS.test(absolutePattern)) return [absolutePattern];
-	let prefixes = [""];
-	for (const component of absolutePattern.split("/").slice(1)) {
+export function expandWord(word: string, cwd: string, home: string): string[] | undefined {
+	if (!GLOB_CHARACTERS.test(word)) return [word];
+	const tilde = word.startsWith("~/");
+	const relative = !tilde && !path.isAbsolute(word);
+	// Only the word is a pattern: the directory it starts from is taken as it is.
+	const base = tilde ? home : relative ? cwd : "";
+	let prefixes = [base];
+	for (const component of (tilde ? word.slice(2) : word).split("/")) {
+		if (component === "") continue;
 		if (!GLOB_CHARACTERS.test(component)) {
 			prefixes = prefixes.map((prefix) => `${prefix}/${component}`);
 			continue;
@@ -174,7 +174,7 @@ export function expandGlob(absolutePattern: string): string[] | undefined {
 		if (next.length === 0) return [];
 		prefixes = next;
 	}
-	return prefixes;
+	return relative ? prefixes.map((match) => match.slice(base.length + 1)) : prefixes;
 }
 
 /** A location as the engine sees it: the path as resolved by its opener, and where that leads. */

@@ -25,10 +25,11 @@ tasks:
       - node scripts/apply.ts --dry-run
 
   check:
-    desc: Everything CI would run - types, unit tests, end-to-end sessions
+    desc: Everything CI would run - types, unit tests, guarantee tests, end-to-end sessions
     cmds:
       - task: typecheck
       - task: test
+      - task: test:guarantee
       - task: test:e2e
 
   typecheck:
@@ -40,6 +41,16 @@ tasks:
     desc: Unit tests of the pure logic (permission engine, mailbox, merge)
     cmds:
       - node --test "test/*.test.ts"
+
+  test:guarantee:
+    desc: Guarantee tests - every line the engine lets run unasked is run in the real bash under strace, in a hostile project
+    cmds:
+      - node --test "test/guarantee/*.guarantee.ts"
+
+  guarantee:
+    desc: The guarantee tests at full size (minutes) - a family name, --seed N, --count N, --only PROGRAM after --
+    cmds:
+      - node test/guarantee/run.ts {{.CLI_ARGS}}
 
   test:e2e:
     desc: End-to-end tests - real pi processes driven by a scripted model, in throwaway agent directories

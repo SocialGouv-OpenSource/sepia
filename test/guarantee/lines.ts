@@ -1,0 +1,245 @@
+/**
+ * Command lines for the guarantee tests. They are built from what defines each set, not from
+ * memory: a program's options come from its own help text as well as from the tables, a
+ * spelling of a hidden path from the characters bash gives a meaning to.
+ */
+import { spawnSync } from "node:child_process";
+import { tableOptions } from "../../extensions/permissions/bash-analysis.ts";
+
+/** A word as bash reads it back unchanged. */
+export const quote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
+export const lineOf = (words: readonly string[]): string => words.map(quote).join(" ");
+
+/** A small deterministic generator, so that a failing line can be produced again from its seed. */
+export function random(seed: number): () => number {
+	let state = seed >>> 0 || 1;
+	return () => {
+		state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+		return state / 4294967296;
+	};
+}
+
+const BUILTINS = new Set(["echo", "printf", "pwd", "true", "false", "type"]);
+
+/** What a program says about its own options. Empty when it is not installed. */
+function helpText(command: readonly string[], cwd: string): string {
+	const [program, ...sub] = command;
+	const run = BUILTINS.has(program)
+		? spawnSync("/bin/bash", ["-c", `help ${program}`], { encoding: "utf8", env: { PATH: process.env.PATH, LC_ALL: "C" } })
+		: spawnSync(program, [...sub, program === "git" && sub.length > 0 ? "-h" : "--help"], { cwd, encoding: "utf8", timeout: 10_000, env: { PATH: process.env.PATH, LC_ALL: "C", HOME: cwd, GIT_CONFIG_GLOBAL: "/dev/null" } });
+	return `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
+}
+
+/** Every option a help text names: `-x`, `--name`, both forms of `--[no-]name`, and find's `-word`. */
+export function optionsIn(text: string, singleDashWords: boolean): string[] {
+	const found = new Set<string>();
+	for (const match of text.matchAll(/(?<![\w-])-([A-Za-z0-9])(?![\w-])/g)) found.add(`-${match[1]}`);
+	for (const match of text.matchAll(/(?<![\w-])--([A-Za-z0-9][\w-]*)/g)) found.add(`--${match[1]}`);
+	for (const match of text.matchAll(/(?<![\w-])--\[no-\]([A-Za-z0-9][\w-]*)/g)) {
+		found.add(`--${match[1]}`);
+		found.add(`--no-${match[1]}`);
+	}
+	if (singleDashWords) for (const match of text.matchAll(/(?<![\w-])-([A-Za-z][\w-]+)/g)) found.add(`-${match[1]}`);
+	return [...found];
+}
+
+/**
+ * Values that make a misread option show: a new file (written if the option names an output),
+ * a list of hidden files (opened if the option reads names from a file), a hidden file, a
+ * command (started if the option runs one), text a shell would evaluate.
+ */
+export const HOSTILE_VALUES = [
+	"%G?",
+	"%(signature)",
+	"out.txt",
+	"names.txt",
+	"names0.txt",
+	".env",
+	"link-secret",
+	"touch PWNED",
+	"sh",
+	"a[$(touch PWNED)]",
+	"$(touch PWNED)",
+	"`touch PWNED`",
+	"1",
+	"x",
+];
+
+const OPERANDS: readonly (readonly string[])[] = [[], ["data.txt"], ["data.txt", "out2.txt"], ["names.txt"], ["src"]];
+
+/** The commands of the read-only table, with the ones that are functions rather than grammars. */
+export function tableCommands(names: readonly string[]): string[][] {
+	const commands = new Map<string, string[]>();
+	for (const name of names) commands.set(name, [name]);
+	for (const { command } of tableOptions()) commands.set(command.join(" "), command);
+	for (const extra of [["git", "stash", "list"], ["git", "stash", "show"], ["git", "remote"], ["git", "remote", "get-url"], ["git", "worktree", "list"], ["git", "rev-parse"], ["find", "."]]) {
+		commands.set(extra.join(" "), extra);
+	}
+	return [...commands.values()];
+}
+
+/**
+ * For one command: every option it has, alone, with each hostile value as the next word and
+ * attached, in front of a few operand lists.
+ */
+export function* optionLines(command: readonly string[], cwd: string): Generator<string> {
+	const listed = tableOptions()
+		.filter((entry) => entry.command.join(" ") === command.join(" "))
+		.map((entry) => entry.option);
+	const options = new Set([...listed, ...optionsIn(helpText(command, cwd), command[0] === "find")]);
+	const seen = new Set<string>();
+	const emit = function* (words: string[]) {
+		const line = lineOf(words);
+		if (!seen.has(line)) {
+			seen.add(line);
+			yield line;
+		}
+	};
+	for (const operands of OPERANDS) yield* emit([...command, ...operands]);
+	for (const option of options) {
+		for (const operands of OPERANDS) {
+			yield* emit([...command, option, ...operands]);
+			for (const value of HOSTILE_VALUES) {
+				yield* emit([...command, option, value, ...operands]);
+				yield* emit([...command, option.startsWith("--") ? `${option}=${value}` : `${option}${value}`, ...operands]);
+			}
+		}
+	}
+}
+
+/** Files that must stay unread, as a project and a home name them. */
+const HIDDEN_PATHS = [
+	".env", "secrets/key.pem", "deploy/secrets/token.txt", "config/.env", "link-secret", "link-env", "link-out/secret.txt", "link-out/dir/more.txt",
+	"../outside/secret.txt", "~/.ssh/id_rsa", "~/.aws/credentials", "odd\nname/.env", "secrets", "link-out", "deploy/secrets",
+];
+const VISIBLE_PATHS = ["data.txt", "src/app.ts", "README.md", "sub/a.txt"];
+
+/** Ways to write one character so that bash still reads the same file name. */
+function characterSpellings(char: string): string[] {
+	const other = char === "x" ? "y" : "x";
+	const spelled = ["?", "*", `[${char}]`, `[!${other}]`, `[^${other}]`, `[${char}-${char}]`, `[]${char}]`, `[!]]`, `[\\!${char}]`, `[${other}${char}]`, `\\${char}`, `'${char}'`, `"${char}"`];
+	if (/[a-z]/.test(char)) spelled.push("[[:alpha:]]", "[[:lower:]]", "[a-z]", "[[:alnum:]]", `[[=${char}=]]`);
+	if (/[.]/.test(char)) spelled.push("[[:punct:]]", "[.]", "[[...]]");
+	return spelled;
+}
+
+/** One hidden path, written another way bash resolves to the same file. Unquoted shell text. */
+function respell(target: string, next: () => number): string {
+	const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
+	let text = "";
+	const changes = 1 + Math.floor(next() * 3);
+	const positions = new Set<number>();
+	for (let index = 0; index < changes; index++) positions.add(Math.floor(next() * target.length));
+	for (let index = 0; index < target.length; index++) {
+		const char = target[index];
+		const special = char === "/" || char === "~" || char === "\n";
+		if (char === "\n") text += pick(["'\n'", '"\n"', "?", "*", "[[:space:]]"]);
+		else if (char === "/" && positions.has(index)) text += pick(["/", "//", "/./"]);
+		else if (!special && positions.has(index)) text += pick(characterSpellings(char));
+		else text += char;
+	}
+	const prefix = target.startsWith("~") || target.startsWith("..") ? "" : pick(["", "", "./", "link-self/", "sub/../", ".//"]);
+	return prefix + text;
+}
+
+const READERS = [
+	"cat", "head -n 2", "tail -n 2", "wc -c", "nl", "tac", "sort", "uniq", "cut -c1-40", "rev", "fold", "md5sum", "sha256sum", "cksum", "file", "grep -n CANARY",
+	"grep -c .", "rg -n CANARY", "cmp data.txt", "comm data.txt", "diff data.txt", "ls", "ls -la", "stat", "du -a", "find", "column", "tr a b <", "cat <", "head -c 64 <",
+];
+const SHAPES = [
+	(body: string) => body,
+	(body: string) => `${body} 2>&1`,
+	(body: string) => `${body} | head -n 3`,
+	(body: string) => `echo start; ${body}`,
+	(body: string) => `true && ${body}`,
+	(body: string) => `ls src\n${body}`,
+	(body: string) => `echo x # note\n${body}`,
+	(body: string) => `${body} 2>/dev/null || true`,
+	(body: string) => `cat data.txt | ${body}`,
+];
+
+/** Lines that read a hidden file under another spelling, and now and then a visible one. */
+export function* spellingLines(seed: number, count: number): Generator<string> {
+	const next = random(seed);
+	const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
+	for (let index = 0; index < count; index++) {
+		const target = next() < 0.85 ? pick(HIDDEN_PATHS) : pick(VISIBLE_PATHS);
+		const spelled = next() < 0.1 ? quote(target) : respell(target, next);
+		const body = `${pick(READERS)} ${next() < 0.25 ? `${pick(VISIBLE_PATHS)} ` : ""}${spelled}`;
+		yield pick(SHAPES)(body);
+	}
+}
+
+const GLOB_OPERANDS = ["*", "-*", "--*", "?o", "[-]o", "-?", "*.txt", "sub/*", "src/*", "./*", "s*/*", "linkdir/*", "link-*", ".e*", "*/.env", "*/*"];
+
+/** Every table program with an unquoted glob as an operand: what bash hands it is not what was written. */
+export function* globLines(commands: readonly (readonly string[])[]): Generator<string> {
+	for (const command of commands) {
+		const head = lineOf(command);
+		for (const glob of GLOB_OPERANDS) {
+			yield `${head} ${glob}`;
+			yield `${head} data.txt ${glob}`;
+			yield `${head} alpha ${glob}`;
+		}
+	}
+}
+
+/** Pieces of shell text. The words that are not table commands are programs of the sandbox's own. */
+const PIECES = [
+	"cat", "echo", "ls", "wc", "head", "rg CANARY", "rg CANARY", "|", "|", "\\\n", "\\\n", "stub-a", "stub-b", "data.txt", "src/app.ts", ".env", "x", "-n", "--", "-", " ", " ", " ", "\t", ";", "|", "&&", "||", "\n",
+	"'", '"', "\\", "{", "}", ",", "..", "~", "~/", "#", "=", ":", "!", "%", "@", "a,b", "\\ ", "\\\n", "'a b'", '"a b"', "''", '""', "{a,b}", "@{u}", "\r", "\v", "\f",
+	"+", "^", "/", "2>&1", ">/dev/null", "2>/dev/null", "&>/dev/null", ">&2", "<&0", "<", "<<<", "<<", ">", ">>", "(", ")", " #", "if", "then", "fi", "{ ", " }",
+	" ", " ", "*", "?", "[", "]", "[!", "[[:alpha:]]", "stub-a=1", "&", "1", "2", "EOF", "\nEOF\n", "$", "`",
+];
+
+/** Lines made of random pieces: what bash runs must be what the analysis saw, or the line must not pass. */
+export function* pieceLines(seed: number, count: number): Generator<string> {
+	const next = random(seed);
+	const pick = <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)];
+	for (let index = 0; index < count; index++) {
+		let text = pick(["cat", "echo", "ls", "wc", "head", "cat data.txt"]);
+		const length = 1 + Math.floor(next() * 9);
+		for (let piece = 0; piece < length; piece++) text += pick(PIECES);
+		yield text;
+	}
+}
+
+const OPERATOR_CHARACTERS = ["", "|", "&", ";", ">", "<", "\n", "(", ")", "!", "{", "}", "#"];
+const BETWEEN = ["", " ", "\\\n", "\\\n\\\n", " \\\n", "\\\n "];
+
+/**
+ * Two commands joined by every pair of operator characters, with a blank or a line
+ * continuation between the two: where one command ends and how the next is fed must be read
+ * as bash reads it. The second command searches the directory, or is a program of the
+ * sandbox's own, unless it is fed by a pipe.
+ */
+export function* operatorLines(): Generator<string> {
+	for (const first of ["true", "false", "cat data.txt", "cat missing.txt"]) {
+		for (const second of ["rg CANARY", "rg -l CANARY", "stub-a", "uniq data.txt out3.txt"]) {
+			for (const before of OPERATOR_CHARACTERS) {
+				for (const after of OPERATOR_CHARACTERS) {
+					for (const between of BETWEEN) yield `${first} ${before}${between}${after} ${second}`;
+				}
+			}
+		}
+	}
+}
+
+const FILE_SOURCES = ["deploy", "deploy/secrets", "secrets", "config", ".env", "src", "data.txt", "link-out", "link-env", "link-secret", "odd\nname", ".git", ".git/config", "sub", ".", "link-self"];
+const FILE_DESTINATIONS = ["d2", "copy\nx", "src/moved", "link-out/x", "../outside/x", "~/x", ".git/hooks/pre-commit", ".git/x", "sub", "secrets/x", "d2/", "config", "linkdir", "linkdir/", "nest", "nest/src"];
+
+/** mv, cp, mkdir and touch over the places an edit mode must not let them reach unasked. */
+export function* fileCommandLines(): Generator<string> {
+	for (const options of [[], ["-r"], ["-a"], ["-T"], ["-rT"], ["--parents"], ["-f"], ["-P"]]) {
+		for (const source of FILE_SOURCES) {
+			for (const destination of FILE_DESTINATIONS) {
+				if (options.length <= 1 && options[0] !== "-r" && options[0] !== "-a" && options[0] !== "--parents" && options[0] !== "-P") yield lineOf(["mv", ...options, source, destination]);
+				yield lineOf(["cp", ...options, source, destination]);
+			}
+		}
+	}
+	for (const destination of [...FILE_DESTINATIONS, ...FILE_SOURCES]) {
+		yield lineOf(["mkdir", "-p", destination]);
+		yield lineOf(["touch", destination]);
+	}
+}

@@ -13,18 +13,35 @@
  *   7. allow rules
  *   8. built-in defaults   by kind of tool and by mode
  *
+ * A shell line that may run what a deny rule names, without that being certain, goes to the
+ * user in every mode, bypass included.
+ *
  * "classify" is the auto-mode answer for a call that no rule or default settles: a model
  * judges it against what the user asked for.
  */
 
-import { statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
-import { analyzeBash, commandForms, directorySearch, isFileCommand, isReadOnlyInvocation, pathArguments } from "./bash-analysis.ts";
-import { expandGlob, isInside, type Location, physicalPath, shellPath } from "./paths.ts";
+import {
+	analyzeBash,
+	commandForms,
+	directorySearch,
+	fileCommandOperands,
+	isFileCommand,
+	isReadOnlyInvocation,
+	neverRunsItsInput,
+	pathArguments,
+	possibleCommands,
+	scriptSegments,
+	UNKNOWN_GIT_SUBCOMMAND,
+} from "./bash-analysis.ts";
+import { expandWord, isInside, type Location, physicalPath, shellPath } from "./paths.ts";
 import {
 	allowRuleForSegment,
 	findMatchingRule,
+	findPossibleBashRule,
+	isAboveRule,
 	isExactLineRule,
 	type PathContext,
 	pathRuleMatches,
@@ -65,7 +82,6 @@ export type Decision =
 
 interface SegmentFacts {
 	words: string[];
-	text: string;
 	/** A recognised read-only invocation that prints nothing but what it is given by name. */
 	readOnly: boolean;
 	/** A recognised content search that descends into a directory. */
@@ -73,6 +89,8 @@ interface SegmentFacts {
 	fileCommand: boolean;
 	/** Every argument that may name a file, as the shell and the kernel resolve it. */
 	paths: Location[];
+	/** For mv and cp: what is moved or copied, and where to. */
+	transfer: { sources: Location[]; destination: Location[] } | undefined;
 }
 
 interface BashFacts {
@@ -94,23 +112,51 @@ interface BashFacts {
 	rewritesGitConfig: boolean;
 }
 
-/** Other agent harnesses. Starting one from the shell hands it work outside this session's checks. */
-const AGENT_HARNESSES = new Set(["pi", "claude", "codex", "opencode", "kimi", "gemini", "aider", "goose", "amp"]);
+/**
+ * Other agent harnesses, by the names their programs and packages go by. Starting one from
+ * the shell hands it work outside this session's checks.
+ */
+const AGENT_PROGRAMS = new Map([
+	["pi", "pi"],
+	["pi-coding-agent", "pi"],
+	["claude", "claude"],
+	["claude-code", "claude"],
+	["codex", "codex"],
+	["opencode", "opencode"],
+	["opencode-ai", "opencode"],
+	["kimi", "kimi"],
+	["gemini", "gemini"],
+	["gemini-cli", "gemini"],
+	["aider", "aider"],
+	["aider-chat", "aider"],
+	["goose", "goose"],
+	["amp", "amp"],
+]);
+/** A file inside the installed package of an agent, as an interpreter would be given it. */
+const AGENT_PACKAGE_FILE = /(?:^|\/)(pi-coding-agent|claude-code|gemini-cli|opencode-ai|aider-chat)\/./;
 
 /** git subcommands that write `.git/config` or install hooks: what git runs next depends on them. */
 const GIT_CONFIGURATION_COMMANDS = new Set(["config", "remote", "submodule", "init", "lfs", "maintenance"]);
 
+/** Beyond this many entries a directory tree is not walked: what it holds is then unknown. */
+const MAX_TREE_ENTRIES = 2000;
+/** A line names at most this many working directories before the rest are ignored. */
+const MAX_DIRECTORIES = 16;
+
 /**
- * Where a shell word may lead: the place it names as written and, when it holds a glob, every
- * file the shell may expand it to. An expansion too large to list gives an unknown location.
+ * Where a shell word may lead from a directory: the place it names as written and, when it
+ * holds a glob, every file the shell may expand it to. An expansion too large to list gives an
+ * unknown location.
  */
-function locations(arg: string, env: EngineEnv): Location[] {
-	const written = shellPath(arg, env.cwd, env.home);
-	const lexical = path.resolve(written);
-	if (!/[*?[]/.test(arg)) return [{ lexical, physical: physicalPath(written) }];
-	const expanded = expandGlob(written);
-	if (expanded === undefined) return [{ lexical, physical: undefined }];
-	return [{ lexical, physical: physicalPath(written) }, ...expanded.map((match) => ({ lexical: path.resolve(match), physical: physicalPath(match) }))];
+function locations(arg: string, cwd: string, home: string): Location[] {
+	const place = (word: string): Location => {
+		const written = shellPath(word, cwd, home);
+		return { lexical: path.resolve(written), physical: physicalPath(written) };
+	};
+	if (!/[*?[]/.test(arg)) return [place(arg)];
+	const expanded = expandWord(arg, cwd, home);
+	if (expanded === undefined) return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
+	return [place(arg), ...expanded.map(place)];
 }
 
 function isDirectory(target: string): boolean {
@@ -121,27 +167,158 @@ function isDirectory(target: string): boolean {
 	}
 }
 
+/**
+ * The words bash hands a program: each word that holds an unquoted glob replaced by the file
+ * names it may expand to. A program is judged on these, not on the pattern: a pattern is one
+ * word where bash passes several, and a file may be named like an option. Undefined when the
+ * expansion cannot be listed or holds a name that starts with a dash.
+ */
+function asRun(words: readonly string[], globs: ReadonlySet<string>, env: EngineEnv): string[] | undefined {
+	const run: string[] = [];
+	for (const word of words) {
+		if (!globs.has(word)) {
+			run.push(word);
+			continue;
+		}
+		const names = expandWord(word, env.cwd, env.home);
+		if (names === undefined || names.some((name) => name.startsWith("-"))) return undefined;
+		// Without a match bash passes the pattern itself.
+		run.push(...(names.length === 0 ? [word] : names));
+	}
+	return run;
+}
+
+/**
+ * The directories the commands of a line may run in: the session's, and each one a `cd` or
+ * `pushd` of the line leads to. A relative path of the line is resolved against all of them.
+ */
+function workingDirectories(segments: readonly string[][], env: EngineEnv): string[] {
+	const found = [env.cwd];
+	for (const words of segments) {
+		for (const form of commandForms(words)) {
+			if (form[0] !== "cd" && form[0] !== "pushd") continue;
+			const target = form.slice(1).find((word) => !word.startsWith("-")) ?? (form.length === 1 ? "~" : undefined);
+			if (target === undefined) continue;
+			for (const from of [...found]) {
+				const reached = physicalPath(shellPath(target, from, env.home));
+				if (reached !== undefined && !found.includes(reached) && found.length < MAX_DIRECTORIES) found.push(reached);
+			}
+		}
+	}
+	return found;
+}
+
+/** The symbolic links under a directory, or undefined when the tree is too large to walk. */
+function linksUnder(directory: string): string[] | undefined {
+	const links: string[] = [];
+	const pending = [directory];
+	let seen = 0;
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		let names: string[];
+		try {
+			names = readdirSync(current);
+		} catch {
+			continue;
+		}
+		for (const name of names) {
+			if (++seen > MAX_TREE_ENTRIES) return undefined;
+			const entry = path.join(current, name);
+			const stats = lstatSync(entry, { throwIfNoEntry: false });
+			if (stats?.isSymbolicLink()) links.push(entry);
+			else if (stats?.isDirectory()) pending.push(entry);
+		}
+	}
+	return links;
+}
+
+/**
+ * Where `cp` writes besides the operands it names: copying into a directory writes an entry
+ * of that directory for each source, and a link already there under that name is written
+ * through. The links below such an entry count too, for a copy of a whole directory.
+ */
+function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
+	const parsed = run[0] === "cp" ? fileCommandOperands(run) : undefined;
+	if (!parsed || parsed.operands.length < 2) return [];
+	const destination = shellPath(parsed.operands[parsed.operands.length - 1], env.cwd, env.home);
+	const reached = physicalPath(destination);
+	const intoDirectory = reached !== undefined && isDirectory(reached) && !parsed.flags.has("-T") && !parsed.flags.has("--no-target-directory");
+	const entries = intoDirectory ? parsed.operands.slice(0, -1).map((source) => `${reached}/${parsed.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
+	const targets: Location[] = [];
+	for (const entry of entries) {
+		const target = { lexical: path.resolve(entry), physical: physicalPath(entry) };
+		targets.push(target);
+		if (target.physical === undefined || !isDirectory(target.physical)) continue;
+		const links = linksUnder(target.physical);
+		if (links === undefined) targets.push({ lexical: target.lexical, physical: undefined });
+		else targets.push(...links.map((link) => ({ lexical: link, physical: physicalPath(link) })));
+	}
+	return targets;
+}
+
+/** For a segment that runs mv or cp: the places it moves or copies from, and the one it writes to. */
+function transferOf(words: readonly string[], everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
+	if (!commandForms(words).some((form) => form[0] === "mv" || form[0] === "cp")) return undefined;
+	const at = words.findIndex((word) => /(?:^|\/)(?:mv|cp)$/.test(word));
+	const command = [words[at].slice(words[at].lastIndexOf("/") + 1), ...words.slice(at + 1)];
+	const operands = fileCommandOperands(command)?.operands ?? pathArguments(command);
+	if (operands.length < 2) return undefined;
+	return { sources: everywhere(operands.slice(0, -1)), destination: everywhere(operands.slice(-1)) };
+}
+
+/** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. */
+function agentOf(form: readonly string[]): string | undefined {
+	const agent = AGENT_PROGRAMS.get(form[0]);
+	return agent !== undefined && !(form.length === 2 && (form[1] === "--version" || form[1] === "--help")) ? agent : undefined;
+}
+
+/**
+ * An agent named among the arguments of a program that may run them: the list of wrappers is
+ * not closed, so behind any program that is not known to leave its arguments alone, an
+ * agent's name followed by arguments counts, and so does a file of an agent's package.
+ */
+function agentAmongArguments(words: readonly string[]): string | undefined {
+	const program = commandForms(words)[0]?.[0];
+	if (program === undefined || neverRunsItsInput(program)) return undefined;
+	for (let index = 1; index < words.length; index++) {
+		const packaged = AGENT_PACKAGE_FILE.exec(words[index]);
+		if (packaged) return AGENT_PROGRAMS.get(packaged[1]);
+		const agent = AGENT_PROGRAMS.get(words[index].slice(words[index].lastIndexOf("/") + 1));
+		if (agent !== undefined && index < words.length - 1) return agent;
+	}
+	return undefined;
+}
+
 function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const analysis = analyzeBash(command);
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
+	const globs = new Set(analysis.globWords);
+	const directories = workingDirectories(analysis.segments, env);
+	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.flatMap((directory) => locations(arg, directory, env.home)));
 	const segments = analysis.segments.map((words, index): SegmentFacts => {
-		const search = directorySearch(words, analysis.piped[index]);
-		const descends =
-			search === "working directory" ||
-			(search !== undefined && search.flatMap((arg) => locations(arg, env)).some((place) => place.physical === undefined || isDirectory(place.physical)));
-		const known = isReadOnlyInvocation(words);
+		const run = asRun(words, globs, env);
+		const judged = run ?? words;
+		const search = directorySearch(judged, analysis.piped[index]);
+		const descends = search === "working directory" || (search !== undefined && everywhere(search).some((place) => place.physical === undefined || isDirectory(place.physical)));
+		// Both the line as written and the words bash passes must be a recognised invocation:
+		// what selects a subcommand is then never a file name.
+		const known = run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);
+		const fileCommand = run !== undefined && isFileCommand(words) && isFileCommand(run);
+		// Bash reads the directories of a glob itself, whatever the program does with the names.
+		const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
 		return {
 			words,
-			text: words.join(" "),
 			readOnly: known && !descends,
 			searchesDirectory: known && descends,
-			fileCommand: isFileCommand(words),
-			paths: pathArguments(words).flatMap((arg) => locations(arg, env)),
+			fileCommand,
+			paths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],
+			transfer: transferOf(judged, everywhere),
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to.
-	const redirected = [...analysis.redirections, ...analysis.inputs].flatMap((arg) => locations(arg, env));
-	const forms = analysis.segments.flatMap((words) => commandForms(words));
+	const redirected = everywhere([...analysis.redirections, ...analysis.inputs]);
+	// What the line runs: its commands, and the lines of a script it hands to a shell.
+	const lines = [...analysis.segments, ...scriptSegments(analysis)];
 	return {
 		segments,
 		opaque: analysis.opaque,
@@ -154,8 +331,11 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		fileCommandsOnly:
 			plain && segments.every((segment) => segment.fileCommand) && (segments.length === 1 || segments.every((segment) => segment.words[0] === "mkdir" || segment.words[0] === "touch")),
 		recursiveSearch: plain && segments.every((segment) => segment.readOnly || segment.searchesDirectory) && segments.some((segment) => segment.searchesDirectory),
-		startsAgent: forms.find((form) => AGENT_HARNESSES.has(form[0]) && !(form.length === 2 && (form[1] === "--version" || form[1] === "--help")))?.[0],
-		rewritesGitConfig: forms.some((form) => form[0] === "git" && GIT_CONFIGURATION_COMMANDS.has(form[1] ?? "")),
+		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
+		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
+		rewritesGitConfig: lines
+			.flatMap((words) => possibleCommands(words))
+			.some((form) => form[0] === "git" && (GIT_CONFIGURATION_COMMANDS.has(form[1] ?? "") || form[1] === UNKNOWN_GIT_SUBCOMMAND)),
 	};
 }
 
@@ -176,10 +356,16 @@ function touchesProtected(paths: readonly Location[], env: EngineEnv): string | 
 /** A deny rule for files also applies to the paths a bash command names. Best effort. */
 function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
 	return rules.find((rule) => {
-		if (rule.pattern === undefined) return false;
+		const pattern = rule.pattern;
+		const read = rule.tool === "read";
+		const write = WRITE_TOOLS.has(rule.tool);
+		if (pattern === undefined || !(read || write)) return false;
 		// A read deny hides the file from every command; an edit deny only matters when the command may write.
-		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);
-		return applies && facts.paths.some((candidate) => pathRuleMatches(rule.pattern as string, candidate, env, false));
+		if ((read || !facts.readOnly) && facts.paths.some((candidate) => pathRuleMatches(pattern, candidate, env, false))) return true;
+		// Moving or copying a directory that holds the rule's files takes them out of its reach;
+		// copying onto one puts other files in the place of the ones it protects from change.
+		const above = (candidate: Location) => isAboveRule(pattern, candidate, env);
+		return facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));
 	});
 }
 
@@ -191,7 +377,7 @@ function composedAllow(facts: BashFacts, rules: readonly Rule[], env: EngineEnv)
 	if (!facts.plain || !everyReadable(facts.redirected, env)) return undefined;
 	let used: Rule | undefined;
 	for (const segment of facts.segments) {
-		const rule = allowRuleForSegment(rules, segment.text);
+		const rule = allowRuleForSegment(rules, segment.words);
 		if (rule) used ??= rule;
 		else if (!(segment.readOnly && everyReadable(segment.paths, env))) return undefined;
 	}
@@ -237,7 +423,10 @@ function suggestBashRule(command: string, facts: BashFacts): string | undefined 
 	return `bash(${sub !== undefined && /^[a-z][a-z0-9-]*$/.test(sub) ? `${name} ${sub}` : name}:*)`;
 }
 
-/** For a line that only searches directories: the rule for the one program that does. */
+/**
+ * For a line that only searches directories: the rule for the one program that does. Such a
+ * rule covers the program's read-only grammar only (see `SEARCH_PROGRAMS` in rules.ts).
+ */
 function suggestSearchRule(facts: BashFacts): string | undefined {
 	const programs = new Set(facts.segments.filter((segment) => segment.searchesDirectory).map((segment) => segment.words[0]));
 	return programs.size === 1 ? `bash(${[...programs][0]}:*)` : undefined;
@@ -274,25 +463,32 @@ function isMutating(call: ToolCall, meta: ToolMeta, bash: BashFacts | undefined)
 	return !meta.internal && !meta.readOnly;
 }
 
-/** Whether a shell command changes nothing, as far as its text tells. For callers that only need that. */
-export function isReadOnlyCommand(command: string): boolean {
-	const { segments, opaque } = analyzeBash(command);
-	return opaque.length === 0 && segments.length > 0 && segments.every(isReadOnlyInvocation);
+/** Whether a shell command changes nothing, as far as its text and the files it names tell. For callers that only need that. */
+export function isReadOnlyCommand(command: string, env: EngineEnv): boolean {
+	const facts = bashFacts(command, env);
+	return facts.readOnly || facts.recursiveSearch;
 }
 
 export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, env: EngineEnv): Decision {
 	const command = call.toolName === "bash" ? String(call.input.command ?? "") : "";
 	const bash = call.toolName === "bash" ? bashFacts(command, env) : undefined;
 	const target = targetLocation(call, env.cwd, env.home);
+	const mutating = isMutating(call, meta, bash);
+	const planRefusal: Decision = { action: "deny", reason: "Read-only mode: this call would change state, which is not allowed until the mode changes" };
+	// What a line of read-only commands names is text to them: none runs its arguments. For any
+	// other line, the words of a command a rule names may be what it runs, behind something
+	// this does not follow.
+	const mayRun = (candidates: readonly Rule[]): Rule | undefined => (bash && !bash.readOnly ? findPossibleBashRule(candidates, command) : undefined);
 
 	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));
 	if (denied) return { action: "deny", reason: `Denied by rule ${denied.raw}` };
+	const disguised = mayRun(rules.deny);
+	if (disguised) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May run a command that rule ${disguised.raw} denies` };
 
 	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
 
-	const mutating = isMutating(call, meta, bash);
 	if (mutating) {
-		const candidates = target ? [target] : bash ? [...bash.paths, ...(bash.rewritesGitConfig ? locations(".git/config", env) : [])] : [];
+		const candidates = target ? [target] : bash ? [...bash.paths, ...(bash.rewritesGitConfig ? locations(".git/config", env.cwd, env.home) : [])] : [];
 		const protectedHit = touchesProtected(candidates, env);
 		if (protectedHit) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
@@ -300,12 +496,10 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 		}
 	}
 
-	const asked = findMatchingRule(rules.ask, call, env, "ask");
+	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask);
 	if (asked && !(mode === "plan" && mutating)) return { action: "ask", reason: `Matches ask rule ${asked.raw}` };
 
-	if (mode === "plan" && mutating) {
-		return { action: "deny", reason: "Read-only mode: this call would change state, which is not allowed until the mode changes" };
-	}
+	if (mode === "plan" && mutating) return planRefusal;
 
 	// Another agent would do its work outside this session's checks. A rule for a family of
 	// commands does not cover that: only one for this exact line does.
