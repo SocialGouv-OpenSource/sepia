@@ -29,8 +29,7 @@ get going. The user guide is `GUIDE.md` (French).
 - No provider is logged in yet. That is the user's step (`/login`).
 
 Verified here: `task check` green (types, 550 unit tests, 90 real pi sessions); the 128
-mutations of `test/mutations.mjs` killed (122 in one full pass, the others run on their own
-after the fix or the feature that brought them); the TUI driven through tmux (mode cycling, permission dialog and
+mutations of `test/mutations.mjs` killed in one full pass; the TUI driven through tmux (mode cycling, permission dialog and
 its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
 through the web tools on the live network; `task egress`: no connection attempt at an
 interactive start, where pi alone makes six (pi.dev, the npm registry).
