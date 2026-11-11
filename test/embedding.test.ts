@@ -4,6 +4,8 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { isPiTerminal } from "../extensions/shared/env.ts";
+import { startingMode } from "../extensions/shared/modes.ts";
 import { enterSession, leaveSession } from "../extensions/shared/state.ts";
 import { type AgentExit, AgentProcess, type ProcessFacts, piInvocation } from "../extensions/subagents/runner.ts";
 
@@ -114,5 +116,38 @@ describe("state that outlives a session, one conversation at a time", () => {
 		leaveSession({ reason: "quit" }, ended);
 		assert.notEqual(enterSession({ reason: "resume", previousSessionFile: "/sessions/quit.jsonl" }, manager("/sessions/later.jsonl")), state);
 		assert.notEqual(enterSession({ reason: "startup" }, ended), state);
+	});
+});
+
+describe("the mode a session starts in", () => {
+	it("is what was asked for at launch, or else the configured default", () => {
+		assert.equal(startingMode("auto", "default", undefined), "auto");
+		assert.equal(startingMode(undefined, "acceptEdits", undefined), "acceptEdits");
+	});
+
+	it("is never looser than the mode the session was left in, even when a launch flag is replayed at every start", () => {
+		assert.equal(startingMode("acceptEdits", "default", "plan"), "plan");
+		assert.equal(startingMode("bypass", "default", "default"), "default");
+		assert.equal(startingMode(undefined, "auto", "plan"), "plan");
+	});
+
+	it("is not loosened by what a session file says", () => {
+		assert.equal(startingMode("plan", "default", "bypass"), "plan");
+		assert.equal(startingMode(undefined, "default", "bypass"), "default");
+	});
+});
+
+describe("whether the user's screen shows the session's own tool calls", () => {
+	const terminal = { isPi: true, electron: false, terminal: true, subagent: false };
+
+	it("does in pi's terminal interface", () => {
+		assert.equal(isPiTerminal(terminal), true);
+	});
+
+	it("does not when pi is driven by another program, embedded in one, or is a subagent", () => {
+		assert.equal(isPiTerminal({ ...terminal, terminal: false }), false);
+		assert.equal(isPiTerminal({ ...terminal, isPi: false }), false);
+		assert.equal(isPiTerminal({ ...terminal, electron: true }), false);
+		assert.equal(isPiTerminal({ ...terminal, subagent: true }), false);
 	});
 });

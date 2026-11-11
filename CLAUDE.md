@@ -28,8 +28,10 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 561 unit tests, 92 real pi sessions); the 140
-mutations of `test/mutations.mjs` killed in one full pass; the TUI driven through tmux (mode cycling, permission dialog and
+Verified here: `task check` green (types, 566 unit tests, 96 real pi sessions); the 147
+mutations of `test/mutations.mjs` killed (140 in one full pass, the 7 that came with the
+pi-gui fixes each on its own); pi-claw run inside pi-gui (permission dialog, a mode per
+thread kept across reload and restart, a subagent); the TUI driven through tmux (mode cycling, permission dialog and
 its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
 through the web tools on the live network; `task egress`: no connection attempt at an
 interactive start, where pi alone makes six (pi.dev, the npm registry).
@@ -40,7 +42,7 @@ Not verified, because no credentials were available:
 - a real browser action through Playwright (the server connects and lists its tools);
 - typed classifier models (`classify()`), which no test reaches;
 - the options of `tree` in the read-only table: the parity test skips a program that is not installed;
-- pi-claw inside a program that embeds pi (pi-gui): the launcher and the per-conversation state are unit-tested, the app itself has not been run.
+- pi-claw inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
 
 ## Locked decisions
 
@@ -151,6 +153,7 @@ Known and still open:
 - `PI_OFFLINE` set to any value, `0` included, means offline.
 - pi loads each extension entry as a module of its own: a variable of a module under `shared/` is not shared between the permission and the subagent extension. What they share goes through `globalThis`, in `shared/state.ts`.
 - A program that embeds pi runs every conversation in one process, and re-runs the extension factories on each reload. State is kept per conversation, attached to the `ctx.sessionManager` object (same across a reload, new for each session) and handed to the session that replaces it; nothing else pi gives an extension identifies a conversation.
+- Such a program does not draw a tool call behind its dialog, and may replay a thread's launch flags at every start. A dialog carries what it asks to approve unless the screen is pi's own terminal (`isPiTerminal`), and the mode a session was left in tightens a launch flag too (`startingMode`).
 - Inside such a program `process.execPath` is the program itself. `piInvocation` starts the `pi` on PATH there; it tells pi from a host by `PI_CODING_AGENT=true`, which every entry point of pi sets on its own process.
 - In RPC mode pi asks pi.dev for model catalogs before it loads any package: `extensions/offline.ts` is too late for a pi that another program starts. Subagents inherit the variable from the session that starts them.
 - The e2e harness sets `PI_OFFLINE=1` for every session; `test/e2e/egress.e2e.ts` removes it to see what would leave.

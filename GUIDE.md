@@ -85,6 +85,10 @@ Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) pass
 Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode": "auto"` dans
 `~/.pi/agent/claw/permissions.json`.
 
+Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
+que celui où tu l'as laissée, même avec `--permission-mode` : repasse au mode voulu une fois
+dedans.
+
 Quand une question s'affiche, tu peux autoriser une fois, autoriser pour la session,
 enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent).
 
@@ -300,6 +304,39 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 | `/todos` | liste de tâches de l'agent (aussi affichée au-dessus de l'éditeur) |
 | `/mcp` | gérer les serveurs MCP |
 | `/skill:pi-claw` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
+
+## Dans une interface graphique : pi-gui
+
+pi-claw fonctionne dans [pi-gui](https://github.com/minghinmatthewlam/pi-gui), vérifié en le
+lançant (version de développement, modèle scripté) : les questions de permission s'affichent
+et se répondent, chaque fil a son propre mode et ses propres autorisations, conservés après un
+rechargement et un redémarrage, et les subagents démarrent.
+
+pi-gui n'est pas installé sur le système : il est construit depuis ses sources dans
+`.repos/pi-gui`. Pour le lancer :
+
+```bash
+cd .repos/pi-gui/apps/desktop && PI_OFFLINE=1 corepack pnpm exec electron . --no-sandbox --disable-component-update
+```
+
+Ce qui change par rapport au terminal :
+
+- les raccourcis `Shift+Tab` et `Alt+M` ne sont pas transmis : change de mode avec `/mode` ou
+  `/permissions` ; le mode courant s'affiche en texte au-dessus de la zone de saisie ;
+- une question porte ce qu'elle fait approuver : le contenu d'une écriture, le texte d'un
+  plan, sur plusieurs pages s'il le faut, car pi-gui ne dessine pas l'appel derrière le
+  dialogue ;
+- fermer un dialogue sans choisir (bouton `Cancel`, Échap, ouverture d'un autre fil) n'exécute
+  pas l'action ; l'agent est prévenu que la question a été fermée, pas que tu as refusé ;
+- la question d'un fil que tu ne regardes pas n'apparaît qu'en ouvrant ce fil ;
+- les subagents sont des processus `pi` : il faut `pi` et `node` dans le PATH de
+  l'application ; ils n'apparaissent pas comme des fils ;
+- les outils propres à pi-gui (fils enfants, tâches planifiées) te sont soumis en mode
+  `default`, comme tout outil qui peut modifier ;
+- pi-gui mémorise le drapeau `--permission-mode` par projet et le rejoue à chaque démarrage :
+  pi-claw ne laisse pas ce drapeau assouplir le mode dans lequel tu as laissé le fil ;
+- pi-gui vérifie sa propre version sur `api.github.com` au lancement, sans réglage pour
+  l'empêcher ; `--disable-component-update` coupe la mise à jour des composants de Chromium.
 
 ## Ce qui sort du poste
 

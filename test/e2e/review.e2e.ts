@@ -403,9 +403,58 @@ describe("a conversation and the sessions that replace one another in it", () =>
 		}
 	});
 
+	it("starts no looser than it was left, even when the launch flag is given again", async () => {
+		const sandbox = createSandbox({ script: { lead: [say("hello")] } });
+		const first = new Session(sandbox, () => undefined, ["--permission-mode", "acceptEdits"], { saved: true });
+		try {
+			await first.prompt("go");
+			await first.prompt("/permissions plan");
+		} finally {
+			await first.close();
+		}
+		writeFileSync(sandbox.env.PI_CLAW_FAKE_SCRIPT as string, JSON.stringify({ lead: [{ tool: "write", args: { path: "after-restart.txt", content: "x" } }, say("done")] }));
+		const second = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits", "--continue"], { saved: true });
+		try {
+			const transcript = await second.prompt("go on");
+			assert.match(transcript.toolResults[0].text, /Read-only mode/);
+			assert.equal(existsSync(path.join(sandbox.project, "after-restart.txt")), false);
+		} finally {
+			await second.close();
+		}
+	});
+
 	it("is run by a process that says it is pi, which is how a subagent knows what to start", async () => {
 		const run = await runSession({ script: { lead: [bash("echo pi=$PI_CODING_AGENT"), say("done")] }, args: ["--permission-mode", "bypass"] });
 		assert.match(run.toolResults[0].text, /pi=true/);
+	});
+});
+
+describe("a dialog on a screen that does not draw the call itself", () => {
+	it("carries what a write would put in the file", async () => {
+		const run = await runSession({ script: { lead: [{ tool: "write", args: { path: "src/app.ts", content: "export const written = 1;\n" } }, say("done")] }, answer: () => "Refuser" });
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /write src\/app\.ts/);
+		assert.match(run.dialogs[0].title, /export const written = 1;/);
+	});
+
+	it("carries the plan the user is asked to approve", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "exit_plan_mode", args: { plan: "1. Rename the module\n2. Update the imports" } }, say("done")] },
+			args: ["--permission-mode", "plan"],
+			answer: (request) => request.options?.find((option) => option.includes("Continuer à planifier")),
+		});
+		const asked = run.dialogs.find((dialog) => dialog.title.startsWith("Plan prêt"));
+		assert.ok(asked, JSON.stringify(run.dialogs));
+		assert.match(asked.title, /1\. Rename the module/);
+		assert.match(asked.title, /2\. Update the imports/);
+	});
+
+	it("tells the model that a question was closed, not that the user refused", async () => {
+		const run = await runSession({ script: { lead: [bash("mkdir closed-question"), say("done")] }, answer: () => undefined });
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.toolResults[0].text, /closed without an answer/);
+		assert.ok(!run.toolResults[0].text.includes("refused"));
+		assert.equal(existsSync(path.join(run.sandbox.project, "closed-question")), false);
 	});
 });
 

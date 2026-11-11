@@ -29,8 +29,8 @@ import {
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { readFileSync } from "node:fs";
-import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isSubagent } from "../shared/env.ts";
-import { stricterMode } from "../shared/modes.ts";
+import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent } from "../shared/env.ts";
+import { startingMode, stricterMode } from "../shared/modes.ts";
 import { enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { pages, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
@@ -139,8 +139,8 @@ function describeCall(call: ToolCall, cwd: string): string {
 		const reached = targetLocation(call, cwd, os.homedir())?.physical;
 		const written = path.resolve(cwd, call.input.path);
 		const where = `${call.toolName} ${visible(call.input.path)}${reached && reached !== written ? ` → ${visible(reached)}` : ""}`;
-		// The user's own screen shows the call of the session they talk to, not a subagent's.
-		return isSubagent() ? `${where}${changeDetail(call)}` : where;
+		// pi's terminal interface draws the change above the dialog; nowhere else is that sure.
+		return isPiTerminal() ? where : `${where}${changeDetail(call)}`;
 	}
 	return `${call.toolName} ${visible(JSON.stringify(call.input))}`;
 }
@@ -364,20 +364,21 @@ export default function (pi: ExtensionAPI) {
 		// Only a subagent takes its mode from the environment: its caller put it there.
 		const inherited = isSubagent() ? process.env[ENV_PERMISSION_MODE] : undefined;
 		const flag = pi.getFlag("permission-mode");
+		let requested: Mode | undefined;
 		for (const [source, value] of [
 			["--permission-mode", flag],
 			[ENV_PERMISSION_MODE, inherited],
 		] as const) {
 			if (typeof value !== "string" || value === "") continue;
-			if (isMode(value)) return value;
+			if (isMode(value)) {
+				requested ??= value;
+				continue;
+			}
 			const message = `${source}: mode inconnu « ${value} » (attendu : ${MODES.join(", ")})`;
 			if (ctx.hasUI) ctx.ui.notify(message, "error");
 			else console.error(`pi-claw permissions: ${message}`);
 		}
-		// A session file is not protected like the configuration is, so a mode restored from it
-		// may tighten the configured default but never loosen it.
-		const restored = restoredMode(ctx);
-		return restored ? stricterMode(restored, config.defaultMode) : config.defaultMode;
+		return startingMode(requested, config.defaultMode, restoredMode(ctx));
 	}
 
 	pi.on("session_start", (event, ctx) => {
@@ -415,12 +416,34 @@ export default function (pi: ExtensionAPI) {
 		event.systemPromptOptions.sections.permission_mode = mode === "bypass" || mode === "plan" ? prompt : `${prompt} ${BATCH_NOTE}`;
 	});
 
-	async function refusal(ctx: ExtensionContext, withFeedback: boolean): Promise<ToolCallEventResult> {
-		if (withFeedback) {
+	/** How a question ended without an approval: the user said no, said no and why, or the dialog was closed. */
+	type Stopped = "deny" | "feedback" | "dismissed";
+
+	async function refusal(ctx: ExtensionContext, how: Stopped): Promise<ToolCallEventResult> {
+		// Closed without a choice (another view was opened, the dialog was cancelled): the
+		// action does not run, and the model is not told the user said no.
+		if (how === "dismissed") return { block: true, reason: "The question was closed without an answer, so the action did not run. Ask again if it is still needed." };
+		if (how === "feedback") {
 			const feedback = await ctx.ui.input("Pourquoi ce refus ? (transmis à l'agent)");
 			if (feedback?.trim()) return { block: true, reason: `The user refused this action: ${feedback.trim()}` };
 		}
 		return { block: true, reason: "The user refused this action. Do not retry it; ask what they would prefer." };
+	}
+
+	/**
+	 * Show a text that may be too tall for one dialog, page by page. Resolves with the title of
+	 * the last page once the user has gone through the others: only that one may offer to
+	 * approve, so nothing is approved that was not on screen.
+	 */
+	async function lastPage(ctx: ExtensionContext, header: string, text: string): Promise<{ title: string } | { stopped: Stopped }> {
+		const parts = pages(text);
+		for (let page = 0; page < parts.length - 1; page++) {
+			const more = `Suite (page ${page + 2}/${parts.length})`;
+			const choice = await ctx.ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
+			if (choice !== more) return { stopped: choice === undefined ? "dismissed" : choice === DENY_WITH_FEEDBACK ? "feedback" : "deny" };
+		}
+		const position = parts.length > 1 ? ` — page ${parts.length}/${parts.length}` : "";
+		return { title: `${header}${position}\n\n  ${parts[parts.length - 1]}` };
 	}
 
 	async function askUser(
@@ -432,16 +455,8 @@ export default function (pi: ExtensionAPI) {
 		if (!ctx.hasUI) {
 			return { block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` };
 		}
-		const header = `Autorisation requise — ${visible(reason)}`;
-		// A text too tall for one dialog is shown over several. Only the last one offers to
-		// allow, so nothing is approved that was not on screen.
-		const parts = pages(describeCall(call, ctx.cwd));
-		for (let page = 0; page < parts.length - 1; page++) {
-			const more = `Suite (page ${page + 2}/${parts.length})`;
-			const choice = await ctx.ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
-			if (choice !== more) return refusal(ctx, choice === DENY_WITH_FEEDBACK);
-		}
-		const position = parts.length > 1 ? ` — page ${parts.length}/${parts.length}` : "";
+		const shown = await lastPage(ctx, `Autorisation requise — ${visible(reason)}`, describeCall(call, ctx.cwd));
+		if ("stopped" in shown) return refusal(ctx, shown.stopped);
 
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
@@ -452,7 +467,7 @@ export default function (pi: ExtensionAPI) {
 		}
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
 		const choice = await ctx.ui.select(
-			`${header}${position}\n\n  ${parts[parts.length - 1]}`,
+			shown.title,
 			options.map((option) => option.label),
 		);
 		const action = options.find((option) => option.label === choice)?.action;
@@ -472,7 +487,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			return undefined;
 		}
-		return refusal(ctx, action === "feedback");
+		return refusal(ctx, choice === undefined ? "dismissed" : action === "feedback" ? "feedback" : "deny");
 	}
 
 	function classifierInput(ctx: ExtensionContext, call: ToolCall, toolCallId: string): ClassifierInput {
@@ -620,7 +635,15 @@ export default function (pi: ExtensionAPI) {
 				["Approuver — continuer en mode auto", "auto"],
 			];
 			const keepPlanning = "Continuer à planifier";
-			const choice = await ctx.ui.select("Plan prêt. Que fait-on ?", [...approvals.map(([label]) => label), keepPlanning]);
+			// pi's terminal interface draws the plan above the dialog. Anywhere else the dialog
+			// carries it, so that what is approved has been read.
+			let question = "Plan prêt. Que fait-on ?";
+			let choice: string | undefined;
+			if (!isPiTerminal()) {
+				const shown = await lastPage(ctx, question, visible(params.plan));
+				question = "stopped" in shown ? "" : shown.title;
+			}
+			if (question !== "") choice = await ctx.ui.select(question, [...approvals.map(([label]) => label), keepPlanning]);
 			const approved = approvals.find(([label]) => label === choice);
 			if (approved) {
 				setMode(approved[1], ctx);

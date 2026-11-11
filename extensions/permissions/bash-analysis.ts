@@ -713,25 +713,42 @@ export function isFileCommand(words: readonly string[]): boolean {
 	return name !== undefined && Object.hasOwn(FILE_COMMANDS, name) && parse(FILE_COMMANDS[name], args) !== undefined;
 }
 
+/** How a listed option takes its value: not at all, required, optional and attached, or only after `=`. */
+export type OptionKind = "flag" | "value" | "optional" | "equals";
+
 /**
- * Every option the tables let take its value from the next word, with the command it belongs
- * to. The parity test runs each one against the installed program.
+ * Every option the tables list, with the command it belongs to and how it takes its value.
+ * The tests run each of them against the installed program: the tables are claims about
+ * programs, and are checked against them rather than trusted.
  */
-export function separateValueOptions(): { command: string[]; option: string }[] {
-	const found: { command: string[]; option: string }[] = [];
+export function tableOptions(): { command: string[]; option: string; kind: OptionKind }[] {
+	const found: { command: string[]; option: string; kind: OptionKind }[] = [];
 	const visit = (command: string[], spec: Spec): void => {
 		if (typeof spec !== "object") return;
 		if ("subcommands" in spec) {
 			for (const [name, sub] of Object.entries(spec.subcommands)) visit([...command, name], sub);
 			return;
 		}
-		for (const letter of spec.shortValue ?? "") found.push({ command, option: `-${letter}` });
-		for (const name of spec.longValue ?? []) found.push({ command, option: `--${name}` });
+		const add = (kind: OptionKind, options: readonly string[]) => {
+			for (const option of options) found.push({ command, option, kind });
+		};
+		add("flag", [...(spec.short ?? "")].map((letter) => `-${letter}`));
+		add("value", [...(spec.shortValue ?? "")].map((letter) => `-${letter}`));
+		add("optional", [...(spec.shortOptional ?? "")].map((letter) => `-${letter}`));
+		add("flag", (spec.long ?? []).map((name) => `--${name}`));
+		add("value", (spec.longValue ?? []).map((name) => `--${name}`));
+		add("optional", (spec.longOptional ?? []).map((name) => `--${name}`));
+		add("equals", (spec.longEquals ?? []).map((name) => `--${name}`));
 	};
 	for (const [name, spec] of Object.entries(READONLY)) visit([name], spec);
 	for (const [name, spec] of Object.entries(GIT)) visit(["git", name], spec);
 	for (const [name, spec] of Object.entries(FILE_COMMANDS)) visit([name], spec);
 	return found;
+}
+
+/** The options the tables let take their value from the next word. */
+export function separateValueOptions(): { command: string[]; option: string }[] {
+	return tableOptions().filter((entry) => entry.kind === "value");
 }
 
 /**

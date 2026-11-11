@@ -111,12 +111,13 @@ export class Session {
 	private settleCount = 0;
 	private exit: string | undefined;
 
-	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = []) {
+	/** `saved` keeps the session in a file under the sandbox agent directory, so that a later process can continue it. */
+	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean } = {}) {
 		this.process = new AgentProcess({
 			command: PI_BINARY,
 			cwd: sandbox.project,
 			env: sandbox.env,
-			args: ["--mode", "rpc", "--no-session", "--model", "fake/main", ...extraArgs],
+			args: ["--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs],
 			onMessage: () => {},
 			onRecord: (record) => {
 				if (record.type !== "message_end") return;

@@ -30,6 +30,31 @@ export function currentAgentName(): string {
 	return process.env[ENV_AGENT_NAME] || LEAD_AGENT_NAME;
 }
 
+/** What tells whether the user is looking at pi's own terminal interface. */
+export interface ScreenFacts {
+	isPi: boolean;
+	electron: boolean;
+	terminal: boolean;
+	subagent: boolean;
+}
+
+/**
+ * Whether the user's screen shows this session's tool calls as pi's terminal interface draws
+ * them: the diff of an edit, the plan of exit_plan_mode. Only there may a dialog leave out
+ * what the call carries. Anywhere else (pi driven over RPC, embedded in an app, a subagent)
+ * the dialog is all the user is sure to see.
+ */
+export function isPiTerminal(
+	facts: ScreenFacts = {
+		isPi: process.env.PI_CODING_AGENT === "true",
+		electron: process.versions.electron !== undefined,
+		terminal: Boolean(process.stdout.isTTY),
+		subagent: isSubagent(),
+	},
+): boolean {
+	return facts.isPi && !facts.electron && facts.terminal && !facts.subagent;
+}
+
 export function isSubagent(): boolean {
 	return Boolean(process.env[ENV_AGENT_NAME]);
 }

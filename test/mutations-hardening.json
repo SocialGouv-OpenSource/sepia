@@ -518,11 +518,11 @@
 		]
 	},
 	{
-		"name": "a subagent's write is shown by its path alone",
+		"name": "a write is shown by its path alone",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn isSubagent() ? `${where}${changeDetail(call)}` : where;",
+		"find": "\t\treturn isPiTerminal() ? where : `${where}${changeDetail(call)}`;",
 		"replace": "\t\treturn where;",
-		"expect": "shows what a subagent's write would put in the file",
+		"expect": "carries what a write would put in the file",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
@@ -743,6 +743,64 @@
 		"expect": "inherits the caller's permission mode",
 		"tests": [
 			"test/e2e/subagents.e2e.ts",
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a launch flag undoes the mode the session was left in",
+		"file": "extensions/shared/modes.ts",
+		"find": "\tconst base = requested ?? configured;\n\treturn restored ? stricterMode(base, restored) : base;",
+		"replace": "\tif (requested) return requested;\n\treturn restored ? stricterMode(restored, configured) : configured;",
+		"expect": "is never looser than the mode the session was left in"
+	},
+	{
+		"name": "a session file can loosen the mode",
+		"file": "extensions/shared/modes.ts",
+		"find": "\treturn restored ? stricterMode(base, restored) : base;",
+		"replace": "\treturn restored ?? base;",
+		"expect": "is not loosened by what a session file says"
+	},
+	{
+		"name": "the mode a session was left in is not looked at when it starts",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn startingMode(requested, config.defaultMode, restoredMode(ctx));",
+		"replace": "\t\treturn startingMode(requested, config.defaultMode, undefined);",
+		"expect": "starts no looser than it was left, even when the launch flag is given again",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "pi driven by another program is taken for pi's terminal",
+		"file": "extensions/shared/env.ts",
+		"find": "\treturn facts.isPi && !facts.electron && facts.terminal && !facts.subagent;",
+		"replace": "\treturn facts.isPi && !facts.subagent;",
+		"expect": "does not when pi is driven by another program, embedded in one, or is a subagent"
+	},
+	{
+		"name": "a subagent is taken for pi's terminal",
+		"file": "extensions/shared/env.ts",
+		"find": "\treturn facts.isPi && !facts.electron && facts.terminal && !facts.subagent;",
+		"replace": "\treturn facts.isPi && !facts.electron && facts.terminal;",
+		"expect": "does not when pi is driven by another program, embedded in one, or is a subagent"
+	},
+	{
+		"name": "a plan is approved without being in the dialog",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (!isPiTerminal()) {\n\t\t\t\tconst shown = await lastPage(ctx, question, visible(params.plan));",
+		"replace": "\t\t\tif (isSubagent()) {\n\t\t\t\tconst shown = await lastPage(ctx, question, visible(params.plan));",
+		"expect": "carries the plan the user is asked to approve",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a question that was closed is reported as a refusal by the user",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn refusal(ctx, choice === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
+		"replace": "\t\treturn refusal(ctx, action === \"feedback\" ? \"feedback\" : \"deny\");",
+		"expect": "tells the model that a question was closed, not that the user refused",
+		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
 	}
