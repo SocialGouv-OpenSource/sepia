@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "playwright": {
-      "command": "npx",
-      "args": ["-y", "@playwright/mcp@0.0.85"],
+      "command": "node",
+      "args": ["<pi-claw>/node_modules/@playwright/mcp/cli.js"],
       "exposure": "deferred",
       "description": "Drive a real browser: open pages, click, type, take snapshots and screenshots, read console and network activity"
     }

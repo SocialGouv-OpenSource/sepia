@@ -72,6 +72,12 @@ tasks:
   update:
     desc: Update pi and the model catalog, then re-apply the defaults
     cmds:
-      - pi update
-      - pi update --models
+      # The one place where pi is meant to reach pi.dev: offline switches of the shell are lifted.
+      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK pi update
+      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK pi update --models
       - task: apply
+
+  egress:
+    desc: Show which hosts pi contacts on its own at startup (none expected); `-- --online` shows what the offline switch prevents
+    cmds:
+      - node scripts/egress.mjs {{.CLI_ARGS}}

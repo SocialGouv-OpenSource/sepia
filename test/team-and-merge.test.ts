@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -204,6 +204,15 @@ describe("applying the defaults to an agent directory", () => {
 		const run = apply(agentDir);
 		assert.equal(run.status, 0, run.stderr);
 		assert.equal(loadConfig(userConfigPath(agentDir), undefined).lockdown, false);
+	});
+
+	it("starts the bundled MCP servers from this checkout, with nothing to fetch", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		assert.equal(apply(agentDir).status, 0);
+		const servers = JSON.parse(readFileSync(path.join(agentDir, "mcp.json"), "utf8")).mcpServers as Record<string, { command: string; args: string[] }>;
+		assert.equal(servers.playwright.command, "node");
+		assert.equal(servers.playwright.args[0], path.join(import.meta.dirname, "..", "node_modules", "@playwright", "mcp", "cli.js"));
+		assert.equal(existsSync(servers.playwright.args[0]), true);
 	});
 
 	it("says so, and fails, when the user's rule file is one the loader refuses", () => {

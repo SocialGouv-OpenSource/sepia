@@ -617,5 +617,42 @@
 		"find": "\t\t\t// One file that cannot be read must not take every other agent down with it.\n",
 		"replace": "\t\t\tthrow error;\n",
 		"expect": "reports a file that cannot be parsed and still loads the others"
+	},
+	{
+		"name": "pi is left to reach out at startup",
+		"file": "extensions/offline.ts",
+		"find": "\tprocess.env.PI_OFFLINE ??= \"1\";\n",
+		"replace": "",
+		"expect": "is nothing at an interactive start with the shipped defaults",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent does not inherit the offline switch",
+		"file": "extensions/offline.ts",
+		"find": "\tprocess.env.PI_OFFLINE ??= \"1\";\n",
+		"replace": "\tif (process.stdout.isTTY) process.env.PI_OFFLINE ??= \"1\";\n",
+		"expect": "is nothing when a subagent starts",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the online switch is ignored",
+		"file": "extensions/offline.ts",
+		"find": "\tif (process.env.PI_CLAW_ONLINE) return;\n",
+		"replace": "",
+		"expect": "is pi's own behaviour again when the switch is turned off",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the path of the checkout is not put into the MCP defaults",
+		"file": "scripts/apply.ts",
+		"find": "\t\tprepare: withRepoRoot,\n",
+		"replace": "",
+		"expect": "starts the bundled MCP servers from this checkout"
 	}
 ]

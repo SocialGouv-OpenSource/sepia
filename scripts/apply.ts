@@ -48,6 +48,14 @@ interface Target {
 	prepare?: (defaults: Json) => Json;
 }
 
+/** Replace `<pi-claw>` by the path of this checkout in every string of a value. */
+function withRepoRoot(value: Json): Json {
+	if (typeof value === "string") return value.replaceAll("<pi-claw>", repoRoot);
+	if (Array.isArray(value)) return value.map(withRepoRoot);
+	if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withRepoRoot(entry)]));
+	return value;
+}
+
 const targets: Target[] = [
 	{
 		source: "config/settings.json",
@@ -56,7 +64,14 @@ const targets: Target[] = [
 		// The package is this checkout: pi loads it from here, so edits apply on /reload.
 		prepare: (defaults) => ({ ...(defaults as { [key: string]: Json }), packages: [repoRoot] }),
 	},
-	{ source: "config/mcp.json", destination: "mcp.json", options: { unitPaths: ["mcpServers"] } },
+	{
+		source: "config/mcp.json",
+		destination: "mcp.json",
+		options: { unitPaths: ["mcpServers"] },
+		// Servers that ship with this checkout are started from it: `<pi-claw>` stands for its
+		// path. Nothing is fetched when a session starts, unlike with npx.
+		prepare: withRepoRoot,
+	},
 	{ source: "config/models.json", destination: "models.json", options: { unitPaths: ["providers"] } },
 	{ source: "config/keybindings.json", destination: "keybindings.json" },
 	{

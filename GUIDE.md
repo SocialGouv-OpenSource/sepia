@@ -301,6 +301,44 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 | `/mcp` | gérer les serveurs MCP |
 | `/skill:pi-claw` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
 
+## Ce qui sort du poste
+
+pi-claw fait en sorte que pi ne contacte personne de lui-même. Le vérifier :
+
+```bash
+task egress
+```
+
+lance pi derrière un proxy local qui ne laisse rien sortir et liste chaque tentative de
+connexion. Au démarrage interactif, il n'y en a aucune. `task egress -- --online` montre ce
+que pi ferait sans pi-claw : vérification de version et catalogues de modèles sur `pi.dev`.
+
+| Ce qui est coupé | Comment |
+|---|---|
+| vérification de version, catalogues de modèles, ping d'installation vers `pi.dev` | `PI_OFFLINE` posé au chargement de pi-claw ; `enableInstallTelemetry` et `enableAnalytics` à `false` |
+| aller-retour au registre npm à chaque session (serveur Playwright) | le serveur est lancé depuis ce dépôt (version épinglée), plus par `npx` |
+| notification de mise à jour et audit de npm | `.npmrc` du dépôt |
+
+Ce que pi-claw ne peut pas couper :
+
+- les requêtes vers le provider de modèles que tu as choisi : elles portent le contenu de la
+  conversation, donc le chemin du projet, un `User-Agent` `pi/<version>`, et chez Codex et
+  OpenCode l'identifiant de session ; le renouvellement des jetons de connexion va au
+  service d'authentification du provider ;
+- un pi lancé en mode RPC par un autre programme (une interface graphique) demande ses
+  catalogues à `pi.dev` avant de charger pi-claw : mets `PI_OFFLINE=1` dans l'environnement
+  de ce programme ;
+- devbox envoie de la télémétrie : `export DO_NOT_TRACK=1` dans ton profil shell la coupe ;
+- le navigateur que Playwright ouvre est ton Chrome, avec son trafic propre.
+
+Ne sortent que sur ta commande : `/share`, `/bug`, `/login`, `web_fetch` et `web_search`, et
+`task update`, qui est le seul endroit où pi va chercher sa nouvelle version et le catalogue
+de modèles. pi renvoie aussi de lui-même la dernière requête à ton provider pour garder son
+cache chaud (`cacheWarming`) : rien ne part vers un tiers, mais mets `"cacheWarming": "off"`
+dans `~/.pi/agent/settings.json` si tu ne le veux pas.
+
+Pour laisser pi se comporter comme sans pi-claw le temps d'une session : `PI_CLAW_ONLINE=1 pi`.
+
 ## Maintenance
 
 ```bash

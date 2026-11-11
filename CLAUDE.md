@@ -14,6 +14,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `extensions/permissions/` | modes, rules, bash analysis, decision engine, classifier |
 | `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, `web_fetch`, `web_search` |
+| `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it |
 | `agents/` | built-in agent definitions |
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
@@ -27,11 +28,12 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 549 unit tests, 87 real pi sessions); the 124
-mutations of `test/mutations.mjs` killed (122 in one full pass, the two survivors after their
-fix, each run on its own); the TUI driven through tmux (mode cycling, permission dialog and
+Verified here: `task check` green (types, 550 unit tests, 90 real pi sessions); the 128
+mutations of `test/mutations.mjs` killed (122 in one full pass, the others run on their own
+after the fix or the feature that brought them); the TUI driven through tmux (mode cycling, permission dialog and
 its pages, subagent rendering); `pi mcp list` connecting Playwright; one search and one fetch
-through the web tools on the live network.
+through the web tools on the live network; `task egress`: no connection attempt at an
+interactive start, where pi alone makes six (pi.dev, the npm registry).
 
 Not verified, because no credentials were available:
 - the classifier prompt against a real model: only the plumbing is proven, with a scripted judge;
@@ -147,6 +149,8 @@ Known and still open:
 - In an e2e script, `echo` repeats the latest user-side text, which for a subagent is its task. `echoResult` repeats the latest tool result.
 - pi prepares every tool call of an assistant message before it runs the first one. A hook cannot wait for an earlier call of the same batch: it would never come.
 - `PI_OFFLINE` set to any value, `0` included, means offline.
+- In RPC mode pi asks pi.dev for model catalogs before it loads any package: `extensions/offline.ts` is too late for a pi that another program starts. Subagents inherit the variable from the session that starts them.
+- The e2e harness sets `PI_OFFLINE=1` for every session; `test/e2e/egress.e2e.ts` removes it to see what would leave.
 
 ## Working on it
 

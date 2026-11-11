@@ -2,5 +2,6 @@
   "$schema": "https://pi.dev/schemas/settings.schema.json",
   "defaultTools": ["+grep", "+find", "+ls", "+codemode", "+tool_search"],
   "defaultProjectTrust": "ask",
-  "enableInstallTelemetry": false
+  "enableInstallTelemetry": false,
+  "enableAnalytics": false
 }
