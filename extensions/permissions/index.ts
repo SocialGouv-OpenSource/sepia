@@ -45,6 +45,7 @@ import {
 	userConfigPath,
 } from "./config.ts";
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
+import { PACKAGE_RUNNERS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { withoutDeniedLines } from "./grep-filter.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
@@ -119,6 +120,12 @@ const ASKED_BEHIND_AN_UNASKED_CHANGE =
 const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 /** How many modules are followed from one that a setting names. */
 const MAX_IMPORTED_MODULES = 200;
+
+/** A settings or MCP file larger than this is not one a person or a tool wrote: it is not read, and the session does not start. */
+const LARGEST_CONFIGURATION = 4 << 20;
+
+/** The most values looked at in one configuration file. */
+const MOST_VALUES = 200_000;
 /** A full-output file of pi's bash tool: `<tmp>/pi-bash-<hex>.log`. */
 const BASH_OUTPUT_FILE = /^pi-bash-[0-9a-f]+\.log$/;
 
@@ -265,9 +272,10 @@ export default function (pi: ExtensionAPI) {
 				"**/.agents/skills/**",
 				"**/.git/**",
 				...CONTEXT_FILES.map((name) => `**/${name}`),
-				...referencedResources,
 				...(team ? [`${realOrSelf(team)}/**`] : []),
 			],
+			// What that configuration names: the code pi loads or starts next time.
+			namedPaths: referencedResources,
 		};
 	}
 
@@ -278,21 +286,62 @@ export default function (pi: ExtensionAPI) {
 	 */
 	function codeAt(place: string, root: string): string[] {
 		const globs = [place, `${place}/**`];
-		const isFile = statSync(place, { throwIfNoEntry: false })?.isFile() === true;
 		const folder = path.dirname(place);
 		const holdsEverything = [root, os.homedir()].some((wide) => wide === folder || wide.startsWith(folder === "/" ? "/" : `${folder}/`));
-		if (isFile && !holdsEverything) globs.push(`${folder}/**`);
+		if (isFile(place) && !holdsEverything) globs.push(`${folder}/**`);
 		return globs;
 	}
 
-	/** A JSON file as an object, or undefined when there is none or pi itself could not read it. */
+	/**
+	 * A JSON file as an object, or undefined when there is none or pi itself could not read
+	 * it. Something that is no regular file (a pipe would never end) is not read. A file too
+	 * large to be read here is one pi may still read: that stops the start.
+	 */
 	function jsonObject(file: string): Record<string, unknown> | undefined {
+		let size: number;
+		try {
+			const stats = statSync(file);
+			if (!stats.isFile()) return undefined;
+			size = stats.size;
+		} catch {
+			return undefined;
+		}
+		if (size > LARGEST_CONFIGURATION) throw new Error(`${file} is too large to be read for the code it names`);
 		try {
 			const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
 			return isRecord(parsed) ? parsed : undefined;
 		} catch {
 			return undefined;
 		}
+	}
+
+	/** Every string under a value, however deep it is nested. More values than a configuration holds stop the start. */
+	function stringsUnder(value: unknown, file: string): string[] {
+		const found: string[] = [];
+		const pending: unknown[] = [value];
+		for (let seen = 0; pending.length > 0; seen++) {
+			if (seen > MOST_VALUES) throw new Error(`${file} holds more values than are read for the code they name`);
+			const next = pending.pop();
+			if (typeof next === "string") found.push(next);
+			else if (Array.isArray(next)) for (const inner of next) pending.push(inner);
+			else if (isRecord(next)) for (const inner of Object.values(next)) pending.push(inner);
+		}
+		return found;
+	}
+
+	/** Every MCP server a configuration declares: an object with a command or an address, at any depth. */
+	function serversIn(config: Record<string, unknown>, file: string): Record<string, unknown>[] {
+		const found: Record<string, unknown>[] = [];
+		const pending: unknown[] = [config];
+		for (let seen = 0; pending.length > 0; seen++) {
+			if (seen > MOST_VALUES) throw new Error(`${file} holds more values than are read for the code they name`);
+			const next = pending.pop();
+			if (Array.isArray(next)) for (const inner of next) pending.push(inner);
+			if (!isRecord(next)) continue;
+			if (typeof next.command === "string" || typeof next.url === "string") found.push(next);
+			else for (const inner of Object.values(next)) pending.push(inner);
+		}
+		return found;
 	}
 
 	/** The extensions given on pi's own command line. */
@@ -305,62 +354,43 @@ export default function (pi: ExtensionAPI) {
 		return globs;
 	}
 
-	/** Whether a directory holds code that something may be told to run: a script or a manifest right inside it. */
-	function holdsCode(directory: string): boolean {
-		try {
-			return readdirSync(directory).some((name) => /\.(?:[cm]?[jt]sx?|py|sh|rb|pl|php|lua|go|rs)$|^(?:package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Makefile)$/.test(name));
-		} catch {
-			return false;
-		}
-	}
-
 	/**
-	 * Every local path a configuration file mentions, as globs. A file of settings names code in
-	 * more ways than can be listed by key: a command line in a string, the value of an option
-	 * or of a variable, a directory to work in, a list under a key pi adds later. So every
-	 * string of the file is read, under any key, cut into words as a shell would and at `=`,
-	 * and each word is tried as a path from every directory the file could mean it from. What
-	 * exists is protected: a file with the folder its neighbours are in, a directory with
-	 * what it holds. `everyDirectory` is for pi's own settings, where a directory is a place
-	 * resources are loaded from; elsewhere a directory counts when it holds code.
+	 * Every local path a configuration file names for something pi loads or starts, as globs.
+	 * Only the keys pi reads such a thing from are read (`configuration-keys.ts`): the settings
+	 * that name a program or a place of resources, and of an MCP server its command line. There
+	 * a name comes in more ways than can be listed: in a string of several words, as the value
+	 * of an option or of a variable, as the directory to start in. So every string under those
+	 * keys is cut into words as a shell would and at `=`, and each word is tried as a path from
+	 * every directory the file could mean it from. What exists is protected: a file with the
+	 * folder its neighbours are in, a directory with what it holds.
 	 */
-	function pathsMentionedIn(file: string, bases: readonly string[], root: string, everyDirectory: boolean): string[] {
+	function pathsMentionedIn(file: string, bases: readonly string[], root: string, kind: "settings" | "servers"): string[] {
 		const config = jsonObject(file);
 		if (!config) return [];
-		const strings: string[] = [];
-		const collect = (value: unknown): void => {
-			if (typeof value === "string") strings.push(value);
-			else if (Array.isArray(value)) value.forEach(collect);
-			else if (isRecord(value)) Object.values(value).forEach(collect);
-		};
-		collect(config);
-		// pi replaces `${NAME}` and `$NAME` by the variable of its environment: both readings are kept.
-		const replaced = strings.flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
+		const servers = kind === "servers" ? serversIn(config, file) : [];
+		const strings =
+			kind === "settings"
+				? SETTINGS_THAT_NAME_CODE.flatMap((key) => stringsUnder(config[key], file))
+				: servers.flatMap((server) => SERVER_KEYS_THAT_NAME_CODE.flatMap((key) => stringsUnder(server[key], file)));
+		// pi runs a value that starts with `!` as a command, and replaces `${NAME}` and `$NAME`
+		// by the variable of its environment: both readings are kept.
+		const replaced = strings.map((text) => text.replace(/^!/, "")).flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
 		const words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
 			(word) => word !== "" && word.length < 1024 && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(word) && !/^[!+-]/.test(word),
 		);
-		// What a server is given after the program it runs is what it works on: a folder
-		// there is the project's own, not code of the server. A folder a server loads code
-		// from by itself is not known to be one.
+		// What a server known to work on the folders it is given is given after its name is
+		// the project's own, not code of the server. Any other program may be a launcher, and
+		// the folder after it what it starts.
 		const worksOn = new Set<string>();
-		const servers = (value: unknown): void => {
-			if (Array.isArray(value)) value.forEach(servers);
-			if (!isRecord(value)) return;
-			if (typeof value.command === "string" && Array.isArray(value.args)) {
-				const args: unknown[] = value.args;
-				let program = false;
-				args.forEach((arg, index) => {
-					if (typeof arg !== "string" || arg.startsWith("-")) return;
-					// What follows an option may be its value: it is not taken for something to work on.
-					const before = index > 0 ? args[index - 1] : undefined;
-					if (typeof before === "string" && before.startsWith("-") && !before.includes("=") && before !== "-y" && before !== "--yes") return;
-					if (program) worksOn.add(arg);
-					program = true;
-				});
-			}
-			Object.values(value).forEach(servers);
-		};
-		if (!everyDirectory) servers(config);
+		for (const server of servers) {
+			const args = Array.isArray(server.args) ? server.args.filter((arg): arg is string => typeof arg === "string") : [];
+			const command = path.basename(String(server.command));
+			const known = (word: string) => SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS.includes(word.replace(/(?<=.)@[^@/]*$/, ""));
+			// The server itself, or the package a runner is told to fetch: the first word after the runner's options.
+			const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !arg.startsWith("-")) : undefined;
+			if (named === undefined || (named >= 0 && !known(args[named]))) continue;
+			for (const arg of args.slice(named + 1)) worksOn.add(arg);
+		}
 		const at = (word: string, base: string): { place: string; directory: boolean; missing: boolean } | undefined => {
 			let place: string;
 			try {
@@ -394,11 +424,16 @@ export default function (pi: ExtensionAPI) {
 		for (const word of words) {
 			for (const base of from) {
 				const found = at(word, base);
-				if (!found || wide(found.place)) continue;
+				if (!found) continue;
+				if (wide(found.place)) {
+					// The project itself, or what holds it, cannot be kept from the agent: what a
+					// runtime starts from the project is, with what that imports.
+					if (kind === "servers" && found.place === root) globs.push(...entriesOf(root).flatMap((entry) => moduleAt(entry, root)));
+					continue;
+				}
 				if (found.missing) globs.push(found.place, `${found.place}/**`);
 				else if (!found.directory) globs.push(...moduleAt(found.place, root));
-				else if (worksOn.has(word)) continue;
-				else if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));
+				else if (!worksOn.has(word)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));
 			}
 		}
 		return [...new Set(globs)];
@@ -414,7 +449,18 @@ export default function (pi: ExtensionAPI) {
 
 	/** The files pi or node start from in a directory: its index, and what its package.json names. */
 	function entriesOf(directory: string): string[] {
-		const found = ["index.ts", "index.js", "index.mjs", "index.cjs"].map((name) => path.join(directory, name)).filter(isFile);
+		const found = ["index.ts", "index.js", "index.mjs", "index.cjs", "__main__.py", "main.py"].map((name) => path.join(directory, name)).filter(isFile);
+		// A Go program is every source file of its directory.
+		try {
+			found.push(
+				...readdirSync(directory)
+					.filter((name) => name.endsWith(".go"))
+					.map((name) => path.join(directory, name))
+					.filter(isFile),
+			);
+		} catch {
+			// Not a directory that can be listed: nothing starts from it.
+		}
 		const manifest = jsonObject(path.join(directory, "package.json"));
 		if (manifest) {
 			const named: unknown[] = [
@@ -462,7 +508,7 @@ export default function (pi: ExtensionAPI) {
 			for (const match of source.matchAll(/(?:from|import|require)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
 				const target = path.resolve(path.dirname(file), match[1]);
 				const candidates = [target, ...[".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".json"].map((extension) => `${target}${extension}`), ...["index.ts", "index.js", "index.mjs"].map((name) => path.join(target, name))];
-				const found = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
+				const found = candidates.find((candidate) => isFile(candidate));
 				if (found) pending.push(realOrSelf(found));
 			}
 		}
@@ -496,12 +542,12 @@ export default function (pi: ExtensionAPI) {
 		const agentDir = realOrSelf(getAgentDir());
 		const projectDir = path.join(root, CONFIG_DIR_NAME);
 		const projectResources = [
-			...pathsMentionedIn(path.join(projectDir, "settings.json"), [projectDir, root, ctx.cwd], root, true),
-			...pathsMentionedIn(path.join(projectDir, "mcp.json"), [root, ctx.cwd, projectDir], root, false),
+			...pathsMentionedIn(path.join(projectDir, "settings.json"), [projectDir, root, ctx.cwd], root, "settings"),
+			...pathsMentionedIn(path.join(projectDir, "mcp.json"), [root, ctx.cwd, projectDir], root, "servers"),
 		];
 		referencedResources = [
-			...pathsMentionedIn(path.join(agentDir, "settings.json"), [agentDir, root, ctx.cwd], root, true),
-			...pathsMentionedIn(path.join(agentDir, "mcp.json"), [root, ctx.cwd, agentDir], root, false),
+			...pathsMentionedIn(path.join(agentDir, "settings.json"), [agentDir, root, ctx.cwd], root, "settings"),
+			...pathsMentionedIn(path.join(agentDir, "mcp.json"), [root, ctx.cwd, agentDir], root, "servers"),
 			...projectResources,
 			...extensionsOnCommandLine(ctx.cwd, root),
 			// The extensions pi finds by itself import code too, from anywhere in the project.

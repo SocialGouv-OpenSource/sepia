@@ -762,6 +762,7 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		"tools6/hook.js": "// named through a variable pi replaces\n",
 		// What a server is given to work on: a folder of the project's own code.
 		"datadir/code.js": "// data for the server\n",
+		"otherdir/x.js": "// given to a server nothing is known of\n",
 	};
 	const settings = {
 		extensions: ["../ext/index.ts", "../extdir"],
@@ -786,13 +787,14 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		preload: { command: "node", args: ["--require", "./tools5/preload", "mcp/server.mjs"] },
 		package: { command: "npx", args: ["-y", "localserver"] },
 		interpolated: { command: "node", args: ["mcp/server.mjs"], env: { NODE_OPTIONS: "--require ${PI_CODING_AGENT_DIR}/../project/tools6/hook.js" } },
-		files: { command: "npx", args: ["-y", "some-files-server", "datadir"] },
+		files: { command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "datadir"] },
+		unknown: { command: "npx", args: ["-y", "some-files-server", "otherdir"] },
 	};
 	const written = [
 		"ext/lib.ts", "shared/util.ts", "plug/node_modules/dep/index.js", "shell/sh", "prefix/env.sh", "npmw/npm-wrapper.js", "skills-dir/a/SKILL.md", "mcp/server.mjs",
 		"dirserver/index.js", "shx/x.js", "hook/hook.js", "pre/pre.mjs", "pyserver/server.py", "pysrc/mod.py", "cli/extra.ts", "deep/bin/run.mjs",
 		"shared2/util.ts", "shared3/util.ts", "shared4/x.ts", "tools2/server.js", "tools3/pyserver.py", "tools4/inline.js", "tools5/preload.js", "node_modules/localserver/cli.js",
-		"tools6/hook.js",
+		"tools6/hook.js", "otherdir/x.js",
 	];
 
 	it("asks before a write to any of it, however the configuration names it", async () => {
@@ -811,8 +813,8 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		});
 		const asked = run.dialogs.map((dialog) => written.find((file) => dialog.title.includes(file)));
 		assert.deepEqual(asked, written);
-		for (const dialog of run.dialogs) assert.match(dialog.title, /agent's own configuration/);
-		// The rest of the project is free, a folder a server is only given to work on included.
+		for (const dialog of run.dialogs) assert.match(dialog.title, /Changes what the agent's configuration names/);
+		// The rest of the project is free, a folder given to a server known to work on what it is given included.
 		assert.equal(existsSync(path.join(run.sandbox.project, "src", "free.ts")), true);
 		assert.equal(existsSync(path.join(run.sandbox.project, "datadir", "new.js")), true);
 	});
@@ -827,7 +829,7 @@ describe("a package a server is started from by its name alone", () => {
 			answer: () => "Refuser",
 		});
 		assert.equal(run.dialogs.length, 1);
-		assert.match(run.dialogs[0].title, /agent's own configuration/);
+		assert.match(run.dialogs[0].title, /Changes what the agent's configuration names/);
 	});
 });
 

@@ -13,7 +13,7 @@
  * also has what it allows dropped, and the session is locked down until it is fixed.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { isMode, type Mode } from "../shared/modes.ts";
 
@@ -139,9 +139,16 @@ function stringList(value: unknown, field: string, file: string): string[] {
 	return value as string[];
 }
 
+/** A rule file larger than this is not one a person wrote. */
+const LARGEST_RULE_FILE = 1 << 20;
+
 function readJsonObject(file: string): Record<string, unknown> {
 	let parsed: unknown;
 	try {
+		// A pipe or a device in the place of the file would never end, or never stop.
+		const stats = statSync(file);
+		if (!stats.isFile()) throw new Error("not a regular file");
+		if (stats.size > LARGEST_RULE_FILE) throw new Error("too large to be a rule file");
 		parsed = JSON.parse(readFileSync(file, "utf8"));
 	} catch (error) {
 		throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);

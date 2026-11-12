@@ -443,8 +443,8 @@
 	{
 		"name": "code named by the settings is not protected",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\t...referencedResources,\n",
-		"replace": "",
+		"find": "\t\t\tnamedPaths: referencedResources,\n",
+		"replace": "\t\t\tnamedPaths: [],\n",
 		"expect": "asks before writing code that the project's settings load from outside .pi",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1191,7 +1191,7 @@
 	{
 		"name": "only the file a setting names is code",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (isFile && !holdsEverything) globs.push(`${folder}/**`);",
+		"find": "\t\tif (isFile(place) && !holdsEverything) globs.push(`${folder}/**`);",
 		"replace": "\t\tvoid holdsEverything;",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
@@ -1545,16 +1545,6 @@
 		"expect": "are called by no module but the one that gives each question its turn"
 	},
 	{
-		"name": "a path is looked for under the keys this knows only",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\tcollect(config);",
-		"replace": "\t\tfor (const key of [\"extensions\", \"packages\"]) collect(config[key]);",
-		"expect": "asks before a write to any of it, however the configuration names it",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
-	},
-	{
 		"name": "a word of a command line is not a path",
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\tconst words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\\s\"'=,;:]+/)]))].filter(",
@@ -1577,7 +1567,7 @@
 	{
 		"name": "a folder that holds code is not code",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\telse if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));\n",
+		"find": "\t\t\t\telse if (!worksOn.has(word)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));\n",
 		"replace": "",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
@@ -2372,8 +2362,8 @@
 	{
 		"name": "a variable pi replaces in a configuration is read as written",
 		"file": "extensions/permissions/index.ts",
-		"find": "const replaced = strings.flatMap((text) => [text, text.replace(/\\$\\{(\\w+)\\}|\\$(\\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? \"\"] ?? \"\")]);",
-		"replace": "const replaced = strings;",
+		"find": "const replaced = strings.map((text) => text.replace(/^!/, \"\")).flatMap((text) => [text, text.replace(/\\$\\{(\\w+)\\}|\\$(\\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? \"\"] ?? \"\")]);",
+		"replace": "const replaced = strings.map((text) => text.replace(/^!/, \"\"));",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2412,12 +2402,9 @@
 	{
 		"name": "a folder a server is only given to work on is taken for its code",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\telse if (worksOn.has(word)) continue;\n",
+		"find": "\t\t\tfor (const arg of args.slice(named + 1)) worksOn.add(arg);\n",
 		"replace": "",
-		"expect": "asks before a write to any of it, however the configuration names it",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
+		"expect": "is the folder a server known to work on what it is given is given: that one stays the project's"
 	},
 	{
 		"name": "the packages of a project count only when a word of its configuration is a path",
@@ -2769,5 +2756,138 @@
 		"find": "!isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
 		"replace": "isReadOnlyInvocation(words);",
 		"expect": "still covers every invocation of a command that does more than read"
+	},
+	{
+		"name": "every word of the settings is tried as a path",
+		"file": "extensions/permissions/index.ts",
+		"find": "? SETTINGS_THAT_NAME_CODE.flatMap((key) => stringsUnder(config[key], file))",
+		"replace": "? stringsUnder(config, file)",
+		"expect": "is not a path: a setting that names a provider, a theme, a model"
+	},
+	{
+		"name": "every word of a server's entry is tried as a path",
+		"file": "extensions/permissions/index.ts",
+		"find": ": servers.flatMap((server) => SERVER_KEYS_THAT_NAME_CODE.flatMap((key) => stringsUnder(server[key], file)));",
+		"replace": ": stringsUnder(config, file);",
+		"expect": "is not a path: the description of a server, in the configuration this package installs"
+	},
+	{
+		"name": "a header pi runs as a command names nothing",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "[\"command\", \"args\", \"env\", \"cwd\", \"headers\", \"oauth\"]",
+		"replace": "[\"command\", \"args\", \"env\", \"cwd\", \"oauth\"]",
+		"expect": "is asked about before it is written when pi runs it for a value: a header, a variable, a client secret"
+	},
+	{
+		"name": "a client secret pi runs as a command names nothing",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "[\"command\", \"args\", \"env\", \"cwd\", \"headers\", \"oauth\"]",
+		"replace": "[\"command\", \"args\", \"env\", \"cwd\", \"headers\"]",
+		"expect": "is asked about before it is written when pi runs it for a value: a header, a variable, a client secret"
+	},
+	{
+		"name": "the extensions the settings name are not looked at",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "\"selfUpdateCommand\", \"packages\", \"extensions\", \"skills\"",
+		"replace": "\"selfUpdateCommand\", \"packages\", \"skills\"",
+		"expect": "is still a path under a key pi loads from"
+	},
+	{
+		"name": "what is put in front of every shell command is not looked at",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "[\"externalEditor\", \"shellPath\", \"shellCommandPrefix\", \"npmCommand\"",
+		"replace": "[\"externalEditor\", \"shellPath\", \"npmCommand\"",
+		"expect": "is still a path under a key pi loads from"
+	},
+	{
+		"name": "a value pi runs as a command is read with its mark",
+		"file": "extensions/permissions/index.ts",
+		"find": "strings.map((text) => text.replace(/^!/, \"\")).flatMap(",
+		"replace": "strings.flatMap(",
+		"expect": "is asked about before it is written when pi runs it for a value: a header, a variable, a client secret"
+	},
+	{
+		"name": "a server reached by an address names nothing started here",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (typeof next.command === \"string\" || typeof next.url === \"string\") found.push(next);",
+		"replace": "if (typeof next.command === \"string\") found.push(next);",
+		"expect": "is asked about before it is written when pi runs it for a value: a header, a variable, a client secret"
+	},
+	{
+		"name": "a folder after a package nothing is known of is what it works on",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (named === undefined || (named >= 0 && !known(args[named]))) continue;",
+		"replace": "if (named === undefined) continue;",
+		"expect": "is asked about before it is written, whatever starts it: npx -y tsx ./server"
+	},
+	{
+		"name": "a folder a server is given is what it works on, whatever the server",
+		"file": "extensions/permissions/index.ts",
+		"find": "const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !arg.startsWith(\"-\")) : undefined;",
+		"replace": "const named = -1 as number | undefined;",
+		"expect": "is asked about before it is written, whatever starts it: go run ./cmd/server"
+	},
+	{
+		"name": "a folder a server is given is its code only when it looks like code",
+		"file": "extensions/permissions/index.ts",
+		"find": "else if (!worksOn.has(word)) globs.push(found.place,",
+		"replace": "else if (!worksOn.has(word) && isFile(path.join(found.place, \"index.js\"))) globs.push(found.place,",
+		"expect": "is asked about before it is written, whatever starts it: a launcher nobody has heard of"
+	},
+	{
+		"name": "the project a server starts is left alone",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\t\tif (kind === \"servers\" && found.place === root) globs.push(...entriesOf(root).flatMap((entry) => moduleAt(entry, root)));\n",
+		"replace": "",
+		"expect": "is asked about before it is written, whatever starts it: node . (the project itself)"
+	},
+	{
+		"name": "a Go program starts from no file",
+		"file": "extensions/permissions/index.ts",
+		"find": ".filter((name) => name.endsWith(\".go\"))",
+		"replace": ".filter((name) => name.endsWith(\".never\"))",
+		"expect": "is asked about before it is written, whatever starts it: go run . (the project itself)"
+	},
+	{
+		"name": "a Python program starts from no file",
+		"file": "extensions/permissions/index.ts",
+		"find": "\"index.cjs\", \"__main__.py\", \"main.py\"]",
+		"replace": "\"index.cjs\"]",
+		"expect": "is asked about before it is written, whatever starts it: python . (the project itself)"
+	},
+	{
+		"name": "a pipe in the place of a configuration is read to its end",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (!stats.isFile()) return undefined;\n",
+		"replace": "",
+		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
+	},
+	{
+		"name": "a pipe in the place of the rules is read to its end",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\tif (!stats.isFile()) throw new Error(\"not a regular file\");\n",
+		"replace": "",
+		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
+	},
+	{
+		"name": "a configuration too large to be read is passed over",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (size > LARGEST_CONFIGURATION) throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"replace": "",
+		"expect": "does not start where a configuration is too large to be read for the code it names: nothing runs"
+	},
+	{
+		"name": "an import that cannot be looked at stops the start",
+		"file": "extensions/permissions/index.ts",
+		"find": "const found = candidates.find((candidate) => isFile(candidate));",
+		"replace": "const found = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());",
+		"expect": "ends, and leaves the session able to work: an import of a name too long to be one"
+	},
+	{
+		"name": "what the configuration names may be changed without a question",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (named) {\n",
+		"replace": "\t\tif (false as boolean) {\n",
+		"expect": "is asked about before it is written, whatever starts it: node ./server"
 	}
 ]

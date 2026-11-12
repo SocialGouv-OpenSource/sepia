@@ -1,0 +1,92 @@
+/**
+ * The permission extension loaded with a pi that records what it is asked, in a project and
+ * an agent directory of its own on disk. The decisions are the extension's: `tool_call` is
+ * its real handler, the files are real.
+ */
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+type Handler = (event: unknown, ctx: unknown) => unknown;
+
+export interface Loaded {
+	handlers: Map<string, Handler>;
+	/** What was notified. */
+	shown: string[];
+	/** The questions put, in order. */
+	dialogs: { title: string; options: string[] }[];
+	ctx: () => unknown;
+}
+
+/** A project and an agent directory under a folder of their own. pi is told of the agent directory by its environment. */
+export function place(): { root: string; project: string; agentDir: string } {
+	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-loaded-"));
+	const project = path.join(root, "project");
+	const agentDir = path.join(root, "agent");
+	mkdirSync(project, { recursive: true });
+	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	process.env.PI_CODING_AGENT_DIR = agentDir;
+	return { root, project, agentDir };
+}
+
+export function files(base: string, contents: Record<string, string>): void {
+	for (const [relative, content] of Object.entries(contents)) {
+		const file = path.join(base, relative);
+		mkdirSync(path.dirname(file), { recursive: true });
+		writeFileSync(file, content);
+	}
+}
+
+let loads = 0;
+
+/** A fresh instance of the extension, started in `project` in the mode given. Every question is refused. */
+export async function load(project: string, mode: string): Promise<Loaded> {
+	// The extension keeps its state in its closure: each load is a module of its own.
+	const { default: permissions } = (await import(`${new URL("../extensions/permissions/index.ts", import.meta.url).href}?load=${loads++}`)) as { default: (pi: unknown) => void };
+	const handlers = new Map<string, Handler>();
+	const entries: unknown[] = [];
+	const pi = new Proxy(
+		{},
+		{
+			get: (_target, name) => {
+				if (name === "on") return (event: string, handler: Handler) => handlers.set(event, handler);
+				if (name === "appendEntry") return (customType: string, data: unknown) => entries.push({ type: "custom", customType, data });
+				if (name === "getAllTools" || name === "getActiveTools") return () => [];
+				if (name === "getFlag") return (flag: string) => (flag === "permission-mode" ? mode : undefined);
+				return () => undefined;
+			},
+		},
+	);
+	permissions(pi);
+	const shown: string[] = [];
+	const dialogs: { title: string; options: string[] }[] = [];
+	const theme = new Proxy({}, { get: () => (...parts: string[]) => parts[parts.length - 1] });
+	const none = async () => undefined;
+	const ui = {
+		theme,
+		notify: (text: string) => shown.push(text),
+		setStatus: () => undefined,
+		setWidget: () => undefined,
+		select: async (title: string, options: string[]) => {
+			dialogs.push({ title, options });
+			return "Refuser";
+		},
+		confirm: none,
+		input: none,
+		editor: none,
+	};
+	const sessionManager = { getSessionFile: () => undefined, getBranch: () => entries };
+	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager });
+	await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx());
+	return { handlers, shown, dialogs, ctx };
+}
+
+/** One call through the extension: whether a question was put, and the reason of a refusal. */
+export async function call(loaded: Loaded, toolName: string, input: Record<string, unknown>): Promise<{ asked: string | undefined; refused: string | undefined }> {
+	const before = loaded.dialogs.length;
+	const toolCallId = `call-${Math.random()}`;
+	const result = (await (loaded.handlers.get("tool_call") as Handler)({ toolName, toolCallId, input }, loaded.ctx())) as { block?: boolean; reason?: string } | undefined;
+	// pi ends every call it prepared: what the extension keeps of this one goes with it.
+	await (loaded.handlers.get("tool_execution_end") as Handler | undefined)?.({ toolName, toolCallId }, loaded.ctx());
+	return { asked: loaded.dialogs.length > before ? loaded.dialogs[loaded.dialogs.length - 1].title : undefined, refused: result?.block ? (result.reason ?? "") : undefined };
+}

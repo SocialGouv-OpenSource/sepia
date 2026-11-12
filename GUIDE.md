@@ -138,22 +138,37 @@ pas lui parler.
   laisse passer.
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
-  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), tout chemin que `settings.json` ou
-  `mcp.json` mentionnent (les tiens et ceux du projet, sous n'importe quelle clé : une
-  extension, un paquet, le script ou le dossier de travail d'un serveur MCP, le shell, la
-  valeur d'une option ou d'une variable) — un fichier avec le dossier où il se trouve et les
-  modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient et ce que
-  son `index` ou son `package.json` fait démarrer —, les extensions que pi trouve seul
-  (`.pi/extensions/`) avec ce qu'elles importent, une extension passée par `--extension`,
-  tout `node_modules` d'un projet qui configure pi, et les commandes git qui réécrivent la
-  configuration du dépôt (`git config`, `git remote`, `git submodule`). Un nom est lu comme
-  son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`, `python3 -m
-  a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Deux limites :
-  un dossier donné à un serveur MCP *après* le programme qu'il lance (`serveur-de-fichiers
-  src`) est ce sur quoi il travaille, pas son code, et reste libre ; et ce qu'un programme
-  charge de lui-même (import dynamique, greffons lus dans un dossier) n'est pas suivi. Si
-  ton serveur charge du code depuis un dossier du projet, ajoute une règle `ask` sur ce
-  dossier (`edit(greffons/**)`).
+  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), et tout ce que cette configuration
+  nomme pour le charger ou le lancer (les tiens et ceux du projet). Dans `settings.json`,
+  ce sont les clés d'où pi charge ou lance quelque chose (une extension, un paquet, des
+  skills, le shell, la commande mise devant chaque commande, l'éditeur) ; dans `mcp.json`,
+  la ligne de commande de chaque serveur (programme, arguments, variables, dossier de
+  travail) et les valeurs que pi exécute quand elles commencent par `!` (un en-tête, une
+  variable, un secret client). Les autres clés ne nomment rien : la description d'un
+  serveur ou le nom d'un fournisseur ne font pas d'un dossier du projet « la configuration
+  de l'agent ». Ce qui est nommé est protégé — un fichier avec le dossier où il se trouve
+  et les modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient et
+  ce que son `index` ou son `package.json` fait démarrer —, de même que les extensions que
+  pi trouve seul (`.pi/extensions/`) avec ce qu'elles importent, une extension passée par
+  `--extension`, tout `node_modules` d'un projet qui configure pi, et les commandes git qui
+  réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`). Un
+  nom est lu comme son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`,
+  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. La
+  question dit alors « Changes what the agent's configuration names ». À savoir :
+  - un dossier que la ligne d'un serveur nomme est tenu pour son code, quel que soit le
+    programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
+    ./serveur`). Seuls les serveurs connus pour travailler sur ce qu'on leur donne (les
+    serveurs de fichiers et git de référence, `@modelcontextprotocol/server-filesystem`,
+    `mcp-server-git`) laissent libre le dossier donné après leur nom. Avec un autre
+    serveur, les éditions dans ce dossier te reviennent ;
+  - quand un serveur lance le projet lui-même (`node .`, `go run .`), seuls ses points
+    d'entrée et ce qu'ils importent par un chemin relatif sont protégés : le reste du
+    projet ne peut pas l'être sans tout te demander ;
+  - ce qu'un programme charge de lui-même n'est pas suivi : un import dynamique, des
+    greffons lus dans un dossier, et les modules qu'un langage nomme autrement que par un
+    chemin relatif (les paquets Go ou Python du reste du projet). Si ton serveur charge du
+    code depuis un dossier du projet, ajoute une règle `ask` sur ce dossier
+    (`edit(greffons/**)`).
 - Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels

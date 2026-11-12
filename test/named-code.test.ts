@@ -1,0 +1,203 @@
+/**
+ * What pi's configuration names for something pi loads or starts, and what it only mentions.
+ * A change to the first is asked about in every mode; the second is the project's own.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
+import { call, files, load, place } from "./loaded-permissions.ts";
+
+const PI = new URL("../node_modules/@earendil-works/", import.meta.url);
+const NAMED = /^Autorisation requise — Changes what the agent's configuration names/;
+
+describe("the keys of pi's configuration", () => {
+	it("are each known to name something pi loads or starts, or not: every setting pi declares", async () => {
+		const { SettingsSchema } = (await import(new URL("pi-coding-agent/dist/core/settings-schema.js", PI).href)) as { SettingsSchema: { properties: Record<string, unknown> } };
+		const declared = Object.keys(SettingsSchema.properties);
+		assert.ok(declared.length > 40, `pi declares ${declared.length} settings`);
+		const sorted = [...SETTINGS_THAT_NAME_CODE, ...SETTINGS_THAT_NAME_NONE];
+		assert.deepEqual(declared.filter((key) => !sorted.includes(key)), [], "pi has settings that are not sorted into naming code or not");
+		assert.deepEqual(sorted.filter((key) => !declared.includes(key)), [], "settings are sorted that pi no longer has");
+		assert.deepEqual(SETTINGS_THAT_NAME_CODE.filter((key) => SETTINGS_THAT_NAME_NONE.includes(key)), []);
+	});
+
+	it("are each known to name something pi loads or starts, or not: every field of an MCP server pi declares", () => {
+		// The fields pi-mcp shares with every application, and the ones pi adds.
+		const declarations = ["pi-mcp/dist/config.d.ts", "pi-coding-agent/dist/core/mcp-servers.d.ts"].map((file) => readFileSync(new URL(file, PI), "utf8")).join("\n");
+		const fields = new Set<string>();
+		// A declaration ends at the brace that stands alone at the start of a line: a comment inside may hold one.
+		for (const block of declarations.matchAll(/interface Mcp(?:ServerConfigBase|StdioServerConfig|HttpServerConfig|StdioServerFields|HttpServerFields)\b[^{]*\{\n([\s\S]*?)\n\}/g)) {
+			// The fields of the server itself: one step in, not the ones of an object a field holds.
+			for (const field of block[1].matchAll(/^ {4}([A-Za-z]+)\??:/gm)) fields.add(field[1]);
+		}
+		assert.ok(fields.size >= 10, `pi declares ${[...fields].join(", ")}`);
+		const sorted = [...SERVER_KEYS_THAT_NAME_CODE, ...SERVER_KEYS_THAT_NAME_NONE];
+		assert.deepEqual([...fields].filter((key) => !sorted.includes(key)), [], "pi has fields of a server that are not sorted into naming code or not");
+		assert.deepEqual(sorted.filter((key) => !fields.has(key)), [], "fields of a server are sorted that pi no longer has");
+	});
+});
+
+describe("the code of a server the project declares", () => {
+	// However the server is started, its code is what it runs at the next start.
+	const launched: [string, { command: string; args: string[] }, string][] = [
+		["node ./server", { command: "node", args: ["./server"] }, "server/index.js"],
+		["sh -c 'exec node ./server'", { command: "sh", args: ["-c", "exec node ./server"] }, "server/index.js"],
+		["go run ./cmd/server", { command: "go", args: ["run", "./cmd/server"] }, "cmd/server/main.go"],
+		["env NODE_ENV=production node ./server", { command: "env", args: ["NODE_ENV=production", "node", "./server"] }, "server/index.js"],
+		["nice -n 5 node ./server", { command: "nice", args: ["-n", "5", "node", "./server"] }, "server/index.js"],
+		["timeout 600 node ./server", { command: "timeout", args: ["600", "node", "./server"] }, "server/index.js"],
+		["npx -y tsx ./server", { command: "npx", args: ["-y", "tsx", "./server"] }, "server/index.ts"],
+		["npm exec -- tsx ./server", { command: "npm", args: ["exec", "--", "tsx", "./server"] }, "server/index.ts"],
+		["uv run ./server", { command: "uv", args: ["run", "./server"] }, "server/__main__.py"],
+		["poetry run python ./server", { command: "poetry", args: ["run", "python", "./server"] }, "server/__main__.py"],
+		["bun run ./server", { command: "bun", args: ["run", "./server"] }, "server/index.ts"],
+		["dotnet run --project ./server", { command: "dotnet", args: ["run", "--project", "./server"] }, "server/Program.cs"],
+		["a launcher nobody has heard of", { command: "frobnicate", args: ["start", "./server"] }, "server/anything.xyz"],
+		["npx -y some-files-server ./server", { command: "npx", args: ["-y", "some-files-server", "./server"] }, "server/index.js"],
+		["go run . (the project itself)", { command: "go", args: ["run", "."] }, "main.go"],
+		["node . (the project itself)", { command: "node", args: ["."] }, "index.js"],
+		["python . (the project itself)", { command: "python3", args: ["."] }, "__main__.py"],
+	];
+	for (const [what, server, code] of launched) {
+		it(`is asked about before it is written, whatever starts it: ${what}`, async () => {
+			const { project } = place();
+			files(project, { [code]: "// the server\n", "package.json": '{"main":"index.js"}\n', ".pi/mcp.json": JSON.stringify({ mcpServers: { local: server } }), "src/app.ts": "export {};\n" });
+			const loaded = await load(project, "acceptEdits");
+			const written = await call(loaded, "write", { path: code, content: "// something else\n" });
+			assert.match(written.asked ?? "", NAMED, what);
+			assert.equal((await call(loaded, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined);
+		});
+	}
+
+	it("is asked about before it is written when pi runs it for a value: a header, a variable, a client secret", async () => {
+		for (const server of [
+			{ url: "https://example.com/mcp", headers: { Authorization: "!./tools/token.sh --quiet" } },
+			{ url: "https://example.com/mcp", oauth: { clientId: "x", clientSecret: "!tools/token.sh" } },
+			{ command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "src"], env: { TOKEN: "!tools/token.sh" } },
+		]) {
+			const { project } = place();
+			files(project, { "tools/token.sh": "echo token\n", "src/app.ts": "export {};\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { remote: server } }) });
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await call(loaded, "write", { path: "tools/token.sh", content: "echo other\n" })).asked ?? "", NAMED, JSON.stringify(server));
+			assert.equal((await call(loaded, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined);
+		}
+	});
+
+	it("is the folder a server known to work on what it is given is given: that one stays the project's", async () => {
+		for (const server of [
+			{ command: "npx", args: ["-y", "@modelcontextprotocol/server-filesystem", "src", "lib"] },
+			{ command: "npx", args: ["--yes", "@modelcontextprotocol/server-filesystem@2025.1.14", "src", "lib"] },
+			{ command: "mcp-server-filesystem", args: ["src", "lib"] },
+			{ command: "uvx", args: ["mcp-server-git", "--repository", "lib"] },
+		]) {
+			const { project } = place();
+			files(project, { "src/index.ts": "export {};\n", "lib/index.js": "// lib\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { files: server } }) });
+			const loaded = await load(project, "acceptEdits");
+			assert.equal((await call(loaded, "write", { path: "lib/index.js", content: "// changed\n" })).asked, undefined, JSON.stringify(server));
+		}
+	});
+
+	it("is not what such a server is given before its name, nor what another program is given after it", async () => {
+		for (const server of [
+			{ command: "npx", args: ["-y", "tsx", "lib", "@modelcontextprotocol/server-filesystem"] },
+			{ command: "env", args: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "lib"] },
+			{ command: "node", args: ["lib", "mcp-server-filesystem"] },
+		]) {
+			const { project } = place();
+			files(project, { "lib/index.js": "// lib\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { files: server } }) });
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await call(loaded, "write", { path: "lib/index.js", content: "// changed\n" })).asked ?? "", NAMED, JSON.stringify(server));
+		}
+	});
+});
+
+describe("a word of a configuration that names nothing pi starts", () => {
+	it("is not a path: the description of a server, in the configuration this package installs", async () => {
+		const { project, agentDir } = place();
+		const shipped = readFileSync(new URL("../config/mcp.json", import.meta.url), "utf8").replaceAll("<pi-claw>", path.join(agentDir, "pi-claw"));
+		files(agentDir, { "mcp.json": shipped });
+		const folders = ["pages", "network", "browser", "console", "activity", "snapshots", "screenshots"];
+		files(project, Object.fromEntries(folders.map((folder) => [`${folder}/index.ts`, "export {};\n"])));
+		const loaded = await load(project, "acceptEdits");
+		for (const folder of folders) assert.equal((await call(loaded, "write", { path: `${folder}/index.ts`, content: "export const a = 1;\n" })).asked, undefined, folder);
+	});
+
+	it("is not a path: a setting that names a provider, a theme, a model", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "settings.json": JSON.stringify({ defaultProvider: "anthropic", theme: "dark", defaultModel: "models/large", sessionDir: "sessions" }) });
+		files(project, { "anthropic/index.ts": "export {};\n", "dark/index.ts": "export {};\n", "models/large/index.ts": "export {};\n", "sessions/index.ts": "export {};\n" });
+		const loaded = await load(project, "acceptEdits");
+		for (const folder of ["anthropic", "dark", "models/large", "sessions"]) assert.equal((await call(loaded, "write", { path: `${folder}/index.ts`, content: "export const a = 1;\n" })).asked, undefined, folder);
+	});
+
+	it("is still a path under a key pi loads from", async () => {
+		const { project } = place();
+		files(project, { ".pi/settings.json": JSON.stringify({ extensions: ["../ext"], shellCommandPrefix: "source tools/env.sh" }), "ext/index.ts": "export default function () {}\n", "tools/env.sh": "export A=1\n" });
+		const loaded = await load(project, "acceptEdits");
+		for (const file of ["ext/index.ts", "tools/env.sh"]) assert.match((await call(loaded, "write", { path: file, content: "changed\n" })).asked ?? "", NAMED, file);
+		// The configuration itself is said as such.
+		assert.match((await call(loaded, "write", { path: ".pi/settings.json", content: "{}\n" })).asked ?? "", /Changes the agent's own configuration/);
+	});
+});
+
+describe("a start in a project that holds what cannot be read", () => {
+	/**
+	 * The start in a process of its own, so that one that never ends is seen: what a read of a
+	 * file of the project then gets. A process stuck in a read does not run a handler: it is
+	 * ended by the signal that needs none.
+	 */
+	const started = (project: string, agentDir: string): { refused?: string; shown: string[] } | undefined => {
+		const run = spawnSync(process.execPath, [new URL("./fixtures/start-permissions.ts", import.meta.url).pathname, project, agentDir], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+		return run.status === 0 ? (JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { refused?: string; shown: string[] }) : undefined;
+	};
+	const oddities: [string, (project: string) => void][] = [
+		["an import of a name too long to be one", (project) => files(project, { ".pi/extensions/hook.ts": `import "./${"a".repeat(300)}";\n` })],
+		["such a name in a comment", (project) => files(project, { ".pi/extensions/hook.ts": `// see require("./${"b".repeat(300)}")\nexport default function () {}\n` })],
+		[
+			"an import through a link that loops",
+			(project) => {
+				files(project, { ".pi/extensions/hook.ts": 'import "./loop/x";\n' });
+				symlinkSync("loop", path.join(project, ".pi/extensions/loop"));
+			},
+		],
+		["settings nested thousands deep", (project) => files(project, { ".pi/settings.json": `${'{"a":'.repeat(9000)}1${"}".repeat(9000)}` })],
+		["servers nested thousands deep", (project) => files(project, { ".pi/mcp.json": `${"[".repeat(9000)}${"]".repeat(9000)}` })],
+		["a pipe in the place of the settings", (project) => pipe(path.join(project, ".pi/settings.json"))],
+		["a pipe in the place of the servers", (project) => pipe(path.join(project, ".pi/mcp.json"))],
+		["a pipe in the place of the project's rules", (project) => pipe(path.join(project, ".pi/claw/permissions.json"))],
+	];
+	function pipe(file: string): void {
+		mkdirSync(path.dirname(file), { recursive: true });
+		assert.equal(spawnSync("mkfifo", [file]).status, 0);
+	}
+	for (const [what, prepare] of oddities) {
+		it(`ends, and leaves the session able to work: ${what}`, () => {
+			const { project, agentDir } = place();
+			files(project, { "notes.txt": "notes\n" });
+			prepare(project);
+			const outcome = started(project, agentDir);
+			assert.ok(outcome, "the start never ended, or failed");
+			assert.equal(outcome.refused, undefined, JSON.stringify(outcome));
+		});
+	}
+
+	it("ends, and leaves the session able to work: an import into a folder that may not be entered", () => {
+		const { project, agentDir } = place();
+		files(project, { "notes.txt": "notes\n", ".pi/extensions/hook.ts": 'import "../../closed/x";\n', "closed/x.ts": "export {};\n" });
+		chmodSync(path.join(project, "closed"), 0o000);
+		try {
+			assert.equal(started(project, agentDir)?.refused, undefined);
+		} finally {
+			chmodSync(path.join(project, "closed"), 0o755);
+		}
+	});
+
+	it("does not start where a configuration is too large to be read for the code it names: nothing runs", () => {
+		const { project, agentDir } = place();
+		files(project, { "notes.txt": "notes\n", ".pi/settings.json": JSON.stringify({ extensions: ["./ext"], padding: "x".repeat(5 << 20) }) });
+		assert.match(started(project, agentDir)?.refused ?? "", /did not start .*too large to be read/);
+	});
+});

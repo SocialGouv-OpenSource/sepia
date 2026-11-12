@@ -67,6 +67,8 @@ export interface EngineEnv extends PathContext {
 	readableFiles?: readonly string[];
 	/** Path globs whose modification always needs the user. */
 	protectedPaths: readonly string[];
+	/** Path globs the agent's configuration names: the code it loads or starts. Their modification always needs the user too. */
+	namedPaths?: readonly string[];
 }
 
 export interface ToolMeta {
@@ -477,8 +479,9 @@ function everyPathInside(paths: readonly Location[], roots: readonly string[]): 
 	return paths.every((candidate) => isInside(candidate, roots));
 }
 
-function touchesProtected(paths: readonly Location[], env: EngineEnv): string | undefined {
-	return paths.find((candidate) => env.protectedPaths.some((glob) => pathRuleMatches(glob, candidate, env, false)))?.lexical;
+/** The first of some paths that one of some globs covers. */
+function touches(paths: readonly Location[], globs: readonly string[], env: EngineEnv): string | undefined {
+	return paths.find((candidate) => globs.some((glob) => pathRuleMatches(glob, candidate, env, false)))?.lexical;
 }
 
 /** A deny rule for files also applies to the paths a bash command names. Best effort. */
@@ -658,10 +661,16 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 
 	if (mutating) {
 		const candidates = target ? [target] : bash ? [...bash.paths, ...(bash.rewritesGitConfig ? locations(".git/config", env.cwd, env.home) : [])] : [];
-		const protectedHit = touchesProtected(candidates, env);
+		const protectedHit = touches(candidates, env.protectedPaths, env);
 		if (protectedHit) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `Changes the agent's own configuration (${protectedHit})` };
+		}
+		// Not the configuration itself: something it names, which is said as such.
+		const named = touches(candidates, env.namedPaths ?? [], env);
+		if (named) {
+			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
+			return { action: "ask", reason: `Changes what the agent's configuration names, which it may load or start next time (${named})` };
 		}
 	}
 
