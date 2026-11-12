@@ -42,11 +42,12 @@ import {
 	LEAD_AGENT_NAME,
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
-import { enterSession, inTurn, publishMode, type SessionState } from "../shared/state.ts";
+import { ask } from "../shared/dialogs.ts";
+import { enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
-import { AgentProcess } from "./runner.ts";
+import { AgentProcess, passedOn, runsAsPi } from "./runner.ts";
 import {
 	BROADCAST,
 	createTeamDir,
@@ -303,24 +304,24 @@ export default function (pi: ExtensionAPI) {
 		if (!ctx?.hasUI) return Promise.resolve(cancelled);
 		// One dialog at a time, the session's own included: several agents may ask at the
 		// same moment, and a question that opens over another takes the keys meant for it.
-		return inTurn(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {
+		return ask(ctx, async (ui): Promise<RpcExtensionUIResponse> => {
 			const options = "timeout" in request && request.timeout ? { timeout: request.timeout } : undefined;
 			switch (request.method) {
 				case "select": {
 					// The child gets back the option it sent, found by its place in the list.
 					const labels = request.options.map((option, index) => `${visible(option)}${request.options.findIndex((other) => visible(other) === visible(option)) === index ? "" : ` (${index + 1})`}`);
-					const chosen = await ctx.ui.select(titled(request.title), labels, options);
+					const chosen = await ui.select(titled(request.title), labels, options);
 					const index = chosen === undefined ? -1 : labels.indexOf(chosen);
 					return index === -1 ? cancelled : { type: "extension_ui_response", id: request.id, value: request.options[index] };
 				}
 				case "confirm":
-					return { type: "extension_ui_response", id: request.id, confirmed: await ctx.ui.confirm(titled(request.title), printable(request.message), options) };
+					return { type: "extension_ui_response", id: request.id, confirmed: await ui.confirm(titled(request.title), printable(request.message), options) };
 				case "input": {
-					const value = await ctx.ui.input(titled(request.title), request.placeholder === undefined ? undefined : printable(request.placeholder), options);
+					const value = await ui.input(titled(request.title), request.placeholder === undefined ? undefined : printable(request.placeholder), options);
 					return value === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value };
 				}
 				case "editor": {
-					const value = await ctx.ui.editor(titled(request.title), request.prefill === undefined ? undefined : printable(request.prefill));
+					const value = await ui.editor(titled(request.title), request.prefill === undefined ? undefined : printable(request.prefill));
 					return value === undefined ? cancelled : { type: "extension_ui_response", id: request.id, value };
 				}
 			}
@@ -347,7 +348,9 @@ export default function (pi: ExtensionAPI) {
 		// session never vouches for what the directory holds now. In any other case the
 		// directory is entered without its project files: another directory, or a caller the
 		// user started without them.
-		const args = ["--mode", "rpc", "--no-session", ...(asCaller ? [] : ["--no-approve"])];
+		// What the caller itself was started with or without goes to the child as well.
+		const inherited = runsAsPi() ? passedOn(process.argv.slice(2), process.cwd()) : [];
+		const args = ["--mode", "rpc", "--no-session", ...inherited, ...(asCaller ? [] : ["--no-approve"])];
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
@@ -357,7 +360,7 @@ export default function (pi: ExtensionAPI) {
 		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
 		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS])].join(","));
 		// An agent reaches MCP only if its definition says so and its caller was not started without.
-		if (!definition.mcp || process.argv.includes("--no-mcp")) args.push("--no-mcp");
+		if (!definition.mcp && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
 		return args;
 	}
@@ -369,7 +372,7 @@ export default function (pi: ExtensionAPI) {
 		pi.sendMessage(
 			{
 				customType: "claw-agent-result",
-				content: `Background agent "${run.name}" (${run.agent}) finished a turn.\n\n<result>\n${clipOutput(body)}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
+				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${clipOutput(body)}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
 				display: true,
 				details: { name: run.name, status: run.status },
 			},
@@ -689,8 +692,8 @@ export default function (pi: ExtensionAPI) {
 				const tasks = args.tasks?.length ? args.tasks : [{ agent: args.agent ?? "…", task: args.task ?? "…" }];
 				const mode = args.background ? " (arrière-plan)" : "";
 				const lines = tasks.slice(0, 4).map((task) => {
-					const preview = task.task.replace(/\s+/g, " ");
-					return `  ${theme.fg("accent", task.agent)} ${theme.fg("dim", preview.length > 90 ? `${preview.slice(0, 90)}…` : preview)}`;
+					const preview = printable(task.task.replace(/\s+/g, " "));
+					return `  ${theme.fg("accent", printable(task.agent))} ${theme.fg("dim", preview.length > 90 ? `${preview.slice(0, 90)}…` : preview)}`;
 				});
 				if (tasks.length > 4) lines.push(theme.fg("muted", `  … +${tasks.length - 4}`));
 				return new Text(`${theme.fg("toolTitle", theme.bold("agent"))}${theme.fg("muted", mode)}\n${lines.join("\n")}`, 0, 0);
@@ -708,7 +711,7 @@ export default function (pi: ExtensionAPI) {
 				for (const run of details.runs) {
 					const usage = formatUsage(run.usage, run.model);
 					container.addChild(
-						new Text(`${icon(run)} ${theme.fg("toolTitle", theme.bold(run.name))} ${theme.fg("muted", `(${run.agent})`)}${usage ? theme.fg("dim", ` · ${usage}`) : ""}`, 0, 0),
+						new Text(`${icon(run)} ${theme.fg("toolTitle", theme.bold(printable(run.name)))} ${theme.fg("muted", `(${printable(run.agent)})`)}${usage ? theme.fg("dim", ` · ${printable(usage)}`) : ""}`, 0, 0),
 					);
 					// Everything below is the agent's own text: its error output, the arguments of
 					// its tool calls, its answer. None of it reaches the terminal as written.

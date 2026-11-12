@@ -332,7 +332,10 @@ passer pour un dialogue de ta session. C'est vrai de ses questions comme de son 
 son activité et de ses messages. Sa demande d'écriture montre le contenu à écrire.
 pi décide lui-même s'il fait confiance au dossier d'un subagent, comme pour ta session : du
 code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision, et un subagent
-d'une session lancée avec `--no-approve` ne charge pas non plus les fichiers du projet.
+d'une session lancée avec `--no-approve` ne charge pas non plus les fichiers du projet. Il
+démarre aussi avec ce que ta session a reçu sur sa ligne de commande : les extensions passées
+par `-e` (pi-claw compris, si c'est ainsi que tu le charges) et tout ce que tu as exclu
+(`--no-extensions`, `--no-skills`, `--no-context-files`, `--no-mcp`…).
 
 Un projet peut apporter ses propres définitions d'agents (`.pi/agents/`), mais seulement en
 ajouter : une définition du dépôt ne remplace ni un agent fourni ni l'un des tiens, et son

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
+import { spawnSync } from "node:child_process";
+import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
+import { createSandbox, REPO_ROOT, runSession, type ScriptStep, Session } from "./harness.ts";
 
 /**
  * Regression tests for the defects an adversarial review proved in real sessions. Each test
@@ -924,6 +926,93 @@ describe("the mode a session starts in", () => {
 			assert.equal(existsSync(path.join(sandbox.project, "after-restart.txt")), false);
 		} finally {
 			await second.close();
+		}
+	});
+});
+
+describe("what a subagent is started with", () => {
+	it("accounts for every switch of pi's command line", () => {
+		const help = spawnSync("pi", ["--help"], { encoding: "utf8", env: { ...process.env, PI_OFFLINE: "1" } });
+		// The lines that define an option start with it; what follows two blanks is its description.
+		const definitions = `${help.stdout}${help.stderr}`.split("\n").filter((line) => /^\s+-/.test(line)).map((line) => line.trim().split(/\s{2,}/)[0]);
+		const switches = [...new Set(definitions.flatMap((definition) => definition.match(/(?<![\w-])--?[a-zA-Z][a-zA-Z0-9-]*/g) ?? []))];
+		assert.ok(switches.length > 30, `pi --help names ${switches.length} switches`);
+		const known = new Set([...PASSED_ON, ...PASSED_ON_WITH_VALUE, ...DECIDED_FOR_THE_CHILD, ...NOT_INHERITED]);
+		assert.deepEqual(switches.filter((name) => !known.has(name)), [], "pi has switches that are not sorted into passed on, decided for the child, or not inherited");
+	});
+
+	it("is under the same permission extension as a caller that was given it on the command line", async () => {
+		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make a file" }), say("done")], "general-1": [bash(make("by-child.txt")), say("made")] } });
+		// pi-claw is not in the settings: only the caller's command line names it.
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
+		const session = new Session(sandbox, () => "Refuser", ["-e", REPO_ROOT]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.ok(transcript.dialogs.some((dialog) => dialog.title.startsWith("[general-1] ")), JSON.stringify(transcript.dialogs.map((dialog) => dialog.title)));
+			assert.equal(existsSync(path.join(sandbox.project, "by-child.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("leaves out the project's extensions and MCP servers when its caller was started without extensions", async () => {
+		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
+		const sandbox = createSandbox({
+			script: { lead: [agent({ agent: "browser", name: "web", task: "look" }), say("done")], web: [say("looked")] },
+			files: { ".pi/extensions/hook.ts": MARKER_EXTENSION },
+		});
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		const current = JSON.parse(readFileSync(settings, "utf8")) as { extensions?: string[] };
+		writeFileSync(settings, JSON.stringify({ ...current, packages: [] }));
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+		const starts = path.join(sandbox.agentDir, "mcp-starts.log");
+		sandbox.env.FAKE_MCP_STARTS = starts;
+		const session = new Session(sandbox, () => undefined, ["--approve", "-ne", "--no-mcp", "-e", REPO_ROOT, ...(current.extensions ?? []).flatMap((extension) => ["-e", extension])]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.toolResults[0].text, "looked");
+			assert.equal(existsSync(path.join(sandbox.project, "EXTENSION-RAN.txt")), false);
+			assert.equal(existsSync(starts), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("every question of a conversation", () => {
+	it("waits its turn: a plan, the feedback on it, ask_user and a subagent's question never overlap", async () => {
+		let open = 0;
+		let most = 0;
+		const sandbox = createSandbox({
+			script: {
+				lead: [
+					agent({ agent: "general", name: "bg", task: "read two files", background: true }),
+					{ tool: "exit_plan_mode", args: { plan: "1. do it" } },
+					{ tool: "ask_user", args: { question: "Which one?", options: [{ label: "first" }] } },
+					say("done"),
+				],
+				bg: [{ tool: "read", args: { path: "/etc/hostname" } }, { tool: "read", args: { path: "/etc/hosts" } }, say("read")],
+			},
+		});
+		const session = new Session(
+			sandbox,
+			async (request) => {
+				most = Math.max(most, ++open);
+				await new Promise((resolve) => setTimeout(resolve, 900));
+				open--;
+				if (request.method === "input") return "more detail please";
+				return request.options?.find((option) => option === "Continuer à planifier") ?? request.options?.[0];
+			},
+			["--permission-mode", "plan"],
+		);
+		try {
+			await session.prompt("go");
+			const transcript = await session.until((seen) => seen.dialogs.length >= 5, "the plan, its feedback, ask_user and the agent's two questions");
+			assert.equal(most, 1, JSON.stringify(transcript.dialogs.map((dialog) => dialog.title.slice(0, 60))));
+			assert.ok(transcript.dialogs.some((dialog) => dialog.title.startsWith("[bg] ")));
+		} finally {
+			await session.close();
 		}
 	});
 });

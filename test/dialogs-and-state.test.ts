@@ -3,7 +3,7 @@
  * definitions that decide what an agent may do: the parts that need no running pi.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -14,7 +14,7 @@ import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../ext
 import { enterSession, inTurn, leaveSession } from "../extensions/shared/state.ts";
 import { actsOnScreen, DEFAULT_PAGE, displayWidth, pageFor, pages } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
-import { type ProcessFacts, piInvocation } from "../extensions/subagents/runner.ts";
+import { passedOn, type ProcessFacts, piInvocation, runsAsPi } from "../extensions/subagents/runner.ts";
 
 const ESCAPE = "\u001b";
 
@@ -228,5 +228,33 @@ describe("an agent definition", () => {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;
 		}
+	});
+});
+
+describe("what a subagent is started with, from its caller's own command line", () => {
+	it("gets the extensions the caller was given by hand and everything the caller was told to leave out", () => {
+		const argv = ["--mode", "rpc", "-e", "../pi-claw", "--extension=npm:some-package", "-ne", "--no-mcp", "-ns", "--model", "a/b", "--continue", "--no-context-files"];
+		assert.deepEqual(passedOn(argv, "/work/project"), ["--extension", "/work/pi-claw", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--no-context-files"]);
+		assert.deepEqual(passedOn(["--model", "a/b", "-p", "hello"], "/work"), []);
+	});
+
+	it("reads that command line only in a process that is pi", () => {
+		assert.equal(runsAsPi({ isPi: true, title: "pi" }), true);
+		assert.equal(runsAsPi({ isPi: true, title: "pi-rpc" }), true);
+		assert.equal(runsAsPi({ isPi: true, title: "node" }), false);
+		assert.equal(runsAsPi({ isPi: false, title: "pi" }), false);
+	});
+});
+
+describe("the dialogs of pi's interface", () => {
+	it("are called by no module but the one that gives each question its turn", () => {
+		const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "extensions");
+		const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".ts"));
+		assert.ok(sources.length > 20, `${sources.length} source files read`);
+		const direct = sources.filter((name) => name !== path.join("shared", "dialogs.ts") && /\.ui\.(?:select|confirm|input|editor)\b/.test(readFileSync(path.join(root, name), "utf8")));
+		assert.deepEqual(direct, [], "these call a dialog without waiting for the conversation's turn: use ask() of shared/dialogs.ts");
+		// And nothing but that module takes a turn by itself.
+		const turns = sources.filter((name) => !["dialogs.ts", "state.ts"].includes(path.basename(name)) && /\binTurn\(/.test(readFileSync(path.join(root, name), "utf8")));
+		assert.deepEqual(turns, []);
 	});
 });

@@ -31,7 +31,8 @@ import { Type } from "typebox";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
-import { enterSession, inTurn, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
+import { ask, type Dialogs } from "../shared/dialogs.ts";
+import { enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { actsOnScreen, displayWidth, pageFor, pages, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
 import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
@@ -518,12 +519,12 @@ export default function (pi: ExtensionAPI) {
 	/** How a question ended without an approval: the user said no, said no and why, or the dialog was closed. */
 	type Stopped = "deny" | "feedback" | "dismissed";
 
-	async function refusal(ctx: ExtensionContext, how: Stopped): Promise<ToolCallEventResult> {
+	async function refusal(ui: Dialogs, how: Stopped): Promise<ToolCallEventResult> {
 		// Closed without a choice (another view was opened, the dialog was cancelled): the
 		// action does not run, and the model is not told the user said no.
 		if (how === "dismissed") return { block: true, reason: "The question was closed without an answer, so the action did not run. Ask again if it is still needed." };
 		if (how === "feedback") {
-			const feedback = await ctx.ui.input("Pourquoi ce refus ? (transmis à l'agent)");
+			const feedback = await ui.input("Pourquoi ce refus ? (transmis à l'agent)");
 			if (feedback?.trim()) return { block: true, reason: `The user refused this action: ${feedback.trim()}` };
 		}
 		return { block: true, reason: "The user refused this action. Do not retry it; ask what they would prefer." };
@@ -534,11 +535,11 @@ export default function (pi: ExtensionAPI) {
 	 * the last page once the user has gone through the others: only that one may offer to
 	 * approve, so nothing is approved that was not on screen.
 	 */
-	async function lastPage(ctx: ExtensionContext, header: string, text: string): Promise<{ title: string } | { stopped: Stopped }> {
+	async function lastPage(ctx: ExtensionContext, ui: Dialogs, header: string, text: string): Promise<{ title: string } | { stopped: Stopped }> {
 		const parts = pages(text, pageFor(ctx.mode === "tui" ? { rows: process.stdout.rows, columns: process.stdout.columns } : {}));
 		for (let page = 0; page < parts.length - 1; page++) {
 			const more = `Suite (page ${page + 2}/${parts.length})`;
-			const choice = await ctx.ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
+			const choice = await ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
 			if (choice !== more) return { stopped: choice === undefined ? "dismissed" : choice === DENY_WITH_FEEDBACK ? "feedback" : "deny" };
 		}
 		const position = parts.length > 1 ? ` — page ${parts.length}/${parts.length}` : "";
@@ -550,17 +551,17 @@ export default function (pi: ExtensionAPI) {
 			return Promise.resolve({ block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` });
 		}
 		// One question at a time: a dialog that opens over another takes the keys meant for it.
-		return inTurn(ctx.sessionManager, () => question(ctx, call, reason, suggestedRule));
+		return ask(ctx, (ui) => question(ctx, ui, call, reason, suggestedRule));
 	}
 
-	async function question(ctx: ExtensionContext, call: ToolCall, reason: string, suggestedRule: string | undefined): Promise<ToolCallEventResult | undefined> {
+	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: string, suggestedRule: string | undefined): Promise<ToolCallEventResult | undefined> {
 		// Nothing is offered to save while the rule file is refused: its allow rules are not read.
 		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
 		const text = `${describeCall(call, ctx.cwd, isPiTerminal(screenFacts(ctx.mode)))}${wide ? `\n\nRègle proposée : ${rule}` : ""}`;
-		const shown = await lastPage(ctx, `Autorisation requise — ${visible(reason)}`, text);
-		if ("stopped" in shown) return refusal(ctx, shown.stopped);
+		const shown = await lastPage(ctx, ui, `Autorisation requise — ${visible(reason)}`, text);
+		if ("stopped" in shown) return refusal(ui, shown.stopped);
 
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
@@ -570,7 +571,7 @@ export default function (pi: ExtensionAPI) {
 			options.push({ label: alwaysForSession(named), action: "session" }, { label: alwaysSaved(named), action: "save" });
 		}
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
-		const choice = await ctx.ui.select(
+		const choice = await ui.select(
 			shown.title,
 			options.map((option) => option.label),
 		);
@@ -591,7 +592,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			return undefined;
 		}
-		return refusal(ctx, choice === undefined ? "dismissed" : action === "feedback" ? "feedback" : "deny");
+		return refusal(ui, choice === undefined ? "dismissed" : action === "feedback" ? "feedback" : "deny");
 	}
 
 	function classifierInput(ctx: ExtensionContext, call: ToolCall, toolCallId: string): ClassifierInput {
@@ -758,16 +759,18 @@ export default function (pi: ExtensionAPI) {
 			const keepPlanning = "Continuer à planifier";
 			// pi's terminal interface draws the plan above the dialog. Anywhere else the dialog
 			// carries it, so that what is approved has been read.
-			let question = "Plan prêt. Que fait-on ?";
-			let choice: string | undefined;
-			await inTurn(ctx.sessionManager, async () => {
+			// The question and the feedback that may follow it are one turn: no other question
+			// opens between the two.
+			const { approved, feedback } = await ask(ctx, async (ui) => {
+				let question = "Plan prêt. Que fait-on ?";
 				if (!isPiTerminal(screenFacts(ctx.mode)) || actsOnScreen(params.plan)) {
-					const shown = await lastPage(ctx, question, visible(params.plan));
+					const shown = await lastPage(ctx, ui, question, visible(params.plan));
 					question = "stopped" in shown ? "" : shown.title;
 				}
-				if (question !== "") choice = await ctx.ui.select(question, [...approvals.map(([label]) => label), keepPlanning]);
+				const choice = question === "" ? undefined : await ui.select(question, [...approvals.map(([label]) => label), keepPlanning]);
+				const chosen = approvals.find(([label]) => label === choice);
+				return { approved: chosen, feedback: chosen ? undefined : await ui.input("Que faut-il revoir dans le plan ?") };
 			});
-			const approved = approvals.find(([label]) => label === choice);
 			if (approved) {
 				setMode(approved[1], ctx);
 				return {
@@ -775,7 +778,6 @@ export default function (pi: ExtensionAPI) {
 					details: undefined,
 				};
 			}
-			const feedback = await ctx.ui.input("Que faut-il revoir dans le plan ?");
 			return {
 				content: [
 					{
@@ -791,6 +793,11 @@ export default function (pi: ExtensionAPI) {
 			return new Markdown(`${theme.bold("Plan")}\n\n${printable(args.plan ?? "")}`, 0, 0, getMarkdownTheme());
 		},
 	});
+
+	async function pickMode(ui: Dialogs): Promise<Mode | undefined> {
+		const choice = await ui.select(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
+		return MODES.find((name) => MODE_CHOICES[name] === choice);
+	}
 
 	async function chooseMode(args: string, ctx: ExtensionContext): Promise<void> {
 		const requested = args.trim();
@@ -816,19 +823,15 @@ export default function (pi: ExtensionAPI) {
 				return;
 			}
 			next = requested;
-		} else {
-			const choice = await ctx.ui.select(`Mode de permission (actuel : ${mode})`, MODES.map((name) => MODE_CHOICES[name]));
-			next = MODES.find((name) => MODE_CHOICES[name] === choice);
 		}
-		if (!next || next === mode) return;
-		if (next === "bypass") {
-			const confirmed = await ctx.ui.confirm(
-				"Passer en mode bypass ?",
-				"Plus aucune action ne sera soumise à validation ni au classifieur. Seules les règles deny restent actives.",
-			);
-			if (!confirmed) return;
-		}
-		setMode(next, ctx);
+		const chosen = await ask(ctx, async (ui): Promise<Mode | undefined> => {
+			const picked = next ?? (await pickMode(ui));
+			if (!picked || picked === mode || picked !== "bypass") return picked;
+			const confirmed = await ui.confirm("Passer en mode bypass ?", "Plus aucune action ne sera soumise à validation ni au classifieur. Seules les règles deny restent actives.");
+			return confirmed ? picked : undefined;
+		});
+		if (!chosen || chosen === mode) return;
+		setMode(chosen, ctx);
 	}
 
 	for (const name of ["permissions", "mode"]) {

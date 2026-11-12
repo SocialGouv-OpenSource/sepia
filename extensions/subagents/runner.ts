@@ -88,6 +88,44 @@ export function piInvocation(args: string[], facts: ProcessFacts = processFacts(
 	return { command: "pi", args };
 }
 
+/**
+ * How each switch of pi's command line reaches a subagent. A caller that was told to leave
+ * something out, or was given an extension by hand, starts its agents the same way: a child
+ * that loaded more, or less, than its caller would not be under the same checks. A switch
+ * that is in none of these lists is one pi gained since; the test that reads `pi --help`
+ * then fails.
+ */
+export const PASSED_ON = ["--no-extensions", "-ne", "--no-mcp", "--no-skills", "-ns", "--no-prompt-templates", "-np", "--no-context-files", "-nc", "--no-themes", "--offline"];
+/** Passed on with their value: the extensions given on the command line, pi-claw itself among them. */
+export const PASSED_ON_WITH_VALUE = ["--extension", "-e"];
+/** Decided anew for each child: its mode, model, tools, prompt and trust. Tool switches are covered by the tool list a child is given. */
+export const DECIDED_FOR_THE_CHILD = [
+	"--mode", "--no-session", "--model", "--provider", "--thinking", "--tools", "-t", "--no-tools", "-nt", "--no-builtin-tools", "-nbt", "--exclude-tools", "-xt",
+	"--append-system-prompt", "--system-prompt", "--approve", "-a", "--no-approve", "-na", "--permission-mode",
+];
+/** About the caller's own session, screen or credentials, or adding resources a child does without. */
+export const NOT_INHERITED = [
+	"--api-key", "--continue", "-c", "--resume", "-r", "--session", "--session-dir", "--session-id", "--fork", "--name", "-n", "--export", "--help", "-h", "--version",
+	"--list-models", "--models", "--print", "-p", "--plan", "--tui-mode", "--theme", "--use-theme", "--verbose", "-v", "--skill", "--prompt-template",
+];
+
+/** The switches of a caller's command line that its children are started with too. A relative extension path is the caller's. */
+export function passedOn(argv: readonly string[], cwd: string): string[] {
+	const found: string[] = [];
+	const extension = (value: string) => found.push("--extension", /^(?:[A-Za-z][A-Za-z0-9+.-]*:|~|\/)/.test(value) ? value : path.resolve(cwd, value));
+	argv.forEach((arg, index) => {
+		if (PASSED_ON.includes(arg)) found.push(arg);
+		else if (PASSED_ON_WITH_VALUE.includes(arg) && argv[index + 1] !== undefined) extension(argv[index + 1]);
+		else if (arg.startsWith("--extension=")) extension(arg.slice("--extension=".length));
+	});
+	return found;
+}
+
+/** Whether this process is pi itself, whose command line is then pi's. */
+export function runsAsPi(facts: Pick<ProcessFacts, "isPi" | "title"> = { isPi: process.env.PI_CODING_AGENT === "true", title: process.title }): boolean {
+	return facts.isPi && /^pi(?:-rpc)?$/.test(facts.title);
+}
+
 interface PendingRequest {
 	resolve(data: unknown): void;
 	reject(error: Error): void;

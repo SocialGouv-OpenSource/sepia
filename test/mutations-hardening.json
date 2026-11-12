@@ -797,8 +797,8 @@
 	{
 		"name": "a question that was closed is reported as a refusal by the user",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn refusal(ctx, choice === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
-		"replace": "\t\treturn refusal(ctx, action === \"feedback\" ? \"feedback\" : \"deny\");",
+		"find": "\t\treturn refusal(ui, choice === undefined ? \"dismissed\" : action === \"feedback\" ? \"feedback\" : \"deny\");",
+		"replace": "\t\treturn refusal(ui, action === \"feedback\" ? \"feedback\" : \"deny\");",
 		"expect": "tells the model that a question was closed, not that the user refused",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1206,16 +1206,6 @@
 		]
 	},
 	{
-		"name": "a permission question opens over the one that is open",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn inTurn(ctx.sessionManager, () => question(ctx, call, reason, suggestedRule));",
-		"replace": "\t\treturn question(ctx, call, reason, suggestedRule);",
-		"expect": "are put to the user one at a time",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
-	},
-	{
 		"name": "only the file a setting names is code",
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\tif (isFile && !holdsEverything) globs.push(`${folder}/**`);",
@@ -1343,16 +1333,6 @@
 		]
 	},
 	{
-		"name": "an agent's question opens over the session's own",
-		"file": "extensions/subagents/index.ts",
-		"find": "\t\treturn inTurn(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {",
-		"replace": "\t\treturn ((_manager: unknown, ask: () => Promise<RpcExtensionUIResponse>) => ask())(ctx.sessionManager, async (): Promise<RpcExtensionUIResponse> => {",
-		"expect": "are put to the user one at a time",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
-	},
-	{
 		"name": "a rule of any width is repeated in the choices",
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\tconst wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes(\"\\n\"));",
@@ -1394,9 +1374,9 @@
 	},
 	{
 		"name": "an agent has MCP servers started though its caller runs without",
-		"file": "extensions/subagents/index.ts",
-		"find": "\t\tif (!definition.mcp || process.argv.includes(\"--no-mcp\")) args.push(\"--no-mcp\");",
-		"replace": "\t\tif (!definition.mcp) args.push(\"--no-mcp\");",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\"--no-extensions\", \"-ne\", \"--no-mcp\", \"--no-skills\",",
+		"replace": "\"--no-extensions\", \"-ne\", \"--no-skills\",",
 		"expect": "does not have MCP servers started by its agents either",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1559,5 +1539,56 @@
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
 		]
+	},
+	{
+		"name": "a child is started without the extensions its caller was given by hand",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\telse if (PASSED_ON_WITH_VALUE.includes(arg) && argv[index + 1] !== undefined) extension(argv[index + 1]);\n",
+		"replace": "",
+		"expect": "gets the extensions the caller was given by hand and everything the caller was told to leave out"
+	},
+	{
+		"name": "a child ignores what its caller was told to leave out",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\tif (PASSED_ON.includes(arg)) found.push(arg);\n\t\telse if (PASSED_ON_WITH_VALUE.includes(arg)",
+		"replace": "\t\tif (PASSED_ON_WITH_VALUE.includes(arg)",
+		"expect": "gets the extensions the caller was given by hand and everything the caller was told to leave out"
+	},
+	{
+		"name": "a child is started as if its caller had no command line",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tconst inherited = runsAsPi() ? passedOn(process.argv.slice(2), process.cwd()) : [];",
+		"replace": "\t\tconst inherited: string[] = [];",
+		"expect": "is under the same permission extension as a caller that was given it on the command line",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a switch of pi is in no list",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\"--no-context-files\", \"-nc\", ",
+		"replace": "",
+		"expect": "accounts for every switch of pi's command line",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a question does not wait for the conversation's turn",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "\treturn inTurn(ctx.sessionManager, () => questions(",
+		"replace": "\treturn ((_manager: unknown, run: () => Promise<T>) => run())(ctx.sessionManager, () => questions(",
+		"expect": "waits its turn: a plan, the feedback on it, ask_user and a subagent's question never overlap",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a module calls a dialog of pi by itself",
+		"file": "extensions/ask-user.ts",
+		"find": "\t\t\t\tif (options.length === 0) return ui.input(title);",
+		"replace": "\t\t\t\tif (options.length === 0) return ctx.ui.input(title);",
+		"expect": "are called by no module but the one that gives each question its turn"
 	}
 ]
