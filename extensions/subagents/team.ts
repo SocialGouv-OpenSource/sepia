@@ -92,10 +92,13 @@ export function listMembers(teamDir: string): TeamMember[] {
 	} catch {
 		return [];
 	}
+	// A member is the one its file is named after: the files are in a folder every agent of
+	// the team may write to, and a name read from one would be a path of that agent's choosing.
 	return files
 		.filter((file) => file.endsWith(".json") && !file.startsWith("."))
-		.map((file) => readJson<TeamMember>(path.join(teamDir, "members", file)))
-		.filter((member): member is TeamMember => member !== undefined)
+		.map((file) => ({ file, member: readJson<TeamMember>(path.join(teamDir, "members", file)) }))
+		.filter(({ file, member }) => member !== undefined && isValidMemberName(member.name) && file === `${member.name}.json`)
+		.map(({ member }) => member as TeamMember)
 		.sort((a, b) => a.startedAt - b.startedAt || a.name.localeCompare(b.name));
 }
 

@@ -42,6 +42,18 @@ describe("team mailbox", () => {
 		assert.deepEqual(readdirSync(path.dirname(dir)).filter((entry) => entry === "evil.json" || entry === "etc"), []);
 	});
 
+	it("does not take a member's name from what its file says: a file another agent rewrote names nobody", () => {
+		const dir = team("lead", "a");
+		// A member file is in a folder every agent of the team may write to.
+		mkdirSync(path.join(dir, "..", "protected"), { recursive: true });
+		writeFileSync(path.join(dir, "members", "b.json"), JSON.stringify({ ...member("b"), name: "../../protected" }));
+		writeFileSync(path.join(dir, "members", "c.json"), JSON.stringify({ ...member("c"), name: "a" }));
+		assert.deepEqual(listMembers(dir).map((entry) => entry.name).sort(), ["a", "lead"]);
+		const sent = sendMessage(dir, "lead", "*", "to everyone");
+		assert.deepEqual(sent.map((message) => message.to), ["a"]);
+		assert.deepEqual(readdirSync(path.join(dir, "..", "protected")), []);
+	});
+
 	it("delivers messages to the recipient only, oldest first, and only once", () => {
 		const dir = team("lead", "a", "b");
 		sendMessage(dir, "lead", "a", "first");

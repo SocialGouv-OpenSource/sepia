@@ -2428,5 +2428,19 @@
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
+	},
+	{
+		"name": "a member is whoever its file says it is",
+		"file": "extensions/subagents/team.ts",
+		"find": "member !== undefined && isValidMemberName(member.name) && file === `${member.name}.json`",
+		"replace": "member !== undefined",
+		"expect": "does not take a member's name from what its file says: a file another agent rewrote names nobody"
+	},
+	{
+		"name": "a member file may be named after another member",
+		"file": "extensions/subagents/team.ts",
+		"find": "isValidMemberName(member.name) && file === `${member.name}.json`",
+		"replace": "isValidMemberName(member.name)",
+		"expect": "does not take a member's name from what its file says: a file another agent rewrote names nobody"
 	}
 ]
