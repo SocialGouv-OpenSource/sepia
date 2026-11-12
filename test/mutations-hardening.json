@@ -2069,5 +2069,42 @@
 		"find": "\t\tif (line.endsWith(\"\\\\\")) return false;\n",
 		"replace": "",
 		"expect": "reads a configuration as git does: what it takes for inert holds no key that git reads as another"
+	},
+	{
+		"name": "a here-document ends only at a line written as its delimiter",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\twhile (!literal && /(?:^|[^\\\\])(?:\\\\\\\\)*\\\\$/.test(line) && position < command.length) line = line.slice(0, -1) + nextLine();\n",
+		"replace": "",
+		"expect": "ends where bash ends it: every command bash runs after it is a command for the analysis",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "a line of a here-document that ends in a backslash is a line of its own",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\twhile (!literal && /(?:^|[^\\\\])(?:\\\\\\\\)*\\\\$/.test(line) && position < command.length) line = line.slice(0, -1) + nextLine();\n",
+		"replace": "",
+		"expect": "ends a here-document where bash does: a backslash at the end of a line of the body joins it to the next"
+	},
+	{
+		"name": "a here-document with a quoted delimiter joins its lines too",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "while (!literal && /(?:^|[^\\\\])(?:\\\\\\\\)*\\\\$/.test(line)",
+		"replace": "while (/(?:^|[^\\\\])(?:\\\\\\\\)*\\\\$/.test(line)",
+		"expect": "ends where bash ends it: every command bash runs after it is a command for the analysis",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "two backslashes at the end of a line of a here-document join it to the next",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/(?:^|[^\\\\])(?:\\\\\\\\)*\\\\$/.test(line) && position < command.length",
+		"replace": "line.endsWith(\"\\\\\") && position < command.length",
+		"expect": "ends where bash ends it: every command bash runs after it is a command for the analysis",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
 	}
 ]

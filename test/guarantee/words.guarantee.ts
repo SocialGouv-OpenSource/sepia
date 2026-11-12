@@ -123,3 +123,71 @@ describe("a command line around a redirection", { skip }, () => {
 		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines`);
 	});
 });
+
+/**
+ * Where a here-document ends. What follows its end is a command; what bash still reads as its
+ * body is text. Every body of up to three of these lines, under each way of writing the
+ * delimiter, is followed by a command, and bash says which commands it ran.
+ */
+const DELIMITERS = ["<<EOF", "<<'EOF'", '<<"EOF"', "<<E\\OF", "<<-EOF", "<<-'EOF'"];
+const BODY_LINES = ["text", "EOF", "E\\", "OF", "EOF\\", " EOF", "EOF ", "\tEOF", "\tE\\", "\tOF", "\\EOF", "E\\\\", "E\\\\\\", ""];
+
+function hereDocuments(): string[] {
+	const result: string[] = [];
+	for (const delimiter of DELIMITERS) {
+		for (const first of BODY_LINES) {
+			result.push([`cat ${delimiter}`, first, "p after", "EOF", "p end"].join("\n"));
+			for (const second of BODY_LINES) {
+				result.push([`cat ${delimiter}`, first, second, "p after", "EOF", "p end"].join("\n"));
+				for (const third of ["EOF", "OF", "E\\", "\tOF"]) result.push([`cat ${delimiter}`, first, second, third, "p after", "EOF", "p end"].join("\n"));
+			}
+		}
+	}
+	return result;
+}
+
+/** Runs each script of its input, which are separated by a line that holds one control character, in a subshell of its own. */
+const SCRIPT_DRIVER = `
+cd "$(mktemp -d)" || exit 1
+exec 9>&1
+p() { printf 'ARGS' >&9; for word in "$@"; do printf '\\037%s' "$word" >&9; done; printf '\\n' >&9; }
+script=
+while IFS= read -r line; do
+	if [[ "$line" == $'\\036' ]]; then
+		printf 'LINE\\n' >&9
+		( eval "$script" ) </dev/null >/dev/null 2>&1
+		script=
+	else
+		script+="$line"$'\\n'
+	fi
+done
+`;
+
+describe("a here-document", { skip }, () => {
+	const all = hereDocuments();
+	const run = runProgramConfined("bash", ["-c", SCRIPT_DRIVER], all.map((script) => `${script}\n\u001e\n`).join(""));
+	const ran: string[][][] = [];
+	for (const row of run.output.split("\n")) {
+		if (row === "LINE") ran.push([]);
+		else if (row.startsWith("ARGS")) ran[ran.length - 1].push(row.split("\u001f").slice(1));
+	}
+
+	it("is generated in thousands, and bash runs every one", () => {
+		assert.equal(run.status, 0, run.output.slice(-2000));
+		assert.ok(all.length > 3000, `${all.length} scripts`);
+		assert.equal(ran.length, all.length);
+		assert.ok(ran.filter((commands) => commands.length > 0).length > all.length / 2);
+	});
+
+	it("ends where bash ends it: every command bash runs after it is a command for the analysis", () => {
+		const wrong: string[] = [];
+		all.forEach((script, index) => {
+			const judged = analyzeBash(script)
+				.segments.filter((words) => words[0] === "p")
+				.map((words) => words.slice(1).join(" "));
+			const missing = ran[index].map((args) => args.join(" ")).filter((command) => !judged.includes(command));
+			if (missing.length > 0) wrong.push(`${JSON.stringify(script)}\n    bash runs p ${missing.join(", p ")}; judged as commands: ${JSON.stringify(judged)}`);
+		});
+		assert.deepEqual(wrong.slice(0, 8), [], `${wrong.length} scripts of ${all.length}`);
+	});
+});

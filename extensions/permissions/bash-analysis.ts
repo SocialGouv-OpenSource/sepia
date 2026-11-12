@@ -78,7 +78,7 @@ export function analyzeBash(command: string): BashAnalysis {
 	/** A redirection operator whose target is the next word. */
 	let pending: string | undefined;
 	/** Here-documents opened on the current line; their bodies start after its newline. */
-	const heredocs: { delimiter: string; stripTabs: boolean }[] = [];
+	const heredocs: { delimiter: string; stripTabs: boolean; literal: boolean }[] = [];
 
 	const takeRedirection = (operator: string, target: string, quoted: boolean) => {
 		const descriptor = !quoted && /^(?:[0-9]+|-)$/.test(target);
@@ -88,7 +88,7 @@ export function analyzeBash(command: string): BashAnalysis {
 		}
 		if (operator === "<<" || operator === "<<-") {
 			opaque.add("here-document");
-			heredocs.push({ delimiter: target, stripTabs: operator === "<<-" });
+			heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted });
 			return;
 		}
 		if (operator === "<") {
@@ -138,14 +138,21 @@ export function analyzeBash(command: string): BashAnalysis {
 	/** Skip the bodies of the here-documents opened on the line that ends at `newline`. */
 	const skipHereDocuments = (newline: number): number => {
 		let position = newline + 1;
-		for (const { delimiter, stripTabs } of heredocs) {
+		for (const { delimiter, stripTabs, literal } of heredocs) {
 			const body: string[] = [];
-			for (;;) {
-				if (position >= command.length) break;
+			const nextLine = (): string => {
 				const end = command.indexOf("\n", position);
 				const line = command.slice(position, end === -1 ? command.length : end);
 				position = end === -1 ? command.length : end + 1;
-				if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) break;
+				return stripTabs ? line.replace(/^\t+/, "") : line;
+			};
+			for (;;) {
+				if (position >= command.length) break;
+				let line = nextLine();
+				// Unless the delimiter was quoted, bash takes a backslash at the end of a line
+				// of the body for a continuation, and compares the joined line with the delimiter.
+				while (!literal && /(?:^|[^\\])(?:\\\\)*\\$/.test(line) && position < command.length) line = line.slice(0, -1) + nextLine();
+				if (line === delimiter) break;
 				body.push(line);
 			}
 			embedded.push(body.join("\n"));

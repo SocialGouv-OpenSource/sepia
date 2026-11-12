@@ -81,6 +81,19 @@ describe("where bash ends a command", () => {
 		assert.deepEqual(analyzeBash("echo {1}>/dev/null").opaque, []);
 	});
 
+	it("ends a here-document where bash does: a backslash at the end of a line of the body joins it to the next", () => {
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		// `E\` and `OF` are the delimiter for bash: what follows is a command.
+		const joined = "cat <<EOF\nhello\nE\\\nOF\npi auth print-api-key\nEOF";
+		assert.deepEqual(analyzeBash(joined).segments, [["cat"], ["pi", "auth", "print-api-key"], ["EOF"]]);
+		assert.equal(action("bypass", joined, rules), "deny");
+		// With a quoted delimiter the body is taken as written.
+		const literal = "cat <<'EOF'\nhello\nE\\\nOF\npi auth print-api-key\nEOF";
+		assert.deepEqual(analyzeBash(literal).segments, [["cat"]]);
+		assert.equal(action("bypass", literal, rules), "allow");
+		assert.deepEqual(analyzeBash("cat <<'EOF'\nx\\\nEOF\npi auth print-api-key").segments, [["cat"], ["pi", "auth", "print-api-key"]]);
+	});
+
 	it("keeps a here-string as input that a program may run", () => {
 		assert.deepEqual(analyzeBash("bash <<< 'git push'").embedded, ["git push"]);
 		assert.deepEqual(analyzeBash("cat <<< hello").opaque, []);
