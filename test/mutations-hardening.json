@@ -2106,5 +2106,26 @@
 		"tests": [
 			"test/guarantee/words.guarantee.ts"
 		]
+	},
+	{
+		"name": "a program of the table takes what it is fed for data whatever it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (runsNothingElse(words) || words[0] === \"tee\") return true;\n",
+		"replace": "\tif (neverRunsItsInput(commandForms(words)[0]?.[0] ?? \"\")) return true;\n",
+		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
+	},
+	{
+		"name": "git takes what it is fed for data whatever its subcommand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn GIT_READS_DATA.has(words[1] === \"--no-pager\" ? (words[2] ?? \"\") : (words[1] ?? \"\"));",
+		"replace": "\treturn true;",
+		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
+	},
+	{
+		"name": "a message fed to git commit is a script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn GIT_READS_DATA.has(words[1] === \"--no-pager\" ? (words[2] ?? \"\") : (words[1] ?? \"\"));",
+		"replace": "\treturn false;",
+		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
 	}
 ]

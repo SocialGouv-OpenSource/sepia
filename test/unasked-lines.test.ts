@@ -94,6 +94,28 @@ describe("where bash ends a command", () => {
 		assert.deepEqual(analyzeBash("cat <<'EOF'\nx\\\nEOF\npi auth print-api-key").segments, [["cat"], ["pi", "auth", "print-api-key"]]);
 	});
 
+	it("takes what a line feeds a program for a script unless the program is known to take it for data", () => {
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		// A table program by its name, but one that starts another program here: an interpreter that is no shell.
+		for (const line of [
+			"find . -maxdepth 0 -exec python3 ';' <<< 'pi auth print-api-key'",
+			"find . -maxdepth 0 -exec rbash ';' <<< 'pi auth print-api-key'",
+			"git -c alias.x='!rbash' x <<< 'pi auth print-api-key'",
+			"python3 <<< 'pi auth print-api-key'",
+			"python3 <<EOF\npi auth print-api-key\nEOF",
+		]) {
+			assert.equal(action("bypass", line, rules), "ask", line);
+		}
+		// Programs that take it for data.
+		for (const line of ["cat <<< 'pi auth print-api-key'", "git commit -F - <<EOF\npi auth print-api-key\nEOF", "tee notes.txt <<< 'pi auth print-api-key'", "git tag -a v1 -F - <<< 'pi auth print-api-key'"]) {
+			assert.equal(action("bypass", line, rules), "allow", line);
+		}
+		// A shell runs it for certain.
+		assert.equal(action("bypass", "find . -maxdepth 0 -exec sh ';' <<< 'pi auth print-api-key'", rules), "deny");
+		// Another agent started from such a script is seen too.
+		assert.match(judge("auto", "find . -maxdepth 0 -exec rbash ';' <<< 'pi -p hello'").reason, /Starts another agent/);
+	});
+
 	it("keeps a here-string as input that a program may run", () => {
 		assert.deepEqual(analyzeBash("bash <<< 'git push'").embedded, ["git push"]);
 		assert.deepEqual(analyzeBash("cat <<< hello").opaque, []);

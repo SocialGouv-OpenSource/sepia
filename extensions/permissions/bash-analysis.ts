@@ -1031,11 +1031,23 @@ export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; p
 	const bodies = analysis.embedded.flatMap((body) => analyzeBash(body).segments);
 	if (bodies.length === 0) return { certain: [], possible: [] };
 	if (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };
-	const text = analysis.segments.every((words) => {
-		const name = commandForms(words)[0]?.[0];
-		return name === undefined || neverRunsItsInput(name);
-	});
+	const text = analysis.segments.every((words) => commandForms(words).length === 0 || takesItsInputForData(words));
 	return text ? { certain: [], possible: [] } : { certain: [], possible: bodies };
+}
+
+/** Subcommands of git that read what they are fed as a message, a patch or an object, and run none of it. */
+const GIT_READS_DATA = new Set(["commit", "tag", "notes", "hash-object", "stripspace", "interpret-trailers", "patch-id", "apply", "am"]);
+
+/**
+ * Whether a command is known to take what it is fed for data: a recognised read-only
+ * invocation or file command, `tee`, and git writing a commit, a tag or a note. The name of
+ * the program does not say so: `find -exec` and a git alias start other programs, which may
+ * be an interpreter. Any other command may run what it is fed.
+ */
+function takesItsInputForData(words: readonly string[]): boolean {
+	if (runsNothingElse(words) || words[0] === "tee") return true;
+	if (words[0] !== "git") return false;
+	return GIT_READS_DATA.has(words[1] === "--no-pager" ? (words[2] ?? "") : (words[1] ?? ""));
 }
 
 /**
