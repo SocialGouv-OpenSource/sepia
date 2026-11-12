@@ -2323,5 +2323,40 @@
 		"find": "placeholder === undefined ? undefined : printable(placeholder)",
 		"replace": "placeholder",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "a built-in tool written in another case is a tool of its own",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\treturn BUILT_IN_TOOLS.has(lower) ? lower : name;",
+		"replace": "\treturn /^[A-Z][A-Za-z]*$/.test(name) && BUILT_IN_TOOLS.has(lower) ? lower : name;",
+		"expect": "names its tool however the name is written, so that it protects what it says"
+	},
+	{
+		"name": "Claude Code's name of a tool is known only when capitalised",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (Object.hasOwn(TOOL_ALIASES, lower)) return TOOL_ALIASES[lower];",
+		"replace": "\tif (/^[A-Z][A-Za-z]*$/.test(name) && Object.hasOwn(TOOL_ALIASES, lower)) return TOOL_ALIASES[lower];",
+		"expect": "names its tool however the name is written, so that it protects what it says"
+	},
+	{
+		"name": "a pattern on tool names allows a shell command or a file",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (strict && (call.toolName === \"bash\" || FILE_TOOLS.has(call.toolName))) return false;\n",
+		"replace": "",
+		"expect": "allows a shell command or a file only by a rule written for them, never by a pattern on tool names"
+	},
+	{
+		"name": "a pattern on tool names no longer denies a shell command",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (strict && (call.toolName === \"bash\" || FILE_TOOLS.has(call.toolName))) return false;",
+		"replace": "\tif (call.toolName === \"bash\" || FILE_TOOLS.has(call.toolName)) return false;",
+		"expect": "allows a shell command or a file only by a rule written for them, never by a pattern on tool names"
+	},
+	{
+		"name": "a command pattern with a blank that makes it match nothing is accepted",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\tif (pattern !== pattern.trim() || /\\s:\\*$/.test(pattern)) refuse(",
+		"replace": "\t\tif (false) refuse(",
+		"expect": "is refused when a blank makes its command pattern match nothing"
 	}
 ]

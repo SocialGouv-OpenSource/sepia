@@ -86,6 +86,11 @@ function requireRule(rule: string, field: string, file: string): void {
 		if (normalizedHost(pattern.slice("domain:".length)) === undefined) refuse("does not name a host: write the domain itself, which covers its subdomains");
 		return;
 	}
+	if (tool.toLowerCase() === "bash") {
+		// `bash(rm :*)` would look for a command named `rm `: no command is.
+		if (pattern !== pattern.trim() || /\s:\*$/.test(pattern)) refuse("has a blank at the edge of its pattern or in front of `:*`, so it would match no command");
+		return;
+	}
 	if (!PATH_RULE_TOOLS.has(tool.toLowerCase())) return;
 	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
 	if (/[[\]]/.test(pattern)) refuse("uses a character set, which path patterns do not support: write one rule per alternative");

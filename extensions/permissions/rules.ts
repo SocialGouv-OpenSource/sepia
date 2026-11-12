@@ -53,10 +53,18 @@ const TOOL_ALIASES: Record<string, string> = {
 	task: "agent",
 };
 
-/** A tool name as pi knows it. Capitalised names are Claude Code spellings of built-in tools; MCP and custom names keep their case. */
+/** The built-in tools a rule may name, in lower case: pi's own names, and those of this package. */
+const BUILT_IN_TOOLS: ReadonlySet<string> = new Set(["read", "edit", "write", "grep", "find", "ls", "bash", "web_fetch", "web_search", "agent"]);
+
+/**
+ * A tool name as pi knows it. A built-in tool is named in lower case, and Claude Code's
+ * spellings of it are known; a rule that writes either in another case means that tool, or
+ * it would be accepted and match nothing. MCP and custom names keep their case.
+ */
 export function canonicalToolName(name: string): string {
 	const lower = name.toLowerCase();
-	return /^[A-Z][A-Za-z]*$/.test(name) ? (TOOL_ALIASES[lower] ?? lower) : name;
+	if (Object.hasOwn(TOOL_ALIASES, lower)) return TOOL_ALIASES[lower];
+	return BUILT_IN_TOOLS.has(lower) ? lower : name;
 }
 
 export function parseRule(raw: string): Rule {
@@ -328,6 +336,9 @@ export function ruleMatches(rule: Rule, call: ToolCall, context: PathContext, ki
 		const target = targetLocation(call, context.cwd, context.home);
 		return target !== undefined && pathRuleMatches(rule.pattern, target, context, strict);
 	}
+	// A shell command and a file are allowed only by a rule of their own kind, which reads
+	// the command or the path: a pattern on tool names would allow them on the text of the call.
+	if (strict && (call.toolName === "bash" || FILE_TOOLS.has(call.toolName))) return false;
 	return matchesTextGlob(rule.tool, call.toolName) && genericRuleMatches(rule.pattern, call);
 }
 
