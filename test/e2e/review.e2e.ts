@@ -108,18 +108,27 @@ describe("what a subagent may do, compared with its caller", () => {
 	});
 
 	it("follows the caller when the caller tightens its mode later", async () => {
+		// The order is held by files, not by time. The agent's first command runs under the
+		// mode it was started in and waits, 30 s at most, for a file that the test writes once
+		// the caller has tightened; its second command comes after that. The caller sends
+		// nothing: the end of an agent's turn starts a turn of its caller, and a message that
+		// the caller's script held ready would leave before the mode has changed.
 		const sandbox = createSandbox({
 			script: {
-				lead: [agent({ agent: "general", name: "bg", task: "wait", background: true }), say("started"), { tool: "send_message", args: { to: "bg", message: "now write the file" } }, say("asked")],
-				bg: [say("waiting"), bash(make("bg-after-switch.txt")), say("tried")],
+				lead: [agent({ agent: "general", name: "bg", task: "wait, then write the file", background: true }), say("started"), say("heard")],
+				bg: [bash("touch bg-started.txt; for i in $(seq 300); do [ -e switched.txt ] && break; sleep 0.1; done"), bash(make("bg-after-switch.txt")), say("tried")],
 			},
 		});
 		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass"]);
 		try {
 			await session.prompt("go");
+			for (let waited = 0; !existsSync(path.join(sandbox.project, "bg-started.txt")); waited += 100) {
+				assert.ok(waited < 20_000, "the agent's first command did not run under the mode it was started in");
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
 			await session.prompt("/permissions plan");
-			await session.prompt("continue");
-			await session.until((seen) => seen.customMessages.some((message) => message.includes("tried")), "the background agent's second turn");
+			writeFileSync(path.join(sandbox.project, "switched.txt"), "");
+			await session.until((seen) => seen.customMessages.some((message) => message.includes("tried")), "the end of the background agent's turn");
 			assert.equal(existsSync(path.join(sandbox.project, "bg-after-switch.txt")), false);
 		} finally {
 			await session.close();
