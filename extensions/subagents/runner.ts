@@ -37,6 +37,30 @@ export interface AgentProcessOptions {
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
+/** A slash command a pi process registered, and the file that registered it. */
+export interface RegisteredCommand {
+	name: string;
+	path: string;
+}
+
+/**
+ * Whether a pi process is under the checks of this package: it registered the `permissions`
+ * command, from this very package. How the process was started does not say what it loaded
+ * (a package named by a project it does not trust, a manifest that changed, an extension that
+ * failed to load); what it registered does.
+ */
+export function loadedPermissions(commands: readonly RegisteredCommand[], packageRoot: string): boolean {
+	const real = (file: string): string => {
+		try {
+			return fs.realpathSync(file);
+		} catch {
+			return file;
+		}
+	};
+	const root = real(packageRoot);
+	return commands.some((command) => command.name === "permissions" && real(command.path).startsWith(`${root}${path.sep}`));
+}
+
 /** What decides how pi is started again, as read from the running process. */
 export interface ProcessFacts {
 	/** The script the process was started with, if any. */
@@ -252,6 +276,12 @@ export class AgentProcess {
 			this.pending.set(id, { resolve, reject });
 			this.write({ ...command, id });
 		});
+	}
+
+	/** The slash commands the child registered, with the file each comes from. */
+	async commands(): Promise<RegisteredCommand[]> {
+		const data = (await this.request({ type: "get_commands" })) as { commands?: { name?: unknown; sourceInfo?: { path?: unknown } }[] } | undefined;
+		return (data?.commands ?? []).map((command) => ({ name: String(command.name), path: String(command.sourceInfo?.path ?? "") }));
 	}
 
 	/** Start a run. Resolves once the prompt is accepted, with whether a run actually started. */

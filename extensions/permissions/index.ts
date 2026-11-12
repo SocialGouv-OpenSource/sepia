@@ -199,6 +199,8 @@ export default function (pi: ExtensionAPI) {
 	let configuredRules: RuleSet = { allow: [], ask: [], deny: [] };
 	/** The user's rule file is unusable: nothing runs without the user's approval. */
 	let lockdown = false;
+	/** Why no call may run: the checks of this session are not set up yet, or could not be. */
+	let notStarted: string | undefined = "the session has not started";
 	/** Globs for the code and instructions the settings load from outside the usual places. */
 	let referencedResources: string[] = [];
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
@@ -335,9 +337,16 @@ export default function (pi: ExtensionAPI) {
 			} catch {
 				return undefined;
 			}
-			const stats = statSync(place, { throwIfNoEntry: false });
+			let stats: ReturnType<typeof statSync>;
+			try {
+				stats = statSync(place, { throwIfNoEntry: false });
+			} catch {
+				// A name too long, a link that loops, a folder that may not be entered: not
+				// something that can be looked at, so nothing is known of it.
+				stats = undefined;
+			}
 			if (stats) return { place, directory: stats.isDirectory(), missing: false };
-			// Written as a path and not there yet: the file that would be loaded once it is.
+			// Written as a path and not there, or not to be looked at: the file that would be loaded once it is.
 			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
 		};
 		const wide = (place: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
@@ -517,6 +526,21 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("session_start", (event, ctx) => {
+		// pi goes on when this handler throws. The session would then run with what this
+		// extension was created with, no rule and the default mode: nothing runs instead.
+		notStarted = "the session is starting";
+		try {
+			start(event, ctx);
+			notStarted = undefined;
+		} catch (error) {
+			notStarted = error instanceof Error ? error.message : String(error);
+			const message = `Permissions : le contrôle des actions n'a pas pu démarrer (${printable(notStarted)}). Aucune action ne s'exécute dans cette session ; corrige puis recharge-la (/reload).`;
+			if (ctx.hasUI) notify(ctx, message, "error");
+			else console.error(`pi-claw permissions: ${message}`);
+		}
+	});
+
+	function start(event: { reason: string }, ctx: ExtensionContext): void {
 		reloadConfig(ctx);
 		// "For this session" grants last as long as the session: a reload keeps them, a new or
 		// resumed session starts without. A subagent starts with the grants of its caller.
@@ -543,7 +567,7 @@ export default function (pi: ExtensionAPI) {
 		// says: a session that only inherited a mode would otherwise restart without it.
 		const starting = startupMode(event.reason, ctx);
 		setMode(starting, ctx, restoredMode(ctx) !== starting);
-	});
+	}
 
 	pi.on("session_shutdown", (event, ctx) => {
 		leaveSession(event, ctx.sessionManager);
@@ -682,6 +706,9 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("tool_call", async (event, ctx) => {
+		if (notStarted !== undefined) {
+			return { block: true, reason: `pi-claw's permission checks did not start (${notStarted}), so nothing runs in this session. Tell the user: the session has to be reloaded once the cause is fixed.` };
+		}
 		const call: ToolCall = { toolName: event.toolName, input: event.input as Record<string, unknown> };
 		const meta = toolMeta(event.toolName);
 		// A subagent follows its caller: if the user's session has moved to a stricter mode

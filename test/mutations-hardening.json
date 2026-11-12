@@ -811,8 +811,8 @@
 	{
 		"name": "digits in front of &> are a descriptor",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "/^[0-9]+$/.test(word) && !operator.startsWith(\"&\")",
-		"replace": "/^[0-9]+$/.test(word)",
+		"find": "hasWord && !wordQuoted && !operator.startsWith(\"&\") ? descriptorIn(word)",
+		"replace": "hasWord && !wordQuoted ? descriptorIn(word)",
 		"expect": "takes digits in front of &> for a command, as bash does"
 	},
 	{
@@ -1851,5 +1851,94 @@
 		"find": "\t\t\t\tif (names === \"variable\") opaque.add(\"named descriptor\");\n",
 		"replace": "",
 		"expect": "passes no word for a variable that is to receive a descriptor, and does not take the line for read-only"
+	},
+	{
+		"name": "a subagent is not given the package by name",
+		"file": "extensions/subagents/index.ts",
+		"find": "\"--extension\", PACKAGE_ROOT, ...inherited",
+		"replace": "...inherited",
+		"expect": "is under the session's checks: one whose caller is trusted for this run only",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent in another directory is not given the package by name",
+		"file": "extensions/subagents/index.ts",
+		"find": "\"--extension\", PACKAGE_ROOT, ...inherited",
+		"replace": "...inherited",
+		"expect": "is under the session's checks: one that works in a subdirectory",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "an agent without the permission extension is given its task",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\t\tif (!loadedPermissions(await agent.process.commands(), PACKAGE_ROOT)) {",
+		"replace": "\t\t\tif (false) {",
+		"expect": "is stopped before it is given its task",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a permissions command from another package counts",
+		"file": "extensions/subagents/runner.ts",
+		"find": "command.name === \"permissions\" && real(command.path).startsWith(`${root}${path.sep}`)",
+		"replace": "command.name === \"permissions\"",
+		"expect": "registered the permissions command of this very package"
+	},
+	{
+		"name": "any command of the package counts for the permission extension",
+		"file": "extensions/subagents/runner.ts",
+		"find": "command.name === \"permissions\" && real(command.path).startsWith(`${root}${path.sep}`)",
+		"replace": "real(command.path).startsWith(`${root}${path.sep}`)",
+		"expect": "registered the permissions command of this very package"
+	},
+	{
+		"name": "a package is told by the spelling of its path",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\t\treturn fs.realpathSync(file);",
+		"replace": "\t\t\treturn file;",
+		"expect": "registered the permissions command of this very package"
+	},
+	{
+		"name": "a path that cannot be looked at stops the checks from starting",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\tstats = undefined;\n",
+		"replace": "\t\t\t\tthrow new Error(\"a path that cannot be looked at\");\n",
+		"expect": "still applies the deny rules: a word longer than a file name may be",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a session whose checks did not start runs its calls",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (notStarted !== undefined) {\n",
+		"replace": "\t\tif (false) {\n",
+		"expect": "runs nothing, and says why"
+	},
+	{
+		"name": "a session runs calls before its checks have started",
+		"file": "extensions/permissions/index.ts",
+		"find": "\tlet notStarted: string | undefined = \"the session has not started\";",
+		"replace": "\tlet notStarted: string | undefined = undefined;",
+		"expect": "runs nothing before the session has started"
+	},
+	{
+		"name": "a start that failed counts as a start",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tnotStarted = error instanceof Error ? error.message : String(error);",
+		"replace": "\t\t\tnotStarted = undefined;",
+		"expect": "runs nothing, and says why"
+	},
+	{
+		"name": "a session stays stopped after a start that went through",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tstart(event, ctx);\n\t\t\tnotStarted = undefined;\n",
+		"replace": "\t\t\tstart(event, ctx);\n",
+		"expect": "checks calls as usual once a start has gone through"
 	}
 ]

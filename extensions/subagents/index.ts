@@ -47,7 +47,7 @@ import { enterSession, publishMode, type SessionState } from "../shared/state.ts
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
-import { AgentProcess, passedOn, runsAsPi } from "./runner.ts";
+import { AgentProcess, loadedPermissions, passedOn, runsAsPi } from "./runner.ts";
 import {
 	BROADCAST,
 	createTeamDir,
@@ -350,7 +350,10 @@ export default function (pi: ExtensionAPI) {
 		// user started without them.
 		// What the caller itself was started with or without goes to the child as well.
 		const inherited = runsAsPi() ? passedOn(process.argv.slice(2), process.cwd()) : [];
-		const args = ["--mode", "rpc", "--no-session", ...inherited, ...(asCaller ? [] : ["--no-approve"])];
+		// The child loads this package by name: where the caller has it from (the user's
+		// settings, the project's, its command line, a program that embeds pi) may not reach
+		// a child in another directory or one that decides again whether to trust the project.
+		const args = ["--mode", "rpc", "--no-session", "--extension", PACKAGE_ROOT, ...inherited, ...(asCaller ? [] : ["--no-approve"])];
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
@@ -584,6 +587,10 @@ export default function (pi: ExtensionAPI) {
 		signal?.addEventListener("abort", onAbort, { once: true });
 
 		try {
+			// Nothing is sent to a child that is not under the session's checks.
+			if (!loadedPermissions(await agent.process.commands(), PACKAGE_ROOT)) {
+				throw new Error("The agent started without pi-claw's permission extension, so it was stopped before it was given its task.");
+			}
 			// Behind a fixed first line, a task that starts with a slash stays a task: pi would
 			// otherwise run it as one of the child's own commands.
 			const { started } = await agent.process.prompt(`Task:\n\n${options.task}`);

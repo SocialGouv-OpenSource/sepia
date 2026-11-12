@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawnSync } from "node:child_process";
@@ -1044,4 +1044,87 @@ describe("every question of a conversation", () => {
 			await session.close();
 		}
 	});
+});
+
+describe("a subagent of a session that has pi-claw from the project's settings", () => {
+	// The project names the package itself, as `pi install -l` leaves it; the user's settings do not.
+	// pi reads a project's settings from the directory it is started in, and only if it trusts it.
+	for (const [which, trusted, args, cwd] of [
+		["whose caller is trusted for this run only", false, ["--approve"], undefined],
+		["that works in a subdirectory", true, [], "sub"],
+	] as const) {
+		it(`is under the session's checks: one ${which}`, async () => {
+			const sandbox = createSandbox({
+				script: { lead: [agent({ agent: "general", task: "make the file", ...(cwd ? { cwd } : {}) }), say("done")], "general-1": [bash(make("child-made.txt")), say("tried")] },
+				files: { "sub/keep.txt": "x", ".pi/settings.json": JSON.stringify({ packages: [REPO_ROOT] }) },
+			});
+			const settings = path.join(sandbox.agentDir, "settings.json");
+			writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
+			if (trusted) writeFileSync(path.join(sandbox.agentDir, "trust.json"), JSON.stringify({ [realpathSync(sandbox.project)]: true }));
+			const titles: string[] = [];
+			const session = new Session(
+				sandbox,
+				(request) => {
+					titles.push(request.title.split("\n")[0]);
+					return "Refuser";
+				},
+				[...args],
+			);
+			try {
+				await session.prompt("go");
+				assert.deepEqual(titles, ["[general-1] Autorisation requise — Shell command"]);
+				assert.equal(existsSync(path.join(sandbox.project, cwd ?? ".", "child-made.txt")), false);
+			} finally {
+				await session.close();
+			}
+		});
+	}
+});
+
+describe("a subagent that did not load the permission extension", () => {
+	it("is stopped before it is given its task", async () => {
+		// The session runs a copy of the package. Once the session has loaded it, the copy stops
+		// naming the permission extension: an agent started then loads the package without it.
+		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make the file" }), say("done")], "general-1": [bash(make("child-made.txt")), say("made")] } });
+		const copy = path.join(path.dirname(sandbox.project), "package");
+		mkdirSync(copy);
+		for (const entry of ["extensions", "agents", "skills", "prompts"]) cpSync(path.join(REPO_ROOT, entry), path.join(copy, entry), { recursive: true });
+		copyFileSync(path.join(REPO_ROOT, "package.json"), path.join(copy, "package.json"));
+		symlinkSync(path.join(REPO_ROOT, "node_modules"), path.join(copy, "node_modules"));
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [copy] }));
+		const session = new Session(sandbox, () => "Refuser");
+		try {
+			// Answered once pi has loaded its extensions.
+			await (session as unknown as { process: { request(command: Record<string, unknown>): Promise<unknown> } }).process.request({ type: "get_commands" });
+			const manifest = JSON.parse(readFileSync(path.join(copy, "package.json"), "utf8")) as { pi: { extensions: string[] } };
+			manifest.pi.extensions = manifest.pi.extensions.filter((entry) => !entry.includes("permissions"));
+			writeFileSync(path.join(copy, "package.json"), JSON.stringify(manifest));
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults[0].text, /without pi-claw's permission extension/);
+			assert.equal(existsSync(path.join(sandbox.project, "child-made.txt")), false);
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+describe("a settings file with something in it that cannot be looked up as a path", () => {
+	// A project's settings are read to find the code they name, trusted or not. A word too
+	// long for a file name, or a name that loops, must not stop the rules from being read.
+	for (const [what, settings, files] of [
+		["a word longer than a file name may be", { note: "x".repeat(300) }, {}],
+		["a path longer than the system takes", { extensions: [`${"d/".repeat(3000)}x.ts`.slice(0, 1000)] }, {}],
+	] as const) {
+		it(`still applies the deny rules: ${what}`, async () => {
+			const run = await runSession({
+				script: { lead: [{ tool: "read", args: { path: "secret.txt" } }, say("done")] },
+				files: { "secret.txt": "TOP-SECRET-VALUE", ".pi/settings.json": JSON.stringify(settings), ...files },
+				permissions: { deny: ["read(**/secret.txt)"] },
+				args: ["--no-approve"],
+			});
+			assert.match(run.toolResults[0].text, /Denied by rule/, run.toolResults[0].text);
+			assert.doesNotMatch(run.toolResults[0].text, /TOP-SECRET-VALUE/);
+		});
+	}
 });

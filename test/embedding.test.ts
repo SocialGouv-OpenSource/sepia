@@ -3,11 +3,14 @@
  * process, and that process is not pi.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 import { isPiTerminal } from "../extensions/shared/env.ts";
 import { startingMode } from "../extensions/shared/modes.ts";
 import { enterSession, leaveSession } from "../extensions/shared/state.ts";
-import { type AgentExit, AgentProcess, type ProcessFacts, piInvocation } from "../extensions/subagents/runner.ts";
+import { type AgentExit, AgentProcess, loadedPermissions, type ProcessFacts, piInvocation } from "../extensions/subagents/runner.ts";
 
 describe("how a subagent's pi is started", () => {
 	const args = ["--mode", "rpc"];
@@ -52,6 +55,24 @@ describe("how a subagent's pi is started", () => {
 			}).start();
 		});
 		assert.match(exit.error?.message ?? "", /"pi-claw-no-such-program" was not found on PATH \(\/nowhere\/bin\)/);
+	});
+});
+
+describe("a subagent that is under the session's checks", () => {
+	it("registered the permissions command of this very package", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-loaded-"));
+		const own = path.join(root, "package");
+		mkdirSync(path.join(own, "extensions", "permissions"), { recursive: true });
+		writeFileSync(path.join(own, "extensions", "permissions", "index.ts"), "");
+		const from = (base: string) => ({ name: "permissions", path: path.join(base, "extensions", "permissions", "index.ts") });
+		assert.equal(loadedPermissions([], own), false);
+		assert.equal(loadedPermissions([{ name: "agents", path: path.join(own, "extensions", "subagents", "index.ts") }], own), false);
+		assert.equal(loadedPermissions([from("/elsewhere")], own), false);
+		assert.equal(loadedPermissions([from(`${own}-other`)], own), false);
+		assert.equal(loadedPermissions([{ name: "agents", path: "" }, from(own)], own), true);
+		// The same package, under another spelling of its path.
+		symlinkSync(own, path.join(root, "link"));
+		assert.equal(loadedPermissions([from(path.join(root, "link"))], own), true);
 	});
 });
 
