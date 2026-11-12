@@ -107,7 +107,9 @@ repliées aux mots, caractères larges, rangées de la raison et des choix compt
 les choix restent à l'écran sous ce qu'ils approuvent. Une raison de plus de trois rangées
 (un chemin qui contient des sauts de ligne) est paginée avec la commande, sous un titre
 court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choix tienne en
-entier : en dessous, agrandis la fenêtre avant de répondre. Un champ de saisie libre n'est
+entier : en dessous, agrandis la fenêtre avant de répondre. La liste de tâches affichée
+au-dessus de l'éditeur est retirée le temps d'une question, pour laisser l'écran au
+dialogue, puis revient. Un champ de saisie libre n'est
 pas paginé. Rien n'est approuvé sans avoir été affiché en entier, et les caractères de
 contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au terminal : ceux d'une
 commande, mais aussi ceux du contenu d'une écriture ou d'un plan, que le dialogue reprend

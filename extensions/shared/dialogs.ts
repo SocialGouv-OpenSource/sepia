@@ -15,7 +15,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { isSubagent } from "./env.ts";
-import { inTurn } from "./state.ts";
+import { inTurn, shownIn } from "./state.ts";
 import { dialogPages, oneItem, printable, type Screen } from "./visible.ts";
 
 type Ui = ExtensionContext["ui"];
@@ -98,7 +98,17 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 		input: (title, placeholder, opts) => ui.input(printable(title), placeholder === undefined ? undefined : printable(placeholder), opts),
 		editor: (title, prefill) => ui.editor(printable(title), prefill === undefined ? undefined : printable(prefill)),
 	};
-	return inTurn(ctx.sessionManager, () => questions(dialogs));
+	return inTurn(ctx.sessionManager, async () => {
+		// What the conversation keeps above the editor is put away for the time of the
+		// questions: the dialog and its choices have the screen.
+		const shown = shownIn(ctx.sessionManager);
+		shown?.hide();
+		try {
+			return await questions(dialogs);
+		} finally {
+			shown?.show();
+		}
+	});
 }
 
 /** Tell the user something. Line breaks stay; every other character that acts on a terminal is spelled out. */

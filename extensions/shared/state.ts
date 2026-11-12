@@ -67,6 +67,33 @@ function store(): Store {
 	return holder[key];
 }
 
+/** Something a conversation keeps on pi's terminal above the editor, which can be put away and brought back. */
+export interface Shown {
+	hide(): void;
+	show(): void;
+}
+
+function shownLists(): WeakMap<object, Shown> {
+	const holder = globalThis as { [key: symbol]: WeakMap<object, Shown> | undefined };
+	const key = Symbol.for("pi-claw.shown");
+	holder[key] ??= new WeakMap();
+	return holder[key];
+}
+
+/**
+ * Say what a conversation keeps on screen above the editor, or that it keeps nothing. It is
+ * put away while a question is open: with it, a dialog may not fit the screen at all, and
+ * what does not fit is the choices.
+ */
+export function showing(manager: object, shown: Shown | undefined): void {
+	if (shown) shownLists().set(manager, shown);
+	else shownLists().delete(manager);
+}
+
+export function shownIn(manager: object): Shown | undefined {
+	return shownLists().get(manager);
+}
+
 /**
  * The state of the conversation a session belongs to, for a `session_start` handler: the one
  * this session already has (a reload, or the other extension came first), else the one its

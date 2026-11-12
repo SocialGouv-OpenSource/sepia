@@ -2472,5 +2472,43 @@
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
+	},
+	{
+		"name": "what a conversation keeps above the editor stays there while a question is open",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "\t\tshown?.hide();\n",
+		"replace": "",
+		"expect": "put away what the conversation keeps above the editor for the time of the questions, and bring it back"
+	},
+	{
+		"name": "what was put away for a question is not brought back",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "\t\t\tshown?.show();\n",
+		"replace": "",
+		"expect": "put away what the conversation keeps above the editor for the time of the questions, and bring it back"
+	},
+	{
+		"name": "the mark pi draws in front of a choice is not counted",
+		"file": "extensions/shared/visible.ts",
+		"find": "tall(list.map((label) => `\\u2192 ${label}`).join(\"\\n\"))",
+		"replace": "tall(list.join(\"\\n\"))",
+		"expect": "counts the rows of its choices"
+	},
+	{
+		"name": "the key hints of a dialog are taken for one row on any terminal",
+		"file": "extensions/shared/visible.ts",
+		"find": "\tconst more = wrap ? wrap(KEY_HINTS, width).length - 1 : 0;",
+		"replace": "\tconst more = 0;",
+		"expect": "fits whatever the number of its lines, a last page that is full included"
+	},
+	{
+		"name": "the list of tasks is not put away for a question",
+		"file": "extensions/todo.ts",
+		"find": "\t\tshowing(ctx.sessionManager, open ? { hide: () => ctx.ui.setWidget(WIDGET_KEY, undefined), show: () => render(ctx) } : undefined);\n",
+		"replace": "",
+		"expect": "is whole on 80 columns by 24 rows with nine tasks shown above it",
+		"tests": [
+			"test/e2e/terminal.e2e.ts"
+		]
 	}
 ]

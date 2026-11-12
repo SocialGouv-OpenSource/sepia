@@ -142,6 +142,34 @@ describe("a dialog that comes from elsewhere, on pi's own terminal of 80 columns
 	});
 });
 
+describe("a permission dialog under the list of tasks, and on a narrow terminal", () => {
+	it("is whole on 80 columns by 24 rows with nine tasks shown above it", async () => {
+		const todos = Array.from({ length: 9 }, (_, index) => ({ content: `task number ${index + 1}`, status: index === 0 ? "in_progress" : "pending" }));
+		const command = `echo ${Array.from({ length: 12 }, (_, index) => `word${index}`).join(" ")}; ${make("under-the-list.txt")}`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "todo", args: { todos } }, { tool: "bash", args: { command } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length >= 1);
+			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "under-the-list.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("is whole on 44 columns by 30 rows, where the line of key hints takes two rows", async () => {
+		const command = `echo ${Array.from({ length: 30 }, (_, index) => `word${index}`).join(" ")}; ${make("narrow.txt")}`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 44, rows: 30 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "narrow.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+});
+
 describe("a permission dialog on a terminal of 60 columns by 19 rows, the shortest that holds five choices", () => {
 	it("shows a command and the rule it offers one row a page, each with its choices", async () => {
 		const command = make("short-screen.txt");

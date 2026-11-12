@@ -73,10 +73,10 @@ const FEWEST_ROWS = 1;
  * The page that fits a terminal of this size, under a header of `header` rows and over
  * `choices` rows of choices. A screen whose size is not known gets the default page.
  */
-export function pageFor(terminal: { rows?: number; columns?: number }, header = 1, choices = 5): PageSize {
+export function pageFor(terminal: { rows?: number; columns?: number }, header = 1, choices = 5, more = 0): PageSize {
 	return {
-		// The header, a blank row, the page, the choices.
-		rows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - header - 1 - choices)),
+		// The header, a blank row, the page, the choices; `more` is what else is on screen.
+		rows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)),
 		columns: Math.max(20, (terminal.columns ?? DEFAULT_PAGE.columns) - 4),
 	};
 }
@@ -140,6 +140,9 @@ export interface Screen {
 	wrap?: (text: string, width: number) => string[];
 }
 
+/** The line of key hints under the choices of pi's dialog. On a narrow terminal it takes more than a row. */
+const KEY_HINTS = "\u2191\u2193 navigate  enter select  escape/ctrl+c cancel";
+
 /** A header of more rows than this is paged with the text, under a short title. */
 const HEADER_ROWS = 3;
 /** Room kept in a header for the place of a page among the others. */
@@ -161,17 +164,20 @@ export function dialogPages(title: string, choices: readonly (readonly string[])
 	const wrap = screen.wrap;
 	const rowsOf = wrap ? (line: string): number => wrap(line, width).length : (line: string): number => Math.max(1, Math.ceil(displayWidth(line) / columns));
 	const tall = (text: string): number => text.split("\n").reduce((rows, line) => rows + rowsOf(line), 0);
-	const choiceRows = Math.max(0, ...choices.map((list) => tall(list.join("\n"))));
+	// pi draws a mark of two columns in front of each choice.
+	const choiceRows = Math.max(0, ...choices.map((list) => tall(list.map((label) => `\u2192 ${label}`).join("\n"))));
+	// The rows the key hints take beyond the one that is counted.
+	const more = wrap ? wrap(KEY_HINTS, width).length - 1 : 0;
 	const blank = title.indexOf("\n\n");
 	const asked = blank < 0 ? title : title.slice(0, blank);
 	const shown = blank < 0 ? undefined : title.slice(blank + 2);
 	// The rows a title may take: what the screen leaves it, or a header and a page where the screen is not known.
-	const room = screen.rows === undefined ? HEADER_ROWS + 1 + DEFAULT_PAGE.rows : screen.rows - AROUND_A_DIALOG - choiceRows;
+	const room = screen.rows === undefined ? HEADER_ROWS + 1 + DEFAULT_PAGE.rows : screen.rows - AROUND_A_DIALOG - more - choiceRows;
 	if (tall(title) <= room && (shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];
 	// A header that is tall itself (a reason that names a path with line breaks), or a title
 	// that is nothing else, is paged whole under a short title.
 	const kept = shown !== undefined && tall(asked) <= HEADER_ROWS;
 	const header = kept ? asked : `${asked.split("\n")[0].slice(0, 40)}…`;
-	const parts = pages(kept ? shown : title, pageFor(screen, tall(`${header}${WIDEST_POSITION}`), choiceRows), rowsOf);
+	const parts = pages(kept ? shown : title, pageFor(screen, tall(`${header}${WIDEST_POSITION}`), choiceRows, more), rowsOf);
 	return parts.map((part, index) => `${header} — page ${index + 1}/${parts.length}\n\n${part}`);
 }
