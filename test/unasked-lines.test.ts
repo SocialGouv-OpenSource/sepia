@@ -487,6 +487,11 @@ describe("what the fourth review round proved about a shell line", () => {
 		assert.equal(action("bypass", "GIT_PAGER=cat git log", rules), "allow");
 	});
 
+	it("does not ask another machine: git describes a remote only from what is here", () => {
+		for (const command of ["git remote show origin", "git remote show .", "git remote show sub"]) assert.equal(readOnly(command), false, command);
+		for (const command of ["git remote", "git remote -v", "git remote get-url origin", "git remote get-url --all origin", "git remote show -n origin"]) assert.equal(readOnly(command), true, command);
+	});
+
 	it("does not follow links on the way down a directory", () => {
 		for (const command of ["du -L", "du --dereference .", "find -L .", "find . -follow", "ls -LR", "ls -R -L ."]) assert.equal(readOnly(command), false, command);
 		// Found by running pairs of options: together these two open every untracked file.
@@ -498,6 +503,45 @@ describe("what the fourth review round proved about a shell line", () => {
 		for (const command of ["env -C ~ cat .aws/credentials", "git -C ~ diff --no-index .ssh/id_rsa /dev/null", "make -C config --file=.env"]) {
 			assert.equal(action("bypass", command), "deny", command);
 		}
+	});
+
+	it("reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home", () => {
+		const before = process.env.OLDPWD;
+		process.env.OLDPWD = sandbox.home;
+		try {
+			for (const command of [
+				"cat ~-/.ssh/id_rsa",
+				"cd ~- && cat .ssh/id_rsa",
+				"cd ~-/.. && cat home/.ssh/id_rsa",
+				"cat ~+/.env",
+				"cat ~+/../home/.aws/credentials",
+				"cd ~+/.. && cat home/.aws/credentials",
+				"env -C ~- cat .ssh/id_rsa",
+				// Where bash came from is, after a cd, where the line was before it.
+				"cd src && cat ~-/deploy/secrets/token.txt",
+			]) {
+				assert.equal(action("bypass", command), "deny", command);
+			}
+			assert.equal(action("bypass", "cat ~+/data.txt"), "allow");
+			assert.equal(action("bypass", "cd ~- && cat notes.txt"), "allow");
+			// The home of another user, an entry of the directory stack: where the word leads is not known.
+			for (const command of ["cat ~no-such-user/.ssh/id_rsa", "cat ~1/notes.txt", "cd ~no-such-user && cat .ssh/id_rsa", "cd ~2 && cat x"]) {
+				const judged = judge("bypass", command);
+				assert.deepEqual([judged.action, /cannot be read off/.test(judged.reason)], ["ask", true], command);
+			}
+			// A name a rule covers wherever it is stays refused.
+			assert.equal(action("bypass", "cat ~1/.env"), "deny");
+		} finally {
+			if (before === undefined) delete process.env.OLDPWD;
+			else process.env.OLDPWD = before;
+		}
+	});
+
+	it("reads the name of the account it runs under after a tilde as that account's home", () => {
+		const account = os.userInfo();
+		const env = { ...sandbox.env, home: account.homedir };
+		const decision = decide("bypass", { toolName: "bash", input: { command: `cat ~${account.username}/.ssh/id_rsa` } }, {}, sandbox.rules, env);
+		assert.equal(decision.action, "deny");
 	});
 
 	it("knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot", () => {

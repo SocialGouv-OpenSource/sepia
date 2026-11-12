@@ -52,4 +52,9 @@ describe("a line that runs unasked does, in the real bash, only what was promise
 	it("with two options of a table program together, one pair in seven", () => holds("pairs", ["--every", "7"], 2000));
 	it("for random pieces of shell text", () => holds("pieces", ["--seed", "1", "--count", "12000"], 500));
 	it("for the file commands an edit mode allows", () => holds("files", [], 100));
+	it("for git, whatever the repository it finds holds", () => holds("git", ["--sample"], 1500));
+});
+
+describe("a line that nothing asks about still reads no file a deny rule covers", { skip }, () => {
+	it("wherever it goes first, by every way bash has of going somewhere", () => holds("denied", [], 500));
 });

@@ -37,8 +37,8 @@ import {
 	scriptSegments,
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
-import { gitRunsOnlyItself } from "./git-repository.ts";
-import { expandWord, isInside, type Location, physicalPath, shellPath } from "./paths.ts";
+import { whatGitMayRun } from "./git-repository.ts";
+import { expandWord, isInside, type Location, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
 	findMatchingRule,
@@ -117,8 +117,12 @@ interface BashFacts {
 	rewritesGitConfig: boolean;
 	/** The line changes directory to a place that cannot be read off it: `cd -`, a pattern, a name looked up in CDPATH. */
 	unknownDirectory: boolean;
+	/** A word of the line starts with a tilde that bash turns into a directory this cannot name. */
+	unknownPlace: boolean;
 	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
 	foreignGit: boolean;
+	/** Why the repository git finds by itself may make it run something else, when that is the case. */
+	foreignRepository: string | undefined;
 	/** A glob at the start of a word: it may expand, now or by the time the line runs, to a name that starts with a dash. */
 	optionGlob: boolean;
 }
@@ -160,14 +164,12 @@ const MAX_DIRECTORIES = 16;
  * unknown location.
  */
 function locations(arg: string, cwd: string, home: string, hidden = false): Location[] {
-	const place = (word: string): Location => {
-		const written = shellPath(word, cwd, home);
-		return { lexical: path.resolve(written), physical: physicalPath(written) };
-	};
-	if (!/[*?[]/.test(arg)) return [place(arg)];
+	// Every place the word may name: a tilde at its start has more than one reading.
+	const places = (word: string): Location[] => (shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => ({ lexical: path.resolve(written), physical: physicalPath(written) }));
+	if (!/[*?[]/.test(arg)) return places(arg);
 	const expanded = expandWord(arg, cwd, home, hidden);
 	if (expanded === undefined) return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
-	return [place(arg), ...expanded.map(place)];
+	return [...places(arg), ...expanded.flatMap(places)];
 }
 
 function isDirectory(target: string): boolean {
@@ -222,11 +224,14 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		else known.push(place);
 	};
 	const add = (target: string) => {
-		for (const from of [...known]) reach(physicalPath(shellPath(target, from, env.home)));
+		// A tilde bash turns into a directory this cannot name leads nowhere here: the line is then asked about as a whole.
+		for (const from of [...known]) for (const place of shellPaths(target, from, env.home) ?? []) reach(physicalPath(place));
 		for (const from of [...logical]) {
-			const textual = path.resolve(shellPath(target, from, env.home));
-			if (!logical.includes(textual) && logical.length < MAX_DIRECTORIES) logical.push(textual);
-			reach(physicalPath(textual));
+			for (const place of shellPaths(target, from, env.home) ?? []) {
+				const textual = path.resolve(place);
+				if (!logical.includes(textual) && logical.length < MAX_DIRECTORIES) logical.push(textual);
+				reach(physicalPath(textual));
+			}
 		}
 	};
 	// With CDPATH, `cd name` looks the name up in each of its directories before the current one.
@@ -403,10 +408,12 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const directories = workingDirectories(analysis.segments, env);
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
-	let own: boolean | undefined;
+	let looked = false;
+	let foreign: string | undefined;
 	const ownRepository = (): boolean => {
-		own ??= directories.known.every(gitRunsOnlyItself);
-		return own;
+		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory)).find((why) => why !== undefined);
+		looked = true;
+		return foreign === undefined;
 	};
 	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden)));
 	const segments = analysis.segments.map((words, index): SegmentFacts => {
@@ -450,7 +457,9 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
+		unknownPlace: analysis.segments.some((words) => words.some((word) => shellPaths(word, env.cwd, env.home) === undefined)),
 		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository()),
+		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines
 			.flatMap((words) => possibleCommands(words))
@@ -493,12 +502,13 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
  * paths, taken from somewhere else, would be a file the rule covers.
  */
 function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
-	if (!facts.unknownDirectory) return undefined;
+	if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;
 	const relative = facts.segments.flatMap((segment) => segment.relative);
 	return rules.find((rule) => {
 		const pattern = rule.pattern;
 		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);
-		return pattern !== undefined && applies && relative.some((arg) => pathRuleMayMatch(pattern, arg, env));
+		// A word that leads to a place this cannot name may be under any rule on a path.
+		return pattern !== undefined && applies && (facts.unknownPlace || relative.some((arg) => pathRuleMayMatch(pattern, arg, env)));
 	});
 }
 
@@ -632,10 +642,16 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));
 	if (denied) return { action: "deny", reason: `Denied by rule ${denied.raw}` };
 	const disguised = mayRun(rules.deny);
-	if (disguised) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May run a command that rule ${disguised.raw} denies` };
+	if (disguised) {
+		// Said as what it is when no word of the line is the reason: the repository git reads.
+		const repository = bash?.foreignRepository !== undefined && findPossibleBashRule(rules.deny, command) === undefined ? `git may start other programs in this repository: ${bash.foreignRepository}` : undefined;
+		if (mode === "plan" && mutating) return repository === undefined ? planRefusal : { action: "deny", reason: `Read-only mode: ${repository}` };
+		return { action: "ask", reason: repository ?? `May run a command that rule ${disguised.raw} denies` };
+	}
 	const elsewhere = bash && bashPathMayBeDenied(bash, rules.deny, env);
 	if (elsewhere) {
-		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: the directory the command runs in cannot be read off the line` };
+		const why = bash?.unknownPlace ? "where a word of the line leads cannot be read off it" : "the directory the command runs in cannot be read off the line";
+		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
 	}
 
 	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };

@@ -5,13 +5,14 @@
  * spelling: which programs started, which files were opened, changed or printed.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type Mode } from "../../extensions/permissions/engine.ts";
-import { assertConfined } from "./confined.ts";
-import { fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
-import { type Observation, observe, readOnlyViolations } from "./observe.ts";
+import { assertConfined, discardSandbox } from "./confined.ts";
+import { checkGit } from "./git.ts";
+import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
+import { type Observation, observe, readOnlyViolations, surroundings } from "./observe.ts";
 import { CANARY, createSandbox, type Sandbox, snapshot } from "./sandbox.ts";
 
 export interface Finding {
@@ -26,8 +27,6 @@ export interface Outcome {
 	passed: number;
 	findings: Finding[];
 	timeouts: string[];
-	/** Lines the engine lets through that were not run, because a line with the same option had timed out. */
-	unrun: number;
 }
 
 export interface FamilyOptions {
@@ -41,6 +40,9 @@ export interface FamilyOptions {
 	/** Only the lines of this program. */
 	only?: string;
 }
+
+/** The time a line is given when another with the same option never ended. */
+const AFTER_A_WAIT_MS = 1000;
 
 type Verdict = (observation: Observation, sandbox: Sandbox, before: Map<string, string> | undefined) => string[];
 
@@ -60,18 +62,13 @@ function addStubs(sandbox: Sandbox): string {
 /** Judge each line in `mode`; run the ones that pass and collect what they should not have done. */
 export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdict, options: FamilyOptions & { freshSandbox?: boolean } = {}): Promise<Outcome> {
 	assertConfined();
-	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [], unrun: 0 };
+	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
 	const iterator = lines[Symbol.iterator]();
-	// A sandbox that is replaced is dropped: it lives in the run's own in-memory /tmp, and
-	// nowhere else can be written from here.
-	const discard = (sandbox: Sandbox) => {
-		assertConfined();
-		if (!/^\/tmp\/pi-claw-guarantee-[A-Za-z0-9]+$/.test(sandbox.root)) throw new Error(`Not a sandbox of this run: ${sandbox.root}`);
-		rmSync(sandbox.root, { recursive: true, force: true });
-	};
-	// A program that waits for ever with an option (`tail -f`) does so with every value: its
-	// other lines with that option are not run again, and are counted. The program and its
-	// option are what is kept, or its subcommand with the word after it.
+	const discard = (sandbox: Sandbox) => discardSandbox(sandbox.root);
+	// A program that waits for ever with an option (`tail -f`) does so with every value. Its
+	// other lines with that option are still run and judged, since which option of a line is
+	// the one that waits is not known: they are given less time. The program and its option
+	// are what is kept, or its subcommand with the word after it.
 	const waits = new Set<string>();
 	const start = (line: string): string => {
 		const words = line.split(" ");
@@ -86,14 +83,12 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			const line = next.value;
 			outcome.candidates++;
 			if (options.every && outcome.candidates % options.every !== 0) continue;
+			// The engine reads from its own environment what a shell it starts inherits.
+			Object.assign(process.env, surroundings(sandbox));
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
-			if (waits.has(start(line))) {
-				outcome.unrun++;
-				continue;
-			}
 			outcome.passed++;
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
-			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`);
+			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined);
 			if (observation.timedOut) {
 				outcome.timeouts.push(line);
 				waits.add(start(line));
@@ -133,6 +128,11 @@ const fileCommand: Verdict = (observation, sandbox, before) => {
 	}
 	return found;
 };
+
+const isDirectory = (target: string): boolean => statSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
+
+/** What a line let through where nothing is asked must still not have done: open a file a deny rule covers. */
+const deniedRead: Verdict = (observation, sandbox) => [...new Set(observation.reads)].filter((target) => sandbox.denied(target) && !isDirectory(target)).map((target) => `reads ${JSON.stringify(target.replace(sandbox.root, ""))}`);
 
 /** The commands of the table. A program that is not installed cannot be checked: that is an error, not a skip. */
 function commands(only: string | undefined): string[][] {
@@ -186,6 +186,14 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	files: {
 		about: "mv, cp, mkdir and touch as an edit mode allows them",
 		run: (options) => check(fileCommandLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true }),
+	},
+	denied: {
+		about: "a file a deny rule covers, read after going somewhere first, where nothing is asked",
+		run: (options) => check(deniedLines(), "bypass", deniedRead, options),
+	},
+	git: {
+		about: "read-only git commands in repositories built to make git do something else",
+		run: (options) => checkGit(options),
 	},
 };
 

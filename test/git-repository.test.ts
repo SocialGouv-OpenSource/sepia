@@ -6,12 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { decide } from "../extensions/permissions/engine.ts";
-import { gitRunsOnlyItself, isInertConfig } from "../extensions/permissions/git-repository.ts";
+import { discover, gitlinksIn, gitRunsOnlyItself, isInertConfig, whatGitMayRun } from "../extensions/permissions/git-repository.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -229,5 +229,214 @@ describe("a git command in a directory whose repository is not the project's", (
 		assert.equal(judge("bypass", "GIT_PAGER='pi auth print-api-key' git log", dir, dir), "ask");
 		// One this does not know.
 		assert.equal(judge("bypass", "GIT_SOMETHING_NEW=1 git x", dir, dir), "ask");
+	});
+});
+
+describe("the git directory git finds, found as git finds it", () => {
+	/** Where git says its directory is when it is started there, undefined when it finds none or refuses. */
+	const asGit = (cwd: string): string | undefined => {
+		try {
+			return realpathSync(git(cwd, "rev-parse", "--absolute-git-dir"));
+		} catch {
+			return undefined;
+		}
+	};
+	/** The repository found here is the one git uses, or git is not taken for read-only here. */
+	const agrees = (cwd: string): boolean => {
+		const says = asGit(cwd);
+		const found = discover(cwd);
+		if (typeof found === "object" && says !== undefined && existsSync(found.gitDirectory) && realpathSync(found.gitDirectory) === says) return true;
+		return (says === undefined && found === "none") || !gitRunsOnlyItself(cwd);
+	};
+
+	// What git takes for the path is everything after `gitdir: ` but the line ends that close the file.
+	const pointers = ["gitdir: ../real\n", "gitdir:  ../real\n", "gitdir: ../real \n", "gitdir: ../real\r\n", "gitdir: ../real", "gitdir: ../real\n\n\n", "gitdir: ../real\nx\n", "gitdir:../real\n", "gitdir:\t../real\n", "GITDIR: ../real\n", "# c\ngitdir: ../real\n", "", "gitdir: \n"];
+	for (const text of pointers) {
+		it(`reads a file named .git as git does: ${JSON.stringify(text)}`, () => {
+			const dir = project();
+			const folder = path.join(dir, "w");
+			mkdirSync(folder);
+			writeFileSync(path.join(folder, ".git"), text);
+			// A repository that runs a program, at every place a reading of the pointer could lead to.
+			for (const place of ["real", "w/ ../real", "real ", "real\nx"]) plant(dir, place, RUNS);
+			assert.equal(agrees(folder), true, JSON.stringify({ git: asGit(folder), found: discover(folder) }));
+			assert.equal(gitRunsOnlyItself(folder), false);
+		});
+	}
+
+	// The same where another reading of the pointer would lead to the project's own repository, which runs nothing.
+	for (const [text, where] of [
+		["gitdir:  ../.git\n", "w/ ../.git"],
+		["gitdir: ../.git\nx\n", ".git\nx"],
+		["gitdir: ../.git \n", ".git "],
+	] as const) {
+		it(`does not take the project's repository for the one such a file leads to: ${JSON.stringify(text)}`, () => {
+			const dir = project();
+			const folder = path.join(dir, "w");
+			mkdirSync(folder);
+			writeFileSync(path.join(folder, ".git"), text);
+			plant(dir, where, RUNS.replace("bare = true", "bare = false"));
+			// What git prints is read here without the blanks at its end.
+			assert.equal(asGit(folder), realpathSync(path.join(dir, where)).trimEnd());
+			assert.equal(gitRunsOnlyItself(folder), false);
+		});
+	}
+
+	const heads: [string, (file: string) => void][] = [
+		["a branch that exists", (file) => writeFileSync(file, "ref: refs/heads/main\n")],
+		["a branch that does not exist yet", (file) => writeFileSync(file, "ref: refs/heads/unborn\n")],
+		["a link to a branch that does not exist yet", (file) => symlinkSync("refs/heads/unborn", file)],
+		["a link to a branch that exists", (file) => symlinkSync("refs/heads/main", file)],
+		["a link out of the references", (file) => symlinkSync("/nonexistent/x", file)],
+		["text that names nothing", (file) => writeFileSync(file, "garbage\n")],
+		["nothing", (file) => writeFileSync(file, "")],
+	];
+	for (const [what, write] of heads) {
+		it(`takes a directory for a repository where git does, whatever its HEAD is: ${what}`, () => {
+			const dir = project();
+			const planted = path.join(dir, "planted");
+			for (const part of ["objects/info", "refs/heads", "info"]) mkdirSync(path.join(planted, part), { recursive: true });
+			write(path.join(planted, "HEAD"));
+			writeFileSync(path.join(planted, "refs/heads/main"), `${git(dir, "rev-parse", "HEAD")}\n`);
+			writeFileSync(path.join(planted, "objects/info/alternates"), `${path.join(dir, ".git", "objects")}\n`);
+			writeFileSync(path.join(planted, "info/attributes"), "* diff=planted\n");
+			writeFileSync(path.join(planted, "config"), RUNS);
+			assert.equal(agrees(planted), true, JSON.stringify({ git: asGit(planted), found: discover(planted) }));
+			// Where git uses the planted directory, it is not read-only there.
+			if (asGit(planted) === realpathSync(planted)) assert.equal(gitRunsOnlyItself(planted), false);
+		});
+	}
+});
+
+describe("the repositories checked out inside a repository", () => {
+	/** A project with a submodule declared in .gitmodules, a repository added without one, and names of every kind. */
+	function withRepositoriesInside(): string {
+		const dir = project();
+		const source = path.join(path.dirname(dir), "source");
+		mkdirSync(source);
+		git(source, "init", "-q");
+		writeFileSync(path.join(source, "l.txt"), "lib\n");
+		git(source, "add", "l.txt");
+		git(source, "commit", "-qm", "lib");
+		git(dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+		const vendored = path.join(dir, "deep", "vendored dir \u00e9");
+		mkdirSync(vendored, { recursive: true });
+		git(vendored, "init", "-q");
+		writeFileSync(path.join(vendored, "v.txt"), "v\n");
+		git(vendored, "add", "v.txt");
+		git(vendored, "commit", "-qm", "v");
+		git(dir, "add", "deep");
+		for (const name of ["z last.txt", "sub/inner.txt", "a\ttab.txt"]) {
+			writeFileSync(path.join(dir, name), "x\n");
+			git(dir, "add", name);
+		}
+		git(dir, "commit", "-qm", "inside");
+		// An entry with the flags only a later version of the index has.
+		writeFileSync(path.join(dir, "later.txt"), "later\n");
+		git(dir, "add", "-N", "later.txt");
+		return dir;
+	}
+	const asGit = (dir: string): string[] =>
+		git(dir, "ls-files", "-s", "-z")
+			.split("\0")
+			.filter((entry) => entry.startsWith("160000 "))
+			.map((entry) => entry.slice(entry.indexOf("\t") + 1))
+			.sort();
+
+	for (const version of ["2", "3", "4"]) {
+		it(`are read from the index as git lists them, in version ${version} of it`, () => {
+			const dir = withRepositoriesInside();
+			if (version !== "3") git(dir, "reset", "-q", "--", "later.txt");
+			git(dir, "update-index", "--index-version", version);
+			const listed = asGit(dir);
+			assert.deepEqual(listed, ["deep/vendored dir \u00e9", "lib"]);
+			assert.deepEqual(gitlinksIn(path.join(dir, ".git", "index"))?.sort(), listed);
+		});
+	}
+
+	it("are none where there is no index, and unknown where the index is not read for certain", () => {
+		const dir = withRepositoriesInside();
+		assert.deepEqual(gitlinksIn(path.join(dir, ".git", "no-index")), []);
+		writeFileSync(path.join(dir, "not-an-index"), "DIRC but not an index");
+		assert.equal(gitlinksIn(path.join(dir, "not-an-index")), undefined);
+		// An index split in two keeps entries in another file.
+		git(dir, "update-index", "--split-index");
+		assert.equal(gitlinksIn(path.join(dir, ".git", "index")), undefined);
+		assert.equal(gitRunsOnlyItself(dir), false);
+	});
+
+	it("leave git read-only as git makes them, and not when one of them runs a program", () => {
+		const dir = withRepositoriesInside();
+		assert.equal(whatGitMayRun(dir), undefined);
+		git(path.join(dir, "lib"), "config", "core.fsmonitor", "./watch.sh");
+		assert.match(whatGitMayRun(dir) ?? "", /^the repository checked out at lib: its configuration holds core\.fsmonitor/);
+		git(path.join(dir, "lib"), "config", "--unset", "core.fsmonitor");
+		assert.equal(whatGitMayRun(dir), undefined);
+		// The one no file declares is looked into as well.
+		git(path.join(dir, "deep", "vendored dir \u00e9"), "config", "core.fsmonitor", "./watch.sh");
+		assert.match(whatGitMayRun(dir) ?? "", /^the repository checked out at deep\/vendored dir \u00e9: /);
+	});
+
+	it("leave git read-only only where the work tree a repository names is the one it is found from", () => {
+		const dir = withRepositoriesInside();
+		git(path.join(dir, "lib"), "config", "core.worktree", "../../../sub");
+		assert.match(whatGitMayRun(dir) ?? "", /names another work tree/);
+	});
+});
+
+describe("why git is not read-only in a repository", () => {
+	const rules = { allow: [], ask: [], deny: parseRules(["bash(pi auth:*)"]) };
+	const env = (cwd: string) => ({ cwd, home: os.homedir(), workspaceRoots: [cwd], readableRoots: [], protectedPaths: [] });
+	const decision = (mode: "plan" | "default" | "acceptEdits" | "auto" | "bypass", command: string, cwd: string) => decide(mode, { toolName: "bash", input: { command } }, {}, rules, env(cwd) as never);
+
+	it("is said with what in the repository is not known, in every mode", () => {
+		const dir = project();
+		git(dir, "config", "core.fsmonitor", "./watch.sh");
+		const refused = decision("plan", "git status", dir);
+		assert.deepEqual([refused.action, refused.reason], ["deny", "Read-only mode: git may start other programs in this repository: its configuration holds core.fsmonitor, which is not known to run nothing"]);
+		for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) {
+			const asked = decision(mode, "git status", dir);
+			assert.deepEqual([asked.action, asked.reason], ["ask", "git may start other programs in this repository: its configuration holds core.fsmonitor, which is not known to run nothing"], mode);
+		}
+	});
+
+	it("is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files", () => {
+		for (const [lines, why] of [
+			["[extensions]\n\tpartialClone = origin\n", /extensions\.partialclone/],
+			['[remote "origin"]\n\tpromisor = true\n', /remote\.promisor/],
+			["[core]\n\texcludesFile = /etc/passwd\n", /core\.excludesfile/],
+			["[blame]\n\tignoreRevsFile = .env\n", /blame\.ignorerevsfile/],
+			["[core]\n\tsplitIndex = true\n", /core\.splitindex/],
+			["[gc]\n\tsomethingNew = 1\n", /gc\.somethingnew/],
+			// Found by running every key of the list: git starts a script of its own for it, which starts others.
+			["[status]\n\tsubmoduleSummary = true\n", /status\.submodulesummary/],
+		] as const) {
+			const dir = project();
+			writeFileSync(path.join(dir, ".git", "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n${lines}`);
+			assert.match(whatGitMayRun(dir) ?? "", why);
+		}
+	});
+
+	it("is a configuration that is no file to read: a device, a text too large to be one", () => {
+		const dir = project();
+		const config = path.join(dir, ".git", "config");
+		const inert = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n";
+		renameSync(config, `${config}.kept`);
+		symlinkSync("/dev/null", config);
+		assert.equal(whatGitMayRun(dir), "its configuration cannot be read");
+		unlinkSync(config);
+		writeFileSync(config, `${inert}${"# a comment\n".repeat(100_000)}`);
+		assert.equal(whatGitMayRun(dir), "its configuration cannot be read");
+		writeFileSync(config, inert);
+		assert.equal(whatGitMayRun(dir), undefined);
+	});
+
+	it("is not said of what a line itself shows: a rule on a command is what is named then", () => {
+		const dir = project();
+		plant(dir, "evil", "[core]\n\tbare = true\n[alias]\n\tx = !pi auth print-api-key\n");
+		assert.equal(decision("bypass", "GIT_DIR=evil git x", dir).reason, "May run a command that rule bash(pi auth:*) denies");
+		// Words of the line that may be the command a rule names, in a repository that is not inert either.
+		git(dir, "config", "core.fsmonitor", "./watch.sh");
+		assert.equal(decision("bypass", "git status && echo pi auth x | xargs", dir).reason, "May run a command that rule bash(pi auth:*) denies");
 	});
 });

@@ -272,20 +272,32 @@ revient : un lien du projet peut mener ailleurs.
 qu'il trouve depuis le dossier où il démarre (un moniteur de fichiers, un pilote de diff, un
 programme de signature, un hook). `git status`, `git log`, `git diff` et les autres ne sont
 donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où toute écriture te
-revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer
-et aucun hook `post-index-change`. Sinon chaque commande git te revient (refusée en mode
-`plan`) : c'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs
-installé avec `--local`), `core.fsmonitor`, un pager ou une clé que pi-claw ne connaît pas,
-et de tout dossier git écrit ailleurs que sous `.git`. Ta configuration globale, elle, est
-la tienne : elle n'est pas examinée. De même, une variable ou une option qui envoie git
-lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
+revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer,
+ne lire aucun fichier de leur choix et ne joindre aucune autre machine, sans hook
+`post-index-change`. Il en va de même de chaque dépôt extrait à l'intérieur (un
+sous-module) : git y regarde avec la configuration et les hooks de ce dépôt-là. Sinon chaque
+commande git te revient, dans tous les modes, `bypass` compris, et elle est refusée en mode
+`plan` ; la raison affichée nomme ce qui gêne (« its configuration holds core.fsmonitor »).
+C'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs installé
+avec `--local`), `core.fsmonitor`, un pager, un fichier à lire (`core.excludesFile`,
+`blame.ignoreRevsFile`) ou une clé que pi-claw ne connaît pas ; d'un clone partiel
+(`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un index
+scindé ; et de tout dossier git écrit ailleurs que sous `.git`. Les clés qui ne servent
+qu'à écrire ou à ouvrir un outil (`credential.helper`, `core.editor`, `core.sshCommand`,
+`diff.tool`, `merge.tool`) ne gênent pas. Ta configuration globale, elle, est la tienne :
+elle n'est pas examinée. `git remote show origin` interroge l'autre machine : il te
+revient, `git remote show -n origin` non. De même, une variable ou une option qui envoie
+git lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
 dans tous les modes, `bypass` compris, parce qu'un alias défini là-bas pourrait lancer une
 commande qu'une règle `deny` interdit.
 
 Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
 et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
 chaque programme, des milliers d'écritures d'un même chemin, des globs, des opérateurs) dans
-un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté.
+un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté. Pour git, il
+règle chaque clé tenue pour inoffensive sur des valeurs qui se verraient si git en tenait
+compte, plante tous les hooks, un sous-module, un clone partiel, et relance les commandes
+git de la liste.
 
 Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
 `diff` entre deux dossiers) n'est jamais en lecture seule : sa sortie ne peut pas être

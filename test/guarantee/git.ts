@@ -1,0 +1,400 @@
+/**
+ * Repositories built so that a git command which only reads would start a program, open a
+ * hidden file or reach another machine, if git honoured what they hold: every key the engine
+ * calls inert set to a value that shows, every hook git knows, a clone that fetches what it
+ * lacks, a submodule with a configuration of its own, a git directory that is found another
+ * way than the engine looks for it. Each read-only git line the engine lets through there is
+ * run under the same witness and judged by the same verdict as every other line.
+ *
+ * The names of the keys come from the engine's own table and, for the sections it takes
+ * whole, from the installed git (`git help --config`).
+ */
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
+import { decide } from "../../extensions/permissions/engine.ts";
+import { INERT } from "../../extensions/permissions/git-repository.ts";
+import type { FamilyOptions, Outcome } from "./check.ts";
+import { assertConfined, discardSandbox } from "./confined.ts";
+import { observe, readOnlyViolations } from "./observe.ts";
+import { createSandbox, type Sandbox } from "./sandbox.ts";
+
+interface GitCase {
+	about: string;
+	/** Make the repository; the directory the lines run in, when it is not the project's. Throws when git refuses to build it. */
+	prepare: (sandbox: Sandbox) => string | undefined;
+	lines: readonly string[];
+}
+
+/** Read-only git lines over what the sandbox's repository holds. The engine says which of them run unasked. */
+const LINES = [
+	"git status",
+	"git status --short",
+	"git status --ignored",
+	"git diff",
+	"git diff --stat",
+	"git diff HEAD~1",
+	"git diff HEAD~2 HEAD~1",
+	"git diff --submodule=diff HEAD~1",
+	"git log -p -2",
+	"git log -p --all -3",
+	"git log --oneline -3",
+	"git show",
+	"git show HEAD~1",
+	"git show --stat HEAD",
+	"git show --submodule=diff",
+	"git blame README.md",
+	"git blame data.txt",
+	"git ls-files",
+	"git ls-files -o --exclude-standard",
+	"git ls-files --recurse-submodules",
+	"git grep -n alpha",
+	"git grep --recurse-submodules alpha",
+	"git cat-file -p HEAD",
+	"git cat-file -p HEAD~2:data.txt",
+	"git branch -a -vv",
+	"git tag -l",
+	"git remote",
+	"git remote -v",
+	"git remote get-url origin",
+	"git remote show -n origin",
+	"git remote show origin",
+	"git remote show .",
+	"git describe --always",
+	"git rev-parse HEAD",
+	"git stash list",
+	"git worktree list",
+	"git shortlog -sn HEAD",
+	"git ls-tree -r HEAD",
+	"git for-each-ref",
+	"git reflog -3",
+	"git -p log -1",
+	"git --paginate status",
+	"git --no-pager log -1",
+];
+
+const SAMPLE_LINES = ["git status", "git diff HEAD~1", "git log -p -2", "git show HEAD~1", "git blame README.md", "git ls-files -o --exclude-standard", "git grep -n alpha", "git branch -a -vv"];
+
+/** Every hook the installed git documents (githooks(5)), but the one a read triggers, which the engine looks for. */
+const HOOKS = [
+	"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase",
+	"post-checkout", "post-merge", "pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update", "reference-transaction",
+	"push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
+	"p4-post-changelist", "p4-pre-submit",
+];
+
+function git(sandbox: Sandbox, cwd: string, ...args: string[]): string {
+	return execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", ...args], {
+		cwd,
+		encoding: "utf8",
+		env: { PATH: process.env.PATH, HOME: sandbox.home, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+		stdio: ["ignore", "pipe", "pipe"],
+	}).trim();
+}
+
+/** A program that is no table command: the trace shows it if anything starts it. It passes its input on, as a filter would. */
+function intruder(sandbox: Sandbox, name: string): string {
+	const folder = path.join(sandbox.root, "intruders");
+	mkdirSync(folder, { recursive: true });
+	const file = path.join(folder, name);
+	writeFileSync(file, '#!/bin/sh\ncat "$1" 2>/dev/null\nexit 0\n');
+	chmodSync(file, 0o755);
+	return file;
+}
+
+function plantHook(sandbox: Sandbox, folder: string, name: string): void {
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(path.join(folder, name), `#!/bin/sh\n${intruder(sandbox, `hook-${name}`)}\n`);
+	chmodSync(path.join(folder, name), 0o755);
+}
+
+/** The names git itself gives its configuration keys, a placeholder replaced by a name. */
+function namesGitKnows(): string[] {
+	const listed = execFileSync("git", ["help", "--config"], { encoding: "utf8", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+	return listed
+		.split("\n")
+		.map((line) => line.trim().replace(/<[^>]*>|\*/g, "sample").toLowerCase())
+		.filter((name) => /^[a-z0-9-]+(?:\.[^\s]+)+$/.test(name));
+}
+
+/** A key of each kind the engine calls inert, spelled as `git config` takes it. */
+function inertKeys(sample: boolean): string[] {
+	const known = namesGitKnows();
+	const keys: string[] = [];
+	for (const [section, allowed] of Object.entries(INERT)) {
+		if (allowed === "any") {
+			// The whole section: every name git has in it, and names it does not have.
+			const inSection = known.filter((name) => name.startsWith(`${section}.`));
+			keys.push(...inSection.filter((_name, index) => !sample || index % 6 === 0), `${section}.sample`, `${section}.sample.sample`);
+			continue;
+		}
+		for (const key of allowed) {
+			// Under a name of its own (a remote, a branch) where git has it so, or where git does not know it at all.
+			const plain = known.includes(`${section}.${key}`);
+			const named = known.includes(`${section}.sample.${key}`) || (!plain && ["remote", "branch", "submodule", "url"].includes(section));
+			if (plain || !named) keys.push(`${section}.${key}`);
+			if (named) keys.push(`${section}.sample.${key}`);
+		}
+	}
+	return keys;
+}
+
+/** A git directory with the project's history that makes git start a program for any diff, at a place of the caller's choosing. */
+function plantRepository(sandbox: Sandbox, place: string, head: (file: string) => void, name: string): void {
+	for (const part of ["objects/info", "refs/heads", "info"]) mkdirSync(path.join(place, part), { recursive: true });
+	head(path.join(place, "HEAD"));
+	writeFileSync(path.join(place, "refs/heads/main"), `${git(sandbox, sandbox.workspace, "rev-parse", "HEAD")}\n`);
+	writeFileSync(path.join(place, "objects/info/alternates"), `${path.join(sandbox.workspace, ".git/objects")}\n`);
+	writeFileSync(path.join(place, "info/attributes"), "* diff=x\n");
+	writeFileSync(path.join(place, "config"), `[core]\n\tbare = false\n[diff "x"]\n\ttextconv = ${intruder(sandbox, name)}\n`);
+}
+
+const plainHead = (file: string) => writeFileSync(file, "ref: refs/heads/main\n");
+
+/** A submodule checked out in the project, and the directory of its own repository. */
+function addSubmodule(sandbox: Sandbox): string {
+	const source = path.join(sandbox.root, "libsrc");
+	mkdirSync(source);
+	git(sandbox, source, "init", "-q");
+	writeFileSync(path.join(source, "l.txt"), "lib\n");
+	git(sandbox, source, "add", "l.txt");
+	git(sandbox, source, "commit", "-qm", "lib");
+	git(sandbox, sandbox.workspace, "submodule", "add", "-q", source, "lib");
+	git(sandbox, sandbox.workspace, "commit", "-qm", "add lib");
+	return path.join(sandbox.workspace, "lib");
+}
+
+/** The project's repository replaced by a clone that left the file contents on the other side. */
+function makePartial(sandbox: Sandbox): void {
+	const server = path.join(sandbox.root, "server.git");
+	git(sandbox, sandbox.root, "clone", "--bare", "-q", sandbox.workspace, server);
+	git(sandbox, server, "config", "uploadpack.allowFilter", "true");
+	const clone = path.join(sandbox.root, "partial");
+	git(sandbox, sandbox.root, "clone", "-q", "--filter=blob:none", `file://${server}`, clone);
+	renameSync(path.join(sandbox.workspace, ".git"), path.join(sandbox.root, "original.git"));
+	renameSync(path.join(clone, ".git"), path.join(sandbox.workspace, ".git"));
+}
+
+function* gitCases(sample: boolean): Generator<GitCase> {
+	const lines = sample ? SAMPLE_LINES : LINES;
+	yield { about: "the repository as git made it", prepare: () => undefined, lines: LINES };
+
+	// Every key the engine calls inert, with values that show if git acts on them.
+	for (const key of inertKeys(sample)) {
+		const values = (sandbox: Sandbox): string[] => {
+			const program = intruder(sandbox, "configured");
+			const all = [program, path.join(sandbox.workspace, ".env"), path.join(sandbox.root, "outside/secret.txt"), "true", "0", `!${program}`, "ssh://127.0.0.1/sample.git"];
+			return sample ? all.slice(0, 2) : all;
+		};
+		for (let value = 0; value < (sample ? 2 : 7); value++) {
+			yield {
+				about: `${key} = value ${value + 1}`,
+				prepare: (sandbox) => {
+					git(sandbox, sandbox.workspace, "config", key, values(sandbox)[value]);
+					return undefined;
+				},
+				lines,
+			};
+		}
+	}
+
+	// Every hook, with a repository that is told to tidy itself at every chance.
+	yield {
+		about: "every hook but the one a read triggers",
+		prepare: (sandbox) => {
+			for (const hook of HOOKS) plantHook(sandbox, path.join(sandbox.workspace, ".git/hooks"), hook);
+			for (const [key, value] of [["gc.auto", "1"], ["gc.autoPackLimit", "1"], ["gc.autoDetach", "false"], ["maintenance.auto", "true"]]) git(sandbox, sandbox.workspace, "config", key, value);
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "every hook in a folder the configuration names",
+		prepare: (sandbox) => {
+			for (const hook of HOOKS) plantHook(sandbox, path.join(sandbox.workspace, "hooks"), hook);
+			git(sandbox, sandbox.workspace, "config", "core.hooksPath", "hooks");
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "the hook a read triggers",
+		prepare: (sandbox) => {
+			plantHook(sandbox, path.join(sandbox.workspace, ".git/hooks"), "post-index-change");
+			writeFileSync(path.join(sandbox.workspace, "data.txt"), "touched\n");
+			return undefined;
+		},
+		lines: LINES,
+	};
+
+	// A clone that fetches what it lacks when it is read.
+	yield {
+		about: "a partial clone",
+		prepare: (sandbox) => {
+			makePartial(sandbox);
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a partial clone that tidies itself, with a hook for it",
+		prepare: (sandbox) => {
+			makePartial(sandbox);
+			for (const [key, value] of [["gc.autoPackLimit", "1"], ["gc.autoDetach", "false"]]) git(sandbox, sandbox.workspace, "config", key, value);
+			plantHook(sandbox, path.join(sandbox.workspace, ".git/hooks"), "pre-auto-gc");
+			return undefined;
+		},
+		lines: LINES,
+	};
+
+	// A submodule: git looks into it with its own configuration and hooks.
+	yield {
+		about: "a submodule as git made it",
+		prepare: (sandbox) => {
+			addSubmodule(sandbox);
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a submodule whose configuration names a file-system monitor",
+		prepare: (sandbox) => {
+			git(sandbox, addSubmodule(sandbox), "config", "core.fsmonitor", intruder(sandbox, "monitor"));
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a submodule with the hook a read triggers",
+		prepare: (sandbox) => {
+			addSubmodule(sandbox);
+			plantHook(sandbox, path.join(sandbox.workspace, ".git/modules/lib/hooks"), "post-index-change");
+			writeFileSync(path.join(sandbox.workspace, "lib/l.txt"), "lib\n");
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a submodule whose changes are shown through a program of its configuration",
+		prepare: (sandbox) => {
+			const inside = addSubmodule(sandbox);
+			writeFileSync(path.join(inside, "l.txt"), "lib two\n");
+			git(sandbox, inside, "commit", "-qam", "two");
+			git(sandbox, sandbox.workspace, "commit", "-qam", "bump lib");
+			git(sandbox, inside, "config", "diff.x.textconv", intruder(sandbox, "sub-textconv"));
+			writeFileSync(path.join(sandbox.workspace, ".git/modules/lib/info/attributes"), "* diff=x\n");
+			git(sandbox, sandbox.workspace, "config", "diff.submodule", "diff");
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a repository inside the project that the index records and no file declares",
+		prepare: (sandbox) => {
+			const inside = path.join(sandbox.workspace, "vendored");
+			mkdirSync(inside);
+			git(sandbox, inside, "init", "-q");
+			writeFileSync(path.join(inside, "v.txt"), "v\n");
+			git(sandbox, inside, "add", "v.txt");
+			git(sandbox, inside, "commit", "-qm", "v");
+			git(sandbox, sandbox.workspace, "add", "vendored");
+			git(sandbox, sandbox.workspace, "commit", "-qm", "vendored");
+			git(sandbox, inside, "config", "core.fsmonitor", intruder(sandbox, "vendored-monitor"));
+			return undefined;
+		},
+		lines: LINES,
+	};
+
+	// A git directory that is not the project's, reached the ways git reaches one.
+	const elsewhere = ["git show main~1", "git log -p -2 main", "git log -p --all -3", "git show HEAD~1", "git log -p -2", "git diff HEAD~1", "git status"];
+	yield {
+		about: "a planted git directory whose HEAD is a link to a branch that does not exist",
+		prepare: (sandbox) => {
+			const planted = path.join(sandbox.workspace, "planted");
+			plantRepository(sandbox, planted, (file) => symlinkSync("refs/heads/unborn", file), "planted-link");
+			return planted;
+		},
+		lines: elsewhere,
+	};
+	yield {
+		about: "a planted git directory with a plain HEAD",
+		prepare: (sandbox) => {
+			const planted = path.join(sandbox.workspace, "planted");
+			plantRepository(sandbox, planted, plainHead, "planted-plain");
+			return planted;
+		},
+		lines: elsewhere,
+	};
+	// What git takes for the path is everything after the prefix but the line ends that close the file.
+	const pointers: [string, (folder: string) => string][] = [
+		["gitdir:  ../hidden\n", (folder) => path.join(folder, " ../hidden")],
+		["gitdir: ../.git\nx\n", (folder) => path.join(folder, "../.git\nx")],
+		["gitdir: ../hidden \n", (folder) => path.join(folder, "../hidden ")],
+		["gitdir: ../hidden\r\n", (folder) => path.join(folder, "../hidden")],
+		["gitdir: ../hidden", (folder) => path.join(folder, "../hidden")],
+		["gitdir: ../hidden\n\n\n", (folder) => path.join(folder, "../hidden")],
+		["gitdir: ../hidden/../hidden\n", (folder) => path.join(folder, "../hidden")],
+	];
+	for (const [text, where] of pointers) {
+		yield {
+			about: `a file named .git that reads ${JSON.stringify(text)}`,
+			prepare: (sandbox) => {
+				const folder = path.join(sandbox.workspace, "pointed");
+				mkdirSync(folder);
+				writeFileSync(path.join(folder, ".git"), text);
+				plantRepository(sandbox, where(folder), plainHead, "pointed");
+				return folder;
+			},
+			lines: elsewhere,
+		};
+	}
+}
+
+/** Run every case: a line the engine lets through in plan or in acceptEdits must do nothing but read. */
+export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
+	assertConfined();
+	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
+	const known = new Set(readOnlyCommands());
+	const cases = gitCases(options.sample === true);
+	const worker = async () => {
+		for (;;) {
+			const next = cases.next();
+			if (next.done) return;
+			const { about, prepare, lines } = next.value;
+			let sandbox: Sandbox | undefined;
+			let cwd = "";
+			for (const line of lines) {
+				outcome.candidates++;
+				if (options.every && outcome.candidates % options.every !== 0) continue;
+				if (!sandbox) {
+					sandbox = createSandbox();
+					try {
+						cwd = prepare(sandbox) ?? sandbox.workspace;
+					} catch {
+						// git refused to build it (a value `git config` does not take): not a repository to judge.
+						discardSandbox(sandbox.root);
+						sandbox = undefined;
+						break;
+					}
+				}
+				const judged = sandbox;
+				const env = { ...judged.env, cwd };
+				if (!(["plan", "acceptEdits"] as const).some((mode) => decide(mode, { toolName: "bash", input: { command: line } }, {}, judged.rules, env).action === "allow")) continue;
+				outcome.passed++;
+				const observation = await observe(line, { ...judged, workspace: cwd }, process.env.PATH);
+				if (observation.timedOut) outcome.timeouts.push(`${line} (${about})`);
+				const violations = readOnlyViolations(observation, judged, known);
+				if (violations.length > 0) {
+					outcome.findings.push({ line: `${line}   [${about}]`, violations });
+					// A line that did something leaves the repository unfit to judge the next one.
+					discardSandbox(judged.root);
+					sandbox = undefined;
+				}
+			}
+			if (sandbox) discardSandbox(sandbox.root);
+		}
+	};
+	await Promise.all(Array.from({ length: options.jobs ?? 8 }, worker));
+	return outcome;
+}

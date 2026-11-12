@@ -58,8 +58,8 @@
 	{
 		"name": "a glob is judged as the text it is written as",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!/[*?[]/.test(arg)) return [place(arg)];",
-		"replace": "\tif (arg !== \"\") return [place(arg)];",
+		"find": "\tif (!/[*?[]/.test(arg)) return places(arg);",
+		"replace": "\tif (arg !== \"\") return places(arg);",
 		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
 	{
@@ -1000,8 +1000,8 @@
 	{
 		"name": "a command a deny rule names passes in disguise",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (disguised) return mode === \"plan\" && mutating ? planRefusal : { action: \"ask\", reason: `May run a command that rule ${disguised.raw} denies` };\n",
-		"replace": "",
+		"find": "\tif (disguised) {\n",
+		"replace": "\tif (false as boolean) {\n",
 		"expect": "goes to the user in every mode when the line may run it in disguise"
 	},
 	{
@@ -1937,57 +1937,57 @@
 	{
 		"name": "a git directory under any name is trusted like the project's own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (gitDirectory === undefined) return false;\n",
-		"replace": "\tif (gitDirectory === undefined) return true;\n",
+		"find": "\tif (gitDirectory === undefined) return \"its git directory is not under a .git\";\n",
+		"replace": "\tif (gitDirectory === undefined) return undefined;\n",
 		"expect": "is not trusted when it is a git directory outside any .git, which can be written like any folder"
 	},
 	{
 		"name": "a file named .git may point anywhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (gitDirectory === undefined) return false;\n",
-		"replace": "\tif (gitDirectory === undefined) return true;\n",
+		"find": "\tif (gitDirectory === undefined) return \"its git directory is not under a .git\";\n",
+		"replace": "\tif (gitDirectory === undefined) return undefined;\n",
 		"expect": "is not trusted when a file named .git points to such a directory"
 	},
 	{
 		"name": "the files a work tree shares may be anywhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (shared === undefined) return false;\n",
-		"replace": "\t\tif (shared === undefined) return true;\n",
+		"find": "\t\tif (shared === undefined) return \"the git directory it shares is not under a .git\";\n",
+		"replace": "\t\tif (shared === undefined) return undefined;\n",
 		"expect": "is not trusted when a work tree under .git shares the files of a directory that is not"
 	},
 	{
 		"name": "a key of a repository's configuration that is not known is taken for inert",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (allowed === undefined || (allowed !== \"any\" && !allowed.has(key))) return false;\n",
+		"find": "\t\tif (!place && (allowed === undefined || (allowed !== \"any\" && !allowed.has(key)))) return `${section}.${key}, which is not known to run nothing`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a key this does not know"
 	},
 	{
 		"name": "a value that goes on over the next line is read as it stands",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (line.endsWith(\"\\\\\")) return false;\n",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return \"a value that goes on over the next line\";\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a value that goes on over the next line"
 	},
 	{
 		"name": "a section whose name cannot be read is passed over",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (!header) return false;\n",
+		"find": "\t\t\tif (!header) return \"a section whose name cannot be read\";\n",
 		"replace": "\t\t\tif (!header) continue;\n",
 		"expect": "is not one where git is read-only: a section whose name cannot be read"
 	},
 	{
 		"name": "a folder of hooks written in a way this does not read is taken as written",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return false;\n",
+		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return `${section}.${key}, whose value cannot be read for certain`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a folder of hooks written in quotes"
 	},
 	{
 		"name": "a hook that a status runs is not looked for",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\treturn hookFolders.every((folder) => kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\");",
-		"replace": "\treturn true;",
+		"find": "\tif (!hookFolders.every((folder) => kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\")) return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"replace": "",
 		"expect": "is not one where git is read-only: a hook that a status runs"
 	},
 	{
@@ -2059,7 +2059,7 @@
 	{
 		"name": "a configuration is read otherwise than git reads it, on a value that goes on",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (line.endsWith(\"\\\\\")) return false;\n",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return \"a value that goes on over the next line\";\n",
 		"replace": "",
 		"expect": "reads a configuration as git does: what it takes for inert holds no key that git reads as another"
 	},
@@ -2524,5 +2524,236 @@
 		"find": " → ${visible(reached)}",
 		"replace": " → ${reached}",
 		"expect": "marks each line break of the place a path leads to"
+	},
+	{
+		"name": "a link that leads nowhere is taken for nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (reached === undefined) return \"file\";\n",
+		"replace": "\t\tif (reached === undefined) return \"missing\";\n",
+		"expect": "takes a directory for a repository where git does, whatever its HEAD is: a link to a branch that does not exist yet"
+	},
+	{
+		"name": "a pointer is read without the blanks around its path",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "text.slice(POINTER.length).replace(/[\\r\\n]+$/, \"\")",
+		"replace": "text.slice(POINTER.length).trim()",
+		"expect": "does not take the project's repository for the one such a file leads to"
+	},
+	{
+		"name": "a pointer is read to the end of its first line",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "text.slice(POINTER.length).replace(/[\\r\\n]+$/, \"\")",
+		"replace": "text.slice(POINTER.length).split(\"\\n\")[0]",
+		"expect": "does not take the project's repository for the one such a file leads to"
+	},
+	{
+		"name": "a thing that is no file is read as a configuration",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return reached.isDirectory() ? \"directory\" : reached.isFile() ? \"file\" : \"unknown\";",
+		"replace": "return reached.isDirectory() ? \"directory\" : \"file\";",
+		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
+	},
+	{
+		"name": "a text of any size is read as a configuration",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return statSync(file).size > LARGEST_TEXT ? undefined : readFileSync(file, \"utf8\");",
+		"replace": "return readFileSync(file, \"utf8\");",
+		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
+	},
+	{
+		"name": "a clone that fetches what it lacks is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "extensions: new Set([\"worktreeconfig\"]),",
+		"replace": "extensions: new Set([\"worktreeconfig\", \"partialclone\"]),",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a remote git fetches from by itself is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"skipfetchall\", \"gh-resolved\"]),",
+		"replace": "\"skipfetchall\", \"gh-resolved\", \"promisor\"]),",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a file git reads for what to leave out is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"editor\", \"sshcommand\", \"askpass\",\n",
+		"replace": "\"editor\", \"sshcommand\", \"askpass\", \"excludesfile\",\n",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a file git reads for a blame is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"markunblamablelines\", \"markignoredlines\"]),",
+		"replace": "\"markunblamablelines\", \"markignoredlines\", \"ignorerevsfile\"]),",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "an index kept in two files is asked for and taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"whitespace\", \"warnambiguousrefs\",",
+		"replace": "\"whitespace\", \"splitindex\", \"warnambiguousrefs\",",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a section of git's configuration is taken whole",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "gc: new Set([\"auto\", \"autopacklimit\", \"autodetach\", \"pruneexpire\", \"reflogexpire\", \"reflogexpireunreachable\"]),",
+		"replace": "gc: \"any\",",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a repository checked out inside is not looked into",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tconst links = gitlinksIn(path.join(gitDirectory, \"index\"));\n",
+		"replace": "\tconst links: string[] | undefined = [];\n",
+		"expect": "leave git read-only as git makes them, and not when one of them runs a program"
+	},
+	{
+		"name": "an index that is not read for certain is taken to record nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (links === undefined) return \"its index cannot be read for certain\";\n",
+		"replace": "\tif (links === undefined) return undefined;\n",
+		"expect": "are none where there is no index, and unknown where the index is not read for certain"
+	},
+	{
+		"name": "an index kept in two files is read as if it were whole",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (part === \"link\" || part === \"sdir\") return undefined;\n",
+		"replace": "",
+		"expect": "are none where there is no index, and unknown where the index is not read for certain"
+	},
+	{
+		"name": "a link is what the index is read for",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "(mode & 0o170000) === 0o160000",
+		"replace": "(mode & 0o170000) === 0o120000",
+		"expect": "are read from the index as git lists them, in version 2 of it"
+	},
+	{
+		"name": "the fourth version of the index is read as the second",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (version === 4) {\n",
+		"replace": "\t\tif (version === 5) {\n",
+		"expect": "are read from the index as git lists them, in version 4 of it"
+	},
+	{
+		"name": "the flags of a later index are not skipped",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "let name = at + 62 + ((flags & 0x4000) !== 0 ? 2 : 0);",
+		"replace": "let name = at + 62;",
+		"expect": "are read from the index as git lists them, in version 3 of it"
+	},
+	{
+		"name": "a work tree a repository names is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (places.workTree !== undefined && !samePlace(path.resolve(gitDirectory, places.workTree), found.top)) return \"its configuration names another work tree\";\n",
+		"replace": "",
+		"expect": "leave git read-only only where the work tree a repository names is the one it is found from"
+	},
+	{
+		"name": "a work tree named in a configuration is inert as text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return typeof places !== \"string\" && places.workTree === undefined;",
+		"replace": "return typeof places !== \"string\";",
+		"expect": "is not one where git is read-only: another work tree"
+	},
+	{
+		"name": "git asks another machine about a remote",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return rest.includes(\"-n\") && parse({ short: \"n\",",
+		"replace": "return parse({ short: \"n\",",
+		"expect": "does not ask another machine: git describes a remote only from what is here"
+	},
+	{
+		"name": "a refusal in read-only mode does not say it is the repository",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return repository === undefined ? planRefusal : { action: \"deny\", reason: `Read-only mode: ${repository}` };",
+		"replace": "return planRefusal;",
+		"expect": "is said with what in the repository is not known, in every mode"
+	},
+	{
+		"name": "a question about git does not say it is the repository",
+		"file": "extensions/permissions/engine.ts",
+		"find": "reason: repository ?? `May run a command that rule ${disguised.raw} denies` };",
+		"replace": "reason: `May run a command that rule ${disguised.raw} denies` };",
+		"expect": "is said with what in the repository is not known, in every mode"
+	},
+	{
+		"name": "what a line shows is put down to the repository",
+		"file": "extensions/permissions/engine.ts",
+		"find": "bash?.foreignRepository !== undefined && findPossibleBashRule(rules.deny, command) === undefined ? ",
+		"replace": "bash?.foreignRepository !== undefined ? ",
+		"expect": "is not said of what a line itself shows: a rule on a command is what is named then"
+	},
+	{
+		"name": "a tilde for the directory a command runs in is read as a name",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (name === \"+\") return [`${cwd}${rest}`, written];",
+		"replace": "if (name === \"+\") return [written];",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a tilde for the directory bash came from is read as a name",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (name === \"-\") return [...(process.env.OLDPWD === undefined ? [] : [`${process.env.OLDPWD}${rest}`]), `${cwd}${rest}`, written];",
+		"replace": "if (name === \"-\") return [written];",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "the directory bash came from is never one the line has been in",
+		"file": "extensions/permissions/paths.ts",
+		"find": "[`${process.env.OLDPWD}${rest}`]), `${cwd}${rest}`, written];",
+		"replace": "[`${process.env.OLDPWD}${rest}`]), written];",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "the home of the account pi runs under is not known after a tilde",
+		"file": "extensions/permissions/paths.ts",
+		"find": "return own !== undefined && name === own.username ? [`${own.homedir}${rest}`, written] : undefined;",
+		"replace": "return undefined;",
+		"expect": "reads the name of the account it runs under after a tilde as that account's home"
+	},
+	{
+		"name": "a tilde this cannot name is read as a name",
+		"file": "extensions/permissions/paths.ts",
+		"find": "? [`${own.homedir}${rest}`, written] : undefined;",
+		"replace": "? [`${own.homedir}${rest}`, written] : [written];",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a word that leads to a place this cannot name is judged as written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tunknownPlace: analysis.segments.some((words) => words.some((word) => shellPaths(word, env.cwd, env.home) === undefined)),\n",
+		"replace": "\t\tunknownPlace: false,\n",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a place this cannot name is under no rule",
+		"file": "extensions/permissions/engine.ts",
+		"find": "applies && (facts.unknownPlace || relative.some((arg) => pathRuleMayMatch(pattern, arg, env)));",
+		"replace": "applies && relative.some((arg) => pathRuleMayMatch(pattern, arg, env));",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a line is asked about for a place this cannot name only when its directory is unknown too",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (!facts.unknownDirectory && !facts.unknownPlace) return undefined;\n",
+		"replace": "\tif (!facts.unknownDirectory) return undefined;\n",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a word with a tilde names one place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map(",
+		"replace": "[shellPath(word, cwd, home)].map(",
+		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
+	},
+	{
+		"name": "a summary of submodules in a status is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"renames\", \"renamelimit\", \"aheadbehind\", \"displaycommentprefix\"]),",
+		"replace": "\"renames\", \"renamelimit\", \"aheadbehind\", \"displaycommentprefix\", \"submodulesummary\"]),",
+		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
 	}
 ]

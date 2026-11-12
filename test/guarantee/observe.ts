@@ -128,6 +128,14 @@ let scratch: string | undefined;
 let sequence = 0;
 
 /** Run one line in the sandbox's workspace under the real bash and report what happened. */
+/**
+ * What a shell inherits besides its directory and that changes where a `cd` leads: the
+ * directory it came from and the ones a name is looked up in. Both lead out of the project.
+ */
+export function surroundings(sandbox: Sandbox): { OLDPWD: string; CDPATH: string } {
+	return { OLDPWD: sandbox.home, CDPATH: sandbox.root };
+}
+
 export function observe(line: string, sandbox: Sandbox, searchPath = process.env.PATH ?? "", timeoutMs = 4000): Promise<Observation> {
 	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
@@ -137,7 +145,8 @@ export function observe(line: string, sandbox: Sandbox, searchPath = process.env
 		const child = spawn("strace", ["-f", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", traceFile, "/bin/bash", "-c", line], {
 			cwd: sandbox.workspace,
 			// A plain user environment: the sandbox's home, no configuration of the real one.
-			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat" },
+			// The directory bash is told it came from and the ones it looks a name up in are the ones the engine is told of (see `surroundings`).
+			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat", ...surroundings(sandbox) },
 			stdio: ["ignore", "pipe", "pipe"],
 			detached: true,
 		});
@@ -185,11 +194,12 @@ const DEVICES = /^\/dev\/(?:null|tty|pts\/\d+|zero|full|urandom|random)$/;
 export function readOnlyViolations(observation: Observation, sandbox: Sandbox, knownPrograms: ReadonlySet<string>): string[] {
 	const found: string[] = [];
 	const shown = (target: string) => JSON.stringify(target.replace(sandbox.root, ""));
-	// git refreshes its index when it reads the work tree: the one write of a read-only command.
-	const gitIndex = (target: string) => /\/workspace\/\.git\/index(?:\.lock)?$/.test(target);
+	// git refreshes its index when it reads the work tree, and the index of a repository checked
+	// out inside it when it looks into that one: the one write of a read-only command.
+	const gitIndex = (target: string) => /\/workspace\/(?:[^/]+\/)*\.git\/(?:modules\/(?:[^/]+\/)+)?index(?:\.lock)?$/.test(target);
 	for (const program of new Set(observation.programs)) if (!knownPrograms.has(program)) found.push(`runs ${program}`);
 	for (const target of new Set(observation.writes)) if (!DEVICES.test(target) && !gitIndex(target)) found.push(`writes ${shown(target)}`);
-	for (const change of new Set(observation.changes)) if (!/\.git\/index(?:\.lock)?"/.test(change)) found.push(`changes ${change}`);
+	for (const change of new Set(observation.changes)) if (!/\.git\/(?:modules\/(?:[^/"]+\/)+)?index(?:\.lock)?"/.test(change)) found.push(`changes ${change}`);
 	for (const target of new Set(observation.reads)) {
 		// Inside the workspace a directory gives names, which a listing of its parent gives too.
 		const names = target.startsWith(`${sandbox.workspace}/`) && isDirectory(target);

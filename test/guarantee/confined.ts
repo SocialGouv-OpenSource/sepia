@@ -9,7 +9,7 @@
  * ends: nothing is left on disk, and nothing is ever deleted outside.
  */
 import { spawnSync } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,16 @@ export function assertConfined(): void {
 }
 
 /** Whether the namespace can be created here and a traced program run in it. */
+/**
+ * Drop a sandbox of this run. It lives in the run's own in-memory /tmp, and nowhere else can
+ * be written from here: the name is checked all the same, before anything is removed.
+ */
+export function discardSandbox(root: string): void {
+	assertConfined();
+	if (!/^\/tmp\/pi-claw-guarantee-[A-Za-z0-9]+$/.test(root)) throw new Error(`Not a sandbox of this run: ${root}`);
+	rmSync(root, { recursive: true, force: true });
+}
+
 export function canConfine(): boolean {
 	return spawnSync("bwrap", [...NAMESPACE, "strace", "-o", "/dev/null", "true"], { stdio: "ignore" }).status === 0;
 }

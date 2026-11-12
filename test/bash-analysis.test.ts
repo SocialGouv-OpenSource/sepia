@@ -159,7 +159,7 @@ describe("read-only table: the invocations an adversarial review got through", (
 	for (const command of [
 		"git log --oneline @{u}..HEAD", "git diff HEAD@{1}", "git stash show -p stash@{0}", "git rev-parse --abbrev-ref @{upstream}",
 		"git status --short --branch", "git log -5 --format=%H --since=2.weeks", "git show --stat HEAD~1", "git diff --cached --name-only", "git blame -L 10,20 src/a.ts",
-		"git branch -a -vv", "git branch --list 'feat/*'", "git tag --list", "git remote -v", "git remote get-url origin", "git remote show origin",
+		"git branch -a -vv", "git branch --list 'feat/*'", "git tag --list", "git remote -v", "git remote get-url origin", "git remote show -n origin",
 		"sort -rn -k2 -t, data.csv", "uniq -c names.txt", "rg -n --glob '*.ts' TODO src", "rg -e TODO -e FIXME", "grep -n -i -e needle file.txt",
 		"find . -name '*.ts' -not -path './node_modules/*' -type f", "fd -e ts -t f src", "ls -la", "cat a b", "head -n 5 a", "tail -20 a", "wc -l a",
 		"diff -u a b", "file a", "du -sh .", "ls -lR src", "date +%F", "git --version", "rg --version", "sort --help", "cat ~/notes.txt", "cat file~",

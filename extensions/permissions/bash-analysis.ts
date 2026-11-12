@@ -570,8 +570,8 @@ const GIT: Record<string, Spec> = {
 		if (args.length === 0 || (args.length === 1 && (args[0] === "-v" || args[0] === "--verbose"))) return true;
 		const [action, ...rest] = args;
 		if (action === "get-url") return parse({ long: ["push", "all"], operands: (operands) => operands.length === 1 && REMOTE_NAME.test(operands[0]) }, rest) !== undefined;
-		// `show` queries the remote configured under that name; a URL would be an open transport.
-		if (action === "show") return parse({ short: "n", operands: (operands) => operands.length === 1 && REMOTE_NAME.test(operands[0]) }, rest) !== undefined;
+		// `show` asks the other machine unless it is told not to: only `show -n` reads what is here.
+		if (action === "show") return rest.includes("-n") && parse({ short: "n", operands: (operands) => operands.length === 1 && REMOTE_NAME.test(operands[0]) }, rest) !== undefined;
 		return false;
 	},
 	worktree: (args) => args[0] === "list" && parse({ short: "vz", long: ["porcelain", "verbose"] }, args.slice(1)) !== undefined,

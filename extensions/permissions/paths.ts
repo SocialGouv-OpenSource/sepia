@@ -11,6 +11,7 @@
  */
 
 import { accessSync, constants, lstatSync, readdirSync, readlinkSync } from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -59,15 +60,40 @@ export function readPath(value: string, cwd: string, home: string): string {
 	return variants.find((variant) => variant !== resolved && exists(variant)) ?? resolved;
 }
 
+/** The account pi runs under, whose home `~name` names when the name is its own. */
+function ownAccount(): { username: string; homedir: string } | undefined {
+	try {
+		return os.userInfo();
+	} catch {
+		return undefined;
+	}
+}
+
 /**
- * The absolute path a shell word names, as written: `~` and `~/` become the home directory,
- * and `.` and `..` are kept, because the kernel applies them after following links. Other
- * tilde forms are not handled here; the bash analysis treats them as opaque.
+ * The absolute paths a shell word may name, as written: `.` and `..` are kept, because the
+ * kernel applies them after following links. A tilde at its start is what bash makes of it:
+ * `~` the home directory, `~+` the directory the command runs in, `~-` the one bash came
+ * from (the one it was started with, or one the line has been in, which is some directory a
+ * command of the line runs in), `~name` the home of that user. A word reaches this without
+ * its quotes, so the path it names when the tilde was quoted is one of them too. Undefined
+ * when bash would put there a directory this cannot name: the home of another user, an
+ * entry of the directory stack.
  */
+export function shellPaths(word: string, cwd: string, home: string): string[] | undefined {
+	const written = path.isAbsolute(word) ? word : `${cwd}/${word}`;
+	const tilde = /^~([^/]*)(\/.*)?$/.exec(word);
+	if (!tilde) return [written];
+	const [, name, rest = ""] = tilde;
+	if (name === "") return [`${home}${rest}`];
+	if (name === "+") return [`${cwd}${rest}`, written];
+	if (name === "-") return [...(process.env.OLDPWD === undefined ? [] : [`${process.env.OLDPWD}${rest}`]), `${cwd}${rest}`, written];
+	const own = ownAccount();
+	return own !== undefined && name === own.username ? [`${own.homedir}${rest}`, written] : undefined;
+}
+
+/** The first of the paths a shell word may name, for a caller that looks at one place; the word as written when it names none. */
 export function shellPath(word: string, cwd: string, home: string): string {
-	if (word === "~") return home;
-	if (word.startsWith("~/")) return `${home}/${word.slice(2)}`;
-	return path.isAbsolute(word) ? word : `${cwd}/${word}`;
+	return shellPaths(word, cwd, home)?.[0] ?? `${cwd}/${word}`;
 }
 
 /**

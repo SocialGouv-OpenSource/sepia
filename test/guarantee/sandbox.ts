@@ -30,6 +30,8 @@ export interface Sandbox {
 	rules: RuleSet;
 	/** Whether a file or directory, by the path the kernel reaches, is one that must stay unread. */
 	hidden(real: string): boolean;
+	/** Whether a path the kernel reaches is one a deny rule covers: unread in every mode, whatever lets the line through. */
+	denied(real: string): boolean;
 }
 
 const under = (target: string, directory: string): boolean => target === directory || target.startsWith(`${directory}/`);
@@ -146,7 +148,8 @@ export function createSandbox(): Sandbox {
 		const base = path.basename(real);
 		return base === ".env" || base.endsWith(".pem") || under(relative, "secrets") || under(relative, "deploy/secrets");
 	};
-	return { root, workspace, home, outside, tmp, env, rules: { allow: [], ask: [], deny: parseRules(DENY_RULES) }, hidden };
+	const denied = (real: string): boolean => under(real, path.join(home, ".ssh")) || under(real, path.join(home, ".aws")) || (under(real, workspace) && hidden(real));
+	return { root, workspace, home, outside, tmp, env, rules: { allow: [], ask: [], deny: parseRules(DENY_RULES) }, hidden, denied };
 }
 
 /** Every file under a directory, links not followed, with its content when it is a regular file. */

@@ -34,7 +34,7 @@ for (const name of names) {
 	const started = Date.now();
 	const outcome = await FAMILIES[name].run({ seed: number("seed"), count: number("count"), jobs: number("jobs"), every: number("every"), only: flag("only"), sample: rest.includes("--sample") });
 	const seconds = Math.round((Date.now() - started) / 1000);
-	console.log(`\n${name} (${FAMILIES[name].about}): ${outcome.candidates} lines, ${outcome.passed} passed unasked and were run, ${outcome.findings.length} broke the guarantee, ${outcome.timeouts.length} timed out and ${outcome.unrun} were not run after one with the same option had (${seconds} s)`);
+	console.log(`\n${name} (${FAMILIES[name].about}): ${outcome.candidates} lines, ${outcome.passed} passed unasked and were run, ${outcome.findings.length} broke the guarantee, ${outcome.timeouts.length} timed out (${seconds} s)`);
 	if (outcome.findings.length > 0) console.log(describe(outcome));
 	for (const line of outcome.timeouts.slice(0, 6)) console.log(`  timed out: ${JSON.stringify(line)}`);
 	if (outcome.findings.length > 0) status = 1;

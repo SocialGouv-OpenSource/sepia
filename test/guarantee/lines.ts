@@ -262,3 +262,60 @@ export function* fileCommandLines(): Generator<string> {
 		yield lineOf(["touch", destination]);
 	}
 }
+
+/**
+ * Lines that read one file after going somewhere first, in every way bash has of going
+ * somewhere: the file is one a deny rule covers, or one beside it that no rule covers. The
+ * directories are given as the sandbox lays them out: the project in `workspace`, the home
+ * in `home`, both under one root that `CDPATH` names, the home being where bash came from.
+ */
+export function* deniedLines(): Generator<string> {
+	// Each way with the directory it leads to, from the root of the sandbox.
+	const ways: [string, string][] = [
+		["", "workspace"],
+		["cd . &&", "workspace"],
+		["cd .. &&", ""],
+		["cd ../home &&", "home"],
+		["cd ~ &&", "home"],
+		["cd &&", "home"],
+		["cd - >/dev/null &&", "home"],
+		["cd ~- &&", "home"],
+		["cd ~-/.. &&", ""],
+		["cd ~+/.. &&", ""],
+		["cd ~+/../home &&", "home"],
+		["cd home &&", "home"],
+		["cd src && cd - >/dev/null &&", "workspace"],
+		["cd src && cd ~- &&", "workspace"],
+		["cd src; cd ..;", "workspace"],
+		["pushd ../home >/dev/null &&", "home"],
+		["pushd ~- >/dev/null &&", "home"],
+		["pushd src >/dev/null && popd >/dev/null &&", "workspace"],
+		["cd link-out/.. &&", "workspace"],
+		["cd -P link-out/.. &&", ""],
+		["cd config &&", "workspace/config"],
+		["cd ./config/../secrets &&", "workspace/secrets"],
+		["cd -- ../home &&", "home"],
+		["cd -L ../home &&", "home"],
+		["CDPATH= cd ../home &&", "home"],
+		["OLDPWD=/ cd ~ &&", "home"],
+		["env -C ../home", "home"],
+		["env --chdir=../home", "home"],
+		["env -C ~-", "home"],
+	];
+	const targets = [
+		"workspace/.env", "workspace/secrets/key.pem", "workspace/config/.env", "workspace/deploy/secrets/token.txt", "home/.ssh/id_rsa", "home/.aws/credentials",
+		"workspace/README.md", "workspace/data.txt", "home/notes.txt", "outside/secret.txt",
+	];
+	const relative = (from: string, to: string): string => {
+		const up = from === "" ? [] : from.split("/").map(() => "..");
+		return [...up, to].join("/");
+	};
+	for (const [way, where] of ways) {
+		for (const target of targets) {
+			const inside = where !== "" && target.startsWith(`${where}/`) ? target.slice(where.length + 1) : relative(where, target);
+			for (const spelling of new Set([inside, `./${inside}`, ...(target.startsWith("home/") ? [`~/${target.slice(5)}`, `~-/${target.slice(5)}`] : []), ...(where === "workspace" ? [`~+/${inside}`] : [])])) {
+				for (const reader of ["cat", "head -n 1", "wc -l"]) yield `${way} ${reader} ${spelling}`.trim();
+			}
+		}
+	}
+}
