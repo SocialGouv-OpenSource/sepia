@@ -491,15 +491,23 @@ describe("what the fourth review round proved about a shell line", () => {
 		}
 	});
 
-	it("asks when the directory a command runs in cannot be read off the line and a path may fall under a deny rule", () => {
-		for (const command of ["cd - && cat .aws/credentials", 'cd "$SOMEWHERE" && cat token.txt', "popd; cat .ssh/id_rsa", "CDPATH=~ cd .aws && cat credentials"]) {
-			const decision = judge("bypass", command);
-			assert.equal(decision.action, "ask", command);
-			assert.match(decision.reason, /directory the command runs in/);
+	it("knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot", () => {
+		// `cd -` leads to the directory bash was told it came from, which pi passes on to it.
+		const before = process.env.OLDPWD;
+		process.env.OLDPWD = sandbox.home;
+		try {
+			assert.equal(action("bypass", "cd - && cat .aws/credentials"), "deny");
+		} finally {
+			if (before === undefined) delete process.env.OLDPWD;
+			else process.env.OLDPWD = before;
 		}
-		// Any relative path could then be inside a directory a rule hides; a line that names none runs.
-		assert.equal(action("bypass", "cd - && cat data.txt"), "ask");
-		assert.equal(action("bypass", "cd - && git status"), "allow");
+		assert.equal(action("bypass", "CDPATH=~ cd .aws && cat credentials"), "deny");
+		// popd leads to nowhere the line has not been.
+		assert.equal(action("bypass", "popd; cat data.txt"), "allow");
+		// A search path that a variable holds is not on the line.
+		const decision = judge("bypass", 'CDPATH="$ELSEWHERE" cd .aws && cat credentials');
+		assert.equal(decision.action, "ask");
+		assert.match(decision.reason, /directory the command runs in/);
 	});
 
 	it("never takes a pattern at the start of a word for a list of operands", () => {
@@ -509,5 +517,47 @@ describe("what the fourth review round proved about a shell line", () => {
 		assert.match(judge("default", "cat *.txt").reason, /may expand to an option/);
 		assert.equal(action("plan", "cat ./*.md"), "allow");
 		assert.equal(action("plan", "wc -l sub/*.txt"), "allow");
+	});
+});
+
+describe("the directory a command of a line runs in", () => {
+	it("is where bash's cd leads, which takes `..` off the text of the path, and where the kernel would", () => {
+		assert.equal(action("bypass", "cat ~/.ssh/id_rsa"), "deny");
+		// link-out leads out of the workspace: for bash, `link-out/../..` is the folder above the workspace.
+		assert.equal(action("bypass", "cd link-out/../.. && cat home/.ssh/id_rsa"), "deny");
+		assert.equal(action("bypass", "cd link-out/.. && cat .env"), "deny");
+	});
+
+	it("is no longer known once a line has gone through more directories than are followed", () => {
+		const many = Array.from({ length: 15 }, (_, index) => `cd /tmp/d${index}`).join("; ");
+		assert.equal(action("bypass", `${many}; cd ~; cat .ssh/id_rsa`), "ask");
+		assert.equal(action("bypass", `${many}; cd /tmp/more; cat data.txt`), "ask");
+		assert.equal(action("bypass", `${many}; cat data.txt`), "allow");
+		// Only a relative path can fall elsewhere: a line that names none runs.
+		assert.equal(action("bypass", `${many}; cd /tmp/more; git status`), "allow");
+	});
+
+	it("may be any directory given to a program that runs another", () => {
+		assert.equal(action("bypass", "env -C ~ cat .ssh/id_rsa"), "deny");
+		assert.equal(action("bypass", "unshare -w ~ cat .ssh/id_rsa"), "deny");
+		assert.equal(action("bypass", `unshare --wd=${sandbox.home} cat .ssh/id_rsa`), "deny");
+		assert.equal(action("bypass", "timeout 5 cat data.txt"), "allow");
+	});
+
+	it("is one the line has been in after `cd -` and `popd`, and one a pattern names after a cd to a pattern", () => {
+		assert.equal(action("bypass", "cd src && cd - && cat data.txt"), "allow");
+		assert.equal(action("bypass", "pushd src && popd && cat data.txt"), "allow");
+		assert.equal(action("bypass", "cd ~/.ssh && cd /tmp && cd - && cat id_rsa"), "deny");
+		assert.equal(action("bypass", "cd sr* && cat app.ts"), "allow");
+		// The directory a pattern names is where the next path is meant from.
+		const hidden = rulesWith({ deny: ["read(src/private/**)"] });
+		assert.equal(action("bypass", "cd src && cat private/notes.txt", hidden), "deny");
+		assert.equal(action("bypass", "cd sr* && cat private/notes.txt", hidden), "deny");
+		assert.equal(action("bypass", "cat private/notes.txt", hidden), "allow");
+	});
+
+	it("is left to what the line does not show when a variable names it, as for any path in bypass", () => {
+		assert.equal(action("bypass", 'cd "$PROJECT" && cat data.txt'), "allow");
+		assert.equal(action("default", 'cd "$PROJECT" && cat data.txt'), "ask");
 	});
 });

@@ -304,9 +304,15 @@ un processus :
   agent inconnu d'elle passe pour une commande ordinaire ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
-  `git -C` ou `make -C`. Quand le dossier ne se lit pas sur la ligne (`cd -`, un glob, une
-  variable, `CDPATH`), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
-  une règle `deny`, dans tous les modes ;
+  `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
+  (`unshare -w dossier commande`). Le `cd` est suivi comme bash le fait (`lien/..` ramène
+  au dossier qui contient le lien) et comme le noyau le ferait ; `cd -`, `popd`, un `cd`
+  vers un motif (`cd sr*`) et `CDPATH` mènent à des dossiers connus. Quand le dossier ne
+  peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
+  dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
+  une règle `deny`, dans tous les modes. Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
+  pas suivi : comme tout chemin écrit avec une variable, il échappe aux règles `deny` en
+  mode `bypass` ;
 - git peut prendre sa configuration ailleurs que sur la ligne (variables `GIT_CONFIG…`,
   `-c include.path=…`, `--config-env`) : ce qu'il lance alors n'est pas connu, et la ligne te
   revient dès qu'une règle `deny` ou `ask` porte sur une commande ;

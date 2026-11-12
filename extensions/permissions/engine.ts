@@ -211,33 +211,69 @@ function asRun(words: readonly string[], globs: ReadonlySet<string>, env: Engine
  */
 function workingDirectories(segments: readonly string[][], env: EngineEnv): { known: string[]; unknown: boolean } {
 	const known = [env.cwd];
+	// What bash may hold as its own idea of the directory: `cd` takes `..` off the text of
+	// that path, not off the directory a link led to.
+	const logical = [env.cwd];
 	let unknown = false;
+	const reach = (place: string | undefined) => {
+		if (place === undefined || known.includes(place)) return;
+		// More directories than are followed: where the next command runs is not known any more.
+		if (known.length >= MAX_DIRECTORIES) unknown = true;
+		else known.push(place);
+	};
 	const add = (target: string) => {
-		for (const from of [...known]) {
-			const reached = physicalPath(shellPath(target, from, env.home));
-			if (reached !== undefined && !known.includes(reached) && known.length < MAX_DIRECTORIES) known.push(reached);
+		for (const from of [...known]) reach(physicalPath(shellPath(target, from, env.home)));
+		for (const from of [...logical]) {
+			const textual = path.resolve(shellPath(target, from, env.home));
+			if (!logical.includes(textual) && logical.length < MAX_DIRECTORIES) logical.push(textual);
+			reach(physicalPath(textual));
 		}
 	};
-	const notOnTheLine = (target: string): boolean => /[*?[$`]/.test(target);
-	// With CDPATH, `cd name` looks the name up elsewhere before the current directory.
-	const searchPath = process.env.CDPATH !== undefined || segments.some((words) => words.some((word) => word.startsWith("CDPATH=")));
+	// With CDPATH, `cd name` looks the name up in each of its directories before the current one.
+	const searchPath = [process.env.CDPATH, ...segments.flatMap((words) => words.filter((word) => word.startsWith("CDPATH=")).map((word) => word.slice(7)))].filter((value) => value !== undefined);
+	const change = (target: string) => {
+		// What a variable or a substitution names is not on the line: as for any path, it is
+		// left to what the line shows. A pattern names the directories it matches.
+		if (/[$`]/.test(target)) return;
+		if (/[*?[]/.test(target)) {
+			for (const from of [...known]) {
+				const names = expandWord(target, from, env.home);
+				if (names === undefined) unknown = true;
+				else for (const name of names) add(name);
+			}
+			return;
+		}
+		add(target);
+		if (/^(?:[/~]|\.\.?(?:\/|$))/.test(target)) return;
+		for (const value of searchPath) {
+			if (/[$`*?[]/.test(value)) unknown = true;
+			else for (const entry of value.split(":")) add(path.join(entry === "" ? "." : entry, target));
+		}
+	};
 	for (const words of segments) {
-		for (const form of commandForms(words)) {
-			if (form[0] === "popd") unknown = true;
+		const forms = commandForms(words);
+		for (const form of forms) {
+			// `popd` and `cd -` lead back to a directory the line has been in, or to the one bash was told it came from.
 			if (form[0] !== "cd" && form[0] !== "pushd") continue;
 			const operand = form.slice(1).find((word) => word === "-" || !word.startsWith("-"));
-			const target = operand ?? "~";
-			if (target === "-" || notOnTheLine(target) || (searchPath && !/^(?:[/~]|\.\.?(?:\/|$))/.test(target))) unknown = true;
-			else add(target);
+			if (operand === "-") reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));
+			else change(operand ?? "~");
 		}
 		// A program told to work elsewhere: `env -C dir`, `git -C dir`, `make -C dir`, `tar -C dir`.
 		words.forEach((word, index) => {
 			const separate = word === "-C" || word === "--directory" || word === "--chdir";
 			const directory = separate ? words[index + 1] : /^--(?:directory|chdir)=./.test(word) ? word.slice(word.indexOf("=") + 1) : /^-C./.test(word) ? word.slice(2) : undefined;
-			if (directory === undefined) return;
-			if (notOnTheLine(directory)) unknown = true;
-			else add(directory);
+			if (directory !== undefined) change(directory);
 		});
+		// A program that runs another may start it in any directory it is given, under any
+		// option: each of its arguments that is a directory is one the command may run in.
+		if (forms.length > 1) {
+			for (const word of words) {
+				const value = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
+				if (value === "" || value.startsWith("-") || /[$`*?[]/.test(value)) continue;
+				if ([...known].some((from) => isDirectory(physicalPath(shellPath(value, from, env.home)) ?? ""))) add(value);
+			}
+		}
 	}
 	return { known, unknown };
 }

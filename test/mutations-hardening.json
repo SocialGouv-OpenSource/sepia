@@ -2127,5 +2127,68 @@
 		"find": "\treturn GIT_READS_DATA.has(words[1] === \"--no-pager\" ? (words[2] ?? \"\") : (words[1] ?? \"\"));",
 		"replace": "\treturn false;",
 		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
+	},
+	{
+		"name": "a cd is followed as the kernel would only, not as bash reads its text",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\treach(physicalPath(textual));\n",
+		"replace": "",
+		"expect": "is where bash's cd leads, which takes `..` off the text of the path, and where the kernel would"
+	},
+	{
+		"name": "a cd past the directories that are followed is dropped",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (known.length >= MAX_DIRECTORIES) unknown = true;\n\t\telse known.push(place);",
+		"replace": "\t\tif (known.length < MAX_DIRECTORIES) known.push(place);",
+		"expect": "is no longer known once a line has gone through more directories than are followed"
+	},
+	{
+		"name": "a directory given to a program that runs another is not where it may run",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif ([...known].some((from) => isDirectory(physicalPath(shellPath(value, from, env.home)) ?? \"\"))) add(value);\n",
+		"replace": "",
+		"expect": "may be any directory given to a program that runs another"
+	},
+	{
+		"name": "a directory given as the value of an option is not read",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const value = word.startsWith(\"-\") && word.includes(\"=\") ? word.slice(word.indexOf(\"=\") + 1) : word;",
+		"replace": "const value = word;",
+		"expect": "may be any directory given to a program that runs another"
+	},
+	{
+		"name": "a cd to a pattern leads nowhere",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\telse for (const name of names) add(name);\n",
+		"replace": "\t\t\t\telse names.length;\n",
+		"expect": "is one the line has been in after `cd -` and `popd`, and one a pattern names after a cd to a pattern"
+	},
+	{
+		"name": "a cd to a variable makes the directory unknown",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (/[$`]/.test(target)) return;\n",
+		"replace": "\t\tif (/[$`]/.test(target)) {\n\t\t\tunknown = true;\n\t\t\treturn;\n\t\t}\n",
+		"expect": "is left to what the line does not show when a variable names it, as for any path in bypass"
+	},
+	{
+		"name": "cd - leads nowhere",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (operand === \"-\") reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));",
+		"replace": "if (operand === \"-\") reach(undefined);",
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
+	},
+	{
+		"name": "a cd does not look in the directories of CDPATH",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\telse for (const entry of value.split(\":\")) add(path.join(entry === \"\" ? \".\" : entry, target));\n",
+		"replace": "\t\t\telse value.length;\n",
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
+	},
+	{
+		"name": "a CDPATH that a variable holds is taken for none",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (/[$`*?[]/.test(value)) unknown = true;\n\t\t\telse for",
+		"replace": "\t\t\tif (/[$`*?[]/.test(value)) value.length;\n\t\t\telse for",
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	}
 ]
