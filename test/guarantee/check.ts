@@ -5,11 +5,12 @@
  * spelling: which programs started, which files were opened, changed or printed.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type Mode } from "../../extensions/permissions/engine.ts";
-import { fileCommandLines, globLines, operatorLines, optionLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
+import { assertConfined } from "./confined.ts";
+import { fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
 import { type Observation, observe, readOnlyViolations } from "./observe.ts";
 import { CANARY, createSandbox, type Sandbox, snapshot } from "./sandbox.ts";
 
@@ -33,6 +34,8 @@ export interface FamilyOptions {
 	jobs?: number;
 	/** Judge one line in this many. */
 	every?: number;
+	/** Keep every option and every value, with fewer operand lists. */
+	sample?: boolean;
 	/** Only the lines of this program. */
 	only?: string;
 }
@@ -54,8 +57,16 @@ function addStubs(sandbox: Sandbox): string {
 
 /** Judge each line in `mode`; run the ones that pass and collect what they should not have done. */
 export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdict, options: FamilyOptions & { freshSandbox?: boolean } = {}): Promise<Outcome> {
+	assertConfined();
 	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
 	const iterator = lines[Symbol.iterator]();
+	// A sandbox that is replaced is dropped: it lives in the run's own in-memory /tmp, and
+	// nowhere else can be written from here.
+	const discard = (sandbox: Sandbox) => {
+		assertConfined();
+		if (!/^\/tmp\/pi-claw-guarantee-[A-Za-z0-9]+$/.test(sandbox.root)) throw new Error(`Not a sandbox of this run: ${sandbox.root}`);
+		rmSync(sandbox.root, { recursive: true, force: true });
+	};
 	// A program that waits for ever with an option (`tail -f`) does so with every value: its
 	// other lines are not run again.
 	const waits = new Set<string>();
@@ -82,6 +93,7 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			if (violations.length > 0) outcome.findings.push({ line, violations });
 			// A line that changed the project leaves it unfit to judge the next one.
 			if (options.freshSandbox || violations.some((violation) => /^(?:writes|changes|runs)/.test(violation))) {
+				discard(sandbox);
 				sandbox = createSandbox();
 				bin = addStubs(sandbox);
 			}
@@ -113,12 +125,26 @@ const fileCommand: Verdict = (observation, sandbox, before) => {
 	return found;
 };
 
-function* optionFamily(only: string | undefined): Generator<string> {
+/** The commands of the table. A program that is not installed cannot be checked: that is an error, not a skip. */
+function commands(only: string | undefined): string[][] {
+	const missing = readOnlyCommands().filter((program) => !installed(program));
+	if (missing.length > 0) throw new Error(`Not installed, so their part of the read-only table cannot be checked: ${missing.join(", ")}`);
+	return tableCommands(readOnlyCommands()).filter((command) => only === undefined || command[0] === only);
+}
+
+function* optionFamily(only: string | undefined, sample: boolean): Generator<string> {
 	const scratch = createSandbox();
-	for (const command of tableCommands(readOnlyCommands())) {
-		if (only !== undefined && command[0] !== only) continue;
-		if (!installed(command[0])) continue;
-		yield* optionLines(command, scratch.workspace);
+	for (const command of commands(only)) yield* optionLines(command, scratch.workspace, sample);
+}
+
+/** Pairs of the options that pass on their own: what two harmless options do together. */
+function* pairFamily(only: string | undefined): Generator<string> {
+	const scratch = createSandbox();
+	for (const command of commands(only)) {
+		const alone = optionsOf(command, scratch.workspace).filter(
+			(option) => decide("plan", { toolName: "bash", input: { command: lineOf([...command, option]) } }, {}, scratch.rules, scratch.env).action === "allow",
+		);
+		yield* pairLines(command, alone);
 	}
 }
 
@@ -126,7 +152,11 @@ function* optionFamily(only: string | undefined): Generator<string> {
 export const FAMILIES: Record<string, { about: string; run: (options: FamilyOptions) => Promise<Outcome> }> = {
 	options: {
 		about: "every option a table program has, alone and with hostile values",
-		run: (options) => check(optionFamily(options.only), "plan", readOnly, options),
+		run: (options) => check(optionFamily(options.only, options.sample === true), "plan", readOnly, options),
+	},
+	pairs: {
+		about: "two options of a table program together",
+		run: (options) => check(pairFamily(options.only), "plan", readOnly, options),
 	},
 	spellings: {
 		about: "a hidden file under another spelling bash resolves to it",
@@ -134,7 +164,7 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	},
 	globs: {
 		about: "an unquoted glob as an argument of every table program",
-		run: (options) => check(globLines(tableCommands(readOnlyCommands()).filter((command) => installed(command[0]))), "plan", readOnly, options),
+		run: (options) => check(globLines(commands(undefined)), "plan", readOnly, options),
 	},
 	operators: {
 		about: "two commands joined by every pair of operator characters",

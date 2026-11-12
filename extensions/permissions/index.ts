@@ -43,7 +43,7 @@ import {
 	saveAllowRule,
 	userConfigPath,
 } from "./config.ts";
-import { type Decision, decide, type EngineEnv, isMode, isReadOnlyCommand, type Mode, MODES, type ToolMeta } from "./engine.ts";
+import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { withoutDeniedLines } from "./grep-filter.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
@@ -99,9 +99,14 @@ const MODE_PROMPTS: Record<Mode, string> = {
 };
 
 /** Calls sent together are all checked before any of them runs: one that changes state cannot be among them. */
-const BATCH_NOTE = "Send a shell command that changes state on its own, not together with other tool calls: calls sent in one batch are checked before any of them runs.";
+const BATCH_NOTE =
+	"Calls sent in one batch are checked before any of them runs. Send a shell command that changes state on its own, and never send a shell command in the same batch as a write or an edit.";
 const NOT_ALONE =
 	"This shell command changes state and was sent while other tool calls were pending. Calls sent together are all checked before any of them runs, so they could not take its effects into account. Send it again on its own.";
+const BEHIND_A_WRITE =
+	"A file was written or edited in the same batch. This shell command was checked against the files as they were before that, so the check may no longer hold. Send it again once the write has finished.";
+const WRITE_WITH_SHELL =
+	"A shell command was sent in the same batch and was checked against the files as they were. This call changes files, so it did not run. Send it again once the command has finished.";
 const BEHIND_A_CHANGE =
 	"A shell command that changes state was sent in the same batch. This call was checked before that command ran, so the check may no longer hold. Send it again once the command has finished.";
 
@@ -197,8 +202,8 @@ export default function (pi: ExtensionAPI) {
 	let referencedResources: string[] = [];
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
-	/** Calls let through and not finished yet; the value says whether it is a shell command that changes state. */
-	const inFlight = new Map<string, boolean>();
+	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
+	const inFlight = new Map<string, { change: Change; shell: boolean }>();
 	/** What this conversation keeps across /new, /resume and /reload. Set when the session starts. */
 	let state: SessionState = { mode: undefined, sessionAllow: [], teamDir: undefined };
 	const sessionAllow: Rule[] = [];
@@ -495,7 +500,10 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 		totalBlocks = 0;
-		setMode(startupMode(event.reason, ctx), ctx, false);
+		// The mode a session starts in is written to it unless it is already what the session
+		// says: a session that only inherited a mode would otherwise restart without it.
+		const starting = startupMode(event.reason, ctx);
+		setMode(starting, ctx, restoredMode(ctx) !== starting);
 	});
 
 	pi.on("session_shutdown", (event, ctx) => {
@@ -659,15 +667,21 @@ export default function (pi: ExtensionAPI) {
 		// Calls sent together are all decided before any of them runs. A decision that looked
 		// at the files (is this path inside the project, is it a link) holds only if nothing
 		// moves them in between, so a shell command that changes state runs alone.
-		const changesState = call.toolName === "bash" && !isReadOnlyCommand(String(call.input.command ?? ""), env);
+		const change = changeOf(call, meta, env);
+		const shell = call.toolName === "bash";
 		if (active !== "bypass" && !meta.internal) {
-			if (changesState && inFlight.size > 0) return { block: true, reason: NOT_ALONE };
-			if ([...inFlight.values()].some(Boolean)) return { block: true, reason: BEHIND_A_CHANGE };
+			const pending = [...inFlight.values()];
+			if (change === "anything" && pending.length > 0) return { block: true, reason: NOT_ALONE };
+			if (pending.some((other) => other.change === "anything")) return { block: true, reason: BEHIND_A_CHANGE };
+			// A shell line is judged on the files as they are, down to what its globs match: a
+			// write of the same batch, before or after it, makes that judgement about other files.
+			if (shell && pending.some((other) => other.change === "files")) return { block: true, reason: BEHIND_A_WRITE };
+			if (change === "files" && pending.some((other) => other.shell)) return { block: true, reason: WRITE_WITH_SHELL };
 		}
 
 		// Pending from before any question is put: a call that is decided while this one waits
 		// for its answer must find it there.
-		if (!meta.internal) inFlight.set(event.toolCallId, changesState);
+		if (!meta.internal) inFlight.set(event.toolCallId, { change, shell });
 		let outcome: ToolCallEventResult | undefined;
 		if (lockdown && !meta.internal && decision.action !== "ask") {
 			outcome = await askUser(ctx, call, `${decision.reason}; the permission file is invalid, so every action is confirmed`, undefined);

@@ -873,3 +873,57 @@ describe("a session started without MCP", () => {
 		assert.equal(await starts(["--no-mcp"]), "");
 	});
 });
+
+describe("a write and a shell command sent together", () => {
+	it("does not run a shell command that was checked before a write of the same batch ran", async () => {
+		const run = await runSession({
+			script: { lead: [{ calls: [{ tool: "write", args: { path: "new.txt", content: "x" } }, { tool: "bash", args: { command: "cat README.md" } }] }, say("done")] },
+			files: { "README.md": "README-CONTENT" },
+			args: ["--permission-mode", "acceptEdits"],
+		});
+		const shell = run.toolResults.find((result) => result.toolName === "bash");
+		assert.match(shell?.text ?? "", /written or edited in the same batch/);
+		assert.doesNotMatch(shell?.text ?? "", /README-CONTENT/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "new.txt")), true);
+	});
+
+	it("does not run a write that comes after a shell command of the same batch", async () => {
+		const run = await runSession({
+			script: { lead: [{ calls: [{ tool: "bash", args: { command: "cat README.md" } }, { tool: "write", args: { path: "new.txt", content: "x" } }] }, say("done")] },
+			files: { "README.md": "README-CONTENT" },
+			args: ["--permission-mode", "acceptEdits"],
+		});
+		assert.match(run.toolResults.find((result) => result.toolName === "write")?.text ?? "", /shell command was sent in the same batch/);
+		assert.equal(existsSync(path.join(run.sandbox.project, "new.txt")), false);
+		assert.match(run.toolResults.find((result) => result.toolName === "bash")?.text ?? "", /README-CONTENT/);
+	});
+
+	it("leaves writes among themselves, and with a read, alone", async () => {
+		const run = await runSession({
+			script: { lead: [{ calls: [{ tool: "write", args: { path: "a.txt", content: "a" } }, { tool: "write", args: { path: "b.txt", content: "b" } }, { tool: "read", args: { path: "README.md" } }] }, say("done")] },
+			files: { "README.md": "README-CONTENT" },
+			args: ["--permission-mode", "acceptEdits"],
+		});
+		assert.deepEqual(run.toolResults.map((result) => result.isError), [false, false, false]);
+	});
+});
+
+describe("the mode a session starts in", () => {
+	it("is written to the session, so that a later start with a looser flag does not undo it", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ tool: "write", args: { path: "after-restart.txt", content: "x" } }, say("done")] } });
+		const first = new Session(sandbox, () => undefined, ["--permission-mode", "plan"], { saved: true });
+		try {
+			await first.prompt("go");
+		} finally {
+			await first.close();
+		}
+		const second = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits", "--continue"], { saved: true });
+		try {
+			const transcript = await second.prompt("go on");
+			assert.match(transcript.toolResults[0].text, /Read-only mode/);
+			assert.equal(existsSync(path.join(sandbox.project, "after-restart.txt")), false);
+		} finally {
+			await second.close();
+		}
+	});
+});

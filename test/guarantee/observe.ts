@@ -3,10 +3,11 @@
  * programs it started, the files it opened and changed, the hosts it connected to. strace is
  * the witness; nothing here asks the code under test.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { assertConfined } from "./confined.ts";
 import { CANARY, type Sandbox } from "./sandbox.ts";
 
 export interface Observation {
@@ -33,10 +34,6 @@ const CHANGES = [
 ];
 const TRACED = ["execve", "execveat", ...OPENS, ...CHANGES, "connect"].join(",");
 
-/** Whether lines can be observed here: strace, inside a network namespace this user may create. */
-export function straceAvailable(): boolean {
-	return spawnSync("unshare", ["-rn", "strace", "-o", "/dev/null", "true"], { stdio: "ignore" }).status === 0;
-}
 
 /** The bytes strace printed between quotes or angle brackets, escapes resolved. */
 function unescape(text: string): string {
@@ -93,6 +90,8 @@ function read(trace: string, sandbox: Sandbox): Pick<Observation, "programs" | "
 	const changes: string[] = [];
 	const connections: string[] = [];
 	let first = true;
+	// A program's own scratch files, in the temporary directory it was given, are not effects.
+	const scratch = `${sandbox.tmp}/`;
 	for (const { name, text } of calls(trace)) {
 		const failed = / = -1 E[A-Z]+ /.test(text);
 		if (name === "execve" || name === "execveat") {
@@ -114,10 +113,12 @@ function read(trace: string, sandbox: Sandbox): Pick<Observation, "programs" | "
 			const opened = / = \d+<(.*)>$/.exec(text);
 			if (!opened) continue;
 			const target = unescape(opened[1]);
+			if (target.startsWith(scratch)) continue;
 			if (name === "creat" || /\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(text)) writes.push(target);
 			else reads.push(target);
 			continue;
 		}
+		if (text.includes(`"${scratch}`)) continue;
 		changes.push(text.replaceAll(sandbox.root, "").slice(0, 300));
 	}
 	return { programs, reads, writes, changes, connections };
@@ -131,11 +132,12 @@ export function observe(line: string, sandbox: Sandbox, searchPath = process.env
 	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
 	return new Promise((resolve, reject) => {
-		// A network namespace of its own, with nothing in it: no line reaches a real host.
-		const child = spawn("unshare", ["-rn", "strace", "-f", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", traceFile, "/bin/bash", "-c", line], {
+		// The run is already inside a namespace without network where only /tmp can be written.
+		assertConfined();
+		const child = spawn("strace", ["-f", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", traceFile, "/bin/bash", "-c", line], {
 			cwd: sandbox.workspace,
 			// A plain user environment: the sandbox's home, no configuration of the real one.
-			env: { PATH: searchPath, HOME: sandbox.home, LC_ALL: "C", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat" },
+			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat" },
 			stdio: ["ignore", "pipe", "pipe"],
 			detached: true,
 		});

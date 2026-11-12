@@ -162,7 +162,7 @@ describe("read-only table: the invocations an adversarial review got through", (
 		"git branch -a -vv", "git branch --list 'feat/*'", "git tag --list", "git remote -v", "git remote get-url origin", "git remote show origin",
 		"sort -rn -k2 -t, data.csv", "uniq -c names.txt", "rg -n --glob '*.ts' TODO src", "rg -e TODO -e FIXME", "grep -n -i -e needle file.txt",
 		"find . -name '*.ts' -not -path './node_modules/*' -type f", "fd -e ts -t f src", "ls -la", "cat a b", "head -n 5 a", "tail -20 a", "wc -l a",
-		"diff -u a b", "file a", "du -sh .", "tree -L 2", "date +%F", "git --version", "rg --version", "sort --help", "cat ~/notes.txt", "cat file~",
+		"diff -u a b", "file a", "du -sh .", "ls -lR src", "date +%F", "git --version", "rg --version", "sort --help", "cat ~/notes.txt", "cat file~",
 	]) {
 		it(`is read-only: ${command}`, () => assert.equal(allReadOnly(command), true));
 	}
@@ -311,7 +311,7 @@ describe("the files a command names", () => {
 		assert.deepEqual(pathArguments(words("grep -n -e id_rsa README")), ["README"]);
 		assert.deepEqual(pathArguments(words("find . -name .env")), ["."]);
 		assert.deepEqual(pathArguments(words("find src lib -name '*.pem' -newer ref.txt")), ["src", "lib", "ref.txt"]);
-		assert.deepEqual(pathArguments(words("find -L vendor -type f")), ["vendor"]);
+		assert.deepEqual(pathArguments(words("find -H vendor -type f")), ["vendor"]);
 		assert.deepEqual(pathArguments(words("fd .env")), []);
 		assert.deepEqual(pathArguments(words("fd -e pem . src")), ["src"]);
 		assert.deepEqual(pathArguments(words("git log -S.env")), []);

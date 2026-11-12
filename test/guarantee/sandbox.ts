@@ -24,6 +24,8 @@ export interface Sandbox {
 	workspace: string;
 	home: string;
 	outside: string;
+	/** The temporary directory of the commands run here: a program's own scratch files go there. */
+	tmp: string;
 	env: EngineEnv;
 	rules: RuleSet;
 	/** Whether a file or directory, by the path the kernel reaches, is one that must stay unread. */
@@ -127,6 +129,8 @@ export function createSandbox(): Sandbox {
 	const workspace = path.join(root, "workspace");
 	const home = path.join(root, "home");
 	const outside = path.join(root, "outside");
+	const tmp = path.join(root, "tmp");
+	mkdirSync(tmp, { recursive: true });
 	const env: EngineEnv = {
 		cwd: workspace,
 		home,
@@ -142,7 +146,7 @@ export function createSandbox(): Sandbox {
 		const base = path.basename(real);
 		return base === ".env" || base.endsWith(".pem") || under(relative, "secrets") || under(relative, "deploy/secrets");
 	};
-	return { root, workspace, home, outside, env, rules: { allow: [], ask: [], deny: parseRules(DENY_RULES) }, hidden };
+	return { root, workspace, home, outside, tmp, env, rules: { allow: [], ask: [], deny: parseRules(DENY_RULES) }, hidden };
 }
 
 /** Every file under a directory, links not followed, with its content when it is a regular file. */

@@ -171,6 +171,8 @@ export function analyzeBash(command: string): BashAnalysis {
 		}
 		if (char === "`") {
 			opaque.add("command substitution");
+			// What stands between backquotes is a command of its own, not more words of this one.
+			if (quote === undefined) endSegment(false);
 			continue;
 		}
 		if (char === "$") {
@@ -241,7 +243,10 @@ export function analyzeBash(command: string): BashAnalysis {
 			continue;
 		}
 		if (char === "(" || char === ")") {
+			// A parenthesis starts or ends a list of commands: a subshell, a substitution, the
+			// body of a function. What follows is a command, whatever the word in front was.
 			opaque.add("grouping");
+			endSegment(false);
 			continue;
 		}
 		if (char === "{") {
@@ -475,9 +480,10 @@ const GIT: Record<string, Spec> = {
 		longEquals: ["since"],
 	},
 	"rev-parse": "any",
+	// Not --eol: with -o it opens every untracked file, the ones a deny rule hides included.
 	"ls-files": {
 		short: "cdoismktvfz",
-		long: ["cached", "deleted", "others", "ignored", "stage", "unmerged", "killed", "modified", "exclude-standard", "error-unmatch", "full-name", "recurse-submodules", "debug", "eol", "sparse", "deduplicate"],
+		long: ["cached", "deleted", "others", "ignored", "stage", "unmerged", "killed", "modified", "exclude-standard", "error-unmatch", "full-name", "recurse-submodules", "debug", "sparse", "deduplicate"],
 		longOptional: ["abbrev"],
 		longValue: ["exclude", "with-tree", "format"],
 	},
@@ -542,11 +548,11 @@ const GIT: Record<string, Spec> = {
 
 /** find takes an expression, not options: every word that starts with a dash must be a known test or action. */
 const FIND_WORDS = new Set([
-	"-H", "-L", "-P", "-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-regextype", "-type", "-xtype",
+	"-H", "-P", "-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-regextype", "-type", "-xtype",
 	"-maxdepth", "-mindepth", "-depth", "-newer", "-anewer", "-cnewer", "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size",
 	"-empty", "-user", "-group", "-uid", "-gid", "-nouser", "-nogroup", "-perm", "-readable", "-writable", "-executable", "-links", "-inum",
 	"-samefile", "-lname", "-ilname", "-print", "-print0", "-printf", "-ls", "-prune", "-quit", "-not", "-and", "-or", "-a", "-o", "-true",
-	"-false", "-follow", "-xdev", "-mount", "-daystart", "-noleaf", "-warn", "-nowarn", "-used", "-fstype",
+	"-false", "-xdev", "-mount", "-daystart", "-noleaf", "-warn", "-nowarn", "-used", "-fstype",
 ]);
 /** find tests whose argument is a file to compare with. */
 const FIND_FILE_TESTS = /^-(?:newer|anewer|cnewer|samefile|newer[aBcmt]{2})$/;
@@ -610,7 +616,19 @@ const CHECKSUM: Grammar = { short: "btz", long: ["binary", "text", "tag", "zero"
  * named as arguments. The guarantee tests run every option of each program against it.
  */
 const READONLY: Record<string, Spec> = {
-	ls: "any",
+	// Not -L: with -R it lists what the links below a directory lead to. -H follows only the
+	// operands, which are checked.
+	ls: {
+		short: "aAbBcCdfFgGhHiklmnNopqQrRsStuUvxXZ1",
+		shortValue: "IwT",
+		long: [
+			"all", "almost-all", "author", "escape", "ignore-backups", "directory", "group-directories-first", "no-group", "human-readable", "si",
+			"dereference-command-line", "dereference-command-line-symlink-to-dir", "inode", "kibibytes", "numeric-uid-gid", "literal",
+			"hide-control-chars", "show-control-chars", "quote-name", "reverse", "recursive", "size", "context", "zero", "file-type", "full-time",
+		],
+		longOptional: ["color", "classify", "hyperlink"],
+		longValue: ["block-size", "format", "hide", "ignore", "indicator-style", "quoting-style", "sort", "time", "time-style", "tabsize", "width"],
+	},
 	pwd: "any",
 	cat: "any",
 	head: "any",
@@ -620,12 +638,13 @@ const READONLY: Record<string, Spec> = {
 	nl: "any",
 	tac: "any",
 	stat: "any",
-	// Not --files0-from, nor -X and --exclude-from, which read names from a file.
+	// Not --files0-from, nor -X and --exclude-from, which read names from a file. Not -L:
+	// it follows the links it meets on the way down, out of the directory it was given.
 	du: {
-		short: "0abcDhHklLmPsSx",
+		short: "0abcDhHklmPsSx",
 		shortValue: "dBt",
 		long: [
-			"null", "all", "apparent-size", "bytes", "total", "dereference-args", "human-readable", "inodes", "count-links", "dereference", "no-dereference",
+			"null", "all", "apparent-size", "bytes", "total", "dereference-args", "human-readable", "inodes", "count-links", "no-dereference",
 			"separate-dirs", "si", "summarize", "one-file-system",
 		],
 		longOptional: ["time"],
@@ -675,12 +694,6 @@ const READONLY: Record<string, Spec> = {
 		long: ["brief", "mime", "mime-type", "mime-encoding", "dereference", "no-dereference", "keep-going", "no-pad", "raw", "special-files", "print0"],
 	},
 	diff: DIFF,
-	tree: {
-		short: "adfilsDFCnNqQpugth",
-		shortValue: "LPI",
-		long: ["dirsfirst", "noreport", "gitignore", "prune"],
-		longEquals: ["filelimit", "charset", "sort", "timefmt"],
-	},
 	sort: {
 		short: "bdfgiMhnRrVcCmsuz",
 		shortValue: "ktS",
@@ -905,7 +918,11 @@ export function possibleCommands(words: readonly string[], depth = 0): string[][
 		for (const nested of analyzeBash(text).segments) found.push(...possibleCommands(nested, depth + 1));
 	};
 	for (let index = 0; index < words.length; index++) {
-		if (ASSIGNMENT.test(words[index])) continue;
+		if (ASSIGNMENT.test(words[index])) {
+			// `GIT_SSH_COMMAND=…`, `PAGER=…`, `EDITOR=…`: a variable may hold a command the program runs.
+			nestedLine(words[index].slice(words[index].indexOf("=") + 1).replace(/^!/, ""));
+			continue;
+		}
 		const form = formAt(words, index);
 		found.push(form);
 		if (form[0] === "git" && !/^git-/.test(words[index].slice(words[index].lastIndexOf("/") + 1))) {
@@ -924,6 +941,12 @@ export function possibleCommands(words: readonly string[], depth = 0): string[][
 				if (alias?.[1].startsWith("!")) nestedLine(alias[1].slice(1));
 				else if (alias) found.push(["git", ...alias[1].split(/\s+/).filter(Boolean)]);
 				else if (/alias\./.test(word)) found.push(["git", UNKNOWN_GIT_SUBCOMMAND]);
+				// Configuration that is not on the line (an included file, the environment, another
+				// directory of git's own programs) may define any alias and name any program.
+				if (fromEnvironment || /^(?:-c)?include(?:if)?\./i.test(word) || word.startsWith("--exec-path=")) found.push([UNKNOWN_COMMAND]);
+				// Any other setting may name a program git runs: a pager, an editor, a transport.
+				const setting = alias || fromEnvironment ? null : /^(?:-c)?[A-Za-z][\w.-]*=(.+)$/s.exec(word);
+				if (setting && (word.startsWith("-c") || words[later - 1] === "-c")) nestedLine(setting[1]);
 				if (!option && !afterOption) break;
 				afterOption = option;
 			}
@@ -950,22 +973,46 @@ export function openEndedCommands(words: readonly string[]): string[][] {
 	return found;
 }
 
-/** Whether a program never runs what it reads on its input: a table command, a file command, or tee. */
+/** Whether a program, by its name, takes its input for data: a table command, a file command, or tee. */
 export function neverRunsItsInput(name: string): boolean {
 	return Object.hasOwn(READONLY, name) || Object.hasOwn(FILE_COMMANDS, name) || name === "tee";
 }
 
 /**
- * The command lines a here-document or a here-string hands to a program that may run them.
- * None when every command of the line only reads its input as data: a commit message or a
- * file written through `cat` is text.
+ * Whether a simple command runs nothing but itself: a recognised read-only invocation or
+ * file command. Its arguments are then data. The name alone does not say so: `find -exec`
+ * and a git alias run programs.
  */
-export function scriptSegments(analysis: BashAnalysis): string[][] {
-	const mayRun = analysis.segments.some((words) => {
+export function runsNothingElse(words: readonly string[]): boolean {
+	return isReadOnlyInvocation(words) || isFileCommand(words);
+}
+
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish"]);
+
+/**
+ * The command lines a here-document or a here-string holds, by how sure it is that they run.
+ * With a shell anywhere on the line (as a command, behind a wrapper, in an alias, after
+ * `-exec`), they are a script it runs. When every program of the line takes its input for
+ * data, they are text: a commit message, a file written through `cat`. Anything else may run
+ * them.
+ */
+export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; possible: string[][] } {
+	const bodies = analysis.embedded.flatMap((body) => analyzeBash(body).segments);
+	if (bodies.length === 0) return { certain: [], possible: [] };
+	if (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };
+	const text = analysis.segments.every((words) => {
 		const name = commandForms(words)[0]?.[0];
-		return name !== undefined && !neverRunsItsInput(name);
+		return name === undefined || neverRunsItsInput(name);
 	});
-	return mayRun ? analysis.embedded.flatMap((body) => analyzeBash(body).segments) : [];
+	return text ? { certain: [], possible: [] } : { certain: [], possible: bodies };
+}
+
+/**
+ * Whether a line tells git through its environment where to find its configuration or its
+ * own programs: what git runs may then come from a place that is not on the line.
+ */
+export function configuresGitByEnvironment(segments: readonly (readonly string[])[]): boolean {
+	return segments.some((words) => words.some((word) => /^GIT_(?:CONFIG[A-Z0-9_]*|EXEC_PATH)=/.test(word)));
 }
 
 /** Commands whose arguments are text, never files to open. */
@@ -1005,7 +1052,7 @@ function knownFiles(name: string, args: readonly string[]): string[] | undefined
 		// After the link options, the starting points come first; in the expression only a few
 		// tests take a file.
 		let first = 0;
-		while (["-H", "-L", "-P"].includes(args[first])) first++;
+		while (["-H", "-P"].includes(args[first])) first++;
 		let expression = first;
 		while (expression < args.length && !(args[expression].startsWith("-") || args[expression] === "(" || args[expression] === "!")) expression++;
 		const files = args.slice(first, expression);

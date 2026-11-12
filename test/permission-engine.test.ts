@@ -564,8 +564,10 @@ describe("files a shell command names through a glob or an input redirection", (
 
 	it("still runs a glob over plain workspace files", () => {
 		writeFileSync(path.join(workspace, "README.md"), "hello\n");
-		assert.equal(action("default", bash("cat *.md"), env, rules), "allow");
+		assert.equal(action("default", bash("cat ./*.md"), env, rules), "allow");
 		assert.equal(action("plan", bash("wc -l src/*.ts"), env, rules), "allow");
+		// A pattern at the start of a word may name a file that starts with a dash by the time it runs.
+		assert.equal(action("default", bash("cat *.md"), env, rules), "ask");
 	});
 
 	it("reads an input redirection as a read of that file", () => {

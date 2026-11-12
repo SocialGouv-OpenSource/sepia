@@ -88,6 +88,8 @@ Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode"
 Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
 que celui où tu l'as laissée, même avec `--permission-mode`, et même reprise depuis une
 conversation qui tournait dans un mode plus souple : repasse au mode voulu une fois dedans.
+Le mode d'une session est écrit dans son fichier dès son démarrage, qu'il vienne d'un
+drapeau, du réglage par défaut ou de la conversation d'où elle est née.
 
 Quand une question s'affiche, tu peux autoriser une fois, autoriser pour la session,
 enregistrer la règle, refuser, ou refuser en expliquant pourquoi (transmis à l'agent). Les
@@ -129,9 +131,11 @@ pas lui parler.
   lance, le shell et la commande npm nommés par les réglages, une extension passée par
   `--extension`, le `node_modules` d'un projet qui a ses propres extensions, et les commandes
   git qui réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`).
-- Une commande shell qui modifie l'état doit être envoyée seule. Les appels d'un même lot
-  sont tous contrôlés avant qu'aucun ne s'exécute ; ceux qui accompagnent une telle commande
-  sont refusés et l'agent les renvoie au tour suivant.
+- Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
+  part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
+  sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
+  qu'ils étaient ne vaut plus si un autre appel les change. Les appels en trop sont refusés
+  et l'agent les renvoie au tour suivant.
 
 Le classifieur essaie dans l'ordre les modèles de `classifier.models` et prend le premier qui a
 des identifiants ; à défaut, le modèle de la session.
@@ -231,9 +235,12 @@ te sers souvent.
 
 Ce qui est jugé, c'est la commande telle que bash la lance. Un glob non protégé (`*.txt`)
 compte pour tous les fichiers qu'il désigne : chacun est vérifié contre les règles et le
-projet, y compris pour une commande qui n'ouvre rien (`echo ~/.ssh/*` liste un dossier). Si
-l'un d'eux porte un nom qui commence par un tiret, la commande te revient : le programme le
-lirait comme une option.
+projet, y compris pour une commande qui n'ouvre rien (`echo ~/.ssh/*` liste un dossier). Un
+glob placé en début de mot (`*.md`, `?x`) te revient toujours : il peut désigner, maintenant
+ou au moment où la commande s'exécute, un fichier dont le nom commence par un tiret, que le
+programme lirait comme une option. Écris `./*.md` ou `src/*.md` : ceux-là restent libres.
+De même, ce qui suit les liens en parcourant un dossier (`du -L`, `find -L`, `ls -LR`) te
+revient : un lien du projet peut mener ailleurs.
 
 Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
 et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
@@ -269,7 +276,13 @@ un processus :
   (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
   agent inconnu d'elle passe pour une commande ordinaire ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
-  en revanche bien lus depuis `dossier` pour les règles `deny` ;
+  en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
+  `git -C` ou `make -C`. Quand le dossier ne se lit pas sur la ligne (`cd -`, un glob, une
+  variable, `CDPATH`), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
+  une règle `deny`, dans tous les modes ;
+- git peut prendre sa configuration ailleurs que sur la ligne (variables `GIT_CONFIG…`,
+  `-c include.path=…`, `--config-env`) : ce qu'il lance alors n'est pas connu, et la ligne te
+  revient dès qu'une règle `deny` ou `ask` porte sur une commande ;
 - hors du projet, l'agent ne lit sans question que ses propres ressources et les fichiers de
   sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire.
 

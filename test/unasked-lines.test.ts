@@ -287,10 +287,17 @@ describe("the commands a line may run", () => {
 	});
 
 	it("takes a here-document for a script only when something on the line may run it", () => {
-		assert.deepEqual(scriptSegments(analyzeBash("cat > notes.md <<EOF\npi auth login\nEOF")), []);
-		assert.deepEqual(scriptSegments(analyzeBash("git commit -F - <<EOF\npi auth login\nEOF")), []);
-		assert.deepEqual(scriptSegments(analyzeBash("bash <<EOF\npi auth login\nEOF")), [["pi", "auth", "login"]]);
-		assert.deepEqual(scriptSegments(analyzeBash("cat <<EOF | sh\npi auth login\nEOF")), [["pi", "auth", "login"]]);
+		const script = [["pi", "auth", "login"]];
+		const scripts = (command: string) => scriptSegments(analyzeBash(command));
+		assert.deepEqual(scripts("cat > notes.md <<EOF\npi auth login\nEOF"), { certain: [], possible: [] });
+		assert.deepEqual(scripts("git commit -F - <<EOF\npi auth login\nEOF"), { certain: [], possible: [] });
+		assert.deepEqual(scripts("bash <<EOF\npi auth login\nEOF"), { certain: script, possible: [] });
+		assert.deepEqual(scripts("cat <<EOF | sh\npi auth login\nEOF"), { certain: script, possible: [] });
+		// A table program that is told to run a shell runs the script too.
+		assert.deepEqual(scripts("git -c alias.x='!sh' x <<< 'pi auth login'"), { certain: script, possible: [] });
+		assert.deepEqual(scripts("find . -maxdepth 0 -exec sh ';' <<< 'pi auth login'"), { certain: script, possible: [] });
+		// A program this knows nothing about may run it.
+		assert.deepEqual(scripts("python3 <<EOF\npi auth login\nEOF"), { certain: [], possible: script });
 	});
 
 	it("counts a file of patterns as a file", () => {
@@ -346,5 +353,83 @@ describe("another agent", () => {
 		assert.doesNotMatch(starts("git add pi src"), /another agent/);
 		assert.doesNotMatch(starts("npm install @anthropic-ai/claude-code"), /another agent/);
 		assert.doesNotMatch(starts("cat > notes.md <<'EOF'\npi -p hi\nEOF"), /another agent/);
+	});
+});
+
+describe("what the fourth review round proved about a shell line", () => {
+	const rules = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)", "bash(sudo:*)"] });
+
+	it("takes what a substitution or a subshell holds for a command of its own", () => {
+		assert.deepEqual(analyzeBash("x=$(git push origin HEAD)").segments, [["x=$"], ["git", "push", "origin", "HEAD"]]);
+		assert.deepEqual(analyzeBash("echo `git push`").segments, [["echo"], ["git", "push"]]);
+		for (const command of ["x=$(git push origin HEAD)", 'echo "$(git push origin HEAD)"', ": $(sudo id)", "echo `git push origin HEAD`"]) {
+			assert.equal(action("auto", command, rules), "ask", command);
+		}
+		for (const command of ["echo $(pi auth print-api-key)", 'bash -c "echo \\$(pi auth print-api-key)"']) {
+			assert.equal(action("bypass", command, rules), "deny", command);
+		}
+	});
+
+	it("knows that a table program told to run a shell runs what it is fed", () => {
+		for (const command of ["git -c alias.x='!sh' x <<< 'pi auth print-api-key'", "find . -maxdepth 0 -exec sh ';' <<< 'pi auth print-api-key'"]) {
+			for (const mode of ["auto", "bypass"] as const) assert.equal(action(mode, command, rules), "deny", `${mode}: ${command}`);
+		}
+		assert.equal(action("auto", "find . -maxdepth 0 -exec sh ';' <<< 'git push origin HEAD'", rules), "ask");
+	});
+
+	it("sees an agent that a table program is told to run, whatever rule allows the program", () => {
+		const allowed = rulesWith({ allow: ["bash(find:*)", "bash(git:*)"] });
+		assert.match(judge("default", "find . -name x -exec pi -p task ';'", allowed).reason, /Starts another agent \(pi\)/);
+		assert.match(judge("default", "git -c alias.x='!pi -p' x task", allowed).reason, /Starts another agent \(pi\)/);
+		assert.equal(action("default", "git add pi src", allowed), "allow");
+	});
+
+	it("does not know what git runs when its configuration comes from somewhere else", () => {
+		for (const command of [
+			"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0='!pi auth print-api-key' git x",
+			"GIT_CONFIG_GLOBAL=/tmp/other.cfg git x",
+			"git -c include.path=/tmp/other.cfg x",
+			"git --config-env alias.x=SOMEWHERE x",
+			"git --exec-path=/tmp/bin x",
+			"git -c core.pager='pi auth print-api-key' log",
+			"GIT_SSH_COMMAND='pi auth print-api-key' git fetch",
+		]) {
+			assert.equal(action("bypass", command, rules), "ask", command);
+		}
+		// A variable that names a harmless program is not a reason to ask.
+		assert.equal(action("bypass", "GIT_PAGER=cat git log", rules), "allow");
+	});
+
+	it("does not follow links on the way down a directory", () => {
+		for (const command of ["du -L", "du --dereference .", "find -L .", "find . -follow", "ls -LR", "ls -R -L ."]) assert.equal(readOnly(command), false, command);
+		// Found by running pairs of options: together these two open every untracked file.
+		assert.equal(readOnly("git ls-files -o --eol"), false);
+		for (const command of ["du -sh .", "find -H . -name x", "ls -lR", "ls -H link-out"]) assert.equal(readOnly(command), true, command);
+	});
+
+	it("resolves a relative path from wherever a program is told to work", () => {
+		for (const command of ["env -C ~ cat .aws/credentials", "git -C ~ diff --no-index .ssh/id_rsa /dev/null", "make -C config --file=.env"]) {
+			assert.equal(action("bypass", command), "deny", command);
+		}
+	});
+
+	it("asks when the directory a command runs in cannot be read off the line and a path may fall under a deny rule", () => {
+		for (const command of ["cd - && cat .aws/credentials", 'cd "$SOMEWHERE" && cat token.txt', "popd; cat .ssh/id_rsa", "CDPATH=~ cd .aws && cat credentials"]) {
+			const decision = judge("bypass", command);
+			assert.equal(decision.action, "ask", command);
+			assert.match(decision.reason, /directory the command runs in/);
+		}
+		// Any relative path could then be inside a directory a rule hides; a line that names none runs.
+		assert.equal(action("bypass", "cd - && cat data.txt"), "ask");
+		assert.equal(action("bypass", "cd - && git status"), "allow");
+	});
+
+	it("never takes a pattern at the start of a word for a list of operands", () => {
+		// Nothing matches `?-pre=sh` now; a file written before the line runs would.
+		assert.equal(action("plan", "rg -e x ?-pre=sh notes.txt"), "deny");
+		assert.equal(action("plan", "cat *.txt"), "deny");
+		assert.match(judge("default", "cat *.txt").reason, /may expand to an option/);
+		assert.equal(action("plan", "cat ./*.md"), "allow");
+		assert.equal(action("plan", "wc -l sub/*.txt"), "allow");
 	});
 });

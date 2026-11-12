@@ -142,7 +142,7 @@
 	{
 		"name": "ask and deny rules look at the first word of a command only",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t\tcertain: [...analysis.segments, ...lines.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
+		"find": "\t\tcertain: [...analysis.segments, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
 		"replace": "\t\tcertain: [...analysis.segments].map((form) => form.join(\" \")),",
 		"expect": "is refused when the line runs it for certain"
 	},
@@ -240,8 +240,8 @@
 	{
 		"name": "only the first word of a segment may be a command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tfor (let index = 0; index < words.length; index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);\n\t\tfound.push(form);",
-		"replace": "\tfor (let index = 0; index < Math.min(1, words.length); index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);\n\t\tfound.push(form);",
+		"find": "\tfor (let index = 0; index < words.length; index++) {\n\t\tif (ASSIGNMENT.test(words[index])) {",
+		"replace": "\tfor (let index = 0; index < Math.min(1, words.length); index++) {\n\t\tif (ASSIGNMENT.test(words[index])) {",
 		"expect": "sees git push in: env -u X git push"
 	},
 	{
@@ -400,7 +400,7 @@
 	{
 		"name": "a call checked before a state-changing command of its batch runs",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tif ([...inFlight.values()].some(Boolean)) return { block: true, reason: BEHIND_A_CHANGE };\n",
+		"find": "\t\t\tif (pending.some((other) => other.change === \"anything\")) return { block: true, reason: BEHIND_A_CHANGE };\n",
 		"replace": "",
 		"expect": "does not run a call that was checked before a state-changing shell command",
 		"tests": [
@@ -410,7 +410,7 @@
 	{
 		"name": "a state-changing command runs next to pending calls",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tif (changesState && inFlight.size > 0) return { block: true, reason: NOT_ALONE };\n",
+		"find": "\t\t\tif (change === \"anything\" && pending.length > 0) return { block: true, reason: NOT_ALONE };\n",
 		"replace": "",
 		"expect": "makes a state-changing shell command wait when it comes after other calls",
 		"tests": [
@@ -912,8 +912,8 @@
 	{
 		"name": "a here-document is a script whatever reads it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn mayRun ? analysis.embedded.flatMap((body) => analyzeBash(body).segments) : [];",
-		"replace": "\treturn analysis.embedded.flatMap((body) => analyzeBash(body).segments);",
+		"find": "\treturn text ? { certain: [], possible: [] } : { certain: [], possible: bodies };",
+		"replace": "\treturn { certain: [], possible: bodies };",
 		"expect": "takes a here-document for a script only when something on the line may run it"
 	},
 	{
@@ -1059,8 +1059,8 @@
 	{
 		"name": "an agent's name is a start among any arguments",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (program === undefined || neverRunsItsInput(program)) return undefined;",
-		"replace": "\tif (program === undefined) return undefined;",
+		"find": "\t\tif (dataOnly) {\n\t\t\tif (agent !== undefined && /^-(?:exec|execdir|ok|okdir)$/.test(words[index - 1])) return agent;\n\t\t\tcontinue;\n\t\t}\n",
+		"replace": "",
 		"expect": "is not seen in the arguments of a program that leaves them alone"
 	},
 	{
@@ -1178,7 +1178,7 @@
 	{
 		"name": "a call is pending only once its question is answered",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (!meta.internal) inFlight.set(event.toolCallId, changesState);\n\t\tlet outcome: ToolCallEventResult | undefined;",
+		"find": "\t\tif (!meta.internal) inFlight.set(event.toolCallId, { change, shell });\n\t\tlet outcome: ToolCallEventResult | undefined;",
 		"replace": "\t\tlet outcome: ToolCallEventResult | undefined;",
 		"expect": "does not run one that was checked while a state-changing command was waiting for its answer",
 		"tests": [
@@ -1400,6 +1400,164 @@
 		"expect": "does not have MCP servers started by its agents either",
 		"tests": [
 			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a parenthesis is part of the command in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\topaque.add(\"grouping\");\n\t\t\tendSegment(false);\n\t\t\tcontinue;",
+		"replace": "\t\t\topaque.add(\"grouping\");\n\t\t\tcontinue;",
+		"expect": "takes what a substitution or a subshell holds for a command of its own"
+	},
+	{
+		"name": "what stands between backquotes is more words of the command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (quote === undefined) endSegment(false);\n",
+		"replace": "",
+		"expect": "takes what a substitution or a subshell holds for a command of its own"
+	},
+	{
+		"name": "a setting given to git names no program",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (setting && (word.startsWith(\"-c\") || words[later - 1] === \"-c\")) nestedLine(setting[1]);\n",
+		"replace": "",
+		"expect": "does not know what git runs when its configuration comes from somewhere else"
+	},
+	{
+		"name": "a configuration git is told to include is known",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (fromEnvironment || /^(?:-c)?include(?:if)?\\./i.test(word) || word.startsWith(\"--exec-path=\")) found.push([UNKNOWN_COMMAND]);\n",
+		"replace": "",
+		"expect": "does not know what git runs when its configuration comes from somewhere else"
+	},
+	{
+		"name": "a variable in front of a command holds no command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tnestedLine(words[index].slice(words[index].indexOf(\"=\") + 1).replace(/^!/, \"\"));\n",
+		"replace": "",
+		"expect": "does not know what git runs when its configuration comes from somewhere else"
+	},
+	{
+		"name": "git's environment tells it nothing",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === \"git\")) forms.push([UNKNOWN_COMMAND]);\n",
+		"replace": "",
+		"expect": "does not know what git runs when its configuration comes from somewhere else"
+	},
+	{
+		"name": "a shell on the line does not run what the line is fed",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };\n",
+		"replace": "",
+		"expect": "knows that a table program told to run a shell runs what it is fed"
+	},
+	{
+		"name": "du follows the links it meets",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"0abcDhHklmPsSx\",",
+		"replace": "\t\tshort: \"0abcDhHklLmPsSx\",",
+		"expect": "does not follow links on the way down a directory"
+	},
+	{
+		"name": "find follows the links it meets",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\"-H\", \"-P\", \"-name\",",
+		"replace": "\t\"-H\", \"-L\", \"-P\", \"-name\",",
+		"expect": "does not follow links on the way down a directory"
+	},
+	{
+		"name": "ls follows the links it meets",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"aAbBcCdfFgGhHiklmnNopqQrRsStuUvxXZ1\",",
+		"replace": "\t\tshort: \"aAbBcCdfFgGhHiklLmnNopqQrRsStuUvxXZ1\",",
+		"expect": "does not follow links on the way down a directory"
+	},
+	{
+		"name": "an agent after -exec is a file name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (agent !== undefined && /^-(?:exec|execdir|ok|okdir)$/.test(words[index - 1])) return agent;\n",
+		"replace": "",
+		"expect": "sees an agent that a table program is told to run, whatever rule allows the program"
+	},
+	{
+		"name": "a pattern at the start of a word is judged on what it matches now",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (startsWithGlob(word)) return undefined;\n",
+		"replace": "",
+		"expect": "never takes a pattern at the start of a word for a list of operands"
+	},
+	{
+		"name": "a program told to work elsewhere works here",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\telse add(directory);",
+		"replace": "\t\t\telse void directory;",
+		"expect": "resolves a relative path from wherever a program is told to work"
+	},
+	{
+		"name": "a directory that cannot be read off the line is the session's",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst elsewhere = bash && bashPathMayBeDenied(bash, rules.deny, env);",
+		"replace": "\tconst elsewhere = undefined as Rule | undefined;",
+		"expect": "asks when the directory a command runs in cannot be read off the line and a path may fall under a deny rule"
+	},
+	{
+		"name": "a shell command shares a batch with a write",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (shell && pending.some((other) => other.change === \"files\")) return { block: true, reason: BEHIND_A_WRITE };\n",
+		"replace": "",
+		"expect": "does not run a shell command that was checked before a write of the same batch ran",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a write shares a batch with a shell command",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (change === \"files\" && pending.some((other) => other.shell)) return { block: true, reason: WRITE_WITH_SHELL };\n",
+		"replace": "",
+		"expect": "does not run a write that comes after a shell command of the same batch",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the mode a session starts in is not written to it",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tsetMode(starting, ctx, restoredMode(ctx) !== starting);",
+		"replace": "\t\tsetMode(starting, ctx, false);",
+		"expect": "is written to the session, so that a later start with a looser flag does not undo it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the place where lines run lets the repository be written",
+		"file": "test/guarantee/confined.ts",
+		"find": "\"--ro-bind\", \"/\", \"/\", \"--tmpfs\", \"/tmp\"",
+		"replace": "\"--bind\", \"/\", \"/\", \"--tmpfs\", \"/tmp\"",
+		"expect": "lets a program write its own scratch space and nothing else",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: du follows the links it meets",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"0abcDhHklmPsSx\",",
+		"replace": "\t\tshort: \"0abcDhHklLmPsSx\",",
+		"expect": "with any option of a table program and any value",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "in the real bash: ls follows the links it meets",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"aAbBcCdfFgGhHiklmnNopqQrRsStuUvxXZ1\",",
+		"replace": "\t\tshort: \"aAbBcCdfFgGhHiklLmnNopqQrRsStuUvxXZ1\",",
+		"expect": "with two options of a table program together",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
 		]
 	}
 ]

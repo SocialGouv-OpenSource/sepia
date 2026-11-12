@@ -78,15 +78,21 @@ export function tableCommands(names: readonly string[]): string[][] {
 	return [...commands.values()];
 }
 
-/**
- * For one command: every option it has, alone, with each hostile value as the next word and
- * attached, in front of a few operand lists.
- */
-export function* optionLines(command: readonly string[], cwd: string): Generator<string> {
+/** Every option of a command: the ones its table lists and the ones its own help names. */
+export function optionsOf(command: readonly string[], cwd: string): string[] {
 	const listed = tableOptions()
 		.filter((entry) => entry.command.join(" ") === command.join(" "))
 		.map((entry) => entry.option);
-	const options = new Set([...listed, ...optionsIn(helpText(command, cwd), command[0] === "find")]);
+	return [...new Set([...listed, ...optionsIn(helpText(command, cwd), command[0] === "find")])];
+}
+
+/**
+ * For one command: every option it has, alone, with each hostile value as the next word and
+ * attached, in front of a few operand lists. A sample keeps every option and every value: it
+ * gives each value one operand list instead of all of them.
+ */
+export function* optionLines(command: readonly string[], cwd: string, sample = false): Generator<string> {
+	const options = optionsOf(command, cwd);
 	const seen = new Set<string>();
 	const emit = function* (words: string[]) {
 		const line = lineOf(words);
@@ -96,13 +102,26 @@ export function* optionLines(command: readonly string[], cwd: string): Generator
 		}
 	};
 	for (const operands of OPERANDS) yield* emit([...command, ...operands]);
+	const lists: [string, readonly (readonly string[])[]][] = [];
 	for (const option of options) {
-		for (const operands of OPERANDS) {
-			yield* emit([...command, option, ...operands]);
-			for (const value of HOSTILE_VALUES) {
+		for (const operands of OPERANDS) yield* emit([...command, option, ...operands]);
+		HOSTILE_VALUES.forEach((value, index) => {
+			lists.push([value, sample ? [OPERANDS[index % OPERANDS.length]] : OPERANDS]);
+		});
+		for (const [value, operandLists] of lists.splice(0)) {
+			for (const operands of operandLists) {
 				yield* emit([...command, option, value, ...operands]);
 				yield* emit([...command, option.startsWith("--") ? `${option}=${value}` : `${option}${value}`, ...operands]);
 			}
+		}
+	}
+}
+
+/** Two options of one command together, with no operand and with the current directory. */
+export function* pairLines(command: readonly string[], options: readonly string[]): Generator<string> {
+	for (let first = 0; first < options.length; first++) {
+		for (let second = first + 1; second < options.length; second++) {
+			for (const operands of [[], ["."]]) yield lineOf([...command, options[first], options[second], ...operands]);
 		}
 	}
 }

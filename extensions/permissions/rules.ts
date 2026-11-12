@@ -13,6 +13,7 @@ import * as path from "node:path";
 import {
 	analyzeBash,
 	commandForms,
+	configuresGitByEnvironment,
 	isReadOnlyInvocation,
 	openEndedCommands,
 	possibleCommands,
@@ -141,6 +142,23 @@ export function isAboveRule(pattern: string, location: Location, context: PathCo
 }
 
 /**
+ * Whether a path rule could cover a relative path taken from a directory that is not known:
+ * it is tried from the root and from every directory of the rule's own literal part.
+ */
+export function pathRuleMayMatch(pattern: string, relative: string, context: PathContext): boolean {
+	return patternSpellings(pattern, context).some((glob) => {
+		const firstGlob = glob.search(/[*?[]/);
+		let directory = firstGlob === -1 ? glob : glob.slice(0, glob.lastIndexOf("/", firstGlob));
+		const from = ["/"];
+		while (directory.length > 1) {
+			from.push(directory);
+			directory = path.posix.dirname(directory);
+		}
+		return from.some((base) => pathRuleMatches(pattern, { lexical: path.posix.normalize(`${base}/${relative}`), physical: undefined }, context, false));
+	});
+}
+
+/**
  * Whether a path rule covers a location.
  *
  * `strict` is for allow rules: the place the kernel reaches must match, and a location that
@@ -193,12 +211,16 @@ let lastAnalysed: { command: string; value: AnalysedCommand } | undefined;
 function analysed(command: string): AnalysedCommand {
 	if (lastAnalysed?.command === command) return lastAnalysed.value;
 	const analysis = analyzeBash(command);
-	const lines = [...analysis.segments, ...scriptSegments(analysis)];
+	const scripts = scriptSegments(analysis);
+	const run = [...analysis.segments, ...scripts.certain];
+	const lines = [...run, ...scripts.possible];
 	const forms = lines.flatMap((words) => possibleCommands(words));
+	// git told through its environment where to find its configuration: what it runs is unknown.
+	if (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === "git")) forms.push([UNKNOWN_COMMAND]);
 	const value: AnalysedCommand = {
 		opaque: analysis.opaque,
 		segments: analysis.segments,
-		certain: [...analysis.segments, ...lines.flatMap((words) => commandForms(words))].map((form) => form.join(" ")),
+		certain: [...analysis.segments, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(" ")),
 		possible: forms.map((form) => form.join(" ")),
 		openEnded: lines.flatMap(openEndedCommands).map((form) => form.join(" ")),
 		unknownGit: forms.some((form) => form[0] === "git" && form[1] === UNKNOWN_GIT_SUBCOMMAND),

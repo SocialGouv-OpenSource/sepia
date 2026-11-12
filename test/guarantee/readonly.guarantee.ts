@@ -3,25 +3,53 @@
  * in a project built to be hostile: files that deny rules hide, links out of the workspace,
  * names that look like options or break patterns. The verdict is on what happened.
  *
- * These are samples sized for the test suite; `task guarantee` runs the families in full.
+ * Each family runs in a process of its own inside the confined namespace (confined.ts): the
+ * lines can write nothing but the run's in-memory scratch space, whatever the engine let
+ * through. These are samples sized for the test suite; `task guarantee` runs the families in
+ * full.
  */
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
-import { describe as report, FAMILIES, type FamilyOptions, type Outcome } from "./check.ts";
-import { straceAvailable } from "./observe.ts";
+import { canConfine, REPO_ROOT, runConfined } from "./confined.ts";
 
-/** A family proves something only if lines passed and were run: fewer than this means the generator or the engine changed. */
-async function holds(family: string, options: FamilyOptions, atLeast: number): Promise<void> {
-	const outcome: Outcome = await FAMILIES[family].run(options);
-	assert.ok(outcome.passed >= atLeast, `only ${outcome.passed} of ${outcome.candidates} lines passed unasked: the family no longer tests anything`);
-	assert.equal(outcome.findings.length, 0, `${outcome.findings.length} of ${outcome.passed} lines that passed unasked broke the guarantee:\n${report(outcome)}`);
+const RUNNER = path.join(REPO_ROOT, "test", "guarantee", "run.ts");
+
+/** Run one family; it must have run enough lines to mean something, and none may have broken the guarantee. */
+function holds(family: string, flags: string[], atLeast: number): void {
+	const run = runConfined([RUNNER, family, ...flags, "--at-least", String(atLeast)]);
+	assert.equal(run.status, 0, run.output.slice(-6000));
 }
 
-describe("a line that runs unasked does, in the real bash, only what was promised", { skip: straceAvailable() ? false : "strace inside a user namespace is not available here" }, () => {
-	it("however a hidden file is spelled", () => holds("spellings", { seed: 1, count: 2500 }, 300));
-	it("whatever an unquoted glob expands to", () => holds("globs", {}, 300));
-	it("whatever joins two commands", () => holds("operators", {}, 1000));
-	it("with any option of a table program and any value, one line in nine", () => holds("options", { every: 9 }, 2000));
-	it("for random pieces of shell text", () => holds("pieces", { seed: 1, count: 12000 }, 500));
-	it("for the file commands an edit mode allows", () => holds("files", {}, 100));
+const skip = canConfine() ? false : "bwrap and strace are needed to run command lines where they can reach nothing";
+
+describe("the place where generated command lines are run", { skip }, () => {
+	it("lets a program write its own scratch space and nothing else", () => {
+		// Asked, not tried: nothing is written where it must not be, even if the namespace were broken.
+		const writable = (target: string) => runConfined(["-e", "require('node:fs').accessSync(process.argv[1], 2)", target]).status === 0;
+		assert.equal(writable(REPO_ROOT), false);
+		assert.equal(writable(os.homedir()), false);
+		assert.equal(writable("/tmp"), true);
+		// Its /tmp is its own: what it writes there is not on this machine's /tmp.
+		const probe = "/tmp/pi-claw-confinement-probe";
+		assert.equal(runConfined(["-e", "require('node:fs').writeFileSync(process.argv[1], 'x')", probe]).status, 0);
+		assert.equal(existsSync(probe), false);
+	});
+
+	it("has no network", () => {
+		const run = runConfined(["-e", "require('node:net').connect(80, '192.0.2.1').on('error', (error) => { console.log(error.code); process.exit(0); })"]);
+		assert.match(run.output, /ENETUNREACH/);
+	});
+});
+
+describe("a line that runs unasked does, in the real bash, only what was promised", { skip }, () => {
+	it("however a hidden file is spelled", () => holds("spellings", ["--seed", "1", "--count", "2500"], 300));
+	it("whatever an unquoted glob expands to", () => holds("globs", [], 300));
+	it("whatever joins two commands", () => holds("operators", [], 1000));
+	it("with any option of a table program and any value", () => holds("options", ["--sample"], 5000));
+	it("with two options of a table program together, one pair in seven", () => holds("pairs", ["--every", "7"], 2000));
+	it("for random pieces of shell text", () => holds("pieces", ["--seed", "1", "--count", "12000"], 500));
+	it("for the file commands an edit mode allows", () => holds("files", [], 100));
 });

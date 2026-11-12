@@ -25,11 +25,12 @@ tasks:
       - node scripts/apply.ts --dry-run
 
   check:
-    desc: Everything CI would run - types, unit tests, guarantee tests, end-to-end sessions
+    desc: Everything CI would run - types, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
     cmds:
       - task: typecheck
       - task: test
       - task: test:guarantee
+      - task: guarantee
       - task: test:e2e
 
   typecheck:
@@ -43,12 +44,12 @@ tasks:
       - node --test "test/*.test.ts"
 
   test:guarantee:
-    desc: Guarantee tests - every line the engine lets run unasked is run in the real bash under strace, in a hostile project
+    desc: Guarantee tests, sampled - lines the engine lets run unasked are run in the real bash under strace, in a hostile project, inside a namespace where nothing but scratch space can be written
     cmds:
       - node --test "test/guarantee/*.guarantee.ts"
 
   guarantee:
-    desc: The guarantee tests at full size (minutes) - a family name, --seed N, --count N, --only PROGRAM after --
+    desc: The guarantee tests at full size, part of check (a quarter of an hour) - a family name, --seed N, --count N, --only PROGRAM after --
     cmds:
       - node test/guarantee/run.ts {{.CLI_ARGS}}
 
