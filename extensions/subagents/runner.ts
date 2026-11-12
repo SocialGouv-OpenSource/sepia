@@ -134,14 +134,27 @@ export const NOT_INHERITED = [
 ];
 
 /** The switches of a caller's command line that its children are started with too. A relative extension path is the caller's. */
+/** Switches of pi that take the argument after them for their value, whatever it looks like. */
+const TAKES_THE_NEXT = [
+	"--provider", "--model", "--api-key", "--system-prompt", "--append-system-prompt", "--name", "-n", "--session", "--session-id", "--fork", "--session-dir", "--models",
+	"--tools", "-t", "--exclude-tools", "-xt", "--thinking", "--export", "--skill", "--prompt-template", "--theme",
+];
+
 export function passedOn(argv: readonly string[], cwd: string): string[] {
 	const found: string[] = [];
 	const extension = (value: string) => found.push("--extension", /^(?:[A-Za-z][A-Za-z0-9+.-]*:|~|\/)/.test(value) ? value : path.resolve(cwd, value));
-	argv.forEach((arg, index) => {
+	// Read as pi reads it: what stands where a value is expected is that value, and what
+	// follows `--` is a message, whatever either looks like.
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index];
+		const next = argv[index + 1];
+		if (arg === "--") break;
 		if (PASSED_ON.includes(arg)) found.push(arg);
-		else if (PASSED_ON_WITH_VALUE.includes(arg) && argv[index + 1] !== undefined) extension(argv[index + 1]);
-		else if (arg.startsWith("--extension=")) extension(arg.slice("--extension=".length));
-	});
+		else if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(argv[++index]);
+		// The other switches take a value only when it does not start with a dash: such a
+		// value is none of the switches looked for here.
+		else if (TAKES_THE_NEXT.includes(arg) && next !== undefined) index++;
+	}
 	return found;
 }
 

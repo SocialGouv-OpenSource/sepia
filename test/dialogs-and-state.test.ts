@@ -465,9 +465,40 @@ describe("an agent definition", () => {
 
 describe("what a subagent is started with, from its caller's own command line", () => {
 	it("gets the extensions the caller was given by hand and everything the caller was told to leave out", () => {
-		const argv = ["--mode", "rpc", "-e", "../pi-claw", "--extension=npm:some-package", "-ne", "--no-mcp", "-ns", "--model", "a/b", "--continue", "--no-context-files"];
+		const argv = ["--mode", "rpc", "-e", "../pi-claw", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--model", "a/b", "--continue", "--no-context-files"];
 		assert.deepEqual(passedOn(argv, "/work/project"), ["--extension", "/work/pi-claw", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--no-context-files"]);
+		// What stands where a value or a message is expected is not a switch of the caller.
+		assert.deepEqual(passedOn(["--name", "-ne", "--model", "-e", "x", "--", "--no-mcp", "-e", "/tmp/other.ts"], "/work"), []);
+		// pi takes `--extension=path` for a switch it does not know: the caller loaded nothing by it.
+		assert.deepEqual(passedOn(["--extension=npm:some-package"], "/work"), []);
 		assert.deepEqual(passedOn(["--model", "a/b", "-p", "hello"], "/work"), []);
+	});
+
+	it("reads that command line as pi itself does, whatever stands where a value or a message is expected", async () => {
+		// pi's own reader of its arguments, from the package pi is installed with.
+		const argsModule = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "args.js");
+		const { parseArgs } = (await import(argsModule)) as { parseArgs(args: string[]): Record<string, unknown> };
+		const cwd = "/work/project";
+		const loaded = (values: unknown): string[] => (Array.isArray(values) ? values.map((value) => (/^(?:[A-Za-z][A-Za-z0-9+.-]*:|~|\/)/.test(String(value)) ? String(value) : path.resolve(cwd, String(value)))) : []);
+		// What decides the code a pi loads and what it may reach.
+		const facts = (parsed: Record<string, unknown>) =>
+			JSON.stringify([loaded(parsed.extensions), parsed.noExtensions === true, parsed.noMcp === true, parsed.noSkills === true, parsed.noPromptTemplates === true, parsed.noContextFiles === true, parsed.noThemes === true, parsed.offline === true]);
+		const words = [
+			"-e", "--extension", "/opt/x.ts", "./ext.ts", "--extension=/opt/y.ts", "--no-extensions", "-ne", "--no-mcp", "-nc", "--offline", "--name", "-n", "--model", "--mode", "rpc",
+			"--", "--append-system-prompt", "--list-models", "--tui-mode", "regular", "--use-theme", "--unknown", "--unknown=1", "hello", "@file", "-p", "--tools", "read",
+		];
+		const wrong: string[] = [];
+		const compare = (argv: string[]) => {
+			if (facts(parseArgs(argv)) !== facts(parseArgs(passedOn(argv, cwd)))) wrong.push(`${JSON.stringify(argv)} → ${JSON.stringify(passedOn(argv, cwd))}`);
+		};
+		for (const a of words) {
+			compare([a]);
+			for (const b of words) {
+				compare([a, b]);
+				for (const c of words) compare([a, b, c]);
+			}
+		}
+		assert.deepEqual(wrong.slice(0, 10), [], `${wrong.length} command lines`);
 	});
 
 	it("reads that command line only in a process that is pi", () => {

@@ -72,8 +72,8 @@
 	{
 		"name": "a search over a directory is a read-only command",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\treadOnly: known && !descends,",
-		"replace": "\t\t\treadOnly: known,",
+		"find": "\t\t\treadOnly: known && !descends && (!words.some(isGit) || ownRepository()),",
+		"replace": "\t\t\treadOnly: known && (!words.some(isGit) || ownRepository()),",
 		"expect": "is not run unasked: refused in plan mode with a pointer to the grep tool"
 	},
 	{
@@ -145,13 +145,6 @@
 		"find": "\t\tcertain: [...analysis.segments, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
 		"replace": "\t\tcertain: [...analysis.segments].map((form) => form.join(\" \")),",
 		"expect": "is refused when the line runs it for certain"
-	},
-	{
-		"name": "glob expansion leaves dot files out",
-		"file": "extensions/permissions/paths.ts",
-		"find": "\t\t\t\tif (!matcher.test(name)) continue;",
-		"replace": "\t\t\t\tif (!matcher.test(name) || name.startsWith(\".\")) continue;",
-		"expect": "applies deny rules to what an unquoted glob expands to"
 	},
 	{
 		"name": "redirection to a file is not opaque",
@@ -517,7 +510,7 @@
 	{
 		"name": "a write is shown by its path alone",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
+		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
 		"replace": "\t\treturn where;",
 		"expect": "carries what a write would put in the file",
 		"tests": [
@@ -951,7 +944,7 @@
 	{
 		"name": "a program is judged on the pattern, not on what bash passes it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst run = asRun(words, globs, env);",
+		"find": "\t\tconst run = asRun(words, globs, env, hidden);",
 		"replace": "\t\tconst run: string[] | undefined = [...words];",
 		"expect": "counts every file a glob expands to as an operand"
 	},
@@ -1014,8 +1007,8 @@
 	{
 		"name": "the arguments of a read-only line are commands",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(bash && !bash.readOnly ? findPossibleBashRule(candidates, command) : undefined)",
-		"replace": "(bash ? findPossibleBashRule(candidates, command) : undefined)",
+		"find": "\t\tbash && !bash.readOnly ? (findPossibleBashRule(candidates, command)",
+		"replace": "\t\tbash ? (findPossibleBashRule(candidates, command)",
 		"expect": "is only text for a line of read-only commands, and for a program that does not run its input"
 	},
 	{
@@ -1087,7 +1080,7 @@
 	{
 		"name": "in the real bash: a program is judged on the pattern",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst run = asRun(words, globs, env);",
+		"find": "\t\tconst run = asRun(words, globs, env, hidden);",
 		"replace": "\t\tconst run: string[] | undefined = [...words];",
 		"expect": "whatever an unquoted glob expands to",
 		"tests": [
@@ -1141,8 +1134,8 @@
 	{
 		"name": "pi's screen is trusted to show a change that acts on it",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
-		"replace": "\t\treturn drawn ? where : `${where}${changeDetail(call)}`;",
+		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where",
+		"replace": "\t\treturn drawn && !folded ? where",
 		"expect": "is left to pi's own screen only when what it holds is shown as written there"
 	},
 	{
@@ -1429,8 +1422,8 @@
 	{
 		"name": "a program told to work elsewhere works here",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\telse add(directory);",
-		"replace": "\t\t\telse void directory;",
+		"find": "\t\t\tif (directory !== undefined) change(directory);\n",
+		"replace": "",
 		"expect": "resolves a relative path from wherever a program is told to work"
 	},
 	{
@@ -1503,7 +1496,7 @@
 	{
 		"name": "a child is started without the extensions its caller was given by hand",
 		"file": "extensions/subagents/runner.ts",
-		"find": "\t\telse if (PASSED_ON_WITH_VALUE.includes(arg) && argv[index + 1] !== undefined) extension(argv[index + 1]);\n",
+		"find": "\t\telse if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(argv[++index]);\n",
 		"replace": "",
 		"expect": "gets the extensions the caller was given by hand and everything the caller was told to leave out"
 	},
@@ -2267,5 +2260,26 @@
 		"find": "const LINES_PI_DRAWS_OF_A_WRITE = 10;",
 		"replace": "const LINES_PI_DRAWS_OF_A_WRITE = 11;",
 		"expect": "is carried by the dialog when it is longer than what pi's own screen draws of a write"
+	},
+	{
+		"name": "what follows -- on a caller's command line is read for switches",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\tif (arg === \"--\") break;\n",
+		"replace": "",
+		"expect": "reads that command line as pi itself does, whatever stands where a value or a message is expected"
+	},
+	{
+		"name": "the value of a switch of the caller is read for a switch",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\telse if (TAKES_THE_NEXT.includes(arg) && next !== undefined) index++;\n",
+		"replace": "",
+		"expect": "reads that command line as pi itself does, whatever stands where a value or a message is expected"
+	},
+	{
+		"name": "an extension named after its switch is not the next argument",
+		"file": "extensions/subagents/runner.ts",
+		"find": "else if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(argv[++index]);",
+		"replace": "else if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(next);",
+		"expect": "reads that command line as pi itself does, whatever stands where a value or a message is expected"
 	}
 ]
