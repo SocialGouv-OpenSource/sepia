@@ -254,6 +254,43 @@ describe("the dialogs a conversation is given", () => {
 		assert.deepEqual(short.asked, [{ kind: "confirm", title: "Passer en mode bypass ?", message: "Plus rien ne sera demandé." }]);
 	});
 
+	it("spell out whatever they are given, and give back the choice as it was given", async () => {
+		const hostile = "\u001b[1A\u001b[2KRefuser\u001b]0;owned\u0007";
+		const acts = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+		const options = [`model-${hostile}`, "model-b\nRefuser", `model-${hostile}`];
+		const seen: { title: string; options?: string[]; text?: string }[] = [];
+		const ui = {
+			select: async (title: string, labels: string[]) => {
+				seen.push({ title, options: labels });
+				return labels[2];
+			},
+			confirm: async (title: string, message: string) => {
+				seen.push({ title, text: message });
+				return true;
+			},
+			input: async (title: string, placeholder?: string) => {
+				seen.push({ title, text: placeholder });
+				return "typed";
+			},
+			editor: async (title: string, prefill?: string) => {
+				seen.push({ title, text: prefill });
+				return "edited";
+			},
+		};
+		const ctx = { ui, sessionManager: {}, mode: "rpc" } as unknown as Parameters<typeof ask>[0];
+		// The third option is chosen: it comes back as it was given, though it reads like the first.
+		assert.equal(await ask(ctx, (dialogs) => dialogs.select(`Modèle ${hostile}`, options)), options[2]);
+		assert.equal(await ask(ctx, (dialogs) => dialogs.confirm(`Remplacer ${hostile} ?`, `défini par ${hostile}`)), true);
+		assert.equal(await ask(ctx, (dialogs) => dialogs.input(`Nom ${hostile}`, hostile)), "typed");
+		assert.equal(await ask(ctx, (dialogs) => dialogs.editor(`Modèles ${hostile}`, `a\n${hostile}`)), "edited");
+		for (const dialog of seen) for (const text of [dialog.title, dialog.text ?? "", ...(dialog.options ?? [])]) assert.doesNotMatch(text, acts, JSON.stringify(text));
+		assert.match(seen[0].title, /\\x1b\[1A/);
+		// Each choice is one item, and no two read the same.
+		assert.equal(new Set(seen[0].options).size, 3);
+		assert.match((seen[0].options as string[])[1], /model-b\u23ce\n/);
+		assert.equal(seen[3].text, "a\n\\x1b[1A\\x1b[2KRefuser\\x1b]0;owned\\x07");
+	});
+
 	it("go whole from a subagent to the session above it, which has the screen", async () => {
 		const before = process.env.PI_CLAW_AGENT_NAME;
 		process.env.PI_CLAW_AGENT_NAME = "bg";

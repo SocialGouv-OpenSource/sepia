@@ -25,6 +25,14 @@ export function visible(text: string): string {
 	return printable(text.replace(/\r?\n/g, "\u23ce\n    "));
 }
 
+/**
+ * A text shown as one item of a list: spelled out like `visible`, without marking again a
+ * line break that already carries its mark.
+ */
+export function oneItem(text: string): string {
+	return printable(text.replace(/(?<!\u23ce)\r?\n/g, "\u23ce\n    "));
+}
+
 /** Control characters other than the tab and the line feed, and the invisible characters that reorder or hide text. */
 const ACTS_ON_SCREEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
 

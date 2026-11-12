@@ -16,7 +16,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { isSubagent } from "./env.ts";
 import { inTurn } from "./state.ts";
-import { dialogPages, printable, type Screen } from "./visible.ts";
+import { dialogPages, oneItem, printable, type Screen } from "./visible.ts";
 
 type Ui = ExtensionContext["ui"];
 type DialogOptions = Parameters<Ui["select"]>[2];
@@ -71,14 +71,23 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 		}
 		return { title: titles[titles.length - 1] };
 	};
+	// Whatever a caller gives these comes from someone else at some point: a model, an agent,
+	// a file, a server. All of it is spelled out here, so that no caller has to remember to.
 	const dialogs: Dialogs = {
-		select: async (title, options, opts) => {
+		select: async (given, options, opts) => {
 			const { stops, ...rest } = opts ?? {};
-			const shown = await lastPage(title, options, stops ?? [CANCEL], rest);
-			if ("stopped" in shown) return stops ? shown.stopped : undefined;
-			return ui.select(shown.title, options, rest);
+			// Each choice is one item and no two read the same: the answer is read back by its place.
+			const spelled = options.map(oneItem);
+			const labels = spelled.map((label, index) => (spelled.indexOf(label) === index ? label : `${label} (${index + 1})`));
+			const asGiven = (label: string | undefined): string | undefined => (label === undefined ? undefined : options[labels.indexOf(label)]);
+			const stopLabels = stops?.flatMap((stop) => (options.includes(stop) ? [labels[options.indexOf(stop)]] : []));
+			const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);
+			if ("stopped" in shown) return stopLabels ? asGiven(shown.stopped) : undefined;
+			return asGiven(await ui.select(shown.title, labels, rest));
 		},
-		confirm: async (title, message, opts) => {
+		confirm: async (given, text, opts) => {
+			const title = printable(given);
+			const message = printable(text);
 			const shown = await lastPage(`${title}\n\n${message}`, YES_NO, [CANCEL], opts);
 			if ("stopped" in shown) return false;
 			// A question that fits is asked as it was given.
@@ -86,8 +95,8 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 			const blank = shown.title.indexOf("\n\n");
 			return ui.confirm(shown.title.slice(0, blank), shown.title.slice(blank + 2), opts);
 		},
-		input: ui.input.bind(ui),
-		editor: ui.editor.bind(ui),
+		input: (title, placeholder, opts) => ui.input(printable(title), placeholder === undefined ? undefined : printable(placeholder), opts),
+		editor: (title, prefill) => ui.editor(printable(title), prefill === undefined ? undefined : printable(prefill)),
 	};
 	return inTurn(ctx.sessionManager, () => questions(dialogs));
 }

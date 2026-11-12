@@ -2281,5 +2281,47 @@
 		"find": "else if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(argv[++index]);",
 		"replace": "else if (PASSED_ON_WITH_VALUE.includes(arg) && next !== undefined) extension(next);",
 		"expect": "reads that command line as pi itself does, whatever stands where a value or a message is expected"
+	},
+	{
+		"name": "the choices of a dialog reach the screen as they were given",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "\t\t\tconst spelled = options.map(oneItem);",
+		"replace": "\t\t\tconst spelled = [...options];",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "two choices of a dialog may read the same",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "(spelled.indexOf(label) === index ? label : `${label} (${index + 1})`)",
+		"replace": "label",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "the title of a choice reaches the screen as it was given",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);",
+		"replace": "const shown = await lastPage(given, labels, stopLabels ?? [CANCEL], rest);",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "a confirmation reaches the screen as it was given",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "\t\t\tconst message = printable(text);",
+		"replace": "\t\t\tconst message = text;",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "what a field is filled with reaches the screen as it was given",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "prefill === undefined ? undefined : printable(prefill)",
+		"replace": "prefill",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
+	},
+	{
+		"name": "the hint of a field reaches the screen as it was given",
+		"file": "extensions/shared/dialogs.ts",
+		"find": "placeholder === undefined ? undefined : printable(placeholder)",
+		"replace": "placeholder",
+		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	}
 ]
