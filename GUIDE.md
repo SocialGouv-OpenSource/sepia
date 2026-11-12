@@ -309,7 +309,12 @@ libre. Si tu préfères la vitesse, `bash(rg:*)` dans `allow` rend `rg` libre pa
 compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime. Cette règle de
 famille (c'est celle que « Toujours autoriser » propose pour une recherche) couvre les
 options de recherche de `rg`, pas celles qui exécutent un programme ou suivent les liens
-(`--pre`, `-L`) : celles-là te reviennent toujours.
+(`--pre`, `-L`) : celles-là te reviennent toujours. Il en va de même de toute règle de
+famille sur un programme qui lit (`bash(du:*)`, `bash(ls:*)`, `bash(grep:*)`,
+`bash(find:*)`, `bash(git log:*)`) : elle libère ce que ce programme lit, hors du projet
+aussi, pas ses options qui suivent les liens, écrivent ou lancent autre chose (`du -L`,
+`find -delete`, `find -exec`). Une famille qui fait plus que lire (`bash(git commit:*)`,
+`bash(make:*)`) couvre, elle, toute commande qui commence par ces mots.
 
 Limites à connaître. Ces contrôles décident ce qui demande ton accord, ils ne confinent pas
 un processus :
@@ -332,7 +337,10 @@ un processus :
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
   (`unshare -w dossier commande`). Le `cd` est suivi comme bash le fait (`lien/..` ramène
   au dossier qui contient le lien) et comme le noyau le ferait ; `cd -`, `popd`, un `cd`
-  vers un motif (`cd sr*`) et `CDPATH` mènent à des dossiers connus. Quand le dossier ne
+  vers un motif (`cd sr*`) et `CDPATH` mènent à des dossiers connus, et un tilde en début
+  de mot est lu comme bash le lit (`~+` le dossier courant, `~-` celui d'avant, `~toi` ton
+  dossier personnel). Un tilde que pi-claw ne sait pas nommer (`~autre/…`, `~2/…`) te vaut
+  une question dès qu'une règle `deny` porte sur un chemin, dans tous les modes. Quand le dossier ne
   peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
   dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
   une règle `deny`, dans tous les modes. Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
@@ -342,7 +350,8 @@ un processus :
   `-c include.path=…`, `--config-env`) : ce qu'il lance alors n'est pas connu, et la ligne te
   revient dès qu'une règle `deny` ou `ask` porte sur une commande ;
 - hors du projet, l'agent ne lit sans question que ses propres ressources et les fichiers de
-  sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire.
+  sortie que pi a écrits pour cette session, pas le reste du répertoire temporaire, sauf ce
+  qu'une règle `allow` libère (`bash(cat:*)` rend `cat ../ailleurs/fichier` libre).
 
 Pour du travail non surveillé sur du code non fiable, lance pi dans un conteneur.
 

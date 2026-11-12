@@ -1049,7 +1049,7 @@
 	{
 		"name": "a family rule for a search program covers every option",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn family === undefined || !SEARCH_PROGRAMS.has(family) || isReadOnlyInvocation(words);",
+		"find": "\treturn family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
 		"replace": "\treturn true;",
 		"expect": "does not cover the options that run a program or follow links"
 	},
@@ -2755,5 +2755,19 @@
 		"find": "\"renames\", \"renamelimit\", \"aheadbehind\", \"displaycommentprefix\"]),",
 		"replace": "\"renames\", \"renamelimit\", \"aheadbehind\", \"displaycommentprefix\", \"submodulesummary\"]),",
 		"expect": "is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files"
+	},
+	{
+		"name": "a family rule covers every invocation of a program that reads",
+		"file": "extensions/permissions/rules.ts",
+		"find": "family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
+		"replace": "family === undefined || family.length > 0;",
+		"expect": "does not cover the options that follow links, start a program or write"
+	},
+	{
+		"name": "a family of commands that do more than read is held to reading",
+		"file": "extensions/permissions/rules.ts",
+		"find": "!isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
+		"replace": "isReadOnlyInvocation(words);",
+		"expect": "still covers every invocation of a command that does more than read"
 	}
 ]

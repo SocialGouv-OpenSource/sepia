@@ -416,6 +416,28 @@ describe("a family rule for a search program", () => {
 	});
 });
 
+describe("a family rule for a program that reads", () => {
+	const rules = rulesWith({ allow: ["bash(du:*)", "bash(ls:*)", "bash(grep:*)", "bash(find:*)", "bash(git log:*)", "bash(git commit:*)", "bash(make:*)"] });
+
+	it("covers what the program reads, outside the project too", () => {
+		for (const command of ["du -sh ../outside", "ls -la ../outside", "grep -n alpha ../outside/dir/more.txt", "find ../outside -name '*.txt'", "git log --oneline -3"]) {
+			assert.equal(action("default", command, rules), "allow", command);
+		}
+	});
+
+	it("does not cover the options that follow links, start a program or write", () => {
+		for (const command of ["du -L -s link-out", "ls -LR link-out", "find . -delete", "find . -exec touch PWNED \\;", "find . -fprint out.txt", "git log --show-signature -1"]) {
+			assert.equal(action("default", command, rules), "ask", command);
+			assert.equal(action("acceptEdits", command, rules), "ask", command);
+		}
+	});
+
+	it("still covers every invocation of a command that does more than read", () => {
+		assert.equal(action("default", "git commit -m x", rules), "allow");
+		assert.equal(action("default", "make -C sub all", rules), "allow");
+	});
+});
+
 describe("another agent", () => {
 	const starts = (command: string): string => judge("auto", command).reason;
 

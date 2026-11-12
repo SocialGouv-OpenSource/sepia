@@ -240,17 +240,16 @@ function analysed(command: string): AnalysedCommand {
 }
 
 /**
- * Programs for which the engine itself offers a family rule, so that they may search a
- * directory. Such a rule covers what their read-only grammar accepts, not the options that
- * run a program or follow links out of the directory.
+ * Whether an allow pattern covers one simple command. A rule for a family of commands that
+ * read (`rg:*`, `du:*`, `git log:*`: the family alone is a read-only invocation) covers what
+ * the read-only grammar of the program accepts, anywhere: not the options that start a
+ * program, write, or follow links out of a directory. A family that does more than read
+ * (`git commit:*`, `make:*`) is every command that starts with its words.
  */
-const SEARCH_PROGRAMS = new Set(["rg", "diff"]);
-
-/** Whether an allow pattern covers one simple command. */
 function allowPatternCovers(pattern: string, words: readonly string[]): boolean {
 	if (!bashPatternMatches(pattern, words.join(" "))) return false;
-	const family = pattern.endsWith(":*") ? pattern.slice(0, -2) : undefined;
-	return family === undefined || !SEARCH_PROGRAMS.has(family) || isReadOnlyInvocation(words);
+	const family = pattern.endsWith(":*") ? pattern.slice(0, -2).trim().split(/ +/) : undefined;
+	return family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);
 }
 
 /**

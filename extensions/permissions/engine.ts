@@ -581,7 +581,7 @@ function suggestBashRule(command: string, facts: BashFacts): string | undefined 
 
 /**
  * For a line that only searches directories: the rule for the one program that does. Such a
- * rule covers the program's read-only grammar only (see `SEARCH_PROGRAMS` in rules.ts).
+ * rule covers the program's read-only grammar only (see `allowPatternCovers` in rules.ts).
  */
 function suggestSearchRule(facts: BashFacts): string | undefined {
 	const programs = new Set(facts.segments.filter((segment) => segment.searchesDirectory).map((segment) => segment.words[0]));
