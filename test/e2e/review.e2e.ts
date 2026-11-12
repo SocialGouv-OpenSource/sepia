@@ -232,6 +232,8 @@ describe("the permission dialog", () => {
 		assert.equal(run.dialogs.length, 1);
 		assert.ok(!run.dialogs[0].title.includes("\u001b"), JSON.stringify(run.dialogs[0].title));
 		assert.match(run.dialogs[0].title, /spoof\.txt/);
+		// The second line of the command is marked as the rest of it, not a line of the dialog.
+		assert.match(run.dialogs[0].title, /\u23ce\n {4}git status/);
 		assert.equal(readFileSync(path.join(run.sandbox.agentDir, "claw", "permissions.json"), "utf8"), "{}");
 	});
 

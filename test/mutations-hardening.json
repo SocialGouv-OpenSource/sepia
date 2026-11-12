@@ -1127,7 +1127,7 @@
 	{
 		"name": "a page is sized for a tall and wide terminal whatever the terminal",
 		"file": "extensions/shared/visible.ts",
-		"find": "\t\trows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - header - 1 - choices)),",
+		"find": "\t\trows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)),",
 		"replace": "\t\trows: DEFAULT_PAGE.rows,",
 		"expect": "fits the terminal it is shown on"
 	},
@@ -1161,7 +1161,7 @@
 	{
 		"name": "a call is pending only once its question is answered",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (!meta.internal) inFlight.set(event.toolCallId, { change, shell });\n\t\tlet outcome: ToolCallEventResult | undefined;",
+		"find": "\t\tif (!meta.internal) inFlight.set(event.toolCallId, { change, shell, unasked: !slow });\n\t\tlet outcome: ToolCallEventResult | undefined;",
 		"replace": "\t\tlet outcome: ToolCallEventResult | undefined;",
 		"expect": "does not run one that was checked while a state-changing command was waiting for its answer",
 		"tests": [
@@ -1308,7 +1308,7 @@
 	{
 		"name": "the dependencies of a project's extensions are ordinary files",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t...(projectResources.length > 0 || existsSync(path.join(projectDir, \"extensions\")) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),\n",
+		"find": "\t\t\t...(projectResources.length > 0 || [\"extensions\", \"settings.json\", \"mcp.json\"].some((name) => existsSync(path.join(projectDir, name))) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),\n",
 		"replace": "",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
@@ -1431,7 +1431,7 @@
 		"file": "extensions/permissions/engine.ts",
 		"find": "\tconst elsewhere = bash && bashPathMayBeDenied(bash, rules.deny, env);",
 		"replace": "\tconst elsewhere = undefined as Rule | undefined;",
-		"expect": "asks when the directory a command runs in cannot be read off the line and a path may fall under a deny rule"
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	},
 	{
 		"name": "a shell command shares a batch with a write",
@@ -1512,7 +1512,7 @@
 		"file": "extensions/subagents/index.ts",
 		"find": "\t\tconst inherited = runsAsPi() ? passedOn(process.argv.slice(2), process.cwd()) : [];",
 		"replace": "\t\tconst inherited: string[] = [];",
-		"expect": "is under the same permission extension as a caller that was given it on the command line",
+		"expect": "does not have MCP servers started by its agents either",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
@@ -1530,8 +1530,8 @@
 	{
 		"name": "a question does not wait for the conversation's turn",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\treturn inTurn(ctx.sessionManager, () => questions(",
-		"replace": "\treturn ((_manager: unknown, run: () => Promise<T>) => run())(ctx.sessionManager, () => questions(",
+		"find": "\treturn inTurn(ctx.sessionManager, async () => {",
+		"replace": "\treturn ((_manager: unknown, run: () => Promise<T>) => run())(ctx.sessionManager, async () => {",
 		"expect": "waits its turn: a plan, the feedback on it, ask_user and a subagent's question never overlap",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1557,8 +1557,8 @@
 	{
 		"name": "a word of a command line is not a path",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst words = [...new Set(strings.flatMap((text) => [text, ...text.split(/[\\s\"'=,;:]+/)]))].filter(",
-		"replace": "\t\tconst words = [...new Set(strings)].filter(",
+		"find": "\t\tconst words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\\s\"'=,;:]+/)]))].filter(",
+		"replace": "\t\tconst words = [...new Set(replaced)].filter(",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1577,7 +1577,7 @@
 	{
 		"name": "a folder that holds code is not code",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\telse if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`);\n",
+		"find": "\t\t\t\telse if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));\n",
 		"replace": "",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
@@ -1648,7 +1648,7 @@
 	{
 		"name": "the rows of a dialog's choices are not counted",
 		"file": "extensions/shared/visible.ts",
-		"find": "Math.max(0, ...choices.map((list) => tall(list.join(\"\\n\"))))",
+		"find": "Math.max(0, ...choices.map((list) => tall(list.map((label) => `\\u2192 ${label}`).join(\"\\n\"))))",
 		"replace": "5",
 		"expect": "counts the rows of its choices"
 	},
@@ -1711,8 +1711,8 @@
 	{
 		"name": "a title is taken to fit a screen it overflows",
 		"file": "extensions/shared/visible.ts",
-		"find": ": screen.rows - AROUND_A_DIALOG - choiceRows;",
-		"replace": ": screen.rows - choiceRows;",
+		"find": ": screen.rows - AROUND_A_DIALOG - more - choiceRows;",
+		"replace": ": screen.rows - more - choiceRows;",
 		"expect": "is shown as it is when it fits"
 	},
 	{
@@ -1752,7 +1752,7 @@
 	{
 		"name": "a choice that stops a question on a page of it is no answer",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tif (\"stopped\" in shown) return stops ? shown.stopped : undefined;",
+		"find": "\t\t\tif (\"stopped\" in shown) return stopLabels ? asGiven(shown.stopped) : undefined;",
 		"replace": "\t\t\tif (\"stopped\" in shown) return undefined;",
 		"expect": "end the question at the choice that stops it, on whatever page"
 	},
@@ -2510,5 +2510,19 @@
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
 		]
+	},
+	{
+		"name": "a line of a path passes for a line of the dialog",
+		"file": "extensions/permissions/index.ts",
+		"find": "${call.toolName} ${visible(call.input.path)}",
+		"replace": "${call.toolName} ${call.input.path}",
+		"expect": "marks each line break of a path"
+	},
+	{
+		"name": "a line of the place a path leads to passes for a line of the dialog",
+		"file": "extensions/permissions/index.ts",
+		"find": " → ${visible(reached)}",
+		"replace": " → ${reached}",
+		"expect": "marks each line break of the place a path leads to"
 	}
 ]

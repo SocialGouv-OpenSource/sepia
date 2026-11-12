@@ -102,12 +102,11 @@ export const reviewMutations = [
 		tests: reviewSessions,
 	},
 	{
-		name: "the dialog sends a command's control characters to the terminal",
+		name: "a line of a command passes for a line of the dialog",
 		file: permissions,
 		find: "	if (call.toolName === \"bash\") return `$ ${visible(String(call.input.command ?? \"\"))}`;",
 		replace: "	if (call.toolName === \"bash\") return `$ ${String(call.input.command ?? \"\")}`;",
-		expect: "shows control characters instead of sending them to the terminal",
-		tests: reviewSessions,
+		expect: "marks each line break of a command",
 	},
 	{
 		name: "only the project's own .pi directory is protected",

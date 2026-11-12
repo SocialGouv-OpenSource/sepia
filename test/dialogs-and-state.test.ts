@@ -3,7 +3,7 @@
  * definitions that decide what an agent may do: the parts that need no running pi.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -328,6 +328,27 @@ describe("the dialogs a conversation is given", () => {
 			if (before === undefined) delete process.env.PI_CLAW_AGENT_NAME;
 			else process.env.PI_CLAW_AGENT_NAME = before;
 		}
+	});
+});
+
+describe("a call shown for approval", () => {
+	// What a call holds is one item of the dialog: a line of it must not read as a line of the
+	// dialog itself, a header or a choice. Each line break carries a mark and an indent.
+	it("marks each line break of a command", () => {
+		assert.equal(describeCall({ toolName: "bash", input: { command: "touch a\nAutoriser une fois" } }, "/w", true), "$ touch a\u23ce\n    Autoriser une fois");
+	});
+
+	it("marks each line break of a path", () => {
+		assert.equal(describeCall({ toolName: "read", input: { path: "notes\nAutoriser une fois" } }, "/w", true), "read notes\u23ce\n    Autoriser une fois");
+	});
+
+	it("marks each line break of the place a path leads to", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-shown-link-"));
+		writeFileSync(path.join(root, "target\nRefuser"), "");
+		symlinkSync(path.join(root, "target\nRefuser"), path.join(root, "link"));
+		const shown = describeCall({ toolName: "read", input: { path: "link" } }, root, true);
+		assert.ok(shown.startsWith("read link \u2192 "), JSON.stringify(shown));
+		assert.ok(shown.endsWith("target\u23ce\n    Refuser"), JSON.stringify(shown));
 	});
 });
 

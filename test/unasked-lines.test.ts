@@ -479,6 +479,10 @@ describe("what the fourth review round proved about a shell line", () => {
 		]) {
 			assert.equal(action("bypass", command, rules), "ask", command);
 		}
+		// Told in a command of its own, where the words in front of git do not show it.
+		for (const command of ["export GIT_CONFIG_GLOBAL=/tmp/other.cfg; git x", "export GIT_EXEC_PATH=/tmp/bin && git status", "GIT_CONFIG_COUNT=1; export GIT_CONFIG_COUNT; git status"]) {
+			assert.equal(action("bypass", command, rules), "ask", command);
+		}
 		// A variable that names a harmless program is not a reason to ask.
 		assert.equal(action("bypass", "GIT_PAGER=cat git log", rules), "allow");
 	});
