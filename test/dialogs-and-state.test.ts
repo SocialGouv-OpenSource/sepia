@@ -7,12 +7,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { loadConfig, normalizedHost } from "../extensions/permissions/config.ts";
 import { describeCall } from "../extensions/permissions/index.ts";
 import { locate } from "../extensions/permissions/paths.ts";
 import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
+import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession } from "../extensions/shared/state.ts";
-import { actsOnScreen, DEFAULT_PAGE, displayWidth, pageFor, pages } from "../extensions/shared/visible.ts";
+import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, pageFor, pages, visible } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
 import { passedOn, type ProcessFacts, piInvocation, runsAsPi } from "../extensions/subagents/runner.ts";
 
@@ -36,12 +38,233 @@ describe("a text cut into pages", () => {
 	});
 
 	it("fits the terminal it is shown on", () => {
-		assert.deepEqual(pageFor({ rows: 24, columns: 80 }), { rows: 14, columns: 76 });
-		assert.deepEqual(pageFor({ rows: 12, columns: 60 }), { rows: 4, columns: 56 });
+		// 24 rows: 11 around the dialog, the header, a blank row, 5 choices.
+		assert.deepEqual(pageFor({ rows: 24, columns: 80 }), { rows: 6, columns: 76 });
+		assert.deepEqual(pageFor({ rows: 24, columns: 80 }, 3, 3), { rows: 6, columns: 76 });
+		assert.deepEqual(pageFor({ rows: 60, columns: 80 }), { rows: 14, columns: 76 });
+		assert.deepEqual(pageFor({ rows: 20, columns: 60 }), { rows: 2, columns: 56 });
+		assert.deepEqual(pageFor({ rows: 12, columns: 60 }), { rows: 1, columns: 56 });
 		assert.deepEqual(pageFor({}), { rows: 14, columns: 76 });
 		const line = "x".repeat(300);
 		assert.equal(pages(line, { rows: 4, columns: 56 }).length, 2);
 		assert.equal(pages(line, { rows: 14, columns: 76 }).length, 1);
+	});
+
+	it("has no page of blank lines alone", () => {
+		assert.deepEqual(pages("one\n\ntwo", { rows: 1, columns: 80 }), ["one", "two"]);
+		assert.deepEqual(pages("one\n\ntwo", { rows: 2, columns: 80 }), ["one\n", "two"]);
+	});
+
+	it("never shows a line break where a line that goes on has none", () => {
+		// Counted at words a piece may take less than a page: the next piece starts a page all the same.
+		const words = Array.from({ length: 40 }, () => "w".repeat(39)).join(" ");
+		const parts = pages(words, { rows: 6, columns: 76 }, (line) => wrapTextWithAnsi(line, 76).length);
+		assert.ok(parts.length > 1, String(parts.length));
+		assert.equal(parts.join(""), words);
+	});
+});
+
+describe("a dialog too tall for pi's own terminal", () => {
+	/**
+	 * Rows of the terminal that pi's select dialog, the lines under it and the row above it take
+	 * besides a title and its choices. test/e2e/terminal.e2e.ts reads them from a real screen.
+	 */
+	const AROUND = 11;
+	const ALLOW = ["Autoriser une fois", "Toujours autoriser la règle proposée — cette session", "Toujours autoriser la règle proposée — enregistrer", "Refuser", "Refuser et dire pourquoi"];
+	const NEXT = ["Suite (page 9999/9999)", "Refuser", "Refuser et dire pourquoi"];
+	type Terminal = { rows: number; columns: number };
+	/** The rows pi's select dialog gives a title and its choices, by the component that draws them. */
+	const drawn = (title: string, choices: readonly string[], columns: number): number =>
+		new Text(title, 1, 0).render(columns).length + choices.reduce((rows, label) => rows + new Text(`→ ${label}`, 1, 0).render(columns).length, 0);
+	const packed = (value: string): string => value.replace(/\s+/g, "");
+	/** What the pages show under their header, end to end. */
+	const under = (titles: readonly string[]): string => (titles.length === 1 ? titles[0] : titles.map((title) => title.slice(title.indexOf("\n\n") + 2)).join(""));
+	/** Every page with its choices is on screen, and the pages together hold all of the title. */
+	const fits = (title: string, terminal: Terminal, last: readonly string[] = ALLOW): string[] => {
+		const titles = dialogPages(title, [last, NEXT], { ...terminal, wrap: wrapTextWithAnsi });
+		titles.forEach((page, index) => {
+			const rows = drawn(page, index === titles.length - 1 ? last : NEXT, terminal.columns) + AROUND;
+			assert.ok(rows <= terminal.rows, `page ${index + 1}/${titles.length} takes ${rows} rows of ${terminal.rows} at ${terminal.columns} columns`);
+		});
+		const body = title.slice(title.indexOf("\n\n") + 2);
+		assert.ok(packed(under(titles)).includes(packed(body)), "the pages do not hold the whole text");
+		return titles;
+	};
+	const word = (letter: string): string => letter.repeat(39);
+	const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
+	const HEADER = "Autorisation requise — Shell command";
+	const asking = (text: string, header = HEADER): string => `${header}\n\n  ${text}`;
+	const lines = (count: number): string => Array.from({ length: count }, (_, index) => `line ${index}`).join("\n");
+	const TERMINALS: Terminal[] = [
+		{ rows: 24, columns: 80 },
+		{ rows: 20, columns: 60 },
+		{ rows: 40, columns: 120 },
+		{ rows: 30, columns: 40 },
+	];
+
+	it("is shown as it is when it fits", () => {
+		const title = asking("$ git status\n\nRègle proposée : bash(git status)");
+		for (const terminal of TERMINALS) assert.equal(fits(title, terminal).length === 1, terminal.rows - AROUND - 5 >= 5, JSON.stringify(terminal));
+		assert.deepEqual(fits(title, { rows: 24, columns: 80 }), [title]);
+		// Six rows fit a screen of 24 over five choices, seven do not.
+		assert.equal(fits(asking(lines(6)), { rows: 24, columns: 80 }).length, 1);
+		assert.equal(fits(asking(lines(7)), { rows: 24, columns: 80 }).length, 2);
+	});
+
+	it("fits whatever the number of its lines, a last page that is full included", () => {
+		for (const terminal of TERMINALS) for (let count = 1; count <= 45; count++) fits(asking(lines(count)), terminal);
+	});
+
+	it("counts the rows of a line as the screen wraps it, at words", () => {
+		// 26 words of 39 columns: 14 rows of 76 columns by width, one word a row on screen.
+		const command = `$ echo ${Array.from({ length: 26 }, (_, index) => word(String.fromCharCode(97 + index))).join(" ")}; ${make("hidden-wrap.txt")}`;
+		for (const terminal of TERMINALS) fits(asking(command), terminal);
+		assert.ok(fits(asking(command), { rows: 24, columns: 80 }).length > 1);
+		for (let words = 1; words <= 60; words++) fits(asking(`$ echo ${Array.from({ length: words }, () => word("a")).join(" ")} ; ${make("hidden-wrap.txt")}`), { rows: 24, columns: 80 });
+	});
+
+	it("holds a line without a blank, wide characters, tabs and lines as wide as the screen", () => {
+		for (const terminal of TERMINALS) {
+			fits(asking(`$ ${"x".repeat(5000)}`), terminal);
+			fits(asking(`$ echo ${"漢".repeat(800)}; ${make("hidden.txt")}`), terminal);
+			fits(asking(Array.from({ length: 12 }, (_, index) => `${"\t".repeat(30)}line ${index}`).join("\n")), terminal);
+			for (let count = 1; count <= 20; count++) fits(asking(Array.from({ length: count }, () => "x".repeat(terminal.columns - 3)).join("\n")), terminal);
+		}
+	});
+
+	it("counts the rows of its header", () => {
+		// A reason of three rows stays on every page, and the page is that much shorter.
+		const header = `Autorisation requise — ${"Writes outside the working directory ".repeat(5)}`;
+		assert.equal(new Text(header, 1, 0).render(80).length, 3);
+		for (let count = 4; count <= 30; count++) for (const title of fits(asking(lines(count), header), { rows: 24, columns: 80 })) assert.ok(title.startsWith(header));
+		// A header of one row takes two once the place of the page is written after it.
+		const long = `Autorisation requise — ${"w".repeat(48)}`;
+		assert.equal(new Text(long, 1, 0).render(80).length, 1);
+		assert.equal(new Text(`${long} — page 1/5`, 1, 0).render(80).length, 2);
+		for (let count = 6; count <= 30; count++) fits(asking(lines(count), long), { rows: 24, columns: 80 });
+	});
+
+	it("pages a header too tall to leave room under it with the text, under a short title", () => {
+		const reason = visible(`Changes the agent's own configuration (/work/project/.pi/x${"\n".repeat(30)}y)`);
+		for (const terminal of TERMINALS) {
+			const titles = fits(asking(`$ touch x; ${make("hidden-reason.txt")}`, `Autorisation requise — ${reason}`), terminal);
+			assert.ok(titles.length > 1);
+			for (const title of titles) assert.match(title, /^Autorisation requise — Changes the agent… — page \d+\/\d+\n/);
+			// The reason itself is read before the command it is given for.
+			const text = packed(under(titles));
+			const reasonAt = text.indexOf("ownconfiguration(/work/project/.pi/x");
+			assert.ok(reasonAt >= 0 && reasonAt < text.indexOf("hidden-reason.txt"), text);
+		}
+	});
+
+	it("pages a title that is all there is under its own first words", () => {
+		const question = Array.from({ length: 30 }, (_, index) => `point ${index + 1} of the question`).join("\n");
+		for (const terminal of TERMINALS) {
+			const titles = dialogPages(question, [["first", "second", "Autre…"], ["Suite (page 9999/9999)", "Annuler"]], { ...terminal, wrap: wrapTextWithAnsi });
+			assert.ok(titles.length > 1);
+			titles.forEach((title, index) => {
+				assert.ok(title.startsWith(`point 1 of the question… — page ${index + 1}/${titles.length}\n\n`), title);
+				assert.ok(drawn(title, ["first", "second", "Autre…"], terminal.columns) + AROUND <= terminal.rows);
+			});
+			assert.equal(under(titles).replace(/\n/g, ""), question.replace(/\n/g, ""));
+		}
+		assert.deepEqual(dialogPages("Which one?", [["first", "second"]], { rows: 24, columns: 80, wrap: wrapTextWithAnsi }), ["Which one?"]);
+	});
+
+	it("counts the rows of its choices", () => {
+		// On 40 columns a choice that names a rule takes two rows.
+		const choices = ["Autoriser une fois", "Toujours autoriser bash(npm run build:*) — cette session", "Toujours autoriser bash(npm run build:*) — enregistrer", "Refuser", "Refuser et dire pourquoi"];
+		assert.ok(new Text(`→ ${choices[1]}`, 1, 0).render(40).length > 1);
+		for (let count = 1; count <= 30; count++) fits(asking(lines(count)), { rows: 24, columns: 40 }, choices);
+	});
+
+	it("is cut by width, a header and fourteen rows a page, where nothing says what the screen is", () => {
+		const titles = dialogPages(asking(lines(30)), [ALLOW, NEXT]);
+		assert.equal(titles.length, 3);
+		assert.equal(titles[0], `${HEADER} — page 1/3\n\n  ${lines(14)}`);
+		assert.deepEqual(dialogPages(asking(lines(14)), [ALLOW, NEXT]), [asking(lines(14))]);
+		assert.equal(dialogPages(asking(lines(15)), [ALLOW, NEXT]).length, 2);
+	});
+});
+
+describe("the dialogs a conversation is given", () => {
+	/** A session whose interface keeps what it is asked and answers from a list. */
+	const session = (answers: (string | boolean | undefined)[], mode = "rpc") => {
+		const asked: { kind: string; title: string; options?: string[]; message?: string }[] = [];
+		const ui = {
+			select: async (title: string, options: string[]) => {
+				asked.push({ kind: "select", title, options });
+				return answers.shift() as string | undefined;
+			},
+			confirm: async (title: string, message: string) => {
+				asked.push({ kind: "confirm", title, message });
+				return answers.shift() as boolean;
+			},
+			input: async () => undefined,
+			editor: async () => undefined,
+		};
+		return { ctx: { ui, sessionManager: {}, mode } as unknown as Parameters<typeof ask>[0], asked };
+	};
+	const tall = `Autorisation requise — Shell command\n\n  ${Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n")}`;
+	const CHOICES = ["Autoriser une fois", "Refuser", "Refuser et dire pourquoi"];
+	const STOPS = { stops: ["Refuser", "Refuser et dire pourquoi"] };
+
+	it("show a short question as it is", async () => {
+		const { ctx, asked } = session(["Autoriser une fois"]);
+		assert.equal(await ask(ctx, (ui) => ui.select("Autorisation requise — Shell command\n\n  $ ls", CHOICES, STOPS)), "Autoriser une fois");
+		assert.deepEqual(asked, [{ kind: "select", title: "Autorisation requise — Shell command\n\n  $ ls", options: CHOICES }]);
+	});
+
+	it("show a tall one page after page, the choices under the last only", async () => {
+		const { ctx, asked } = session(["Suite (page 2/3)", "Suite (page 3/3)", "Autoriser une fois"]);
+		assert.equal(await ask(ctx, (ui) => ui.select(tall, CHOICES, STOPS)), "Autoriser une fois");
+		assert.deepEqual(
+			asked.map((dialog) => dialog.options),
+			[["Suite (page 2/3)", "Refuser", "Refuser et dire pourquoi"], ["Suite (page 3/3)", "Refuser", "Refuser et dire pourquoi"], CHOICES],
+		);
+		assert.match(asked[2].title, /^Autorisation requise — Shell command — page 3\/3\n\nline 28\nline 29$/);
+	});
+
+	it("end the question at the choice that stops it, on whatever page", async () => {
+		const stopped = session(["Suite (page 2/3)", "Refuser et dire pourquoi"]);
+		assert.equal(await ask(stopped.ctx, (ui) => ui.select(tall, CHOICES, STOPS)), "Refuser et dire pourquoi");
+		assert.equal(stopped.asked.length, 2);
+		const closed = session([undefined]);
+		assert.equal(await ask(closed.ctx, (ui) => ui.select(tall, CHOICES, STOPS)), undefined);
+		assert.equal(closed.asked.length, 1);
+	});
+
+	it("offer to go on or to cancel where no choice is known to stop, and a cancelled question has no answer", async () => {
+		const { ctx, asked } = session(["Suite (page 2/3)", "Annuler"]);
+		assert.equal(await ask(ctx, (ui) => ui.select(tall, ["first", "second"])), undefined);
+		assert.deepEqual(asked[1].options, ["Suite (page 3/3)", "Annuler"]);
+		assert.equal(asked.length, 2);
+	});
+
+	it("page a confirmation the same way, and take a cancelled one for a no", async () => {
+		const message = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
+		const yes = session(["Suite (page 2/3)", "Suite (page 3/3)", true]);
+		assert.equal(await ask(yes.ctx, (ui) => ui.confirm("Passer en mode bypass ?", message)), true);
+		assert.deepEqual(yes.asked.map((dialog) => dialog.kind), ["select", "select", "confirm"]);
+		assert.deepEqual(yes.asked[2], { kind: "confirm", title: "Passer en mode bypass ? — page 3/3", message: "line 28\nline 29" });
+		const no = session(["Annuler"]);
+		assert.equal(await ask(no.ctx, (ui) => ui.confirm("Passer en mode bypass ?", message)), false);
+		const short = session([true]);
+		assert.equal(await ask(short.ctx, (ui) => ui.confirm("Passer en mode bypass ?", "Plus rien ne sera demandé.")), true);
+		assert.deepEqual(short.asked, [{ kind: "confirm", title: "Passer en mode bypass ?", message: "Plus rien ne sera demandé." }]);
+	});
+
+	it("go whole from a subagent to the session above it, which has the screen", async () => {
+		const before = process.env.PI_CLAW_AGENT_NAME;
+		process.env.PI_CLAW_AGENT_NAME = "bg";
+		try {
+			const { ctx, asked } = session(["Autoriser une fois"]);
+			assert.equal(await ask(ctx, (ui) => ui.select(tall, CHOICES, STOPS)), "Autoriser une fois");
+			assert.deepEqual(asked, [{ kind: "select", title: tall, options: CHOICES }]);
+		} finally {
+			if (before === undefined) delete process.env.PI_CLAW_AGENT_NAME;
+			else process.env.PI_CLAW_AGENT_NAME = before;
+		}
 	});
 });
 

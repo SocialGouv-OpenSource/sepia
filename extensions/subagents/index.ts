@@ -42,7 +42,7 @@ import {
 	LEAD_AGENT_NAME,
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
-import { ask } from "../shared/dialogs.ts";
+import { ask, notify } from "../shared/dialogs.ts";
 import { enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
@@ -234,7 +234,7 @@ export default function (pi: ExtensionAPI) {
 			const overBudget = inboundMessages > MAX_INBOUND_MESSAGES;
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
 				const notice = `Plus de ${MAX_INBOUND_MESSAGES} messages reçus d'autres agents : les suivants n'ouvrent plus de tour d'eux-mêmes.`;
-				if (latestCtx?.hasUI) latestCtx.ui.notify(notice, "warning");
+				if (latestCtx?.hasUI) notify(latestCtx, notice, "warning");
 				else console.error(`pi-claw subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
 			}
 			pi.sendMessage(
@@ -295,7 +295,7 @@ export default function (pi: ExtensionAPI) {
 		const cancelled: RpcExtensionUIResponse = { type: "extension_ui_response", id: request.id, cancelled: true };
 		const titled = (title: string): string => `[${agentName}] ${printable(title)}`;
 		if (request.method === "notify") {
-			if (ctx?.hasUI) ctx.ui.notify(titled(request.message), request.notifyType ?? "info");
+			if (ctx?.hasUI) notify(ctx, titled(request.message), request.notifyType ?? "info");
 			return Promise.resolve(undefined);
 		}
 		if (request.method !== "select" && request.method !== "confirm" && request.method !== "input" && request.method !== "editor") {
@@ -703,7 +703,7 @@ export default function (pi: ExtensionAPI) {
 				const details = result.details as AgentDetails | undefined;
 				if (!details?.runs.length) {
 					const first = result.content[0];
-					return new Text(first?.type === "text" ? first.text : "", 0, 0);
+					return new Text(first?.type === "text" ? printable(first.text) : "", 0, 0);
 				}
 				const icon = (run: AgentRun) =>
 					run.status === "running" ? theme.fg("warning", "⏳") : run.status === "completed" ? theme.fg("success", "✓") : theme.fg("error", "✗");
@@ -813,7 +813,7 @@ export default function (pi: ExtensionAPI) {
 				];
 				const members = teamDir ? listMembers(teamDir).filter((member) => member.name !== selfName) : [];
 				const running = members.map((member) => `  ${member.name} [${member.agent}, ${member.status}]`);
-				ctx.ui.notify(
+				notify(ctx, 
 					[
 						`Types d'agents (${definitions.length})`,
 						...types,
@@ -848,7 +848,7 @@ export default function (pi: ExtensionAPI) {
 		// since the model was last told they were still available.
 		const stopped = [...live.keys()];
 		if (event.reason === "reload" && stopped.length > 0 && latestCtx?.hasUI) {
-			latestCtx.ui.notify(`Rechargement : ${stopped.length} agent(s) en cours arrêté(s) (${stopped.map((name) => printable(name)).join(", ")}).`, "warning");
+			notify(latestCtx, `Rechargement : ${stopped.length} agent(s) en cours arrêté(s) (${stopped.map((name) => printable(name)).join(", ")}).`, "warning");
 		}
 		await Promise.all([...live.values()].map((agent) => stopAgent(agent, "stopped")));
 	});

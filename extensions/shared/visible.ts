@@ -51,51 +51,119 @@ export interface PageSize {
 
 export const DEFAULT_PAGE: PageSize = { rows: 14, columns: 80 };
 
-/** The page that fits a terminal of this size, with room left for the dialog's title and choices. */
-export function pageFor(terminal: { rows?: number; columns?: number }): PageSize {
+/**
+ * Rows of pi's terminal that a select dialog takes besides its title and its choices: its two
+ * borders, its four blank rows and its line of key hints, the three lines pi keeps under it
+ * (working directory, usage, statuses) and the row it keeps above: a dialog that takes that
+ * row too is drawn without its last one.
+ */
+const AROUND_A_DIALOG = 11;
+/** A page holds one row at least: a terminal too short for that row and the choices cannot show a dialog whole. */
+const FEWEST_ROWS = 1;
+
+/**
+ * The page that fits a terminal of this size, under a header of `header` rows and over
+ * `choices` rows of choices. A screen whose size is not known gets the default page.
+ */
+export function pageFor(terminal: { rows?: number; columns?: number }, header = 1, choices = 5): PageSize {
 	return {
-		rows: Math.max(4, Math.min(DEFAULT_PAGE.rows, (terminal.rows ?? 24) - 10)),
+		// The header, a blank row, the page, the choices.
+		rows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - header - 1 - choices)),
 		columns: Math.max(20, (terminal.columns ?? DEFAULT_PAGE.columns) - 4),
 	};
 }
 
 /**
  * Cut a text into pages that fit a dialog. Nothing is dropped: a text too tall for one dialog
- * is shown over several, so that what is approved has been on screen in full.
+ * is shown over several, so that what is approved has been on screen in full. `rowsOf` says
+ * how many rows the screen gives a line; the one that draws the dialog knows best.
  */
-export function pages(text: string, size: PageSize = DEFAULT_PAGE): string[] {
+export function pages(text: string, size: PageSize = DEFAULT_PAGE, rowsOf: (line: string) => number = (line) => Math.ceil(displayWidth(line) / size.columns)): string[] {
 	const result: string[] = [];
 	let current: string[] = [];
 	let rows = 0;
 	const flush = () => {
-		if (current.length > 0) result.push(current.join("\n"));
+		// A page of blank lines alone holds nothing to read.
+		if (current.some((line) => line.trim() !== "")) result.push(current.join("\n"));
 		current = [];
 		rows = 0;
 	};
-	const capacity = size.rows * size.columns;
-	for (const line of text.split("\n")) {
-		// A line wider than a whole page is cut into page-sized pieces, counted in columns.
+	// No page holds more characters than it has cells: a start of a line is never measured beyond that.
+	const cells = size.rows * size.columns;
+	/** A line as pieces that each fit a page: each the longest start of what is left that the screen lays out on a page. */
+	const cut = (line: string): string[] => {
+		const points = Array.from(line);
 		const pieces: string[] = [];
-		let piece = "";
-		let width = 0;
-		for (const char of line) {
-			const charWidth = displayWidth(char);
-			if (width + charWidth > capacity) {
-				pieces.push(piece);
-				piece = "";
-				width = 0;
+		let from = 0;
+		while (points.length - from > cells || rowsOf(points.slice(from).join("")) > size.rows) {
+			// `fits` characters fit a page (one always goes on it), `over` do not: found by bisection.
+			let fits = 1;
+			let over = Math.min(points.length - from, cells) + 1;
+			while (over - fits > 1) {
+				const middle = Math.floor((fits + over) / 2);
+				if (rowsOf(points.slice(from, from + middle).join("")) <= size.rows) fits = middle;
+				else over = middle;
 			}
-			piece += char;
-			width += charWidth;
+			pieces.push(points.slice(from, from + fits).join(""));
+			from += fits;
 		}
-		pieces.push(piece);
-		for (const part of pieces) {
-			const needed = Math.max(1, Math.ceil(displayWidth(part) / size.columns));
+		pieces.push(points.slice(from).join(""));
+		return pieces;
+	};
+	for (const line of text.split("\n")) {
+		const pieces = cut(line);
+		pieces.forEach((part) => {
+			const needed = Math.max(1, rowsOf(part));
 			if (rows + needed > size.rows) flush();
 			current.push(part);
 			rows += needed;
-		}
+		});
 	}
 	flush();
 	return result.length > 0 ? result : [""];
+}
+
+/** A screen a paged dialog is drawn on. */
+export interface Screen {
+	/** The terminal's size, where the dialog is drawn on pi's own terminal. */
+	rows?: number;
+	columns?: number;
+	/** How the screen lays a text out on lines of a width. pi's interface wraps at words. */
+	wrap?: (text: string, width: number) => string[];
+}
+
+/** A header of more rows than this is paged with the text, under a short title. */
+const HEADER_ROWS = 3;
+/** Room kept in a header for the place of a page among the others. */
+const WIDEST_POSITION = " — page 9999/9999";
+
+/**
+ * The titles of the dialogs that show `title`, one per page. A title that fits the screen
+ * over its choices is shown as it is. One that does not is cut where its first blank line
+ * is: what stands before stays on every page, what follows is paged under it, and the
+ * choices come under the last page only. What is below the screen is approved without
+ * having been read. `choices` holds every list of choices a page may be shown over; the
+ * tallest is counted. Rows are counted as the screen lays a line out, by its own function
+ * where it gives one.
+ */
+export function dialogPages(title: string, choices: readonly (readonly string[])[], screen: Screen = {}): string[] {
+	const { columns } = pageFor(screen);
+	// pi's dialog draws its title and its choices two columns narrower than the terminal.
+	const width = Math.max(1, (screen.columns ?? DEFAULT_PAGE.columns) - 2);
+	const wrap = screen.wrap;
+	const rowsOf = wrap ? (line: string): number => wrap(line, width).length : (line: string): number => Math.max(1, Math.ceil(displayWidth(line) / columns));
+	const tall = (text: string): number => text.split("\n").reduce((rows, line) => rows + rowsOf(line), 0);
+	const choiceRows = Math.max(0, ...choices.map((list) => tall(list.join("\n"))));
+	const blank = title.indexOf("\n\n");
+	const asked = blank < 0 ? title : title.slice(0, blank);
+	const shown = blank < 0 ? undefined : title.slice(blank + 2);
+	// The rows a title may take: what the screen leaves it, or a header and a page where the screen is not known.
+	const room = screen.rows === undefined ? HEADER_ROWS + 1 + DEFAULT_PAGE.rows : screen.rows - AROUND_A_DIALOG - choiceRows;
+	if (tall(title) <= room && (shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];
+	// A header that is tall itself (a reason that names a path with line breaks), or a title
+	// that is nothing else, is paged whole under a short title.
+	const kept = shown !== undefined && tall(asked) <= HEADER_ROWS;
+	const header = kept ? asked : `${asked.split("\n")[0].slice(0, 40)}…`;
+	const parts = pages(kept ? shown : title, pageFor(screen, tall(`${header}${WIDEST_POSITION}`), choiceRows), rowsOf);
+	return parts.map((part, index) => `${header} — page ${index + 1}/${parts.length}\n\n${part}`);
 }

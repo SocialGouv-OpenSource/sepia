@@ -16,7 +16,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
-import { ask, type Dialogs } from "./shared/dialogs.ts";
+import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
 
 const SCHEMA = "https://pi.dev/schemas/models.schema.json";
 const DISCOVERY_TIMEOUT_MS = 15_000;
@@ -82,14 +82,14 @@ export default function (pi: ExtensionAPI) {
 	async function availableModels(ctx: ExtensionCommandContext) {
 		await ctx.modelRegistry.refresh({ allowNetwork: false });
 		const error = ctx.modelRegistry.getError();
-		if (error) ctx.ui.notify(`models.json : ${error}`, "error");
+		if (error) notify(ctx, `models.json : ${error}`, "error");
 		return ctx.modelRegistry.getAvailable();
 	}
 
 	async function switchModel(ctx: ExtensionCommandContext, ui: Dialogs, target: string): Promise<void> {
 		const available = await availableModels(ctx);
 		if (available.length === 0) {
-			ctx.ui.notify("Aucun provider n'a d'identifiants. Lance /login, ou /provider add pour un endpoint custom.", "warning");
+			notify(ctx, "Aucun provider n'a d'identifiants. Lance /login, ou /provider add pour un endpoint custom.", "warning");
 			return;
 		}
 		const providers = [...new Set(available.map((model) => model.provider))].sort();
@@ -106,14 +106,14 @@ export default function (pi: ExtensionAPI) {
 			if (choice === undefined) return;
 			provider = providers[labels.indexOf(choice)];
 		} else if (!providers.includes(provider)) {
-			ctx.ui.notify(`Provider « ${provider} » inconnu ou sans identifiants. Disponibles : ${providers.join(", ")}`, "error");
+			notify(ctx, `Provider « ${provider} » inconnu ou sans identifiants. Disponibles : ${providers.join(", ")}`, "error");
 			return;
 		}
 
 		const models = available.filter((model) => model.provider === provider);
 		let model = modelId ? models.find((candidate) => candidate.id === modelId) : undefined;
 		if (modelId && !model) {
-			ctx.ui.notify(`Modèle « ${modelId} » introuvable chez ${provider}. Modèles : ${models.map((candidate) => candidate.id).join(", ")}`, "error");
+			notify(ctx, `Modèle « ${modelId} » introuvable chez ${provider}. Modèles : ${models.map((candidate) => candidate.id).join(", ")}`, "error");
 			return;
 		}
 		if (!model) {
@@ -126,8 +126,8 @@ export default function (pi: ExtensionAPI) {
 			if (choice === undefined) return;
 			model = models[labels.indexOf(choice)];
 		}
-		if (await pi.setModel(model)) ctx.ui.notify(`Modèle actif : ${model.provider}/${model.id}`, "info");
-		else ctx.ui.notify(`Impossible d'activer ${model.provider}/${model.id} : identifiants manquants.`, "error");
+		if (await pi.setModel(model)) notify(ctx, `Modèle actif : ${model.provider}/${model.id}`, "info");
+		else notify(ctx, `Impossible d'activer ${model.provider}/${model.id} : identifiants manquants.`, "error");
 	}
 
 	async function addProvider(ctx: ExtensionCommandContext, ui: Dialogs): Promise<void> {
@@ -136,14 +136,14 @@ export default function (pi: ExtensionAPI) {
 		try {
 			content = readModelsFile(file);
 		} catch (error) {
-			ctx.ui.notify(`models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
+			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
 			return;
 		}
 
 		const id = (await ui.input("Identifiant du provider (minuscules, chiffres, tirets)", "mon-endpoint"))?.trim();
 		if (!id) return;
 		if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
-			ctx.ui.notify(`Identifiant invalide « ${id} » : minuscules, chiffres et tirets seulement.`, "error");
+			notify(ctx, `Identifiant invalide « ${id} » : minuscules, chiffres et tirets seulement.`, "error");
 			return;
 		}
 		if (content.providers?.[id] && !(await ui.confirm(`Remplacer « ${id} » ?`, `${file} définit déjà ce provider.`))) return;
@@ -155,7 +155,7 @@ export default function (pi: ExtensionAPI) {
 			const parsed = new URL(baseUrl);
 			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocole non http(s)");
 		} catch (error) {
-			ctx.ui.notify(`URL invalide « ${baseUrl} » : ${String(error)}`, "error");
+			notify(ctx, `URL invalide « ${baseUrl} » : ${String(error)}`, "error");
 			return;
 		}
 
@@ -170,7 +170,7 @@ export default function (pi: ExtensionAPI) {
 			const suggested = `${id.toUpperCase().replace(/-/g, "_")}_API_KEY`;
 			keyVariable = (await ui.input("Nom de la variable d'environnement", suggested))?.trim() || suggested;
 			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyVariable)) {
-				ctx.ui.notify(`Nom de variable invalide « ${keyVariable} ».`, "error");
+				notify(ctx, `Nom de variable invalide « ${keyVariable} ».`, "error");
 				return;
 			}
 		}
@@ -179,7 +179,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			discovered = await discoverModels(baseUrl, api, keyVariable);
 		} catch (error) {
-			ctx.ui.notify(`Découverte des modèles impossible (${error instanceof Error ? error.message : String(error)}). Saisis-les à la main.`, "warning");
+			notify(ctx, `Découverte des modèles impossible (${error instanceof Error ? error.message : String(error)}). Saisis-les à la main.`, "warning");
 		}
 		const edited = await ui.editor(
 			"Modèles à exposer : un identifiant par ligne (supprime ceux dont tu ne veux pas)",
@@ -187,14 +187,14 @@ export default function (pi: ExtensionAPI) {
 		);
 		const modelIds = [...new Set((edited ?? "").split("\n").map((line) => line.trim()).filter(Boolean))];
 		if (modelIds.length === 0) {
-			ctx.ui.notify("Aucun modèle retenu, rien n'a été écrit.", "warning");
+			notify(ctx, "Aucun modèle retenu, rien n'a été écrit.", "warning");
 			return;
 		}
 
 		const windowAnswer = (await ui.input("Fenêtre de contexte en tokens", "128000"))?.trim() || "128000";
 		const contextWindow = Number.parseInt(windowAnswer, 10);
 		if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
-			ctx.ui.notify(`Fenêtre de contexte invalide « ${windowAnswer} ».`, "error");
+			notify(ctx, `Fenêtre de contexte invalide « ${windowAnswer} ».`, "error");
 			return;
 		}
 		const reasoning = await ui.confirm("Raisonnement", "Ces modèles acceptent-ils un niveau de réflexion (thinking) ?");
@@ -215,7 +215,7 @@ export default function (pi: ExtensionAPI) {
 				: keyVariable && !process.env[keyVariable]
 					? `Exporte ${keyVariable} avant de lancer pi : la variable est vide dans ce processus.`
 					: `Choisis un modèle avec /provider ${id}.`;
-		ctx.ui.notify(`Provider « ${id} » enregistré dans ${file} (${modelIds.length} modèle${modelIds.length > 1 ? "s" : ""}). ${next}`, "info");
+		notify(ctx, `Provider « ${id} » enregistré dans ${file} (${modelIds.length} modèle${modelIds.length > 1 ? "s" : ""}). ${next}`, "info");
 	}
 
 	async function removeProvider(ctx: ExtensionCommandContext, ui: Dialogs, requested: string): Promise<void> {
@@ -224,24 +224,24 @@ export default function (pi: ExtensionAPI) {
 		try {
 			content = readModelsFile(file);
 		} catch (error) {
-			ctx.ui.notify(`models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
+			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
 			return;
 		}
 		const ids = Object.keys(content.providers ?? {});
 		if (ids.length === 0) {
-			ctx.ui.notify(`Aucun provider custom dans ${file}.`, "info");
+			notify(ctx, `Aucun provider custom dans ${file}.`, "info");
 			return;
 		}
 		const id = requested || (await ui.select("Provider custom à supprimer", ids));
 		if (!id) return;
 		if (!ids.includes(id)) {
-			ctx.ui.notify(`« ${id} » n'est pas défini dans ${file}. Définis : ${ids.join(", ")}`, "error");
+			notify(ctx, `« ${id} » n'est pas défini dans ${file}. Définis : ${ids.join(", ")}`, "error");
 			return;
 		}
 		if (!(await ui.confirm(`Supprimer « ${id} » ?`, `Sa définition sera retirée de ${file}.`))) return;
 		const { [id]: _removed, ...rest } = content.providers ?? {};
 		writeModelsFile(file, { ...content, providers: rest });
-		ctx.ui.notify(`Provider « ${id} » supprimé.`, "info");
+		notify(ctx, `Provider « ${id} » supprimé.`, "info");
 	}
 
 	async function listProviders(ctx: ExtensionCommandContext): Promise<void> {
@@ -256,7 +256,7 @@ export default function (pi: ExtensionAPI) {
 		} catch (error) {
 			lines.push(`  (models.json illisible : ${String(error)})`);
 		}
-		ctx.ui.notify(
+		notify(ctx, 
 			[
 				`Modèle actif : ${ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "aucun"}`,
 				`Providers avec identifiants (${lines.length})`,

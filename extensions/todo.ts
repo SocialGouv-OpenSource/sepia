@@ -9,6 +9,8 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
+import { notify } from "./shared/dialogs.ts";
+import { printable } from "./shared/visible.ts";
 
 const WIDGET_KEY = "claw-todo";
 
@@ -31,6 +33,12 @@ interface TodoDetails {
 
 const MARKS: Record<TodoStatus, string> = { pending: "☐", in_progress: "▶", completed: "☑" };
 
+/**
+ * A task as one line of the list. Its text is the model's: what would act on the terminal is
+ * spelled out. A call still being written may lack a field.
+ */
+const lineOf = (todo: Partial<Todo>): string => `${(todo.status && MARKS[todo.status]) ?? MARKS.pending} ${printable(todo.content ?? "")}`;
+
 export default function (pi: ExtensionAPI) {
 	let todos: Todo[] = [];
 
@@ -45,7 +53,7 @@ export default function (pi: ExtensionAPI) {
 		ctx.ui.setWidget(
 			WIDGET_KEY,
 			todos.map((todo) => {
-				const line = `${MARKS[todo.status]} ${todo.content}`;
+				const line = lineOf(todo);
 				if (todo.status === "completed") return theme.fg("dim", line);
 				return todo.status === "in_progress" ? theme.fg("accent", line) : line;
 			}),
@@ -92,22 +100,22 @@ export default function (pi: ExtensionAPI) {
 		},
 		renderCall(args, theme) {
 			const lines = ((args.todos ?? []) as Todo[]).map((todo) => {
-				const line = `  ${MARKS[todo.status] ?? "☐"} ${todo.content}`;
+				const line = `  ${lineOf(todo)}`;
 				return todo.status === "completed" ? theme.fg("dim", line) : todo.status === "in_progress" ? theme.fg("accent", line) : line;
 			});
 			return new Text(`${theme.fg("toolTitle", theme.bold("todo"))}\n${lines.join("\n")}`, 0, 0);
 		},
 		renderResult(result, _options, theme) {
 			const first = result.content[0];
-			return new Text(theme.fg("dim", first?.type === "text" ? first.text : ""), 0, 0);
+			return new Text(theme.fg("dim", first?.type === "text" ? printable(first.text) : ""), 0, 0);
 		},
 	});
 
 	pi.registerCommand("todos", {
 		description: "Afficher la liste de tâches de l'agent",
 		handler: async (_args, ctx) => {
-			const lines = todos.map((todo) => `${MARKS[todo.status]} ${todo.content}`);
-			ctx.ui.notify(lines.length > 0 ? lines.join("\n") : "Aucune tâche enregistrée.", "info");
+			const lines = todos.map(lineOf);
+			notify(ctx, lines.length > 0 ? lines.join("\n") : "Aucune tâche enregistrée.", "info");
 		},
 	});
 }

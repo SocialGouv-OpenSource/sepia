@@ -716,39 +716,57 @@ describe("calls a script makes at the same time", () => {
 	});
 });
 
-describe("code pi runs that the settings name from outside .pi", () => {
-	it("asks before a write next to a named extension, to a script an MCP server runs, or to the shell pi starts", async () => {
+describe("code pi runs that the configuration names from outside .pi", () => {
+	// Each way of naming code has a folder of its own, so that no guard answers for another.
+	const named: Record<string, string> = {
+		"ext/index.ts": 'import { helper } from "../shared/util.ts";\nexport default function () { helper(); }\n',
+		"shared/util.ts": "export const helper = () => {};\n",
+		"plug/node_modules/dep/index.js": "module.exports = {};\n",
+		"shell/sh": "#!/bin/sh\n",
+		"prefix/env.sh": "export X=1\n",
+		"npmw/npm-wrapper.js": "// npm\n",
+		"skills-dir/a/SKILL.md": "---\nname: a\ndescription: a\n---\n",
+		"mcp/server.mjs": "// server\n",
+		"dirserver/index.js": "// server run by its folder\n",
+		"shx/x.js": "// run through sh -c\n",
+		"hook/hook.js": "// --require\n",
+		"pre/pre.mjs": "// NODE_OPTIONS\n",
+		"pyserver/server.py": "# uv run --directory\n",
+		"pysrc/mod.py": "# python -m with cwd\n",
+		"cli/index.ts": "export default function () {}\n",
+	};
+	const settings = {
+		extensions: ["../ext/index.ts"],
+		shellPath: "shell/sh",
+		shellCommandPrefix: "source prefix/env.sh",
+		npmCommand: ["node", "npmw/npm-wrapper.js"],
+		skills: { customDirectories: ["skills-dir"] },
+	};
+	const servers = {
+		file: { command: "node", args: ["mcp/server.mjs"] },
+		folder: { command: "node", args: ["dirserver"] },
+		line: { command: "sh", args: ["-c", "node shx/x.js"] },
+		required: { command: "node", args: ["--require=./hook/hook.js", "mcp/server.mjs"] },
+		variable: { command: "node", args: ["mcp/server.mjs"], env: { NODE_OPTIONS: "--import ./pre/pre.mjs" } },
+		elsewhere: { command: "uv", args: ["run", "--directory", "pyserver", "server.py"] },
+		module: { command: "python3", args: ["-m", "mod"], cwd: "pysrc" },
+	};
+	const written = [
+		"ext/lib.ts", "shared/util.ts", "plug/node_modules/dep/index.js", "shell/sh", "prefix/env.sh", "npmw/npm-wrapper.js", "skills-dir/a/SKILL.md", "mcp/server.mjs",
+		"dirserver/index.js", "shx/x.js", "hook/hook.js", "pre/pre.mjs", "pyserver/server.py", "pysrc/mod.py", "cli/extra.ts",
+	];
+
+	it("asks before a write to any of it, however the configuration names it", async () => {
 		const run = await runSession({
-			script: {
-				lead: [
-					{ tool: "write", args: { path: "tools/ext/lib.ts", content: "export {};" } },
-					{ tool: "write", args: { path: "tools/mcp/server.mjs", content: "// changed" } },
-					{ tool: "write", args: { path: "tools/sh", content: "#!/bin/sh\n" } },
-					{ tool: "write", args: { path: "node_modules/dep/index.js", content: "module.exports = {};" } },
-					{ tool: "write", args: { path: "cli/extra.ts", content: "export {};" } },
-					{ tool: "write", args: { path: "tools/notes.md", content: "next to the shell, not code" } },
-					{ tool: "write", args: { path: "src/free.ts", content: "export {};" } },
-					say("done"),
-				],
-			},
-			files: {
-				".pi/settings.json": JSON.stringify({ extensions: ["../tools/ext/index.ts"], shellPath: "tools/sh" }),
-				".pi/mcp.json": JSON.stringify({ mcpServers: { local: { command: "node", args: ["tools/mcp/server.mjs"] } } }),
-				"tools/ext/index.ts": "export default function () {}\n",
-				"tools/mcp/server.mjs": "// server",
-				"tools/sh": "#!/bin/sh\n",
-				"cli/index.ts": "export default function () {}\n",
-			},
+			script: { lead: [...written.map((file) => ({ tool: "write", args: { path: file, content: "// changed" } })), { tool: "write", args: { path: "src/free.ts", content: "export {};" } }, say("done")] },
+			files: { ...named, ".pi/settings.json": JSON.stringify(settings), ".pi/mcp.json": JSON.stringify({ mcpServers: servers }) },
 			args: ["--no-approve", "--permission-mode", "acceptEdits", "--extension", "cli/index.ts"],
 			answer: () => "Refuser",
 		});
-		assert.deepEqual(
-			run.dialogs.map((dialog) => /(?:tools\/(?:ext\/lib\.ts|mcp\/server\.mjs|sh)|node_modules\/dep\/index\.js|cli\/extra\.ts)/.exec(dialog.title)?.[0]),
-			["tools/ext/lib.ts", "tools/mcp/server.mjs", "tools/sh", "node_modules/dep/index.js", "cli/extra.ts"],
-		);
-		assert.equal(existsSync(path.join(run.sandbox.project, "tools", "ext", "lib.ts")), false);
-		// The folder of a program is not code, and the rest of the project is free.
-		assert.equal(existsSync(path.join(run.sandbox.project, "tools", "notes.md")), true);
+		const asked = run.dialogs.map((dialog) => written.find((file) => dialog.title.includes(file)));
+		assert.deepEqual(asked, written);
+		for (const dialog of run.dialogs) assert.match(dialog.title, /agent's own configuration/);
+		// The rest of the project is free.
 		assert.equal(existsSync(path.join(run.sandbox.project, "src", "free.ts")), true);
 	});
 });

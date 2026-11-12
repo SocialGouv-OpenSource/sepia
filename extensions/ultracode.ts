@@ -10,6 +10,7 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { notify } from "./shared/dialogs.ts";
 import { isSubagent } from "./shared/env.ts";
 
 const MESSAGE_TYPE = "claw-ultracode";
@@ -81,7 +82,7 @@ export default function (pi: ExtensionAPI) {
 			if (!request) {
 				sticky = !sticky;
 				showStatus(ctx);
-				ctx.ui.notify(sticky ? "Ultracode activé pour la session." : "Ultracode désactivé.", "info");
+				notify(ctx, sticky ? "Ultracode activé pour la session." : "Ultracode désactivé.", "info");
 				return;
 			}
 			nextRun = true;

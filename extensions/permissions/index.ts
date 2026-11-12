@@ -28,12 +28,12 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
-import { ask, type Dialogs } from "../shared/dialogs.ts";
+import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
 import { enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
-import { actsOnScreen, displayWidth, pageFor, pages, printable, visible } from "../shared/visible.ts";
+import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
 import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
 import {
@@ -113,8 +113,8 @@ const BEHIND_A_CHANGE =
 
 /** The files pi loads as instructions from the project and its parent directories. */
 const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
-/** Settings that name code or instructions pi loads from a local path. */
-const RESOURCE_SETTINGS = ["extensions", "skills", "prompts", "themes", "packages"];
+/** How many modules are followed from one that a setting names. */
+const MAX_IMPORTED_MODULES = 200;
 /** A full-output file of pi's bash tool: `<tmp>/pi-bash-<hex>.log`. */
 const BASH_OUTPUT_FILE = /^pi-bash-[0-9a-f]+\.log$/;
 
@@ -263,20 +263,13 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/**
-	 * A local path pi loads or runs, as globs: the place itself and, for a module, the folder
-	 * it is in, since a module imports its neighbours. Not when that folder is the project or
-	 * the home directory, or above them: everything else lives there. A program (a shell) is
-	 * only itself.
+	 * A local path pi loads or runs, as globs: the place itself and, for a file, the folder it
+	 * is in, since a module imports its neighbours and a script sources them. Not when that
+	 * folder is the project or the home directory, or above them: everything else lives there.
 	 */
-	function codeAt(place: string, root: string, module = true): string[] {
+	function codeAt(place: string, root: string): string[] {
 		const globs = [place, `${place}/**`];
-		if (!module) return globs;
-		let isFile = false;
-		try {
-			isFile = statSync(place).isFile();
-		} catch {
-			// Nothing there yet: the place alone is protected.
-		}
+		const isFile = statSync(place, { throwIfNoEntry: false })?.isFile() === true;
 		const folder = path.dirname(place);
 		const holdsEverything = [root, os.homedir()].some((wide) => wide === folder || wide.startsWith(folder === "/" ? "/" : `${folder}/`));
 		if (isFile && !holdsEverything) globs.push(`${folder}/**`);
@@ -293,60 +286,102 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	/** The local files an MCP configuration starts as servers: a program or a script among `command` and `args`. */
-	function serversNamedBy(mcpFile: string, cwd: string, root: string): string[] {
-		const servers = jsonObject(mcpFile)?.mcpServers;
-		if (!isRecord(servers)) return [];
-		const globs: string[] = [];
-		for (const server of Object.values(servers)) {
-			if (!isRecord(server)) continue;
-			const from = typeof server.cwd === "string" ? path.resolve(cwd, server.cwd) : cwd;
-			const words = [server.command, ...(Array.isArray(server.args) ? server.args : [])].filter((word): word is string => typeof word === "string");
-			for (const word of words) {
-				const place = realOrSelf(path.resolve(from, word));
-				let isFile = false;
-				try {
-					isFile = statSync(place).isFile();
-				} catch {
-					// Not a local file: a program found on PATH, an option, a package name.
-				}
-				if (isFile) globs.push(...codeAt(place, root));
-			}
-		}
-		return globs;
-	}
-
 	/** The extensions given on pi's own command line. */
 	function extensionsOnCommandLine(cwd: string, root: string): string[] {
 		const globs: string[] = [];
 		process.argv.forEach((arg, index) => {
 			const value = arg === "--extension" || arg === "-e" ? process.argv[index + 1] : arg.startsWith("--extension=") ? arg.slice("--extension=".length) : undefined;
-			if (value !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) globs.push(...codeAt(realOrSelf(filePath(value, cwd, os.homedir())), root));
+			if (value !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) globs.push(...moduleAt(realOrSelf(filePath(value, cwd, os.homedir())), root));
 		});
 		return globs;
 	}
 
-	/** Local paths a settings file names as code or instructions to load, or as programs to run, as globs. */
-	function resourcesNamedBy(settingsFile: string, base: string, root: string): string[] {
-		const settings = jsonObject(settingsFile);
-		if (!settings) return [];
-		const globs: string[] = [];
-		// The shell every command runs in, and the program packages are installed with.
-		const programs = [settings.shellPath, ...(Array.isArray(settings.npmCommand) ? settings.npmCommand.slice(0, 1) : [])];
-		for (const program of programs) {
-			if (typeof program !== "string" || !program.includes("/")) continue;
-			for (const from of [base, root]) globs.push(...codeAt(realOrSelf(filePath(program, from, os.homedir())), root, false));
+	/** Whether a directory holds code that something may be told to run: a script or a manifest right inside it. */
+	function holdsCode(directory: string): boolean {
+		try {
+			return readdirSync(directory).some((name) => /\.(?:[cm]?[jt]sx?|py|sh|rb|pl|php|lua|go|rs)$|^(?:package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Makefile)$/.test(name));
+		} catch {
+			return false;
 		}
-		for (const key of RESOURCE_SETTINGS) {
-			const entries = Array.isArray(settings[key]) ? (settings[key] as unknown[]) : [];
-			for (const entry of entries) {
-				const source = typeof entry === "string" ? entry : isRecord(entry) && typeof entry.source === "string" ? entry.source : undefined;
-				// A scheme (npm:, git:, https:) is not a local path, nor is an include or exclude pattern.
-				if (source === undefined || /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[!+-])/.test(source)) continue;
-				globs.push(...codeAt(realOrSelf(filePath(source, base, os.homedir())), root));
+	}
+
+	/**
+	 * Every local path a configuration file mentions, as globs. A file of settings names code in
+	 * more ways than can be listed by key: a command line in a string, the value of an option
+	 * or of a variable, a directory to work in, a list under a key pi adds later. So every
+	 * string of the file is read, under any key, cut into words as a shell would and at `=`,
+	 * and each word is tried as a path from every directory the file could mean it from. What
+	 * exists is protected: a file with the folder its neighbours are in, a directory with
+	 * what it holds. `everyDirectory` is for pi's own settings, where a directory is a place
+	 * resources are loaded from; elsewhere a directory counts when it holds code.
+	 */
+	function pathsMentionedIn(file: string, bases: readonly string[], root: string, everyDirectory: boolean): string[] {
+		const config = jsonObject(file);
+		if (!config) return [];
+		const strings: string[] = [];
+		const collect = (value: unknown): void => {
+			if (typeof value === "string") strings.push(value);
+			else if (Array.isArray(value)) value.forEach(collect);
+			else if (isRecord(value)) Object.values(value).forEach(collect);
+		};
+		collect(config);
+		const words = [...new Set(strings.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
+			(word) => word !== "" && word.length < 1024 && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(word) && !/^[!+-]/.test(word),
+		);
+		const at = (word: string, base: string): { place: string; directory: boolean; missing: boolean } | undefined => {
+			let place: string;
+			try {
+				place = realOrSelf(filePath(word, base, os.homedir()));
+			} catch {
+				return undefined;
+			}
+			const stats = statSync(place, { throwIfNoEntry: false });
+			if (stats) return { place, directory: stats.isDirectory(), missing: false };
+			// Written as a path and not there yet: the file that would be loaded once it is.
+			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
+		};
+		const wide = (place: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
+		// A directory the file mentions may be where its other words are meant from: a `cwd`, a `--directory`.
+		const from = new Set(bases);
+		for (const word of words) for (const base of bases) if (at(word, base)?.directory) from.add((at(word, base) as { place: string }).place);
+		const globs: string[] = [];
+		for (const word of words) {
+			for (const base of from) {
+				const found = at(word, base);
+				if (!found || wide(found.place)) continue;
+				if (found.missing) globs.push(found.place, `${found.place}/**`);
+				else if (!found.directory) globs.push(...moduleAt(found.place, root));
+				else if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`);
 			}
 		}
-		return globs;
+		return [...new Set(globs)];
+	}
+
+	/** A module pi loads, with the modules it imports by a relative path, each with its folder. */
+	function moduleAt(place: string, root: string): string[] {
+		const globs = new Set<string>();
+		const pending = [place];
+		const seen = new Set<string>();
+		while (pending.length > 0 && seen.size < MAX_IMPORTED_MODULES) {
+			const file = pending.pop() as string;
+			if (seen.has(file)) continue;
+			seen.add(file);
+			for (const glob of codeAt(file, root)) globs.add(glob);
+			if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+			let source: string;
+			try {
+				source = readFileSync(file, "utf8");
+			} catch {
+				continue;
+			}
+			for (const match of source.matchAll(/(?:from|import|require)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+				const target = path.resolve(path.dirname(file), match[1]);
+				const candidates = [target, ...[".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".json"].map((extension) => `${target}${extension}`), ...["index.ts", "index.js", "index.mjs"].map((name) => path.join(target, name))];
+				const found = candidates.find((candidate) => statSync(candidate, { throwIfNoEntry: false })?.isFile());
+				if (found) pending.push(realOrSelf(found));
+			}
+		}
+		return [...globs];
 	}
 
 	function toolMeta(toolName: string): ToolMeta {
@@ -358,7 +393,7 @@ export default function (pi: ExtensionAPI) {
 
 	function reloadConfig(ctx: ExtensionContext): void {
 		const report = (message: string) => {
-			if (ctx.hasUI) ctx.ui.notify(message, "error");
+			if (ctx.hasUI) notify(ctx, message, "error");
 			else console.error(`pi-claw permissions: ${message}`);
 		};
 		// A project file can only add deny and ask rules, so it is read whether or not pi
@@ -375,15 +410,18 @@ export default function (pi: ExtensionAPI) {
 		}
 		const agentDir = realOrSelf(getAgentDir());
 		const projectDir = path.join(root, CONFIG_DIR_NAME);
-		const projectResources = resourcesNamedBy(path.join(projectDir, "settings.json"), projectDir, root);
+		const projectResources = [
+			...pathsMentionedIn(path.join(projectDir, "settings.json"), [projectDir, root, ctx.cwd], root, true),
+			...pathsMentionedIn(path.join(projectDir, "mcp.json"), [root, ctx.cwd, projectDir], root, false),
+		];
 		referencedResources = [
-			...resourcesNamedBy(path.join(agentDir, "settings.json"), agentDir, root),
+			...pathsMentionedIn(path.join(agentDir, "settings.json"), [agentDir, root, ctx.cwd], root, true),
+			...pathsMentionedIn(path.join(agentDir, "mcp.json"), [root, ctx.cwd, agentDir], root, false),
 			...projectResources,
-			...serversNamedBy(path.join(agentDir, "mcp.json"), ctx.cwd, root),
-			...serversNamedBy(path.join(projectDir, "mcp.json"), ctx.cwd, root),
 			...extensionsOnCommandLine(ctx.cwd, root),
-			// What a project's own extensions import from its dependencies is code pi runs too.
-			...(projectResources.length > 0 || existsSync(path.join(projectDir, "extensions")) ? [`${root}/node_modules/**`] : []),
+			// What the project's own code imports from a dependency is code pi runs too, from
+			// whichever node_modules stands between that code and the root.
+			...(projectResources.length > 0 || existsSync(path.join(projectDir, "extensions")) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),
@@ -427,7 +465,7 @@ export default function (pi: ExtensionAPI) {
 				// The agents then read nothing valid and work read-only: say so, since the mode
 				// shown here no longer describes them.
 				const detail = printable(error instanceof Error ? error.message : String(error));
-				if (ctx.hasUI) ctx.ui.notify(`Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, "error");
+				if (ctx.hasUI) notify(ctx, `Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, "error");
 				else console.error(`pi-claw permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
 			}
 		}
@@ -472,7 +510,7 @@ export default function (pi: ExtensionAPI) {
 				continue;
 			}
 			const message = `${source}: mode inconnu « ${value} » (attendu : ${MODES.join(", ")})`;
-			if (ctx.hasUI) ctx.ui.notify(message, "error");
+			if (ctx.hasUI) notify(ctx, message, "error");
 			else console.error(`pi-claw permissions: ${message}`);
 		}
 		return startingMode(requested, config.defaultMode, restoredMode(ctx));
@@ -535,17 +573,6 @@ export default function (pi: ExtensionAPI) {
 	 * the last page once the user has gone through the others: only that one may offer to
 	 * approve, so nothing is approved that was not on screen.
 	 */
-	async function lastPage(ctx: ExtensionContext, ui: Dialogs, header: string, text: string): Promise<{ title: string } | { stopped: Stopped }> {
-		const parts = pages(text, pageFor(ctx.mode === "tui" ? { rows: process.stdout.rows, columns: process.stdout.columns } : {}));
-		for (let page = 0; page < parts.length - 1; page++) {
-			const more = `Suite (page ${page + 2}/${parts.length})`;
-			const choice = await ui.select(`${header} — page ${page + 1}/${parts.length}\n\n  ${parts[page]}`, [more, DENY, DENY_WITH_FEEDBACK]);
-			if (choice !== more) return { stopped: choice === undefined ? "dismissed" : choice === DENY_WITH_FEEDBACK ? "feedback" : "deny" };
-		}
-		const position = parts.length > 1 ? ` — page ${parts.length}/${parts.length}` : "";
-		return { title: `${header}${position}\n\n  ${parts[parts.length - 1]}` };
-	}
-
 	function askUser(ctx: ExtensionContext, call: ToolCall, reason: string, suggestedRule: string | undefined): Promise<ToolCallEventResult | undefined> {
 		if (!ctx.hasUI) {
 			return Promise.resolve({ block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` });
@@ -560,9 +587,6 @@ export default function (pi: ExtensionAPI) {
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
 		const text = `${describeCall(call, ctx.cwd, isPiTerminal(screenFacts(ctx.mode)))}${wide ? `\n\nRègle proposée : ${rule}` : ""}`;
-		const shown = await lastPage(ctx, ui, `Autorisation requise — ${visible(reason)}`, text);
-		if ("stopped" in shown) return refusal(ui, shown.stopped);
-
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
@@ -571,9 +595,11 @@ export default function (pi: ExtensionAPI) {
 			options.push({ label: alwaysForSession(named), action: "session" }, { label: alwaysSaved(named), action: "save" });
 		}
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
+		// A refusal ends the question from any page of it; only the last page offers to allow.
 		const choice = await ui.select(
-			shown.title,
+			`Autorisation requise — ${visible(reason)}\n\n  ${text}`,
 			options.map((option) => option.label),
+			{ stops: [DENY, DENY_WITH_FEEDBACK] },
 		);
 		const action = options.find((option) => option.label === choice)?.action;
 
@@ -585,9 +611,9 @@ export default function (pi: ExtensionAPI) {
 				const file = userConfigPath(getAgentDir());
 				try {
 					saveAllowRule(file, suggestedRule);
-					ctx.ui.notify(`Règle enregistrée dans ${file}`, "info");
+					notify(ctx, `Règle enregistrée dans ${file}`, "info");
 				} catch (error) {
-					ctx.ui.notify(`Règle active pour la session, mais non enregistrée : ${printable(String(error))}`, "error");
+					notify(ctx, `Règle active pour la session, mais non enregistrée : ${printable(String(error))}`, "error");
 				}
 			}
 			return undefined;
@@ -648,7 +674,7 @@ export default function (pi: ExtensionAPI) {
 				decision.suggestedRule,
 			);
 		}
-		if (ctx.hasUI) ctx.ui.notify(`Mode auto : action bloquée — ${outcome.verdict.reason}`, "warning");
+		if (ctx.hasUI) notify(ctx, `Mode auto : action bloquée — ${outcome.verdict.reason}`, "warning");
 		return {
 			block: true,
 			reason: `Blocked by the auto-mode classifier: ${outcome.verdict.reason}. Do not retry this action and do not work around the block. Take a safer route, or tell the user what you need and why.`,
@@ -762,12 +788,10 @@ export default function (pi: ExtensionAPI) {
 			// The question and the feedback that may follow it are one turn: no other question
 			// opens between the two.
 			const { approved, feedback } = await ask(ctx, async (ui) => {
-				let question = "Plan prêt. Que fait-on ?";
-				if (!isPiTerminal(screenFacts(ctx.mode)) || actsOnScreen(params.plan)) {
-					const shown = await lastPage(ctx, ui, question, visible(params.plan));
-					question = "stopped" in shown ? "" : shown.title;
-				}
-				const choice = question === "" ? undefined : await ui.select(question, [...approvals.map(([label]) => label), keepPlanning]);
+				// pi's own terminal has drawn the plan with the call, unless the plan acts on the terminal.
+				const drawn = isPiTerminal(screenFacts(ctx.mode)) && !actsOnScreen(params.plan);
+				const question = drawn ? "Plan prêt. Que fait-on ?" : `Plan prêt. Que fait-on ?\n\n  ${visible(params.plan)}`;
+				const choice = await ui.select(question, [...approvals.map(([label]) => label), keepPlanning], { stops: [keepPlanning] });
 				const chosen = approvals.find(([label]) => label === choice);
 				return { approved: chosen, feedback: chosen ? undefined : await ui.input("Que faut-il revoir dans le plan ?") };
 			});
@@ -804,7 +828,7 @@ export default function (pi: ExtensionAPI) {
 		if (requested === "rules") {
 			const current = rules();
 			const section = (title: string, list: Rule[]) => `${title} (${list.length})\n${list.map((rule) => `  ${visible(rule.raw)}`).join("\n")}`;
-			ctx.ui.notify(
+			notify(ctx, 
 				[
 					`Mode : ${mode}${lockdown ? " — fichier de règles invalide : chaque action demande ton accord" : ""}`,
 					`Fichiers : ${configSources.join(", ") || "aucun (défauts)"}`,
@@ -819,7 +843,7 @@ export default function (pi: ExtensionAPI) {
 		let next: Mode | undefined;
 		if (requested) {
 			if (!isMode(requested)) {
-				ctx.ui.notify(`Mode inconnu « ${requested} ». Modes : ${MODES.join(", ")}, ou « rules ».`, "error");
+				notify(ctx, `Mode inconnu « ${requested} ». Modes : ${MODES.join(", ")}, ou « rules ».`, "error");
 				return;
 			}
 			next = requested;

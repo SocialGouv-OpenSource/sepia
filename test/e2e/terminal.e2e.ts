@@ -1,0 +1,160 @@
+/**
+ * What a permission dialog shows on pi's own terminal. Everywhere else the suite drives pi
+ * over RPC, where a dialog is a message and has no rows: that a dialog fits the screen, with
+ * its choices under what it asks to approve, is only seen on a screen.
+ */
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { type DialogOnScreen, dialogOn, startTerminal, type Terminal } from "./terminal.ts";
+
+const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
+const packed = (text: string): string => text.replace(/\s+/g, "");
+
+/**
+ * Answer every page of the dialog that `command` opens with Enter, reading each from the
+ * screen. A page that is not on screen in full, choices included, fails the test.
+ */
+async function approvePageByPage(terminal: Terminal, titleStart = "Autorisation requise", most = 40): Promise<DialogOnScreen[]> {
+	const shown: DialogOnScreen[] = [];
+	terminal.type("go");
+	terminal.keys("Enter");
+	for (let page = 1; page <= most; page++) {
+		const screen = await terminal.until((text) => (page === 1 ? text.includes(titleStart) : text.includes(`page ${page}/`)), `page ${page} of the dialog`);
+		const dialog = dialogOn(screen, titleStart);
+		assert.ok(dialog, `page ${page} is not on screen with its choices:\n${screen}`);
+		shown.push(dialog);
+		terminal.keys("Enter");
+		if (!dialog.choices[0].startsWith("Suite")) return shown;
+	}
+	throw new Error(`more than ${most} pages`);
+}
+
+async function created(terminal: Terminal, name: string): Promise<boolean> {
+	const file = path.join(terminal.sandbox.project, name);
+	for (let waited = 0; waited < 20_000 && !existsSync(file); waited += 250) await new Promise((resolve) => setTimeout(resolve, 250));
+	return existsSync(file);
+}
+
+describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () => {
+	it("shows a short command and its choices at once", async () => {
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command: make("short.txt") } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.equal(shown.length, 1);
+			assert.deepEqual(shown[0].choices.slice(0, 1), ["Autoriser une fois"]);
+			assert.deepEqual(shown[0].choices.slice(-2), ["Refuser", "Refuser et dire pourquoi"]);
+			assert.ok(await created(terminal, "short.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("shows all of a long line of words, page after page, each with its choices", async () => {
+		// The screen wraps at words: one word of 39 columns a row, twice the rows the width tells.
+		const words = Array.from({ length: 26 }, (_, index) => String.fromCharCode(97 + index).repeat(39)).join(" ");
+		const command = `echo ${words}; ${make("long-line.txt")}`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			for (const dialog of shown.slice(0, -1)) assert.deepEqual(dialog.choices, [dialog.choices[0], "Refuser", "Refuser et dire pourquoi"]);
+			assert.equal(shown[shown.length - 1].choices[0], "Autoriser une fois");
+			// What was approved has been on screen in full, in the dialogs themselves.
+			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "long-line.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("leaves room for the choices of the last page, which are more than those of the others", async () => {
+		// Three rows of command, a blank one and three of the rule it offers: seven, one more than fit over five choices.
+		const command = `node -e "require('fs').writeFileSync('five-choices.txt','${"word ".repeat(30)}')"`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.equal(shown.length, 2, JSON.stringify(shown, undefined, 1));
+			assert.equal(shown[1].choices.length, 5);
+			assert.ok(await created(terminal, "five-choices.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("shows a reason taller than the screen in pages too, then the command", async () => {
+		// The reason names the protected path, and the path holds 30 line breaks.
+		const command = `touch '.pi/x${"\n".repeat(30)}y'; ${make("tall-reason.txt")}`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			const text = packed(shown.flatMap((dialog) => dialog.text).join(""));
+			assert.ok(text.includes(packed(make("tall-reason.txt"))), JSON.stringify(shown, undefined, 1));
+			assert.ok(text.includes("Changestheagent'sownconfiguration"), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "tall-reason.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+});
+
+describe("a dialog that comes from elsewhere, on pi's own terminal of 80 columns by 24 rows", () => {
+	it("shows a subagent's question in pages that fit this screen, whatever the subagent knows of it", async () => {
+		// Twelve lines: more than this screen holds over its choices, fewer than a page where no screen is known.
+		const command = `${Array.from({ length: 11 }, (_, index) => `echo step-${index + 1}`).join("\n")}\n${make("from-agent.txt")}`;
+		const terminal = await startTerminal({
+			script: { lead: [{ tool: "agent", args: { agent: "general", name: "bg", task: "write the file" } }, { text: "done" }], bg: [{ tool: "bash", args: { command } }, { text: "written" }] },
+			columns: 80,
+			rows: 24,
+		});
+		try {
+			const shown = await approvePageByPage(terminal, "[bg] Autorisation requise");
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			const text = packed(shown.flatMap((dialog) => dialog.text).join(""));
+			for (let step = 1; step <= 11; step++) assert.ok(text.includes(`echostep-${step}`), `step ${step} was not on screen: ${JSON.stringify(shown, undefined, 1)}`);
+			assert.ok(text.includes(packed(make("from-agent.txt"))));
+			assert.equal(shown[shown.length - 1].choices[0], "Autoriser une fois");
+			assert.ok(await created(terminal, "from-agent.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("shows a question of the model that is taller than the screen in pages, its choices under the last", async () => {
+		const question = Array.from({ length: 30 }, (_, index) => `point ${index + 1} of the question`).join("\n");
+		const terminal = await startTerminal({
+			script: { lead: [{ tool: "ask_user", args: { question, options: [{ label: "first" }, { label: "second" }] } }, { text: "done" }] },
+			columns: 80,
+			rows: 24,
+		});
+		try {
+			const shown = await approvePageByPage(terminal, "point 1 of the question");
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			const text = packed(shown.flatMap((dialog) => [dialog.title, ...dialog.text]).join(""));
+			for (let point = 1; point <= 30; point++) assert.ok(text.includes(packed(`point ${point} of the question`)), `point ${point} was not on screen`);
+			assert.deepEqual(shown[shown.length - 1].choices.slice(0, 2), ["first", "second"]);
+			for (const dialog of shown.slice(0, -1)) assert.deepEqual(dialog.choices.slice(1), ["Annuler"]);
+		} finally {
+			terminal.close();
+		}
+	});
+});
+
+describe("a permission dialog on a terminal of 60 columns by 19 rows, the shortest that holds five choices", () => {
+	it("shows a command and the rule it offers one row a page, each with its choices", async () => {
+		const command = make("short-screen.txt");
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 60, rows: 19 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			assert.equal(shown[shown.length - 1].choices.length, 5);
+			for (const dialog of shown) assert.equal(dialog.text.filter((row) => row !== "").length, 1, JSON.stringify(dialog));
+			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "short-screen.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+});

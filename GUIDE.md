@@ -97,14 +97,24 @@ questions arrivent une à la fois : celle d'un subagent attend que tu aies répo
 ta session, et inversement, pour qu'une touche ne réponde jamais à une autre question que
 celle que tu lisais.
 
-Une commande trop longue pour tenir à l'écran est montrée sur plusieurs pages : « Suite »
-jusqu'à la dernière, la seule qui propose d'autoriser. Les pages sont taillées pour ton
-terminal, caractères larges compris. Rien n'est approuvé sans avoir été affiché en entier, et
-les caractères de contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au
-terminal : ceux d'une commande, mais aussi ceux du contenu d'une écriture ou d'un plan, que
-le dialogue reprend alors lui-même plutôt que de s'en remettre à l'affichage de pi. Une
-règle trop longue pour un choix est affichée avec la commande, et les choix disent « la règle
-proposée ».
+Une question trop haute pour tenir à l'écran est montrée sur plusieurs pages : « Suite »
+jusqu'à la dernière, la seule qui propose d'autoriser ; refuser reste possible à chaque
+page. C'est la session qui dessine le dialogue qui le découpe, pour l'écran qu'elle a :
+la question d'un subagent arrive entière et est paginée comme les tiennes, de même qu'une
+question de l'agent (`ask_user`) ou une confirmation, dont les pages proposent « Suite » ou
+« Annuler ». Dans le terminal de pi, les pages sont mesurées comme il les dessine : lignes
+repliées aux mots, caractères larges, rangées de la raison et des choix comptées, pour que
+les choix restent à l'écran sous ce qu'ils approuvent. Une raison de plus de trois rangées
+(un chemin qui contient des sauts de ligne) est paginée avec la commande, sous un titre
+court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choix tienne en
+entier : en dessous, agrandis la fenêtre avant de répondre. Un champ de saisie libre n'est
+pas paginé. Rien n'est approuvé sans avoir été affiché en entier, et les caractères de
+contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au terminal : ceux d'une
+commande, mais aussi ceux du contenu d'une écriture ou d'un plan, que le dialogue reprend
+alors lui-même plutôt que de s'en remettre à l'affichage de pi. Il en va de même de ce que
+pi-claw affiche hors dialogue : ses notifications, la liste de tâches, l'appel et le
+résultat d'un agent. Une règle trop longue pour un choix est affichée avec la commande, et
+les choix disent « la règle proposée ».
 
 ### Mode auto
 
@@ -126,11 +136,14 @@ pas lui parler.
   laisse passer.
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
-  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), le code que les réglages chargent
-  (`extensions`, `packages`…) avec le dossier où il se trouve, le script qu'un serveur MCP
-  lance, le shell et la commande npm nommés par les réglages, une extension passée par
-  `--extension`, le `node_modules` d'un projet qui a ses propres extensions, et les commandes
-  git qui réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`).
+  (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), tout chemin que `settings.json` ou
+  `mcp.json` mentionnent (les tiens et ceux du projet, sous n'importe quelle clé : une
+  extension, un paquet, le script ou le dossier de travail d'un serveur MCP, le shell, la
+  valeur d'une option ou d'une variable) — un fichier avec le dossier où il se trouve et les
+  modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient —, une
+  extension passée par `--extension`, tout `node_modules` d'un projet qui nomme du code, et
+  les commandes git qui réécrivent la configuration du dépôt (`git config`, `git remote`,
+  `git submodule`).
 - Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels

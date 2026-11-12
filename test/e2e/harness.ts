@@ -15,7 +15,7 @@ import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-wo
 import { AgentProcess } from "../../extensions/subagents/runner.ts";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PI_BINARY = path.join(REPO_ROOT, "node_modules", ".bin", "pi");
+export const PI_BINARY = path.join(REPO_ROOT, "node_modules", ".bin", "pi");
 const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
 const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
 
