@@ -19,8 +19,9 @@ get going. The user guide is `GUIDE.md` (French).
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
 | `test/*.test.ts` | unit tests of pure logic |
-| `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project (`task test:guarantee`, `task guarantee` at full size) |
-| `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts` |
+| `test/screen.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal |
+| `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
+| `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
 ## State (2026-11-12)
@@ -29,20 +30,23 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 655 unit tests, the 6 families of the guarantee
-tests, 107 real pi sessions); the 224 mutations of `test/mutations.mjs` killed (221 in one
-full pass, the last 3 each on its own after a fix to the runner and a split); pi-claw run inside pi-gui (permission dialog, a mode per
-thread kept across reload and restart, a subagent); the TUI driven through tmux (mode cycling, permission dialog and
-its pages, subagent rendering, and the round-3 fixes to what the screen shows); `pi mcp list` connecting Playwright; one search and one fetch
-through the web tools on the live network; `task egress`: no connection attempt at an
-interactive start, where pi alone makes six (pi.dev, the npm registry).
+Verified here: `task check` green (types, 695 unit tests, the 9 tests of the sampled
+guarantee suite and its 7 families in full, 122 real pi sessions of which 7 on a terminal
+under tmux); the 273 mutations of `test/mutations.mjs` killed (271 of 274 in one full pass;
+of the 3 left, one stood for a guard that a later one had made dead and went with it, two
+for tests that did not reach their guard and are killed since the tests were corrected);
+pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
+restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
+permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
+connecting Playwright; one search and one fetch through the web tools on the live network;
+`task egress`: no connection attempt at an interactive start, where pi alone makes six
+(pi.dev, the npm registry).
 
 Not verified, because no credentials were available:
 - the classifier prompt against a real model: only the plumbing is proven, with a scripted judge;
 - the logins and the model ids of the five subscriptions;
 - a real browser action through Playwright (the server connects and lists its tools);
 - typed classifier models (`classify()`), which no test reaches;
-- the options of `tree` in the read-only table: the parity test skips a program that is not installed;
 - pi-claw inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
 
 ## Locked decisions
@@ -191,6 +195,80 @@ Known and still open:
   that acts on the screen, one question at a time) were checked by rerunning the reviewers'
   tmux probes, not by a test of the suite: the suite drives pi over RPC.
 
+## Adversarial review, round 4 (2026-11-12)
+
+Three reviewers attacked what round 3 had rewritten. They were stopped before their final
+reports: files were vanishing from /tmp, which turned out to be the user reclaiming disk
+space that the debris of these tests had helped to fill. The round is what they had written
+down by then (`.scratch/rva4/<surface>/findings.txt`): 1 critical found twice, 6 high and 6
+medium on the product, 2 on the tests, each reproduced here, none refuted. Two of them were
+wider than reported. What it taught:
+
+- A test that runs what it generates must not have the user's rights. The guarantee tests
+  ran generated lines for real, cut off from the network only, and a mutation plants exactly
+  the defect that lets a destructive line through. They now run in a namespace (bwrap): the
+  file system read-only, /tmp private and in memory, no network; the runner refuses to start
+  outside it and nothing is left on disk.
+- A sample is not the guarantee. `task check` was green on one option line in nine and
+  failed in full (`du -L`). The gate runs every family in full, the suite a sample that
+  holds every option and every value. Pairs of options are a family of their own
+  (`git ls-files -o --eol`). A program of the table that is not installed is an error.
+- A decision that looked at the files holds only if nothing moves them, and the file tools
+  move them as a shell does. A shell line never shares a batch with a write or an edit, and
+  a glob at the start of a word is never taken for operands, whatever it matches now
+  (`./*` is).
+- A program that walks a tree has an option to follow the links it meets: du, find and ls
+  lost theirs.
+- A substitution starts a command wherever it stands: a parenthesis or a backquote ends the
+  word before it.
+- That a program does not run what it is fed is a property of the line, not of the program:
+  a shell anywhere on the line makes a here-string its script, and git takes configuration
+  from the environment, an included file or another exec path.
+- A relative path means what the working directory makes it mean: `-C`, `--directory` and
+  `--chdir` move it, and where it cannot be read off the line a path that may fall under a
+  deny rule goes to the user in every mode.
+- The mode a session starts in is state: it is written to the session, or a later start
+  with a looser flag undoes it.
+- A child starts as its caller did. The caller's own switches (`-e`, `--no-extensions`,
+  `--no-mcp`) are read from its command line, through lists that a test holds against
+  `pi --help`.
+- What names code cannot be listed by key: every path a settings or MCP file mentions is
+  protected, with what it imports and every `node_modules` under the root.
+- One access point beats a rule repeated at every site. Every dialog goes through `ask()`
+  and every notification through `notify()` of `shared/dialogs.ts`; tests read the sources
+  to keep it so.
+- The screen is an artifact, and round 3 had sized the pages of a dialog by a formula that a
+  probe happened not to fill: a full page overflowed a terminal of 24 rows even without the
+  word wrapping the reviewer found. Pages are measured with pi-tui's own wrapping, the rows
+  of the header and of the choices counted, against the rows pi's dialog takes, and
+  `test/e2e/terminal.e2e.ts` reads them back from a real screen.
+- A full mutation pass is where a test that never reached its guard shows. A format written
+  `--format=%(signature)` was stopped by its unquoted parenthesis before any grammar was
+  asked, and one way of naming code was answered by the guard next to it. It is also where a
+  guard that a later one made dead shows: that one went, with its mutation.
+- A dialog is paged by whoever draws it. The permission code paged its own question, so a
+  subagent paged for a screen it does not have and its question overflowed the session's
+  terminal, as did a tall `ask_user` question. `ask()` now gives dialogs that page what
+  they are given for the screen of the session; a subagent sends its question whole.
+- Text of a model reaches the terminal by more ways than a dialog. The reviewers found the
+  agent tool; the task list did the same in four places nobody had looked at.
+  `test/screen.test.ts` draws every tool that draws itself, with text that acts on a
+  terminal, and fails for a tool that has no sample.
+
+Known and still open:
+
+- What the reviewers had not reached when they were stopped: the rule files and the dialogs
+  of the engine, `asRun` against bash on generated lines, `copyTargets`, the tables.
+- pi draws by itself the call and the result of a tool that does not draw its own (bash,
+  write, `ask_user`, the web tools, `list_agents`): what a model writes there reaches the
+  terminal as pi writes it.
+- A terminal of fewer than 19 rows cannot hold a dialog with five choices. A free-text
+  dialog (`input`, `editor`) is not paged: under a title taller than the screen its field
+  is off screen. Pages are cut once, when the question opens: a terminal resized meanwhile
+  is not followed.
+- tmux, strace and bwrap come from the host, not from `devbox.json`. A sandbox of the e2e
+  tests stays in /tmp after the run (`pi-claw-e2e-*`).
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -229,6 +307,14 @@ Known and still open:
 - Inside such a program `process.execPath` is the program itself. `piInvocation` starts the `pi` on PATH there; it tells pi from a host by `PI_CODING_AGENT=true`, which every entry point of pi sets on its own process.
 - In RPC mode pi asks pi.dev for model catalogs before it loads any package: `extensions/offline.ts` is too late for a pi that another program starts. Subagents inherit the variable from the session that starts them.
 - The e2e harness sets `PI_OFFLINE=1` for every session; `test/e2e/egress.e2e.ts` removes it to see what would leave.
+- pi's select dialog takes 7 rows besides its title and its choices, pi keeps 3 lines under it and one row above it: a dialog that takes that row too is drawn without its bottom border. `AROUND_A_DIALOG` in `shared/visible.ts` is that count.
+- pi-tui's `Text` wraps at words and turns a tab into three spaces. A row count by width is wrong by up to a factor of two: `wrapTextWithAnsi`, which pi-tui exports, is the measure.
+- `ctx.ui.notify` and a component a tool returns write their text to the terminal as it is.
+- A test under tmux starts a server of its own (`-S` a socket in the sandbox, `-f /dev/null` so that no configuration of the user is read) and reads a screen once two captures agree.
+- An extension does nothing when it is loaded but register: a `Proxy` for `pi` that keeps the tools and the commands is enough to call them in a unit test. A tool that draws Markdown needs `initTheme()` first.
+- A file under /tmp may go while a run uses it: the user cleans /tmp. Missing files there are not a sign that something deleted them.
+- The end of a background agent's turn starts a turn of its caller. In an e2e script the caller's next step is taken by whichever comes first, that turn or the test's next prompt: a test whose outcome depends on the order holds it by a file the test writes, not by time. One such test failed once in a hundred runs, and the failure looked like the guard it tests giving way.
+- The mutation runner checks every test file it relies on before it mutates anything, and stops if one fails. A hundred runs of one test, four at a time (`xargs -P 4`), is how a failure in a hundred is caught.
 
 ## Working on it
 
@@ -239,3 +325,6 @@ Known and still open:
 - Anything that depends on pi's runtime gets an e2e test: script the model in the test, assert on files and dialogs.
 - Each guard needs a line in `test/mutations.mjs`. A test that was never seen red proves nothing.
 - Changing how subagents or permissions behave for the user means updating `GUIDE.md` and `skills/pi-claw/SKILL.md`.
+- A question goes through `ask()` and a notification through `notify()` of `shared/dialogs.ts`. A question is given whole, its header above the first blank line: the dialogs page it. A tool that draws its own call or result gets a sample in `CALLS` of `test/screen.test.ts`.
+- What a dialog shows on pi's own terminal is checked on a screen: add the case to `test/e2e/terminal.e2e.ts`.
+- A test that runs generated commands runs them through `test/guarantee/confined.ts`, never with the user's rights.
