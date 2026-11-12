@@ -47,6 +47,12 @@ export function canConfine(): boolean {
 	return spawnSync("bwrap", [...NAMESPACE, "strace", "-o", "/dev/null", "true"], { stdio: "ignore" }).status === 0;
 }
 
+/** Run a program inside the namespace, with what it reads on its input. */
+export function runProgramConfined(program: string, args: readonly string[], input = ""): { status: number | null; output: string } {
+	const run = spawnSync("bwrap", [...NAMESPACE, program, ...args], { cwd: REPO_ROOT, encoding: "utf8", input, maxBuffer: 64 * 1024 * 1024 });
+	return { status: run.status, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
+}
+
 /** Run node with these arguments inside the namespace, from the repository. */
 export function runConfined(args: readonly string[], options: { inherit?: boolean } = {}): { status: number | null; output: string } {
 	const run = spawnSync("bwrap", [...NAMESPACE, process.execPath, ...args], { cwd: REPO_ROOT, encoding: "utf8", stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });

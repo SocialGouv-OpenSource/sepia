@@ -1783,5 +1783,73 @@
 		"find": "\t\tif (!screen) return { title };",
 		"replace": "\t\treturn { title };",
 		"expect": "show a tall one page after page, the choices under the last only"
+	},
+	{
+		"name": "digits of any size in front of a redirection are a descriptor",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn digits.length <= 10 && Number(digits) <= LARGEST_DESCRIPTOR ? \"number\" : undefined;",
+		"replace": "\treturn \"number\";",
+		"expect": "takes digits in front of a redirection for a descriptor only as far as bash does"
+	},
+	{
+		"name": "digits that bash passes as an argument are dropped from the words judged",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn digits.length <= 10 && Number(digits) <= LARGEST_DESCRIPTOR ? \"number\" : undefined;",
+		"replace": "\treturn \"number\";",
+		"expect": "gives a program the words bash passes it",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "the largest descriptor is taken one bit too large",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const LARGEST_DESCRIPTOR = 2147483647;",
+		"replace": "const LARGEST_DESCRIPTOR = 4294967295;",
+		"expect": "takes digits in front of a redirection for a descriptor only as far as bash does"
+	},
+	{
+		"name": "a descriptor written with leading zeros is an argument",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tconst digits = word.replace(/^0+(?=[0-9])/, \"\");",
+		"replace": "\tconst digits = word;",
+		"expect": "gives a program the words bash passes it",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "a variable that is to receive a descriptor is passed as a word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (DESCRIPTOR_VARIABLE.test(word)) return \"variable\";\n",
+		"replace": "",
+		"expect": "passes no word for a variable that is to receive a descriptor, and does not take the line for read-only"
+	},
+	{
+		"name": "a variable in front of a redirection is among the words judged",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (DESCRIPTOR_VARIABLE.test(word)) return \"variable\";\n",
+		"replace": "",
+		"expect": "gives a program the words bash passes it",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "a line that opens a descriptor under a name is read-only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (names === \"variable\") opaque.add(\"named descriptor\");\n",
+		"replace": "",
+		"expect": "is not taken for harmless when bash opens a descriptor under a name it assigns",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "a descriptor opened under a name leaves a line of table commands read-only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (names === \"variable\") opaque.add(\"named descriptor\");\n",
+		"replace": "",
+		"expect": "passes no word for a variable that is to receive a descriptor, and does not take the line for read-only"
 	}
 ]

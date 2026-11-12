@@ -51,6 +51,36 @@ describe("where bash ends a command", () => {
 		assert.equal(analyzeBash("ls 2>/dev/null").segments.length, 1);
 	});
 
+	it("takes digits in front of a redirection for a descriptor only as far as bash does", () => {
+		// Beyond the largest descriptor the digits are an argument: the directory is moved, the file written.
+		assert.deepEqual(words("mv deploy 4294967296>/dev/null"), ["mv", "deploy", "4294967296"]);
+		assert.deepEqual(words("mv deploy 2147483648>/dev/null"), ["mv", "deploy", "2147483648"]);
+		assert.deepEqual(words("ls 2147483647>/dev/null"), ["ls"]);
+		assert.deepEqual(words("ls 0002>/dev/null"), ["ls"]);
+		assert.equal(action("acceptEdits", "mv deploy d2"), "deny");
+		assert.equal(action("acceptEdits", "mv deploy 4294967296>/dev/null"), "deny");
+		assert.equal(action("plan", "uniq data.txt 4294967296>/dev/null"), "deny");
+		assert.equal(action("plan", "git branch 4294967296>/dev/null"), "deny");
+		assert.equal(action("plan", "git status 2>/dev/null"), "allow");
+	});
+
+	it("passes no word for a variable that is to receive a descriptor, and does not take the line for read-only", () => {
+		// bash runs `printf -v 'a[$(...)]' x`, which evaluates the subscript.
+		assert.deepEqual(words("printf {x}>/dev/null -v 'a[$(touch PWNED)]' x"), ["printf", "-v", "a[$(touch PWNED)]", "x"]);
+		assert.equal(action("plan", "printf {x}>/dev/null -v 'a[$(touch PWNED)]' x"), "deny");
+		assert.equal(action("plan", "printf -v 'a[$(touch PWNED)]' x"), "deny");
+		assert.ok(analyzeBash("cat {fd}<&0 data.txt").opaque.includes("named descriptor"));
+		assert.equal(action("plan", "cat {fd}<data.txt"), "deny");
+		// A deny rule on a command is met whatever stands between its words.
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		assert.equal(action("bypass", "pi auth print-api-key", rules), "deny");
+		assert.equal(action("bypass", "pi {x}>/dev/null auth print-api-key", rules), "deny");
+		// Quoted, escaped or not a name, the braces are an argument.
+		assert.deepEqual(words("echo '{x}'>/dev/null"), ["echo", "{x}"]);
+		assert.deepEqual(words("echo {1}>/dev/null"), ["echo", "{1}"]);
+		assert.deepEqual(analyzeBash("echo {1}>/dev/null").opaque, []);
+	});
+
 	it("keeps a here-string as input that a program may run", () => {
 		assert.deepEqual(analyzeBash("bash <<< 'git push'").embedded, ["git push"]);
 		assert.deepEqual(analyzeBash("cat <<< hello").opaque, []);

@@ -39,6 +39,23 @@ const OPERATOR_CHARACTER = /[|&<>;()]/;
 /** What may stand between braces without making them an expansion: `@{u}`, `stash@{0}`, `HEAD@{2.days.ago}`. */
 const PLAIN_BRACE_CONTENT = /[A-Za-z0-9_.:-]/;
 
+/** The largest number bash takes for a file descriptor: more digits than that are an argument like any other. */
+const LARGEST_DESCRIPTOR = 2147483647;
+/** `{name}` or `{name[subscript]}`: the variable bash assigns the number of a descriptor it opens. */
+const DESCRIPTOR_VARIABLE = /^\{[A-Za-z_][A-Za-z0-9_]*(?:\[.*\])?\}$/;
+
+/**
+ * What an unquoted word glued in front of a redirection operator is to bash, when it is not
+ * an argument: the number of the descriptor the redirection applies to, or the variable that
+ * is to receive one. In both cases the program is not passed the word.
+ */
+function descriptorIn(word: string): "number" | "variable" | undefined {
+	if (DESCRIPTOR_VARIABLE.test(word)) return "variable";
+	if (!/^[0-9]+$/.test(word)) return undefined;
+	const digits = word.replace(/^0+(?=[0-9])/, "");
+	return digits.length <= 10 && Number(digits) <= LARGEST_DESCRIPTOR ? "number" : undefined;
+}
+
 /** Split a command line into simple commands and flag constructs that hide its effect. */
 export function analyzeBash(command: string): BashAnalysis {
 	const segments: string[][] = [];
@@ -218,11 +235,18 @@ export function analyzeBash(command: string): BashAnalysis {
 		}
 		if (char === "<" || char === ">" || (char === "&" && next === ">")) {
 			const operator = (REDIRECTION.exec(command.slice(index, index + 3)) as RegExpExecArray)[0];
-			// `2>file`: digits right before the operator are the descriptor it applies to. Not
-			// before `&>`, which takes none: `1&>file` runs a command named `1`.
-			if (hasWord && !wordQuoted && /^[0-9]+$/.test(word) && !operator.startsWith("&")) {
+			// `2>file`: what stands right before the operator may be the descriptor it applies
+			// to, and then bash passes no word for it. Not before `&>`, which takes none:
+			// `1&>file` runs a command named `1`.
+			const names = hasWord && !wordQuoted && !operator.startsWith("&") ? descriptorIn(word) : undefined;
+			if (names !== undefined) {
+				// `{name}>file` opens a descriptor and assigns its number to the variable; a
+				// subscript in the name is evaluated. Nothing of that is read-only.
+				if (names === "variable") opaque.add("named descriptor");
 				word = "";
 				hasWord = false;
+				wordHasGlob = false;
+				previousUnquoted = "";
 			} else {
 				endWord();
 			}
