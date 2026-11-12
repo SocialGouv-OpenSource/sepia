@@ -2327,8 +2327,8 @@
 	{
 		"name": "a built-in tool written in another case is a tool of its own",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn BUILT_IN_TOOLS.has(lower) ? lower : name;",
-		"replace": "\treturn /^[A-Z][A-Za-z]*$/.test(name) && BUILT_IN_TOOLS.has(lower) ? lower : name;",
+		"find": "\treturn /^[A-Z][A-Za-z]*$/.test(name) || BUILT_IN_TOOLS.has(lower) ? lower : name;",
+		"replace": "\treturn /^[A-Z][A-Za-z]*$/.test(name) ? lower : name;",
 		"expect": "names its tool however the name is written, so that it protects what it says"
 	},
 	{
@@ -2358,5 +2358,75 @@
 		"find": "\t\tif (pattern !== pattern.trim() || /\\s:\\*$/.test(pattern)) refuse(",
 		"replace": "\t\tif (false) refuse(",
 		"expect": "is refused when a blank makes its command pattern match nothing"
+	},
+	{
+		"name": "a name its loader completes is not looked for",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (completed !== undefined) return { place: realOrSelf(completed), directory: false, missing: false };\n",
+		"replace": "",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a variable pi replaces in a configuration is read as written",
+		"file": "extensions/permissions/index.ts",
+		"find": "const replaced = strings.flatMap((text) => [text, text.replace(/\\$\\{(\\w+)\\}|\\$(\\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? \"\"] ?? \"\")]);",
+		"replace": "const replaced = strings;",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "what a folder named as code starts from is not followed",
+		"file": "extensions/permissions/index.ts",
+		"find": ", ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));",
+		"replace": ");",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "what an extension pi finds by itself imports is an ordinary file",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t...[path.join(projectDir, \"extensions\"), path.join(agentDir, \"extensions\")].flatMap(discoveredExtensions).flatMap((entry) => moduleAt(entry, root)),\n",
+		"replace": "",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a module named with dots is not looked for as a file",
+		"file": "extensions/permissions/index.ts",
+		"find": "...(/^[A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)+$/.test(word) ? [`${path.join(base, ...word.split(\".\"))}.py`, path.join(base, ...word.split(\".\"), \"__init__.py\")] : []),",
+		"replace": "",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a folder a server is only given to work on is taken for its code",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\telse if (worksOn.has(word)) continue;\n",
+		"replace": "",
+		"expect": "asks before a write to any of it, however the configuration names it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the packages of a project count only when a word of its configuration is a path",
+		"file": "extensions/permissions/index.ts",
+		"find": "[\"extensions\", \"settings.json\", \"mcp.json\"].some((name) => existsSync(path.join(projectDir, name)))",
+		"replace": "existsSync(path.join(projectDir, \"extensions\"))",
+		"expect": "is asked about before it is written, though no word of the configuration is a path",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
 	}
 ]

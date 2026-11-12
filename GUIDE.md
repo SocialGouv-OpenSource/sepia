@@ -140,10 +140,18 @@ pas lui parler.
   `mcp.json` mentionnent (les tiens et ceux du projet, sous n'importe quelle clé : une
   extension, un paquet, le script ou le dossier de travail d'un serveur MCP, le shell, la
   valeur d'une option ou d'une variable) — un fichier avec le dossier où il se trouve et les
-  modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient —, une
-  extension passée par `--extension`, tout `node_modules` d'un projet qui nomme du code, et
-  les commandes git qui réécrivent la configuration du dépôt (`git config`, `git remote`,
-  `git submodule`).
+  modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient et ce que
+  son `index` ou son `package.json` fait démarrer —, les extensions que pi trouve seul
+  (`.pi/extensions/`) avec ce qu'elles importent, une extension passée par `--extension`,
+  tout `node_modules` d'un projet qui configure pi, et les commandes git qui réécrivent la
+  configuration du dépôt (`git config`, `git remote`, `git submodule`). Un nom est lu comme
+  son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`, `python3 -m
+  a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Deux limites :
+  un dossier donné à un serveur MCP *après* le programme qu'il lance (`serveur-de-fichiers
+  src`) est ce sur quoi il travaille, pas son code, et reste libre ; et ce qu'un programme
+  charge de lui-même (import dynamique, greffons lus dans un dossier) n'est pas suivi. Si
+  ton serveur charge du code depuis un dossier du projet, ajoute une règle `ask` sur ce
+  dossier (`edit(greffons/**)`).
 - Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
@@ -172,10 +180,13 @@ des identifiants ; à défaut, le modèle de la session.
 | `bash(npm run *)` | glob sur une commande simple |
 | `read(~/notes/**)` | lecture : `read`, `grep`, `find`, `ls` |
 | `edit(src/**)` | écriture : `edit`, `write` |
-| `mcp__playwright__*` | outils par nom |
+| `mcp__playwright__*` | outils par nom (n'autorise jamais `bash` ni un outil de fichier : ceux-là ont leurs propres règles) |
 | `web_fetch(domain:pi.dev)` | domaine d'un outil qui prend une URL |
 
-`deny` l'emporte sur `ask`, qui l'emporte sur `allow`.
+`deny` l'emporte sur `ask`, qui l'emporte sur `allow`. Le nom d'un outil intégré s'écrit
+comme tu veux (`read`, `Read`, `glob`, `WebFetch` désignent bien l'outil) ; un motif de
+commande qu'un blanc rendrait inopérant (`bash(rm :*)`) est signalé au chargement, comme un
+motif de chemin invalide.
 
 - Sur une ligne composée (`a && b`, `a | b`), chaque commande doit être couverte par une règle
   `allow` ou être une commande en lecture seule ; une ligne qui masque ce qu'elle exécute

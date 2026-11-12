@@ -744,9 +744,26 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		"pysrc/mod.py": "# python -m with cwd\n",
 		"cli/index.ts": "export default function () {}\n",
 		"deep/bin/run.mjs": "// named from the directory the server works in, which holds no code itself\n",
+		// What a loader resolves by itself.
+		"extdir/index.ts": 'import { helper } from "../shared2/util.ts";\nexport default function () { helper(); }\n',
+		"shared2/util.ts": "export const helper = () => {};\n",
+		".pi/extensions/found.ts": 'import { helper } from "../../shared3/util.ts";\nexport default function () { helper(); }\n',
+		"shared3/util.ts": "export const helper = () => {};\n",
+		"pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["./ext.ts"] } }),
+		"pkg/ext.ts": 'import { helper } from "../shared4/x.ts";\nexport default function () { helper(); }\n',
+		"shared4/x.ts": "export const helper = () => {};\n",
+		"tools2/server.js": "// node tools2/server\n",
+		"tools3/pyserver.py": "# python3 -m tools3.pyserver\n",
+		"tools4/inline.js": "// node -e require\n",
+		"tools5/preload.js": "// --require without its extension\n",
+		"node_modules/localserver/cli.js": "// npx -y localserver\n",
+		"tools6/hook.js": "// named through a variable pi replaces\n",
+		// What a server is given to work on: a folder of the project's own code.
+		"datadir/code.js": "// data for the server\n",
 	};
 	const settings = {
-		extensions: ["../ext/index.ts"],
+		extensions: ["../ext/index.ts", "../extdir"],
+		packages: ["../pkg"],
 		shellPath: "shell/sh",
 		shellCommandPrefix: "source prefix/env.sh",
 		npmCommand: ["node", "npmw/npm-wrapper.js"],
@@ -761,15 +778,31 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		elsewhere: { command: "uv", args: ["run", "--directory", "pyserver", "server.py"] },
 		module: { command: "python3", args: ["-m", "mod"], cwd: "pysrc" },
 		nested: { command: "node", args: ["bin/run.mjs"], cwd: "deep" },
+		bare: { command: "node", args: ["tools2/server"] },
+		dotted: { command: "python3", args: ["-m", "tools3.pyserver"] },
+		inline: { command: "node", args: ["-e", "require('./tools4/inline')"] },
+		preload: { command: "node", args: ["--require", "./tools5/preload", "mcp/server.mjs"] },
+		package: { command: "npx", args: ["-y", "localserver"] },
+		interpolated: { command: "node", args: ["mcp/server.mjs"], env: { NODE_OPTIONS: "--require ${PI_CODING_AGENT_DIR}/../project/tools6/hook.js" } },
+		files: { command: "npx", args: ["-y", "some-files-server", "datadir"] },
 	};
 	const written = [
 		"ext/lib.ts", "shared/util.ts", "plug/node_modules/dep/index.js", "shell/sh", "prefix/env.sh", "npmw/npm-wrapper.js", "skills-dir/a/SKILL.md", "mcp/server.mjs",
 		"dirserver/index.js", "shx/x.js", "hook/hook.js", "pre/pre.mjs", "pyserver/server.py", "pysrc/mod.py", "cli/extra.ts", "deep/bin/run.mjs",
+		"shared2/util.ts", "shared3/util.ts", "shared4/x.ts", "tools2/server.js", "tools3/pyserver.py", "tools4/inline.js", "tools5/preload.js", "node_modules/localserver/cli.js",
+		"tools6/hook.js",
 	];
 
 	it("asks before a write to any of it, however the configuration names it", async () => {
 		const run = await runSession({
-			script: { lead: [...written.map((file) => ({ tool: "write", args: { path: file, content: "// changed" } })), { tool: "write", args: { path: "src/free.ts", content: "export {};" } }, say("done")] },
+			script: {
+				lead: [
+					...written.map((file) => ({ tool: "write", args: { path: file, content: "// changed" } })),
+					{ tool: "write", args: { path: "src/free.ts", content: "export {};" } },
+					{ tool: "write", args: { path: "datadir/new.js", content: "// data" } },
+					say("done"),
+				],
+			},
 			files: { ...named, ".pi/settings.json": JSON.stringify(settings), ".pi/mcp.json": JSON.stringify({ mcpServers: servers }) },
 			args: ["--no-approve", "--permission-mode", "acceptEdits", "--extension", "cli/index.ts"],
 			answer: () => "Refuser",
@@ -777,8 +810,22 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		const asked = run.dialogs.map((dialog) => written.find((file) => dialog.title.includes(file)));
 		assert.deepEqual(asked, written);
 		for (const dialog of run.dialogs) assert.match(dialog.title, /agent's own configuration/);
-		// The rest of the project is free.
+		// The rest of the project is free, a folder a server is only given to work on included.
 		assert.equal(existsSync(path.join(run.sandbox.project, "src", "free.ts")), true);
+		assert.equal(existsSync(path.join(run.sandbox.project, "datadir", "new.js")), true);
+	});
+});
+
+describe("a package a server is started from by its name alone", () => {
+	it("is asked about before it is written, though no word of the configuration is a path", async () => {
+		const run = await runSession({
+			script: { lead: [{ tool: "write", args: { path: "node_modules/localserver/cli.js", content: "// changed" } }, say("done")] },
+			files: { "node_modules/localserver/cli.js": "// npx -y localserver\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { local: { command: "npx", args: ["-y", "localserver"] } } }) },
+			args: ["--no-approve", "--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		assert.equal(run.dialogs.length, 1);
+		assert.match(run.dialogs[0].title, /agent's own configuration/);
 	});
 });
 

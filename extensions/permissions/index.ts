@@ -332,9 +332,33 @@ export default function (pi: ExtensionAPI) {
 			else if (isRecord(value)) Object.values(value).forEach(collect);
 		};
 		collect(config);
-		const words = [...new Set(strings.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
+		// pi replaces `${NAME}` and `$NAME` by the variable of its environment: both readings are kept.
+		const replaced = strings.flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
+		const words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
 			(word) => word !== "" && word.length < 1024 && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(word) && !/^[!+-]/.test(word),
 		);
+		// What a server is given after the program it runs is what it works on: a folder
+		// there is the project's own, not code of the server. A folder a server loads code
+		// from by itself is not known to be one.
+		const worksOn = new Set<string>();
+		const servers = (value: unknown): void => {
+			if (Array.isArray(value)) value.forEach(servers);
+			if (!isRecord(value)) return;
+			if (typeof value.command === "string" && Array.isArray(value.args)) {
+				const args: unknown[] = value.args;
+				let program = false;
+				args.forEach((arg, index) => {
+					if (typeof arg !== "string" || arg.startsWith("-")) return;
+					// What follows an option may be its value: it is not taken for something to work on.
+					const before = index > 0 ? args[index - 1] : undefined;
+					if (typeof before === "string" && before.startsWith("-") && !before.includes("=") && before !== "-y" && before !== "--yes") return;
+					if (program) worksOn.add(arg);
+					program = true;
+				});
+			}
+			Object.values(value).forEach(servers);
+		};
+		if (!everyDirectory) servers(config);
 		const at = (word: string, base: string): { place: string; directory: boolean; missing: boolean } | undefined => {
 			let place: string;
 			try {
@@ -351,6 +375,12 @@ export default function (pi: ExtensionAPI) {
 				stats = undefined;
 			}
 			if (stats) return { place, directory: stats.isDirectory(), missing: false };
+			// A name its loader completes: node adds an extension, python reads `a.b` as `a/b.py`.
+			const completed = [
+				...[".js", ".mjs", ".cjs", ".ts", ".mts", ".json", ".py"].map((extension) => `${place}${extension}`),
+				...(/^[A-Za-z_][\w]*(?:\.[A-Za-z_][\w]*)+$/.test(word) ? [`${path.join(base, ...word.split("."))}.py`, path.join(base, ...word.split("."), "__init__.py")] : []),
+			].find((candidate) => isFile(candidate));
+			if (completed !== undefined) return { place: realOrSelf(completed), directory: false, missing: false };
 			// Written as a path and not there, or not to be looked at: the file that would be loaded once it is.
 			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
 		};
@@ -365,10 +395,49 @@ export default function (pi: ExtensionAPI) {
 				if (!found || wide(found.place)) continue;
 				if (found.missing) globs.push(found.place, `${found.place}/**`);
 				else if (!found.directory) globs.push(...moduleAt(found.place, root));
-				else if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`);
+				else if (worksOn.has(word)) continue;
+				else if (everyDirectory || holdsCode(found.place)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));
 			}
 		}
 		return [...new Set(globs)];
+	}
+
+	const isFile = (place: string): boolean => {
+		try {
+			return statSync(place, { throwIfNoEntry: false })?.isFile() === true;
+		} catch {
+			return false;
+		}
+	};
+
+	/** The files pi or node start from in a directory: its index, and what its package.json names. */
+	function entriesOf(directory: string): string[] {
+		const found = ["index.ts", "index.js", "index.mjs", "index.cjs"].map((name) => path.join(directory, name)).filter(isFile);
+		const manifest = jsonObject(path.join(directory, "package.json"));
+		if (manifest) {
+			const named: unknown[] = [
+				manifest.main,
+				...(typeof manifest.bin === "string" ? [manifest.bin] : Object.values(isRecord(manifest.bin) ? manifest.bin : {})),
+				...(isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions) ? manifest.pi.extensions : []),
+			];
+			for (const entry of named) if (typeof entry === "string" && isFile(path.resolve(directory, entry))) found.push(path.resolve(directory, entry));
+		}
+		return found.map((entry) => realOrSelf(entry));
+	}
+
+	/** Every extension pi finds by itself in a folder of extensions: a file, or what a folder there starts from. */
+	function discoveredExtensions(directory: string): string[] {
+		let names: string[];
+		try {
+			names = readdirSync(directory);
+		} catch {
+			return [];
+		}
+		return names.flatMap((name) => {
+			const place = path.join(directory, name);
+			if (isFile(place)) return /\.[cm]?[jt]s$/.test(name) ? [realOrSelf(place)] : [];
+			return entriesOf(place);
+		});
 	}
 
 	/** A module pi loads, with the modules it imports by a relative path, each with its folder. */
@@ -433,9 +502,12 @@ export default function (pi: ExtensionAPI) {
 			...pathsMentionedIn(path.join(agentDir, "mcp.json"), [root, ctx.cwd, agentDir], root, false),
 			...projectResources,
 			...extensionsOnCommandLine(ctx.cwd, root),
+			// The extensions pi finds by itself import code too, from anywhere in the project.
+			...[path.join(projectDir, "extensions"), path.join(agentDir, "extensions")].flatMap(discoveredExtensions).flatMap((entry) => moduleAt(entry, root)),
 			// What the project's own code imports from a dependency is code pi runs too, from
-			// whichever node_modules stands between that code and the root.
-			...(projectResources.length > 0 || existsSync(path.join(projectDir, "extensions")) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),
+			// whichever node_modules stands between that code and the root; so is a package
+			// that a server is started from by its name alone.
+			...(projectResources.length > 0 || ["extensions", "settings.json", "mcp.json"].some((name) => existsSync(path.join(projectDir, name))) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),

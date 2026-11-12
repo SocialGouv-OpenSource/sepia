@@ -64,7 +64,8 @@ const BUILT_IN_TOOLS: ReadonlySet<string> = new Set(["read", "edit", "write", "g
 export function canonicalToolName(name: string): string {
 	const lower = name.toLowerCase();
 	if (Object.hasOwn(TOOL_ALIASES, lower)) return TOOL_ALIASES[lower];
-	return BUILT_IN_TOOLS.has(lower) ? lower : name;
+	// A capitalised word is Claude Code's way of writing a tool that pi names in lower case.
+	return /^[A-Z][A-Za-z]*$/.test(name) || BUILT_IN_TOOLS.has(lower) ? lower : name;
 }
 
 export function parseRule(raw: string): Rule {
