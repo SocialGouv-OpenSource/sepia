@@ -2442,5 +2442,35 @@
 		"find": "isValidMemberName(member.name) && file === `${member.name}.json`",
 		"replace": "isValidMemberName(member.name)",
 		"expect": "does not take a member's name from what its file says: a file another agent rewrote names nobody"
+	},
+	{
+		"name": "a question of a subagent is put behind a change its mode allowed",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (isSubagent() && !meta.internal && slow && [...inFlight.values()].some((other) => other.unasked && other.change !== \"nothing\")) {\n\t\t\treturn { block: true, reason: ASKED_BEHIND_AN_UNASKED_CHANGE };\n\t\t}\n",
+		"replace": "",
+		"expect": "runs the change at once: the call that needs an answer is sent back to be asked alone",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a call a person approved keeps the next question of a subagent from being asked",
+		"file": "extensions/permissions/index.ts",
+		"find": "some((other) => other.unasked && other.change !== \"nothing\")",
+		"replace": "some((other) => other.change !== \"nothing\")",
+		"expect": "leaves together the calls a person answers one after the other",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a read the mode allowed keeps a question of a subagent from being asked",
+		"file": "extensions/permissions/index.ts",
+		"find": "some((other) => other.unasked && other.change !== \"nothing\")",
+		"replace": "some((other) => other.unasked)",
+		"expect": "asks at once when what waits changes nothing",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
 	}
 ]

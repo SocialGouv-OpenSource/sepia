@@ -1219,3 +1219,85 @@ describe("a git directory the session wrote under another name, entered by a sub
 		assert.equal(existsSync(path.join(run.sandbox.project, "RAN-BY-GIT")), false);
 	});
 });
+
+describe("a subagent's message that holds a change allowed without a question and a call that needs one", () => {
+	// pi decides every call of a message before it runs any. A change that was allowed by
+	// the mode would wait for the answer to the other call, and run after it under a mode
+	// its caller may have left meanwhile.
+	it("runs the change at once: the call that needs an answer is sent back to be asked alone", async () => {
+		let changedWhenAsked: boolean | undefined;
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", task: "write, then read" }), say("done")],
+				"general-1": [
+					{ calls: [{ tool: "write", args: { path: "early.txt", content: "x" } }, { tool: "read", args: { path: "/etc/hostname" } }] },
+					{ tool: "read", args: { path: "/etc/hostname" } },
+					say("read"),
+				],
+			},
+		});
+		const titles: string[] = [];
+		const session = new Session(
+			sandbox,
+			(request) => {
+				titles.push(request.title.split("\n")[0]);
+				changedWhenAsked ??= existsSync(path.join(sandbox.project, "early.txt"));
+				return "Refuser";
+			},
+			["--permission-mode", "acceptEdits"],
+		);
+		try {
+			await session.prompt("go");
+			assert.deepEqual(titles, ["[general-1] Autorisation requise — Reads outside the workspace"]);
+			assert.equal(changedWhenAsked, true, "the write was still waiting when the question opened");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("asks at once when what waits changes nothing", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", task: "read two files" }), say("done")],
+				"general-1": [{ calls: [{ tool: "read", args: { path: "notes.txt" } }, { tool: "read", args: { path: "/etc/hostname" } }] }, say("read")],
+			},
+			files: { "notes.txt": "x" },
+		});
+		const titles: string[] = [];
+		const session = new Session(
+			sandbox,
+			(request) => {
+				titles.push(request.title.split("\n")[0]);
+				return "Refuser";
+			},
+			["--permission-mode", "acceptEdits"],
+		);
+		try {
+			await session.prompt("go");
+			assert.deepEqual(titles, ["[general-1] Autorisation requise — Reads outside the workspace"]);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("leaves together the calls a person answers one after the other", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [agent({ agent: "general", task: "write two files" }), say("done")],
+				"general-1": [{ calls: [{ tool: "write", args: { path: "one.txt", content: "1" } }, { tool: "write", args: { path: "two.txt", content: "2" } }] }, say("written")],
+			},
+		});
+		const titles: string[] = [];
+		const session = new Session(sandbox, (request) => {
+			titles.push(request.title.split("\n")[0]);
+			return "Autoriser une fois";
+		});
+		try {
+			await session.prompt("go");
+			assert.equal(titles.length, 2, JSON.stringify(titles));
+			assert.equal(existsSync(path.join(sandbox.project, "one.txt")) && existsSync(path.join(sandbox.project, "two.txt")), true);
+		} finally {
+			await session.close();
+		}
+	});
+});

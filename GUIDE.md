@@ -366,7 +366,9 @@ inconnus et les fichiers illisibles (qui n'empêchent plus pi de démarrer).
 
 Un subagent reste dans le cadre de la session : son répertoire de travail est dans le projet,
 il n'a aucun outil que la session n'a pas, il applique les règles du projet, et si tu durcis le
-mode en cours de route il le suit aussitôt, même lancé en arrière-plan. S'il ne peut plus lire
+mode en cours de route il le suit aussitôt, même lancé en arrière-plan : dès son appel
+suivant, et sans qu'un changement déjà autorisé reste en attente derrière une question
+(l'appel qui demande ton accord est alors renvoyé à l'agent, qui le repose seul). S'il ne peut plus lire
 le mode de la session, il passe en lecture seule, et tu en es averti. Les autorisations
 « pour la session » ne lui sont transmises que pour la session en cours, pas après `/new`.
 

@@ -112,6 +112,8 @@ const WRITE_WITH_SHELL =
 	"A shell command was sent in the same batch and was checked against the files as they were. This call changes files, so it did not run. Send it again once the command has finished.";
 const BEHIND_A_CHANGE =
 	"A shell command that changes state was sent in the same batch. This call was checked before that command ran, so the check may no longer hold. Send it again once the command has finished.";
+const ASKED_BEHIND_AN_UNASKED_CHANGE =
+	"This call needs a decision, and a call of the same message that changes something was already allowed without one and waits for it. Send this call again in a message of its own.";
 
 /** The files pi loads as instructions from the project and its parent directories. */
 const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
@@ -211,7 +213,7 @@ export default function (pi: ExtensionAPI) {
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
 	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
-	const inFlight = new Map<string, { change: Change; shell: boolean }>();
+	const inFlight = new Map<string, { change: Change; shell: boolean; unasked: boolean }>();
 	/** What this conversation keeps across /new, /resume and /reload. Set when the session starts. */
 	let state: SessionState = { mode: undefined, sessionAllow: [], teamDir: undefined };
 	const sessionAllow: Rule[] = [];
@@ -817,9 +819,17 @@ export default function (pi: ExtensionAPI) {
 			if (change === "files" && pending.some((other) => other.shell)) return { block: true, reason: WRITE_WITH_SHELL };
 		}
 
+		// A subagent follows the mode of its caller, which may be tightened at any moment. A
+		// change the mode allowed without a question must not wait for an answer to another
+		// call of the same message: it would run after that answer, under a mode since left.
+		const slow = decision.action === "ask" || decision.action === "classify" || lockdown;
+		if (isSubagent() && !meta.internal && slow && [...inFlight.values()].some((other) => other.unasked && other.change !== "nothing")) {
+			return { block: true, reason: ASKED_BEHIND_AN_UNASKED_CHANGE };
+		}
+
 		// Pending from before any question is put: a call that is decided while this one waits
 		// for its answer must find it there.
-		if (!meta.internal) inFlight.set(event.toolCallId, { change, shell });
+		if (!meta.internal) inFlight.set(event.toolCallId, { change, shell, unasked: !slow });
 		let outcome: ToolCallEventResult | undefined;
 		if (lockdown && !meta.internal && decision.action !== "ask") {
 			outcome = await askUser(ctx, call, `${decision.reason}; the permission file is invalid, so every action is confirmed`, undefined);
