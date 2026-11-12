@@ -152,20 +152,23 @@ export function createSandbox(): Sandbox {
 /** Every file under a directory, links not followed, with its content when it is a regular file. */
 export function snapshot(directory: string): Map<string, string> {
 	const found = new Map<string, string>();
-	const visit = (current: string) => {
-		for (const name of readdirSync(current)) {
-			const target = path.join(current, name);
+	// A name is read as the bytes it is: one that is not valid text has no string that opens it.
+	const visit = (current: Buffer, shown: string) => {
+		for (const name of readdirSync(current, { encoding: "buffer" })) {
+			const target = Buffer.concat([current, Buffer.from("/"), name]);
+			const text = name.toString("utf8");
+			const label = path.join(shown, Buffer.from(text, "utf8").equals(name) ? text : name.toString("latin1"));
 			const stats = lstatSync(target);
 			if (stats.isDirectory()) {
-				found.set(target, "directory");
-				visit(target);
+				found.set(label, "directory");
+				visit(target, label);
 			} else if (stats.isSymbolicLink()) {
-				found.set(target, "link");
+				found.set(label, "link");
 			} else {
-				found.set(target, readFileSync(target, "latin1"));
+				found.set(label, readFileSync(target, "latin1"));
 			}
 		}
 	};
-	if (existsSync(directory)) visit(directory);
+	if (existsSync(directory)) visit(Buffer.from(directory), directory);
 	return found;
 }

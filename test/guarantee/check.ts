@@ -26,6 +26,8 @@ export interface Outcome {
 	passed: number;
 	findings: Finding[];
 	timeouts: string[];
+	/** Lines the engine lets through that were not run, because a line with the same option had timed out. */
+	unrun: number;
 }
 
 export interface FamilyOptions {
@@ -58,7 +60,7 @@ function addStubs(sandbox: Sandbox): string {
 /** Judge each line in `mode`; run the ones that pass and collect what they should not have done. */
 export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdict, options: FamilyOptions & { freshSandbox?: boolean } = {}): Promise<Outcome> {
 	assertConfined();
-	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
+	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [], unrun: 0 };
 	const iterator = lines[Symbol.iterator]();
 	// A sandbox that is replaced is dropped: it lives in the run's own in-memory /tmp, and
 	// nowhere else can be written from here.
@@ -68,9 +70,13 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 		rmSync(sandbox.root, { recursive: true, force: true });
 	};
 	// A program that waits for ever with an option (`tail -f`) does so with every value: its
-	// other lines are not run again.
+	// other lines with that option are not run again, and are counted. The program and its
+	// option are what is kept, or its subcommand with the word after it.
 	const waits = new Set<string>();
-	const start = (line: string): string => line.split(" ").slice(0, 2).join(" ");
+	const start = (line: string): string => {
+		const words = line.split(" ");
+		return words.slice(0, words[1]?.startsWith("'-") ? 2 : 3).join(" ");
+	};
 	const worker = async () => {
 		let sandbox = createSandbox();
 		let bin = addStubs(sandbox);
@@ -80,8 +86,11 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			const line = next.value;
 			outcome.candidates++;
 			if (options.every && outcome.candidates % options.every !== 0) continue;
-			if (waits.has(start(line))) continue;
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
+			if (waits.has(start(line))) {
+				outcome.unrun++;
+				continue;
+			}
 			outcome.passed++;
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
 			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`);

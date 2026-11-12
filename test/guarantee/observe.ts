@@ -137,7 +137,7 @@ export function observe(line: string, sandbox: Sandbox, searchPath = process.env
 		const child = spawn("strace", ["-f", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", traceFile, "/bin/bash", "-c", line], {
 			cwd: sandbox.workspace,
 			// A plain user environment: the sandbox's home, no configuration of the real one.
-			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat" },
+			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat" },
 			stdio: ["ignore", "pipe", "pipe"],
 			detached: true,
 		});
