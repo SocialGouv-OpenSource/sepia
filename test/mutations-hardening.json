@@ -2190,5 +2190,54 @@
 		"find": "\t\t\tif (/[$`*?[]/.test(value)) unknown = true;\n\t\t\telse for",
 		"replace": "\t\t\tif (/[$`*?[]/.test(value)) value.length;\n\t\t\telse for",
 		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
+	},
+	{
+		"name": "a name that is not valid text is spelled as it decodes",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\t\tif (!Buffer.from(name, \"utf8\").equals(entry)) return undefined;\n",
+		"replace": "",
+		"expect": "are not known when a name of the directory is not valid text: bash passes bytes this cannot spell"
+	},
+	{
+		"name": "a character of two units counts for two in a pattern",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\treturn new RegExp(`^${source}$`, \"su\");",
+		"replace": "\treturn new RegExp(`^${source}$`, \"s\");",
+		"expect": "count a character for `?` as bash does where it reads characters, and a byte where it reads bytes"
+	},
+	{
+		"name": "a pattern never counts a byte for a character",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (matcher.test(name) || matcher.test(entry.toString(\"latin1\"))) names.push(name);",
+		"replace": "if (matcher.test(name)) names.push(name);",
+		"expect": "count a character for `?` as bash does where it reads characters, and a byte where it reads bytes"
+	},
+	{
+		"name": "a pattern stands for the names that start with a dot whatever it starts with",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\t\tif (name.startsWith(\".\") && !dotted && !hidden) continue;\n",
+		"replace": "",
+		"expect": "leave out the names that start with a dot, as bash does, unless the pattern starts with one"
+	},
+	{
+		"name": "a line that changes how bash expands never gets the names that start with a dot",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (name.startsWith(\".\") && !dotted && !hidden) continue;",
+		"replace": "if (name.startsWith(\".\") && !dotted) continue;",
+		"expect": "leave out the names that start with a dot, as bash does, unless the pattern starts with one"
+	},
+	{
+		"name": "a pattern that starts with a dot never stands for the directory above",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\tconst names = dotted ? [\".\", \"..\"] : [];",
+		"replace": "\t\t\tconst names: string[] = [];",
+		"expect": "hold the directory itself and the one above for a pattern that starts with a dot, which older shells match"
+	},
+	{
+		"name": "a line that changes how bash expands is read like any other",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tanalysis.segments.some((words) => words.some((word) => word === \"shopt\" || word === \"set\" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));",
+		"replace": "\t\tfalse;",
+		"expect": "decide a line: a pattern no longer meets a hidden file it cannot name"
 	}
 ]

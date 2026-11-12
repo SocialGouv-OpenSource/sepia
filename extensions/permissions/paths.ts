@@ -129,19 +129,27 @@ function componentPattern(component: string): RegExp {
 		}
 		if (char === "*") source += ".*";
 		else if (char === "?") source += ".";
-		else source += char.replace(/[.+^${}()|\\\]]/g, "\\$&");
+		else source += char.replace(/[.+^${}()|\\\]/]/g, "\\$&");
 	}
-	return new RegExp(`^${source}$`, "s");
+	// By character: one that takes two units of a string is one character for `?`.
+	return new RegExp(`^${source}$`, "su");
 }
 
 /**
  * What bash may expand an unquoted word to, each name spelled as bash spells it: relative
- * when the word is, with `~/` replaced by the home directory. An over-approximation: names
- * that start with a dot are included, which bash leaves out unless the pattern starts with
- * one, and a bracket expression matches anything. Empty when nothing matches, in which case
- * bash keeps the word as it is. Undefined when the expansion cannot be listed.
+ * when the word is, with `~/` replaced by the home directory. An over-approximation of what
+ * any bash does with its default options:
+ * - a bracket expression matches anything, since a word arrives without its quotes;
+ * - `?` is a character where bash reads characters and a byte where it reads bytes;
+ * - a pattern that starts with a dot also stands for `.` and `..`, which shells older than
+ *   5.2 match.
+ * Names that start with a dot are left out unless the pattern starts with one, as bash
+ * does; `hidden` lists them all, for a line that changes how bash expands (`shopt`,
+ * `GLOBIGNORE`). Empty when nothing matches, in which case bash keeps the word as it is.
+ * Undefined when the expansion cannot be listed: too many names, or a name that is not
+ * valid text, which bash passes as bytes that no string here spells.
  */
-export function expandWord(word: string, cwd: string, home: string): string[] | undefined {
+export function expandWord(word: string, cwd: string, home: string, hidden = false): string[] | undefined {
 	if (!GLOB_CHARACTERS.test(word)) return [word];
 	const tilde = word.startsWith("~/");
 	const relative = !tilde && !path.isAbsolute(word);
@@ -155,18 +163,27 @@ export function expandWord(word: string, cwd: string, home: string): string[] | 
 			continue;
 		}
 		const matcher = componentPattern(component);
+		const dotted = component.startsWith(".");
 		const next: string[] = [];
 		for (const prefix of prefixes) {
 			const directory = physicalPath(prefix === "" ? "/" : prefix);
 			if (directory === undefined) return undefined;
-			let names: string[];
+			let entries: Buffer[];
 			try {
-				names = readdirSync(directory);
+				entries = readdirSync(directory, { encoding: "buffer" });
 			} catch {
 				continue;
 			}
+			const names = dotted ? [".", ".."] : [];
+			for (const entry of entries) {
+				const name = entry.toString("utf8");
+				if (!Buffer.from(name, "utf8").equals(entry)) return undefined;
+				if (name.startsWith(".") && !dotted && !hidden) continue;
+				// A shell that reads bytes counts each byte of a character for one `?`.
+				if (matcher.test(name) || matcher.test(entry.toString("latin1"))) names.push(name);
+			}
 			for (const name of names) {
-				if (!matcher.test(name)) continue;
+				if ((name === "." || name === "..") && !matcher.test(name)) continue;
 				next.push(`${prefix}/${name}`);
 				if (next.length > MAX_GLOB_RESULTS) return undefined;
 			}

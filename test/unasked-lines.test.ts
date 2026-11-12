@@ -4,6 +4,9 @@
  * the real bash.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
 	analyzeBash,
@@ -205,9 +208,11 @@ describe("what bash passes a program is what is judged", () => {
 	});
 
 	it("lists what a bracket expression may match, however it is written", () => {
-		for (const word of [".e[[:alpha:]]v", ".en[!]]", ".en[!v]", ".[[=e=]]nv", ".e[n-n]v", ".en[^x]", "[.]env"]) {
+		for (const word of [".e[[:alpha:]]v", ".en[!]]", ".en[!v]", ".[[=e=]]nv", ".e[n-n]v", ".en[^x]"]) {
 			assert.ok(expandWord(word, sandbox.workspace, sandbox.home)?.includes(".env"), word);
 		}
+		// For bash a bracket expression does not stand for the dot a name starts with.
+		assert.equal(expandWord("[.]env", sandbox.workspace, sandbox.home)?.includes(".env"), false);
 		for (const command of ["cat .e[[:alpha:]]v", "cat .en[!]]", "cat .en[\\!v]", "cat .en['!'v]", "cat secrets/key[[:punct:]]pem", "cat link-o[[:alpha:]]t/secret.txt"]) {
 			assert.notEqual(action("plan", command), "allow", command);
 		}
@@ -559,5 +564,61 @@ describe("the directory a command of a line runs in", () => {
 	it("is left to what the line does not show when a variable names it, as for any path in bypass", () => {
 		assert.equal(action("bypass", 'cd "$PROJECT" && cat data.txt'), "allow");
 		assert.equal(action("default", 'cd "$PROJECT" && cat data.txt'), "ask");
+	});
+});
+
+describe("the names a pattern stands for", () => {
+	/** A directory with these files, named by their bytes. */
+	const holding = (...names: (string | Buffer)[]): string => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-names-"));
+		for (const name of names) writeFileSync(Buffer.concat([Buffer.from(`${directory}/`), typeof name === "string" ? Buffer.from(name) : name]), "");
+		return directory;
+	};
+	const names = (word: string, directory: string, hidden = false) => expandWord(word, directory, os.homedir(), hidden);
+
+	it("are not known when a name of the directory is not valid text: bash passes bytes this cannot spell", () => {
+		const directory = holding("plain.txt", Buffer.from([0x71, 0xff, 0xfe]));
+		assert.equal(names("./q*", directory), undefined);
+		assert.equal(names("./*", directory), undefined);
+		assert.deepEqual(names("./p*", holding("plain.txt")), ["./plain.txt"]);
+	});
+
+	it("count a character for `?` as bash does where it reads characters, and a byte where it reads bytes", () => {
+		const directory = holding("m\u{1f600}", "\u00e9");
+		assert.deepEqual(names("./m?", directory), ["./m\u{1f600}"]);
+		assert.deepEqual(names("./?", directory), ["./\u00e9"]);
+		// Two characters, or the two bytes of one for a shell that counts bytes.
+		assert.deepEqual(names("./??", directory)?.sort(), ["./m\u{1f600}", "./\u00e9"].sort());
+	});
+
+	it("leave out the names that start with a dot, as bash does, unless the pattern starts with one", () => {
+		const directory = holding(".env", "a.md", "b.md");
+		assert.deepEqual(names("*", directory)?.sort(), ["a.md", "b.md"]);
+		assert.deepEqual(names("[a-z]*.md", directory)?.sort(), ["a.md", "b.md"]);
+		assert.ok(names(".e*", directory)?.includes(".env"));
+		// A line that changes how bash expands gets every name.
+		assert.ok(names("*", directory, true)?.includes(".env"));
+	});
+
+	it("hold the directory itself and the one above for a pattern that starts with a dot, which older shells match", () => {
+		const directory = holding("a.md");
+		assert.ok(names(".?", directory)?.includes(".."));
+		assert.ok(names(".*", directory)?.includes("."));
+		assert.ok(names("./.?/x", directory)?.includes("./../x") ?? true);
+		assert.deepEqual(names("?", directory), []);
+	});
+
+	it("decide a line: a pattern no longer meets a hidden file it cannot name", () => {
+		const directory = holding(".env", "a.md");
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+		const there = (command: string) => decide("bypass", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
+		assert.equal(there("ls ./*"), "allow");
+		assert.equal(there("du -sh ./*"), "allow");
+		assert.equal(there("cat ./.e*"), "deny");
+		assert.equal(there("shopt -s dotglob; cat ./*"), "deny");
+		assert.equal(there("GLOBIGNORE=x; cat ./*"), "deny");
+		// Through the directory above, for a shell that matches `..`.
+		assert.equal(action("plan", "cat ../outside/secret.txt"), "ask");
+		assert.equal(action("plan", "cat .?/outside/secret.txt"), "ask");
 	});
 });

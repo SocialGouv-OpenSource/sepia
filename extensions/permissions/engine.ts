@@ -159,13 +159,13 @@ const MAX_DIRECTORIES = 16;
  * holds a glob, every file the shell may expand it to. An expansion too large to list gives an
  * unknown location.
  */
-function locations(arg: string, cwd: string, home: string): Location[] {
+function locations(arg: string, cwd: string, home: string, hidden = false): Location[] {
 	const place = (word: string): Location => {
 		const written = shellPath(word, cwd, home);
 		return { lexical: path.resolve(written), physical: physicalPath(written) };
 	};
 	if (!/[*?[]/.test(arg)) return [place(arg)];
-	const expanded = expandWord(arg, cwd, home);
+	const expanded = expandWord(arg, cwd, home, hidden);
 	if (expanded === undefined) return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
 	return [place(arg), ...expanded.map(place)];
 }
@@ -187,7 +187,7 @@ const startsWithGlob = (word: string): boolean => /^[*?[-]/.test(word);
  * word where bash passes several, and a file may be named like an option. Undefined when the
  * expansion cannot be listed or holds a name that starts with a dash.
  */
-function asRun(words: readonly string[], globs: ReadonlySet<string>, env: EngineEnv): string[] | undefined {
+function asRun(words: readonly string[], globs: ReadonlySet<string>, env: EngineEnv, hidden: boolean): string[] | undefined {
 	const run: string[] = [];
 	for (const word of words) {
 		if (!globs.has(word)) {
@@ -197,7 +197,7 @@ function asRun(words: readonly string[], globs: ReadonlySet<string>, env: Engine
 		// The files are listed now and the line runs later: a pattern that can match a name
 		// starting with a dash is never taken for a list of operands, whatever it matches now.
 		if (startsWithGlob(word)) return undefined;
-		const names = expandWord(word, env.cwd, env.home);
+		const names = expandWord(word, env.cwd, env.home, hidden);
 		if (names === undefined) return undefined;
 		// Without a match bash passes the pattern itself.
 		run.push(...(names.length === 0 ? [word] : names));
@@ -394,6 +394,12 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const analysis = analyzeBash(command);
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
 	const globs = new Set(analysis.globWords);
+	// A line that changes how bash expands a pattern, or a shell started with such a change:
+	// a pattern may then stand for the names that start with a dot too.
+	const hidden =
+		process.env.GLOBIGNORE !== undefined ||
+		/dotglob/.test(process.env.BASHOPTS ?? "") ||
+		analysis.segments.some((words) => words.some((word) => word === "shopt" || word === "set" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));
 	const directories = workingDirectories(analysis.segments, env);
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
@@ -402,9 +408,9 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		own ??= directories.known.every(gitRunsOnlyItself);
 		return own;
 	};
-	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home)));
+	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden)));
 	const segments = analysis.segments.map((words, index): SegmentFacts => {
-		const run = asRun(words, globs, env);
+		const run = asRun(words, globs, env, hidden);
 		const judged = run ?? words;
 		const search = directorySearch(judged, analysis.piped[index]);
 		const descends = search === "working directory" || (search !== undefined && everywhere(search).some((place) => place.physical === undefined || isDirectory(place.physical)));
