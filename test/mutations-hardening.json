@@ -2239,5 +2239,33 @@
 		"find": "\t\tanalysis.segments.some((words) => words.some((word) => word === \"shopt\" || word === \"set\" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));",
 		"replace": "\t\tfalse;",
 		"expect": "decide a line: a pattern no longer meets a hidden file it cannot name"
+	},
+	{
+		"name": "a move in the conversation leaves the branch it lands on with its older mode",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (notStarted === undefined && restoredMode(ctx) !== mode) pi.appendEntry(MODE_ENTRY, { mode });\n",
+		"replace": "",
+		"expect": "writes the mode in force on the branch it lands on, when that branch says another"
+	},
+	{
+		"name": "a move in the conversation writes the mode again whatever the branch says",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (notStarted === undefined && restoredMode(ctx) !== mode) pi.appendEntry(MODE_ENTRY, { mode });",
+		"replace": "if (notStarted === undefined) pi.appendEntry(MODE_ENTRY, { mode });",
+		"expect": "writes the mode in force on the branch it lands on, when that branch says another"
+	},
+	{
+		"name": "a write longer than pi's screen draws is left to that screen",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where",
+		"replace": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where",
+		"expect": "is carried by the dialog when it is longer than what pi's own screen draws of a write"
+	},
+	{
+		"name": "the lines pi's screen draws of a write are taken for more than they are",
+		"file": "extensions/permissions/index.ts",
+		"find": "const LINES_PI_DRAWS_OF_A_WRITE = 10;",
+		"replace": "const LINES_PI_DRAWS_OF_A_WRITE = 11;",
+		"expect": "is carried by the dialog when it is longer than what pi's own screen draws of a write"
 	}
 ]

@@ -51,6 +51,8 @@ import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type T
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const MODE_ENTRY = "claw-permission-mode";
+/** How many lines of a write pi's terminal draws before it folds the rest away. */
+const LINES_PI_DRAWS_OF_A_WRITE = 10;
 const STATUS_KEY = "claw-mode";
 const PLAN_TOOL = "exit_plan_mode";
 
@@ -161,7 +163,10 @@ export function describeCall(call: ToolCall, cwd: string, drawn: boolean): strin
 		// pi's terminal interface draws the change above the dialog, as it is written: a
 		// text that acts on the terminal would then not be what is read. Such a change, and
 		// any change where nothing draws it, is carried by the dialog, spelled out.
-		return drawn && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;
+		// It also draws no more than the first lines of what a write holds: the rest would
+		// be approved without having been on screen.
+		const folded = call.toolName === "write" && typeof call.input.content === "string" && call.input.content.replace(/\r/g, "").replace(/\n+$/, "").split("\n").length > LINES_PI_DRAWS_OF_A_WRITE;
+		return drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;
 	}
 	return `${call.toolName} ${visible(JSON.stringify(call.input))}`;
 }
@@ -568,6 +573,13 @@ export default function (pi: ExtensionAPI) {
 		const starting = startupMode(event.reason, ctx);
 		setMode(starting, ctx, restoredMode(ctx) !== starting);
 	}
+
+	// A move to another point of the conversation starts no session: the branch it lands on
+	// may hold an older choice of mode, which a later start would read. The mode in force is
+	// written there.
+	pi.on("session_tree", (_event, ctx) => {
+		if (notStarted === undefined && restoredMode(ctx) !== mode) pi.appendEntry(MODE_ENTRY, { mode });
+	});
 
 	pi.on("session_shutdown", (event, ctx) => {
 		leaveSession(event, ctx.sessionManager);

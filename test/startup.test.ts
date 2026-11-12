@@ -13,13 +13,23 @@ import permissions from "../extensions/permissions/index.ts";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
 /** The permission extension loaded with a pi that keeps its handlers, in a project of its own. */
-function load(): { handlers: Map<string, Handler>; ctx: (broken: boolean) => unknown; shown: string[] } {
+function load(): {
+	handlers: Map<string, Handler>;
+	commands: Map<string, { handler(args: string, ctx: unknown): Promise<void> }>;
+	entries: { type: string; customType: string; data: unknown }[];
+	ctx: (broken: boolean, branch?: unknown[]) => unknown;
+	shown: string[];
+} {
 	const handlers = new Map<string, Handler>();
+	const commands = new Map<string, { handler(args: string, ctx: unknown): Promise<void> }>();
+	const entries: { type: string; customType: string; data: unknown }[] = [];
 	const pi = new Proxy(
 		{},
 		{
 			get: (_target, name) => {
 				if (name === "on") return (event: string, handler: Handler) => handlers.set(event, handler);
+				if (name === "registerCommand") return (command: string, definition: { handler(args: string, ctx: unknown): Promise<void> }) => commands.set(command, definition);
+				if (name === "appendEntry") return (customType: string, data: unknown) => entries.push({ type: "custom", customType, data });
 				if (name === "getAllTools" || name === "getActiveTools") return () => [];
 				return () => undefined;
 			},
@@ -31,8 +41,9 @@ function load(): { handlers: Map<string, Handler>; ctx: (broken: boolean) => unk
 	mkdirSync(project);
 	const shown: string[] = [];
 	const theme = new Proxy({}, { get: () => (...parts: string[]) => parts[parts.length - 1] });
-	const ui = { theme, notify: (text: string) => shown.push(text), setStatus: () => undefined, setWidget: () => undefined };
-	const ctx = (broken: boolean) => ({
+	const none = async () => undefined;
+	const ui = { theme, notify: (text: string) => shown.push(text), setStatus: () => undefined, setWidget: () => undefined, select: none, confirm: none, input: none, editor: none };
+	const ctx = (broken: boolean, branch?: unknown[]) => ({
 		hasUI: true,
 		ui,
 		cwd: project,
@@ -42,11 +53,11 @@ function load(): { handlers: Map<string, Handler>; ctx: (broken: boolean) => unk
 			getSessionFile: () => undefined,
 			getBranch: () => {
 				if (broken) throw new Error("the session cannot be read");
-				return [];
+				return branch ?? entries;
 			},
 		},
 	});
-	return { handlers, ctx, shown };
+	return { handlers, commands, entries, ctx, shown };
 }
 
 const read = { toolName: "read", toolCallId: "1", input: { path: "notes.txt" } };
@@ -72,5 +83,22 @@ describe("a session whose permission checks could not be set up", () => {
 		await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx(true));
 		await (handlers.get("session_start") as Handler)({ reason: "reload" }, ctx(false));
 		assert.equal(await (handlers.get("tool_call") as Handler)(read, ctx(false)), undefined);
+	});
+});
+
+describe("a move to another point of the conversation", () => {
+	it("writes the mode in force on the branch it lands on, when that branch says another", async () => {
+		const { handlers, commands, entries, ctx } = load();
+		await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx(false));
+		await (commands.get("permissions") as { handler(args: string, ctx: unknown): Promise<void> }).handler("plan", ctx(false));
+		assert.deepEqual(entries[entries.length - 1].data, { mode: "plan" });
+		const written = entries.length;
+		// The branch the move lands on ends before the mode was chosen: a later start would read the older one.
+		await (handlers.get("session_tree") as Handler)({}, ctx(false, entries.slice(0, written - 1)));
+		assert.equal(entries.length, written + 1);
+		assert.deepEqual(entries[entries.length - 1].data, { mode: "plan" });
+		// Nothing is written when the branch already says so.
+		await (handlers.get("session_tree") as Handler)({}, ctx(false));
+		assert.equal(entries.length, written + 1);
 	});
 });
