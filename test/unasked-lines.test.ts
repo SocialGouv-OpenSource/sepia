@@ -73,8 +73,9 @@ describe("the read-only table", () => {
 		"git log --show-signature",
 		"git log -1 --format=%GG",
 		"git show -s --pretty=format:%G?",
-		"git for-each-ref --format=%(signature)",
-		"git tag -l --format=%(signature:key)",
+		"git for-each-ref --format='%(signature)'",
+		"git tag -l --format='%(signature:key)'",
+		"git branch --format='%(refname) %(signature:grade)'",
 		"git reflog show expire",
 		"npm ls",
 		"npm ls --depth=0",
@@ -86,7 +87,19 @@ describe("the read-only table", () => {
 		it(`refuses: ${command}`, () => assert.equal(readOnly(command), false));
 	}
 
-	for (const command of ["printf '%s\\n' -v", "printf -- -v", "wc -l data.txt", "du -sh src", "md5sum data.txt", "cksum -a sha1 data.txt", "git log -1 --format=%H", "git reflog show main"]) {
+	for (const command of [
+		"printf '%s\\n' -v",
+		"printf -- -v",
+		"wc -l data.txt",
+		"du -sh src",
+		"md5sum data.txt",
+		"cksum -a sha1 data.txt",
+		"git log -1 --format=%H",
+		"git reflog show main",
+		"git for-each-ref --format='%(refname)'",
+		"git tag -l --format='%(refname:short)'",
+		"git branch --format='%(refname)'",
+	]) {
 		it(`accepts: ${command}`, () => assert.equal(readOnly(command), true));
 	}
 });

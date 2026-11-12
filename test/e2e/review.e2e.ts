@@ -743,6 +743,7 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		"pyserver/server.py": "# uv run --directory\n",
 		"pysrc/mod.py": "# python -m with cwd\n",
 		"cli/index.ts": "export default function () {}\n",
+		"deep/bin/run.mjs": "// named from the directory the server works in, which holds no code itself\n",
 	};
 	const settings = {
 		extensions: ["../ext/index.ts"],
@@ -759,10 +760,11 @@ describe("code pi runs that the configuration names from outside .pi", () => {
 		variable: { command: "node", args: ["mcp/server.mjs"], env: { NODE_OPTIONS: "--import ./pre/pre.mjs" } },
 		elsewhere: { command: "uv", args: ["run", "--directory", "pyserver", "server.py"] },
 		module: { command: "python3", args: ["-m", "mod"], cwd: "pysrc" },
+		nested: { command: "node", args: ["bin/run.mjs"], cwd: "deep" },
 	};
 	const written = [
 		"ext/lib.ts", "shared/util.ts", "plug/node_modules/dep/index.js", "shell/sh", "prefix/env.sh", "npmw/npm-wrapper.js", "skills-dir/a/SKILL.md", "mcp/server.mjs",
-		"dirserver/index.js", "shx/x.js", "hook/hook.js", "pre/pre.mjs", "pyserver/server.py", "pysrc/mod.py", "cli/extra.ts",
+		"dirserver/index.js", "shx/x.js", "hook/hook.js", "pre/pre.mjs", "pyserver/server.py", "pysrc/mod.py", "cli/extra.ts", "deep/bin/run.mjs",
 	];
 
 	it("asks before a write to any of it, however the configuration names it", async () => {

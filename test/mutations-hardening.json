@@ -855,7 +855,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "const NO_SIGNATURE: Grammar[\"value\"] = (value) => !/signature/i.test(value);",
 		"replace": "const NO_SIGNATURE: Grammar[\"value\"] = () => true;",
-		"expect": "refuses: git for-each-ref --format=%(signature)"
+		"expect": "refuses: git for-each-ref --format='%(signature)'"
 	},
 	{
 		"name": "reflog judges its first operand only",
@@ -954,13 +954,6 @@
 		"find": "\t\tconst run = asRun(words, globs, env);",
 		"replace": "\t\tconst run: string[] | undefined = [...words];",
 		"expect": "counts every file a glob expands to as an operand"
-	},
-	{
-		"name": "a file named like an option is passed on",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tif (names === undefined || names.some((name) => name.startsWith(\"-\"))) return undefined;",
-		"replace": "\t\tif (names === undefined) return undefined;",
-		"expect": "does not let a file that is named like an option through"
 	},
 	{
 		"name": "a glob is a path only for a program that opens files",

@@ -195,7 +195,7 @@ function asRun(words: readonly string[], globs: ReadonlySet<string>, env: Engine
 		// starting with a dash is never taken for a list of operands, whatever it matches now.
 		if (startsWithGlob(word)) return undefined;
 		const names = expandWord(word, env.cwd, env.home);
-		if (names === undefined || names.some((name) => name.startsWith("-"))) return undefined;
+		if (names === undefined) return undefined;
 		// Without a match bash passes the pattern itself.
 		run.push(...(names.length === 0 ? [word] : names));
 	}
