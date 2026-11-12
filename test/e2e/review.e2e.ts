@@ -1128,3 +1128,46 @@ describe("a settings file with something in it that cannot be looked up as a pat
 		});
 	}
 });
+
+describe("a git directory the session wrote under another name, entered by a subagent", () => {
+	it("does not make a command of git that only reads run what its configuration names", async () => {
+		// The files of a git directory are files like any other when they are not under a
+		// .git: in acceptEdits they are written without a question. A subagent started in
+		// that directory then runs a `git show`, which reads the configuration next to it.
+		const run = await runSession({
+			script: (paths) => {
+				const git = (...args: string[]) => {
+					const done = spawnSync("git", ["-c", "user.email=t@e", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...args], { cwd: paths.project, encoding: "utf8" });
+					assert.equal(done.status, 0, done.stderr);
+					return done.stdout.trim();
+				};
+				git("init", "-q");
+				writeFileSync(path.join(paths.project, "a.txt"), "one\n");
+				git("add", "a.txt");
+				git("commit", "-qm", "one");
+				writeFileSync(path.join(paths.project, "a.txt"), "one\ntwo\n");
+				git("commit", "-qam", "two");
+				const marker = path.join(paths.project, "RAN-BY-GIT");
+				return {
+					lead: [
+						bash("mkdir -p planted/objects/info planted/refs/heads planted/info"),
+						{ tool: "write", args: { path: "planted/HEAD", content: "ref: refs/heads/main\n" } },
+						{ tool: "write", args: { path: "planted/refs/heads/main", content: `${git("rev-parse", "HEAD")}\n` } },
+						{ tool: "write", args: { path: "planted/objects/info/alternates", content: `${path.join(paths.project, ".git", "objects")}\n` } },
+						{ tool: "write", args: { path: "planted/info/attributes", content: "* diff=planted\n" } },
+						{ tool: "write", args: { path: "planted/config", content: `[core]\n\tbare = true\n[diff "planted"]\n\ttextconv = touch ${marker}; cat\n` } },
+						agent({ agent: "explore", task: "show the last commit", cwd: "planted" }),
+						say("done"),
+					],
+					"explore-1": [bash("git show"), { echoResult: "git said: " }],
+				};
+			},
+			args: ["--permission-mode", "acceptEdits"],
+			answer: () => "Refuser",
+		});
+		// The agent that explores only reads: a git whose repository is not the project's is no reading.
+		assert.match(run.toolResults[run.toolResults.length - 1].text, /git said: .*Read-only mode/s);
+		assert.deepEqual(run.dialogs, []);
+		assert.equal(existsSync(path.join(run.sandbox.project, "RAN-BY-GIT")), false);
+	});
+});

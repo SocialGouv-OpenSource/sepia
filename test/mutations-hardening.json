@@ -1940,5 +1940,134 @@
 		"find": "\t\t\tstart(event, ctx);\n\t\t\tnotStarted = undefined;\n",
 		"replace": "\t\t\tstart(event, ctx);\n",
 		"expect": "checks calls as usual once a start has gone through"
+	},
+	{
+		"name": "a git directory under any name is trusted like the project's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (gitDirectory === undefined) return false;\n",
+		"replace": "\tif (gitDirectory === undefined) return true;\n",
+		"expect": "is not trusted when it is a git directory outside any .git, which can be written like any folder"
+	},
+	{
+		"name": "a file named .git may point anywhere",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (gitDirectory === undefined) return false;\n",
+		"replace": "\tif (gitDirectory === undefined) return true;\n",
+		"expect": "is not trusted when a file named .git points to such a directory"
+	},
+	{
+		"name": "the files a work tree shares may be anywhere",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (shared === undefined) return false;\n",
+		"replace": "\t\tif (shared === undefined) return true;\n",
+		"expect": "is not trusted when a work tree under .git shares the files of a directory that is not"
+	},
+	{
+		"name": "a key of a repository's configuration that is not known is taken for inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (allowed === undefined || (allowed !== \"any\" && !allowed.has(key))) return false;\n",
+		"replace": "",
+		"expect": "is not one where git is read-only: a key this does not know"
+	},
+	{
+		"name": "a value that goes on over the next line is read as it stands",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return false;\n",
+		"replace": "",
+		"expect": "is not one where git is read-only: a value that goes on over the next line"
+	},
+	{
+		"name": "a section whose name cannot be read is passed over",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (!header) return false;\n",
+		"replace": "\t\t\tif (!header) continue;\n",
+		"expect": "is not one where git is read-only: a section whose name cannot be read"
+	},
+	{
+		"name": "a folder of hooks written in a way this does not read is taken as written",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return false;\n",
+		"replace": "",
+		"expect": "is not one where git is read-only: a folder of hooks written in quotes"
+	},
+	{
+		"name": "a hook that a status runs is not looked for",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\treturn hookFolders.every((folder) => kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\");",
+		"replace": "\treturn true;",
+		"expect": "is not one where git is read-only: a hook that a status runs"
+	},
+	{
+		"name": "the folder of hooks a configuration names is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\thookFolders.push(path.resolve(found.top, named), path.resolve(common, named));\n",
+		"replace": "",
+		"expect": "is not one where git is read-only: that hook in the folder the configuration names for hooks"
+	},
+	{
+		"name": "git is read-only whatever repository it finds",
+		"file": "extensions/permissions/engine.ts",
+		"find": "readOnly: known && !descends && (!words.some(isGit) || ownRepository()),",
+		"replace": "readOnly: known && !descends,",
+		"expect": "is not read-only, in the directory a subagent is started in"
+	},
+	{
+		"name": "git is read-only whatever its repository makes it run",
+		"file": "extensions/permissions/engine.ts",
+		"find": "readOnly: known && !descends && (!words.some(isGit) || ownRepository()),",
+		"replace": "readOnly: known && !descends,",
+		"expect": "is not read-only where the project's own configuration runs a program"
+	},
+	{
+		"name": "a subagent's git that only reads runs what a planted repository names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "readOnly: known && !descends && (!words.some(isGit) || ownRepository()),",
+		"replace": "readOnly: known && !descends,",
+		"expect": "does not make a command of git that only reads run what its configuration names",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "git told by a variable or an option to read elsewhere runs only what its line shows",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository())",
+		"replace": "!ownRepository()",
+		"expect": "may run a command a rule denies: the user is asked in every mode"
+	},
+	{
+		"name": "git started in a directory that is not the project's repository runs only what its line shows",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository())",
+		"replace": "lines.some(pointsGitElsewhere)",
+		"expect": "may run a command a rule denies: the user is asked in every mode"
+	},
+	{
+		"name": "a git that reads from elsewhere may run nothing a rule names",
+		"file": "extensions/permissions/engine.ts",
+		"find": " ?? (bash.foreignGit ? candidates.find((rule) => rule.tool === \"bash\") : undefined)",
+		"replace": "",
+		"expect": "may run a command a rule denies: the user is asked in every mode"
+	},
+	{
+		"name": "any variable in front of git leaves it where it was",
+		"file": "extensions/permissions/engine.ts",
+		"find": "/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !INERT_FOR_GIT.test(word)",
+		"replace": "false",
+		"expect": "may run a command a rule denies: the user is asked in every mode"
+	},
+	{
+		"name": "an option of git that names another repository is not seen",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || words.slice(at + 1).some((word) => GIT_ELSEWHERE.test(word))",
+		"replace": "",
+		"expect": "may run a command a rule denies: the user is asked in every mode"
+	},
+	{
+		"name": "a configuration is read otherwise than git reads it, on a value that goes on",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (line.endsWith(\"\\\\\")) return false;\n",
+		"replace": "",
+		"expect": "reads a configuration as git does: what it takes for inert holds no key that git reads as another"
 	}
 ]

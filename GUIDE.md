@@ -255,6 +255,20 @@ programme lirait comme une option. Écris `./*.md` ou `src/*.md` : ceux-là rest
 De même, ce qui suit les liens en parcourant un dossier (`du -L`, `find -L`, `ls -LR`) te
 revient : un lien du projet peut mener ailleurs.
 
+`git` est un cas à part : ce qu'il lance ne se lit pas sur la ligne mais dans le dépôt
+qu'il trouve depuis le dossier où il démarre (un moniteur de fichiers, un pilote de diff, un
+programme de signature, un hook). `git status`, `git log`, `git diff` et les autres ne sont
+donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où toute écriture te
+revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer
+et aucun hook `post-index-change`. Sinon chaque commande git te revient (refusée en mode
+`plan`) : c'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs
+installé avec `--local`), `core.fsmonitor`, un pager ou une clé que pi-claw ne connaît pas,
+et de tout dossier git écrit ailleurs que sous `.git`. Ta configuration globale, elle, est
+la tienne : elle n'est pas examinée. De même, une variable ou une option qui envoie git
+lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
+dans tous les modes, `bypass` compris, parce qu'un alias défini là-bas pourrait lancer une
+commande qu'une règle `deny` interdit.
+
 Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
 et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
 chaque programme, des milliers d'écritures d'un même chemin, des globs, des opérateurs) dans

@@ -37,6 +37,7 @@ import {
 	scriptSegments,
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
+import { gitRunsOnlyItself } from "./git-repository.ts";
 import { expandWord, isInside, type Location, physicalPath, shellPath } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -116,6 +117,8 @@ interface BashFacts {
 	rewritesGitConfig: boolean;
 	/** The line changes directory to a place that cannot be read off it: `cd -`, a pattern, a name looked up in CDPATH. */
 	unknownDirectory: boolean;
+	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
+	foreignGit: boolean;
 	/** A glob at the start of a word: it may expand, now or by the time the line runs, to a name that starts with a dash. */
 	optionGlob: boolean;
 }
@@ -332,11 +335,37 @@ function agentAmongArguments(words: readonly string[]): string | undefined {
 	return undefined;
 }
 
+/**
+ * Variables in front of git that change nothing of where it reads its repository and its
+ * configuration from: the locale and the screen, who commits, and the ones whose value is
+ * itself the program to run, which the line then shows. Any other one may point git elsewhere.
+ */
+const INERT_FOR_GIT =
+	/^(?:LC_[A-Z_]+|LANG|LANGUAGE|TZ|NO_COLOR|TERM|COLUMNS|LINES|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE)|GIT_TERMINAL_PROMPT|GIT_OPTIONAL_LOCKS|GIT_MERGE_AUTOEDIT|GIT_PAGER|PAGER|GIT_EDITOR|GIT_SEQUENCE_EDITOR|EDITOR|VISUAL|GIT_SSH|GIT_SSH_COMMAND|GIT_ASKPASS|SSH_ASKPASS|GIT_EXTERNAL_DIFF)=/;
+/** Options of git that name another repository, another work tree or another set of its own programs. */
+const GIT_ELSEWHERE = /^--(?:git-dir|work-tree|namespace|exec-path|config-env|super-prefix|attr-source)(?:=|$)/;
+
+const isGit = (word: string): boolean => word === "git" || word.endsWith("/git");
+
+/** Whether a command tells git, by a variable or an option, to read from another place than the one it would find by itself. */
+function pointsGitElsewhere(words: readonly string[]): boolean {
+	const at = words.findIndex(isGit);
+	if (at < 0) return false;
+	return words.slice(0, at).some((word) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !INERT_FOR_GIT.test(word)) || words.slice(at + 1).some((word) => GIT_ELSEWHERE.test(word));
+}
+
 function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const analysis = analyzeBash(command);
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
 	const globs = new Set(analysis.globWords);
 	const directories = workingDirectories(analysis.segments, env);
+	// What git runs is decided by the repository it finds from where it is started: its own
+	// configuration and hooks. Read only when the line names git at all.
+	let own: boolean | undefined;
+	const ownRepository = (): boolean => {
+		own ??= directories.known.every(gitRunsOnlyItself);
+		return own;
+	};
 	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home)));
 	const segments = analysis.segments.map((words, index): SegmentFacts => {
 		const run = asRun(words, globs, env);
@@ -351,7 +380,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
 		return {
 			words,
-			readOnly: known && !descends,
+			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
 			paths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],
@@ -379,6 +408,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
+		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository()),
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines
 			.flatMap((words) => possibleCommands(words))
@@ -552,7 +582,10 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	// What a line of read-only commands names is text to them: none runs its arguments. For any
 	// other line, the words of a command a rule names may be what it runs, behind something
 	// this does not follow.
-	const mayRun = (candidates: readonly Rule[]): Rule | undefined => (bash && !bash.readOnly ? findPossibleBashRule(candidates, command) : undefined);
+	// What a line may run besides what it runs for certain. git that reads a repository or a
+	// configuration this session does not protect may run anything a rule names.
+	const mayRun = (candidates: readonly Rule[]): Rule | undefined =>
+		bash && !bash.readOnly ? (findPossibleBashRule(candidates, command) ?? (bash.foreignGit ? candidates.find((rule) => rule.tool === "bash") : undefined)) : undefined;
 
 	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));
 	if (denied) return { action: "deny", reason: `Denied by rule ${denied.raw}` };
