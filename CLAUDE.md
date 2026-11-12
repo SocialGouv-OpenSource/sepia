@@ -19,7 +19,9 @@ get going. The user guide is `GUIDE.md` (French).
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
 | `test/*.test.ts` | unit tests of pure logic |
-| `test/screen.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal |
+| `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
+| `test/git-repository.test.ts` | real repositories made with git: which one git finds from a directory, and whether its configuration makes git run anything else |
+| `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
@@ -30,11 +32,13 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 695 unit tests, the 9 tests of the sampled
-guarantee suite and its 7 families in full, 122 real pi sessions of which 7 on a terminal
-under tmux); the 273 mutations of `test/mutations.mjs` killed (271 of 274 in one full pass;
-of the 3 left, one stood for a guard that a later one had made dead and went with it, two
-for tests that did not reach their guard and are killed since the tests were corrected);
+Verified here: `task check` green (types, 755 unit tests, the 15 tests of the guarantee
+suite, which hold a sample of each family and two comparisons with the real bash, its 7
+families in full, 134 real pi sessions of which 9 on a terminal under tmux); the 369
+mutations of `test/mutations.mjs` killed (354 of 367 in one full pass; of the 13 left, nine
+pointed at lines that the last lots of round 5 had rewritten, two stood for a guard that a
+wider one now covers, two expected a test under a name it no longer had: all are killed
+since they were re-targeted and the tests corrected, as are the two added with them);
 pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
@@ -269,6 +273,85 @@ Known and still open:
 - tmux, strace and bwrap come from the host, not from `devbox.json`. A sandbox of the e2e
   tests stays in /tmp after the run (`pi-claw-e2e-*`).
 
+## Adversarial review, round 5 (2026-11-12)
+
+Three reviewers, each confined to a namespace where it could write nothing but its own
+folder (`.scratch/rva5/confined.sh`), attacked what round 4 had written and what its
+reviewers had not reached: 4 critical, 10 high (one of them on the tests), 11 medium and 4
+low findings, each replayed here before anything was changed, none refuted
+(`.scratch/rva5/<surface>/findings.txt`). One critical was a regression of a round-4 fix.
+What it taught:
+
+- The analysis and bash must agree on the WORDS a program is passed, and the only proof is
+  bash. `{x}>file` passes no word for `{x}`; digits beyond 2147483647 in front of a
+  redirection are an argument; a backslash at the end of a line of a here-document joins
+  it to the next before the delimiter is compared. `test/guarantee/words.guarantee.ts`
+  generates thousands of lines and scripts around those seams and compares what the real
+  bash passed and ran with what the analysis says.
+- What a start leaves when it fails is the state a session runs with. pi goes on when a
+  handler of `session_start` throws: the session ran without a rule. A session whose checks
+  did not start now runs nothing. (`tool_call` handlers that throw already block the call.)
+- What git runs is not on its command line. It is in the repository git finds from where
+  it is started: its configuration and hooks. git is read-only only where that repository
+  is under a `.git` and its configuration holds nothing but keys of a positive list
+  (`git-repository.ts`); elsewhere, and with a variable or an option that points it
+  elsewhere, it may run anything. The list is of what is known to be inert, and a test
+  compares how this reads a configuration with how git lists it.
+- A subagent is under the session's checks only if it loaded this package: it is started
+  with the package by name, and nothing is sent to a child that did not register the
+  `permissions` command of this very package. What it was started with does not say what
+  it loaded.
+- A parser of someone else's syntax is held against the someone else: `passedOn` against
+  pi's own `parseArgs` on every sequence of three words, the reading of a git
+  configuration against `git config --list`, the names a pattern stands for against bash.
+- A superset that lists too much is a defect too: every hidden file for every pattern
+  made `ls *` a hard denial in any project with a `.env`. The names a pattern stands for
+  are now bash's, widened only where shells differ (`.`/`..`, a byte for a character).
+- The directory a command runs in is known more often than it is not: `cd -`, `popd`, a
+  pattern, CDPATH lead to known places, and bash's cd takes `..` off the text. Asking in
+  every mode for what a variable hides bought nothing, since a path with a variable
+  already escapes deny rules in bypass.
+- A program takes what it is fed for data only if it is known to: by its invocation, not
+  by its name. find starts programs, git has aliases.
+- A name of code is resolved by its loader (node's extensions, `python -m`, a package
+  manifest, a variable pi replaces), and a folder a server is only given to work on is not
+  its code. Third round on this seam: the guide now states what is not followed.
+- The dialogs spell out and page whatever they are given, at the one place they are asked
+  from; a rule is accepted only if it can match what it says.
+- pi decides every call of a message before it runs any, so a change the mode allowed
+  waits for the answer to the next call. In a subagent, whose caller may tighten its mode
+  meanwhile, the call that needs an answer is sent back to be asked alone.
+- A name read back from a file that others may write is a path of their choosing: a team
+  member is the one its file is named after.
+- Counting the rows around a dialog is not enough when something else holds the screen:
+  with the list of tasks above it, no page was short enough. The list is put away for the
+  time of a question.
+- A guard that a wider one now covers keeps its test green and its mutation alive. The full
+  pass showed two: the dialogs spell out whatever they are given, so what a call's own
+  description adds is the mark on a line break; the repository check answers for a variable
+  in front of git, so what the older guard answers alone is a variable set in a command of
+  its own. Each got the scenario only it answers. Nine other mutations pointed at lines
+  that later lots of the same round had rewritten: the check for stale ones runs after
+  each lot, not once per round.
+
+Known and still open:
+
+- The generators of `test/guarantee/` still cannot produce the findings of this round on
+  git repositories and on names that are not valid text: those have tests of their own
+  (real repositories, real names), not lines run under strace. Its lines run without the
+  user's global git configuration, which the engine does not examine either.
+- A folder a server loads code from by itself, a dynamic import, a package's `exports`.
+- On a shell older than 5.2 only `.` and `..` were considered, not its other differences.
+- In bypass, a variable that points git elsewhere is asked about under a bash rule when it
+  stands in front of git (`GIT_DIR=dir git status`). Set in a command of its own
+  (`export GIT_DIR=dir; git status`), only `GIT_CONFIG*` and `GIT_EXEC_PATH` are.
+- The callers of `ask()` still spell out what they hand it, which `ask()` does again. Only
+  the mark on a line break is theirs alone, and only that has a test of its own.
+- The programs the guarantee runs are the ones `devbox run` finds: coreutils, findutils and
+  grep of nix, git and rg of the host, none of them pinned by `devbox.json`. Two gates on
+  the same generators made 420 016 then 422 608 lines of the options family, both without
+  a violation; which program had changed was not established.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -314,6 +397,12 @@ Known and still open:
 - An extension does nothing when it is loaded but register: a `Proxy` for `pi` that keeps the tools and the commands is enough to call them in a unit test. A tool that draws Markdown needs `initTheme()` first.
 - A file under /tmp may go while a run uses it: the user cleans /tmp. Missing files there are not a sign that something deleted them.
 - The end of a background agent's turn starts a turn of its caller. In an e2e script the caller's next step is taken by whichever comes first, that turn or the test's next prompt: a test whose outcome depends on the order holds it by a file the test writes, not by time. One such test failed once in a hundred runs, and the failure looked like the guard it tests giving way.
+- pi goes on when a handler of `session_start` throws, and blocks a call when a handler of `tool_call` throws. State set up at start must fail closed by itself.
+- `statSync(path, { throwIfNoEntry: false })` still throws for a name that is too long, a link that loops or a folder that may not be entered.
+- With the `u` flag a regular expression refuses an escape of a character that needs none (`\-`).
+- An agent definition names tools as Claude Code does (`Todo`): a capitalised word is put in lower case whether or not it is a built-in tool.
+- A probe that lists processes shows the command lines of everything else on the machine. Read the log of the job instead.
+- A work tree under `.claude/worktrees/` with `node_modules` linked runs the whole suite, and lets a fix be written while reviewers still read `main`.
 - The mutation runner checks every test file it relies on before it mutates anything, and stops if one fails. A hundred runs of one test, four at a time (`xargs -P 4`), is how a failure in a hundred is caught.
 
 ## Working on it
@@ -328,3 +417,5 @@ Known and still open:
 - A question goes through `ask()` and a notification through `notify()` of `shared/dialogs.ts`. A question is given whole, its header above the first blank line: the dialogs page it. A tool that draws its own call or result gets a sample in `CALLS` of `test/screen.test.ts`.
 - What a dialog shows on pi's own terminal is checked on a screen: add the case to `test/e2e/terminal.e2e.ts`.
 - A test that runs generated commands runs them through `test/guarantee/confined.ts`, never with the user's rights.
+- A change to how a line is cut into words, or to a parser of another program's syntax, gets a comparison with that program on generated input (`test/guarantee/words.guarantee.ts`, the `parseArgs` and `git config` comparisons), not a list of cases.
+- A reviewer runs its probes through a wrapper like `.scratch/rva5/confined.sh`: read-only file system, home hidden but for the repository, private /tmp, no network.
