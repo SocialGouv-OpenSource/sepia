@@ -110,10 +110,16 @@ court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choi
 entier : en dessous, agrandis la fenêtre avant de répondre. La liste de tâches affichée
 au-dessus de l'éditeur est retirée le temps d'une question, pour laisser l'écran au
 dialogue, puis revient. Un champ de saisie libre n'est
-pas paginé. Rien n'est approuvé sans avoir été affiché en entier, et les caractères de
-contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au terminal : ceux d'une
-commande, mais aussi ceux du contenu d'une écriture ou d'un plan, que le dialogue reprend
-alors lui-même plutôt que de s'en remettre à l'affichage de pi. Il en va de même de ce que
+pas paginé. Rien n'est approuvé sans avoir été affiché en entier dans la question même :
+une écriture y figure avec tout son contenu, une édition avec chacun de ses remplacements,
+sur plusieurs pages s'il le faut. Dans le terminal de pi tu vois donc le changement deux
+fois, dessiné par pi au-dessus puis repris par la question : ce que pi dessine n'est pas
+ce qui fait foi (il replie une longue écriture, laisse défiler ce qui dépasse l'écran, et
+dessine un appel d'après des arguments qui ne sont pas toujours ceux qui s'exécutent). Les
+caractères de contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au
+terminal : ceux d'une commande, du contenu d'une écriture, et ceux d'un plan, que la
+question reprend alors elle-même plutôt que de s'en remettre à l'affichage de pi (un plan
+sans tels caractères reste, lui, dessiné par pi). Il en va de même de ce que
 pi-claw affiche hors dialogue : ses notifications, la liste de tâches, l'appel et le
 résultat d'un agent. Une règle trop longue pour un choix est affichée avec la commande, et
 les choix disent « la règle proposée ».

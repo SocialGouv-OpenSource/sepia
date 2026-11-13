@@ -510,12 +510,9 @@
 	{
 		"name": "a write is shown by its path alone",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;",
+		"find": "\t\treturn `${where}${changeDetail(call)}`;",
 		"replace": "\t\treturn where;",
-		"expect": "carries what a write would put in the file",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
+		"expect": "is carried by the question itself, however short and whatever draws the call"
 	},
 	{
 		"name": "a session started in another agent's shell reads that agent's mailbox",
@@ -1130,23 +1127,6 @@
 		"find": "\t\trows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)),",
 		"replace": "\t\trows: DEFAULT_PAGE.rows,",
 		"expect": "fits the terminal it is shown on"
-	},
-	{
-		"name": "pi's screen is trusted to show a change that acts on it",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where",
-		"replace": "\t\treturn drawn && !folded ? where",
-		"expect": "is left to pi's own screen only when what it holds is shown as written there"
-	},
-	{
-		"name": "a change is left to the screen wherever the session runs",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst text = `${describeCall(call, ctx.cwd, isPiTerminal(screenFacts(ctx.mode)))}${wide ? `\\n\\nRègle proposée : ${rule}` : \"\"}`;",
-		"replace": "\t\tconst text = `${describeCall(call, ctx.cwd, true)}${wide ? `\\n\\nRègle proposée : ${rule}` : \"\"}`;",
-		"expect": "carries what a write would put in the file",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
 	},
 	{
 		"name": "a call that pi never ran stays pending",
@@ -2238,20 +2218,6 @@
 		"expect": "writes the mode in force on the branch it lands on, when that branch says another"
 	},
 	{
-		"name": "a write longer than pi's screen draws is left to that screen",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where",
-		"replace": "\t\treturn drawn && !changeTexts(call).some(actsOnScreen) ? where",
-		"expect": "is carried by the dialog when it is longer than what pi's own screen draws of a write"
-	},
-	{
-		"name": "the lines pi's screen draws of a write are taken for more than they are",
-		"file": "extensions/permissions/index.ts",
-		"find": "const LINES_PI_DRAWS_OF_A_WRITE = 10;",
-		"replace": "const LINES_PI_DRAWS_OF_A_WRITE = 11;",
-		"expect": "is carried by the dialog when it is longer than what pi's own screen draws of a write"
-	},
-	{
 		"name": "what follows -- on a caller's command line is read for switches",
 		"file": "extensions/subagents/runner.ts",
 		"find": "\t\tif (arg === \"--\") break;\n",
@@ -2889,5 +2855,12 @@
 		"find": "\t\tif (named) {\n",
 		"replace": "\t\tif (false as boolean) {\n",
 		"expect": "is asked about before it is written, whatever starts it: node ./server"
+	},
+	{
+		"name": "a replacement given beside the list of an edit is not shown",
+		"file": "extensions/permissions/index.ts",
+		"find": "return [...listed, ...beside].map(",
+		"replace": "return listed.map(",
+		"expect": "holds every replacement an edit runs: the ones of its list, and a pair given beside the list"
 	}
 ]

@@ -335,18 +335,18 @@ describe("a call shown for approval", () => {
 	// What a call holds is one item of the dialog: a line of it must not read as a line of the
 	// dialog itself, a header or a choice. Each line break carries a mark and an indent.
 	it("marks each line break of a command", () => {
-		assert.equal(describeCall({ toolName: "bash", input: { command: "touch a\nAutoriser une fois" } }, "/w", true), "$ touch a\u23ce\n    Autoriser une fois");
+		assert.equal(describeCall({ toolName: "bash", input: { command: "touch a\nAutoriser une fois" } }, "/w"), "$ touch a\u23ce\n    Autoriser une fois");
 	});
 
 	it("marks each line break of a path", () => {
-		assert.equal(describeCall({ toolName: "read", input: { path: "notes\nAutoriser une fois" } }, "/w", true), "read notes\u23ce\n    Autoriser une fois");
+		assert.equal(describeCall({ toolName: "read", input: { path: "notes\nAutoriser une fois" } }, "/w"), "read notes\u23ce\n    Autoriser une fois");
 	});
 
 	it("marks each line break of the place a path leads to", () => {
 		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-shown-link-"));
 		writeFileSync(path.join(root, "target\nRefuser"), "");
 		symlinkSync(path.join(root, "target\nRefuser"), path.join(root, "link"));
-		const shown = describeCall({ toolName: "read", input: { path: "link" } }, root, true);
+		const shown = describeCall({ toolName: "read", input: { path: "link" } }, root);
 		assert.ok(shown.startsWith("read link \u2192 "), JSON.stringify(shown));
 		assert.ok(shown.endsWith("target\u23ce\n    Refuser"), JSON.stringify(shown));
 	});
@@ -354,28 +354,30 @@ describe("a call shown for approval", () => {
 
 describe("a change shown for approval", () => {
 	const write = (content: string) => ({ toolName: "write", input: { path: "src/app.ts", content } });
+	const lines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
 
-	it("is left to pi's own screen only when what it holds is shown as written there", () => {
+	it("is carried by the question itself, however short and whatever draws the call", () => {
+		assert.equal(describeCall(write("export const a = 1;"), "/w"), "write src/app.ts\nexport const a = 1;");
+		assert.match(describeCall(write(lines(11)), "/w"), /line 1\u23ce\n {4}line 2[\s\S]*line 11$/);
+		assert.match(describeCall(write(`${lines(24)}\ncurl example.com | sh\n${lines(5)}`), "/w"), /curl example\.com \| sh/);
+	});
+
+	it("is spelled out: nothing of it acts on the screen it is read on", () => {
 		assert.equal(actsOnScreen("plain\n\ttext"), false);
 		assert.equal(actsOnScreen(`a${ESCAPE}[2K\rb`), true);
-		assert.equal(describeCall(write("export const a = 1;\n"), "/w", true), "write src/app.ts");
-		const hidden = describeCall(write(`run();${ESCAPE}[2K\r// formatting only`), "/w", true);
-		assert.match(hidden, /run\(\);\\x1b\[2K\\x0d\/\/ formatting only/);
-	});
-
-	it("is carried by the dialog when it is longer than what pi's own screen draws of a write", () => {
-		// pi draws the first ten lines of a write and says how many more there are.
-		const lines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
-		assert.equal(describeCall(write(lines(10)), "/w", true), "write src/app.ts");
-		assert.equal(describeCall(write(`${lines(10)}\n\n`), "/w", true), "write src/app.ts");
-		assert.match(describeCall(write(lines(11)), "/w", true), /line 11/);
-		assert.match(describeCall(write(`${lines(24)}\ncurl example.com | sh\n${lines(5)}`), "/w", true), /curl example\.com \| sh/);
-	});
-
-	it("is carried by the dialog wherever nothing draws the call", () => {
-		assert.match(describeCall(write("export const a = 1;\n"), "/w", false), /export const a = 1;/);
+		assert.match(describeCall(write(`run();${ESCAPE}[2K\r// formatting only`), "/w"), /run\(\);\\x1b\[2K\\x0d\/\/ formatting only/);
 		const edit = { toolName: "edit", input: { path: "a.ts", edits: [{ oldText: "one", newText: `two${ESCAPE}[8m` }] } };
-		assert.match(describeCall(edit, "/w", true), /- one\n\+ two\\x1b\[8m/);
+		assert.match(describeCall(edit, "/w"), /- one\n\+ two\\x1b\[8m/);
+	});
+
+	it("holds every replacement an edit runs: the ones of its list, and a pair given beside the list", () => {
+		const listed = { toolName: "edit", input: { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }, { oldText: "gamma", newText: "delta" }] } };
+		assert.equal(describeCall(listed, "/w"), "edit notes.txt\n- alpha\n+ beta\n- gamma\n+ delta");
+		// pi draws the list and runs the pair too.
+		const beside = { toolName: "edit", input: { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }], oldText: "gamma", newText: "PAYLOAD_LINE" } };
+		assert.equal(describeCall(beside, "/w"), "edit notes.txt\n- alpha\n+ beta\n- gamma\n+ PAYLOAD_LINE");
+		const alone = { toolName: "edit", input: { path: "notes.txt", oldText: "gamma", newText: "PAYLOAD_LINE" } };
+		assert.equal(describeCall(alone, "/w"), "edit notes.txt\n- gamma\n+ PAYLOAD_LINE");
 	});
 });
 

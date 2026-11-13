@@ -52,8 +52,6 @@ import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type T
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const MODE_ENTRY = "claw-permission-mode";
-/** How many lines of a write pi's terminal draws before it folds the rest away. */
-const LINES_PI_DRAWS_OF_A_WRITE = 10;
 const STATUS_KEY = "claw-mode";
 const PLAN_TOOL = "exit_plan_mode";
 
@@ -142,40 +140,32 @@ const alwaysSaved = (rule: string) => `Toujours autoriser ${rule} — enregistre
 const RULE_LABEL_COLUMNS = 60;
 const PROPOSED_RULE = "la règle proposée";
 
-/** Every text an edit or a write carries, as written. */
-function changeTexts(call: ToolCall): string[] {
-	if (call.toolName === "write") return typeof call.input.content === "string" ? [call.input.content] : [];
-	if (call.toolName !== "edit" || !Array.isArray(call.input.edits)) return [];
-	return (call.input.edits as { oldText?: unknown; newText?: unknown }[]).flatMap((edit) => [String(edit.oldText ?? ""), String(edit.newText ?? "")]);
-}
-
-/** What an edit or a write would put in the file, for a session whose screen does not show the call itself. */
+/**
+ * What an edit or a write would put in the file. Every replacement an edit runs: the ones of
+ * its list, and a pair given beside the list, which pi adds to it.
+ */
 function changeDetail(call: ToolCall): string {
 	if (call.toolName === "write" && typeof call.input.content === "string") return `\n${visible(call.input.content)}`;
-	if (call.toolName !== "edit" || !Array.isArray(call.input.edits)) return "";
-	return (call.input.edits as { oldText?: unknown; newText?: unknown }[])
-		.map((edit) => `\n- ${visible(String(edit.oldText ?? ""))}\n+ ${visible(String(edit.newText ?? ""))}`)
-		.join("");
+	if (call.toolName !== "edit") return "";
+	const listed = Array.isArray(call.input.edits) ? (call.input.edits as { oldText?: unknown; newText?: unknown }[]) : [];
+	const beside = call.input.oldText !== undefined || call.input.newText !== undefined ? [{ oldText: call.input.oldText, newText: call.input.newText }] : [];
+	return [...listed, ...beside].map((edit) => `\n- ${visible(String(edit.oldText ?? ""))}\n+ ${visible(String(edit.newText ?? ""))}`).join("");
 }
 
 /**
- * What the user is asked to approve, in full: nothing of it is cut. `drawn` says that the
- * screen already shows what an edit or a write would put in the file.
+ * What the user is asked to approve, in full: nothing of it is cut, and nothing of it is
+ * left to what draws the call on screen. pi's terminal draws a call from the arguments as
+ * the model wrote them, folds a long text and lets a tall one scroll away: what is read
+ * there is not for certain what runs. The question carries the change itself.
  */
-export function describeCall(call: ToolCall, cwd: string, drawn: boolean): string {
+export function describeCall(call: ToolCall, cwd: string): string {
 	if (call.toolName === "bash") return `$ ${visible(String(call.input.command ?? ""))}`;
 	if (typeof call.input.path === "string") {
 		// Show where the path leads when that is not what it says: a link, a file URL, `..`.
 		const reached = targetLocation(call, cwd, os.homedir())?.physical;
 		const written = path.resolve(cwd, call.input.path);
 		const where = `${call.toolName} ${visible(call.input.path)}${reached && reached !== written ? ` → ${visible(reached)}` : ""}`;
-		// pi's terminal interface draws the change above the dialog, as it is written: a
-		// text that acts on the terminal would then not be what is read. Such a change, and
-		// any change where nothing draws it, is carried by the dialog, spelled out.
-		// It also draws no more than the first lines of what a write holds: the rest would
-		// be approved without having been on screen.
-		const folded = call.toolName === "write" && typeof call.input.content === "string" && call.input.content.replace(/\r/g, "").replace(/\n+$/, "").split("\n").length > LINES_PI_DRAWS_OF_A_WRITE;
-		return drawn && !folded && !changeTexts(call).some(actsOnScreen) ? where : `${where}${changeDetail(call)}`;
+		return `${where}${changeDetail(call)}`;
 	}
 	return `${call.toolName} ${visible(JSON.stringify(call.input))}`;
 }
@@ -742,7 +732,7 @@ export default function (pi: ExtensionAPI) {
 		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
-		const text = `${describeCall(call, ctx.cwd, isPiTerminal(screenFacts(ctx.mode)))}${wide ? `\n\nRègle proposée : ${rule}` : ""}`;
+		const text = `${describeCall(call, ctx.cwd)}${wide ? `\n\nRègle proposée : ${rule}` : ""}`;
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];

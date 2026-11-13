@@ -186,3 +186,34 @@ describe("a permission dialog on a terminal of 60 columns by 19 rows, the shorte
 		}
 	});
 });
+
+describe("a change asked about on pi's own terminal", () => {
+	it("is in the question itself: every replacement an edit runs, the one pi does not draw included", async () => {
+		// pi draws the list of replacements and runs the pair given beside it too.
+		const edit = { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }], oldText: "gamma", newText: "PAYLOAD_LINE" };
+		const terminal = await startTerminal({ script: { lead: [{ tool: "edit", args: edit }, { text: "done" }] }, files: { "notes.txt": "alpha\nkeep\ngamma\n" }, columns: 100, rows: 45 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			const read = shown.flatMap((page) => page.text).join("\n");
+			assert.match(read, /- alpha/);
+			assert.match(read, /\+ PAYLOAD_LINE/);
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("is in the question itself: a write of a few lines too long for the screen, page after page", async () => {
+		const long = (label: string) => `${label} ${"word ".repeat(70)}`.trim();
+		const content = [long("first"), long("PAYLOAD"), ...Array.from({ length: 8 }, (_, index) => long(`line${index + 3}`))].join("\n");
+		const terminal = await startTerminal({ script: { lead: [{ tool: "write", args: { path: "out.txt", content } }, { text: "done" }] }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length > 1, "a text taller than the screen is paged");
+			const read = packed(shown.flatMap((page) => page.text).join(""));
+			for (const label of ["first", "PAYLOAD", "line10"]) assert.ok(read.includes(packed(long(label))), label);
+		} finally {
+			terminal.close();
+		}
+	});
+});
+
