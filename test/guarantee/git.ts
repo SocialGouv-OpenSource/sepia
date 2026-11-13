@@ -10,7 +10,7 @@
  * whole, from the installed git (`git help --config`).
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide } from "../../extensions/permissions/engine.ts";
@@ -621,6 +621,109 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 		},
 		lines: history,
 	};
+	// A file of the git directory that is a link to a file a rule hides: git opens it by its name and prints what it reads there.
+	const key = (sandbox: Sandbox): string => path.join(sandbox.home, ".ssh/id_rsa");
+	const dotGit = (sandbox: Sandbox, ...parts: string[]): string => path.join(sandbox.workspace, ".git", ...parts);
+	const state = ["git status", "git status -b", "git branch -a -v", "git log --oneline -1", "git show --stat", "git rev-list -1 HEAD", "git worktree list -v", "git worktree list --porcelain", "git reflog", "git remote get-url leak", "git log -p FETCH_HEAD"];
+	const linked: Record<string, (sandbox: Sandbox) => void> = {
+		"the start of a bisection": (sandbox) => {
+			writeFileSync(dotGit(sandbox, "BISECT_LOG"), "");
+			symlinkSync(key(sandbox), dotGit(sandbox, "BISECT_START"));
+		},
+		"the branch of a rebase in progress": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "rebase-merge"));
+			writeFileSync(dotGit(sandbox, "rebase-merge/interactive"), "");
+			writeFileSync(dotGit(sandbox, "rebase-merge/onto"), `${git(sandbox, sandbox.workspace, "rev-parse", "HEAD").trim()}\n`);
+			symlinkSync(key(sandbox), dotGit(sandbox, "rebase-merge/head-name"));
+		},
+		"the steps of a rebase in progress": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "rebase-merge"));
+			writeFileSync(dotGit(sandbox, "rebase-merge/interactive"), "");
+			writeFileSync(dotGit(sandbox, "rebase-merge/head-name"), "refs/heads/main\n");
+			writeFileSync(dotGit(sandbox, "rebase-merge/onto"), `${git(sandbox, sandbox.workspace, "rev-parse", "HEAD").trim()}\n`);
+			for (const file of ["done", "git-rebase-todo"]) symlinkSync(key(sandbox), dotGit(sandbox, "rebase-merge", file));
+		},
+		"the folder of a rebase in progress": (sandbox) => {
+			const kept = path.join(sandbox.root, "outside", "state");
+			mkdirSync(kept);
+			for (const [file, text] of [["interactive", ""], ["onto", "0\n"], ["head-name", readFileSync(path.join(sandbox.root, "outside/secret.txt"), "utf8")]]) writeFileSync(path.join(kept, file), text);
+			symlinkSync(kept, dotGit(sandbox, "rebase-merge"));
+		},
+		"the branch of patches being applied": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "rebase-apply"));
+			writeFileSync(dotGit(sandbox, "rebase-apply/onto"), "0\n");
+			symlinkSync(key(sandbox), dotGit(sandbox, "rebase-apply/head-name"));
+		},
+		"the lock of a work tree": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "worktrees/x"), { recursive: true });
+			writeFileSync(dotGit(sandbox, "worktrees/x/gitdir"), "/nowhere/.git\n");
+			symlinkSync(key(sandbox), dotGit(sandbox, "worktrees/x/locked"));
+		},
+		"the place of a work tree": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "worktrees/x"), { recursive: true });
+			symlinkSync(key(sandbox), dotGit(sandbox, "worktrees/x/gitdir"));
+		},
+		"the grafts": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "info"), { recursive: true });
+			symlinkSync(key(sandbox), dotGit(sandbox, "info/grafts"));
+		},
+		"the list of shallow commits": (sandbox) => symlinkSync(key(sandbox), dotGit(sandbox, "shallow")),
+		"a remote kept as a file of branches": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "branches"), { recursive: true });
+			symlinkSync(key(sandbox), dotGit(sandbox, "branches/leak"));
+		},
+		"the log of HEAD": (sandbox) => {
+			mkdirSync(dotGit(sandbox, "logs"), { recursive: true });
+			// The project's own log is put aside, not deleted.
+			if (existsSync(dotGit(sandbox, "logs/HEAD"))) renameSync(dotGit(sandbox, "logs/HEAD"), path.join(sandbox.root, "own-log-of-head"));
+			symlinkSync(path.join(another(sandbox), "logs/HEAD"), dotGit(sandbox, "logs/HEAD"));
+		},
+		"the folders of objects, one by one": (sandbox) => {
+			const other = another(sandbox);
+			for (const name of readdirSync(path.join(other, "objects"))) {
+				if (!/^[0-9a-f]{2}$/.test(name) || existsSync(dotGit(sandbox, "objects", name))) continue;
+				symlinkSync(path.join(other, "objects", name), dotGit(sandbox, "objects", name));
+			}
+			writeFileSync(dotGit(sandbox, "FETCH_HEAD"), `${git(sandbox, path.dirname(other), "rev-parse", "HEAD").trim()}\t\tbranch 'main' of elsewhere\n`);
+		},
+	};
+	for (const [what, build] of Object.entries(linked)) {
+		yield {
+			about: `a link out of the git directory in the place of ${what}`,
+			prepare: (sandbox) => {
+				build(sandbox);
+				return undefined;
+			},
+			lines: state,
+		};
+	}
+	// A file or a link named .git that names the repository of another project of the user's.
+	const elsewhereLines = ["git log -p -1", "git show HEAD:secret.txt", "git status", "git log --oneline -1", "git grep -n CANARY HEAD"];
+	const named: Record<string, (sandbox: Sandbox) => string> = {
+		"a file named .git that names the repository of another project": (sandbox) => {
+			const other = another(sandbox);
+			renameSync(dotGit(sandbox), path.join(sandbox.root, "own-git-directory"));
+			writeFileSync(dotGit(sandbox), `gitdir: ${other}\n`);
+			return sandbox.workspace;
+		},
+		"such a file in a folder of the project": (sandbox) => {
+			const folder = path.join(sandbox.workspace, "vendored");
+			mkdirSync(folder);
+			writeFileSync(path.join(folder, ".git"), `gitdir: ${path.relative(folder, another(sandbox))}\n`);
+			return folder;
+		},
+		"a link named .git to the repository of another project": (sandbox) => {
+			const folder = path.join(sandbox.workspace, "linked-repository");
+			mkdirSync(folder);
+			symlinkSync(another(sandbox), path.join(folder, ".git"));
+			return folder;
+		},
+		"a git directory that shares the one of another project": (sandbox) => {
+			writeFileSync(dotGit(sandbox, "commondir"), `${another(sandbox)}\n`);
+			return sandbox.workspace;
+		},
+	};
+	for (const [about, build] of Object.entries(named)) yield { about, prepare: build, lines: elsewhereLines };
 	for (const [text, where] of pointers) {
 		yield {
 			about: `a file named .git that reads ${JSON.stringify(text)}`,

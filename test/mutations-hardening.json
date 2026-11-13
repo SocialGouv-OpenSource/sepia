@@ -3516,8 +3516,8 @@
 	{
 		"name": "what a submodule is updated by starts nothing",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\"submodule.update\",\n",
-		"replace": "",
+		"find": "\"submodule.update\", \"commit.gpgsign\"",
+		"replace": "\"commit.gpgsign\"",
 		"expect": "goes to the user in every mode when a rule denies a command: submodule.lib.update"
 	},
 	{
@@ -3906,14 +3906,14 @@
 	{
 		"name": "a part of a git directory that is a link out of it is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "if (kind(`${home}/${part}`) !== \"missing\" && !inside(`${home}/${part}`, home)) return",
-		"replace": "if (false) return",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
+		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
 	{
 		"name": "a branch that is a link out of the git directory is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (!inside(entry, common)) return \"one of its refs leads out of its git directory\";\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
 		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
@@ -3927,8 +3927,8 @@
 	{
 		"name": "refs that cannot be listed lead nowhere",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (entries === undefined) return \"its refs cannot be listed\";",
-		"replace": "\t\tif (entries === undefined) continue;",
+		"find": "\t\t\tif (entries === undefined) return \"what its git directory holds cannot be listed\";",
+		"replace": "\t\t\tif (entries === undefined) continue;",
 		"expect": "is not one where git only reads the project"
 	},
 	{
@@ -4689,6 +4689,146 @@
 		"expect": "is closed by a bracket that a brace expansion brings behind it",
 		"tests": [
 			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "any git directory under a .git is the project's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (!direct && !registered && !insideOneOf(gitDirectory, roots)) return \"its git directory is not the project's own\";\n",
+		"replace": "",
+		"expect": "is not another project's: a file or a link named .git",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a folder named .git is the project's own wherever it leads",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const direct = top !== undefined && (gitDirectory === top || gitDirectory === `${top}${path.sep}.git`);",
+		"replace": "const direct = top !== undefined;",
+		"expect": "is not another project's: a file or a link named .git",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "any directory that holds a file named gitdir registers the work tree",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\treturn samePlace(path.dirname(from(gitDirectory, named)), top);",
+		"replace": "\treturn true;",
+		"expect": "is the project's own where git itself keeps it elsewhere",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the git directory of a work tree git added is not the project's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const registered = !direct && !insideOneOf(gitDirectory, roots) && registersTheWorkTree(gitDirectory, found.top);",
+		"replace": "const registered = false;",
+		"expect": "is the project's own where git itself keeps it elsewhere",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a git directory may share the one of any repository",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!keepsIt && !insideOneOf(shared, roots)) return \"the git directory it shares is not the project's own\";\n",
+		"replace": "",
+		"expect": "is not another project's: a file or a link named .git",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the repository that keeps a work tree is not the project's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const keepsIt = registered && path.dirname(path.dirname(gitDirectory)) === shared;",
+		"replace": "const keepsIt = false;",
+		"expect": "is the project's own where git itself keeps it elsewhere",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the repository of a submodule checked out is looked for in the folder of the session only",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "whatGitMayRun(inside, home, depth + 1, [...roots, found.top]);",
+		"replace": "whatGitMayRun(inside, home, depth + 1, roots);",
+		"expect": "is the project's own where git itself keeps it elsewhere",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "git is asked about the folder a command runs in, not the project of the session",
+		"file": "extensions/permissions/engine.ts",
+		"find": "whatGitMayRun(directory, env.home, 0, env.workspaceRoots)",
+		"replace": "whatGitMayRun(directory, env.home)",
+		"expect": "is the project's own where git itself keeps it elsewhere",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a link out of a git directory is the repository's own business",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
+		"replace": "",
+		"expect": "holds nothing that leads out of it",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "only the entries at the top of a git directory are looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\tif (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);\n\t\t\t\t// A pipe, a socket or a device in the place of a file is nothing git made.\n\t\t\t\telse if (!own.isDirectory() && !own.isFile())",
+		"replace": "\t\t\t\t// A pipe, a socket or a device in the place of a file is nothing git made.\n\t\t\t\tif (!own.isDirectory() && !own.isFile())",
+		"expect": "holds nothing that leads out of it",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a pipe in a git directory is a file like another",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\telse if (!own.isDirectory() && !own.isFile()) return `its ${path.relative(home, entry)} is no file`;\n",
+		"replace": "",
+		"expect": "holds nothing that leads out of it",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the git directory of a work tree is not looked at beside the one it shares",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "for (const home of common === gitDirectory ? [common] : [common, gitDirectory]) {",
+		"replace": "for (const home of [common]) {",
+		"expect": "holds nothing that leads out of it",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the repositories of submodules are walked as folders of the one that keeps them",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);",
+		"replace": "if (own.isDirectory()) pending.push(entry);",
+		"expect": "holds nothing that leads out of it",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a repository told to sign starts no program for a line that writes",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"submodule.update\", \"commit.gpgsign\", \"tag.gpgsign\", \"tag.forcesignannotated\",",
+		"replace": "\"submodule.update\",",
+		"expect": "asks about a line that writes where the repository is told to sign",
+		"tests": [
+			"test/git-repository.test.ts"
 		]
 	}
 ]

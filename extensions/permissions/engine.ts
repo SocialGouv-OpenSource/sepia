@@ -536,7 +536,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	let looked = false;
 	let foreign: string | undefined;
 	const ownRepository = (): boolean => {
-		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home)).find((why) => why !== undefined);
+		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home, 0, env.workspaceRoots)).find((why) => why !== undefined);
 		looked = true;
 		return foreign === undefined;
 	};

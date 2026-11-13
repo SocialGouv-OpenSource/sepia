@@ -553,7 +553,8 @@ describe("what the seventh review round proved about the repository git finds", 
 		mkdirSync(folder);
 		writeFileSync(path.join(folder, ".git"), `gitdir: ${own}\n`);
 		writeFileSync(path.join(own, "gitdir"), `${path.join(folder, ".git")}\n`);
-		assert.match(whatGitMayRun(folder) ?? "", /diff\.planted\.textconv/);
+		// The project is the folder of the session: the planted directory is inside it, and is read.
+		assert.match(whatGitMayRun(folder, os.homedir(), 0, [shared]) ?? "", /diff\.planted\.textconv/);
 	});
 
 	it("holds a repository git opens by the name of a submodule that is not checked out, and the ones inside it", () => {
@@ -802,5 +803,164 @@ describe("what the eighth review round proved about the keys a git line that doe
 		} finally {
 			process.env.HOME = kept;
 		}
+	});
+});
+
+describe("what the ninth review round proved about the repository git reads", () => {
+	const env = (cwd: string) => ({ cwd, home: os.homedir(), workspaceRoots: [cwd], readableRoots: [], protectedPaths: [] });
+	const decideIn = (mode: "plan" | "default" | "bypass", command: string, cwd: string, deny: string[]) =>
+		decide(mode, { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(deny) }, env(cwd) as never);
+	/** A folder that is no repository, next to the repository of another project of the user's. */
+	const besideAnother = (): { folder: string; other: string } => {
+		const other = project();
+		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(path.join(folder, "sub"), { recursive: true });
+		return { folder, other };
+	};
+
+	it("is not another project's: a file or a link named .git that leads to a repository outside the project", () => {
+		// What an archive can carry: forty bytes that name a repository of the user's.
+		const written = besideAnother();
+		writeFileSync(path.join(written.folder, ".git"), `gitdir: ${path.join(written.other, ".git")}\n`);
+		assert.equal(git(written.folder, "rev-parse", "--absolute-git-dir").trim(), realpathSync(path.join(written.other, ".git")));
+		assert.match(whatGitMayRun(written.folder) ?? "", /not the project's own/);
+		assert.match(whatGitMayRun(path.join(written.folder, "sub"), os.homedir(), 0, [written.folder]) ?? "", /not the project's own/);
+		const relative = besideAnother();
+		writeFileSync(path.join(relative.folder, ".git"), `gitdir: ${path.relative(relative.folder, path.join(relative.other, ".git"))}\n`);
+		assert.match(whatGitMayRun(relative.folder) ?? "", /not the project's own/);
+		const below = besideAnother();
+		writeFileSync(path.join(below.folder, "sub", ".git"), `gitdir: ${path.join(below.other, ".git")}\n`);
+		assert.match(whatGitMayRun(path.join(below.folder, "sub"), os.homedir(), 0, [below.folder]) ?? "", /not the project's own/);
+		const linked = besideAnother();
+		symlinkSync(path.join(linked.other, ".git"), path.join(linked.folder, ".git"));
+		assert.match(whatGitMayRun(linked.folder) ?? "", /not the project's own/);
+		// Its own git directory, sharing the rest with the repository of someone else.
+		const sharing = project();
+		writeFileSync(path.join(sharing, ".git", "commondir"), `${path.join(project(), ".git")}\n`);
+		assert.match(whatGitMayRun(sharing) ?? "", /shares is not the project's own/);
+		// A line that only reads is then no read-only line: plan refuses it, the other modes ask or judge.
+		for (const line of ["git log -p -1", "git status", "git show HEAD:a.txt"]) assert.equal(decideIn("plan", line, written.folder, []).action, "deny", line);
+	});
+
+	it("is the project's own where git itself keeps it elsewhere: above the folder of the session, and for a work tree git added", () => {
+		const dir = project();
+		// A session started in a folder of the repository: the .git above it is a real folder, found with no pointer.
+		assert.equal(whatGitMayRun(path.join(dir, "sub"), os.homedir(), 0, [path.join(dir, "sub")]), undefined);
+		assert.equal(decideIn("plan", "git status", path.join(dir, "sub"), []).action, "allow");
+		// A work tree added by git, as the folder of a session: its git directory is in the repository it came from, which registers it.
+		const tree = path.join(path.dirname(dir), "tree");
+		git(dir, "worktree", "add", "-q", tree, "-b", "topic");
+		assert.equal(whatGitMayRun(tree), undefined);
+		assert.equal(decideIn("plan", "git status", tree, []).action, "allow");
+		assert.equal(decideIn("plan", "git log --oneline -1", tree, []).action, "allow");
+		// A submodule git checked out keeps its repository in the project's own: found from the project, and from a folder of it.
+		const holder = project();
+		const source = path.join(path.dirname(holder), "source");
+		mkdirSync(source);
+		git(source, "init", "-q");
+		writeFileSync(path.join(source, "l.txt"), "lib\n");
+		git(source, "add", "l.txt");
+		git(source, "commit", "-qm", "lib");
+		git(holder, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+		// A command of the session run in the folder of the submodule: the project is still the session's.
+		const inLib = { ...env(holder), cwd: path.join(holder, "lib") };
+		assert.equal(decide("plan", { toolName: "bash", input: { command: "git status" } }, {}, { allow: [], ask: [], deny: [] }, inLib as never).action, "allow");
+		assert.equal(whatGitMayRun(path.join(holder, "sub"), os.homedir(), 0, [path.join(holder, "sub")]), undefined);
+		// The registration of ANOTHER work tree is not this folder's: a pointer written to it is refused.
+		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(forged, { recursive: true });
+		writeFileSync(path.join(forged, ".git"), `gitdir: ${path.join(dir, ".git", "worktrees", "tree")}\n`);
+		assert.match(whatGitMayRun(forged) ?? "", /not the project's own/);
+	});
+
+	it("holds nothing that leads out of it: any entry of the git directory, not seven names", () => {
+		const secret = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-secrets-")), "id_rsa");
+		writeFileSync(secret, "PRIVATE\n");
+		const outside = path.dirname(secret);
+		const layouts: Record<string, (gitDirectory: string) => void> = {
+			"BISECT_START": (at) => symlinkSync(secret, path.join(at, "BISECT_START")),
+			"rebase-merge/head-name": (at) => {
+				mkdirSync(path.join(at, "rebase-merge"));
+				symlinkSync(secret, path.join(at, "rebase-merge", "head-name"));
+			},
+			"rebase-merge": (at) => symlinkSync(outside, path.join(at, "rebase-merge")),
+			"rebase-apply/head-name": (at) => {
+				mkdirSync(path.join(at, "rebase-apply"));
+				symlinkSync(secret, path.join(at, "rebase-apply", "head-name"));
+			},
+			"worktrees/x/locked": (at) => {
+				mkdirSync(path.join(at, "worktrees", "x"), { recursive: true });
+				symlinkSync(secret, path.join(at, "worktrees", "x", "locked"));
+			},
+			"info/grafts": (at) => symlinkSync(secret, path.join(at, "info", "grafts")),
+			"shallow": (at) => symlinkSync(secret, path.join(at, "shallow")),
+			"branches/leak": (at) => {
+				mkdirSync(path.join(at, "branches"), { recursive: true });
+				symlinkSync(secret, path.join(at, "branches", "leak"));
+			},
+			"objects/ab": (at) => symlinkSync(outside, path.join(at, "objects", "ab")),
+			"logs/HEAD": (at) => {
+				mkdirSync(path.join(at, "logs"), { recursive: true });
+				if (existsSync(path.join(at, "logs", "HEAD"))) unlinkSync(path.join(at, "logs", "HEAD"));
+				symlinkSync(secret, path.join(at, "logs", "HEAD"));
+			},
+		};
+		for (const [name, build] of Object.entries(layouts)) {
+			const dir = project();
+			build(path.join(dir, ".git"));
+			assert.match(whatGitMayRun(dir) ?? "", /leads? out of its git directory/, name);
+			assert.equal(decideIn("plan", "git status", dir, []).action, "deny", name);
+			assert.equal(decideIn("bypass", "git status", dir, ["bash(pi auth:*)"]).action, "ask", name);
+		}
+		// A pipe in the place of a file is nothing git made: git would wait on it.
+		const piped = project();
+		execFileSync("mkfifo", [path.join(piped, ".git", "BISECT_START")]);
+		assert.match(whatGitMayRun(piped) ?? "", /BISECT_START is no file/);
+		// A git directory that keeps the rest in another one, both in the project: each is looked at.
+		const split = project();
+		const kept = path.join(split, "kept", ".git");
+		for (const part of ["objects", "refs/heads", "info"]) mkdirSync(path.join(kept, part), { recursive: true });
+		writeFileSync(path.join(kept, "HEAD"), "ref: refs/heads/main\n");
+		writeFileSync(path.join(split, ".git", "commondir"), `${kept}\n`);
+		assert.equal(whatGitMayRun(split), undefined);
+		symlinkSync(secret, path.join(split, ".git", "BISECT_START"));
+		assert.match(whatGitMayRun(split) ?? "", /BISECT_START leads out of its git directory/);
+		// The repository of a submodule is looked at as one of its own, not as a folder of the one that keeps it.
+		const module = project();
+		const lib = path.join(module, ".git", "modules", "lib");
+		for (const part of ["objects", "refs/heads", "info"]) mkdirSync(path.join(lib, part), { recursive: true });
+		writeFileSync(path.join(lib, "HEAD"), "ref: refs/heads/main\n");
+		assert.equal(whatGitMayRun(module), undefined);
+		symlinkSync(secret, path.join(lib, "BISECT_START"));
+		assert.match(whatGitMayRun(module) ?? "", /^the repository of a submodule at modules\/lib: its BISECT_START leads out of its git directory/);
+		// A link that stays inside is the repository's own business.
+		const within = project();
+		symlinkSync(path.join("refs", "heads", "main"), path.join(within, ".git", "BISECT_START"));
+		assert.equal(whatGitMayRun(within), undefined);
+		// The git directory of a work tree git added is held to the same.
+		const dir = project();
+		const tree = path.join(path.dirname(dir), "tree");
+		git(dir, "worktree", "add", "-q", tree, "-b", "topic");
+		assert.equal(whatGitMayRun(tree), undefined);
+		symlinkSync(secret, path.join(dir, ".git", "worktrees", "tree", "BISECT_START"));
+		assert.match(whatGitMayRun(tree) ?? "", /leads out of its git directory/);
+	});
+
+	it("asks about a line that writes where the repository is told to sign: a program that is not on the line", () => {
+		for (const key of ["commit.gpgsign", "tag.gpgsign", "tag.forcesignannotated"]) {
+			const dir = project();
+			git(dir, "config", key, "true");
+			git(dir, "config", "gpg.format", "ssh");
+			git(dir, "config", "user.signingkey", "~/.ssh/id_ed25519");
+			// A line that only reads signs nothing.
+			assert.equal(decideIn("plan", "git status", dir, []).action, "allow", key);
+			for (const line of ["git commit --allow-empty -m wip", "git tag -a -m v v9"]) {
+				const decision = decideIn("bypass", line, dir, ["bash(pi auth:*)"]);
+				assert.equal(decision.action, "ask", `${key}: ${line}`);
+				assert.match(decision.reason, new RegExp(key.replace(".", "\\.")), line);
+			}
+		}
+		const plain = project();
+		assert.equal(decideIn("bypass", "git commit --allow-empty -m wip", plain, ["bash(pi auth:*)"]).action, "allow");
 	});
 });

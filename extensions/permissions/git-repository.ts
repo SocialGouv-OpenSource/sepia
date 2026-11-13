@@ -22,7 +22,7 @@
  * to the kernel, which takes `..` after the links, never off the text.
  * The configuration of the user and of the system is the user's own and is not read here.
  */
-import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, type Stats, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -87,12 +87,13 @@ export const INERT: Readonly<Record<string, ReadonlySet<string> | "any">> = {
 
 /**
  * Keys of the list above that a command which does more than read honours by starting a
- * program of the configuration's choosing: an alias, an editor, a helper, a tool, a driver.
- * They are inert for a line that only reads, and not for any other git line.
+ * program that is not on the line: an alias, an editor, a helper, a tool, a driver of the
+ * configuration's choosing, and the program that signs a commit or a tag with the key the
+ * configuration names. They are inert for a line that only reads, and not for any other git line.
  */
 const RUN_BY_A_COMMAND_THAT_WRITES = new Set([
 	"alias", "credential", "difftool", "mergetool", "core.editor", "core.sshcommand", "core.askpass", "sequence.editor", "diff.tool", "diff.guitool", "merge.tool", "merge.guitool", "merge.driver",
-	"submodule.update",
+	"submodule.update", "commit.gpgsign", "tag.gpgsign", "tag.forcesignannotated",
 ]);
 
 /** The one hook that a command which only reads may trigger: git refreshes the index when it looks at the work tree. */
@@ -243,6 +244,40 @@ function underDotGit(place: string): string | undefined {
 		return undefined;
 	}
 	return real.split(path.sep).includes(".git") ? real : undefined;
+}
+
+/** Whether a place, as the kernel reaches it, is one of some folders or under one. */
+function insideOneOf(place: string, folders: readonly string[]): boolean {
+	return folders.some((folder) => {
+		try {
+			const real = reached(folder);
+			return place === real || place.startsWith(`${real}${path.sep}`);
+		} catch {
+			return false;
+		}
+	});
+}
+
+/**
+ * Whether a git directory outside the project is the one git keeps for a work tree it added
+ * at `top`: it holds a file `gitdir` that names the very `.git` of that work tree. A pointer
+ * written to the directory of another work tree, or to any repository, has no such answer.
+ */
+function registersTheWorkTree(gitDirectory: string, top: string): boolean {
+	const file = `${gitDirectory}/gitdir`;
+	if (kind(file) !== "file") return false;
+	const named = textOf(file)?.replace(/[\r\n]+$/, "");
+	if (named === undefined || named === "" || path.basename(named) !== ".git") return false;
+	return samePlace(path.dirname(from(gitDirectory, named)), top);
+}
+
+/** A path as the kernel reaches it, or undefined when it cannot be reached. */
+function reachedOrUndefined(place: string): string | undefined {
+	try {
+		return reached(place);
+	} catch {
+		return undefined;
+	}
 }
 
 /** Whether two paths lead to the same place. False when either cannot be reached. */
@@ -404,14 +439,23 @@ function parseGitlinks(data: Buffer): string[] | undefined {
  * Why git, started in `directory`, may run something else than itself for a command that only
  * reads; undefined when it does not: the repository it discovers is under a `.git`, neither
  * its configuration nor its hooks make it start a program, and the same is true of every
- * repository checked out inside it.
+ * repository checked out inside it. The repository is the project's own: a folder named
+ * `.git` at or above the directory, a git directory inside the project (`roots`), or the one
+ * git keeps for a work tree it added there. A file or a link named `.git` may name any other
+ * repository of the user's, whose history git would then print.
  */
-export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0): string | undefined {
+export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory]): string | undefined {
 	const found = discover(directory);
 	if (found === "none") return undefined;
 	if (found === "unknown") return "the repository it would use cannot be made out";
 	const gitDirectory = underDotGit(found.gitDirectory);
 	if (gitDirectory === undefined) return "its git directory is not under a .git";
+	// Found by going up, with no pointer and no link on the way: the repository the directory is in,
+	// a folder named `.git` there or the folder itself.
+	const top = reachedOrUndefined(found.top);
+	const direct = top !== undefined && (gitDirectory === top || gitDirectory === `${top}${path.sep}.git`);
+	const registered = !direct && !insideOneOf(gitDirectory, roots) && registersTheWorkTree(gitDirectory, found.top);
+	if (!direct && !registered && !insideOneOf(gitDirectory, roots)) return "its git directory is not the project's own";
 	// A work tree added by git keeps its own files apart and shares the rest: the configuration is the shared one.
 	let common = gitDirectory;
 	const sharing = kind(path.join(gitDirectory, "commondir"));
@@ -419,6 +463,9 @@ export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0)
 		const pointer = sharing === "file" ? sharedDirectoryIn(textOf(path.join(gitDirectory, "commondir"))) : undefined;
 		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
 		if (shared === undefined) return "the git directory it shares is not under a .git";
+		// The directory a work tree git added shares is the repository that keeps it, two folders up.
+		const keepsIt = registered && path.dirname(path.dirname(gitDirectory)) === shared;
+		if (!keepsIt && !insideOneOf(shared, roots)) return "the git directory it shares is not the project's own";
 		common = shared;
 	}
 	const hookFolders = [path.join(common, "hooks")];
@@ -447,7 +494,7 @@ export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0)
 		const inside = path.join(found.top, link);
 		const checkedOut = kind(path.join(inside, ".git"));
 		if (checkedOut === "missing") continue;
-		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1);
+		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1, [...roots, found.top]);
 		if (within !== undefined) return `the repository checked out at ${link}: ${within}`;
 	}
 	// A submodule that is not checked out still has its repository here, which git opens by the submodule's name.
@@ -462,9 +509,12 @@ export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0)
 
 /**
  * Why a git directory makes git read what is not the project's: objects it borrows from
- * another repository, or a part of it (the objects, the refs, one branch, the packed refs,
- * the logs, the index) that is a link out of it. Undefined when all of it is its own.
- * Both directories are given as the kernel reaches them.
+ * another repository, or anything it holds that leads out of it. git opens dozens of the
+ * files of its directory by name (a bisection, a rebase in progress, the folder of a work
+ * tree, the grafts, the shallow list, a branch, one folder of objects) and prints what it
+ * reads there: the property is of everything the directory holds, never of a list of
+ * names. Undefined when all of it is its own. Both directories are given as the kernel
+ * reaches them.
  */
 function whatLeadsOut(gitDirectory: string, common: string): string | undefined {
 	for (const list of ["objects/info/alternates", "objects/info/http-alternates"]) {
@@ -474,29 +524,39 @@ function whatLeadsOut(gitDirectory: string, common: string): string | undefined 
 		// git passes over an empty line and a line that starts with `#`.
 		if (text === undefined || text.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) return "it takes objects from another repository";
 	}
-	const inside = (place: string, home: string): boolean => {
-		try {
-			const real = reached(place);
-			return real === home || real.startsWith(`${home}/`);
-		} catch {
-			// A link that leads nowhere opens nothing.
-			return true;
-		}
-	};
-	for (const [home, parts] of [[common, ["objects", "refs", "packed-refs", "logs"]], [gitDirectory, ["index", "HEAD", "logs"]]] as const) {
-		for (const part of parts) if (kind(`${home}/${part}`) !== "missing" && !inside(`${home}/${part}`, home)) return `its ${part} lead out of its git directory`;
-	}
-	// Every branch and tag kept as a file of its own.
-	const pending = [`${common}/refs`];
 	let seen = 0;
-	while (pending.length > 0) {
-		const current = pending.pop() as string;
-		const entries = whatIsNoPlainFileIn(current);
-		if (entries === undefined) return "its refs cannot be listed";
-		for (const entry of entries) {
-			if (++seen > MOST_FOLDERS_WALKED) return "its refs are too many to be looked at";
-			if (!inside(entry, common)) return "one of its refs leads out of its git directory";
-			if (kind(entry) === "directory") pending.push(entry);
+	for (const home of common === gitDirectory ? [common] : [common, gitDirectory]) {
+		const pending = [home];
+		while (pending.length > 0) {
+			const current = pending.pop() as string;
+			const entries = whatIsNoPlainFileIn(current);
+			if (entries === undefined) return "what its git directory holds cannot be listed";
+			for (const entry of entries) {
+				if (++seen > MOST_FOLDERS_WALKED) return "its git directory holds too much to be looked at";
+				let own: Stats | undefined;
+				try {
+					own = lstatSync(entry, { throwIfNoEntry: false });
+				} catch {
+					return "what its git directory holds cannot be listed";
+				}
+				if (own === undefined) continue;
+				if (own.isSymbolicLink()) {
+					// A link is never followed: one that stays inside leads to what is walked from its own place.
+					let real: string;
+					try {
+						real = reached(entry);
+					} catch {
+						// A link that leads nowhere opens nothing.
+						continue;
+					}
+					if (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;
+					continue;
+				}
+				// The repository of a submodule is a git directory of its own, looked at as one.
+				if (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);
+				// A pipe, a socket or a device in the place of a file is nothing git made.
+				else if (!own.isDirectory() && !own.isFile()) return `its ${path.relative(home, entry)} is no file`;
+			}
 		}
 	}
 	return undefined;
