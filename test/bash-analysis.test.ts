@@ -224,13 +224,13 @@ describe("the tokenizer splits where bash splits, and nowhere else", () => {
 		assert.deepEqual(analyzeBash("cat a | rg x; rg y && ls || rg z").piped, [false, true, false, false, false]);
 	});
 
-	for (const command of ["cat {.env,\\ }", "cat {.env,' '}", 'cat {.env,"x y"}', `cat {.env,${NBSP}}`, "echo {a..c}", "rm file.{a,b}", "echo a{b,c}d", "echo {a,b}{c,d}", "echo {a,{b,c}}", "echo x{"]) {
+	for (const command of ["cat {.env,\\ }", "cat {.env,' '}", 'cat {.env,"x y"}', `cat {.env,${NBSP}}`, "echo {a..c}", "rm file.{a,b}", "echo a{b,c}d", "echo {a,b}{c,d}", "echo {a,{b,c}}", "echo {x}y,z}", `echo ${"{a,b}".repeat(200)}`]) {
 		it(`flags brace expansion in: ${command}`, () => {
 			assert.ok(analyzeBash(command).opaque.includes("brace expansion"));
 		});
 	}
 
-	for (const command of ["git show HEAD@{1}", "git log @{u}..", "git stash show stash@{0}", "git log HEAD@{2.days.ago}", "git rev-parse @{upstream}", "echo {}"]) {
+	for (const command of ["git show HEAD@{1}", "git log @{u}..", "git stash show stash@{0}", "git log HEAD@{2.days.ago}", "git rev-parse @{upstream}", "echo {}", "echo x{", "echo {a,b", "echo a}b,c"]) {
 		it(`leaves the braces of ${command} alone`, () => {
 			assert.deepEqual(analyzeBash(command).opaque, []);
 		});
@@ -240,6 +240,9 @@ describe("the tokenizer splits where bash splits, and nowhere else", () => {
 		const started = performance.now();
 		analyzeBash(`echo ${"{".repeat(200_000)}`);
 		analyzeBash(`echo ${"{a".repeat(100_000)}`);
+		// Many words, each as long as one is looked into, and each the worst there is for finding which brace closes which.
+		analyzeBash(Array.from({ length: 2000 }, () => `${"{".repeat(250)}${"}".repeat(250)}`).join(" "));
+		analyzeBash(Array.from({ length: 2000 }, () => `${"{1..".repeat(120)}`).join(" "));
 		assert.ok(performance.now() - started < 1000, `${Math.round(performance.now() - started)} ms`);
 	});
 });

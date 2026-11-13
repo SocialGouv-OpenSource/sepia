@@ -212,9 +212,9 @@
 	{
 		"name": "braces are an expansion only with a comma or a range in plain sight",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (command[cursor] !== \"}\" || command.slice(index + 1, cursor).includes(\"..\")) {",
-		"replace": "\t\t\t\tif (command[cursor] === \"}\" && command.slice(index + 1, cursor).includes(\"..\")) {",
-		"expect": "flags brace expansion in: cat {.env,"
+		"find": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" : words === undefined || words.length !== 1 || words[0] !== word) {",
+		"replace": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" : words === undefined || (words.length !== 1 && word.indexOf(\",\") < word.indexOf(\"}\"))) {",
+		"expect": "is one for bash, and so for a line: what it names is what is judged"
 	},
 	{
 		"name": "a quoted number after >& is a descriptor",
@@ -3281,15 +3281,15 @@
 	{
 		"name": "a word with a brace expansion is not told from another",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\t\topaque.add(\"brace expansion\");\n\t\t\t\t\twordBrace = true;\n",
-		"replace": "\t\t\t\t\topaque.add(\"brace expansion\");\n",
+		"find": "\t\t\telse wordBrace = true;\n",
+		"replace": "\t\t\telse wordBrace = false;\n",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
 		"name": "a brace expansion quoted in part is read off its text",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (wordBrace && wordQuoted) unlistedBraces = true;\n\t\telse if (wordBrace) braceWords.push(word);",
-		"replace": "\t\tif (wordBrace) braceWords.push(word);",
+		"find": "\t\t\tconst words = wordQuoted || tooMany ? undefined : braceExpansions(word);\n\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" :",
+		"replace": "\t\t\tconst words = tooMany ? undefined : braceExpansions(word);\n\t\t\tif (tooMany ? word !== \"{}\" :",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
@@ -3400,7 +3400,7 @@
 	{
 		"name": "a closing brace ends a list that has no comma yet",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (char === \"}\" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {",
+		"find": "if (char === \"}\" && depth === 0 && (separators > 0 || (rangesOnly && at - open <= LONGEST_RANGE && rangeOf(text.slice(open + 1, at)) !== undefined))) {",
 		"replace": "if (char === \"}\" && depth === 0) {",
 		"expect": "gives every word the real bash gives"
 	},
@@ -3654,5 +3654,33 @@
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
+	},
+	{
+		"name": "a word some bash expands is read as written when the list comes out as one word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "words === undefined || words.length !== 1 || words[0] !== word) {",
+		"replace": "words === undefined || words.length !== 1) {",
+		"expect": "gives every word the real bash gives"
+	},
+	{
+		"name": "a word with braces of any length is looked into",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const LONGEST_BRACE_WORD = 512;",
+		"replace": "const LONGEST_BRACE_WORD = 5_000_000;",
+		"expect": "scans a long run of braces in linear time"
+	},
+	{
+		"name": "every word with a brace of a line is looked into",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const MOST_BRACE_WORDS_OF_A_LINE = 64;",
+		"replace": "const MOST_BRACE_WORDS_OF_A_LINE = 5_000_000;",
+		"expect": "scans a long run of braces in linear time"
+	},
+	{
+		"name": "a range is looked for in braces of any length",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "at - open <= LONGEST_RANGE && ",
+		"replace": "",
+		"expect": "scans a long run of braces in linear time"
 	}
 ]

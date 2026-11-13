@@ -42,8 +42,6 @@ const WORD_END = /[ \t\n;|&<>()]/;
 const REDIRECTION = /^(?:&>>|&>|<<<|<<-|<<|<>|<&|>>|>&|>\||<|>)/;
 /** Characters bash builds its operators from. */
 const OPERATOR_CHARACTER = /[|&<>;()]/;
-/** What may stand between braces without making them an expansion: `@{u}`, `stash@{0}`, `HEAD@{2.days.ago}`. */
-const PLAIN_BRACE_CONTENT = /[A-Za-z0-9_.:-]/;
 
 /** The largest number bash takes for a file descriptor: more digits than that are an argument like any other. */
 const LARGEST_DESCRIPTOR = 2147483647;
@@ -74,7 +72,8 @@ export function analyzeBash(command: string): BashAnalysis {
 	const tildeWords: string[] = [];
 	const braceWords: string[] = [];
 	let unlistedBraces = false;
-	/** The word holds a tilde bash expands, or an unquoted brace expansion. */
+	let wordsWithBraces = 0;
+	/** The word holds a tilde bash expands, or an unquoted opening brace. */
 	let wordTilde = false;
 	let wordBrace = false;
 	let words: string[] = [];
@@ -115,8 +114,17 @@ export function analyzeBash(command: string): BashAnalysis {
 	const endWord = () => {
 		if (!hasWord) return;
 		if (wordTilde) tildeWords.push(word);
-		if (wordBrace && wordQuoted) unlistedBraces = true;
-		else if (wordBrace) braceWords.push(word);
+		if (wordBrace) {
+			// Quoted in part, a word is not what its text says once the quotes are gone: bash may
+			// expand it where the text shows no list. Only `{}` is then taken for what it reads.
+			const tooMany = ++wordsWithBraces > MOST_BRACE_WORDS_OF_A_LINE;
+			const words = wordQuoted || tooMany ? undefined : braceExpansions(word);
+			if (wordQuoted || tooMany ? word !== "{}" : words === undefined || words.length !== 1 || words[0] !== word) {
+				opaque.add("brace expansion");
+				if (wordQuoted || tooMany) unlistedBraces = true;
+				else braceWords.push(word);
+			}
+		}
 		wordTilde = false;
 		wordBrace = false;
 		if (pending !== undefined) {
@@ -300,19 +308,11 @@ export function analyzeBash(command: string): BashAnalysis {
 			continue;
 		}
 		if (char === "{") {
-			if (!hasWord && (next === undefined || next === " " || next === "\t" || next === "\n")) {
-				opaque.add("grouping");
-			} else {
-				// Plain text only when what follows is a short run of harmless characters and the
-				// closing brace. Anything else between braces may be an expansion: a comma, a
-				// range, a quote, an escape, a blank of any kind.
-				let cursor = index + 1;
-				while (cursor < command.length && PLAIN_BRACE_CONTENT.test(command[cursor])) cursor++;
-				if (command[cursor] !== "}" || command.slice(index + 1, cursor).includes("..")) {
-					opaque.add("brace expansion");
-					wordBrace = true;
-				}
-			}
+			// A brace alone in front of a blank opens a group of commands. Any other is part of a
+			// word, which may be a brace expansion: whether it is one is asked of the whole word
+			// once it ends, of the very function that expands it, so that the two cannot differ.
+			if (!hasWord && (next === undefined || next === " " || next === "\t" || next === "\n")) opaque.add("grouping");
+			else wordBrace = true;
 			append(char, true);
 			continue;
 		}
@@ -344,6 +344,13 @@ export function analyzeBash(command: string): BashAnalysis {
 	return { segments, piped, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces };
 }
 
+/** A word with braces longer than this is not looked into: what bash makes of it is then unknown. */
+const LONGEST_BRACE_WORD = 512;
+/** A range between braces is written in fewer characters than this: two numbers and a step. */
+const LONGEST_RANGE = 64;
+/** A line with more words that hold a brace than this has the rest taken for expansions that cannot be listed. */
+const MOST_BRACE_WORDS_OF_A_LINE = 64;
+
 /** A brace expansion gives at most this many words before it is taken for one that cannot be listed. */
 const MOST_BRACE_WORDS = 512;
 
@@ -359,6 +366,8 @@ const MOST_BRACE_WORDS = 512;
  * to it.
  */
 export function braceExpansions(word: string): string[] | undefined {
+	// Finding which brace closes which takes a time that grows with the square of the word: a word longer than any a person writes is not listed.
+	if (word.length > LONGEST_BRACE_WORD) return undefined;
 	const readings = [false, true].map((rangesOnly) => expandBraces(word, { left: MOST_BRACE_WORDS }, rangesOnly));
 	if (readings.some((reading) => reading === undefined)) return undefined;
 	return [...new Set(readings.flatMap((reading) => reading as string[]))].filter((part) => part !== "");
@@ -383,7 +392,7 @@ function expandBraces(text: string, budget: { left: number }, rangesOnly: boolea
 		let separators = 0;
 		for (let at = open + 1; at < text.length; at++) {
 			const char = text[at];
-			if (char === "}" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {
+			if (char === "}" && depth === 0 && (separators > 0 || (rangesOnly && at - open <= LONGEST_RANGE && rangeOf(text.slice(open + 1, at)) !== undefined))) {
 				close = at;
 				break;
 			}

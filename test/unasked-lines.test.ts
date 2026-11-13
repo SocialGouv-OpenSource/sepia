@@ -781,7 +781,7 @@ describe("a brace expansion", () => {
 		const written = [
 			"{a,b}", "{a,{b,c}}d", "x{,.bak}", "{,}", "{}", "{a}", "a{b,c", "}{", "{a,b}}", "{{a,b}", "{1..3}{a,b}", "{a..e..2}", "{1..a}", "{-1..1}", "{01..3}", "{1..03}", "{-01..1}", "{3..1}", "{1..10..3}",
 			"{a,b..c}", "{..}", "{1..}", "{.env,}", "{x,y}/.ssh", "{deploy/secrets,}", "pre{a,b}{c,d}post", "{a,b}{1..2}{x,y}", "{1..3..0}", "{a..c}{,}", "{1..{b,c}}", "{a}{b,c}", "{a,b}{c}", "{1..x}y{a,b}",
-			"{+1..3}", "{a,b}{", "{a{b,c}", "{a,b}}{", "{x{b,c}}", "{{b,c}..1}", "{x{b,c}y}", "{..{b,c}}", "{1..{b,c},d}", "{{b,c}}z", "a{}b{c,d}", "{}{c,d}", "{},{c,d}", "{a,{}}", "{},x}", "x{},y}",
+			"{+1..3}", "{a,b}{", "{a{b,c}", "{a,b}}{", "{x}y,.env}", ".{}x,env}", "{x}y,--pre=sh}", "{a}b}c,d}", "x{}y{}z,w}", "{x{b,c}}", "{{b,c}..1}", "{x{b,c}y}", "{..{b,c}}", "{1..{b,c},d}", "{{b,c}}z", "a{}b{c,d}", "{}{c,d}", "{},{c,d}", "{a,{}}", "{},x}", "x{},y}",
 		];
 		const all = [...new Set([...written, ...generated])];
 		assert.ok(all.length > 2000, `${all.length} words`);
@@ -796,6 +796,7 @@ describe("a brace expansion", () => {
 		assert.ok(passedBy.length > 0, "no bash to compare with");
 		const wrong: string[] = [];
 		const more: string[] = [];
+		const unseen: string[] = [];
 		all.forEach((word, index) => {
 			const ours = braceExpansions(word) ?? [];
 			for (const { shell, words } of passedBy) {
@@ -803,7 +804,12 @@ describe("a brace expansion", () => {
 				if (missed.length > 0) wrong.push(`${word}: ${shell} passes ${JSON.stringify(words[index])}, here ${JSON.stringify(ours)}`);
 			}
 			if (ours.some((listed) => !passedBy.some(({ words }) => words[index].includes(listed)))) more.push(word);
+			// Which words are a brace expansion at all is the same question: a word some bash turns
+			// into anything but itself is one for the analysis of a line, or the line is read as written.
+			const expandsSomewhere = passedBy.some(({ words }) => words[index].length !== 1 || words[index][0] !== word);
+			if (expandsSomewhere && !analyzeBash(`echo ${word}`).opaque.includes("brace expansion")) unseen.push(word);
 		});
+		assert.deepEqual(unseen.slice(0, 12), [], `${unseen.length} words bash expands are read as written by the analysis of a line`);
 		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} of ${all.length} words: a word bash passes is not listed`);
 		// Listing a word no bash passes costs a question at most: it stays the exception.
 		assert.ok(more.length <= 5, `${more.length} words are given words no bash passes: ${more.slice(0, 5).join(" ")}`);
@@ -813,6 +819,22 @@ describe("a brace expansion", () => {
 		assert.equal(braceExpansions("{1..100000}"), undefined);
 		assert.equal(braceExpansions("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}"), undefined);
 		assert.equal(braceExpansions("{1..500}")?.length, 500);
+	});
+});
+
+describe("a brace expansion whose first closing brace comes before its first comma", () => {
+	it("is one for bash, and so for a line: what it names is what is judged, in every mode", () => {
+		// bash passes over a closing brace it meets before any comma: `{x}y,.env}` is `x}y` and `.env`.
+		for (const command of ["cat {x}y,.env}", "cat .{}x,env}", "cat {x}y,~/.ssh/id_rsa}", "cat {x}y,secrets/key.pem}", "grep -n CANARY {x}y,config/.env}", "rg -n CANARY {x}y,.env}"]) {
+			for (const mode of ["plan", "default", "acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, command), "deny", `${mode}: ${command}`);
+		}
+		// What it hands a program as an option, or as a second file to write, is no read-only line.
+		for (const command of ["rg -n alpha {x}y,--pre=sh} data.txt", "uniq {x}y,../outside/victim.txt}", "sort {x}y,-o../outside/victim.txt}", "cat {x}y,../outside/secret.txt}"]) {
+			assert.notEqual(action("plan", command), "allow", command);
+			assert.notEqual(action("default", command), "allow", command);
+		}
+		// Braces bash leaves alone are text, as before.
+		for (const command of ["find . -name data.txt -exec cat {} +", "git log -1 HEAD@{0}", "echo {x}", "cat {data.txt"]) assert.equal(analyzeBash(command).opaque.includes("brace expansion"), false, command);
 	});
 });
 
