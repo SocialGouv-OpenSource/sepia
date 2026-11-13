@@ -269,7 +269,7 @@ export function isInertConfig(text: string): boolean {
 const withoutGitBlanks = (line: string): string => line.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
 
 /** A path whose tilde git replaces by the home: `~` alone and `~/…`. Any other path is as written. */
-const inTheHome = (named: string): string => (named === "~" ? os.homedir() : named.startsWith("~/") ? path.join(os.homedir(), named.slice(2)) : named);
+const inTheHome = (named: string, home: string): string => (named === "~" ? home : named.startsWith("~/") ? path.join(home, named.slice(2)) : named);
 
 /** The value of a key that names a place, when it is one this reads as git does. */
 const PLAIN_PATH_VALUE = /^[A-Za-z0-9._/~+@%-]+(?: [A-Za-z0-9._/~+@%-]+)*$/;
@@ -406,7 +406,7 @@ function parseGitlinks(data: Buffer): string[] | undefined {
  * its configuration nor its hooks make it start a program, and the same is true of every
  * repository checked out inside it.
  */
-export function whatGitMayRun(directory: string, depth = 0): string | undefined {
+export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0): string | undefined {
 	const found = discover(directory);
 	if (found === "none") return undefined;
 	if (found === "unknown") return "the repository it would use cannot be made out";
@@ -431,7 +431,7 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		if (typeof places === "string") return `its configuration holds ${places}`;
 		if (places.hooks !== undefined) {
 			// git reads a relative folder of hooks from the top of the work tree; from the git directory when there is none.
-			const named = inTheHome(places.hooks);
+			const named = inTheHome(places.hooks, home);
 			hookFolders.push(from(found.top, named), from(common, named));
 		}
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
@@ -447,7 +447,7 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		const inside = path.join(found.top, link);
 		const checkedOut = kind(path.join(inside, ".git"));
 		if (checkedOut === "missing") continue;
-		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, depth + 1);
+		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1);
 		if (within !== undefined) return `the repository checked out at ${link}: ${within}`;
 	}
 	// A submodule that is not checked out still has its repository here, which git opens by the submodule's name.
@@ -638,7 +638,7 @@ function pathOfALocalUrl(url: string): string | undefined {
  * by the one another is rewritten to. Undefined when one of them is not written as a path
  * this reads as git does.
  */
-function readByACommandThatWrites(text: string, top: string): string[] | undefined {
+function readByACommandThatWrites(text: string, top: string, home: string): string[] | undefined {
 	const entries = entriesOf(text);
 	if (entries === undefined) return undefined;
 	const places: string[] = [];
@@ -650,7 +650,7 @@ function readByACommandThatWrites(text: string, top: string): string[] | undefin
 		if (named === undefined) continue;
 		// git replaces a tilde in the path of a template, another user's too; a URL is a path as written.
 		if (!PLAIN_PATH_VALUE.test(named) || (template && /^~[^/]/.test(named))) return undefined;
-		const place = from(top, template ? inTheHome(named) : named);
+		const place = from(top, template ? inTheHome(named, home) : named);
 		places.push(place);
 		// What git opens first in a repository, with a work tree or without.
 		if (!template) places.push(`${place}/HEAD`, `${place}/.git/HEAD`);
@@ -708,13 +708,13 @@ export function namesAProgramGitStarts(directory: string): boolean {
  * The files and the repositories on disk that the repository git finds from `directory`
  * makes a git command that does more than read open. Undefined when that cannot be made out.
  */
-export function whatAWritingGitLineReads(directory: string): string[] | undefined {
+export function whatAWritingGitLineReads(directory: string, home = os.homedir()): string[] | undefined {
 	const configuration = configurationFrom(directory);
 	if (configuration === "none") return [];
 	if (configuration === undefined) return undefined;
 	const places: string[] = [];
 	for (const text of configuration.texts) {
-		const read = readByACommandThatWrites(text, configuration.top);
+		const read = readByACommandThatWrites(text, configuration.top, home);
 		if (read === undefined) return undefined;
 		places.push(...read);
 	}

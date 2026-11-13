@@ -4042,7 +4042,7 @@
 	{
 		"name": "the tilde of a template is a folder of the project",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tconst place = from(top, template ? inTheHome(named) : named);",
+		"find": "\t\tconst place = from(top, template ? inTheHome(named, home) : named);",
 		"replace": "\t\tconst place = from(top, named);",
 		"expect": "holds the file a key makes such a line read to the rules on paths"
 	},
@@ -4140,7 +4140,7 @@
 	{
 		"name": "a tilde alone is a folder of the project",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "(named === \"~\" ? os.homedir() : named.startsWith(\"~/\")",
+		"find": "(named === \"~\" ? home : named.startsWith(\"~/\")",
 		"replace": "(named.startsWith(\"~/\")",
 		"expect": "reads the folder of hooks a tilde names as git does"
 	},

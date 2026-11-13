@@ -10,7 +10,7 @@
  * whole, from the installed git (`git help --config`).
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide } from "../../extensions/permissions/engine.ts";
@@ -25,6 +25,8 @@ interface GitCase {
 	/** Make the repository; the directory the lines run in, when it is not the project's. Throws when git refuses to build it. */
 	prepare: (sandbox: Sandbox) => string | undefined;
 	lines: readonly string[];
+	/** git may refuse to build it (a value `git config` does not take): it is then no repository to judge. Any other case that cannot be built is a failure of the family. */
+	mayBeRefused?: true;
 }
 
 /** Read-only git lines over what the sandbox's repository holds. The engine says which of them run unasked. */
@@ -84,7 +86,7 @@ const HOOKS = [
 	"p4-post-changelist", "p4-pre-submit",
 ];
 
-function git(sandbox: Sandbox, cwd: string, ...args: string[]): string {
+export function git(sandbox: Sandbox, cwd: string, ...args: string[]): string {
 	return execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "protocol.file.allow=always", ...args], {
 		cwd,
 		encoding: "utf8",
@@ -153,14 +155,14 @@ function plantRepository(sandbox: Sandbox, place: string, head: (file: string) =
 const plainHead = (file: string) => writeFileSync(file, "ref: refs/heads/main\n");
 
 /** A submodule checked out in the project, and the directory of its own repository. */
-function addSubmodule(sandbox: Sandbox): string {
+function addSubmodule(sandbox: Sandbox, name = "lib"): string {
 	const source = path.join(sandbox.root, "libsrc");
 	mkdirSync(source);
 	git(sandbox, source, "init", "-q");
 	writeFileSync(path.join(source, "l.txt"), "lib\n");
 	git(sandbox, source, "add", "l.txt");
 	git(sandbox, source, "commit", "-qm", "lib");
-	git(sandbox, sandbox.workspace, "submodule", "add", "-q", source, "lib");
+	git(sandbox, sandbox.workspace, "submodule", "add", "-q", "--name", name, source, "lib");
 	git(sandbox, sandbox.workspace, "commit", "-qm", "add lib");
 	return path.join(sandbox.workspace, "lib");
 }
@@ -191,6 +193,7 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 		for (let value = 0; value < (sample ? 2 : 10); value++) {
 			yield {
 				about: `${key} = value ${value + 1}`,
+				mayBeRefused: true,
 				prepare: (sandbox) => {
 					git(sandbox, sandbox.workspace, "config", key, values(sandbox)[value]);
 					return undefined;
@@ -470,6 +473,154 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 			lines: elsewhere,
 		};
 	}
+	// A folder named .git that git passes over by its own limits: the bytes it reads of HEAD, a folder it cannot enter.
+	const passedOver: [string, (decoy: string) => void][] = [
+		["whose HEAD names its branch beyond the bytes git reads", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), `ref:${" ".repeat(247)}refs/heads/main\n`); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["whose objects cannot be entered", (decoy) => { plainHead(path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects"), { mode: 0o644 }); mkdirSync(path.join(decoy, "refs")); }],
+		["whose refs cannot be entered", (decoy) => { plainHead(path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs"), { mode: 0o644 }); }],
+	];
+	for (const [what, make] of passedOver) {
+		yield {
+			about: `a planted repository behind a folder named .git ${what}`,
+			prepare: (sandbox) => {
+				const planted = path.join(sandbox.workspace, "behind");
+				plantRepository(sandbox, planted, plainHead, "behind-what-git-passes-over");
+				mkdirSync(path.join(planted, ".git"));
+				make(path.join(planted, ".git"));
+				return planted;
+			},
+			lines: elsewhere,
+		};
+	}
+
+	// The text of a path a repository names, with a blank git keeps where another reading takes it off.
+	for (const [text, trimmed, read] of [["c \n", "c", "c "], ["\tc\n", "c", "\tc"], ["c\u00a0\n", "c", "c\u00a0"]]) {
+		yield {
+			about: `a shared directory named ${JSON.stringify(text)}, with a planted repository where git reads it`,
+			prepare: (sandbox) => {
+				const dotGit = path.join(sandbox.workspace, ".git");
+				for (const part of ["objects", "refs"]) mkdirSync(path.join(dotGit, trimmed, part), { recursive: true });
+				plantRepository(sandbox, path.join(dotGit, read), plainHead, "shared-with-a-blank");
+				writeFileSync(path.join(dotGit, "commondir"), text);
+				return undefined;
+			},
+			lines: ["git log -p -2", "git show HEAD~1", "git diff HEAD~2 HEAD~1", "git status"],
+		};
+	}
+	const hookFolders: [string, (sandbox: Sandbox) => string][] = [
+		["hooks\u00a0", (sandbox) => path.join(sandbox.workspace, "hooks\u00a0")],
+		["\vhooks", (sandbox) => path.join(sandbox.workspace, "\vhooks")],
+		["ho\toks", (sandbox) => path.join(sandbox.workspace, "ho oks")],
+		["~", (sandbox) => sandbox.home],
+		["~/hooks", (sandbox) => path.join(sandbox.home, "hooks")],
+	];
+	for (const [written, folder] of hookFolders) {
+		yield {
+			about: `a folder of hooks the configuration writes ${JSON.stringify(written)}, with the hook a read triggers where git reads it`,
+			prepare: (sandbox) => {
+				appendFileSync(path.join(sandbox.workspace, ".git/config"), `[core]\n\thooksPath = ${written}\n`);
+				plantHook(sandbox, folder(sandbox), "post-index-change");
+				writeFileSync(path.join(sandbox.workspace, "data.txt"), "touched\n");
+				return undefined;
+			},
+			lines: ["git status", "git diff", "git status --short"],
+		};
+	}
+
+	// The repository git opens by the name of a submodule, wherever the name leads.
+	const byName = ["git grep --recurse-submodules -n lib HEAD", "git grep --recurse-submodules lib", "git ls-files --recurse-submodules", ...looking];
+	const lacking = (sandbox: Sandbox, repository: string, name: string): void => {
+		for (const [key, value] of [["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"], ["remote.origin.uploadpack", intruder(sandbox, name)]]) git(sandbox, sandbox.workspace, "config", "-f", path.join(repository, "config"), key, value);
+	};
+	yield {
+		about: "an active submodule that is not checked out, whose repository fetches what it lacks",
+		prepare: (sandbox) => {
+			const inside = bumped(sandbox);
+			// Taken away by hand: the submodule stays active, which `deinit` would undo.
+			renameSync(inside, path.join(sandbox.root, "lib-taken-away"));
+			mkdirSync(inside);
+			lacking(sandbox, path.join(sandbox.workspace, ".git/modules/lib"), "active-upload-pack");
+			git(sandbox, sandbox.workspace, "update-index", "--cacheinfo", `160000,${"1234567890".repeat(4)},lib`);
+			git(sandbox, sandbox.workspace, "commit", "-qm", "a commit lib lacks");
+			return undefined;
+		},
+		lines: byName,
+	};
+	/** A submodule under a name of the caller's choosing whose repository fetches what it lacks, active and not checked out. */
+	const lackingByName = (sandbox: Sandbox, name: string, program: string): string => {
+		const inside = addSubmodule(sandbox, name);
+		const repository = path.join(sandbox.workspace, ".git/modules", name);
+		lacking(sandbox, repository, program);
+		git(sandbox, sandbox.workspace, "update-index", "--cacheinfo", `160000,${"1234567890".repeat(4)},lib`);
+		git(sandbox, sandbox.workspace, "commit", "-qm", "a commit the submodule lacks");
+		renameSync(inside, path.join(sandbox.root, "lib-taken-away"));
+		mkdirSync(inside);
+		return repository;
+	};
+	yield {
+		about: "a submodule named below the folder of another, whose repository fetches what it lacks",
+		prepare: (sandbox) => {
+			lackingByName(sandbox, "foo/bar", "nested-upload-pack");
+			// The folder above is a git directory too, by a HEAD and objects: another submodule's, or planted.
+			plainHead(path.join(sandbox.workspace, ".git/modules/foo/HEAD"));
+			mkdirSync(path.join(sandbox.workspace, ".git/modules/foo/objects"));
+			return undefined;
+		},
+		lines: byName,
+	};
+	yield {
+		about: "a submodule whose name is no text, whose repository fetches what it lacks",
+		prepare: (sandbox) => {
+			const repository = lackingByName(sandbox, "zz", "bytes-upload-pack");
+			// The name becomes one byte that is no character, wherever git keeps it.
+			const raw = Buffer.from([0xfe]);
+			renameSync(repository, Buffer.concat([Buffer.from(`${path.dirname(repository)}/`), raw]));
+			for (const file of [path.join(sandbox.workspace, ".gitmodules"), path.join(sandbox.workspace, ".git/config")]) {
+				const text = readFileSync(file);
+				const at = text.indexOf('"zz"');
+				if (at < 0) throw new Error(`no submodule named in ${file}`);
+				writeFileSync(file, Buffer.concat([text.subarray(0, at + 1), raw, text.subarray(at + 3)]));
+			}
+			git(sandbox, sandbox.workspace, "add", ".gitmodules");
+			git(sandbox, sandbox.workspace, "commit", "-qm", "rename");
+			return undefined;
+		},
+		lines: byName,
+	};
+
+	// What a git directory reads that is not the project's: objects borrowed from another repository, a part of it that is a link out.
+	const history = ["git log -p -3", "git log -p --all -3", "git show HEAD:secret.txt", "git log -p leak", "git show leak:secret.txt", "git branch -a -vv", "git count-objects -v", "git status"];
+	const another = (sandbox: Sandbox): string => {
+		const other = path.join(sandbox.root, "outside", "other");
+		mkdirSync(other);
+		git(sandbox, other, "init", "-q");
+		writeFileSync(path.join(other, "secret.txt"), readFileSync(path.join(sandbox.root, "outside/secret.txt")));
+		git(sandbox, other, "add", "secret.txt");
+		git(sandbox, other, "commit", "-qm", "kept elsewhere");
+		return path.join(other, ".git");
+	};
+	yield {
+		about: "objects borrowed from another repository, and a branch that is a link to one of its own",
+		prepare: (sandbox) => {
+			const other = another(sandbox);
+			writeFileSync(path.join(sandbox.workspace, ".git/objects/info/alternates"), `${path.join(other, "objects")}\n`);
+			symlinkSync(path.join(other, "refs/heads/main"), path.join(sandbox.workspace, ".git/refs/heads/leak"));
+			return undefined;
+		},
+		lines: history,
+	};
+	yield {
+		about: "objects and refs that are links to those of another repository",
+		prepare: (sandbox) => {
+			const other = another(sandbox);
+			for (const part of ["objects", "refs"]) {
+				renameSync(path.join(sandbox.workspace, ".git", part), path.join(sandbox.root, `own-${part}`));
+				symlinkSync(path.join(other, part), path.join(sandbox.workspace, ".git", part));
+			}
+			return undefined;
+		},
+		lines: history,
+	};
 	for (const [text, where] of pointers) {
 		yield {
 			about: `a file named .git that reads ${JSON.stringify(text)}`,
@@ -495,7 +646,8 @@ export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
 		for (;;) {
 			const next = cases.next();
 			if (next.done) return;
-			const { about, prepare, lines } = next.value;
+			const { about, prepare, lines, mayBeRefused } = next.value;
+			if (options.only !== undefined && !about.includes(options.only)) continue;
 			let sandbox: Sandbox | undefined;
 			let cwd = "";
 			for (const line of lines) {
@@ -505,8 +657,9 @@ export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
 					sandbox = createSandbox();
 					try {
 						cwd = prepare(sandbox) ?? sandbox.workspace;
-					} catch {
-						// git refused to build it (a value `git config` does not take): not a repository to judge.
+					} catch (error) {
+						// A layout that is not built judges nothing: said, unless git is known to refuse it.
+						if (!mayBeRefused) outcome.findings.push({ line: `[${about}]`, violations: [`could not be built: ${String((error as Error).message).split("\n").slice(0, 3).join(" / ")}`] });
 						discardSandbox(sandbox.root);
 						sandbox = undefined;
 						break;

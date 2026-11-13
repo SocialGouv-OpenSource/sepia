@@ -497,7 +497,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	let looked = false;
 	let foreign: string | undefined;
 	const ownRepository = (): boolean => {
-		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory)).find((why) => why !== undefined);
+		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home)).find((why) => why !== undefined);
 		looked = true;
 		return foreign === undefined;
 	};
@@ -536,7 +536,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const gitLine = lines.some((words) => possibleCommands(words).some((form) => form[0] === "git"));
 	// A git line that does more than read opens what the configuration of its repository names for
 	// it: the template of a message, a remote that is a path. They are files of the line.
-	const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ? directories.known.map(whatAWritingGitLineReads) : [];
+	const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ? directories.known.map((directory) => whatAWritingGitLineReads(directory, env.home)) : [];
 	return {
 		segments,
 		opaque: analysis.opaque,

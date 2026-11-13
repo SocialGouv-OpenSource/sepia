@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type Mode } from "../../extensions/permissions/engine.ts";
 import { assertConfined, discardSandbox } from "./confined.ts";
+import { checkDiscovery } from "./discovery.ts";
 import { checkGit } from "./git.ts";
 import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
 import { type Observation, observe, readOnlyViolations, surroundings } from "./observe.ts";
@@ -220,6 +221,10 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	git: {
 		about: "read-only git commands in repositories built to make git do something else",
 		run: (options) => checkGit(options),
+	},
+	discovery: {
+		about: "the repository the engine finds from a directory, against the one git uses, on generated states of a folder named .git",
+		run: () => checkDiscovery(),
 	},
 	tools: {
 		about: "pi's own file tools under the real extension, on generated calls",

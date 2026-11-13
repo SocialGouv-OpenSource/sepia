@@ -53,6 +53,7 @@ describe("a line that runs unasked does, in the real bash, only what was promise
 	it("for random pieces of shell text", () => holds("pieces", ["--seed", "1", "--count", "12000"], 500));
 	it("for the file commands an edit mode allows", () => holds("files", [], 100));
 	it("for git, whatever the repository it finds holds", () => holds("git", ["--sample"], 1500));
+	it("for git, in the very repository git finds: the engine names the directory git uses, or none", () => holds("discovery", [], 300));
 });
 
 describe("a call of pi's own file tools that nothing asks about does what the mode allows and no more", { skip }, () => {
