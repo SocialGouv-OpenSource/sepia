@@ -21,24 +21,26 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/*.test.ts` | unit tests of pure logic |
 | `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
 | `test/git-repository.test.ts` | real repositories made with git: which one git finds from a directory, and whether its configuration makes git run anything else |
+| `extensions/permissions/configuration-keys.ts`, `test/named-code.test.ts` | which keys of pi's configuration name code, held against pi's own schema; what a configuration names, with the real extension loaded by a pi that records (`test/loaded-permissions.ts`) |
+| `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules |
 | `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
-## State (2026-11-12)
+## State (2026-11-13)
 
 - pi 1.5.2, managed install: `~/.pi/agent/install`, launcher `~/.local/bin/pi`.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 755 unit tests, the 15 tests of the guarantee
-suite, which hold a sample of each family and two comparisons with the real bash, its 7
-families in full, 134 real pi sessions of which 9 on a terminal under tmux); the 369
-mutations of `test/mutations.mjs` killed (354 of 367 in one full pass; of the 13 left, nine
-pointed at lines that the last lots of round 5 had rewritten, two stood for a guard that a
-wider one now covers, two expected a test under a name it no longer had: all are killed
-since they were re-targeted and the tests corrected, as are the two added with them);
+Verified here: `task check` green (types, 843 unit tests, the 17 tests of the guarantee
+suite, which hold a sample of each family and two comparisons with the real bash, its 9
+families in full, among them git in repositories built against it and files a deny rule
+covers read in bypass, 139 real pi sessions of which 11 on a terminal under tmux);
+the 445 mutations of `test/mutations.mjs` killed (444 of 446 in one full pass; of the 2
+left, one stood for a guard that a wider one had made dead and went with it, one for a
+session test that no longer reached its guard and is killed since the test was corrected);
 pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
@@ -50,7 +52,7 @@ Not verified, because no credentials were available:
 - the classifier prompt against a real model: only the plumbing is proven, with a scripted judge;
 - the logins and the model ids of the five subscriptions;
 - a real browser action through Playwright (the server connects and lists its tools);
-- typed classifier models (`classify()`), which no test reaches;
+- typed classifier models (`classify()`) against a real server: a test reaches that path since round 6, with a registry that answers in its place;
 - pi-claw inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
 
 ## Locked decisions
@@ -352,6 +354,86 @@ Known and still open:
   the same generators made 420 016 then 422 608 lines of the options family, both without
   a violation; which program had changed was not established.
 
+## Adversarial review, round 6 (2026-11-13)
+
+Three reviewers, confined as in round 5 with the programs the gate itself finds
+(`.scratch/rva6/confined.sh`), were given the claims of the round-5 fixes to execute, and
+three surfaces no round had attacked: 1 critical, 6 high (one of them on the tests), 7
+medium and 7 low findings, each replayed here, none refuted, one proposed fix refuted
+(`.scratch/rva6/<surface>/findings.txt`). The critical and four of the highs accuse a
+round-5 fix. What it taught:
+
+- A table of another program's behaviour written from memory is wrong somewhere, and round
+  5 wrote one again: the keys of a git configuration "known to run nothing". Sections taken
+  whole held keys that name a file git opens, make it fetch what a clone lacks, or run a
+  hook. The table is now of keys, and a family of the guarantee tests
+  (`test/guarantee/git.ts`) sets each of them to values that would show, plants every hook,
+  a partial clone and submodules, and runs the read-only git commands under strace. Run in
+  full it found one more key the table had wrong.
+- git looks into every repository checked out inside the one it is in, with that
+  repository's configuration and hooks: the index says which ones (`gitlinksIn`, held
+  against `git ls-files -s`), and each must be inert too. Where git finds its directory is
+  read as git reads it (a link for HEAD, the text of a `.git` file as it stands), held
+  against `git rev-parse --absolute-git-dir`.
+- bash expands a tilde at the start of ANY word, not only after `cd`: `~+`, `~-`, `~name`.
+  One function gives the paths a word may name (`shellPaths`); a tilde it cannot name is a
+  question in every mode. The finding named `cd ~-`; asking who else reads such a word
+  made it every word of a line.
+- A rule for a family of commands that read covers what the read-only grammar of the
+  program accepts, not every invocation: the narrowing was a list of two programs.
+- Which keys of pi's configuration name code is a list held against pi: every setting of
+  pi's schema and every field of a server pi declares is sorted into "names code" or not
+  (`configuration-keys.ts`), and a test reads pi's own schema and fails for a key in
+  neither. Reading every word of every string made prose a path; reading keys from memory
+  would miss the next one. The test found what no reviewer had: pi runs a value that
+  starts with `!` in a server's headers, variables and client secret.
+- Which program a command line starts cannot be read off it: any word may be a launcher.
+  A folder a server's command line names is its code, unless the server is one of a short
+  list known to work on what it is given.
+- What pi draws of a call is not what runs: it draws the arguments as the model wrote
+  them, folds a long text, lets a tall one scroll away, while the tool runs the prepared
+  arguments. Third round on this: the question now carries the change it asks to approve,
+  always, and nothing is left to that drawing.
+- A rule is read with the names pi gives: the tools of an MCP server (`mcp__my_db__…` for
+  a server called `my-db`, held against pi-mcp's own function), the kind of an agent. A
+  pattern that can match no call of its tool is refused when the file is loaded.
+- The tools of MCP servers are in no list of a session's tools: what the command line took
+  away from them is read as pi reads it and passed on to a child that connects the servers.
+- A line the guarantee did not run is not proven: lines were left out when another with
+  the same first option had never ended, though the option that waits may be the second.
+  They are run with less time instead. bash is now told where it came from and where to
+  look a directory up, as the engine is; a family of its own runs, in bypass, lines that
+  go somewhere first and read a file a deny rule covers.
+- A check that fails closed costs availability: a start must not throw on what an
+  untrusted project merely holds (a name too long in a comment, a link that loops, a
+  configuration nested thousands deep, a pipe in the place of a file).
+- A folder every agent of a team may write in is read as hostile: a file there is a
+  message only if it has the shape of one and is for its reader, and a link in the place
+  of a folder or a file is not followed.
+- The full mutation pass showed, again, what a rewrite leaves behind: a guard that the
+  rewrite itself had made dead (a directory a configuration names is protected whole, so
+  nothing needs looking up from it), and a session test that no longer reached its guard
+  once the settings were read by key. Four defects of this round were found by the tests
+  written to fix it, not by a reviewer: the values pi runs as commands, a key of git that
+  starts a script, the tilde in any word, and tests of this suite that wrote in /tmp.
+
+Known and still open:
+
+- The file tools (read, write, edit, grep, find, ls) have still not been run under a
+  verdict on the outcome, as shell lines are: no reviewer got to it.
+- Not reached either: the forms `test/guarantee/words.guarantee.ts` does not generate
+  (`<&-`, `|&`, process substitution, a redirection before the command), what a line feeds
+  a program (`takesItsInputForData`), the names a pattern stands for on names that are not
+  valid text, `copyTargets` and the `files` family, the tables beyond pairs of options.
+- In a repository whose configuration holds a key outside the list (a pager, a file-system
+  monitor, filters), every git command is asked about in every mode and refused in plan.
+  The reason names the key. Pairs of keys are not run by the family.
+- A folder given to a server this does not know is asked about; when a server starts the
+  project itself only its entry points are protected; modules a language names otherwise
+  than by a relative path are not followed.
+- A plan is still left to pi's own drawing unless it acts on the terminal.
+- `rg` and `fd` come from the host: without them the guarantee does not run at all.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -404,6 +486,15 @@ Known and still open:
 - A probe that lists processes shows the command lines of everything else on the machine. Read the log of the job instead.
 - A work tree under `.claude/worktrees/` with `node_modules` linked runs the whole suite, and lets a fix be written while reviewers still read `main`.
 - The mutation runner checks every test file it relies on before it mutates anything, and stops if one fails. A hundred runs of one test, four at a time (`xargs -P 4`), is how a failure in a hundred is caught.
+- pi hands a tool the prepared arguments and draws the ones the model wrote: an edit given a pair `oldText`/`newText` beside its list runs the pair too, and draws the list.
+- pi runs as a shell command a configuration value that starts with `!`: a header, a variable or the client secret of an MCP server.
+- pi names the tool of an MCP server with every character but letters, digits and `_` turned into `_`, cuts a name beyond 64 characters and ends it with a hash, and numbers a command two extensions register (`permissions:2`).
+- `--tools` keeps every MCP tool unless one of its entries starts with `mcp__`; `--exclude-tools` applies to MCP tools too. Entries that start with `+` or `-` change the defaults and are no list of what is allowed.
+- Under `devbox run` the programs are nix's (bash 5.3, coreutils 9.12, findutils, grep) and `/bin/bash` is the host's 5.2; a user's pi finds the host's. `rg` is whichever one the PATH holds.
+- `git remote show` asks the other machine; `git remote show -n` does not. A file named `.git` is read by git as `gitdir: ` followed by the path as it stands, line ends at the end of the file taken off.
+- A test that writes next to the folder it made writes in the temporary directory itself, where the next run finds it: a mutant wrote through a link into `/tmp/outside` and every later run of that test was red. A test file whose code makes folders in the temporary directory points `TMPDIR` at a folder of its own first.
+- A process stuck in a read runs no signal handler: a test that waits for a child that may never end ends it with SIGKILL.
+- A test added red to the unit suite while mutations run stops the runner at its next mutation ("Not green before mutating"): the lines after it prove nothing until they are run again.
 
 ## Working on it
 
@@ -419,3 +510,8 @@ Known and still open:
 - A test that runs generated commands runs them through `test/guarantee/confined.ts`, never with the user's rights.
 - A change to how a line is cut into words, or to a parser of another program's syntax, gets a comparison with that program on generated input (`test/guarantee/words.guarantee.ts`, the `parseArgs` and `git config` comparisons), not a list of cases.
 - A reviewer runs its probes through a wrapper like `.scratch/rva5/confined.sh`: read-only file system, home hidden but for the repository, private /tmp, no network.
+- A key added to the list of `git-repository.ts` is inert only once `node test/guarantee/run.ts git` has run it: the list is not written from memory.
+- A key pi adds to its settings or to a server is sorted in `configuration-keys.ts`: the parity test of `test/named-code.test.ts` fails until it is.
+- A start, a read or a wait that may never end is tested in a process of its own (`test/fixtures/start-permissions.ts`), so that the test fails instead of hanging.
+- A rule is tested against the call as pi makes it: the name pi gives the tool, the arguments pi hands it.
+- What a question asks to approve is in the question: nothing is left to what pi draws of the call.

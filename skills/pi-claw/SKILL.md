@@ -21,7 +21,9 @@ This pi installation loads the `pi-claw` package. Every file below lives in the 
 ```
 
 - Modes: `default`, `acceptEdits`, `plan`, `auto`, `bypass`. The user switches with Shift+Tab or `/permissions`.
-- Rule forms: `bash(<prefix>:*)`, `bash(<glob>)`, `read(<path glob>)`, `edit(<path glob>)`, a tool name or glob such as `mcp__playwright__*`, and `web_fetch(domain:example.com)`.
+- Rule forms: `bash(<prefix>:*)`, `bash(<glob>)`, `read(<path glob>)`, `edit(<path glob>)`, a tool name or glob such as `mcp__playwright__*`, `web_fetch(domain:example.com)`, `agent(<kind of agent>)`, and for a tool that takes neither a path nor an address a pattern over its arguments written as JSON, which must start and end with `*` (`web_search(*word*)`).
+- An MCP tool is named with the server's name as declared (`mcp__my-db__*`): it is read as pi names the tool. On `web_fetch` only `domain:` is accepted; an address written out is refused when the file is loaded, like any pattern that could match no call.
+- A family rule on a command that only reads (`bash(du:*)`, `bash(find:*)`, `bash(git log:*)`) covers what the read-only form of the program does, anywhere, not its options that follow links, write or start a program. A family that does more than read (`bash(git commit:*)`) covers every command that starts with its words.
 - Precedence: deny, then ask, then allow. On a compound line, every command must be covered by an allow rule or be a read-only command over readable files.
 - A relative path pattern is relative to the project, wherever a call is made from, a subagent's subdirectory included.
 - A `read` deny rule covers every tool that opens the file, `edit` and `write` included, and every shell command that names it (globs are expanded, `< file` counts).
@@ -47,6 +49,8 @@ Custom endpoints and model overrides, in pi's own format. `/provider add` writes
 ## MCP servers: `mcp.json`
 
 Same format as other MCP clients. Manage with `pi mcp add`, `pi mcp remove`, `pi mcp list`, or `/mcp` in a session.
+
+What a server's command line names (its program, a script, a folder, the directory it starts in) and a value pi runs as a command (one that starts with `!` in `headers`, `env` or `oauth.clientSecret`) are treated as the agent's own code: a change to them is asked about in every mode but `bypass`. A folder given to a server is taken for its code whatever starts it; only the reference file and git servers (`@modelcontextprotocol/server-filesystem`, `mcp-server-git`) leave the folder after their name free. An agent whose definition sets `mcp` gets the MCP tools the session has: tools left out at launch (`--exclude-tools`, or a `--tools` list that names some) are left out for it too.
 
 ## Source of the defaults
 
