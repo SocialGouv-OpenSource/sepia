@@ -81,7 +81,7 @@ export async function loadExtension(project: string, mode: Mode, entryPath?: str
 		input: none,
 		editor: none,
 	};
-	const sessionManager = { getSessionFile: () => undefined, getBranch: () => entries };
+	const sessionManager = { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => entries };
 	// A registry with no model: a call handed to the classifier comes back as a question.
 	const modelRegistry = { getAvailableOfType: async () => [], find: () => undefined, hasConfiguredAuth: () => false };
 	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager, modelRegistry, model: undefined });

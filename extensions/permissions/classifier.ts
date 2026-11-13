@@ -112,7 +112,8 @@ export async function runClassifier(
 	config: ClassifierConfig,
 	input: ClassifierInput,
 ): Promise<ClassifierOutcome> {
-	const sessionId = ctx.sessionManager.getSessionId();
+	// Asked for inside an attempt: a host that cannot name its session leaves the judge unavailable, and the question goes to the user.
+	const sessionId = () => ctx.sessionManager.getSessionId();
 	const timeout = AbortSignal.timeout(config.timeoutMs);
 	const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
 	const failures: string[] = [];
@@ -149,14 +150,14 @@ export async function runClassifier(
 		if (typed) return typed;
 		const chat = ctx.modelRegistry.find(parsed.provider, parsed.id);
 		if (!chat || !ctx.modelRegistry.hasConfiguredAuth(chat)) continue;
-		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal, sessionId));
+		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal, sessionId()));
 		if (outcome) return outcome;
 	}
 
 	if (config.useSessionModel && ctx.model) {
 		const sessionModel = ctx.model;
 		const label = `${sessionModel.provider}/${sessionModel.id}`;
-		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal, sessionId));
+		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal, sessionId()));
 		if (outcome) return outcome;
 	}
 

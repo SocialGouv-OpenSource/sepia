@@ -75,7 +75,7 @@ export async function load(project: string, mode: string): Promise<Loaded> {
 		input: none,
 		editor: none,
 	};
-	const sessionManager = { getSessionFile: () => undefined, getBranch: () => entries };
+	const sessionManager = { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => entries };
 	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager });
 	await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx());
 	return { handlers, shown, dialogs, ctx };

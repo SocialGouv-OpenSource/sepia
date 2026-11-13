@@ -4372,5 +4372,12 @@
 		"find": ".slice(0, LONGEST_TITLE);",
 		"replace": ";",
 		"expect": "keeps the title a page gives itself"
+	},
+	{
+		"name": "the session is named before any model is tried",
+		"file": "extensions/permissions/classifier.ts",
+		"find": "\tconst sessionId = () => ctx.sessionManager.getSessionId();",
+		"replace": "\tconst named = ctx.sessionManager.getSessionId();\n\tconst sessionId = () => named;",
+		"expect": "gives no verdict where the session cannot be named"
 	}
 ]

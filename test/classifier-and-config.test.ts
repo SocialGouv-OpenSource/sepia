@@ -302,3 +302,49 @@ describe("a classifier that answers with a probability", () => {
 	});
 });
 
+
+describe("a classifier that is a chat model", () => {
+	const input = { cwd: "/p", userMessages: ["tidy the repository"], recentActions: [], action: { tool: "bash", input: { command: "make build" } }, delegated: false };
+	const config = { ...DEFAULT_CONFIG.classifier, models: ["local/judge"], useSessionModel: false };
+	/** A registry with one chat model, which answers a verdict and keeps what each request was made with. */
+	const asked = (sessionManager: object) => {
+		const requests: Record<string, unknown>[] = [];
+		const registry = {
+			getAvailableOfType: async () => [],
+			find: () => ({ id: "judge", provider: "local" }),
+			hasConfiguredAuth: () => true,
+			streamSimple: (_model: unknown, _context: unknown, options: Record<string, unknown>) => {
+				requests.push(options);
+				return { result: async () => ({ stopReason: "stop", content: [{ type: "text", text: '{"decision":"allow","reason":"routine"}' }] }) };
+			},
+		};
+		const outcome = runClassifier({ modelRegistry: registry, model: undefined, signal: undefined, sessionManager } as never, config, input as never) as Promise<{ kind: string; verdict?: { decision: string }; reason?: string }>;
+		return { outcome, requests };
+	};
+
+	it("is asked as pi asks a model for that session: the request names the session, is no turn of the conversation, and leaves room for a reply that reasons first", async () => {
+		const { outcome, requests } = asked({ getSessionId: () => "the-session" });
+		assert.equal((await outcome).verdict?.decision, "allow");
+		assert.equal(requests.length, 1);
+		assert.equal(requests[0].sessionId, "the-session");
+		assert.equal(requests[0].disableContinuation, true);
+		assert.ok((requests[0].maxTokens as number) >= 2048, String(requests[0].maxTokens));
+	});
+
+	it("gives no verdict where the session cannot be named: the call goes to the user, and nothing is asked of the model", async () => {
+		for (const sessionManager of [
+			{},
+			{
+				getSessionId: () => {
+					throw new Error("no session");
+				},
+			},
+		]) {
+			const { outcome, requests } = asked(sessionManager);
+			const result = await outcome;
+			assert.equal(result.kind, "unavailable");
+			assert.match(result.reason ?? "", /local\/judge/);
+			assert.equal(requests.length, 0);
+		}
+	});
+});
