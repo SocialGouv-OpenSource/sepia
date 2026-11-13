@@ -17,6 +17,7 @@ import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
+import { holdsJsonComments, parsedAsPi } from "./permissions/json-file.ts";
 import { readRegularFile } from "./shared/regular-file.ts";
 
 const SCHEMA = "https://pi.dev/schemas/models.schema.json";
@@ -45,14 +46,21 @@ function modelsFilePath(): string {
 	return path.join(getAgentDir(), "models.json");
 }
 
-function readModelsFile(file: string): ModelsFile {
+/**
+ * The file of the models as pi reads it: a mark at its start, `//` comments and a comma before
+ * a closing bracket are no error. `comments` says that writing the value back would lose some.
+ */
+function readModelsFile(file: string): { content: ModelsFile; comments: boolean } {
 	const read = readRegularFile(file, LARGEST_MODELS_FILE);
-	if ("missing" in read) return {};
+	if ("missing" in read) return { content: {}, comments: false };
 	if (!("text" in read)) throw new Error(`${file}: ${read.detail}`);
-	const parsed: unknown = JSON.parse(read.text);
+	const parsed: unknown = parsedAsPi(read.text, true);
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${file}: expected a JSON object`);
-	return parsed as ModelsFile;
+	return { content: parsed as ModelsFile, comments: holdsJsonComments(read.text) };
 }
+
+/** Said instead of writing a file whose comments the writing would lose. */
+const KEEPS_ITS_COMMENTS = "models.json contient des commentaires, que sa réécriture effacerait : rien n'a été modifié. Retire-les, ou modifie le fichier à la main.";
 
 function writeModelsFile(file: string, content: ModelsFile): void {
 	writeFileSync(file, `${JSON.stringify({ $schema: SCHEMA, ...content }, null, 2)}\n`, "utf8");
@@ -139,7 +147,12 @@ export default function (pi: ExtensionAPI) {
 		const file = modelsFilePath();
 		let content: ModelsFile;
 		try {
-			content = readModelsFile(file);
+			const read = readModelsFile(file);
+			if (read.comments) {
+				notify(ctx, KEEPS_ITS_COMMENTS, "error");
+				return;
+			}
+			content = read.content;
 		} catch (error) {
 			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
 			return;
@@ -227,7 +240,12 @@ export default function (pi: ExtensionAPI) {
 		const file = modelsFilePath();
 		let content: ModelsFile;
 		try {
-			content = readModelsFile(file);
+			const read = readModelsFile(file);
+			if (read.comments) {
+				notify(ctx, KEEPS_ITS_COMMENTS, "error");
+				return;
+			}
+			content = read.content;
 		} catch (error) {
 			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
 			return;
@@ -257,7 +275,7 @@ export default function (pi: ExtensionAPI) {
 		});
 		let custom: string[] = [];
 		try {
-			custom = Object.keys(readModelsFile(modelsFilePath()).providers ?? {});
+			custom = Object.keys(readModelsFile(modelsFilePath()).content.providers ?? {});
 		} catch (error) {
 			lines.push(`  (models.json illisible : ${String(error)})`);
 		}

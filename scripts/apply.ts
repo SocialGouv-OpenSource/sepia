@@ -11,6 +11,7 @@
  */
 
 import { loadConfig, userConfigPath } from "../extensions/permissions/config.ts";
+import { holdsJsonComments, parsedAsPi } from "../extensions/permissions/json-file.ts";
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -30,9 +31,12 @@ for (const arg of args) {
 
 const agentDir = path.resolve(process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent"));
 
-function readJson(file: string): Json {
+/** A file of the agent directory as pi reads it: a mark at its start is no error, nor are comments in the file of the models. */
+function readJson(file: string): { value: Json; comments: boolean } {
 	try {
-		return JSON.parse(readFileSync(file, "utf8")) as Json;
+		const text = readFileSync(file, "utf8");
+		const models = path.basename(file) === "models.json";
+		return { value: parsedAsPi(text, models) as Json, comments: models && holdsJsonComments(text) };
 	} catch (error) {
 		throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
 	}
@@ -87,8 +91,9 @@ let keptSomething = false;
 
 function applyTarget(target: Target): void {
 	const file = path.join(agentDir, target.destination);
-	const defaults = readJson(path.join(repoRoot, target.source));
-	const current = existsSync(file) ? readJson(file) : undefined;
+	const defaults = readJson(path.join(repoRoot, target.source)).value;
+	const read = existsSync(file) ? readJson(file) : undefined;
+	const current = read?.value;
 	const { value, changes } = mergeMissing(target.prepare ? target.prepare(defaults) : defaults, current, { ...target.options, force });
 	const modifying = changes.filter((change) => change.kind !== "kept");
 	console.log(`${target.destination}${current === undefined ? " (new)" : modifying.length === 0 ? " (up to date)" : ""}`);
@@ -99,6 +104,12 @@ function applyTarget(target: Target): void {
 		if (change.kind === "kept") keptSomething = true;
 	}
 	if (modifying.length === 0 || dryRun) return;
+	if (read?.comments) {
+		// Writing the merged value would lose them: the file is the user's to change.
+		console.log("  not written: the file holds comments, which writing it would lose. Add the lines above by hand.");
+		keptSomething = true;
+		return;
+	}
 	mkdirSync(path.dirname(file), { recursive: true });
 	if (current !== undefined && changes.some((change) => change.kind === "overwritten")) {
 		const backup = `${file}.bak-${new Date().toISOString().replace(/[:.]/g, "-")}`;

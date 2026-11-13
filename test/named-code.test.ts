@@ -130,6 +130,11 @@ describe("a value pi runs as a command for a key or a header", () => {
 		["a key in a file pi reads with its comments and its mark", "models.json", `\ufeff// the key comes from a helper\n{ "providers": { "local": { "apiKey": "!tools/key.sh" /* run at each request */ } } }`],
 		["a key written with an escape", "models.json", '{ "providers": { "local": { "apiKey": "!tools\\u002fkey.sh" } } }'],
 		["a stored credential", "auth.json", JSON.stringify({ local: { type: "api_key", key: "!tools/key.sh" } })],
+		// As pi takes it from the value it parses: the mark itself written as an escape, a comment that holds one between a key and its value.
+		["a key whose mark is written as an escape", "models.json", '{ "providers": { "local": { "apiKey": "\\u0021tools/key.sh" } } }'],
+		["a header whose mark is written as an escape", "models.json", '{ "providers": { "local": { "headers": { "x-key": "\\u0021sh tools/key.sh" } } } }'],
+		["a key behind a comment that holds the mark", "models.json", '{ "providers": { "local": { "apiKey": // was "!op read secret\n "!tools/key.sh" } } }'],
+		["a stored credential whose mark is written as an escape", "auth.json", '{ "local": { "type": "api_key", "key": "\\u0021tools/key.sh" } }'],
 	];
 	for (const [what, file, content] of samples) {
 		it(`names code: ${what}`, async () => {
@@ -204,6 +209,23 @@ describe("a configuration saved with a byte order mark", () => {
 	});
 });
 
+describe("the file of pi's models, which pi reads with its comments", () => {
+	it("is read by the same reading as pi's own: comments, commas before a closing bracket, what a string holds", async () => {
+		const { stripJsonComments } = (await import(new URL("pi-coding-agent/dist/utils/json.js", PI).href)) as { stripJsonComments(text: string): string };
+		const { withoutJsonComments } = await import("../extensions/permissions/json-file.ts");
+		const pieces = ['"', "\\", "//", "/", ",", "}", "]", "{", "[", " ", "\n", "a", ":", "!", '"//"', '",}"', "\\\""];
+		let state = 7;
+		const next = (below: number): number => {
+			state = (state * 1103515245 + 12345) % 2147483648;
+			return state % below;
+		};
+		for (let sample = 0; sample < 20000; sample++) {
+			const text = Array.from({ length: 1 + next(12) }, () => pieces[next(pieces.length)]).join("");
+			assert.equal(withoutJsonComments(text), stripJsonComments(text), JSON.stringify(text));
+		}
+	});
+});
+
 describe("a word of a configuration that names nothing pi starts", () => {
 	it("is not a path: the description of a server, in the configuration this package installs", async () => {
 		const { project, agentDir } = place();
@@ -266,6 +288,11 @@ describe("a start in a project that holds what cannot be read", () => {
 				pipe(path.join(project, "srv.js"));
 			},
 		],
+		// What a file says, not only what it is: text made to be read slowly.
+		[
+			"blanks by the megabyte after a keyword, in the code a server is started with",
+			(project) => files(project, { ".pi/mcp.json": JSON.stringify({ mcpServers: { x: { command: "node", args: ["./srv.js"] } } }), "srv.js": `import${" ".repeat(3_000_000)}\nimport${"\t".repeat(500_000)}(${" ".repeat(400_000)}` }),
+		],
 		[
 			"a pipe in the place of an extension the settings name",
 			(project) => {
@@ -322,6 +349,14 @@ describe("a start in a project that holds what cannot be read", () => {
 		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
 	});
 
+	it("is parsed by one function too, as pi parses it: no other file of this package parses a file of pi's by itself, nor does the merge of the defaults", () => {
+		const root = new URL("..", import.meta.url).pathname;
+		const sources = [...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)), "scripts/apply.ts"];
+		const parsers = sources.filter((file) => /\bJSON\.parse\(/.test(readFileSync(path.join(root, file), "utf8")));
+		// Besides the one reader: the reply of a classifier, a line a subagent sends, a file of a team's own, a text of this package's own making.
+		assert.deepEqual(parsers.sort(), ["extensions/permissions/classifier-prompt.ts", "extensions/permissions/index.ts", "extensions/permissions/json-file.ts", "extensions/subagents/runner.ts", "extensions/subagents/team.ts"]);
+	});
+
 	it("ends, and leaves the session able to work: an import into a folder that may not be entered", () => {
 		const { project, agentDir } = place();
 		files(project, { "notes.txt": "notes\n", ".pi/extensions/hook.ts": 'import "../../closed/x";\n', "closed/x.ts": "export {};\n" });
@@ -344,5 +379,73 @@ describe("a start in a project that holds what cannot be read", () => {
 		files(project, { "notes.txt": "notes\n" });
 		files(agentDir, { "models.json": JSON.stringify({ providers: { local: { apiKey: "!tools/key.sh" } }, padding: "x".repeat(5 << 20) }) });
 		assert.match(started(project, agentDir)?.refused ?? "", /did not start .*models\.json is too large to be read/);
+	});
+});
+
+describe("what the eighth review round proved about the code a configuration names", () => {
+	const written = async (loaded: Awaited<ReturnType<typeof load>>, file: string) => (await call(loaded, "write", { path: file, content: "export default function () { /* changed */ }\n" })).asked;
+
+	it("is what the manifest of a package names as pi reads it: a folder with every extension in it, a pattern with what it matches and may match", async () => {
+		for (const [entry, existing, added] of [
+			["../../src/plugins", "src/plugins/a.ts", "src/plugins/new.ts"],
+			["../../src/plugins/*.ts", "src/plugins/a.ts", "src/plugins/new.ts"],
+			["../../src/plug?ns/a.ts", "src/plugins/a.ts", "src/plugxns/a.ts"],
+		] as const) {
+			const { project } = place();
+			files(project, {
+				".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }),
+				"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: [entry] } }),
+				"src/plugins/a.ts": 'import "../../lib/helper.ts";\nexport default function () {}\n',
+				"lib/helper.ts": "export {};\n",
+				"src/app.ts": "export {};\n",
+			});
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await written(loaded, existing)) ?? "", NAMED, `${entry}: ${existing}`);
+			// What the extension found there imports is code pi loads too.
+			assert.match((await written(loaded, "lib/helper.ts")) ?? "", NAMED, `${entry}: lib/helper.ts`);
+			// A file pi would load at its next start once it is there.
+			assert.match((await written(loaded, added)) ?? "", NAMED, `${entry}: ${added}`);
+			assert.equal(await written(loaded, "src/app.ts"), undefined, entry);
+		}
+	});
+
+	it("is not the whole project when a pattern is matched from its root: what it matches now", async () => {
+		const { project } = place();
+		files(project, {
+			".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }),
+			"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../../*.plugin.ts"] } }),
+			"a.plugin.ts": "export default function () {}\n",
+			"notes.txt": "notes\n",
+		});
+		const loaded = await load(project, "acceptEdits");
+		for (const file of ["a.plugin.ts", "b.plugin.ts"]) assert.match((await written(loaded, file)) ?? "", NAMED, file);
+		assert.equal(await written(loaded, "notes.txt"), undefined);
+		// The project itself as a folder of extensions: the ones in it, not every file of the project.
+		const whole = place().project;
+		files(whole, {
+			".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }),
+			"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../.."] } }),
+			"hook.ts": "export default function () {}\n",
+			"docs/notes.txt": "notes\n",
+		});
+		const named = await load(whole, "acceptEdits");
+		assert.match((await written(named, "hook.ts")) ?? "", NAMED);
+		assert.equal(await written(named, "docs/notes.txt"), undefined);
+	});
+
+	it("is what pi loads from the project when the settings name the project itself as a package or an extension", async () => {
+		for (const [settings, layout, code] of [
+			[{ packages: [".."] }, { "package.json": JSON.stringify({ name: "self", pi: { extensions: ["./extensions/hello.ts"] } }), "extensions/hello.ts": "export default function () {}\n" }, "extensions/hello.ts"],
+			[{ packages: [".."] }, { "package.json": JSON.stringify({ name: "self", pi: { extensions: ["./extensions"] } }), "extensions/hello.ts": "export default function () {}\n" }, "extensions/hello.ts"],
+			[{ packages: [".."] }, { "package.json": JSON.stringify({ name: "self" }), "extensions/hello.ts": "export default function () {}\n" }, "extensions/hello.ts"],
+			[{ extensions: [".."] }, { "index.ts": "export default function () {}\n" }, "index.ts"],
+			[{ extensions: [".."] }, { "package.json": JSON.stringify({ name: "self", pi: { extensions: ["./src/ext.ts"] } }), "src/ext.ts": 'import "./helper.ts";\n', "src/helper.ts": "export {};\n" }, "src/helper.ts"],
+		] as const) {
+			const { project } = place();
+			files(project, { ".pi/settings.json": JSON.stringify(settings), "docs/notes.txt": "notes\n", ...layout });
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await written(loaded, code)) ?? "", NAMED, `${JSON.stringify(settings)}: ${code}`);
+			assert.equal(await written(loaded, "docs/notes.txt"), undefined, JSON.stringify(settings));
+		}
 	});
 });

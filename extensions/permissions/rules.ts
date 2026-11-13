@@ -111,8 +111,10 @@ function namesTheTool(rule: Rule, name: string, strict: boolean): boolean {
 	if (matchesTextGlob(rule.tool, name) || rule.marked?.includes(name) === true) return true;
 	if (strict) return false;
 	const kept = MARKED_NAME.exec(name)?.[1];
-	if (kept === undefined) return false;
-	return kept.length < KEPT_OF_A_MARKED_NAME ? matchesTextGlob(rule.tool, kept) : textGlobMayStartWith(rule.tool, kept);
+	const covers = (glob: string): boolean =>
+		matchesTextGlob(glob, name) || (kept !== undefined && (kept.length < KEPT_OF_A_MARKED_NAME ? matchesTextGlob(glob, kept) : textGlobMayStartWith(glob, kept)));
+	// A name written out that parts in two is the tool of one server, or another server: every tool of that one too.
+	return covers(rule.tool) || (rule.marked !== undefined && covers(`${rule.tool}__*`));
 }
 
 export function parseRule(raw: string): Rule {
@@ -120,8 +122,13 @@ export function parseRule(raw: string): Rule {
 	const match = /^([^()\s]+)\(([\s\S]*)\)$/.exec(text);
 	const written = match ? match[1] : text;
 	const tool = canonicalToolName(written);
-	// The tool of an MCP server written out in full: pi may have given it a marked name.
-	if (tool.startsWith("mcp__") && !/[*?]/.test(tool)) return { raw: text, tool, pattern: match ? match[2] : undefined, marked: markedToolNames(written) };
+	if (tool.startsWith("mcp__") && !/[*?]/.test(tool)) {
+		// A server alone, as Claude Code writes every tool of it: pi names no tool so, and the rule would match no call.
+		const server = tool.slice("mcp__".length);
+		if (server !== "" && !server.includes("__")) return { raw: text, tool: `${tool}__*`, pattern: match ? match[2] : undefined };
+		// The tool of an MCP server written out in full: pi may have given it a marked name.
+		return { raw: text, tool, pattern: match ? match[2] : undefined, marked: markedToolNames(written) };
+	}
 	// A path pattern on one of the tools that read is a rule about reading those files.
 	return { raw: text, tool: match && READ_TOOLS.has(tool) ? "read" : tool, pattern: match ? match[2] : undefined };
 }
@@ -389,7 +396,7 @@ function urlHost(input: Record<string, unknown>): string | undefined {
 	}
 }
 
-function genericRuleMatches(pattern: string | undefined, call: ToolCall): boolean {
+function genericRuleMatches(pattern: string | undefined, call: ToolCall, strict: boolean): boolean {
 	if (pattern === undefined) return true;
 	if (pattern.startsWith("domain:")) {
 		// Compared as the URL parser writes hosts: lower case, an international name in punycode.
@@ -404,8 +411,17 @@ function genericRuleMatches(pattern: string | undefined, call: ToolCall): boolea
 		const kinds = [call.input.agent, ...tasks.map((task) => (typeof task === "object" && task !== null ? (task as { agent?: unknown }).agent : undefined))];
 		return kinds.some((kind) => typeof kind === "string" && matchesTextGlob(pattern, kind));
 	}
-	const subject = typeof call.input.url === "string" ? call.input.url : JSON.stringify(call.input);
-	return matchesTextGlob(pattern, subject);
+	if (typeof call.input.url !== "string") return matchesTextGlob(pattern, JSON.stringify(call.input));
+	// An address is fetched as the URL parser writes it, `..` taken out of its path: a rule that
+	// allows is held to that one. A rule that refuses or asks covers the address as written too.
+	let fetched: string | undefined;
+	try {
+		fetched = new URL(call.input.url).toString();
+	} catch {
+		// Not an address: nothing is fetched, and nothing is allowed.
+	}
+	if (strict) return fetched !== undefined && matchesTextGlob(pattern, fetched);
+	return matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched));
 }
 
 /**
@@ -431,7 +447,7 @@ export function ruleMatches(rule: Rule, call: ToolCall, context: PathContext, ki
 	// A shell command and a file are allowed only by a rule of their own kind, which reads
 	// the command or the path: a pattern on tool names would allow them on the text of the call.
 	if (strict && (call.toolName === "bash" || FILE_TOOLS.has(call.toolName))) return false;
-	return namesTheTool(rule, call.toolName, strict) && genericRuleMatches(rule.pattern, call);
+	return namesTheTool(rule, call.toolName, strict) && genericRuleMatches(rule.pattern, call, strict);
 }
 
 export function findMatchingRule(

@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { existsSync, globSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -47,7 +47,7 @@ import {
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { grepErrorWithoutContent, withoutDeniedLines } from "./grep-filter.ts";
-import { readJsonFile } from "./json-file.ts";
+import { parsedAsPi, readJsonFile } from "./json-file.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
@@ -325,10 +325,13 @@ export default function (pi: ExtensionAPI) {
 	function codeAt(place: string, root: string): string[] {
 		const globs = [place, `${place}/**`];
 		const folder = path.dirname(place);
-		const holdsEverything = [root, os.homedir()].some((wide) => wide === folder || wide.startsWith(folder === "/" ? "/" : `${folder}/`));
+		const holdsEverything = holdsTheProjectOrTheHome(folder, root);
 		if (isFile(place) && !holdsEverything) globs.push(`${folder}/**`);
 		return globs;
 	}
+
+	/** Whether a place is the project or the home directory, or above them: it cannot be kept from the agent whole. */
+	const holdsTheProjectOrTheHome = (place: string, root: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
 
 	/**
 	 * A JSON file as an object, or undefined when there is none or pi itself could not read
@@ -379,13 +382,24 @@ export default function (pi: ExtensionAPI) {
 		const read = readRegularFile(file, LARGEST_CONFIGURATION);
 		if ("problem" in read && read.problem === "too large") throw new Error(`${file} is too large to be read for the code it names`);
 		if (!("text" in read)) return [];
-		return [...read.text.matchAll(/"!((?:[^"\\]|\\[\s\S])*)"/g)].map((match) => {
+		// As pi takes them: from the value it parses, where the mark may be written as an escape and
+		// a comment may stand between a key and its value.
+		let value: unknown;
+		try {
+			value = parsedAsPi(read.text, true);
+		} catch {
+			// A file pi cannot parse either: what its text holds is all there is to read.
+		}
+		const parsed = stringsUnder(value, file).filter((command) => command.startsWith("!"));
+		// And from the text, so that nothing pi tolerates there and this does not hides one.
+		const written = [...read.text.matchAll(/"!((?:[^"\\]|\\[\s\S])*)"/g)].map((match) => {
 			try {
 				return `!${JSON.parse(`"${match[1]}"`)}`;
 			} catch {
 				return `!${match[1]}`;
 			}
 		});
+		return [...parsed, ...written];
 	}
 
 	/** The extensions given on pi's own command line. */
@@ -465,7 +479,7 @@ export default function (pi: ExtensionAPI) {
 			// Written as a path and not there, or not to be looked at: the file that would be loaded once it is.
 			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
 		};
-		const wide = (place: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
+		const wide = (place: string): boolean => holdsTheProjectOrTheHome(place, root);
 		// A directory the file names (a `cwd`, a `--directory`) is protected with all it holds: what
 		// another word means from there needs no look of its own.
 		const globs: string[] = [];
@@ -476,12 +490,15 @@ export default function (pi: ExtensionAPI) {
 				if (wide(found.place)) {
 					// The project itself, or what holds it, cannot be kept from the agent: what a
 					// runtime starts from the project is, with what that imports.
-					if (kind === "servers" && found.place === root) globs.push(...entriesOf(root).flatMap((entry) => moduleAt(entry, root)));
+					if (kind === "servers" && found.place === root) globs.push(...entriesOf(root, root).flatMap((entry) => moduleAt(entry, root)));
+					// The project named as a package or as an extension by a setting: what pi loads from it,
+					// by its manifest, its index or its folder of extensions.
+					if (kind === "settings" && found.place === root) globs.push(...[...entriesOf(root, root), ...discoveredExtensions(path.join(root, "extensions"), root)].flatMap((entry) => moduleAt(entry, root)));
 					continue;
 				}
 				if (found.missing) globs.push(found.place, `${found.place}/**`);
 				else if (!found.directory) globs.push(...moduleAt(found.place, root));
-				else if (!worksOn.has(word)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));
+				else if (!worksOn.has(word)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place, root).flatMap((entry) => moduleAt(entry, root)));
 			}
 		}
 		return [...new Set(globs)];
@@ -495,8 +512,42 @@ export default function (pi: ExtensionAPI) {
 		}
 	};
 
+	const isDirectory = (place: string): boolean => {
+		try {
+			return statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;
+		} catch {
+			return false;
+		}
+	};
+
+	/**
+	 * What an entry of a package's `pi.extensions` names, as pi reads it: a file, a folder with
+	 * every extension in it, or a pattern. A pattern stands for what it matches now and, as a
+	 * pattern of its own, for the file that would match it later. A folder that is the project
+	 * or holds it is not taken whole: only the extensions found in it now.
+	 */
+	function manifestEntry(entry: string, directory: string, root: string): string[] {
+		const pattern = entry.includes("*") || entry.includes("?");
+		let places = [path.resolve(directory, entry)];
+		if (pattern) {
+			try {
+				places = globSync(entry, { cwd: directory }).map((match) => path.resolve(directory, match));
+			} catch {
+				// A pattern node cannot expand is one pi cannot load from either.
+				places = [];
+			}
+		}
+		const found = places.flatMap((place) => {
+			if (isFile(place)) return [place];
+			if (!isDirectory(place)) return [];
+			const inside = discoveredExtensions(place, root);
+			return holdsTheProjectOrTheHome(place, root) ? inside : [place, ...inside];
+		});
+		return pattern ? [...found, path.resolve(directory, entry)] : found;
+	}
+
 	/** The files pi or node start from in a directory: its index, and what its package.json names. */
-	function entriesOf(directory: string): string[] {
+	function entriesOf(directory: string, root: string): string[] {
 		const found = ["index.ts", "index.js", "index.mjs", "index.cjs", "__main__.py", "main.py"].map((name) => path.join(directory, name)).filter(isFile);
 		// A Go program is every source file of its directory.
 		try {
@@ -511,18 +562,15 @@ export default function (pi: ExtensionAPI) {
 		}
 		const manifest = jsonObject(path.join(directory, "package.json"));
 		if (manifest) {
-			const named: unknown[] = [
-				manifest.main,
-				...(typeof manifest.bin === "string" ? [manifest.bin] : Object.values(isRecord(manifest.bin) ? manifest.bin : {})),
-				...(isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions) ? manifest.pi.extensions : []),
-			];
+			const named: unknown[] = [manifest.main, ...(typeof manifest.bin === "string" ? [manifest.bin] : Object.values(isRecord(manifest.bin) ? manifest.bin : {}))];
 			for (const entry of named) if (typeof entry === "string" && isFile(path.resolve(directory, entry))) found.push(path.resolve(directory, entry));
+			for (const entry of isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions) ? manifest.pi.extensions : []) if (typeof entry === "string") found.push(...manifestEntry(entry, directory, root));
 		}
 		return found.map((entry) => realOrSelf(entry));
 	}
 
 	/** Every extension pi finds by itself in a folder of extensions: a file, or what a folder there starts from. */
-	function discoveredExtensions(directory: string): string[] {
+	function discoveredExtensions(directory: string, root: string): string[] {
 		let names: string[];
 		try {
 			names = readdirSync(directory);
@@ -532,7 +580,7 @@ export default function (pi: ExtensionAPI) {
 		return names.flatMap((name) => {
 			const place = path.join(directory, name);
 			if (isFile(place)) return /\.[cm]?[jt]s$/.test(name) ? [realOrSelf(place)] : [];
-			return entriesOf(place);
+			return entriesOf(place, root);
 		});
 	}
 
@@ -550,7 +598,8 @@ export default function (pi: ExtensionAPI) {
 			// A pipe or a device in the place of a module is not read: it is protected, and nothing is known of what it imports.
 			const source = textOfRegularFile(file, LARGEST_MODULE);
 			if (source === undefined) continue;
-			for (const match of source.matchAll(/(?:from|import|require)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+			// Each blank is read once: a run of them after a keyword is matched in one way only.
+			for (const match of source.matchAll(/(?:from|import|require)\s*(?:\(\s*)?["'](\.{1,2}\/[^"']+)["']/g)) {
 				const target = path.resolve(path.dirname(file), match[1]);
 				const candidates = [target, ...[".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".json"].map((extension) => `${target}${extension}`), ...["index.ts", "index.js", "index.mjs"].map((name) => path.join(target, name))];
 				const found = candidates.find((candidate) => isFile(candidate));
@@ -598,7 +647,7 @@ export default function (pi: ExtensionAPI) {
 			...projectResources,
 			...extensionsOnCommandLine(ctx.cwd, root),
 			// The extensions pi finds by itself import code too, from anywhere in the project.
-			...[path.join(projectDir, "extensions"), path.join(agentDir, "extensions")].flatMap(discoveredExtensions).flatMap((entry) => moduleAt(entry, root)),
+			...[path.join(projectDir, "extensions"), path.join(agentDir, "extensions")].flatMap((folder) => discoveredExtensions(folder, root)).flatMap((entry) => moduleAt(entry, root)),
 			// What the project's own code imports from a dependency is code pi runs too, from
 			// whichever node_modules stands between that code and the root; so is a package
 			// that a server is started from by its name alone.

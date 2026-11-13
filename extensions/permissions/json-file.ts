@@ -11,13 +11,33 @@ import { readRegularFile } from "../shared/regular-file.ts";
 
 export type JsonFile = { value: unknown } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "not JSON"; detail: string };
 
-/** What a JSON file of at most `limit` bytes holds. Something that is no regular file is not read. */
-export function readJsonFile(file: string, limit: number): JsonFile {
+/**
+ * A text without its `//` comments and the commas before a closing bracket, as pi's
+ * `stripJsonComments` takes them off the file of its models: what a string holds stays.
+ */
+export function withoutJsonComments(text: string): string {
+	return withoutComments(text).replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, tail) => tail ?? (match[0] === '"' ? match : ""));
+}
+
+const withoutComments = (text: string): string => text.replace(/"(?:\\.|[^"\\])*"|\/\/[^\n]*/g, (match) => (match[0] === '"' ? match : ""));
+
+/** Whether a text holds a comment pi takes off: writing the value back would lose it. */
+export function holdsJsonComments(text: string): boolean {
+	return withoutComments(text) !== text;
+}
+
+/** The value a text holds as pi parses it: one byte order mark off its start, as pi's `stripBom` takes off, and for the file of its models the comments too. */
+export function parsedAsPi(text: string, comments = false): unknown {
+	const plain = text.startsWith("\ufeff") ? text.slice(1) : text;
+	return JSON.parse(comments ? withoutJsonComments(plain) : plain);
+}
+
+/** What a JSON file of at most `limit` bytes holds. Something that is no regular file is not read. `comments`: the file is one pi reads with its comments. */
+export function readJsonFile(file: string, limit: number, comments = false): JsonFile {
 	const read = readRegularFile(file, limit);
 	if (!("text" in read)) return read;
 	try {
-		// One byte order mark at the very start, as pi's `stripBom` takes off.
-		return { value: JSON.parse(read.text.startsWith("\ufeff") ? read.text.slice(1) : read.text) };
+		return { value: parsedAsPi(read.text, comments) };
 	} catch (error) {
 		return { problem: "not JSON", detail: error instanceof Error ? error.message : String(error) };
 	}

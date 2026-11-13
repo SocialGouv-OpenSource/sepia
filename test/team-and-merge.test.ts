@@ -285,6 +285,27 @@ describe("applying the defaults to an agent directory", () => {
 		assert.equal(existsSync(servers.playwright.args[0]), true);
 	});
 
+	it("reads the files of an agent directory as pi reads them, and does not write over the comments of the file of the models", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		// A mark at the start of the settings, as an editor may save them: pi reads the file, and so does the merge.
+		writeFileSync(path.join(agentDir, "settings.json"), '\ufeff{ "theme": "mine" }');
+		const commented = '// my endpoints\n{ "providers": {}, }\n';
+		writeFileSync(path.join(agentDir, "models.json"), commented);
+		const run = apply(agentDir);
+		assert.equal(run.status, 0, run.stderr);
+		const settings = JSON.parse(readFileSync(path.join(agentDir, "settings.json"), "utf8")) as Record<string, unknown>;
+		assert.equal(settings.theme, "mine");
+		assert.ok(Object.keys(settings).length > 1, "the defaults were not merged into the settings");
+		// Nothing to add to the file of the models, or something: its text is the user's either way.
+		assert.equal(readFileSync(path.join(agentDir, "models.json"), "utf8"), commented);
+		const lacking = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		writeFileSync(path.join(lacking, "models.json"), "// nothing yet\n{}\n");
+		const second = apply(lacking);
+		assert.equal(second.status, 0, second.stderr);
+		assert.equal(readFileSync(path.join(lacking, "models.json"), "utf8"), "// nothing yet\n{}\n");
+		assert.match(second.stdout, /models\.json[\s\S]*not written: the file holds comments/);
+	});
+
 	it("says so, and fails, when the user's rule file is one the loader refuses", () => {
 		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
 		mkdirSync(path.join(agentDir, "claw"), { recursive: true });

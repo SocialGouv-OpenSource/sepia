@@ -169,6 +169,34 @@ describe("/provider", () => {
 		}
 	});
 
+	it("reads the file of the models as pi reads it, and does not write over its comments", async () => {
+		const providers = { keep: { baseUrl, api: "openai-completions", apiKey: "none", models: [{ id: "m" }] }, drop: { baseUrl, api: "openai-completions", apiKey: "none", models: [{ id: "m" }] } };
+		// A mark at the start and a comma before a closing bracket: pi reads the file, and nothing of it is lost by writing it.
+		const marked = createSandbox({ script: { lead: [] } });
+		writeFileSync(path.join(marked.agentDir, "models.json"), `\ufeff${JSON.stringify({ providers }).replace(/}$/, ",}")}`);
+		const first = new Session(marked, wizard({ id: "", url: "", keySource: "", keep: (ids) => ids }));
+		try {
+			await first.prompt("/provider remove drop");
+			assert.deepEqual(Object.keys(modelsFile(marked.agentDir).providers), ["keep"]);
+		} finally {
+			await first.close();
+		}
+		// A comment: the file is read, and left as it is.
+		const commented = createSandbox({ script: { lead: [] } });
+		const text = `// my endpoints\n${JSON.stringify({ providers })}\n`;
+		writeFileSync(path.join(commented.agentDir, "models.json"), text);
+		const second = new Session(commented, wizard({ id: "", url: "", keySource: "", keep: (ids) => ids }));
+		try {
+			await second.prompt("/provider remove drop");
+			assert.ok(second.transcript.notifications.some((message) => message.startsWith("models.json contient des commentaires")), JSON.stringify(second.transcript.notifications));
+			assert.equal(readFileSync(path.join(commented.agentDir, "models.json"), "utf8"), text);
+			await second.prompt("/provider list");
+			assert.ok(second.transcript.notifications.some((message) => message.includes("drop") && !message.includes("illisible")), JSON.stringify(second.transcript.notifications));
+		} finally {
+			await second.close();
+		}
+	});
+
 	it("leaves an unreadable models.json untouched", async () => {
 		const sandbox = createSandbox({ script: { lead: [] } });
 		const file = path.join(sandbox.agentDir, "models.json");

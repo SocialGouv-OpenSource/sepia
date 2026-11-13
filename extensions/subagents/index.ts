@@ -357,9 +357,8 @@ export default function (pi: ExtensionAPI) {
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
-		// MCP tools are left out of the list: naming one would make pi hide every other one,
-		// and whether the agent reaches MCP at all is settled by --no-mcp below.
-		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name) && !name.startsWith("mcp__"));
+		// Which tools of MCP servers it reaches is settled below, by name, and by --no-mcp.
+		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name));
 		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
 		// An agent reaches MCP only if its definition says so and its caller was not started
 		// without. It then connects the servers itself, from a configuration that may not be

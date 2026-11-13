@@ -21,7 +21,7 @@ import {
 	UNKNOWN_COMMAND,
 } from "../extensions/permissions/bash-analysis.ts";
 import { type Decision, decide, isReadOnlyCommand, type Mode } from "../extensions/permissions/engine.ts";
-import { pathGlobToRegExp } from "../extensions/permissions/glob.ts";
+import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { expandWord } from "../extensions/permissions/paths.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 import { createSandbox, DENY_RULES } from "./guarantee/sandbox.ts";
@@ -231,16 +231,12 @@ describe("what bash passes a program is what is judged", () => {
 
 describe("a file name may hold a line break", () => {
 	it("is still covered by a rule that says ** or *", () => {
-		assert.equal(pathGlobToRegExp("**/.env").test("/w/odd\nname/.env"), true);
-		assert.equal(pathGlobToRegExp("/w/*/x").test("/w/a\rb/x"), true);
-		assert.equal(pathGlobToRegExp("/w/a?b").test("/w/a b"), true);
+		assert.equal(matchesPathGlob("**/.env", "/w/odd\nname/.env"), true);
+		assert.equal(matchesPathGlob("/w/*/x", "/w/a\rb/x"), true);
+		assert.equal(matchesPathGlob("/w/a?b", "/w/a\u2028b"), true);
 		assert.equal(action("bypass", "cat 'odd\nname/.env'"), "deny");
 		assert.equal(decide("bypass", { toolName: "read", input: { path: "odd\nname/.env" } }, {}, sandbox.rules, sandbox.env).action, "deny");
 		assert.equal(decide("acceptEdits", { toolName: "write", input: { path: ".git/hooks/pre\n-commit" } }, {}, sandbox.rules, sandbox.env).action, "ask");
-	});
-
-	it("compiles a rule's pattern once", () => {
-		assert.equal(pathGlobToRegExp("**/once/**"), pathGlobToRegExp("**/once/**"));
 	});
 });
 
@@ -1081,5 +1077,76 @@ describe("what the eighth review round proved about git lines", () => {
 		]) {
 			assert.equal(action("bypass", fed(command), rules), "allow", command);
 		}
+	});
+});
+
+describe("a pattern of a rule, which a project that is not trusted may write", () => {
+	/** What a pattern meant when it was handed to a regular expression: the reference for what it matches, not for the time it takes. */
+	const escaped = (text: string) => text.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+	const asPath = (glob: string): RegExp => {
+		let source = "";
+		for (let index = 0; index < glob.length; index++) {
+			if (glob[index] === "*" && glob[index + 1] === "*") {
+				const directories = glob[index + 2] === "/";
+				source += directories ? "(?:.*/)?" : ".*";
+				index += directories ? 2 : 1;
+			} else source += glob[index] === "*" ? "[^/]*" : glob[index] === "?" ? "[^/]" : escaped(glob[index]);
+		}
+		return new RegExp(`^${source}$`, "s");
+	};
+	const asText = (glob: string): RegExp => new RegExp(`^${glob.split("*").map((part) => part.split("?").map(escaped).join(".")).join("[\\s\\S]*")}$`);
+
+	it("matches what it always matched: every pattern and every text of four characters over the marks, a slash, a line break and two letters", () => {
+		const words = (most: number, from: readonly string[]): string[] => {
+			let all = [""];
+			let last = [""];
+			for (let length = 1; length <= most; length++) {
+				last = last.flatMap((word) => from.map((character) => word + character));
+				all = all.concat(last);
+			}
+			return all;
+		};
+		const texts = words(4, ["/", "\n", "a", "b", "."]);
+		let compared = 0;
+		for (const glob of words(4, ["*", "?", "/", "\n", "a", "b", "."])) {
+			const [path, text] = [asPath(glob), asText(glob)];
+			for (const candidate of texts) {
+				compared++;
+				if (matchesPathGlob(glob, candidate) !== path.test(candidate)) assert.fail(`path ${JSON.stringify(glob)} against ${JSON.stringify(candidate)}`);
+				if (matchesTextGlob(glob, candidate) !== text.test(candidate)) assert.fail(`text ${JSON.stringify(glob)} against ${JSON.stringify(candidate)}`);
+			}
+		}
+		assert.ok(compared > 2_000_000, String(compared));
+		// Longer ones, a mark doubled and tripled; the other ends of a line.
+		for (const [glob, candidate, expected] of [
+			["/w/**/x/**/*.ts", "/w/a/b/x/c/d.ts", true],
+			["/w/**/x/**/*.ts", "/w/x/d.ts", true],
+			["/w/**/x/**/*.ts", "/w/ax/d.ts", false],
+			["**/.git/**", "/p/.git/hooks/pre-commit", true],
+			["***/a", "x/y/a", true],
+			["a/***", "a/x/y", true],
+			["a/**b", "a/x/yb", true],
+		] as const) {
+			assert.equal(matchesPathGlob(glob, candidate), expected, `${glob} against ${candidate}`);
+			assert.equal(asPath(glob).test(candidate), expected, `reference: ${glob} against ${candidate}`);
+		}
+		for (const end of ["\r", "\u2028", "\u2029"]) {
+			assert.equal(matchesTextGlob("a?b", `a${end}b`), asText("a?b").test(`a${end}b`), JSON.stringify(end));
+			assert.equal(matchesTextGlob("a*b", `a${end}b`), true, JSON.stringify(end));
+		}
+	});
+
+	it("is matched in a time its length bounds, however many stars it holds", () => {
+		const started = Date.now();
+		const line = "git log --oneline -n 20 -- src/";
+		assert.equal(matchesTextGlob(`${"*".repeat(40)}Z`, line), false);
+		assert.equal(matchesTextGlob(`${"* ".repeat(40)}*Z`, `echo ${"word ".repeat(42)}`), false);
+		assert.equal(textGlobMayStartWith(`${"*a".repeat(200)}Z`, "a".repeat(55)), true);
+		assert.equal(matchesPathGlob(`${"**/".repeat(60)}x`, `/${"dir/".repeat(80)}y`), false);
+		assert.equal(matchesPathGlob(`${"*a".repeat(60)}/x`, `${"a".repeat(300)}/y`), false);
+		// A rule on a shell command, through the engine: the line is answered.
+		const rules = rulesWith({ deny: [`bash(${"* ".repeat(14)}*Z)`] });
+		assert.equal(action("bypass", `echo ${"word ".repeat(42)}`, rules), "allow");
+		assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
 	});
 });

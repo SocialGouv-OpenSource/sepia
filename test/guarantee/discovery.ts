@@ -30,7 +30,7 @@ function heads(id: string): [string, Make][] {
 		["ref:, a carriage return, refs", text("ref:\rrefs/heads/main\n")],
 		["ref:, a vertical tab, refs", text("ref:\vrefs/heads/main\n")],
 		["ref:, a form feed, refs", text("ref:\frefs/heads/main\n")],
-		["ref:, a no-break space, refs", text("ref: refs/heads/main\n")],
+		["ref:, a no-break space, refs", text("ref:\u00a0refs/heads/main\n")],
 		...[245, 246, 247, 248, 249, 250, 251, 252].map((count): [string, Make] => [`ref:, ${count} spaces, refs/`, text(`ref:${" ".repeat(count)}refs/heads/main\n`)]),
 		...[246, 247, 248].map((count): [string, Make] => [`ref:, ${count} tabs, refs/`, text(`ref:${"\t".repeat(count)}refs/heads/main\n`)]),
 		["an id", text(`${id}\n`)],

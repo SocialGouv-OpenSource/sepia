@@ -529,6 +529,26 @@ describe("a rule that is accepted", () => {
 		assert.equal(parseRule("my-tool").tool, "my-tool");
 	});
 
+	it("names every tool of a server by the server alone, as Claude Code writes it: pi names no tool so, and the rule would match no call", async () => {
+		const { createMcpToolName } = (await import("@earendil-works/pi-mcp")) as { createMcpToolName(server: string, tool: string, isTaken?: () => boolean): string };
+		const matched = (rule: string, toolName: string, kind: "allow" | "deny" | "ask") => findMatchingRule(parseRules([rule]), { toolName, input: {} }, context, kind) !== undefined;
+		for (const server of ["github", "my-db", "db.prod", "brave search"]) {
+			for (const tool of ["query", "drop-database", "x".repeat(70)]) {
+				for (const called of [createMcpToolName(server, tool), createMcpToolName(server, tool, () => true)]) {
+					for (const kind of ["deny", "ask", "allow"] as const) assert.ok(matched(`mcp__${server}`, called, kind), `${kind} mcp__${server} for ${called}`);
+				}
+			}
+			// Not the tools of a server whose name only starts the same.
+			assert.ok(!matched(`mcp__${server}`, createMcpToolName(`${server}x`, "query"), "deny"), server);
+		}
+		// A name that parts in two is a tool of one server, or another server: a rule that refuses or asks covers both readings, a rule that allows the tool alone.
+		const ofTheLongerServer = createMcpToolName("a__b", "query");
+		for (const kind of ["deny", "ask"] as const) assert.ok(matched("mcp__a__b", ofTheLongerServer, kind), kind);
+		assert.ok(!matched("mcp__a__b", ofTheLongerServer, "allow"));
+		for (const kind of ["deny", "ask", "allow"] as const) assert.ok(matched("mcp__a__b", createMcpToolName("a", "b"), kind), kind);
+		assert.ok(!matched("mcp__a__b", createMcpToolName("a", "bc"), "deny"));
+	});
+
 	it("names the tool of an MCP server by whatever name pi gave it: the plain one, or a marked one where it is too long or another tool's too", async () => {
 		const { createMcpToolName } = (await import("@earendil-works/pi-mcp")) as { createMcpToolName(server: string, tool: string, isTaken?: () => boolean): string };
 		const long = "create_pull_request_review_comment_reply";

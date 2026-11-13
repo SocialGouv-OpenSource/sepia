@@ -672,6 +672,24 @@ describe("rules and the many names of one place", () => {
 		assert.equal(action("default", fetch("https://example.org/x"), env, rules, { readOnly: true, openWorld: true }), "ask");
 	});
 
+	it("holds a rule on an address to the address that is fetched: two dots are taken out of its path, written out or encoded", () => {
+		const fetch = (url: string): ToolCall => ({ toolName: "web_fetch", input: { url } });
+		const allowed = ruleSet({ allow: ["web_fetch(https://github.com/myorg/*)"] });
+		const meta = { readOnly: true, openWorld: true };
+		assert.equal(action("default", fetch("https://github.com/myorg/tools"), env, allowed, meta), "allow");
+		for (const url of ["https://github.com/myorg/../otherorg/tools", "https://github.com/myorg/%2e%2e/otherorg/tools", "https://github.com/myorg/.%2E/otherorg/tools", "https://github.com/otherorg/tools", "not an address https://github.com/myorg/x"]) {
+			assert.equal(action("default", fetch(url), env, allowed, meta), "ask", url);
+		}
+		// As the parser writes it: the host in lower case, the port of the scheme left out.
+		assert.equal(action("default", fetch("HTTPS://GitHub.com:443/myorg/tools"), env, allowed, meta), "allow");
+		// A rule that refuses covers the address as it is written and as it is fetched.
+		const denied = ruleSet({ deny: ["web_fetch(https://intranet.example/admin/*)"] });
+		for (const url of ["https://intranet.example/admin/export", "https://intranet.example/docs/../admin/export", "https://INTRANET.example/admin/export", "https://intranet.example/admin/../docs/x"]) {
+			assert.equal(action("bypass", fetch(url), env, denied, meta), "deny", url);
+		}
+		assert.equal(action("bypass", fetch("https://intranet.example/docs/x"), env, denied, meta), "allow");
+	});
+
 	it("applies a deny rule to the directory its pattern leads to through a link", () => {
 		mkdirSync(path.join(home, "dotfiles", "aws"), { recursive: true });
 		writeFileSync(path.join(home, "dotfiles", "aws", "credentials"), "key\n");
