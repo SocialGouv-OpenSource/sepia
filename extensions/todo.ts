@@ -46,9 +46,10 @@ export default function (pi: ExtensionAPI) {
 	function render(ctx: ExtensionContext): void {
 		if (!ctx.hasUI) return;
 		const open = todos.some((todo) => todo.status !== "completed");
-		// The list takes rows a dialog needs: it is put away while a question is open.
-		showing(ctx.sessionManager, open ? { hide: () => ctx.ui.setWidget(WIDGET_KEY, undefined), show: () => render(ctx) } : undefined);
-		if (!open) {
+		// The list takes rows a dialog needs: it is put away while a question is open, and a
+		// change to it meanwhile is drawn when the question is answered.
+		const free = showing(ctx.sessionManager, open ? { hide: () => ctx.ui.setWidget(WIDGET_KEY, undefined), show: () => render(ctx) } : undefined);
+		if (!open || !free) {
 			ctx.ui.setWidget(WIDGET_KEY, undefined);
 			return;
 		}

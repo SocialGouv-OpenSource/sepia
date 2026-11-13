@@ -1848,14 +1848,14 @@
 	{
 		"name": "a permissions command from another package counts",
 		"file": "extensions/subagents/runner.ts",
-		"find": "command.name === \"permissions\" && real(command.path).startsWith(`${root}${path.sep}`)",
-		"replace": "command.name === \"permissions\"",
+		"find": "/^permissions(?::\\d+)?$/.test(command.name) && real(command.path).startsWith(`${root}${path.sep}`)",
+		"replace": "/^permissions(?::\\d+)?$/.test(command.name)",
 		"expect": "registered the permissions command of this very package"
 	},
 	{
 		"name": "any command of the package counts for the permission extension",
 		"file": "extensions/subagents/runner.ts",
-		"find": "command.name === \"permissions\" && real(command.path).startsWith(`${root}${path.sep}`)",
+		"find": "/^permissions(?::\\d+)?$/.test(command.name) && real(command.path).startsWith(`${root}${path.sep}`)",
 		"replace": "real(command.path).startsWith(`${root}${path.sep}`)",
 		"expect": "registered the permissions command of this very package"
 	},
@@ -2269,7 +2269,7 @@
 	{
 		"name": "what a field is filled with reaches the screen as it was given",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "prefill === undefined ? undefined : printable(prefill)",
+		"find": "prefill === undefined ? undefined : editable(prefill)",
 		"replace": "prefill",
 		"expect": "spell out whatever they are given, and give back the choice as it was given"
 	},
@@ -2429,14 +2429,14 @@
 	{
 		"name": "what a conversation keeps above the editor stays there while a question is open",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\tshown?.hide();\n",
+		"find": "\t\tquestionOpens(ctx.sessionManager);\n",
 		"replace": "",
 		"expect": "put away what the conversation keeps above the editor for the time of the questions, and bring it back"
 	},
 	{
 		"name": "what was put away for a question is not brought back",
 		"file": "extensions/shared/dialogs.ts",
-		"find": "\t\t\tshown?.show();\n",
+		"find": "\t\t\tquestionCloses(ctx.sessionManager);\n",
 		"replace": "",
 		"expect": "put away what the conversation keeps above the editor for the time of the questions, and bring it back"
 	},
@@ -2457,8 +2457,8 @@
 	{
 		"name": "the list of tasks is not put away for a question",
 		"file": "extensions/todo.ts",
-		"find": "\t\tshowing(ctx.sessionManager, open ? { hide: () => ctx.ui.setWidget(WIDGET_KEY, undefined), show: () => render(ctx) } : undefined);\n",
-		"replace": "",
+		"find": "\t\tconst free = showing(ctx.sessionManager, open ? { hide: () => ctx.ui.setWidget(WIDGET_KEY, undefined), show: () => render(ctx) } : undefined);\n",
+		"replace": "\t\tconst free = true;\n",
 		"expect": "is whole on 80 columns by 24 rows with nine tasks shown above it",
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
@@ -2959,5 +2959,103 @@
 		"find": "\t\tif (arg === \"--\") break;\n\t\tif ((arg === \"--tools\"",
 		"replace": "\t\tif ((arg === \"--tools\"",
 		"expect": "reads the lists of tools of that command line as pi itself does"
+	},
+	{
+		"name": "a list that changes while a question is open is drawn over it",
+		"file": "extensions/todo.ts",
+		"find": "\t\tif (!open || !free) {\n",
+		"replace": "\t\tif (!open) {\n",
+		"expect": "is not drawn when it changes meanwhile, and comes back as it then is"
+	},
+	{
+		"name": "what a conversation keeps above the editor may be drawn while a question is open",
+		"file": "extensions/shared/state.ts",
+		"find": "\treturn (questionsOpen().get(manager) ?? 0) === 0;\n",
+		"replace": "\treturn true;\n",
+		"expect": "is not drawn when it changes meanwhile, and comes back as it then is"
+	},
+	{
+		"name": "what was put away for a question does not come back",
+		"file": "extensions/shared/state.ts",
+		"find": "\tif (left === 0) shownLists().get(manager)?.show();\n",
+		"replace": "",
+		"expect": "is not drawn when it changes meanwhile, and comes back as it then is"
+	},
+	{
+		"name": "a command pi numbered is not taken for the package's",
+		"file": "extensions/subagents/runner.ts",
+		"find": "/^permissions(?::\\d+)?$/.test(command.name)",
+		"replace": "command.name === \"permissions\"",
+		"expect": "registered the permissions command of this very package"
+	},
+	{
+		"name": "a number that is no probability is a verdict",
+		"file": "extensions/permissions/classifier.ts",
+		"find": "\tif (typeof answer.probability !== \"number\" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: \"classifier returned no probability\" };\n",
+		"replace": "",
+		"expect": "gives no verdict when the number is no probability: the call goes to the user"
+	},
+	{
+		"name": "whatever is in an inbox is a message",
+		"file": "extensions/subagents/team.ts",
+		"find": "\t\tif (isMessage(message) && message.to === name) taken.push(message);\n",
+		"replace": "\t\ttaken.push(message as TeamMessage);\n",
+		"expect": "takes for a message only what is one, written for its reader: anything else is put aside unread"
+	},
+	{
+		"name": "a message written for another is delivered",
+		"file": "extensions/subagents/team.ts",
+		"find": "if (isMessage(message) && message.to === name) taken.push(message);",
+		"replace": "if (isMessage(message)) taken.push(message);",
+		"expect": "takes for a message only what is one, written for its reader: anything else is put aside unread"
+	},
+	{
+		"name": "an inbox that is a link is read",
+		"file": "extensions/subagents/team.ts",
+		"find": "\tif (!isOwnFolder(teamDir, \"inbox\", name)) return [];\n",
+		"replace": "",
+		"expect": "does not follow a link put in the place of a folder or a file of the team"
+	},
+	{
+		"name": "a message is written into an inbox that is a link",
+		"file": "extensions/subagents/team.ts",
+		"find": "\t\tif (!isOwnFolder(teamDir, \"inbox\", recipient)) throw new Error(`The inbox of \"${recipient}\" is not a folder of this team: nothing was written`);\n",
+		"replace": "",
+		"expect": "does not follow a link put in the place of a folder or a file of the team"
+	},
+	{
+		"name": "a message that is a link is read",
+		"file": "extensions/subagents/team.ts",
+		"find": "\t\tif (!lstatSync(file).isFile()) return undefined;\n",
+		"replace": "",
+		"expect": "does not follow a link put in the place of a folder or a file of the team"
+	},
+	{
+		"name": "a message that was read is moved through a link",
+		"file": "extensions/subagents/team.ts",
+		"find": "\t\tif (!isOwnFolder(teamDir, \"read\", name)) continue;\n",
+		"replace": "",
+		"expect": "does not follow a link put in the place of a folder or a file of the team"
+	},
+	{
+		"name": "the draft of the mode has a name anyone could plant",
+		"file": "extensions/shared/state.ts",
+		"find": "const draft = `${target}.${process.pid}.${randomUUID()}.tmp`;",
+		"replace": "const draft = `${target}.${process.pid}.tmp`;",
+		"expect": "writes the mode of the session through nothing another agent put there"
+	},
+	{
+		"name": "the free answer takes the name of a choice of the model",
+		"file": "extensions/ask-user.ts",
+		"find": "\t\t\t\twhile (labels.includes(other)) other = `${other} (saisie libre)`;\n",
+		"replace": "",
+		"expect": "keeps a free answer apart from the model's own choices, whatever they are called"
+	},
+	{
+		"name": "a tab of a text to edit is spelled out",
+		"file": "extensions/shared/visible.ts",
+		"find": "return text.replace(UNPRINTABLE, (char) => (char === \"\\t\" ? char : printable(char)));",
+		"replace": "return printable(text);",
+		"expect": "comes back as it was but for what would act on the screen"
 	}
 ]

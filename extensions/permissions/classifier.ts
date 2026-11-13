@@ -62,6 +62,8 @@ async function askTypedClassifier(
 	if (result.stopReason !== "stop") return { error: result.errorMessage ?? result.stopReason };
 	const answer = result.answers.block;
 	if (answer?.type !== "bool") return { error: "classifier returned no answer" };
+	// A number that is no probability is no verdict: compared with the threshold, it would read as an agreement.
+	if (typeof answer.probability !== "number" || !(answer.probability >= 0 && answer.probability <= 1)) return { error: "classifier returned no probability" };
 	const blocked = answer.probability >= config.blockThreshold;
 	return {
 		verdict: {

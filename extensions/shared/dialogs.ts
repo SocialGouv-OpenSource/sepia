@@ -15,8 +15,8 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { isSubagent } from "./env.ts";
-import { inTurn, shownIn } from "./state.ts";
-import { dialogPages, oneItem, printable, type Screen } from "./visible.ts";
+import { inTurn, questionCloses, questionOpens } from "./state.ts";
+import { dialogPages, editable, oneItem, printable, type Screen } from "./visible.ts";
 
 type Ui = ExtensionContext["ui"];
 type DialogOptions = Parameters<Ui["select"]>[2];
@@ -96,17 +96,17 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 			return ui.confirm(shown.title.slice(0, blank), shown.title.slice(blank + 2), opts);
 		},
 		input: (title, placeholder, opts) => ui.input(printable(title), placeholder === undefined ? undefined : printable(placeholder), opts),
-		editor: (title, prefill) => ui.editor(printable(title), prefill === undefined ? undefined : printable(prefill)),
+		// What the user edits comes back as the answer: only what would act on the screen is spelled out in it.
+		editor: (title, prefill) => ui.editor(printable(title), prefill === undefined ? undefined : editable(prefill)),
 	};
 	return inTurn(ctx.sessionManager, async () => {
 		// What the conversation keeps above the editor is put away for the time of the
 		// questions: the dialog and its choices have the screen.
-		const shown = shownIn(ctx.sessionManager);
-		shown?.hide();
+		questionOpens(ctx.sessionManager);
 		try {
 			return await questions(dialogs);
 		} finally {
-			shown?.show();
+			questionCloses(ctx.sessionManager);
 		}
 	});
 }

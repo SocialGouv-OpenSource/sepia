@@ -12,7 +12,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { type FSWatcher, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, type FSWatcher, watch, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -60,6 +60,24 @@ export function createTeamDir(): string {
 	return dir;
 }
 
+/**
+ * Whether a folder of the team is one: every agent of the team may write there, and a link in
+ * the place of a folder would send whoever reads or writes it to a place of the planter's
+ * choosing.
+ */
+function isOwnFolder(teamDir: string, ...below: string[]): boolean {
+	let current = teamDir;
+	for (const part of below) {
+		current = path.join(current, part);
+		try {
+			if (!lstatSync(current).isDirectory()) return false;
+		} catch {
+			return false;
+		}
+	}
+	return true;
+}
+
 function writeJsonAtomically(file: string, value: unknown): void {
 	mkdirSync(path.dirname(file), { recursive: true });
 	const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
@@ -69,6 +87,8 @@ function writeJsonAtomically(file: string, value: unknown): void {
 
 function readJson<T>(file: string): T | undefined {
 	try {
+		// A link in the place of a file of the team is not read: it leads to a file of someone's choosing.
+		if (!lstatSync(file).isFile()) return undefined;
 		return JSON.parse(readFileSync(file, "utf8")) as T;
 	} catch {
 		// A file that vanished or is being replaced is simply not there yet for this reader.
@@ -146,6 +166,8 @@ export function sendMessage(teamDir: string, from: string, to: string, body: str
 	return recipients.map((recipient) => {
 		const id = nextMessageId();
 		const message: TeamMessage = { id, from, to: recipient, body, sentAt };
+		mkdirSync(path.join(teamDir, "inbox", recipient), { recursive: true });
+		if (!isOwnFolder(teamDir, "inbox", recipient)) throw new Error(`The inbox of "${recipient}" is not a folder of this team: nothing was written`);
 		writeJsonAtomically(path.join(teamDir, "inbox", recipient, `${id}.json`), message);
 		return message;
 	});
@@ -155,6 +177,7 @@ export function sendMessage(teamDir: string, from: string, to: string, body: str
 export function takeMessages(teamDir: string, name: string): TeamMessage[] {
 	requireValidName(name);
 	const inbox = path.join(teamDir, "inbox", name);
+	if (!isOwnFolder(teamDir, "inbox", name)) return [];
 	let files: string[];
 	try {
 		files = readdirSync(inbox);
@@ -165,18 +188,26 @@ export function takeMessages(teamDir: string, name: string): TeamMessage[] {
 	const archive = path.join(teamDir, "read", name);
 	for (const file of files.filter((entry) => entry.endsWith(".json") && !entry.startsWith(".")).sort()) {
 		const source = path.join(inbox, file);
-		const message = readJson<TeamMessage>(source);
-		if (!message) continue;
+		const message = readJson<unknown>(source);
+		if (message === undefined) continue;
 		mkdirSync(archive, { recursive: true });
+		if (!isOwnFolder(teamDir, "read", name)) continue;
 		try {
 			renameSync(source, path.join(archive, file));
 		} catch {
 			// Another reader of the same inbox took it first.
 			continue;
 		}
-		taken.push(message);
+		// What any agent of the team may have written there is a message only if it is one, for this reader: anything else is put aside unread.
+		if (isMessage(message) && message.to === name) taken.push(message);
 	}
 	return taken;
+}
+
+function isMessage(value: unknown): value is TeamMessage {
+	if (typeof value !== "object" || value === null) return false;
+	const message = value as Record<string, unknown>;
+	return typeof message.id === "string" && typeof message.from === "string" && typeof message.to === "string" && typeof message.body === "string" && typeof message.sentAt === "number";
 }
 
 /**

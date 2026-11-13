@@ -14,7 +14,7 @@ import { locate } from "../extensions/permissions/paths.ts";
 import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
 import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, showing } from "../extensions/shared/state.ts";
-import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, pageFor, pages, visible } from "../extensions/shared/visible.ts";
+import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, editable, pageFor, pages, visible } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
 import { mcpRestrictions, passedOn, type ProcessFacts, piInvocation, runsAsPi, toolSwitches } from "../extensions/subagents/runner.ts";
 
@@ -349,6 +349,18 @@ describe("a call shown for approval", () => {
 		const shown = describeCall({ toolName: "read", input: { path: "link" } }, root);
 		assert.ok(shown.startsWith("read link \u2192 "), JSON.stringify(shown));
 		assert.ok(shown.endsWith("target\u23ce\n    Refuser"), JSON.stringify(shown));
+	});
+});
+
+describe("a text the user is given to edit", () => {
+	it("comes back as it was but for what would act on the screen", async () => {
+		assert.equal(editable("one\ttwo\nthree"), "one\ttwo\nthree");
+		assert.equal(editable(`a${ESCAPE}[2Kb\u200fc\rd`), "a\\x1b[2Kb\\u200fc\\x0dd");
+		// Through a question: what the editor is given is what the answer is when the user keeps it.
+		const given: (string | undefined)[] = [];
+		const ctx = { ui: { editor: async (_title: string, prefill?: string) => (given.push(prefill), prefill) }, sessionManager: {}, mode: "rpc" };
+		assert.equal(await ask(ctx as never, (ui) => ui.editor("Models", "provider/model\tnote")), "provider/model\tnote");
+		assert.deepEqual(given, ["provider/model\tnote"]);
 	});
 });
 

@@ -70,6 +70,12 @@ describe("a subagent that is under the session's checks", () => {
 		assert.equal(loadedPermissions([from("/elsewhere")], own), false);
 		assert.equal(loadedPermissions([from(`${own}-other`)], own), false);
 		assert.equal(loadedPermissions([{ name: "agents", path: "" }, from(own)], own), true);
+		// Another extension registers a command of the same name: pi numbers them, whichever comes first.
+		const numbered = (name: string, base: string) => ({ ...from(base), name });
+		assert.equal(loadedPermissions([numbered("permissions:1", "/elsewhere"), numbered("permissions:2", own)], own), true);
+		assert.equal(loadedPermissions([numbered("permissions:1", own), numbered("permissions:2", "/elsewhere")], own), true);
+		assert.equal(loadedPermissions([numbered("permissions:1", "/elsewhere"), numbered("permissions:2", "/elsewhere")], own), false);
+		assert.equal(loadedPermissions([numbered("permissions:x", own), numbered("mypermissions", own), numbered("permissions2", own)], own), false);
 		// The same package, under another spelling of its path.
 		symlinkSync(own, path.join(root, "link"));
 		assert.equal(loadedPermissions([from(path.join(root, "link"))], own), true);

@@ -16,6 +16,7 @@
  * process and inherited by every command the agent runs.
  */
 
+import { randomUUID } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { type Mode, stricterMode } from "./modes.ts";
@@ -85,13 +86,31 @@ function shownLists(): WeakMap<object, Shown> {
  * put away while a question is open: with it, a dialog may not fit the screen at all, and
  * what does not fit is the choices.
  */
-export function showing(manager: object, shown: Shown | undefined): void {
+export function showing(manager: object, shown: Shown | undefined): boolean {
 	if (shown) shownLists().set(manager, shown);
 	else shownLists().delete(manager);
+	// Whoever keeps something there draws it only when no question is open: it may change while one is.
+	return (questionsOpen().get(manager) ?? 0) === 0;
 }
 
-export function shownIn(manager: object): Shown | undefined {
-	return shownLists().get(manager);
+function questionsOpen(): WeakMap<object, number> {
+	const holder = globalThis as { [key: symbol]: WeakMap<object, number> | undefined };
+	const key = Symbol.for("pi-claw.questions");
+	holder[key] ??= new WeakMap();
+	return holder[key];
+}
+
+/** A question of the conversation opens: what it keeps above the editor is put away. */
+export function questionOpens(manager: object): void {
+	questionsOpen().set(manager, (questionsOpen().get(manager) ?? 0) + 1);
+	shownLists().get(manager)?.hide();
+}
+
+/** A question of the conversation is answered: what the conversation keeps there now comes back, once no other is open. */
+export function questionCloses(manager: object): void {
+	const left = (questionsOpen().get(manager) ?? 1) - 1;
+	questionsOpen().set(manager, left);
+	if (left === 0) shownLists().get(manager)?.show();
 }
 
 /**
@@ -163,7 +182,8 @@ export const MODE_FILE = "mode";
  */
 export function publishMode(teamDir: string, mode: Mode): void {
 	const target = path.join(teamDir, MODE_FILE);
-	const draft = `${target}.${process.pid}.tmp`;
+	// Every agent of the team may write in that folder: the draft has a name nobody could plant a link under.
+	const draft = `${target}.${process.pid}.${randomUUID()}.tmp`;
 	writeFileSync(draft, mode, "utf8");
 	renameSync(draft, target);
 }

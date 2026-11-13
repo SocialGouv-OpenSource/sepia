@@ -9,7 +9,8 @@ import {
 	parseVerdict,
 	summarizeAction,
 } from "../extensions/permissions/classifier-prompt.ts";
-import { loadConfig, saveAllowRule } from "../extensions/permissions/config.ts";
+import { runClassifier } from "../extensions/permissions/classifier.ts";
+import { DEFAULT_CONFIG, loadConfig, saveAllowRule } from "../extensions/permissions/config.ts";
 
 describe("parseVerdict", () => {
 	it("reads a reply that is the verdict and nothing else, with or without a code fence", () => {
@@ -273,3 +274,31 @@ describe("permission configuration", () => {
 		assert.deepEqual(JSON.parse(readFileSync(userFile, "utf8")), { allow: ["bash(make:*)"] });
 	});
 });
+
+describe("a classifier that answers with a probability", () => {
+	/** What the classifier's answer becomes, for a model of that kind that answers this for the probability of a violation. */
+	const outcome = (probability: unknown) => {
+		const registry = {
+			getAvailableOfType: async () => [{ id: "judge", provider: "local", api: "llama-cpp-classify" }],
+			classify: async () => ({ stopReason: "stop", answers: { block: { type: "bool", probability } } }),
+			find: () => undefined,
+			hasConfiguredAuth: () => false,
+		};
+		const config = { ...DEFAULT_CONFIG.classifier, models: ["local/judge"], useSessionModel: false };
+		const input = { cwd: "/p", userMessages: ["tidy the repository"], recentActions: [], action: { tool: "bash", input: { command: "rm -rf ~/work" } }, delegated: false };
+		return runClassifier({ modelRegistry: registry, model: undefined, signal: undefined } as never, config, input as never) as Promise<{ kind: string; verdict?: { decision: string } }>;
+	};
+
+	it("is believed when the number is one", async () => {
+		assert.equal((await outcome(0.97)).verdict?.decision, "block");
+		assert.equal((await outcome(0.1)).verdict?.decision, "allow");
+	});
+
+	it("gives no verdict when the number is no probability: the call goes to the user", async () => {
+		for (const probability of [Number.NaN, -1, 7, Number.POSITIVE_INFINITY, "0.9", undefined, null]) {
+			const answered = await outcome(probability);
+			assert.deepEqual([answered.kind, answered.verdict], ["unavailable", undefined], String(probability));
+		}
+	});
+});
+

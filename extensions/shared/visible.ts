@@ -18,6 +18,14 @@ export function printable(text: string): string {
 }
 
 /**
+ * A text the user is given to edit, whose edited form is the answer: a tab stays a tab, and
+ * only what would act on the screen or hide in the text is spelled out.
+ */
+export function editable(text: string): string {
+	return text.replace(UNPRINTABLE, (char) => (char === "\t" ? char : printable(char)));
+}
+
+/**
  * Like `printable`, for a value shown as one item: a line break stays a line break, marked so
  * that the next line cannot pass for a new item.
  */

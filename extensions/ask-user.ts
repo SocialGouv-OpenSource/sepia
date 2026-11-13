@@ -44,9 +44,12 @@ export default function (pi: ExtensionAPI) {
 			const answer = await ask(ctx, async (ui): Promise<string | undefined> => {
 				if (options.length === 0) return ui.input(title);
 				const labels = options.map((option) => visible(option.description ? `${option.label} — ${option.description}` : option.label));
-				const choice = await ui.select(title, [...labels, OTHER]);
+				// The choice of a free answer is told from the model's options by its text: it takes one none of them has.
+				let other = OTHER;
+				while (labels.includes(other)) other = `${other} (saisie libre)`;
+				const choice = await ui.select(title, [...labels, other]);
 				const index = choice === undefined ? -1 : labels.indexOf(choice);
-				return index >= 0 ? options[index].label : choice === OTHER ? ui.input(title) : undefined;
+				return index >= 0 ? options[index].label : choice === other ? ui.input(title) : undefined;
 			});
 			if (!answer?.trim()) {
 				return { content: [{ type: "text", text: "The user dismissed the question without answering." }], details: { answered: false } };

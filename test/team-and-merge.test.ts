@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { loadConfig, userConfigPath } from "../extensions/permissions/config.ts";
+import { MODE_FILE, publishMode } from "../extensions/shared/state.ts";
 import { htmlToText, parseDuckDuckGoResults } from "../extensions/web/html.ts";
 import {
 	createTeamDir,
@@ -18,6 +19,10 @@ import {
 	writeMember,
 } from "../extensions/subagents/team.ts";
 import { type Json, mergeMissing } from "../scripts/merge.ts";
+
+// A team directory is made in the temporary directory, and some of these tests write next to
+// it: all of it happens under a folder of their own, new at each run.
+process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-team-tests-"));
 
 function member(name: string, status: TeamMember["status"] = "running"): TeamMember {
 	return { name, agent: "general", task: "", status, startedAt: Date.now(), updatedAt: Date.now() };
@@ -52,6 +57,59 @@ describe("team mailbox", () => {
 		const sent = sendMessage(dir, "lead", "*", "to everyone");
 		assert.deepEqual(sent.map((message) => message.to), ["a"]);
 		assert.deepEqual(readdirSync(path.join(dir, "..", "protected")), []);
+	});
+
+	it("takes for a message only what is one, written for its reader: anything else is put aside unread", () => {
+		const dir = team("lead", "a");
+		const inbox = path.join(dir, "inbox", "lead");
+		mkdirSync(inbox, { recursive: true });
+		const good = { id: "1", from: "a", to: "lead", body: "hello", sentAt: 1 };
+		const files: [string, unknown][] = [["00-number.json", 1], ["01-list.json", [good]], ["02-no-body.json", { ...good, body: undefined }], ["03-number-as-sender.json", { ...good, from: 7 }], ["04-for-another.json", { ...good, to: "a" }], ["05-good.json", good]];
+		for (const [name, content] of files) writeFileSync(path.join(inbox, name), JSON.stringify(content));
+		assert.deepEqual(takeMessages(dir, "lead"), [good]);
+		assert.deepEqual(readdirSync(inbox), []);
+	});
+
+	it("does not follow a link put in the place of a folder or a file of the team", () => {
+		const dir = team("lead", "a");
+		const outside = path.join(dir, "..", "outside");
+		mkdirSync(outside, { recursive: true });
+		const kept = { id: "9", from: "x", to: "lead", body: "not a message of the team", sentAt: 1 };
+		writeFileSync(path.join(outside, "package.json"), JSON.stringify(kept));
+		// An inbox that leads elsewhere: nothing is read from there, nothing moved out of it.
+		mkdirSync(path.join(dir, "inbox"), { recursive: true });
+		symlinkSync(outside, path.join(dir, "inbox", "lead"));
+		assert.deepEqual(takeMessages(dir, "lead"), []);
+		assert.deepEqual(readdirSync(outside), ["package.json"]);
+		// The inbox of a recipient that leads elsewhere: nothing is written there.
+		symlinkSync(outside, path.join(dir, "inbox", "a"));
+		assert.throws(() => sendMessage(dir, "lead", "a", "hello"), /not a folder of this team/);
+		assert.deepEqual(readdirSync(outside), ["package.json"]);
+		// A message that is a link to a file elsewhere is not read.
+		const other = team("lead", "b");
+		mkdirSync(path.join(other, "inbox", "lead"), { recursive: true });
+		symlinkSync(path.join(outside, "package.json"), path.join(other, "inbox", "lead", "1.json"));
+		assert.deepEqual(takeMessages(other, "lead"), []);
+		// The folder of what was read that leads elsewhere: a message is not moved there.
+		const third = team("lead", "c");
+		sendMessage(third, "c", "lead", "hello");
+		mkdirSync(path.join(third, "read"), { recursive: true });
+		symlinkSync(outside, path.join(third, "read", "lead"));
+		assert.deepEqual(takeMessages(third, "lead"), []);
+		assert.deepEqual(readdirSync(outside), ["package.json"]);
+	});
+
+	it("writes the mode of the session through nothing another agent put there", () => {
+		const dir = team("lead");
+		const outside = path.join(dir, "..", "victim.json");
+		writeFileSync(outside, "{}");
+		// The name a draft used to have, and the file itself, as links to a file elsewhere.
+		symlinkSync(outside, path.join(dir, `${MODE_FILE}.${process.pid}.tmp`));
+		symlinkSync(outside, path.join(dir, MODE_FILE));
+		publishMode(dir, "plan");
+		assert.equal(readFileSync(outside, "utf8"), "{}");
+		assert.equal(lstatSync(path.join(dir, MODE_FILE)).isFile(), true);
+		assert.equal(readFileSync(path.join(dir, MODE_FILE), "utf8"), "plan");
 	});
 
 	it("delivers messages to the recipient only, oldest first, and only once", () => {

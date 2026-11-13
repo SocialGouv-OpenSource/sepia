@@ -10,7 +10,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { notify } from "../extensions/shared/dialogs.ts";
+import { ask, notify } from "../extensions/shared/dialogs.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 /** Moves the cursor up a row, erases the line, and sets the title of the window. */
@@ -139,6 +139,75 @@ describe("the task list", async () => {
 		assert.equal(shown.length, 3, JSON.stringify(shown));
 		for (const line of shown) assert.doesNotMatch(line, ACTS);
 		assert.match(result.content[0].text, /in progress: build/);
+	});
+});
+
+describe("what a conversation keeps above the editor, while a question is open", async () => {
+	const { tools } = await load();
+	/** A screen whose questions wait for `answer`. */
+	const asking = () => {
+		const { ctx, shown } = screen();
+		const answers: ((value: string | undefined) => void)[] = [];
+		const base = ctx as { ui: object };
+		const withDialogs = { ...base, mode: "rpc", ui: { ...base.ui, select: () => new Promise<string | undefined>((resolve) => answers.push(resolve)), input: async () => "typed by the user" } };
+		return { ctx: withDialogs as unknown, shown, answers };
+	};
+	const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+	it("is not drawn when it changes meanwhile, and comes back as it then is", async () => {
+		const { ctx, shown, answers } = asking();
+		const todo = tools.get("todo") as Tool;
+		await todo.execute("1", { todos: [{ content: "first task", status: "in_progress" }] }, undefined, undefined, ctx);
+		assert.ok(shown.some((line) => line.includes("first task")));
+		const question = ask(ctx as never, (ui) => ui.select("A question", ["one", "two"]));
+		await settled();
+		shown.length = 0;
+		// Another agent's turn, or the model's own, changes the list while the question waits.
+		await todo.execute("2", { todos: [{ content: "second task", status: "in_progress" }] }, undefined, undefined, ctx);
+		assert.deepEqual(shown.filter((line) => line.includes("task")), []);
+		answers[0]("one");
+		assert.equal(await question, "one");
+		assert.ok(shown.some((line) => line.includes("second task")), JSON.stringify(shown));
+		assert.deepEqual(shown.filter((line) => line.includes("first task")), []);
+	});
+
+	it("stays away during each question of several that wait their turn", async () => {
+		const { ctx, shown, answers } = asking();
+		const todo = tools.get("todo") as Tool;
+		await todo.execute("1", { todos: [{ content: "a task", status: "in_progress" }] }, undefined, undefined, ctx);
+		const first = ask(ctx as never, (ui) => ui.select("First", ["one"]));
+		const second = ask(ctx as never, (ui) => ui.select("Second", ["two"]));
+		await settled();
+		answers[0]("one");
+		await first;
+		await settled();
+		// The second question is open now.
+		shown.length = 0;
+		await todo.execute("2", { todos: [{ content: "a later task", status: "in_progress" }] }, undefined, undefined, ctx);
+		assert.deepEqual(shown.filter((line) => line.includes("task")), []);
+		answers[1]("two");
+		await second;
+		assert.ok(shown.some((line) => line.includes("a later task")), JSON.stringify(shown));
+	});
+});
+
+describe("a question of the model", async () => {
+	const { tools } = await load();
+
+	it("keeps a free answer apart from the model's own choices, whatever they are called", async () => {
+		const { ctx } = screen();
+		const seen: string[][] = [];
+		const base = ctx as { ui: object };
+		// The user picks the last choice: the free answer.
+		const picksLast = { ...base, mode: "rpc", ui: { ...base.ui, select: async (_title: string, options: string[]) => (seen.push(options), options[options.length - 1]), input: async () => "typed by the user" } };
+		const question = { question: "Which one?", options: [{ label: "Autre réponse\u2026" }, { label: "B" }] };
+		const free = await (tools.get("ask_user") as Tool).execute("1", question, undefined, undefined, picksLast);
+		assert.equal(new Set(seen[0]).size, 3, JSON.stringify(seen[0]));
+		assert.match(free.content[0].text, /typed by the user/);
+		// The model's choice of that name is still the model's.
+		const picksFirst = { ...picksLast, ui: { ...picksLast.ui, select: async (_title: string, options: string[]) => options[0] } };
+		const named = await (tools.get("ask_user") as Tool).execute("2", question, undefined, undefined, picksFirst);
+		assert.match(named.content[0].text, /The user answered: Autre réponse\u2026$/);
 	});
 });
 

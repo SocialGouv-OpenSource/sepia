@@ -58,7 +58,8 @@ export function loadedPermissions(commands: readonly RegisteredCommand[], packag
 		}
 	};
 	const root = real(packageRoot);
-	return commands.some((command) => command.name === "permissions" && real(command.path).startsWith(`${root}${path.sep}`));
+	// pi numbers a command that two extensions register (`permissions:2`): the file it comes from is what tells them apart.
+	return commands.some((command) => /^permissions(?::\d+)?$/.test(command.name) && real(command.path).startsWith(`${root}${path.sep}`));
 }
 
 /** What decides how pi is started again, as read from the running process. */
