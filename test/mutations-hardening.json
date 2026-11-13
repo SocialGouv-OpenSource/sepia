@@ -51,22 +51,22 @@
 	{
 		"name": "a git command that rewrites the configuration is an ordinary command",
 		"file": "extensions/permissions/engine.ts",
-		"find": "...(bash.rewritesGitConfig ? locations(\".git/config\", env.cwd, env.home) : [])",
+		"find": "...(bash.rewritesGitConfig ? locations(\".git/config\", env.cwd, env.home, false) : [])",
 		"replace": "...[]",
 		"expect": "go to the user like any change under .git"
 	},
 	{
 		"name": "a glob is judged as the text it is written as",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!mayHoldAPattern(arg)) return places(arg);",
+		"find": "\tif (!pattern || !mayHoldAPattern(arg)) return places(arg);",
 		"replace": "\tif (arg !== \"\") return places(arg);",
 		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
 	{
 		"name": "an input redirection is not checked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst redirected = everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]));",
-		"replace": "\tconst redirected = everywhere(asBashSplits([...analysis.redirections]));",
+		"find": "\tconst targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);",
+		"replace": "\tconst targets = asBashSplits([...analysis.redirections]);",
 		"expect": "reads an input redirection as a read of that file"
 	},
 	{
@@ -959,14 +959,14 @@
 	{
 		"name": "a directory above a deny rule may be moved",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\treturn facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));",
+		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
 		"replace": "\t\treturn false;",
 		"expect": "refuses to move or copy a directory that holds the files of a deny rule"
 	},
 	{
 		"name": "copying onto a directory above an edit rule is free",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(transfer.sources.some(above) || (write && transfer.destination.some(above)))",
+		"find": "transfer.sources.some(above) || (write && transfer.destination.some(above))",
 		"replace": "transfer.sources.some(above)",
 		"expect": "refuses to copy onto a directory that holds files protected from change, and only those"
 	},
@@ -1090,7 +1090,7 @@
 	{
 		"name": "in the real bash: a directory above a deny rule may be moved",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\treturn facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));",
+		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
 		"replace": "\t\treturn false;",
 		"expect": "for the file commands an edit mode allows",
 		"tests": [
@@ -1343,7 +1343,7 @@
 	{
 		"name": "a shell on the line does not run what the line is fed",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };\n",
+		"find": "\tif (feedsAShell(analysis)) return { certain: bodies, possible: [] };\n",
 		"replace": "",
 		"expect": "knows that a table program told to run a shell runs what it is fed"
 	},
@@ -2172,7 +2172,7 @@
 	{
 		"name": "a line that changes how bash expands is read like any other",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tanalysis.segments.some((words) => words.some((word) => word === \"shopt\" || word === \"set\" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));",
+		"find": "\t\tanalysis.segments.some((words) => words.some((word) => word === \"set\" || setsAnOptionOfBash(word)));",
 		"replace": "\t\tfalse;",
 		"expect": "decide a line: a pattern no longer meets a hidden file it cannot name"
 	},
@@ -2647,8 +2647,8 @@
 	{
 		"name": "a place this cannot name is under no rule",
 		"file": "extensions/permissions/engine.ts",
-		"find": "applies && (facts.unknownPlace || facts.unlistedPattern || relative.some(",
-		"replace": "applies && (facts.unlistedPattern || relative.some(",
+		"find": "applies && (facts.unknownPlace || facts.unlistedPattern || facts.relative.some(",
+		"replace": "applies && (facts.unlistedPattern || facts.relative.some(",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -3243,8 +3243,8 @@
 	{
 		"name": "a brace expansion is one word for the target of a redirection",
 		"file": "extensions/permissions/engine.ts",
-		"find": "everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]))",
-		"replace": "everywhere([...analysis.redirections, ...analysis.inputs])",
+		"find": "const targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);",
+		"replace": "const targets = [...analysis.redirections, ...analysis.inputs];",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
@@ -3271,8 +3271,8 @@
 	{
 		"name": "a brace expansion that cannot be listed leads somewhere known",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;\n",
-		"replace": "",
+		"find": "\tif (analysis.unlistedBraces || analysis.unreadScripts || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;\n",
+		"replace": "\tif (analysis.unreadScripts) return true;\n",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
@@ -3836,8 +3836,8 @@
 	{
 		"name": "a file a line redirects from is no path from the directory its command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const relative = [...facts.segments.flatMap((segment) => segment.relative), ...facts.relativeRedirected];",
-		"replace": "const relative = facts.segments.flatMap((segment) => segment.relative);",
+		"find": "\t\trelative: [...relativeArguments, ...targets.flatMap(fromWhereItRuns)],",
+		"replace": "\t\trelative: relativeArguments,",
 		"expect": "asks about a file named from the directory a command runs in, once that directory is not known"
 	},
 	{
@@ -3997,7 +3997,7 @@
 	{
 		"name": "what its configuration makes a git line read is no file of the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home))],",
+		"find": ", ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],",
 		"replace": "],",
 		"expect": "holds the file a key makes such a line read to the rules on paths"
 	},
@@ -4383,15 +4383,15 @@
 	{
 		"name": "an opening bracket alone makes a word a pattern",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1)) globWords.push(word);",
-		"replace": "if (wordHasGlob || wordBrackets.length > 0) globWords.push(word);",
+		"find": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
+		"replace": "if (!assigns && (wordHasGlob || wordBrackets.length > 0)) globWords.push(word);",
 		"expect": "leaves `[` and `[[` the commands they are"
 	},
 	{
 		"name": "a bracket is closed only by one before the next slash of the word as written",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1)) globWords.push(word);",
-		"replace": "if (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at)))) globWords.push(word);",
+		"find": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
+		"replace": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at))))) globWords.push(word);",
 		"expect": "is closed by a bracket that a brace expansion brings behind it"
 	},
 	{
@@ -4446,8 +4446,8 @@
 	{
 		"name": "a pattern named from a directory that is not known is under no rule",
 		"file": "extensions/permissions/engine.ts",
-		"find": "relative.some((arg) => mayHoldAPattern(arg) || pathRuleMayMatch(pattern, arg, env))",
-		"replace": "relative.some((arg) => pathRuleMayMatch(pattern, arg, env))",
+		"find": "facts.relative.some((arg) => patterns.has(arg) || pathRuleMayMatch(pattern, arg, env))",
+		"replace": "facts.relative.some((arg) => pathRuleMayMatch(pattern, arg, env))",
 		"expect": "asks about a pattern named from a directory that is not known"
 	},
 	{
@@ -4460,8 +4460,8 @@
 	{
 		"name": "a pattern that cannot be listed is under no rule unless it is relative",
 		"file": "extensions/permissions/engine.ts",
-		"find": "facts.unknownPlace || facts.unlistedPattern || relative.some",
-		"replace": "facts.unknownPlace || relative.some",
+		"find": "facts.unknownPlace || facts.unlistedPattern || facts.relative.some",
+		"replace": "facts.unknownPlace || facts.relative.some",
 		"expect": "are any file of the directory when they cannot be listed"
 	},
 	{
