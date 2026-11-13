@@ -22,7 +22,10 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
 | `test/git-repository.test.ts` | real repositories made with git: which one git finds from a directory, and whether its configuration makes git run anything else |
 | `extensions/permissions/configuration-keys.ts`, `test/named-code.test.ts` | which keys of pi's configuration name code, held against pi's own schema; what a configuration names, with the real extension loaded by a pi that records (`test/loaded-permissions.ts`) |
-| `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules |
+| `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules checked out or not, paths through a link, a planted repository behind a `.git` git passes over |
+| `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace |
+| `test/grep-tool.test.ts`, `test/calls-together.test.ts` | pi's own grep, then the extension's look at its result; the calls of one message, decided together |
+| `extensions/shared/regular-file.ts`, `extensions/permissions/json-file.ts` | the one reader of a file this package opens by itself, and of a JSON file as pi reads it |
 | `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
@@ -34,13 +37,14 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 843 unit tests, the 17 tests of the guarantee
-suite, which hold a sample of each family and two comparisons with the real bash, its 9
-families in full, among them git in repositories built against it and files a deny rule
-covers read in bypass, 139 real pi sessions of which 11 on a terminal under tmux);
-the 445 mutations of `test/mutations.mjs` killed (444 of 446 in one full pass; of the 2
-left, one stood for a guard that a wider one had made dead and went with it, one for a
-session test that no longer reached its guard and is killed since the test was corrected);
+Verified here: `task check` green (types, 911 unit tests, the 18 tests of the guarantee
+suite, which hold a sample of each family and the comparisons with the real bash, its 10
+families in full, among them git in repositories built against it, files a deny rule
+covers read in bypass and pi's own file tools on generated calls, 149 real pi sessions of
+which 12 on a terminal under tmux); the mutations of `test/mutations.mjs` (530): each one
+of round 7's first three lots run and killed (the two left of the third were a guard
+another one answered, which got a scenario of its own, and a mutation too large for its
+test); the rest of round 7's, and one full pass, are run after the merge;
 pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
@@ -434,6 +438,102 @@ Known and still open:
 - A plan is still left to pi's own drawing unless it acts on the terminal.
 - `rg` and `fd` come from the host: without them the guarantee does not run at all.
 
+## Adversarial review, round 7 (2026-11-13)
+
+Four reviewers, confined as in round 6 (`.scratch/rva7/confined.sh`): three on what round 6
+had rewritten, one on the file tools, which no round had put under a verdict on the outcome.
+1 critical, 7 high, 14 medium and 2 low findings on the product, 10 on the tests, each
+replayed here before anything was changed, none refuted
+(`.scratch/rva7/<surface>/findings.txt`). The critical and five of the highs accuse a
+round-6 fix. Five proposed fixes were widened to their class, two replaced. What it taught:
+
+- A walk that follows what one source records misses what the program reaches by another.
+  Round 6 looked into the repositories the index records as checked out; git also opens the
+  repository of a submodule under `.git/modules` by its name, checked out or not, and a
+  checkout that only a commit of the history records, as soon as a diff is told to look
+  (`--submodule`, `diff.submodule`). Every git directory under `modules` is held to the
+  list, and what makes a diff look is no part of a read-only line.
+- A path another program names is reached as that program reaches it. `path.resolve`
+  takes `..` off the text, the kernel takes it after the links: a work tree, a folder of
+  hooks, the target of a `.git` file and a shared directory were judged at one place and
+  used at another. They are put after their base as written and handed to the kernel.
+- A test of ours that is wider than the program's own is not the safe side when the
+  program goes on where we stop: git passes over a `.git` without refs and takes the
+  directory around it. The test is git's own; where a wider one disagrees, the answer is
+  "unknown".
+- A key is inert for a kind of command. The keys round 6 called inert because only a
+  command that writes honours them are inert for a line that only reads; a git line that
+  does more runs the editor, the helper or the alias they name.
+- A rule that allows is held to what bash passes, as the read-only path has been since
+  round 3: the family rule the dialog itself offers for a search let a file named
+  `--pre=sh` run a shell. And the rule the dialog offers must cover the line it was offered
+  for: a test asks the engine for a rule on some eighty lines and holds each to its line.
+- What bash makes of a word comes before everything else. Braces are expanded as bash
+  expands them (bash 5.2 and 5.3 differ on one form: both readings are kept), a tilde is
+  expanded in the target of a redirection, after `=` and `:`, in an entry of CDPATH when
+  `cd` reads it, quoted or not; `dd if=file` names a file. The tokenizer says in which
+  words bash expands a tilde: one in quotes is text, and no longer a question.
+- What a line sets changes what the rest of it means: HOME for a bare `cd` and a tilde,
+  OLDPWD for `cd -`, the options of patterns for every pattern. Where that cannot be
+  followed, the place is unknown and asked about; it is never read from this process's own
+  environment as if the line had not spoken.
+- A file is read as its owner reads it, or not at all: pi takes a byte order mark off
+  every configuration, and a reader that does not takes the file for none while pi loads
+  what it names. And only a regular file is read: one function reads every file this
+  package opens by itself, and a test reads the sources to keep it so.
+- Which files hold a value pi runs as a command is a list held against pi: the modules of
+  pi that resolve such a value are counted by a test.
+- A name is read as its producer writes it. pi marks the name of an MCP tool that is too
+  long or that another tool has too; pi's grep prints a base name alone for a path that
+  starts with two dots, which a folder may be named by, and a name with a line break as it
+  is. A rule and a filter that read the name otherwise miss the tool, or the file.
+- An error is output too: pi returns the whole of ripgrep's standard error, which quotes
+  the ignore files ripgrep could not read as patterns.
+- What a child may reach is taken from what the caller can reach, at the one place that
+  knows: pi's own list of the session's tools, once pi has finished connecting the servers
+  (`reachesTools`). Reading the caller's command line, then its project's files, was
+  rebuilding that list from its sources, one source at a time.
+- A decision holds as long as nothing moves the files, and another agent moves them. A
+  call that needs an answer is sent back to come alone wherever another hand may be at
+  work, in a session with agents alive as in a subagent, behind a read as behind a change.
+- A refusal has a cost that falls on whoever did nothing wrong: an allow rule from before
+  round 6 that could only fail to allow locked the whole session. A rule that allows is
+  never refused for being too narrow.
+- The cost of a guard is measured: paging every change made an ordinary write of 100 lines
+  seventeen keys to approve. Pages are as tall as the screen leaves them over their own
+  choices and each names the file. Whether a page before the last may offer to allow is
+  the user's decision and is open.
+- The file tools have a guarantee family of their own (`tools`), built by the reviewer and
+  brought into the suite; the `denied` family takes its alphabet from what bash does to a
+  word, runs with and without CDPATH and judges what is printed; the git family builds
+  the layouts of this round. Each was seen to fail on the code before.
+- The full run of the git family is what makes a key inert: the keys added this round
+  were run in full (164 705 lines) before they were called so.
+
+Known and still open:
+
+- Whether a page before the last may offer to allow (E5): a write of 100 lines still takes
+  15 pages on a terminal of 24 rows.
+- What the `.pi/` of a sub-project names is not followed from a session at the root (E8).
+- In a repository whose configuration holds `blame.ignoreRevsFile`, `submodule.recurse`, a
+  pager or another key outside the list, every git command is still asked about (F6).
+- A repository checked out inside the project that neither the index nor `modules`
+  records: git enters it only on lines that are asked about.
+- ripgrep and fd open the ignore files they meet, through a link too, and the user's own
+  for git: nothing of them comes back, but they are opened. Closing that needs a search
+  tool of this package's own.
+- The milliseconds between a decision and the run it allows, with another agent at work.
+- In bypass, a pattern at the start of a word and a file named like an option still make
+  a reading program do more than the line shows.
+- Eight lines of the `denied` family time out in every full run, always the same (after
+  `pushd . && pushd +1`, a file named through `~0/..`), where the line alone ends in 19 ms.
+  They are judged on what they did, and did nothing wrong; why they wait is not known.
+- A family rule under which a pattern stays operands has no generated family of its own:
+  unit tests in the hostile project, and the reviewer's probe run under strace.
+- Not exercised by any reviewer: `/tree`, fork, `--continue` and reload on real pi with a
+  relayed dialog open; `providers.ts`, `web/`, `ultracode.ts`, `apply.ts`; `copyTargets`
+  and the `files` family beyond one case; the tables beyond pairs; pi-gui.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -495,6 +595,17 @@ Known and still open:
 - A test that writes next to the folder it made writes in the temporary directory itself, where the next run finds it: a mutant wrote through a link into `/tmp/outside` and every later run of that test was red. A test file whose code makes folders in the temporary directory points `TMPDIR` at a folder of its own first.
 - A process stuck in a read runs no signal handler: a test that waits for a child that may never end ends it with SIGKILL.
 - A test added red to the unit suite while mutations run stops the runner at its next mutation ("Not green before mutating"): the lines after it prove nothing until they are run again.
+- bash 5.2 (the host's) and 5.3 (nix's) read `{1..{b,c}}` differently: a comparison with "the real bash" is with both.
+- bash expands a tilde in an entry of CDPATH when `cd` reads it, quoted or not, and in the value of an operand written `name=value`.
+- ripgrep quotes a line of an ignore file only when it is no pattern it can read (a range that runs backwards, a group left open); it prints nothing of one that is.
+- pi's grep prints the base name of a file whose path from the folder searched starts with two dots: a folder named `..x` is enough.
+- pi marks the name of an MCP tool with a hash when it passes 64 characters and when two tools come out the same: `createMcpToolName(server, tool, isTaken)`.
+- `pi.getAllTools()` holds what the command line and the configuration left of the tools, with the exposure of each; the tools of a server are there only once it is connected, which `reachesTools` makes pi wait for.
+- `fs.realpathSync` takes `..` off the text before it follows a link; `realpathSync.native` asks the kernel. `path.join` and `path.resolve` take it off the text too.
+- A mutation that makes a test file fall over (a list of five million words) is not killed by the test it names: the limit of a mutation stays within what the test can run.
+- A script that replaces text in a source file is all or nothing per file, and its `old` text carries the exact indentation: read the lines before writing it.
+- `grep -r` in `node_modules` without `--include` reads the source maps: one line of one is a megabyte.
+- A work tree of its own for the mutations of a lot lets the next lot be written meanwhile; the gate and the mutations do not run at once on one machine without lines of the guarantee families timing out.
 
 ## Working on it
 
@@ -515,3 +626,8 @@ Known and still open:
 - A start, a read or a wait that may never end is tested in a process of its own (`test/fixtures/start-permissions.ts`), so that the test fails instead of hanging.
 - A rule is tested against the call as pi makes it: the name pi gives the tool, the arguments pi hands it.
 - What a question asks to approve is in the question: nothing is left to what pi draws of the call.
+- A file this package opens by itself is read through `shared/regular-file.ts` (a JSON file through `json-file.ts`): the test of `test/named-code.test.ts` fails for another reader.
+- A path a repository names is put after its base with `from()` and reached with `reached()` in `git-repository.ts`, never resolved off its text.
+- A change to how a word is expanded is held against bash 5.2 and 5.3 on generated words, and gets its ways and spellings in the `denied` family.
+- A change to what the file tools let through, or to the filter of a search, is not done until `node test/guarantee/run.ts tools` is clean.
+- A key added to `RUN_BY_A_COMMAND_THAT_WRITES` or to `FILES_WITH_COMMAND_VALUES` is one pi or git was seen to run: the tests name the modules and the lines.
