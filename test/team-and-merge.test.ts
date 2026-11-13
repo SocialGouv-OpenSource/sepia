@@ -263,11 +263,207 @@ describe("mergeMissing", () => {
 			[],
 		);
 	});
+
+	// What loosens: rules that allow, tools, servers. An entry the file lacks may have been taken out.
+	const rules: Json = { allow: ["a", "b", "c"], ask: ["p", "q"], deny: ["x", "y"], mcpServers: { playwright: { command: "node" }, other: { command: "sh" } } };
+	const loosening = { setPaths: ["ask", "deny"], unitPaths: ["mcpServers"], looseningPaths: ["allow", "mcpServers"] };
+	const summary = (changes: { kind: string; path: string; detail?: string }[]) => changes.map((change) => `${change.kind} ${change.path}${change.detail ? `: ${change.detail}` : ""}`);
+
+	it("leaves a list that loosens as the user has it: an entry they removed is not added back, and is named", () => {
+		const current: Json = { allow: ["c", "mine"], ask: ["p", "q"], deny: ["x", "y"], mcpServers: { playwright: { command: "node" }, other: { command: "sh" } } };
+		const { value, changes } = mergeMissing(rules, current, loosening);
+		assert.deepEqual((value as { allow: string[] }).allow, ["c", "mine"]);
+		assert.deepEqual(summary(changes), ['kept allow: the defaults also hold: "a", "b"']);
+		// A list of the user's that holds every default and more is theirs, and nothing is said of it.
+		assert.deepEqual(mergeMissing(rules, { ...(rules as object), allow: ["mine", "a", "b", "c"] } as Json, loosening).changes, []);
+		// An empty one is a list they have.
+		assert.deepEqual((mergeMissing(rules, { ...(rules as object), allow: [] } as Json, loosening).value as { allow: string[] }).allow, []);
+	});
+
+	it("leaves the units of an object that loosens as the user has them: a server they removed is not added back, and is named", () => {
+		const current: Json = { allow: ["a", "b", "c"], ask: ["p", "q"], deny: ["x", "y"], mcpServers: { mine: { url: "https://x" } } };
+		const { value, changes } = mergeMissing(rules, current, loosening);
+		assert.deepEqual((value as { mcpServers: Json }).mcpServers, { mine: { url: "https://x" } });
+		assert.deepEqual(summary(changes), ["kept mcpServers: the defaults also hold: playwright, other"]);
+		assert.deepEqual((mergeMissing(rules, { ...(rules as object), mcpServers: {} } as Json, loosening).value as { mcpServers: Json }).mcpServers, {});
+	});
+
+	it("still extends the lists that tighten, next to one that loosens", () => {
+		const { value, changes } = mergeMissing(rules, { allow: ["a"], ask: ["mine"], deny: [], mcpServers: {} }, loosening);
+		assert.deepEqual(value, { allow: ["a"], ask: ["mine", "p", "q"], deny: ["x", "y"], mcpServers: {} });
+		assert.deepEqual(summary(changes), ['kept allow: the defaults also hold: "b", "c"', 'extended ask: "p", "q"', 'extended deny: "x", "y"', "kept mcpServers: the defaults also hold: playwright, other"]);
+	});
+
+	it("adds what loosens when the file does not hold the key, unless the file is one where an absent list was taken out", () => {
+		const added = mergeMissing(rules, { ask: ["p", "q"], deny: ["x", "y"] }, loosening);
+		assert.deepEqual(summary(added.changes), ["added allow", "added mcpServers"]);
+		const kept = mergeMissing(rules, { ask: ["p", "q"], deny: ["x", "y"] }, { ...loosening, keepAbsent: true });
+		assert.deepEqual(kept.value, { ask: ["p", "q"], deny: ["x", "y"] });
+		assert.deepEqual(summary(kept.changes), ['kept allow: not in your file; the defaults hold: "a", "b", "c"', "kept mcpServers: not in your file; the defaults hold: playwright, other"]);
+		// A file that does not exist yet gets everything, whatever the option.
+		assert.deepEqual(mergeMissing(rules, undefined, { ...loosening, keepAbsent: true }).value, rules);
+		// A default that holds nothing is not worth a line.
+		assert.deepEqual(mergeMissing({ allow: [], mcpServers: {} }, {}, { ...loosening, keepAbsent: true }), { value: {}, changes: [] });
+	});
+
+	it("puts back what the defaults hold when forced, and keeps the entries of the user's own", () => {
+		const current: Json = { allow: ["c", "mine"], ask: ["p", "q"], deny: ["x", "y"], mcpServers: { mine: { url: "https://x" }, other: { command: "bash" } } };
+		const { value, changes } = mergeMissing(rules, current, { ...loosening, force: true });
+		assert.deepEqual(value, { allow: ["c", "mine", "a", "b"], ask: ["p", "q"], deny: ["x", "y"], mcpServers: { mine: { url: "https://x" }, other: { command: "sh" }, playwright: { command: "node" } } });
+		assert.deepEqual(changes.map((change) => `${change.kind} ${change.path}`), ["extended allow", "added mcpServers.playwright", "overwritten mcpServers.other"]);
+		const absent = mergeMissing(rules, { ask: ["p", "q"], deny: ["x", "y"] }, { ...loosening, keepAbsent: true, force: true });
+		assert.deepEqual(absent.value, { ask: ["p", "q"], deny: ["x", "y"], allow: ["a", "b", "c"], mcpServers: (rules as { mcpServers: Json }).mcpServers });
+	});
+
+	it("changes nothing at a second run over a list that loosens", () => {
+		const current: Json = { allow: ["c"], ask: [], deny: [], mcpServers: {} };
+		const first = mergeMissing(rules, current, loosening);
+		const second = mergeMissing(rules, first.value, loosening);
+		assert.deepEqual(second.value, first.value);
+		assert.deepEqual(second.changes.filter((change) => change.kind !== "kept"), []);
+	});
 });
 
 describe("applying the defaults to an agent directory", () => {
-	const apply = (agentDir: string) =>
-		spawnSync(process.execPath, [path.join(import.meta.dirname, "..", "scripts", "apply.ts")], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir } });
+	const script = path.join(import.meta.dirname, "..", "scripts", "apply.ts");
+	// A run that never ends is stopped: it then has no status.
+	const apply = (agentDir: string, ...options: string[]) =>
+		spawnSync(process.execPath, [script, ...options], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, timeout: 20_000, killSignal: "SIGKILL" });
+	const json = (file: string) => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+	/** Every file of a directory with what it holds, links by their target. */
+	const snapshot = (directory: string): Record<string, string> =>
+		Object.fromEntries(
+			(readdirSync(directory, { recursive: true }) as string[]).sort().flatMap((name) => {
+				const stats = lstatSync(path.join(directory, name));
+				return stats.isDirectory() ? [] : [[name, stats.isSymbolicLink() ? "link" : readFileSync(path.join(directory, name), "utf8")]];
+			}),
+		);
+	const defaults = (name: string) => json(path.join(import.meta.dirname, "..", "config", name));
+
+	it("does not add back what the user removed from what loosens: a rule that allows, a tool, a server", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		assert.equal(apply(agentDir).status, 0);
+		// The user wants to be asked before the agent reads the pages of the browser, does without one tool and without the browser's server.
+		const rulesFile = userConfigPath(agentDir);
+		const removed = ["mcp__playwright__browser_snapshot", "mcp__playwright__browser_take_screenshot"];
+		const tightened = json(rulesFile);
+		const allow = (tightened.allow as string[]).filter((rule) => !removed.includes(rule));
+		assert.equal(allow.length, (tightened.allow as string[]).length - 2);
+		writeFileSync(rulesFile, JSON.stringify({ ...tightened, allow, ask: ["bash(sudo:*)"], deny: ["read(**/.secrets/**)"] }));
+		const settingsFile = path.join(agentDir, "settings.json");
+		const tools = (json(settingsFile).defaultTools as string[]).filter((tool) => tool !== "+codemode");
+		writeFileSync(settingsFile, JSON.stringify({ ...json(settingsFile), defaultTools: tools }));
+		writeFileSync(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: {} }));
+
+		const run = apply(agentDir);
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(json(rulesFile).allow, allow, "a rule that allows was added back");
+		assert.deepEqual(json(settingsFile).defaultTools, tools, "a tool was added back");
+		assert.deepEqual(json(path.join(agentDir, "mcp.json")), { mcpServers: {} }, "a server was added back");
+		// What the defaults hold and the files do not is named, for the user to add by hand.
+		for (const named of [...removed, "+codemode", "playwright"]) assert.ok(run.stdout.includes(named), `${named} is not named in:\n${run.stdout}`);
+		assert.match(run.stdout, /= kept allow: the defaults also hold/);
+		// What tightens is put back.
+		assert.deepEqual([...(json(rulesFile).ask as string[])].sort(), [...(defaults("permissions.json").ask as string[])].sort());
+		assert.deepEqual([...(json(rulesFile).deny as string[])].sort(), [...(defaults("permissions.json").deny as string[])].sort());
+
+		// A second run changes no file.
+		const before = snapshot(agentDir);
+		const again = apply(agentDir);
+		assert.equal(again.status, 0, again.stderr);
+		assert.deepEqual(snapshot(agentDir), before);
+	});
+
+	it("does not add back a list of rules that allow, or the servers, taken whole out of a file it made", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		assert.equal(apply(agentDir).status, 0);
+		const rulesFile = userConfigPath(agentDir);
+		const { allow: _allow, ...rest } = json(rulesFile);
+		writeFileSync(rulesFile, JSON.stringify(rest));
+		writeFileSync(path.join(agentDir, "mcp.json"), "{}");
+		const run = apply(agentDir);
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(json(rulesFile), rest);
+		assert.deepEqual(json(path.join(agentDir, "mcp.json")), {});
+		assert.match(run.stdout, /= kept allow: not in your file; the defaults hold: "mcp__playwright__browser_snapshot"/);
+		assert.match(run.stdout, /= kept mcpServers: not in your file; the defaults hold: playwright/);
+	});
+
+	it("gives a settings file pi made before it the tools of the defaults, which that file has no list of yet", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ theme: "dark" }));
+		assert.equal(apply(agentDir).status, 0);
+		assert.deepEqual(json(path.join(agentDir, "settings.json")).defaultTools, defaults("settings.json").defaultTools);
+	});
+
+	it("puts back with --force what the defaults hold, keeps the entries of the user's own, and leaves a copy of the file", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		assert.equal(apply(agentDir).status, 0);
+		const rulesFile = userConfigPath(agentDir);
+		writeFileSync(rulesFile, JSON.stringify({ ...json(rulesFile), allow: ["bash(make:*)"] }));
+		writeFileSync(path.join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { mine: { url: "https://mine.example/mcp" } } }));
+		const run = apply(agentDir, "--force");
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(json(rulesFile).allow, ["bash(make:*)", ...(defaults("permissions.json").allow as string[])]);
+		assert.deepEqual(Object.keys(json(path.join(agentDir, "mcp.json")).mcpServers as object).sort(), ["mine", "playwright"]);
+	});
+
+	it("ends on a pipe in the place of a file, says which, applies the other files and fails", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		assert.equal(spawnSync("mkfifo", [path.join(agentDir, "keybindings.json")]).status, 0);
+		const run = apply(agentDir);
+		assert.equal(run.status, 1, `the run did not end with 1 (status ${run.status}, signal ${run.signal}):\n${run.stdout}${run.stderr}`);
+		assert.match(run.stdout, /keybindings\.json\n {2}✖ not applied: .*keybindings\.json cannot be read: not a regular file/);
+		assert.equal(lstatSync(path.join(agentDir, "keybindings.json")).isFIFO(), true);
+		assert.equal(loadConfig(userConfigPath(agentDir), undefined).lockdown, false);
+		assert.equal(existsSync(path.join(agentDir, "settings.json")), true);
+		assert.equal(lstatSync(path.join(agentDir, "AGENTS.md")).isSymbolicLink(), true);
+	});
+
+	it("says what stands in the way of each file it cannot read, parse or write, applies the others, checks the rule file and fails", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		// A folder in the place of the settings, a link to nowhere in the place of the servers, rules that are not JSON.
+		mkdirSync(path.join(agentDir, "settings.json"));
+		symlinkSync(path.join(agentDir, "not-there", "mcp.json"), path.join(agentDir, "mcp.json"));
+		mkdirSync(path.join(agentDir, "claw"));
+		writeFileSync(userConfigPath(agentDir), '{ "deny": ["read(**/.env)",] }');
+		const run = apply(agentDir);
+		assert.equal(run.status, 1, `status ${run.status}:\n${run.stdout}${run.stderr}`);
+		assert.match(run.stdout, /settings\.json\n {2}✖ not applied: .*settings\.json cannot be read: not a regular file/);
+		assert.match(run.stdout, /mcp\.json \(new\)\n {2}✖ not applied: .*mcp\.json cannot be written: ENOENT/);
+		assert.match(run.stdout, /claw\/permissions\.json\n {2}✖ not applied: .*permissions\.json is not JSON: /);
+		assert.ok(!/\n\s+at /.test(run.stdout + run.stderr), `a stack trace:\n${run.stdout}${run.stderr}`);
+		// The files that can be applied are.
+		assert.deepEqual(json(path.join(agentDir, "keybindings.json")), defaults("keybindings.json"));
+		assert.deepEqual(json(path.join(agentDir, "models.json")), defaults("models.json"));
+		assert.equal(lstatSync(path.join(agentDir, "AGENTS.md")).isSymbolicLink(), true);
+		// The rule file is still checked: what it costs until it is fixed is said.
+		assert.match(run.stderr, /is not valid[\s\S]*Until it is fixed, pi-claw asks before every action/);
+		assert.match(run.stdout, /Applied, but for what is marked ✖/);
+	});
+
+	it("quotes nothing of a file it cannot parse, which may hold a key: it says where the parser stopped", () => {
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		// A key and a token written without their quotes: the parser stops there, and its message quotes the characters around.
+		writeFileSync(path.join(agentDir, "models.json"), '{ "providers": { "x": { "baseUrl": "http://h", "apiKey": sk-FAKE-literal-key } } }');
+		writeFileSync(path.join(agentDir, "mcp.json"), '{ "mcpServers": { "x": { "command": "x", "env": { "TOKEN": ghp_FAKEtoken0123 } } } }');
+		const run = apply(agentDir);
+		assert.equal(run.status, 1, `status ${run.status}:\n${run.stdout}${run.stderr}`);
+		assert.match(run.stdout, /models\.json\n {2}✖ not applied: .*models\.json is not JSON: Unexpected token 's'\n/);
+		assert.match(run.stdout, /mcp\.json\n {2}✖ not applied: .*mcp\.json is not JSON: Unexpected token 'g'\n/);
+		assert.ok(!/sk-|ghp_|FAKE|literal/.test(run.stdout + run.stderr), `a part of what the file holds is shown:\n${run.stdout}${run.stderr}`);
+	});
+
+	it("opens no file by itself: what it reads, it reads through the one reader of a regular file", () => {
+		const scripts = path.join(import.meta.dirname, "..", "scripts");
+		const sources = readdirSync(scripts).filter((name) => name.endsWith(".ts"));
+		assert.deepEqual(sources.sort(), ["apply.ts", "merge.ts"]);
+		for (const name of sources) {
+			const source = readFileSync(path.join(scripts, name), "utf8");
+			assert.ok(!/\b(?:readFileSync|readFile|createReadStream|openSync|copyFileSync)\b/.test(source), `scripts/${name} opens a file by itself`);
+		}
+		assert.match(readFileSync(path.join(scripts, "apply.ts"), "utf8"), /readRegularFile\(/);
+	});
 
 	it("ends with a rule file the loader accepts", () => {
 		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));

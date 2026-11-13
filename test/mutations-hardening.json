@@ -366,7 +366,7 @@
 	{
 		"name": "a redirect to another host is followed",
 		"file": "extensions/web/index.ts",
-		"find": "\t\t\tif (hostOf(next) !== hostOf(new URL(current))) throw new RedirectElsewhere(current, next.toString());\n",
+		"find": "\t\t\tif (!staysOnAddress(asked, next)) throw new RedirectElsewhere(current, next.toString());\n",
 		"replace": "",
 		"expect": "does not follow a redirect to another host"
 	},
@@ -4272,8 +4272,8 @@
 	{
 		"name": "the merge of the defaults parses a file without what pi takes off it",
 		"file": "scripts/apply.ts",
-		"find": "\t\treturn { value: parsedAsPi(text, models) as Json, comments: models && holdsJsonComments(text) };",
-		"replace": "\t\treturn { value: JSON.parse(text) as Json, comments: models && holdsJsonComments(text) };",
+		"find": "\t\treturn { value: parsedAsPi(text, models) as Json, comments: models && holdsJsonComments(text), text };",
+		"replace": "\t\treturn { value: JSON.parse(text) as Json, comments: models && holdsJsonComments(text), text };",
 		"expect": "reads the files of an agent directory as pi reads them"
 	},
 	{
@@ -6003,6 +6003,396 @@
 		"expect": "leave a read decided in a time that follows the rules when the directories they name are there",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a tag is looked for past the last one of the text",
+		"file": "extensions/web/html.ts",
+		"find": "const end = text.lastIndexOf(\">\") + 1;",
+		"replace": "const end = text.length;",
+		"expect": "is read in a time that grows as the page does: tags that nothing ends",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a tag is looked for past the last one of the text, in a session",
+		"file": "extensions/web/html.ts",
+		"find": "const end = text.lastIndexOf(\">\") + 1;",
+		"replace": "const end = text.length;",
+		"expect": "answers on a page built against the patterns that read it",
+		"tests": [
+			"test/e2e/web.e2e.ts"
+		]
+	},
+	{
+		"name": "an end that was found ahead is looked up again from every start",
+		"file": "extensions/web/html.ts",
+		"find": "if (found === undefined || from < asked || (found !== null && from > found.index)) {",
+		"replace": "if (from >= 0) {",
+		"expect": "is read in a time that grows as the page does: elements that nothing closes",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "the closing tag after an opening is looked for from the first of the list",
+		"file": "extensions/web/html.ts",
+		"find": "const middle = (low + high) >> 1;",
+		"replace": "const middle = low;",
+		"expect": "is read in a time that grows as the page does: elements that nothing closes",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "the line breaks at the end of a block of code are taken off by a pattern",
+		"file": "extensions/web/html.ts",
+		"find": "codeBlocks.push(withoutFinalLineBreaks(decodeEntities(replaceTags(body, /<[^>]+>/g, \"\"))));",
+		"replace": "codeBlocks.push(decodeEntities(replaceTags(body, /<[^>]+>/g, \"\")).replace(/\\n+$/, \"\"));",
+		"expect": "is read in a time that grows as the page does: blanks, entities and the marks of a block of code",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a regular expression is added to the web tools and listed nowhere",
+		"file": "extensions/web/html.ts",
+		"find": "\t\t.replace(/\\n{3,}/g, \"\\n\\n\")\n",
+		"replace": "\t\t.replace(/\\n{3,}/g, \"\\n\\n\")\n\t\t.replace(/\\s+$/, \"\")\n",
+		"expect": "are each listed with what bounds its reading of a page",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "an href that stands after the end of a tag is taken for its address",
+		"file": "extensions/web/html.ts",
+		"find": "\t\tif (href.index >= (tagEnd(from)?.index ?? text.length)) continue;\n",
+		"replace": "",
+		"expect": "is the one the patterns state, on generated links nothing has to close",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "the tag of a link of a page of results runs on over the next tag",
+		"file": "extensions/web/html.ts",
+		"find": "for (const tag of html.matchAll(/<a\\b([^<>]*)>/gi)) {",
+		"replace": "for (const tag of html.matchAll(/<a\\b([^>]*)>/gi)) {",
+		"expect": "is read in a time that grows as the page does: the results of a search",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a redirect to another path of the host is followed",
+		"file": "extensions/web/index.ts",
+		"find": "\treturn next.pathname === asked.pathname || next.pathname === `${asked.pathname}/` || `${next.pathname}/` === asked.pathname;",
+		"replace": "\treturn true;",
+		"expect": "is not another path of the host",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a redirect to another path of the host is followed, in a session",
+		"file": "extensions/web/index.ts",
+		"find": "\treturn next.pathname === asked.pathname || next.pathname === `${asked.pathname}/` || `${next.pathname}/` === asked.pathname;",
+		"replace": "\treturn true;",
+		"expect": "holds a rule that allows an address to what is asked",
+		"tests": [
+			"test/e2e/web.e2e.ts"
+		]
+	},
+	{
+		"name": "a redirect to another port of the host is followed",
+		"file": "extensions/web/index.ts",
+		"find": "if (hostOf(next) !== hostOf(asked) || next.port !== asked.port) return false;",
+		"replace": "if (hostOf(next) !== hostOf(asked)) return false;",
+		"expect": "is not another port of the host",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a redirect from https to http is followed",
+		"file": "extensions/web/index.ts",
+		"find": "\tif (next.protocol !== asked.protocol && !(asked.protocol === \"http:\" && next.protocol === \"https:\")) return false;\n",
+		"replace": "",
+		"expect": "over https when it was asked over http and never the other way",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a step of a chain of redirects is held to the step before it",
+		"file": "extensions/web/index.ts",
+		"find": "if (!staysOnAddress(asked, next)) throw",
+		"replace": "if (!staysOnAddress(new URL(current), next)) throw",
+		"expect": "is held to the address that was asked at every step",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a redirect that is not followed is said to lead to another host",
+		"file": "extensions/web/index.ts",
+		"find": "redirects elsewhere and was not followed",
+		"replace": "redirects to another host and was not followed",
+		"expect": "is named in the result of the tool",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a key of letters, digits and underscores is taken for the name of a variable",
+		"file": "extensions/providers.ts",
+		"find": "const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;",
+		"replace": "const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;",
+		"expect": "add takes no key where the name of its variable is asked",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "what was typed for the name of a variable is repeated when it is refused",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, `Nom de variable invalide : majuscules,",
+		"replace": "notify(ctx, `Nom de variable invalide « ${keyVariable} » : majuscules,",
+		"expect": "add takes no key where the name of its variable is asked",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "the name offered for the variable of a key starts with a digit",
+		"file": "extensions/providers.ts",
+		"find": "${/^\\d/.test(id) ? \"_\" : \"\"}",
+		"replace": "",
+		"expect": "add takes no key where the name of its variable is asked",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a refused identifier of a provider is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, \"Identifiant invalide : minuscules, chiffres et tirets seulement, sans tiret au début.\", \"error\");",
+		"replace": "notify(ctx, `Identifiant invalide « ${id} »`, \"error\");",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a refused address of an endpoint is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, \"URL invalide : il faut une adresse complète en http ou https, par exemple https://api.example.com/v1.\", \"error\");",
+		"replace": "notify(ctx, `URL invalide « ${baseUrl} »`, \"error\");",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a refused size of the context is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, \"Fenêtre de contexte invalide : il faut un nombre entier de tokens, par exemple 128000.\", \"error\");",
+		"replace": "notify(ctx, `Fenêtre de contexte invalide « ${windowAnswer} »`, \"error\");",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a provider that is not known is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, `Provider inconnu ou sans identifiants. Disponibles",
+		"replace": "notify(ctx, `Provider « ${provider} » inconnu ou sans identifiants. Disponibles",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a model that is not found is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, `Modèle introuvable chez ${provider}.",
+		"replace": "notify(ctx, `Modèle « ${modelId} » introuvable chez ${provider}.",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "an endpoint to remove that is not defined is repeated",
+		"file": "extensions/providers.ts",
+		"find": "notify(ctx, `Ce provider n'est pas défini dans ${file}.",
+		"replace": "notify(ctx, `« ${id} » n'est pas défini dans ${file}.",
+		"expect": "repeats no value it refuses",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "the address an endpoint redirects to is asked with the key",
+		"file": "extensions/providers.ts",
+		"find": "{ headers, redirect: \"manual\", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }",
+		"replace": "{ headers, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) }",
+		"expect": "add sends the key to the address that was typed and nowhere else",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "what the parser quotes of the file of the models is shown",
+		"file": "extensions/providers.ts",
+		"find": "\treturn quote === -1 ? message : `${message.slice(0, quote)} (not valid JSON)`;",
+		"replace": "\treturn message;",
+		"expect": "leaves an unreadable models.json untouched",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "an entry the user removed from a list that loosens is added back",
+		"file": "scripts/merge.ts",
+		"find": "\t\t\tif (theirs(path)) {\n\t\t\t\tchanges.push({ path, kind: \"kept\", detail: `the defaults also hold: ${entries(missing).join(\", \")}` });\n\t\t\t\treturn existing;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "leaves a list that loosens as the user has it",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "a unit the user removed from an object that loosens is added back",
+		"file": "scripts/merge.ts",
+		"find": "if (existing[key] === undefined && theirs(path)) {",
+		"replace": "if (key === undefined) {",
+		"expect": "leaves the units of an object that loosens as the user has them",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "a list that loosens, taken whole out of a file made with it, is added back",
+		"file": "scripts/merge.ts",
+		"find": "} else if (existing[key] === undefined && options.keepAbsent && theirs(child)) {",
+		"replace": "} else if (key === undefined) {",
+		"expect": "adds what loosens when the file does not hold the key",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "forcing leaves out what a list that loosens lacks",
+		"file": "scripts/merge.ts",
+		"find": "const theirs = (path: string): boolean => loosening.has(path) && !options.force;",
+		"replace": "const theirs = (path: string): boolean => loosening.has(path);",
+		"expect": "puts back what the defaults hold when forced",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "the rules that allow are a set the defaults are added to",
+		"file": "scripts/apply.ts",
+		"find": "options: { setPaths: [\"ask\", \"deny\"], looseningPaths: [\"allow\", \"additionalDirectories\"], keepAbsent: true },",
+		"replace": "options: { setPaths: [\"allow\", \"ask\", \"deny\", \"additionalDirectories\"] },",
+		"expect": "does not add back what the user removed from what loosens",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "the tools are a set the defaults are added to",
+		"file": "scripts/apply.ts",
+		"find": "options: { setPaths: [\"packages\"], looseningPaths: [\"defaultTools\", \"extensions\", \"skills\", \"prompts\", \"themes\"] },",
+		"replace": "options: { setPaths: [\"packages\", \"defaultTools\", \"extensions\", \"skills\", \"prompts\", \"themes\"] },",
+		"expect": "does not add back what the user removed from what loosens",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "a server the user removed is added back",
+		"file": "scripts/apply.ts",
+		"find": "options: { unitPaths: [\"mcpServers\"], looseningPaths: [\"mcpServers\"], keepAbsent: true },",
+		"replace": "options: { unitPaths: [\"mcpServers\"] },",
+		"expect": "does not add back what the user removed from what loosens",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "the rules that allow, taken whole out of the rule file, are added back",
+		"file": "scripts/apply.ts",
+		"find": "looseningPaths: [\"allow\", \"additionalDirectories\"], keepAbsent: true }",
+		"replace": "looseningPaths: [\"allow\", \"additionalDirectories\"] }",
+		"expect": "does not add back a list of rules that allow, or the servers, taken whole",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "the merge of the defaults opens what stands in the place of a file",
+		"file": "scripts/apply.ts",
+		"find": "\tconst read = readRegularFile(file, LARGEST_FILE);\n\tif (\"missing\" in read) return undefined;",
+		"replace": "\tif (!process.getBuiltinModule(\"node:fs\").existsSync(file)) return undefined;\n\tconst read = { text: process.getBuiltinModule(\"node:fs\").readFileSync(file, \"utf8\") };",
+		"expect": "ends on a pipe in the place of a file",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "a file that cannot be applied keeps the others from being applied",
+		"file": "scripts/apply.ts",
+		"find": "\t\tif (!isNamed) console.log(name);\n\t\tconsole.log(`  ✖ not applied: ${reason(error)}`);\n\t\tfailedSomething = true;",
+		"replace": "\t\tthrow error;",
+		"expect": "says what stands in the way of each file",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "a run that could not apply a file ends with 0",
+		"file": "scripts/apply.ts",
+		"find": "if (failedSomething) process.exitCode = 1;",
+		"replace": "",
+		"expect": "ends on a pipe in the place of a file",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "what the parser quotes of a file of the agent directory is printed",
+		"file": "scripts/apply.ts",
+		"find": "\treturn quote === -1 ? message : message.slice(0, quote);",
+		"replace": "\treturn message;",
+		"expect": "quotes nothing of a file it cannot parse",
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
+	},
+	{
+		"name": "an opening inside an element already replaced is replaced again",
+		"file": "extensions/web/html.ts",
+		"find": "\t\tif (opening.at < done) continue;\n",
+		"replace": "",
+		"expect": "is the one the patterns state, on generated texts where nothing has to be closed",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "a link of any class of a page of results is a result",
+		"file": "extensions/web/html.ts",
+		"find": "\t\tif (name.test(attributes.slice(from, closed))) return closed + 1;",
+		"replace": "\t\treturn closed + 1;",
+		"expect": "gives the results of a search the patterns state",
+		"tests": [
+			"test/web.test.ts"
 		]
 	}
 ]

@@ -3,7 +3,8 @@
  *
  * Both tools are read-only and reach the open web, so the permission extension asks before
  * a new domain in the asking modes and lets the classifier judge in auto mode. That decision
- * is about the host in the URL: a redirect to another host is therefore not followed, it is
+ * is about the address in the call, which a rule may name down to its path: a redirect that
+ * leads elsewhere (another host, another port, another path) is therefore not followed, it is
  * reported, so that the next call is judged on where it really goes.
  */
 
@@ -22,16 +23,16 @@ interface FetchDetails {
 	url: string;
 	characters: number;
 	truncated: boolean;
-	/** Set when the URL redirects to another host, which was not followed. */
+	/** Set when the URL redirects elsewhere, which was not followed. */
 	redirectedTo?: string;
 }
 
-/** A redirect that leaves the host the call was allowed for. */
+/** A redirect that leaves the address the call was allowed for. */
 export class RedirectElsewhere extends Error {
 	readonly from: string;
 	readonly target: string;
 	constructor(from: string, target: string) {
-		super(`${from} redirects to another host: ${target}`);
+		super(`${from} redirects elsewhere: ${target}`);
 		this.from = from;
 		this.target = target;
 	}
@@ -39,6 +40,19 @@ export class RedirectElsewhere extends Error {
 
 /** A host as rules compare it: lower case, without the trailing dot of a fully qualified name. */
 const hostOf = (url: URL): string => url.hostname.toLowerCase().replace(/\.$/, "");
+
+/**
+ * Whether a redirect leaves a call on the address it was let through for: the same host, the
+ * same port, and the same path but for one slash at its end. From http it may go to https,
+ * never the other way. A rule may allow one part of a site, one service of a machine: any
+ * other redirect leads to an address nobody judged. The query is not compared.
+ */
+export function staysOnAddress(asked: URL, next: URL): boolean {
+	if (next.protocol !== asked.protocol && !(asked.protocol === "http:" && next.protocol === "https:")) return false;
+	// A port that is the default of its scheme is written as none: http to https on the default ports is one address.
+	if (hostOf(next) !== hostOf(asked) || next.port !== asked.port) return false;
+	return next.pathname === asked.pathname || next.pathname === `${asked.pathname}/` || `${next.pathname}/` === asked.pathname;
+}
 
 /** Read the body of a response as text, up to the size limit. */
 async function readBody(response: Response, url: string): Promise<string> {
@@ -60,11 +74,13 @@ async function readBody(response: Response, url: string): Promise<string> {
 }
 
 /**
- * Fetch a text resource. Redirects are followed by hand, and only on the same host; one that
- * leaves it throws RedirectElsewhere.
+ * Fetch a text resource. Redirects are followed by hand, and only while they stay on the
+ * address that was asked: each step is held to that address, not to the step before it, so a
+ * chain cannot walk away from it. One that leaves it throws RedirectElsewhere.
  */
 export async function download(url: string, signal: AbortSignal | undefined): Promise<{ body: string; contentType: string; finalUrl: string }> {
 	const timeout = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+	const asked = new URL(url);
 	let current = url;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		const response = await fetch(current, {
@@ -77,7 +93,7 @@ export async function download(url: string, signal: AbortSignal | undefined): Pr
 			await response.body?.cancel();
 			const next = new URL(location, current);
 			if (next.protocol !== "http:" && next.protocol !== "https:") throw new Error(`${current} redirects to a ${next.protocol} URL, which cannot be fetched`);
-			if (hostOf(next) !== hostOf(new URL(current))) throw new RedirectElsewhere(current, next.toString());
+			if (!staysOnAddress(asked, next)) throw new RedirectElsewhere(current, next.toString());
 			current = next.toString();
 			continue;
 		}
@@ -124,9 +140,9 @@ export default function (pi: ExtensionAPI) {
 				page = await download(url.toString(), signal);
 			} catch (error) {
 				if (!(error instanceof RedirectElsewhere)) throw error;
-				// Not followed: permission was given for the host that was asked for.
+				// Not followed: permission was given for the address that was asked for.
 				return {
-					content: [{ type: "text", text: `${error.from} redirects to another host and was not followed:\n${error.target}\nCall web_fetch on that URL to read it.` }],
+					content: [{ type: "text", text: `${error.from} redirects elsewhere and was not followed:\n${error.target}\nCall web_fetch on that URL to read it.` }],
 					details: { url: error.from, characters: 0, truncated: false, redirectedTo: error.target } satisfies FetchDetails as FetchDetails,
 				};
 			}

@@ -107,7 +107,7 @@ describe("web_fetch and redirects", () => {
 	let base = "";
 	const server = createServer((request, response) => {
 		const port = (server.address() as AddressInfo).port;
-		if (request.url === "/same") response.writeHead(302, { location: "/page" }).end();
+		if (request.url === "/same") response.writeHead(302, { location: "/same/" }).end();
 		// 127.0.0.1 and localhost are the same machine but not the same host.
 		else if (request.url === "/elsewhere") response.writeHead(302, { location: `http://localhost:${port}/page` }).end();
 		else if (request.url === "/loop") response.writeHead(302, { location: "/loop" }).end();
@@ -121,10 +121,10 @@ describe("web_fetch and redirects", () => {
 		server.close();
 	});
 
-	it("follows a redirect that stays on the host", async () => {
+	it("follows a redirect that stays on the address but for a slash at its end", async () => {
 		const page = await download(`${base}/same`, undefined);
 		assert.equal(page.body, "the page");
-		assert.equal(page.finalUrl, `${base}/page`);
+		assert.equal(page.finalUrl, `${base}/same/`);
 	});
 
 	it("does not follow a redirect to another host, and says where it leads", async () => {

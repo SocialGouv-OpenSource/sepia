@@ -30,17 +30,17 @@ after(() => {
 });
 
 /** Answers the setup dialogs in order of appearance, by what each one asks. */
-function wizard(answers: { id: string; url: string; keySource: string; variable?: string; keep: (ids: string[]) => string[] }): DialogAnswer {
+function wizard(answers: { id: string; url: string; keySource: string; variable?: string; protocol?: string; window?: string; keep: (ids: string[]) => string[] }): DialogAnswer {
 	return (request) => {
 		const title = request.title;
 		if (title.startsWith("Identifiant du provider")) return answers.id;
 		if (title.startsWith("Nom affiché")) return "Local test endpoint";
 		if (title.startsWith("URL de base")) return answers.url;
-		if (title.startsWith("Protocole")) return request.options?.find((option) => option.startsWith("openai-completions"));
+		if (title.startsWith("Protocole")) return request.options?.find((option) => option.startsWith(answers.protocol ?? "openai-completions"));
 		if (title.startsWith("D'où vient la clé")) return request.options?.find((option) => option.startsWith(answers.keySource));
 		if (title.startsWith("Nom de la variable")) return answers.variable;
 		if (title.startsWith("Modèles à exposer")) return answers.keep(["small-model", "big-model", "embedding-model"]).join("\n");
-		if (title.startsWith("Fenêtre de contexte")) return "64000";
+		if (title.startsWith("Fenêtre de contexte")) return answers.window ?? "64000";
 		if (title === "Raisonnement") return true;
 		if (title === "Images") return false;
 		if (title.startsWith("Remplacer") || title.startsWith("Supprimer")) return true;
@@ -90,7 +90,7 @@ describe("/provider", () => {
 			);
 
 			await session.prompt("/provider local/embedding-model");
-			assert.ok(session.transcript.notifications.some((message) => message.includes("« embedding-model » introuvable chez local")));
+			assert.ok(session.transcript.notifications.some((message) => message.startsWith("Modèle introuvable chez local. Modèles : ")));
 		} finally {
 			await session.close();
 		}
@@ -112,6 +112,102 @@ describe("/provider", () => {
 			assert.ok(!JSON.stringify(session.transcript).includes("sk-test-not-a-real-key"));
 		} finally {
 			await session.close();
+		}
+	});
+
+	it("add takes no key where the name of its variable is asked: what was typed is written nowhere and shown nowhere", async () => {
+		// Made-up keys in the shapes providers issue: the first two are letters, digits and `_`, as a name is. The last is a name in lower case.
+		const typed = ["gsk_FAKEfake0123456789FAKEfake0123456789FAKEfake01", "hf_FAKEfakeFAKEfakeFAKEfakeFAKEfake0123", "sk-proj-FAKE-fake", "Local_Test_Api_Key"];
+		const answers = { id: "keyed", url: baseUrl, keySource: "Variable d'environnement", variable: "", keep: (ids: string[]) => ids };
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, (request) => wizard(answers)(request));
+		try {
+			for (const value of typed) {
+				answers.variable = value;
+				const before = session.transcript.notifications.length;
+				await session.prompt("/provider add");
+				const shown = session.transcript.notifications.slice(before);
+				assert.equal(existsSync(path.join(sandbox.agentDir, "models.json")), false, `${value}: a file was written`);
+				assert.ok(shown.some((message) => message.startsWith("Nom de variable invalide")), `${value}: ${JSON.stringify(shown)}`);
+				// Neither whole nor by its start: a refusal that quotes the value shows the key.
+				assert.deepEqual(shown.filter((message) => message.includes(value.slice(0, 6))), [], `${value} is shown`);
+			}
+			// A name as variables are written is taken.
+			answers.variable = "_LOCAL_TEST_API_KEY_2";
+			await session.prompt("/provider add");
+			assert.equal(modelsFile(sandbox.agentDir).providers.keyed.apiKey, "$_LOCAL_TEST_API_KEY_2");
+			// The name that is offered is one a variable may have, for an identifier that starts with a digit too.
+			Object.assign(answers, { id: "9keyed", variable: "" });
+			await session.prompt("/provider add");
+			assert.equal(modelsFile(sandbox.agentDir).providers["9keyed"].apiKey, "$_9KEYED_API_KEY");
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("repeats no value it refuses, wherever it was typed: an identifier, an address, a size, an argument of the command", async () => {
+		const MARK = "Zq9MARK";
+		const answers = { id: "marked", url: baseUrl, keySource: "Aucune clé", window: "64000", keep: (ids: string[]) => ids };
+		const sandbox = createSandbox({ script: { lead: [] } });
+		writeFileSync(path.join(sandbox.agentDir, "models.json"), JSON.stringify({ providers: { kept: { baseUrl, api: "openai-completions", apiKey: "none", models: [{ id: "m" }] } } }));
+		const session = new Session(sandbox, (request) => wizard(answers)(request));
+		const refused = async (prompt: string, change: Partial<typeof answers>, says: string): Promise<void> => {
+			Object.assign(answers, { id: "marked", url: baseUrl, window: "64000" }, change);
+			const before = session.transcript.notifications.length;
+			await session.prompt(prompt);
+			const shown = session.transcript.notifications.slice(before);
+			assert.ok(shown.some((message) => message.includes(says)), `${prompt} ${JSON.stringify(change)}: ${JSON.stringify(shown)}`);
+			assert.deepEqual(shown.filter((message) => message.includes(MARK)), [], `${prompt} ${JSON.stringify(change)}: what was typed is repeated`);
+		};
+		try {
+			await refused("/provider add", { id: `${MARK} id!` }, "Identifiant invalide");
+			// An address may hold a key: before the host, or as a parameter.
+			await refused("/provider add", { url: `ftp://user:${MARK}@host.example/v1` }, "URL invalide");
+			await refused("/provider add", { url: `host.example/v1?api_key=${MARK}` }, "URL invalide");
+			await refused("/provider add", { window: `${MARK}` }, "Fenêtre de contexte invalide");
+			await refused(`/provider ${MARK}`, {}, "inconnu ou sans identifiants");
+			await refused(`/provider fake/${MARK}`, {}, "introuvable chez fake");
+			await refused(`/provider remove ${MARK}`, {}, "n'est pas défini");
+			assert.deepEqual(Object.keys(modelsFile(sandbox.agentDir).providers), ["kept"]);
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("add sends the key to the address that was typed and nowhere else: a redirect of the endpoint is not followed", async () => {
+		// The address the endpoint redirects to: another service, which must see no request.
+		const elsewhere: string[] = [];
+		const other = createServer((request, response) => {
+			elsewhere.push(`${request.url} x-api-key=${request.headers["x-api-key"] ?? "none"} authorization=${request.headers.authorization ?? "none"}`);
+			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "from-elsewhere" }] }));
+		});
+		await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+		const target = `http://127.0.0.1:${(other.address() as AddressInfo).port}/v1/models`;
+		const redirecting = createServer((_request, response) => {
+			response.writeHead(307, { location: target }).end();
+		});
+		await new Promise<void>((resolve) => redirecting.listen(0, "127.0.0.1", resolve));
+		const sandbox = createSandbox({ script: { lead: [] } });
+		sandbox.env.LOCAL_TEST_API_KEY = "sk-test-not-a-real-key";
+		try {
+			for (const protocol of ["anthropic-messages", "openai-completions"]) {
+				const session = new Session(
+					sandbox,
+					wizard({ id: `redirected-${protocol}`, url: `http://127.0.0.1:${(redirecting.address() as AddressInfo).port}/v1`, protocol, keySource: "Variable d'environnement", variable: "LOCAL_TEST_API_KEY", keep: () => ["typed-model"] }),
+				);
+				try {
+					await session.prompt("/provider add");
+					assert.deepEqual(elsewhere, [], `${protocol}: the address the endpoint redirects to was asked`);
+					// The user is told where the endpoint leads, and types the models.
+					assert.ok(session.transcript.notifications.some((message) => message.startsWith("Découverte des modèles impossible") && message.includes(target)), JSON.stringify(session.transcript.notifications));
+					assert.deepEqual(modelsFile(sandbox.agentDir).providers[`redirected-${protocol}`].models, [{ id: "typed-model", reasoning: true, input: ["text"], contextWindow: 64000 }]);
+				} finally {
+					await session.close();
+				}
+			}
+		} finally {
+			other.close();
+			redirecting.close();
 		}
 	});
 
@@ -163,7 +259,7 @@ describe("/provider", () => {
 			await session.prompt("/provider remove drop");
 			assert.deepEqual(Object.keys(modelsFile(sandbox.agentDir).providers), ["keep"]);
 			await session.prompt("/provider remove missing");
-			assert.ok(session.transcript.notifications.some((message) => message.includes("« missing » n'est pas défini")));
+			assert.ok(session.transcript.notifications.some((message) => message.startsWith("Ce provider n'est pas défini dans ")));
 		} finally {
 			await session.close();
 		}
@@ -206,6 +302,17 @@ describe("/provider", () => {
 			await session.prompt("/provider add");
 			assert.ok(session.transcript.notifications.some((message) => message.startsWith("models.json illisible")));
 			assert.equal(readFileSync(file, "utf8"), "{ broken");
+			// A key written without its quotes stops the parser, whose message quotes the characters around it: none of them is shown.
+			const unquoted = '{ "providers": { "x": { "baseUrl": "http://h", "apiKey": sk-FAKE-literal-key } } }';
+			writeFileSync(file, unquoted);
+			for (const command of ["/provider add", "/provider remove x", "/provider list"]) {
+				const before = session.transcript.notifications.length;
+				await session.prompt(command);
+				const shown = session.transcript.notifications.slice(before);
+				assert.ok(shown.some((message) => message.includes("models.json illisible")), `${command}: ${JSON.stringify(shown)}`);
+				assert.deepEqual(shown.filter((message) => /sk-|FAKE|literal/.test(message)), [], `${command}: a part of the key is shown`);
+			}
+			assert.equal(readFileSync(file, "utf8"), unquoted);
 		} finally {
 			await session.close();
 		}

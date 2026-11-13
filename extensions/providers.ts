@@ -11,6 +11,10 @@
  * Custom endpoints are written to <agent-dir>/models.json, the file pi itself reads. The
  * setup never handles a key: it records the name of an environment variable, or leaves the
  * key to /login.
+ *
+ * A key may still be typed where something else is asked, and models.json may hold one. So
+ * nothing that is refused is repeated: a message says what is expected, never what was
+ * typed, and what a parser quotes of a file is left out of it.
  */
 
 import { writeFileSync } from "node:fs";
@@ -42,8 +46,25 @@ interface ModelsFile {
 	[key: string]: unknown;
 }
 
+/**
+ * The name of an environment variable as they are written: capitals, digits and `_`. A key
+ * typed in the place of the name is refused as soon as it holds a small letter or a dash.
+ */
+const VARIABLE_NAME = /^[A-Z_][A-Z0-9_]*$/;
+
 function modelsFilePath(): string {
 	return path.join(getAgentDir(), "models.json");
+}
+
+/**
+ * The message of an error without the text it quotes. A JSON parser quotes the characters
+ * around the place it stops at (`Unexpected token 's', ..."apiKey": sk-…"... is not valid
+ * JSON`), and in models.json those may be a key.
+ */
+function withoutQuotedText(error: unknown): string {
+	const message = error instanceof Error ? error.message : String(error);
+	const quote = message.search(/, (?:\.\.\.)?"/);
+	return quote === -1 ? message : `${message.slice(0, quote)} (not valid JSON)`;
 }
 
 /**
@@ -66,7 +87,11 @@ function writeModelsFile(file: string, content: ModelsFile): void {
 	writeFileSync(file, `${JSON.stringify({ $schema: SCHEMA, ...content }, null, 2)}\n`, "utf8");
 }
 
-/** Ask the endpoint which models it serves. The key, when one is set, only goes into the request. */
+/**
+ * Ask the endpoint which models it serves. The key, when one is set, only goes into the
+ * request, and the request only to the address that was typed: a redirect is not followed,
+ * since fetch would send the `x-api-key` header on to wherever it leads.
+ */
 async function discoverModels(baseUrl: string, api: string, keyVariable: string | undefined): Promise<string[]> {
 	const base = baseUrl.replace(/\/+$/, "");
 	const key = keyVariable ? process.env[keyVariable] : undefined;
@@ -79,7 +104,13 @@ async function discoverModels(baseUrl: string, api: string, keyVariable: string 
 	} else if (key) {
 		headers.authorization = `Bearer ${key}`;
 	}
-	const response = await fetch(url, { headers, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+	const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+	if (response.status >= 300 && response.status < 400) {
+		await response.body?.cancel();
+		const location = response.headers.get("location");
+		const target = location !== null && URL.canParse(location, url) ? ` vers ${new URL(location, url).toString()}` : "";
+		throw new Error(`${url} redirige${target}, ce qui n'est pas suivi : corrige l'URL de base`);
+	}
 	if (!response.ok) throw new Error(`${url} a répondu HTTP ${response.status}`);
 	const payload = (await response.json()) as { data?: { id?: unknown }[]; models?: { name?: unknown }[] };
 	const ids = [...(payload.data ?? []).map((entry) => entry.id), ...(payload.models ?? []).map((entry) => entry.name)];
@@ -95,7 +126,7 @@ export default function (pi: ExtensionAPI) {
 	async function availableModels(ctx: ExtensionCommandContext) {
 		await ctx.modelRegistry.refresh({ allowNetwork: false });
 		const error = ctx.modelRegistry.getError();
-		if (error) notify(ctx, `models.json : ${error}`, "error");
+		if (error) notify(ctx, `models.json : ${withoutQuotedText(error)}`, "error");
 		return ctx.modelRegistry.getAvailable();
 	}
 
@@ -119,14 +150,14 @@ export default function (pi: ExtensionAPI) {
 			if (choice === undefined) return;
 			provider = providers[labels.indexOf(choice)];
 		} else if (!providers.includes(provider)) {
-			notify(ctx, `Provider « ${provider} » inconnu ou sans identifiants. Disponibles : ${providers.join(", ")}`, "error");
+			notify(ctx, `Provider inconnu ou sans identifiants. Disponibles : ${providers.join(", ")}`, "error");
 			return;
 		}
 
 		const models = available.filter((model) => model.provider === provider);
 		let model = modelId ? models.find((candidate) => candidate.id === modelId) : undefined;
 		if (modelId && !model) {
-			notify(ctx, `Modèle « ${modelId} » introuvable chez ${provider}. Modèles : ${models.map((candidate) => candidate.id).join(", ")}`, "error");
+			notify(ctx, `Modèle introuvable chez ${provider}. Modèles : ${models.map((candidate) => candidate.id).join(", ")}`, "error");
 			return;
 		}
 		if (!model) {
@@ -154,14 +185,14 @@ export default function (pi: ExtensionAPI) {
 			}
 			content = read.content;
 		} catch (error) {
-			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
+			notify(ctx, `models.json illisible, rien n'a été modifié : ${withoutQuotedText(error)}`, "error");
 			return;
 		}
 
 		const id = (await ui.input("Identifiant du provider (minuscules, chiffres, tirets)", "mon-endpoint"))?.trim();
 		if (!id) return;
 		if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) {
-			notify(ctx, `Identifiant invalide « ${id} » : minuscules, chiffres et tirets seulement.`, "error");
+			notify(ctx, "Identifiant invalide : minuscules, chiffres et tirets seulement, sans tiret au début.", "error");
 			return;
 		}
 		if (content.providers?.[id] && !(await ui.confirm(`Remplacer « ${id} » ?`, `${file} définit déjà ce provider.`))) return;
@@ -172,8 +203,9 @@ export default function (pi: ExtensionAPI) {
 		try {
 			const parsed = new URL(baseUrl);
 			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocole non http(s)");
-		} catch (error) {
-			notify(ctx, `URL invalide « ${baseUrl} » : ${String(error)}`, "error");
+		} catch {
+			// Whatever stands in the way, the address is not repeated: it may hold a key, before the host or as a parameter.
+			notify(ctx, "URL invalide : il faut une adresse complète en http ou https, par exemple https://api.example.com/v1.", "error");
 			return;
 		}
 
@@ -185,10 +217,12 @@ export default function (pi: ExtensionAPI) {
 		if (keyChoice === undefined) return;
 		let keyVariable: string | undefined;
 		if (keyChoice === KEY_ENV) {
-			const suggested = `${id.toUpperCase().replace(/-/g, "_")}_API_KEY`;
+			// An identifier may start with a digit, the name of a variable may not.
+			const suggested = `${/^\d/.test(id) ? "_" : ""}${id.toUpperCase().replace(/-/g, "_")}_API_KEY`;
 			keyVariable = (await ui.input("Nom de la variable d'environnement", suggested))?.trim() || suggested;
-			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(keyVariable)) {
-				notify(ctx, `Nom de variable invalide « ${keyVariable} ».`, "error");
+			if (!VARIABLE_NAME.test(keyVariable)) {
+				// What was typed may be the key itself: it is neither written nor shown.
+				notify(ctx, `Nom de variable invalide : majuscules, chiffres et « _ » seulement, par exemple ${suggested}. La clé elle-même ne se saisit pas ici. Rien n'a été écrit.`, "error");
 				return;
 			}
 		}
@@ -212,7 +246,7 @@ export default function (pi: ExtensionAPI) {
 		const windowAnswer = (await ui.input("Fenêtre de contexte en tokens", "128000"))?.trim() || "128000";
 		const contextWindow = Number.parseInt(windowAnswer, 10);
 		if (!Number.isFinite(contextWindow) || contextWindow <= 0) {
-			notify(ctx, `Fenêtre de contexte invalide « ${windowAnswer} ».`, "error");
+			notify(ctx, "Fenêtre de contexte invalide : il faut un nombre entier de tokens, par exemple 128000.", "error");
 			return;
 		}
 		const reasoning = await ui.confirm("Raisonnement", "Ces modèles acceptent-ils un niveau de réflexion (thinking) ?");
@@ -247,7 +281,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			content = read.content;
 		} catch (error) {
-			notify(ctx, `models.json illisible, rien n'a été modifié : ${String(error)}`, "error");
+			notify(ctx, `models.json illisible, rien n'a été modifié : ${withoutQuotedText(error)}`, "error");
 			return;
 		}
 		const ids = Object.keys(content.providers ?? {});
@@ -258,7 +292,7 @@ export default function (pi: ExtensionAPI) {
 		const id = requested || (await ui.select("Provider custom à supprimer", ids));
 		if (!id) return;
 		if (!ids.includes(id)) {
-			notify(ctx, `« ${id} » n'est pas défini dans ${file}. Définis : ${ids.join(", ")}`, "error");
+			notify(ctx, `Ce provider n'est pas défini dans ${file}. Définis : ${ids.join(", ")}`, "error");
 			return;
 		}
 		if (!(await ui.confirm(`Supprimer « ${id} » ?`, `Sa définition sera retirée de ${file}.`))) return;
@@ -277,7 +311,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			custom = Object.keys(readModelsFile(modelsFilePath()).content.providers ?? {});
 		} catch (error) {
-			lines.push(`  (models.json illisible : ${String(error)})`);
+			lines.push(`  (models.json illisible : ${withoutQuotedText(error)})`);
 		}
 		notify(ctx, 
 			[

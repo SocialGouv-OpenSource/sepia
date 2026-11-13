@@ -367,8 +367,6 @@ describe("a start in a project that holds what cannot be read", () => {
 	it("is read through one function, which reads a regular file and nothing else: no other file of this package opens one by itself", () => {
 		// The two that look at the file themselves first: a link is refused there, and an index is not text.
 		const lookFirst = ["extensions/subagents/team.ts", "extensions/permissions/git-repository.ts"];
-		// The merge of the defaults, which the user runs on the agent directory, reads it by itself: something that is no file there makes it wait.
-		const byItself = ["scripts/apply.ts"];
 		const root = new URL("..", import.meta.url).pathname;
 		const sources = [
 			...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)),
@@ -378,7 +376,9 @@ describe("a start in a project that holds what cannot be read", () => {
 		// Every way node gives of reading what a file holds: by its name, by a descriptor, as a stream, as a module.
 		const reads = /\b(?:readFileSync|readFile|createReadStream|openSync|readSync|readvSync|createRequire|opendirSync)\b|\bfs\.promises\b|node:fs\/promises|\bwith: \{ type:/;
 		const readers = sources.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
-		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst, ...byItself].sort());
+		// The merge of the defaults, which the user runs on the agent directory, is among the sources: it opens no file by itself either.
+		assert.ok(sources.includes("scripts/apply.ts"));
+		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
 	});
 
 	it("is parsed by one function too, as pi parses it: no other file of this package parses a file of pi's by itself, nor does the merge of the defaults", () => {

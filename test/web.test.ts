@@ -1,0 +1,615 @@
+/**
+ * The web tools on a page someone else writes: how long it can hold pi, which reads it on its
+ * only thread, and that its text is the one the patterns of `fixtures/html-as-patterns.ts`
+ * state. The time is measured as it grows with the page, up to the largest body web_fetch
+ * reads: a page that takes four times as long when it is twice as large holds pi for hours
+ * at that size, whatever it takes at one size. And which address web_fetch asks once a call
+ * was let through on its address: where a redirect may take it, against servers of this
+ * machine.
+ */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { createServer, type RequestListener, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import * as path from "node:path";
+import { after, before, describe, it } from "node:test";
+import { htmlToText, pageTitle, parseDuckDuckGoResults } from "../extensions/web/html.ts";
+import * as web from "../extensions/web/index.ts";
+import { htmlToTextAsPatterns, searchResultsAsPatterns } from "./fixtures/html-as-patterns.ts";
+
+const WEB = path.join(import.meta.dirname, "..", "extensions", "web");
+
+/** The largest body web_fetch reads (`MAX_RESPONSE_BYTES`). */
+const LARGEST = 3 * 1024 * 1024;
+/** Sizes of a page, each four times the one before, up to the largest. */
+const SIZES = [LARGEST / 1024, LARGEST / 256, LARGEST / 64, LARGEST / 16, LARGEST / 4, LARGEST];
+/** Four times the size is four times the time when each character is read a bounded number of times, sixteen when it is read once per character before it. */
+const MOST_GROWTH = 10;
+/** A time, in milliseconds, under which a run says nothing of growth. */
+const NOISE = 100;
+/** The most time, in milliseconds, a page of the largest size may take. */
+const LONGEST = 3000;
+
+/**
+ * The processor time this thread has used, in milliseconds. The time of the whole process
+ * also counts the other threads of the collector, which on four times the text do up to
+ * twelve times the work while the thread that reads the page does four to six. Where node
+ * does not tell the time of a thread (before 23.9), the wall tells.
+ */
+const used: () => number =
+	typeof process.threadCpuUsage === "function"
+		? () => {
+				const time = process.threadCpuUsage();
+				return (time.user + time.system) / 1000;
+			}
+		: () => performance.now();
+
+/** The time of a call, in milliseconds. It is run again, twice at most, while it takes more than what is allowed: the least time counts. */
+function cost(run: () => void, allowed: number): number {
+	let least = Number.POSITIVE_INFINITY;
+	for (let attempt = 0; attempt < 3 && least > allowed; attempt++) {
+		const before = used();
+		run();
+		least = Math.min(least, used() - before);
+	}
+	return least;
+}
+
+/** A text of a size, made of a part repeated between a start and an end. */
+type Shape = [name: string, start: string, repeated: string, end: string];
+
+const page = ([, start, repeated, end]: Shape, size: number): string => start + repeated.repeat(Math.ceil(size / repeated.length)).slice(0, size) + end;
+
+/** Fails when a function takes, on a shape, a time that grows faster than the page, or too long at the largest size. */
+function growsAsThePage(shapes: Shape[], read: (text: string) => void): void {
+	for (const shape of shapes) {
+		let previous = 0;
+		for (const size of SIZES) {
+			const text = page(shape, size);
+			const allowed = NOISE + MOST_GROWTH * previous;
+			const spent = cost(() => read(text), allowed);
+			assert.ok(
+				spent <= allowed,
+				`${shape[0]}: ${size} characters took ${spent.toFixed(0)} ms, and ${previous.toFixed(0)} ms at a quarter of that size: it grows faster than the page`,
+			);
+			previous = spent;
+		}
+		assert.ok(previous <= LONGEST, `${shape[0]}: ${LARGEST} characters took ${previous.toFixed(0)} ms`);
+	}
+}
+
+const toText = (text: string): void => {
+	htmlToText(text, "http://127.0.0.1/");
+};
+
+describe("a page built against the patterns that read it", () => {
+	it("is read in a time that grows as the page does: tags that nothing ends", () => {
+		growsAsThePage(
+			[
+				["<", "", "<", ""],
+				["< then one >", "", "<", ">"],
+				["<>", "", "<>", ""],
+				["<li", "", "<li", ""],
+				["<li spaced", "", "<li ", ""],
+				["<br", "", "<br", ""],
+				["<hr/", "", "<hr/", ""],
+				["<br then <li>: the tag that ends the first pattern is gone for the second", "", "<br ", "<li>"],
+				["<li then <br>", "", "<li ", "<br>"],
+				["<x then </p>", "", "<x ", "</p>"],
+				["</p", "", "</p", ""],
+				["</p and blanks", "", "</p ", ""],
+				["</p and many blanks", "</p", " ", ""],
+				["</td and blanks", "", "</td ", ""],
+				["< in a block of code", "<pre>", "<", "</pre>"],
+				["< in a heading", "<h1>", "<", "</h1>"],
+				["< in a link", '<a href="x">', "<", "</a>"],
+				["< in a span of code", "<code>", "<", "</code>"],
+			],
+			toText,
+		);
+	});
+
+	it("is read in a time that grows as the page does: elements that nothing closes", () => {
+		growsAsThePage(
+			[
+				["<!--", "", "<!--", ""],
+				["<!-- then its end before", "-->", "<!--", ""],
+				["<!-->", "", "<!-->", ""],
+				["<script>", "", "<script>", ""],
+				["<script", "", "<script", ""],
+				["<style> then </script>", "", "<style>", "</script>"],
+				["</script and blanks", "<script>", "</script ", ""],
+				["<head><svg", "", "<head><svg", ""],
+				["<pre>", "", "<pre>", ""],
+				["<pre> after its end", "</pre>", "<pre>", ""],
+				["<pre> then one end", "", "<pre>", "</pre>"],
+				["<pre", "", "<pre ", ""],
+				["<pre then one >", "", "<pre ", ">x</pre>"],
+				["</pre and blanks", "<pre>", "</pre ", ""],
+				["<h1>", "", "<h1>", ""],
+				["<h1> then the end of another", "", "<h1>", "</h2>"],
+				["<h1", "", "<h1 ", ""],
+				["<h1><h2>...", "", "<h1><h2><h3><h4><h5><h6>", ""],
+				["<code>", "", "<code>", ""],
+				["<code", "", "<code ", ""],
+				["whole elements", "", "<pre>a</pre><h2>b</h2><code>c</code><!--d--><script>e</script>", ""],
+				["whole comments", "", "<!---->", ""],
+				["ends of comments", "", "-->", ""],
+				["ends of blocks of code", "", "</pre>", ""],
+				["ends of links", "", "</a>", ""],
+			],
+			toText,
+		);
+	});
+
+	it("is read in a time that grows as the page does: links", () => {
+		growsAsThePage(
+			[
+				["<a href=''", "", "<a href=''", ""],
+				["<a href=''>", "", "<a href=''>", ""],
+				["<a href='x'> then one end", "", "<a href='x'>", "</a>"],
+				["one <a of many href", "<a", ' href=""', ""],
+				["one <a of many href, ended", "<a", ' href=""', ">x</a>"],
+				["one <a of many href, then a tag and one end", "<a", ' href=""', "<b>x</a>"],
+				["many <a, one href", "", "<a ", 'href="x">y</a>'],
+				["many <a, one >", "", "<a ", ">"],
+				['<a href="', "", '<a href="', ""],
+				['<a href="  then one end', "", '<a href="', "</a>"],
+				["<a href='x \"", "", "<a href='x \"", ""],
+				["<a href and no =", "", "<a href ", ""],
+				["<a href and many blanks", "<a href", " ", ""],
+				["<a href = and many blanks", "<a href =", " ", "x"],
+				["an address of any length", '<a href="', "x", '">y</a>'],
+				["an address that holds >", "", '<a href=">', ""],
+				["an address that holds > and is closed", "", '<a href=">">', "</a>"],
+				["</a and blanks", '<a href="x">', "</a ", ""],
+				["whole links", "", '<a class="c" href="/x?y=1&amp;z=2">label</a> ', ""],
+			],
+			toText,
+		);
+	});
+
+	it("is read in a time that grows as the page does: blanks, entities and the marks of a block of code", () => {
+		growsAsThePage(
+			[
+				["spaces", "", " ", ""],
+				["tabs and no-break spaces", "", "\t\u00a0", ""],
+				["line breaks", "", "\n", ""],
+				["a space and a line break", "", " \n", ""],
+				["two line breaks and a letter", "", "\n\nx", ""],
+				["spaces then a letter", "", " ", "x"],
+				["line breaks at the end of a block of code, then a letter", "<pre>", "\n", "x</pre>"],
+				["&a", "", "&a", ""],
+				["& and letters", "&", "a", ""],
+				["&#x1", "", "&#x1", ""],
+				["&# and digits", "&#", "1", ""],
+				["&#x and digits", "&#x", "1", ""],
+				["&amp;", "", "&amp;", ""],
+				["the mark of a block of code", "", "\u0000CODE1", ""],
+				["the mark of a block of code and digits", "\u0000CODE", "1", ""],
+				["ordinary paragraphs", "", "<p>hello <b>world</b> &amp; all</p>\n", ""],
+			],
+			toText,
+		);
+	});
+
+	it("is read in a time that grows as the page does: the title", () => {
+		growsAsThePage(
+			[
+				["<title", "", "<title", ""],
+				["<title>", "", "<title>", ""],
+				["< in a title", "<title>", "<", "</title>"],
+				["blanks in a title", "<title>", " \n", "</title>"],
+				["& in a title", "<title>", "&a", "</title>"],
+			],
+			(text) => {
+				pageTitle(text);
+			},
+		);
+	});
+
+	it("is read in a time that grows as the page does: the results of a search", () => {
+		growsAsThePage(
+			[
+				["results", "", '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fe.example%2F">A <b>title</b></a><a class="result__snippet" href="x">words</a>\n', ""],
+				["results and no snippet", "", '<a class="result__a" href="https://e.example/">t</a>', ""],
+				["sponsored results and no snippet", "", '<a class="result__a" href="https://duckduckgo.com/y.js?x">t</a>', ""],
+				["results nothing closes", "", '<a class="result__a" href="x">', ""],
+				["results nothing closes, then one end", "", '<a class="result__a" href="x">', "</a>"],
+				["snippets nothing closes", "", '<a class="result__snippet">', ""],
+				["snippets, then one result", "", '<a class="result__snippet">s</a>', '<a class="result__a" href="x">t</a>'],
+				['<a class="result__a" href="', "", '<a class="result__a" href="', ""],
+				["one <a of many class names", '<a class="', "result__a ", '" href="x">t</a>'],
+				["one <a of many class names and no address", '<a class="', "result__a ", '">t</a>'],
+				["one <a of many classes", "<a", ' class="result__a"', ">t</a>"],
+				["one <a of many classes nothing closes", "<a", ' class="result__a', ">t</a>"],
+				["one <a of many addresses", '<a class="result__a"', ' href="x"', ">t</a>"],
+				["one <a of many addresses nothing closes", '<a class="result__a"', ' href="x', ">t</a>"],
+				["many <a, one >", "", "<a ", 'class="result__a" href="x">t</a>'],
+				["<a", "", "<a ", ""],
+				["< in a title", '<a class="result__a" href="x">', "<", "</a>"],
+				["</a", "", "</a", ""],
+				["</a>", "", "</a>", ""],
+				["<a></a>", "", "<a></a>", ""],
+				["</a> then one result", "", "</a>", '<a class="result__a" href="x">t</a>'],
+			],
+			(text) => {
+				parseDuckDuckGoResults(text, 20);
+			},
+		);
+	});
+});
+
+/**
+ * The regular expression literals of a source, as written. A `/` starts one where a value may
+ * stand: not after a name, a number, a `)` or a `]`, where it divides. Strings, the text of a
+ * template and comments hold none.
+ */
+function regularExpressions(source: string): string[] {
+	const found: string[] = [];
+	let last = "";
+	const endOfString = (at: number, quote: string): number => {
+		for (let index = at + 1; index < source.length; index++) {
+			if (source[index] === "\\") index++;
+			else if (source[index] === quote) return index + 1;
+		}
+		return source.length;
+	};
+	const endOfTemplate = (at: number): number => {
+		for (let index = at + 1; index < source.length; index++) {
+			if (source[index] === "\\") index++;
+			else if (source[index] === "`") return index + 1;
+			else if (source[index] === "$" && source[index + 1] === "{") index = code(index + 2, true) - 1;
+		}
+		return source.length;
+	};
+	/** Reads code from a place on; inside a template, up to the brace that ends the value. Gives the place after it. */
+	function code(at: number, inTemplate: boolean): number {
+		let depth = 0;
+		let index = at;
+		while (index < source.length) {
+			const character = source[index];
+			if (character === '"' || character === "'" || character === "`") {
+				index = character === "`" ? endOfTemplate(index) : endOfString(index, character);
+				last = character;
+			} else if (character === "/" && source[index + 1] === "/") {
+				const end = source.indexOf("\n", index);
+				index = end === -1 ? source.length : end;
+			} else if (character === "/" && source[index + 1] === "*") {
+				const end = source.indexOf("*/", index + 2);
+				index = end === -1 ? source.length : end + 2;
+			} else if (character === "/" && !/[\w$)\]]/.test(last)) {
+				let end = index + 1;
+				for (let inClass = false; end < source.length && (inClass || source[end] !== "/"); end++) {
+					if (source[end] === "\\") end++;
+					else if (source[end] === "[") inClass = true;
+					else if (source[end] === "]") inClass = false;
+				}
+				end++;
+				while (/[a-z]/.test(source[end] ?? "")) end++;
+				found.push(source.slice(index, end));
+				index = end;
+				last = "/";
+			} else {
+				if (inTemplate && character === "}" && depth === 0) return index + 1;
+				if (inTemplate && character === "{") depth++;
+				if (inTemplate && character === "}") depth--;
+				if (!/\s/.test(character)) last = character;
+				index++;
+			}
+		}
+		return source.length;
+	}
+	code(0, false);
+	return found;
+}
+
+/**
+ * Every regular expression of the web tools, with what keeps a page from making it read a
+ * character more than a bounded number of times. One that is added without a line here fails
+ * the test below: it gets its line, and pages built against it in the tests above.
+ */
+const BOUNDED: Record<string, string> = {
+	// html.ts
+	"/&(#x[0-9a-f]+|#\\d+|[a-z]+);/gi": "from a `&`, the letters or digits up to the next `&`, which no other start shares",
+	"/<[^>]+>/g": "run by replaceTags, up to the last `>`: from a `<` the scan ends at a `>`, and goes on after it",
+	"/<li\\b[^>]*>/gi": "run by replaceTags, as above",
+	"/<(br|hr)\\b[^>]*\\/?>/gi": "run by replaceTags, as above",
+	"/\\s+/g": "a run of blanks is one match",
+	"/>/g": "one character; asked through ahead, which keeps the answer for the positions before it",
+	"/[\"']/g": "one character; asked through ahead",
+	"/href\\s*=\\s*[\"']/gi": "from an `href`, the blanks that follow it, which no other start shares; asked through ahead",
+	"/<a\\b/gi": "three characters",
+	"/<!--/g": "four characters",
+	"/-->/g": "three characters",
+	"/<(script|style|noscript|svg|head|template|iframe)\\b/gi": "a name",
+	"/<\\/(script|style|noscript|svg|head|template|iframe)\\s*>/gi": "a name and the blanks that follow it, which no other start shares",
+	"/<pre\\b/gi": "a name",
+	"/<\\/pre\\s*>/gi": "a name and the blanks that follow it",
+	"/<h([1-6])\\b/gi": "a name",
+	"/<\\/h([1-6])\\s*>/gi": "a name and the blanks that follow it",
+	"/<\\/a\\s*>/gi": "a name and the blanks that follow it",
+	"/<code\\b/gi": "a name",
+	"/<\\/code\\s*>/gi": "a name and the blanks that follow it",
+	"/<\\/(p|div|section|article|header|footer|main|aside|nav|ul|ol|table|tr|blockquote|dd|dt|figure)\\s*>/gi": "a name and the blanks that follow it",
+	"/<\\/(td|th)\\s*>/gi": "a name and the blanks that follow it",
+	"/[ \\t\\f\\v\\u00a0]+/g": "a run of blanks is one match",
+	"/ ?\\n ?/g": "three characters at most",
+	"/\\n{3,}/g": "a run of line breaks is one match, or fails after two",
+	"/\\u0000CODE(\\d+)\\u0000/g": "from a mark, the digits that follow it, which no other start shares",
+	'/class="/gi': "seven characters",
+	'/href="/gi': "six characters",
+	"/<\\/a>/gi": "four characters",
+	"/<a\\b([^<>]*)>/gi": "from an `<a`, up to the next `<` or `>`, which no other start shares",
+	"/\\bresult__a\\b/i": "a word, looked for in the value of one attribute",
+	"/\\bresult__snippet\\b/i": "a word, looked for in the value of one attribute",
+	"/^https?:\\/\\/(www\\.)?duckduckgo\\.com\\/y\\.js/": "held to the start of an address",
+	// index.ts
+	"/\\.$/": "one character, in the name of a host",
+	"/^(text\\/|application\\/(json|xml|xhtml\\+xml|javascript|ld\\+json))/": "held to the start of a header",
+	"/^\\s*<(!doctype|html)/i": "held to the start of the body: the blanks it starts with are read once",
+	"/result__a/": "a word",
+};
+
+describe("the regular expressions of the web tools", () => {
+	it("are each listed with what bounds its reading of a page: none is added unseen, and none is built from text", () => {
+		const sources = readdirSync(WEB)
+			.filter((name) => name.endsWith(".ts"))
+			.map((name) => readFileSync(path.join(WEB, name), "utf8"));
+		assert.ok(sources.length >= 2, `${sources.length} sources`);
+		const written = [...new Set(sources.flatMap(regularExpressions))];
+		assert.ok(written.length >= 20, `${written.length} regular expressions were found: the sources are not read as they should be`);
+		assert.deepEqual(written.filter((pattern) => !(pattern in BOUNDED)), [], "regular expressions of extensions/web that nothing here bounds");
+		assert.deepEqual(Object.keys(BOUNDED).filter((pattern) => !written.includes(pattern)), [], "regular expressions listed here that extensions/web no longer holds");
+		for (const source of sources) assert.ok(!/\bRegExp\s*\(/.test(source), "a regular expression is built from text");
+	});
+});
+
+/**
+ * A generator of numbers that gives the same ones at each run (mulberry32). Each number takes
+ * every bit of the state: the remainder of a state that is only multiplied and added to
+ * repeats after a few draws, and the texts made from it are a few shapes over and over.
+ */
+function numbers(seed: number): (below: number) => number {
+	let state = seed >>> 0;
+	return (below) => {
+		state = (state + 0x6d2b79f5) >>> 0;
+		let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+		mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+		return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * below);
+	};
+}
+
+describe("the text of a page", () => {
+	it("is the one the patterns state, on generated pages whose elements are closed", () => {
+		const pick = numbers(12345);
+		const words = ["alpha", "beta &amp; gamma", "x &lt; y", "caf&eacute;", "&#x41;&#66;", "a  b", "  ", "1 2", "a\n\n\n\nb", "&nbsp;c", "tab\there"];
+		const word = (): string => words[pick(words.length)];
+		const element = (depth: number): string => {
+			const inner = (): string => (depth > 3 ? word() : Array.from({ length: 1 + pick(3) }, () => (pick(2) ? word() : element(depth + 1))).join(" "));
+			switch (pick(17)) {
+				case 0:
+					return `<a class="c" href="${["/x", "#top", "https://e.example/p?q=1&amp;r=2", "javascript:void(0)", "rel/../p", "", "a>b", "mailto:x@e.example"][pick(8)]}">${inner()}</a>`;
+				case 1:
+					return `<A HREF = '${["/y", "?q"][pick(2)]}' title="t">${word()}</A >`;
+				case 2: {
+					const level = 1 + pick(6);
+					return `<h${level} id="h">${inner()}</h${level}>`;
+				}
+				case 3:
+					return `<pre class="x"><code>${word()}\n${word()}\n\n</code></pre>`;
+				case 4:
+					return `<code>${inner()}</code>`;
+				case 5:
+					return `<ul><li>${word()}</li><li class="i">${inner()}</li></ul>`;
+				case 6:
+					return ["<br/>", "<br>", "<hr>", "<BR />"][pick(4)];
+				case 7:
+					return `<script type="t">var a = 1 < 2 && "</div>";</script>`;
+				case 8:
+					return "<style>p > a { color: red }</style>";
+				case 9:
+					return `<!-- ${word()} -->`;
+				case 10:
+					return `<table><tr><td>${word()}</td><th>${inner()}</th></tr></table>`;
+				case 11:
+					return `<noscript><iframe src="x"></iframe></noscript>`;
+				case 12:
+					return `<svg viewBox="0 0 1 1"><path d="M0 0"/></svg>`;
+				case 13:
+					return `<a name="anchor">${word()}</a>`;
+				case 14:
+					return `<p>${inner()}</p>`;
+				case 15:
+					return `<div class="k">${inner()}</div>`;
+				default:
+					return `<span>${inner()}</span>`;
+			}
+		};
+		for (let count = 0; count < 20_000; count++) {
+			const html = `<html><head><title>T</title></head><body>${Array.from({ length: 1 + pick(6) }, () => element(0)).join("\n")}</body></html>`;
+			assert.equal(htmlToText(html, "https://e.example/dir/"), htmlToTextAsPatterns(html, "https://e.example/dir/"), JSON.stringify(html));
+		}
+	});
+
+	it("is the one the patterns state, on generated texts where nothing has to be closed", () => {
+		const pick = numbers(54321);
+		const pieces = [
+			"<", ">", "</", "/>", "<!--", "-->", "<!-->", "<a", "<a ", "</a>", "</a >", "</A\n>", "href", "href=", " href = ", '"', "'", "=", " ", "\n", "\n\n\n", "\t", "x", "y z", "&amp;", "&", ";", "#",
+			"<pre>", "<pre", "</pre>", "<code>", "</code>", "<h1>", "<h2 ", "</h1>", "</h2>", "<li>", "<li", "<br>", "<br", "<hr/>", "<p>", "</p>", "</p ", "</td>", "</th >", "<script>", "<script", "</script>", "</SCRIPT >",
+			"<style", "</style>", "<head>", "</head>", "<svg", "</svg>", "<b>", "</b>", "<title>", "</title>", "javascript:", "/x", "\u0000CODE0\u0000", "\u00a0",
+			"HREF='", ' href="/p"', "<A", "<pre\n>", "</pre >", "<h3>", "</h3>", "<code ", "<!", "--", "<noscript>", "</noscript>", "<iframe", "</iframe>", "<template>", "</template>",
+		];
+		for (let count = 0; count < 120_000; count++) {
+			// Half of the texts are made of a few pieces only: the same ones then meet in every order.
+			const few = Array.from({ length: 2 + pick(5) }, () => pieces[pick(pieces.length)]);
+			const from = count % 2 === 0 ? pieces : few;
+			const html = Array.from({ length: 1 + pick(16) }, () => from[pick(from.length)]).join("");
+			assert.equal(htmlToText(html, "https://e.example/dir/"), htmlToTextAsPatterns(html, "https://e.example/dir/"), JSON.stringify(html));
+		}
+	});
+
+	it("is the one the patterns state, on generated links nothing has to close", () => {
+		const pick = numbers(97531);
+		// The parts of a link, and what may stand between them. A text is made of the parts and of three of the others: the parts then meet in every order.
+		const parts = ["<a", "<a ", "href=", " href = ", '"', "'", ">", "</a>", "x"];
+		const others = ["<A\n", " ", "href", "HREF=", "<", "/y", "#z", "javascript:", "</a >", "<b>", "=", "\n", "&amp;", "<pre>", "</pre>", "<code>", "</code>", "<h1>", "</h1>", "<!--", "-->"];
+		for (let count = 0; count < 60_000; count++) {
+			const pieces = [...parts, ...Array.from({ length: 3 }, () => others[pick(others.length)])];
+			const html = Array.from({ length: 1 + pick(18) }, () => pieces[pick(pieces.length)]).join("");
+			assert.equal(htmlToText(html, "https://e.example/dir/"), htmlToTextAsPatterns(html, "https://e.example/dir/"), JSON.stringify(html));
+		}
+		// A link in its order, each of its parts one of a few: among them none, and the ones that end the tag or the address too early or never.
+		const slots = [
+			["<a", "<a", "<A", "<ab", "x<a"],
+			[" ", "", "\n", " x ", ">", " >", " <"],
+			["href=", " href = ", "HREF=", "href", "", "href =\n"],
+			['"', "'", "", "="],
+			["", "x", "/y", "#z", ">", "<", "javascript:x", "a b"],
+			['"', "'", ""],
+			["", " ", ">", " x>", "<", "> >", ' href="/z">'],
+			["", "x", "<b>x</b>", " ", "&amp;"],
+			["</a>", "</a >", "", "</A\n>", "<", "</b>"],
+		];
+		for (let count = 0; count < 60_000; count++) {
+			const html = Array.from({ length: 1 + pick(3) }, () => slots.map((slot) => slot[pick(slot.length)]).join("")).join(pick(2) === 0 ? "" : " ");
+			assert.equal(htmlToText(html, "https://e.example/dir/"), htmlToTextAsPatterns(html, "https://e.example/dir/"), JSON.stringify(html));
+		}
+	});
+
+	it("gives the results of a search the patterns state, on generated pages of results", () => {
+		const pick = numbers(2468);
+		const titles = ["Pi <b>docs</b>", "A &amp; B", "  spaced\n title ", "plain", "<span>x</span> y"];
+		const targets = ["//duckduckgo.com/l/?uddg=https%3A%2F%2Fpi.dev%2Fdocs&amp;rut=abc", "https://e.example/a?b=1&amp;c=2", "https://duckduckgo.com/y.js?ad_domain=ads.example", "/relative", "https://www.duckduckgo.com/y.js?x"];
+		const others = ['rel="nofollow"', 'data-x="1"', 'id="r"', 'target="_blank"'];
+		const anchor = (name: string, body: string): string => {
+			const before = Array.from({ length: pick(3) }, () => others[pick(others.length)]);
+			const after = Array.from({ length: pick(2) }, () => others[pick(others.length)]);
+			const classes = [name, `${name} extra`, `first ${name}`, `first ${name} last`][pick(4)];
+			return `<a ${[...before, `class="${classes}"`, `href="${targets[pick(targets.length)]}"`, ...after].join(" ")}>${body}</a>`;
+		};
+		for (let count = 0; count < 5000; count++) {
+			const html = Array.from({ length: pick(8) }, () => {
+				const snippet = pick(3) === 0 ? "" : `\n<a class="result__url" href="/u">e.example</a>${anchor("result__snippet", "The <b>words</b> of it.")}`;
+				return `<div class="result"><h2>${anchor("result__a", titles[pick(titles.length)])}</h2>${snippet}</div>`;
+			}).join("\n<a href=\"/other\">other</a>\n");
+			const limit = 1 + pick(10);
+			assert.deepEqual(parseDuckDuckGoResults(html, limit), searchResultsAsPatterns(html, limit), JSON.stringify(html));
+		}
+	});
+});
+
+describe("the address web_fetch asks, once a call was let through on its address", () => {
+	/** What each server was asked, in order. */
+	const asked: string[] = [];
+	const servers: Server[] = [];
+	const listen = async (handler: RequestListener): Promise<number> => {
+		const server = createServer(handler);
+		servers.push(server);
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		return (server.address() as AddressInfo).port;
+	};
+	let base = "";
+	let other = "";
+	before(async () => {
+		// Another service of the same machine: the same host, another port.
+		const otherPort = await listen((request, response) => {
+			asked.push(`other:${request.url}`);
+			response.writeHead(200, { "content-type": "text/plain" }).end("ANOTHER SERVICE");
+		});
+		other = `http://127.0.0.1:${otherPort}`;
+		const redirects: Record<string, string> = {
+			"/docs/go": "/admin/export?all=1",
+			"/docs/port": `${other}/docs/port`,
+			"/docs/dir": "/docs/dir/",
+			"/docs/slash/": "/docs/slash",
+			"/docs/q": "/docs/q?lang=fr",
+			"/docs/walk": "/docs/walk/",
+			"/docs/walk/": "/docs/walk//",
+			"/docs/up": "../admin/export",
+			"/docs/deeper": "/docs/deeper/more",
+		};
+		const port = await listen((request, response) => {
+			asked.push(`main:${request.url}`);
+			const location = redirects[request.url ?? ""];
+			if (location !== undefined) response.writeHead(302, { location }).end();
+			else response.writeHead(200, { "content-type": "text/plain" }).end(`page ${request.url}`);
+		});
+		base = `http://127.0.0.1:${port}`;
+	});
+	after(() => {
+		for (const server of servers) server.close();
+	});
+	/** The requests a download makes, and what it gives or where it says the address leads. */
+	const fetched = async (address: string): Promise<{ requests: string[]; body?: string; finalUrl?: string; leadsTo?: string; message?: string }> => {
+		const from = asked.length;
+		try {
+			const page = await web.download(`${base}${address}`, undefined);
+			return { requests: asked.slice(from), body: page.body, finalUrl: page.finalUrl };
+		} catch (error) {
+			if (!(error instanceof web.RedirectElsewhere)) throw error;
+			return { requests: asked.slice(from), leadsTo: error.target, message: error.message };
+		}
+	};
+
+	it("is not another path of the host: a redirect to one is not followed, and where it leads is said", async () => {
+		assert.deepEqual(await fetched("/docs/go"), { requests: ["main:/docs/go"], leadsTo: `${base}/admin/export?all=1`, message: `${base}/docs/go redirects elsewhere: ${base}/admin/export?all=1` });
+		assert.deepEqual((await fetched("/docs/up")).requests, ["main:/docs/up"]);
+		assert.deepEqual((await fetched("/docs/deeper")).requests, ["main:/docs/deeper"]);
+	});
+
+	it("is not another port of the host: a redirect to one is not followed, and where it leads is said", async () => {
+		assert.deepEqual(await fetched("/docs/port"), { requests: ["main:/docs/port"], leadsTo: `${other}/docs/port`, message: `${base}/docs/port redirects elsewhere: ${other}/docs/port` });
+	});
+
+	it("is the same address with a slash more or less at its end, or another query: such a redirect is followed", async () => {
+		assert.deepEqual(await fetched("/docs/dir"), { requests: ["main:/docs/dir", "main:/docs/dir/"], body: "page /docs/dir/", finalUrl: `${base}/docs/dir/` });
+		assert.deepEqual(await fetched("/docs/slash/"), { requests: ["main:/docs/slash/", "main:/docs/slash"], body: "page /docs/slash", finalUrl: `${base}/docs/slash` });
+		assert.deepEqual(await fetched("/docs/q"), { requests: ["main:/docs/q", "main:/docs/q?lang=fr"], body: "page /docs/q?lang=fr", finalUrl: `${base}/docs/q?lang=fr` });
+	});
+
+	it("is held to the address that was asked at every step: redirects that each add a slash do not walk away from it", async () => {
+		assert.deepEqual(await fetched("/docs/walk"), { requests: ["main:/docs/walk", "main:/docs/walk/"], leadsTo: `${base}/docs/walk//`, message: `${base}/docs/walk/ redirects elsewhere: ${base}/docs/walk//` });
+	});
+
+	it("is the same host, port and path, over https when it was asked over http and never the other way", () => {
+		const stays = (from: string, to: string): boolean | undefined => web.staysOnAddress?.(new URL(from), new URL(to));
+		const followed: [string, string][] = [
+			["http://site.example/docs", "https://site.example/docs"],
+			["http://site.example/docs", "https://site.example/docs/"],
+			["http://site.example:8080/docs", "https://site.example:8080/docs"],
+			["https://site.example/docs", "https://SITE.example./docs?page=2#top"],
+			["https://site.example/docs/", "https://site.example:443/docs"],
+			["http://site.example/", "http://site.example:80"],
+		];
+		const reported: [string, string][] = [
+			["https://site.example/docs", "http://site.example/docs"],
+			["http://site.example/docs", "https://site.example:8443/docs"],
+			["http://site.example:8080/docs", "https://site.example/docs"],
+			["https://site.example/docs", "https://site.example:444/docs"],
+			["https://site.example/docs", "https://www.site.example/docs"],
+			["https://site.example/docs", "https://site.example/docs/more"],
+			["https://site.example/docs/more", "https://site.example/docs"],
+			["https://site.example/docs", "https://site.example/docs//"],
+			["https://site.example/docs", "https://site.example/Docs"],
+			["https://site.example/docs", "https://site.example/"],
+			["https://site.example/docs/a", "https://site.example/docs/b"],
+		];
+		for (const [from, to] of followed) assert.equal(stays(from, to), true, `${from} -> ${to}`);
+		for (const [from, to] of reported) assert.equal(stays(from, to), false, `${from} -> ${to}`);
+	});
+
+	it("is named in the result of the tool, which says the redirect leads elsewhere: the next call is the model's, and is judged on that address", async () => {
+		interface Tool {
+			name: string;
+			execute(id: string, params: { url: string }, signal: AbortSignal | undefined): Promise<{ content: { text: string }[]; details: Record<string, unknown> }>;
+		}
+		const tools = new Map<string, Tool>();
+		web.default({ registerTool: (tool: Tool) => tools.set(tool.name, tool) } as never);
+		const from = asked.length;
+		const result = await tools.get("web_fetch")?.execute("call", { url: `${base}/docs/go` }, undefined);
+		assert.equal(result?.content[0].text, `${base}/docs/go redirects elsewhere and was not followed:\n${base}/admin/export?all=1\nCall web_fetch on that URL to read it.`);
+		assert.deepEqual(result?.details, { url: `${base}/docs/go`, characters: 0, truncated: false, redirectedTo: `${base}/admin/export?all=1` });
+		assert.deepEqual(asked.slice(from), ["main:/docs/go"]);
+	});
+});
