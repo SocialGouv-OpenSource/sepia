@@ -931,8 +931,8 @@
 	{
 		"name": "a glob is a path only for a program that opens files",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
-		"replace": "\t\tconst named = [...pathArguments(judged)];",
+		"find": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"replace": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged)];",
 		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
 	{
@@ -945,8 +945,8 @@
 	{
 		"name": "cp writes only the operands it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tpaths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],",
-		"replace": "\t\t\tpaths: [...everywhere(named)],",
+		"find": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : [])],",
+		"replace": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven)],",
 		"expect": "sees the entry cp writes inside a directory, which may be a link out of the project"
 	},
 	{
@@ -1301,8 +1301,8 @@
 	{
 		"name": "a parenthesis is part of the command in front of it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\topaque.add(\"grouping\");\n\t\t\tendSegment(false);\n\t\t\tcontinue;",
-		"replace": "\t\t\topaque.add(\"grouping\");\n\t\t\tcontinue;",
+		"find": "\t\t\t}\n\t\t\tendSegment(false);\n\t\t\tcontinue;\n\t\t}\n\t\tif (opensParameter) {",
+		"replace": "\t\t\t}\n\t\t\tcontinue;\n\t\t}\n\t\tif (opensParameter) {",
 		"expect": "takes what a substitution or a subshell holds for a command of its own"
 	},
 	{
@@ -3759,7 +3759,7 @@
 	{
 		"name": "a variable is set by an assignment only, not by a builtin given its name",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\treturn segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words));",
+		"find": "\treturn segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words) || refers(words));",
 		"replace": "\treturn segments.some((words) => !byNameOnly && words.some(assigned));",
 		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
 	},
@@ -3794,7 +3794,7 @@
 	{
 		"name": "the value of an assignment in front of a command is no file",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tconst given = words.slice(0, command).flatMap((word) => word.slice(word.indexOf(\"=\") + 1).split(\":\")).filter((value) => value !== \"\" && value !== \"-\");",
+		"find": "\tconst given = values(words.slice(0, command));",
 		"replace": "\tconst given: string[] = [];",
 		"expect": "takes for a file the value of an assignment in front of a command"
 	},
@@ -4534,8 +4534,8 @@
 	{
 		"name": "the value of a pattern word never starts with a dot",
 		"file": "extensions/permissions/engine.ts",
-		"find": "pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted)",
-		"replace": "pattern(arg), hidden, noteUnlisted)",
+		"find": "pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted, asWritten)",
+		"replace": "pattern(arg), hidden, noteUnlisted, asWritten)",
 		"expect": "still names a file where bash expands the whole word",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4584,7 +4584,7 @@
 	{
 		"name": "only a shell is given a script among its words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const RUNS_ITS_WORDS = new Set([...SHELLS, \"eval\", \"watch\", \"su\", \"runuser\", \"sg\", \"script\", \"flock\", \"parallel\"]);",
+		"find": "const RUNS_ITS_WORDS = new Set([...SHELLS, \"eval\", \"trap\", \"watch\", \"su\", \"runuser\", \"sg\", \"script\", \"flock\", \"parallel\"]);",
 		"replace": "const RUNS_ITS_WORDS = new Set([...SHELLS]);",
 		"expect": "is held to the rules on paths as the same commands written on the line are",
 		"tests": [
@@ -4829,6 +4829,396 @@
 		"expect": "asks about a line that writes where the repository is told to sign",
 		"tests": [
 			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a trap is given no script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "[...SHELLS, \"eval\", \"trap\", \"watch\",",
+		"replace": "[...SHELLS, \"eval\", \"watch\",",
+		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a trap is no program that runs what it is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"command\", \"builtin\", \"exec\", \"eval\", \"trap\", \"time\", \"coproc\",",
+		"replace": "\"command\", \"builtin\", \"exec\", \"eval\", \"time\", \"coproc\",",
+		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a line feeds the builtin that reads a file as a shell does is no script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || commandForms(words).some((form) => form[0] === \"source\" || form[0] === \".\"));",
+		"replace": ");",
+		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the string env splits is no command line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (given.some((word) => word === \"env\" || word.endsWith(\"/env\")) && given.some((word) => SPLITS_A_STRING.test(word))) scripts.push(...lines.map((word) => word.replace(/^--split-string=/, \"\")));\n",
+		"replace": "",
+		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a script that starts with an assignment is no script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const lines = words.filter((word) => HOLDS_A_COMMAND_LINE.test(word));",
+		"replace": "const lines = given.filter((word) => HOLDS_A_COMMAND_LINE.test(word));",
+		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an assignment with no command behind it names no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (command < 0) return values(words);",
+		"replace": "\tif (command < 0) return [];",
+		"expect": "takes the value of an assignment for a file of the line whether a command follows it or not",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name attached to the option of a builtin is not the variable it sets",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || (word.startsWith(\"-\") && bare.endsWith(name));",
+		"replace": ";",
+		"expect": "takes a variable for set however a builtin is given its name",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an element of a variable is not the variable for a builtin given its name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const bare = word.replace(/\\[.*$/s, \"\");",
+		"replace": "const bare = word;",
+		"expect": "takes a variable for set however a builtin is given its name",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name declared as a reference stands for no other variable",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || refers(words));",
+		"replace": ");",
+		"expect": "takes a variable for set however a builtin is given its name",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a search path added to or set by an element is the one this process has",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || segments.some((words) => words.some((word) => word.startsWith(\"CDPATH+=\") || word.startsWith(\"CDPATH[\")));",
+		"replace": ";",
+		"expect": "takes a variable for set however a builtin is given its name",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a list of words quoted in part names the commands its text shows",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (analysis.unlistedBraces || bindsNamesToPrograms(analysis)) forms.push([UNKNOWN_COMMAND]);",
+		"replace": "if (bindsNamesToPrograms(analysis)) forms.push([UNKNOWN_COMMAND]);",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name bound to a program runs the program of its own name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (analysis.unlistedBraces || bindsNamesToPrograms(analysis)) forms.push([UNKNOWN_COMMAND]);",
+		"replace": "if (analysis.unlistedBraces) forms.push([UNKNOWN_COMMAND]);",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "bash's table of commands written by hash binds no name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (commands.some((form) => form[0] === \"hash\" && form.slice(1).some((word) => /^-[A-Za-z]*p/.test(word)))) return true;\n",
+		"replace": "",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "bash's table of commands written as a variable binds no name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (words.some((word) => /^BASH_CMDS(?:\\[|\\+?=)/.test(word))) return true;\n",
+		"replace": "",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an alias defined where bash expands aliases binds no name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn defines && expands;",
+		"replace": "\treturn false;",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an alias binds a name whether or not bash expands aliases",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn defines && expands;",
+		"replace": "\treturn defines;",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "any option of hash binds a name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "form.slice(1).some((word) => /^-[A-Za-z]*p/.test(word))",
+		"replace": "form.slice(1).some((word) => /^-/.test(word))",
+		"expect": "does not know which program a name runs once the line binds names to programs",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a parenthesis nothing opened ends a list of commands like any other",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse {\n\t\t\t\tendLabel();\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "takes the patterns of a case for text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the patterns of a case joined by a bar are commands but the last",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!joined || segments.length === 0) break;",
+		"replace": "\t\t\tbreak;",
+		"expect": "takes the patterns of a case for text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the first pattern of a case stays a pattern over files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tdropped.push(...label.slice(head + 3));\n",
+		"replace": "",
+		"expect": "takes the patterns of a case for text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the patterns of a case stay marked as patterns over files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (at !== -1) marked.splice(at, 1);",
+		"replace": "\t\t\t\tif (at === -2) marked.splice(at, 1);",
+		"expect": "takes the patterns of a case for text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern between double brackets is a pattern over files for the analysis",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!assigns && !conditional && (wordHasGlob",
+		"replace": "if (!assigns && (wordHasGlob",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "every word between double brackets may name a file",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"replace": "const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "double brackets never close",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (conditional && !wordQuoted && word === \"]]\") conditional = false;\n",
+		"replace": "",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a comparison between double brackets redirects",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (conditional && (char === \"<\" || char === \">\")) {\n\t\t\t// Between `[[` and `]]` these compare two texts: nothing is redirected.\n\t\t\tappend(char, true);\n\t\t\tcontinue;\n\t\t}\n",
+		"replace": "",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern without a match is a file for a program that only opens what it is given",
+		"file": "extensions/permissions/engine.ts",
+		"find": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven),",
+		"replace": "paths: [...everywhere(named, isPattern, true),",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "git only opens what it is given",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words);",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern without a match names no file whatever ran before it on the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = isReadOnlyInvocation(words) && !words.some(isGit);",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a test between double brackets may have made a file",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!(known && !descends) && !analysis.conditions[index]) onlyReadSoFar = false;",
+		"replace": "if (!(known && !descends)) onlyReadSoFar = false;",
+		"expect": "takes the words of a double bracket for what bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the braces of a parameter are a list of words",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (opensParameter) {\n\t\t\t// `${name}`: the braces of a parameter, which bash expands as no list of words.\n\t\t\tappend(char, false);\n\t\t\tcontinue;\n\t\t}\n",
+		"replace": "",
+		"expect": "are no list of words: a line that names a variable in braces",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the pattern of a case branch stands where a command stands, for the lines of every day",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse {\n\t\t\t\tendLabel();\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "run unasked in bypass with the rules a new installation has",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern without a match has bash list no folder",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return [...places(asWritten ? arg : listedFolder(arg)), ...expanded.flatMap(places)];",
+		"replace": "return [...(asWritten ? places(arg) : []), ...expanded.flatMap(places)];",
+		"expect": "still has bash list a folder to look for a match",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the folder bash lists for a pattern is the current one wherever the pattern stands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn before !== \"\" ? before : word.startsWith(\"/\") ? \"/\" : \".\";",
+		"replace": "\treturn \".\";",
+		"expect": "still has bash list a folder to look for a match",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a tree brings nothing below the entry a copy writes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (takesTrees && source !== undefined && isDirectory(source)) {",
+		"replace": "if (false) {",
+		"expect": "is held to the rules as each file written by name would be",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "mv brings no tree below the entry it writes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const takesTrees = run[0] === \"mv\" || [\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag));",
+		"replace": "const takesTrees = [\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag));",
+		"expect": "is held to the rules as each file written by name would be",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "cp goes into folders under one spelling of the option only",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag))",
+		"replace": "[\"-r\"].some((flag) => parsed.flags.has(flag))",
+		"expect": "is held to the rules as each file written by name would be",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a tree that cannot be listed brings nothing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });\n\t\t\telse targets.push(...brought.map(",
+		"replace": "if (brought !== undefined) targets.push(...brought.map(",
+		"expect": "is not known when the tree is too large to list",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a tree is listed however large it is",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || found.length >= MAX_TREE_ENTRIES) return undefined;",
+		"replace": ") return undefined;",
+		"expect": "is not known when the tree is too large to list",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name of a tree that is no text is taken for the text it decodes to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!Buffer.from(name, \"utf8\").equals(entry.name) || found.length >= MAX_TREE_ENTRIES) return undefined;",
+		"replace": "if (found.length >= MAX_TREE_ENTRIES) return undefined;",
+		"expect": "is not known when a name of the tree is no text",
+		"tests": [
+			"test/unasked-lines.test.ts"
 		]
 	}
 ]

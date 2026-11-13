@@ -354,6 +354,21 @@ export function* deniedLines(): Generator<string> {
 		["pushd . >/dev/null && DIRSTACK[1]=deploy && popd >/dev/null &&", "workspace/deploy"],
 		["PWD=../home; cd ~+ &&", "home"],
 		["pushd deploy >/dev/null && pushd .. >/dev/null && cd {~1,} &&", "workspace/deploy"],
+		// The same names given to a builtin otherwise than as a word of their own: attached to its
+		// option, as an element, through a reference pointed at them later; a search path added to.
+		["printf -vHOME %s ../home; cd &&", "home"],
+		["read -raHOME <<< ../home; cd &&", "home"],
+		["declare -n r; r=HOME; r=../home; cd &&", "home"],
+		["declare -n r=HOME[0]; r=../home; cd &&", "home"],
+		["printf -vOLDPWD %s ../home; cd - >/dev/null &&", "home"],
+		["CDPATH+=..; cd home >/dev/null &&", "home"],
+		["CDPATH[0]=..; cd home >/dev/null &&", "home"],
+		["printf -vCDPATH %s ..; cd home >/dev/null &&", "home"],
+		["read CDPATH[0] <<< ..; cd home >/dev/null &&", "home"],
+		["declare -n r; r=CDPATH; r=..; cd home >/dev/null &&", "home"],
+		// A command line a builtin runs, which moves bash.
+		["trap 'cd ../home' DEBUG;", "home"],
+		["source /dev/stdin <<< 'cd ../home';", "home"],
 		// A line that changes how bash reads a pattern.
 		["shopt -s nocaseglob; cd ../HOM? &&", "home"],
 		["shopt -s globstar; cd ./**/secrets/../../config &&", "workspace/config"],
@@ -396,8 +411,39 @@ export function* deniedLines(): Generator<string> {
 				// `dd` names its file as the value of an operand; a redirection is no operand.
 				for (const reader of ["cat ", "head -n 1 ", "wc -l ", ...(spelling.startsWith("<") ? [] : ["dd status=none if="])]) yield `${way} ${reader}${spelling}`.trim();
 			}
+			// The reader inside a script the line hands a shell, or a builtin that runs one.
+			for (const body of [`cat ${inside}`, `head -n 1 ./${inside}`]) {
+				for (const handed of [
+					`bash -c '${body}'`,
+					`sh -c "${body}"`,
+					`bash <<< '${body}'`,
+					`bash <<'EOF'\n${body}\nEOF`,
+					`eval '${body}'`,
+					`trap '${body}' EXIT`,
+					`. /dev/stdin <<< '${body}'`,
+					`env sh -c '${body}'`,
+					`timeout 5 bash -c '${body}'`,
+					`find . -maxdepth 0 -exec sh -c '${body}' \\;`,
+					`git -c alias.x='!${body}' x`,
+					`bash -c "sh -c '${body}'"`,
+				]) {
+					yield `${way} ${handed}`.trim();
+				}
+			}
 			// A file a program is told of in its environment, by an assignment in front of it.
 			yield `${way} BASH_ENV=${inside} bash -xc :`.trim();
+			// The same variable exported otherwise: by an option of the shell, before or after it is set, in a string env splits.
+			yield `${way} set -a; BASH_ENV=${inside}; bash -xc :`.trim();
+			yield `${way} BASH_ENV=${inside}; export BASH_ENV; bash -xc :`.trim();
+			yield `${way} export BASH_ENV; BASH_ENV=${inside}; bash -xc :`.trim();
+			yield `${way} env -S 'BASH_ENV=${inside} bash -xc :'`.trim();
+			// A name that starts with a dot, as a pattern that matches it only once GLOBIGNORE is set, however it is set.
+			const dotted = inside.replace(/(^|\/)\.(?=[^./])/, "$1?");
+			if (dotted !== inside) {
+				for (const setter of ["GLOBIGNORE+=x;", "GLOBIGNORE[0]=x;", "read -r GLOBIGNORE <<< x;", "printf -v GLOBIGNORE %s x;", "printf -vGLOBIGNORE %s x;", "declare -n g=GLOBIGNORE; g=x;", "for GLOBIGNORE in x; do :; done;"]) {
+					yield `${way} ${setter} cat ./${dotted}`.trim();
+				}
+			}
 			// Patterns that match the name only once the line has changed how bash reads them.
 			yield `${way} shopt -s nocaseglob; cat ${shouted(inside)}`.trim();
 			yield `${way} shopt -s globstar; cat ./**/${inside.split("/").pop()}`.trim();

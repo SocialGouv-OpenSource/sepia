@@ -19,6 +19,8 @@ export interface BashAnalysis {
 	segments: string[][];
 	/** For each segment, whether its standard input is the output of the command before it. */
 	piped: boolean[];
+	/** For each segment, whether it stands inside `[[ … ]]`: bash expands no pattern there and runs none of its words. */
+	conditions: boolean[];
 	/** Shell constructs that prevent static reasoning; empty for a plain command. */
 	opaque: string[];
 	/** Files a redirection writes to, or opens in a way the text does not settle. */
@@ -66,6 +68,14 @@ function descriptorIn(word: string): "number" | "variable" | undefined {
 export function analyzeBash(command: string): BashAnalysis {
 	const segments: string[][] = [];
 	const piped: boolean[] = [];
+	const conditions: boolean[] = [];
+	/** Between `[[` and `]]`: the words are text bash compares, or files it tests. */
+	let conditional = false;
+	let segmentConditional = false;
+	/** How many `(` of the line are open: a `)` beyond them ends the patterns of a `case` branch. */
+	let open = 0;
+	/** The character before this one was a `$` outside quotes: a `{` then opens a parameter, not a list of words. */
+	let afterDollar = false;
 	const opaque = new Set<string>();
 	const redirections: string[] = [];
 	const inputs: string[] = [];
@@ -145,10 +155,14 @@ export function analyzeBash(command: string): BashAnalysis {
 			if (!commandRead && !assigns && (wordQuoted || !RESERVED.has(word))) {
 				commandRead = true;
 				declares = !wordQuoted && DECLARES.has(word);
+				if (!wordQuoted && word === "[[") conditional = true;
 			}
+			if (conditional) segmentConditional = true;
 			// A `[` that nothing closes is the character itself: `[` and `[[` are commands. Any `]`
 			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
-			if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1))) globWords.push(word);
+			// Between `[[` and `]]` bash matches a pattern against a text and expands none.
+			if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1))) globWords.push(word);
+			if (conditional && !wordQuoted && word === "]]") conditional = false;
 		}
 		word = "";
 		hasWord = false;
@@ -167,11 +181,55 @@ export function analyzeBash(command: string): BashAnalysis {
 		if (words.length > 0) {
 			segments.push(words);
 			piped.push(segmentPiped);
+			conditions.push(segmentConditional);
 		}
 		words = [];
 		commandRead = false;
 		declares = false;
+		segmentConditional = conditional;
 		segmentPiped = nextIsPiped;
+	};
+	/**
+	 * A `)` that no `(` of the line opened ends the patterns of a `case` branch. bash matches
+	 * them against a text and runs none of them: they are no command, and no pattern over the
+	 * files of a directory. The alternatives of one list are joined by `|`, which reads as a
+	 * pipe: each stands in a segment of its own, back to the `in` of the case or to the branch
+	 * before.
+	 */
+	const endLabel = () => {
+		endWord();
+		const dropped: string[] = [];
+		let label = words;
+		let joined = segmentPiped;
+		let kept: string[] | undefined;
+		for (;;) {
+			const head = label.indexOf("case");
+			if (head !== -1 && label[head + 2] === "in") {
+				dropped.push(...label.slice(head + 3));
+				kept = label.slice(0, head + 3);
+				break;
+			}
+			dropped.push(...label);
+			if (!joined || segments.length === 0) break;
+			label = segments.pop() as string[];
+			joined = piped.pop() as boolean;
+			conditions.pop();
+		}
+		if (kept !== undefined) {
+			segments.push(kept);
+			piped.push(joined);
+			conditions.push(false);
+		}
+		for (const word of dropped) {
+			for (const marked of [globWords, tildeWords, braceWords]) {
+				const at = marked.lastIndexOf(word);
+				if (at !== -1) marked.splice(at, 1);
+			}
+		}
+		words = [];
+		commandRead = false;
+		declares = false;
+		segmentPiped = false;
 	};
 	const append = (char: string, unquoted: boolean) => {
 		word += char;
@@ -221,6 +279,8 @@ export function analyzeBash(command: string): BashAnalysis {
 	for (let index = 0; index < command.length; index++) {
 		const char = command[index];
 		const next = command[index + 1];
+		const opensParameter = afterDollar && char === "{";
+		afterDollar = false;
 
 		if (quote === "'") {
 			if (char === "'") quote = undefined;
@@ -246,6 +306,7 @@ export function analyzeBash(command: string): BashAnalysis {
 		if (char === "$") {
 			opaque.add(next === "(" ? "command substitution" : "variable expansion");
 			append(char, false);
+			afterDollar = true;
 			continue;
 		}
 		if (quote === '"') {
@@ -282,6 +343,11 @@ export function analyzeBash(command: string): BashAnalysis {
 			const pipe = next !== "|";
 			endSegment(pipe);
 			if (next === "|" || next === "&") index++;
+			continue;
+		}
+		if (conditional && (char === "<" || char === ">")) {
+			// Between `[[` and `]]` these compare two texts: nothing is redirected.
+			append(char, true);
 			continue;
 		}
 		if (char === "<" || char === ">" || (char === "&" && next === ">")) {
@@ -324,7 +390,18 @@ export function analyzeBash(command: string): BashAnalysis {
 			// A parenthesis starts or ends a list of commands: a subshell, a substitution, the
 			// body of a function. What follows is a command, whatever the word in front was.
 			opaque.add("grouping");
+			if (char === "(") open++;
+			else if (open > 0) open--;
+			else {
+				endLabel();
+				continue;
+			}
 			endSegment(false);
+			continue;
+		}
+		if (opensParameter) {
+			// `${name}`: the braces of a parameter, which bash expands as no list of words.
+			append(char, false);
 			continue;
 		}
 		if (char === "{") {
@@ -362,7 +439,7 @@ export function analyzeBash(command: string): BashAnalysis {
 	}
 	if (quote) opaque.add("unterminated quote");
 	endSegment(false);
-	return { segments, piped, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces };
+	return { segments, piped, conditions, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces };
 }
 
 /** A word with braces longer than this is not looked into: what bash makes of it is then unknown. */
@@ -1048,7 +1125,7 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish
 /** Programs that run the command given in their arguments. */
 const WRAPPERS = new Set([
 	...SHELLS,
-	"command", "builtin", "exec", "eval", "time", "coproc", "nohup", "env", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs",
+	"command", "builtin", "exec", "eval", "trap", "time", "coproc", "nohup", "env", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs",
 	"watch", "flock", "script", "npx", "bunx", "pnpx", "uvx", "node", "bun", "deno", "taskset", "chrt", "prlimit", "unshare",
 	"strace", "ltrace", "numactl", "systemd-run", "chroot", "fakeroot", "su", "runuser", "sg", "unbuffer", "parallel", "firejail", "bwrap",
 ]);
@@ -1220,16 +1297,18 @@ export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; p
 	return { certain: [], possible: editor ? [...bodies, [UNKNOWN_COMMAND]] : bodies };
 }
 
-/** Whether a shell stands among the commands a line may run: what the line feeds it is then a script. */
+/** Whether a shell, or the builtin that reads a file as one does, stands among the commands a line may run: what the line feeds it is then a script. */
 function feedsAShell(analysis: BashAnalysis): boolean {
-	return analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])));
+	return analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])) || commandForms(words).some((form) => form[0] === "source" || form[0] === "."));
 }
 
 /**
  * What is given a script among its own words: a shell, the builtin that runs its arguments
  * as a line, and the programs that hand the command line they are given to a shell.
  */
-const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "watch", "su", "runuser", "sg", "script", "flock", "parallel"]);
+const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "trap", "watch", "su", "runuser", "sg", "script", "flock", "parallel"]);
+/** The option by which env is given a whole command line in one word. */
+const SPLITS_A_STRING = /^(?:-[A-Za-z]*S|--split-string(?:=|$))/;
 /** An alias of git that starts with `!`: a line git hands a shell. */
 const SHELL_ALIAS = /^(?:-c)?alias\.[^=]+=!(.*)$/s;
 
@@ -1244,8 +1323,11 @@ export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
 	for (const words of analysis.segments) {
 		if (runsNothingElse(words)) continue;
 		const given = words.filter((word) => !ASSIGNMENT.test(word));
-		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)))) scripts.push(...given.filter((word) => HOLDS_A_COMMAND_LINE.test(word)));
+		// A word that holds a command line is a script whatever it starts with: `FOO=1 cat file` is one.
+		const lines = words.filter((word) => HOLDS_A_COMMAND_LINE.test(word));
+		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)))) scripts.push(...lines);
 		if (given.some(isGitWord)) scripts.push(...given.flatMap((word) => SHELL_ALIAS.exec(word)?.[1] ?? []));
+		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) scripts.push(...lines.map((word) => word.replace(/^--split-string=/, "")));
 	}
 	if (feedsAShell(analysis)) scripts.push(...analysis.embedded);
 	return scripts;
@@ -1266,6 +1348,7 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis 
 	return {
 		segments: all.flatMap((one) => one.segments),
 		piped: all.flatMap((one) => one.piped),
+		conditions: all.flatMap((one) => one.conditions),
 		opaque: [...new Set(all.flatMap((one) => one.opaque))],
 		redirections: all.flatMap((one) => one.redirections),
 		inputs: all.flatMap((one) => one.inputs),
@@ -1435,6 +1518,42 @@ function knownFiles(name: string, args: readonly string[]): string[] | undefined
 	return parse(spec, args)?.operands;
 }
 
+/** The tests of `[[ … ]]` that take a file, and the ones that compare two. */
+const TESTS_A_FILE = /^-[abcdefghkprsuwxGLNOS]$/;
+const COMPARES_TWO_FILES = new Set(["-nt", "-ot", "-ef"]);
+
+/**
+ * The files a segment inside `[[ … ]]` names: what a test of a file is given. Every other
+ * word is a text bash compares, a pattern included: no file is opened for it.
+ */
+export function conditionFiles(words: readonly string[]): string[] {
+	const files: string[] = [];
+	words.forEach((word, index) => {
+		if (TESTS_A_FILE.test(word)) files.push(words[index + 1] ?? "");
+		if (COMPARES_TWO_FILES.has(word)) files.push(words[index - 1] ?? "", words[index + 1] ?? "");
+	});
+	return files.filter((file) => file !== "" && file !== "]]" && file !== "[[");
+}
+
+/**
+ * Whether a line gives a name a program to run that its words do not show: bash's table of
+ * commands written into (`hash -p`, `BASH_CMDS`), or an alias defined where bash expands
+ * aliases (the option of that name, or the mode of the standard). A rule on a command names
+ * a program by a word of the line: such a line may run any.
+ */
+export function bindsNamesToPrograms(analysis: BashAnalysis): boolean {
+	const words = analysis.segments.flat();
+	const commands = analysis.segments.flatMap((segment) => commandForms(segment));
+	if (commands.some((form) => form[0] === "hash" && form.slice(1).some((word) => /^-[A-Za-z]*p/.test(word)))) return true;
+	if (words.some((word) => /^BASH_CMDS(?:\[|\+?=)/.test(word))) return true;
+	const defines = commands.some((form) => form[0] === "alias" && form.slice(1).some((word) => word.includes("="))) || words.some((word) => /^BASH_ALIASES(?:\[|\+?=)/.test(word));
+	const expands =
+		process.env.POSIXLY_CORRECT !== undefined ||
+		/expand_aliases|posix/.test(`${process.env.BASHOPTS ?? ""}:${process.env.SHELLOPTS ?? ""}`) ||
+		words.some((word) => word === "expand_aliases" || word === "posix" || word === "--posix" || /^(?:POSIXLY_CORRECT|BASHOPTS|SHELLOPTS)\+?=/.test(word));
+	return defines && expands;
+}
+
 /** Every argument that could name a file when nothing is known about the command. */
 function possibleFiles(args: readonly string[]): string[] {
 	const files: string[] = [];
@@ -1462,10 +1581,12 @@ function possibleFiles(args: readonly string[]): string[] {
 export function pathArguments(words: readonly string[]): string[] {
 	// What stands in front of a command as NAME=value goes to the program in its environment,
 	// and a program opens the file such a value names (`BASH_ENV=file bash`), each part
-	// between colons. An assignment with no command after it only sets a variable.
+	// between colons. An assignment by itself sets a variable that a later command of the line
+	// is handed once it is exported (`export`, `set -a`): its value is a file of the line too.
+	const values = (assignments: readonly string[]): string[] => assignments.flatMap((word) => word.slice(word.indexOf("=") + 1).split(":")).filter((value) => value !== "" && value !== "-");
 	const command = words.findIndex((word) => !ASSIGNMENT.test(word));
-	if (command < 0) return [];
-	const given = words.slice(0, command).flatMap((word) => word.slice(word.indexOf("=") + 1).split(":")).filter((value) => value !== "" && value !== "-");
+	if (command < 0) return values(words);
+	const given = values(words.slice(0, command));
 	const [name, ...args] = words.slice(command);
 	if (!name || TEXT_ONLY_COMMANDS.has(name)) return given;
 	const files = knownFiles(name, args) ?? possibleFiles(args);

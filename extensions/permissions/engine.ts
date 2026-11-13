@@ -20,7 +20,7 @@
  * judges it against what the user asked for.
  */
 
-import { lstatSync, readdirSync, statSync } from "node:fs";
+import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
 import {
@@ -28,6 +28,7 @@ import {
 	type BashAnalysis,
 	braceExpansions,
 	commandForms,
+	conditionFiles,
 	directorySearch,
 	fileCommandOperands,
 	isFileCommand,
@@ -183,7 +184,7 @@ const MAX_DIRECTORIES = 16;
  * that cannot be listed gives an unknown location and is told to `unlisted`: the word may
  * then be any file.
  */
-function locations(arg: string, cwd: string, home: string, pattern: boolean, hidden = false, unlisted?: () => void): Location[] {
+function locations(arg: string, cwd: string, home: string, pattern: boolean, hidden = false, unlisted?: () => void, asWritten = true): Location[] {
 	// Every place the word may name: a tilde at its start has more than one reading.
 	const places = (word: string): Location[] => (shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => ({ lexical: path.resolve(written), physical: physicalPath(written) }));
 	if (!pattern || !mayHoldAPattern(arg)) return places(arg);
@@ -192,7 +193,19 @@ function locations(arg: string, cwd: string, home: string, pattern: boolean, hid
 		unlisted?.();
 		return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
 	}
-	return [...places(arg), ...expanded.flatMap(places)];
+	// Without a match bash passes the pattern as written: a name for a program that may match
+	// it by itself, and no file for one that only opens what it is given. The folder bash lists
+	// to look for a match is read either way.
+	return [...places(asWritten ? arg : listedFolder(arg)), ...expanded.flatMap(places)];
+}
+
+/** The folder bash lists first to expand a pattern: the path in front of the first component that holds one. */
+function listedFolder(word: string): string {
+	const parts = word.split("/");
+	const first = parts.findIndex(mayHoldAPattern);
+	if (first < 0) return word;
+	const before = parts.slice(0, first).join("/");
+	return before !== "" ? before : word.startsWith("/") ? "/" : ".";
 }
 
 function isDirectory(target: string): boolean {
@@ -290,7 +303,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 	const setsOldDirectory = setsVariable(segments, "OLDPWD");
 	const setsStack = setsVariable(segments, "DIRSTACK");
 	// A search path a builtin was given by name holds a value that is not on the line; an option of bash may make `cd` read its operand as a variable.
-	const searchPathUnknown = setsVariable(segments, "CDPATH", true);
+	const searchPathUnknown = setsVariable(segments, "CDPATH", true) || segments.some((words) => words.some((word) => word.startsWith("CDPATH+=") || word.startsWith("CDPATH[")));
 	const readsOperandsOtherwise = segments.some((words) => words.some(setsAnOptionOfBash));
 	for (const words of segments) {
 		const forms = commandForms(words);
@@ -358,22 +371,59 @@ function linksUnder(directory: string): string[] | undefined {
  * through. The links below such an entry count too, for a copy of a whole directory.
  */
 function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
-	const parsed = run[0] === "cp" ? fileCommandOperands(run) : undefined;
+	const parsed = run[0] === "cp" || run[0] === "mv" ? fileCommandOperands(run) : undefined;
 	if (!parsed || parsed.operands.length < 2) return [];
 	const destination = shellPath(parsed.operands[parsed.operands.length - 1], env.cwd, env.home);
 	const reached = physicalPath(destination);
 	const intoDirectory = reached !== undefined && isDirectory(reached) && !parsed.flags.has("-T") && !parsed.flags.has("--no-target-directory");
-	const entries = intoDirectory ? parsed.operands.slice(0, -1).map((source) => `${reached}/${parsed.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
+	const sources = parsed.operands.slice(0, -1);
+	const entries = intoDirectory ? sources.map((source) => `${reached}/${parsed.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
+	// mv takes a folder with everything in it; cp does when it is told to go into folders.
+	const takesTrees = run[0] === "mv" || ["-r", "-R", "-a", "--recursive", "--archive"].some((flag) => parsed.flags.has(flag));
 	const targets: Location[] = [];
-	for (const entry of entries) {
+	entries.forEach((entry, index) => {
 		const target = { lexical: path.resolve(entry), physical: physicalPath(entry) };
 		targets.push(target);
-		if (target.physical === undefined || !isDirectory(target.physical)) continue;
+		// What a tree brings: every file of the source lands below the entry written, under the
+		// name it has there. A file a rule covers, code the agent loads: each is written as if by name.
+		const source = physicalPath(shellPath(sources[index] ?? sources[0], env.cwd, env.home));
+		if (takesTrees && source !== undefined && isDirectory(source)) {
+			const brought = entriesBelow(source);
+			if (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });
+			else targets.push(...brought.map((below) => ({ lexical: path.resolve(entry, below), physical: physicalPath(path.join(entry, below)) })));
+		}
+		if (run[0] !== "cp" || target.physical === undefined || !isDirectory(target.physical)) return;
 		const links = linksUnder(target.physical);
 		if (links === undefined) targets.push({ lexical: target.lexical, physical: undefined });
 		else targets.push(...links.map((link) => ({ lexical: link, physical: physicalPath(link) })));
-	}
+	});
 	return targets;
+}
+
+/**
+ * The path of everything below a directory, from it. Undefined when the tree is too large to
+ * walk, cannot be listed, or holds a name that is no text: what it brings is then not known.
+ */
+function entriesBelow(directory: string): string[] | undefined {
+	const found: string[] = [];
+	const pending = [""];
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		let entries: Dirent<Buffer>[];
+		try {
+			entries = readdirSync(path.join(directory, current), { withFileTypes: true, encoding: "buffer" });
+		} catch {
+			return undefined;
+		}
+		for (const entry of entries) {
+			const name = entry.name.toString("utf8");
+			if (!Buffer.from(name, "utf8").equals(entry.name) || found.length >= MAX_TREE_ENTRIES) return undefined;
+			const below = current === "" ? name : `${current}/${name}`;
+			found.push(below);
+			if (entry.isDirectory()) pending.push(below);
+		}
+	}
+	return found;
 }
 
 /** For a segment that runs mv or cp: the places it moves or copies from, and the one it writes to. */
@@ -459,6 +509,9 @@ function fromWhereItRuns(word: string): string[] {
  */
 const setsAnOptionOfBash = (word: string): boolean => word === "shopt" || word === "-O" || word === "+O" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word);
 
+/** Builtins that declare a name as a reference to another variable, with `-n`. */
+const REFERS = new Set(["declare", "typeset", "local"]);
+
 /** Builtins that give a variable a value by its name: `read NAME`, `printf -v NAME`, `for NAME in`, a reference declared to it. */
 const SETS_BY_NAME = new Set(["read", "printf", "mapfile", "readarray", "for", "select", "declare", "typeset", "local", "export", "readonly", "unset", "getopts"]);
 
@@ -469,8 +522,16 @@ const SETS_BY_NAME = new Set(["read", "printf", "mapfile", "readarray", "for", "
  */
 function setsVariable(segments: readonly (readonly string[])[], name: string, byNameOnly = false): boolean {
 	const assigned = (word: string): boolean => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`) || word.startsWith(`${name}[`);
-	const named = (words: readonly string[]): boolean => words.some((word) => SETS_BY_NAME.has(word)) && words.some((word) => word === name || word.endsWith(`=${name}`));
-	return segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words));
+	// The name as a builtin may be given it: a word of its own, the value attached to an option
+	// (`-vNAME`, `-raNAME`), the target of a reference (`r=NAME`), each with an element behind it.
+	const names = (word: string): boolean => {
+		const bare = word.replace(/\[.*$/s, "");
+		return bare === name || bare.endsWith(`=${name}`) || (word.startsWith("-") && bare.endsWith(name));
+	};
+	const named = (words: readonly string[]): boolean => words.some((word) => SETS_BY_NAME.has(word)) && words.some(names);
+	// A name declared as a reference stands for whatever variable it is pointed at later on the line.
+	const refers = (words: readonly string[]): boolean => words.some((word) => REFERS.has(word)) && words.some((word) => /^-[A-Za-z]*n/.test(word));
+	return segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words) || refers(words));
 }
 
 /**
@@ -551,8 +612,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const globWords = [...globs];
 	const partOfAPattern = (arg: string): boolean => globWords.some((word) => word.length > arg.length && word.endsWith(arg));
 	const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && (globs.has(arg) || partOfAPattern(arg));
-	const everywhere = (args: readonly string[], pattern: (arg: string) => boolean = isPattern): Location[] =>
-		args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted)));
+	const everywhere = (args: readonly string[], pattern: (arg: string) => boolean = isPattern, asWritten = true): Location[] =>
+		args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted, asWritten)));
+	// Whether every command so far only read: nothing on the line can then have made a file by the time the next one runs.
+	let onlyReadSoFar = true;
 	const segments = lineSegments.map((words, index): SegmentFacts => {
 		// A pattern is the names it stands for in the directory the command runs in: on a line
 		// that goes somewhere else first, those are not the names listed from here.
@@ -566,14 +629,20 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const known = run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);
 		const fileCommand = run !== undefined && isFileCommand(words) && isFileCommand(run);
 		// Bash reads the directories of a glob itself, whatever the program does with the names.
-		const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
+		// Inside `[[ … ]]` only what a test of a file is given names one.
+		const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
+		// A program of the table that only reads opens what it is given and matches nothing by
+		// itself: a pattern without a match names no file for it, unless a command before it on
+		// the line may have made one. git matches a pattern over its own files.
+		const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);
+		if (!(known && !descends) && !analysis.conditions[index]) onlyReadSoFar = false;
 		return {
 			words,
 			run,
 			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],
+			paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : [])],
 			transfer: transferOf(judged, everywhere),
 			relative: named.flatMap(fromWhereItRuns),
 		};

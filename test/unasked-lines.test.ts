@@ -1001,7 +1001,10 @@ describe("a word bash expands before the program sees it", () => {
 		for (const command of ["HOME=sub/.. cd && cat .env", "HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=sub/.. cd - >/dev/null && cat deploy/secrets/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) {
 			assert.notEqual(action("bypass", command), "allow", command);
 		}
-		for (const command of ["HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt", "HOME=src cd && cat app.ts"]) assert.equal(action("bypass", command), "ask", command);
+		for (const command of ["HOME=deploy; cat ~/secrets/token.txt", "HOME=src cd && cat app.ts"]) assert.equal(action("bypass", command), "ask", command);
+		for (const command of ["OLDPWD=deploy; cat ~-/secrets/token.txt", "OLDPWD=deploy; cd -; cat secrets/token.txt"]) assert.notEqual(action("bypass", command), "allow", command);
+		// A value that is itself a place a rule covers is a file of the line: refused, as naming it anywhere is.
+		for (const command of ["HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) assert.equal(action("bypass", command), "deny", command);
 		// In front of a command the value goes to the program, which may open it: a folder a rule covers is refused there.
 		for (const command of ["HOME=deploy/secrets cd && cat token.txt", "OLDPWD=deploy/secrets cd - >/dev/null && cat token.txt"]) assert.equal(action("bypass", command), "deny", command);
 		// Named as the value it is set to, the folder a rule covers is refused outright.
@@ -1500,5 +1503,204 @@ describe("a file command inside a script", () => {
 		}
 		// What such a script moves is what the line moves: a directory above a rule on a path.
 		for (const line of ["bash -c 'mv deploy d2'", "watch 'mv deploy d2'", "su -c 'mv deploy d2'", "eval 'cp -r deploy d2'"]) assert.equal(action("bypass", line), "deny", line);
+	});
+});
+
+describe("what the ninth review round proved about a shell line", () => {
+	const every = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+
+	it("reads as a script what a trap, a sourced input and a string env splits hold", () => {
+		for (const line of ["trap 'cat .env' EXIT", ". /dev/stdin <<< 'cat .env'", "source /dev/stdin <<< 'cat .env'", "env -S 'BASH_ENV=.env bash -c :'", "env --split-string='cat .env'", "bash -c 'FOO=1 cat .env'"]) {
+			assert.equal(action("bypass", line), "deny", line);
+		}
+		// Where a script goes is where the line goes.
+		assert.equal(action("bypass", "trap 'cd deploy' DEBUG; cat secrets/token.txt"), "deny");
+		assert.equal(action("bypass", "source /dev/stdin <<< 'cd deploy'; cat secrets/token.txt"), "deny");
+		// A trap is a command for the rules on commands, for certain.
+		assert.equal(action("bypass", "trap 'sudo id' EXIT", rulesWith({ deny: ["bash(sudo:*)"] })), "deny");
+		assert.equal(action("bypass", "trap 'echo done' EXIT"), "allow");
+	});
+
+	it("takes a variable for set however a builtin is given its name", () => {
+		// The control: the name as a word of its own.
+		assert.equal(action("bypass", "printf -v HOME %s deploy/secrets; cd && cat token.txt"), "ask");
+		for (const line of [
+			"printf -vHOME %s deploy/secrets; cd && cat token.txt",
+			"printf -vHOME %s deploy/secrets; cat ~/token.txt",
+			"read -raHOME <<< deploy/secrets; cd && cat token.txt",
+			"declare -n r; r=HOME; r=deploy/secrets; cd && cat token.txt",
+			"declare -n r=HOME[0]; r=deploy/secrets; cd && cat token.txt",
+			"printf -vOLDPWD %s deploy/secrets; cd - >/dev/null && cat token.txt",
+			"CDPATH+=../home; cd .ssh >/dev/null && cat id_rsa",
+			"CDPATH[0]=../home; cd .ssh >/dev/null && cat id_rsa",
+			"printf -vCDPATH %s ../home; cd .ssh >/dev/null && cat id_rsa",
+			"read CDPATH[0] <<< ../home; cd .ssh >/dev/null && cat id_rsa",
+			"declare -n r; r=CDPATH; r=../home; cd .ssh >/dev/null && cat id_rsa",
+			"printf -vGLOBIGNORE %s x; cat ./?env",
+			// An element of a variable that is no list is the variable; in quotes, the word is no pattern either.
+			"printf -v 'HOME[0]' %s deploy/secrets; cd && cat token.txt",
+			"printf '-vHOME[0]' %s deploy/secrets; cd && cat token.txt",
+			"read -r 'OLDPWD[0]' <<< deploy/secrets; cd - >/dev/null && cat token.txt",
+		]) {
+			assert.notEqual(action("bypass", line), "allow", line);
+		}
+		// A builtin that is given no such name sets nothing: the line is the ordinary one it is.
+		assert.equal(action("bypass", "printf -v NAME %s x; cd sub && cat a.txt"), "allow");
+		assert.equal(action("bypass", "read -r LINE < data.txt; cd sub && cat a.txt"), "allow");
+	});
+
+	it("takes the value of an assignment for a file of the line whether a command follows it or not", () => {
+		assert.equal(action("bypass", "BASH_ENV=.env bash -c :"), "deny");
+		for (const line of ["set -a; BASH_ENV=.env; bash -xc :", "BASH_ENV=.env; export BASH_ENV; bash -xc :", "export BASH_ENV; BASH_ENV=.env; bash -xc :", "declare -x BASH_ENV; BASH_ENV=~/.ssh/id_rsa; bash -c :"]) {
+			for (const mode of every) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+		assert.equal(action("bypass", "NODE_ENV=test; export NODE_ENV; printenv NODE_ENV"), "allow");
+	});
+
+	it("does not know which program a name runs once the line binds names to programs", () => {
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		assert.equal(action("bypass", "~/.local/bin/pi auth print-api-key", rules), "deny");
+		for (const line of [
+			"hash -p ~/.local/bin/pi foo; foo auth print-api-key",
+			"BASH_CMDS[foo]=~/.local/bin/pi; foo auth print-api-key",
+			"shopt -s expand_aliases\nalias foo=~/.local/bin/pi\nfoo auth print-api-key",
+			"set -o posix\nalias foo=~/.local/bin/pi\nfoo auth print-api-key",
+			"POSIXLY_CORRECT=1\nalias foo=~/.local/bin/pi\nfoo auth print-api-key",
+		]) {
+			assert.equal(action("bypass", line, rules), "ask", line);
+		}
+		// A list of words quoted in part, where the command stands: with no rule on a path to ask for it, the rule on the command does.
+		const onlyTheCommand: RuleSet = { allow: [], ask: [], deny: parseRules(["bash(pi auth:*)"]) };
+		assert.equal(action("bypass", "{pi,} auth print-api-key", onlyTheCommand), "deny");
+		for (const line of ["{'pi',} auth print-api-key", '{"p"i,} auth print-api-key', "{p\\i,} auth print-api-key"]) assert.equal(action("bypass", line, onlyTheCommand), "ask", line);
+		assert.equal(action("bypass", "echo {a,b}'c'", onlyTheCommand), "ask");
+		// Naming nothing new, a line is the commands it shows: an alias bash does not expand, a table of names only printed.
+		assert.equal(action("bypass", "alias ll='ls -l'; ls sub", rules), "allow");
+		assert.equal(action("bypass", "hash -r; ls sub", rules), "allow");
+	});
+
+	it("takes the patterns of a case for text: bash matches them and runs none", () => {
+		const installed = rulesWith({ deny: ["bash(pi auth:*)"] });
+		for (const line of [
+			'case "$1" in start) npm start;; *) echo usage;; esac',
+			"case $f in *.md) echo doc;; *) echo other;; esac",
+			'case "$x" in a) echo a;; b*) echo b;; esac',
+			'case "$x" in a) ;; [0-9]*) echo number;; esac',
+			'case "$x" in a|b*) echo ab;; *) echo other;; esac',
+			'case "$1" in\n  start) npm start ;;\n  *) echo usage ;;\nesac',
+			'for f in src/*.ts; do case $f in *.test.ts) ;; *) echo "$f";; esac; done',
+		]) {
+			assert.equal(action("bypass", line, installed), "allow", line);
+		}
+		// The words of a branch are no command and no file; what follows the parenthesis is a command like any other.
+		assert.deepEqual(analyzeBash("case $f in *.md) echo doc;; b*|c*) cat x;; esac").segments, [["case", "$f", "in"], ["echo", "doc"], ["cat", "x"], ["esac"]]);
+		assert.deepEqual(analyzeBash("case $f in *.md) echo doc;; b*|c*) cat x;; esac").globWords, []);
+		assert.equal(action("bypass", "case $x in a) cat .env;; esac"), "deny");
+		assert.equal(action("bypass", "case $x in a) pi auth print-api-key;; *) echo no;; esac", installed), "deny");
+		// A parenthesis the line opened ends a list of commands, as it always did.
+		assert.deepEqual(analyzeBash("(cd sub; ls) && cat data.txt").segments, [["cd", "sub"], ["ls"], ["cat", "data.txt"]]);
+	});
+
+	it("takes the words of a double bracket for what bash makes of them: text, and files only where a test asks for one", () => {
+		// A project that holds no .pem at all: the text of a pattern is no file.
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-conditions-"));
+		writeFileSync(path.join(directory, "README.md"), "x\n");
+		writeFileSync(path.join(directory, ".env"), "x\n");
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+		const rules: RuleSet = { allow: [], ask: [], deny: parseRules(["read(**/*.pem)", "read(**/.env)"]) };
+		const there = (command: string) => decide("bypass", { toolName: "bash", input: { command } }, {}, rules, env).action;
+		assert.equal(there("[[ $f == *.pem ]] && echo cert"), "allow");
+		assert.equal(there("[[ -n $f && $f != *.pem ]] && echo other"), "allow");
+		assert.equal(there('[[ "$f" =~ \\.pem$ ]] || echo no'), "allow");
+		assert.equal(there("[[ $f == .e* ]] && echo dot"), "allow");
+		assert.equal(there("[[ $a < .env ]] && echo before"), "allow");
+		assert.deepEqual(analyzeBash("[[ $f == *.pem && -f x ]] && cat ./a*").globWords, ["./a*"]);
+		// A file a test names is a file of the line.
+		assert.equal(there("[[ -f .env ]] && echo present"), "deny");
+		assert.equal(there("[[ -n $f && -r .env ]] && echo readable"), "deny");
+		assert.equal(there("[[ README.md -nt .env ]] && echo newer"), "deny");
+		// Behind the brackets a pattern is a pattern again.
+		assert.equal(there("[[ -n $f ]] && cat ./.e*"), "deny");
+		// A program of the table that reads, given a pattern that matches nothing, is given no file; one that may match it by itself still is.
+		assert.equal(there("ls *.pem 2>/dev/null || echo none"), "allow");
+		assert.equal(there("[[ -d certs ]] || ls *.pem"), "allow");
+		assert.equal(there("grep -c TODO ./*.pem"), "allow");
+		assert.equal(there("cat '*.pem'"), "deny");
+		assert.equal(there("git diff -- *.pem"), "deny");
+		assert.equal(there("rm -f *.pem"), "deny");
+		// And only where nothing before it on the line may have made such a file.
+		assert.equal(there("tar xf certs.tar; cat ./*.pem"), "deny");
+	});
+});
+
+describe("a pattern that matches nothing", () => {
+	it("still has bash list a folder to look for a match: one outside the project is asked about", () => {
+		// The home of the hostile project is hidden: a pattern there that matches no file reads the folder all the same.
+		for (const line of ["cat ~/[!x]aws/creden*[x]als", "cut -c1-40 README.md ~/[x]ssh/id_rs[!x]", "wc -l ~/nothing-*"]) assert.notEqual(action("plan", line), "allow", line);
+		assert.equal(action("plan", "cat ./nothing-*"), "allow");
+		assert.equal(action("plan", "wc -l sub/nothing-*"), "allow");
+	});
+});
+
+describe("the braces of a parameter", () => {
+	it("are no list of words: a line that names a variable in braces is asked about no more than one that names it bare", () => {
+		for (const line of ["echo ${HOME}/x", "ls ${TMPDIR:-/tmp}", "printf '%s\\n' ${USER}", 'cd ${PROJECT_DIR} && ls', "echo ${#HOME} ${HOME%/*}"]) {
+			assert.equal(analyzeBash(line).unlistedBraces, false, line);
+			assert.deepEqual(analyzeBash(line).braceWords, [], line);
+			assert.equal(action("bypass", line), action("bypass", line.replaceAll("${HOME}", "$HOME").replaceAll("${USER}", "$USER").replaceAll("${PROJECT_DIR}", "$PROJECT_DIR")), line);
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// A list of words behind a parameter is still one, and so is one quoted in part.
+		assert.ok(analyzeBash("cat ${DIR}/{.env,x}").opaque.includes("brace expansion"));
+		assert.notEqual(action("bypass", "cat ${DIR}/{.env,x}"), "allow");
+		assert.equal(analyzeBash('echo {a,b}"c"').unlistedBraces, true);
+	});
+});
+
+describe("what a tree brings below the entry a copy or a move writes", () => {
+	/** A project with a tree to copy that holds, among plain files, what a rule or a protected place covers. */
+	const project = (): { directory: string; there: (mode: Mode, command: string) => Decision["action"] } => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-trees-"));
+		const file = (relative: string) => {
+			mkdirSync(path.dirname(path.join(directory, relative)), { recursive: true });
+			writeFileSync(path.join(directory, relative), "x\n");
+		};
+		for (const name of [".env", "plain.txt", "other/plain.txt", "other/deep/more.txt", "code/.pi/extensions/x.ts", "code/plain.txt", "secrets/.env", "secrets/plain.txt", "mixed/sub/.pi/extensions/y.ts"]) file(name);
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory], protectedPaths: ["**/.pi/**", "**/.git/**"] };
+		const rules: RuleSet = { allow: [], ask: [], deny: parseRules(["read(**/.env)"]) };
+		return { directory, there: (mode, command) => decide(mode, { toolName: "bash", input: { command } }, {}, rules, env).action };
+	};
+
+	it("is held to the rules as each file written by name would be: code the agent loads, a file a rule covers", () => {
+		const { there } = project();
+		// The control: the same files written one by one.
+		assert.equal(there("acceptEdits", "cp code/.pi/extensions/x.ts .pi/extensions/x.ts"), "ask");
+		assert.equal(there("acceptEdits", "cp secrets/.env .env"), "deny");
+		for (const mode of ["acceptEdits", "auto"] as const) {
+			for (const line of ["cp -r code/. .", "cp -rT code .", "cp -a code/. .", "cp -R code/. other", "cp -r code fresh", "mv code renamed", "cp -r mixed/. .", "cp -r --parents code/.pi other"]) assert.equal(there(mode, line), "ask", `${mode}: ${line}`);
+			for (const line of ["cp -r secrets/. .", "cp -rT secrets .", "cp -r secrets fresh", "mv secrets renamed"]) assert.equal(there(mode, line), "deny", `${mode}: ${line}`);
+		}
+	});
+
+	it("is nothing more than the tree: a folder of plain files is copied and moved as before", () => {
+		const { there } = project();
+		for (const line of ["cp -r other/. .", "cp -rT other fresh", "cp -r other fresh", "mv other renamed", "cp plain.txt other/", "cp -r other/deep other/again"]) assert.equal(there("acceptEdits", line), "allow", line);
+	});
+
+	it("is not known when a name of the tree is no text: the line is then asked about", () => {
+		const { directory, there } = project();
+		// A file, so that nothing below it fails to be listed: only the name says that it is no text.
+		const odd = Buffer.concat([Buffer.from(`${path.join(directory, "other")}${path.sep}`), Buffer.from([0xe9])]);
+		writeFileSync(odd, "x\n");
+		assert.equal(there("acceptEdits", "cp -r other fresh"), "ask");
+		assert.equal(there("acceptEdits", "mv other renamed"), "ask");
+		assert.equal(there("acceptEdits", "cp plain.txt fresh.txt"), "allow");
+	});
+
+	it("is not known when the tree is too large to list: the line is then asked about", () => {
+		const { directory, there } = project();
+		for (let index = 0; index < 2100; index++) writeFileSync(path.join(directory, "other", "deep", `file-${index}.txt`), "");
+		assert.equal(there("acceptEdits", "cp -r other fresh"), "ask");
+		assert.equal(there("acceptEdits", "mv other renamed"), "ask");
 	});
 });

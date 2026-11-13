@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import {
 	analyzeBash,
+	bindsNamesToPrograms,
 	braceExpansions,
 	commandForms,
 	configuresGitByEnvironment,
@@ -288,6 +289,9 @@ function analysed(command: string): AnalysedCommand {
 	const forms = lines.flatMap((words) => possibleCommands(words));
 	// A pattern where a command stands is whichever program its name matches when the line runs: any command.
 	if (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => mayHoldAPattern(form[0] ?? "")))) forms.push([UNKNOWN_COMMAND]);
+	// A name the line binds to a program, and a list of words in braces that cannot be read off
+	// its word: the commands of the line are then not the ones its words show.
+	if (analysis.unlistedBraces || bindsNamesToPrograms(analysis)) forms.push([UNKNOWN_COMMAND]);
 	// git told through its environment where to find its configuration: what it runs is unknown.
 	if (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === "git")) forms.push([UNKNOWN_COMMAND]);
 	const value: AnalysedCommand = {
