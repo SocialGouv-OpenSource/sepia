@@ -205,6 +205,8 @@ des identifiants ; à défaut, le modèle de la session.
 | `edit(src/**)` | écriture : `edit`, `write` |
 | `mcp__playwright__*` | outils par nom (n'autorise jamais `bash` ni un outil de fichier : ceux-là ont leurs propres règles) |
 | `web_fetch(domain:pi.dev)` | domaine d'un outil qui prend une URL |
+| `agent(explore)` | le type d'agent qu'un appel lance (`Task(explore)` de Claude Code aussi) |
+| `web_search(*mot*)` | motif sur les arguments de l'appel, écrits en JSON |
 
 `deny` l'emporte sur `ask`, qui l'emporte sur `allow`. Le nom d'un outil intégré s'écrit
 comme tu veux (`read`, `Read`, `glob`, `WebFetch` désignent bien l'outil) ; un motif de
@@ -261,7 +263,17 @@ Quelques précisions sur l'écriture des règles :
 - `domain:` attend un nom d'hôte, qui couvre ses sous-domaines (`domain:exemple.fr`, pas
   `domain:*.exemple.fr`, qui est refusé) ; un nom accentué est comparé sous sa forme punycode ;
 - un motif de chemin sur `grep`, `find` ou `ls` (`Grep(**/.env)`) est une règle de lecture de
-  ces fichiers, comme `read(**/.env)`.
+  ces fichiers, comme `read(**/.env)` ;
+- l'outil d'un serveur MCP s'écrit avec le nom du serveur tel que tu l'as déclaré :
+  `mcp__my-db__*` désigne bien les outils que pi nomme `mcp__my_db__…` (il remplace par `_`
+  tout ce qui n'est ni lettre ni chiffre). Au-delà de 64 caractères pi abrège le nom :
+  termine alors la règle par `*` ;
+- sur `web_fetch`, seul `domain:` est accepté : une adresse écrite en entier
+  (`web_fetch(https://site/*)`) est refusée, car le même site s'écrit de bien des façons
+  (casse, port, point final) et la règle ne protégerait rien ;
+- sur un outil qui ne prend ni chemin ni adresse (`web_search`, `todo`…), le motif est
+  comparé aux arguments écrits en JSON : il doit commencer et finir par `*`
+  (`web_search(*mot*)`), sinon il est refusé.
 
 Le fichier de règles est validé strictement : une clé inconnue, une règle mal formée, un
 motif de chemin qui ne peut rien reconnaître (accolades, classe de caractères, `!`, espace

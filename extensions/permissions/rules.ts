@@ -64,6 +64,10 @@ const BUILT_IN_TOOLS: ReadonlySet<string> = new Set(["read", "edit", "write", "g
 export function canonicalToolName(name: string): string {
 	const lower = name.toLowerCase();
 	if (Object.hasOwn(TOOL_ALIASES, lower)) return TOOL_ALIASES[lower];
+	// pi names a tool of an MCP server `mcp__<server>__<tool>` with every character but letters,
+	// digits and `_` turned into `_`: a rule written with the server's own name means that tool.
+	// The marks of a pattern stay.
+	if (name.startsWith("mcp__")) return name.replace(/[^A-Za-z0-9_*?]/g, "_");
 	// A capitalised word is Claude Code's way of writing a tool that pi names in lower case.
 	return /^[A-Z][A-Za-z]*$/.test(name) || BUILT_IN_TOOLS.has(lower) ? lower : name;
 }
@@ -311,6 +315,12 @@ function genericRuleMatches(pattern: string | undefined, call: ToolCall): boolea
 		const domain = normalizedHost(written) ?? written.toLowerCase();
 		const host = urlHost(call.input);
 		return host !== undefined && (host === domain || host.endsWith(`.${domain}`));
+	}
+	// A pattern on the agent tool names the kind of agent, as Claude Code's `Task(kind)` does.
+	if (call.toolName === "agent") {
+		const tasks: unknown[] = Array.isArray(call.input.tasks) ? call.input.tasks : [];
+		const kinds = [call.input.agent, ...tasks.map((task) => (typeof task === "object" && task !== null ? (task as { agent?: unknown }).agent : undefined))];
+		return kinds.some((kind) => typeof kind === "string" && matchesTextGlob(pattern, kind));
 	}
 	const subject = typeof call.input.url === "string" ? call.input.url : JSON.stringify(call.input);
 	return matchesTextGlob(pattern, subject);

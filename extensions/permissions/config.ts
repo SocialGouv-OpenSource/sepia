@@ -16,6 +16,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { isMode, type Mode } from "../shared/modes.ts";
+import { canonicalToolName } from "./rules.ts";
 
 export interface ClassifierConfig {
 	/** Candidate models as `provider/id`, tried in order; the first with credentials is used. */
@@ -77,10 +78,13 @@ function requireRule(rule: string, field: string, file: string): void {
 	const match = /^([^()\s]+)(?:\(([\s\S]*)\))?$/.exec(rule.trim());
 	if (!match) throw new Error(`${file}: "${field}" has a malformed rule ${JSON.stringify(rule)}: write tool or tool(pattern)`);
 	const [, tool, pattern] = match;
-	if (pattern === undefined) return;
 	const refuse = (why: string): never => {
 		throw new Error(`${file}: "${field}" rule ${JSON.stringify(rule)} ${why}`);
 	};
+	const named = canonicalToolName(tool);
+	// pi shortens the name of an MCP tool beyond this length and ends it with a hash: the name as written is no tool's.
+	if (named.startsWith("mcp__") && named.length > LONGEST_TOOL_NAME && !/[*?]/.test(named)) refuse(`names a tool by more than ${LONGEST_TOOL_NAME} characters, which pi shortens: end the name with * instead`);
+	if (pattern === undefined) return;
 	if (pattern.startsWith("domain:")) {
 		// A domain is a host name: it covers its subdomains by itself, and is compared as the URL parser writes it.
 		if (normalizedHost(pattern.slice("domain:".length)) === undefined) refuse("does not name a host: write the domain itself, which covers its subdomains");
@@ -91,12 +95,22 @@ function requireRule(rule: string, field: string, file: string): void {
 		if (pattern !== pattern.trim() || /\s:\*$/.test(pattern)) refuse("has a blank at the edge of its pattern or in front of `:*`, so it would match no command");
 		return;
 	}
+	// The address of a page is written in many ways for one site (the case of the host, a port, a final dot): only the site is compared.
+	if (named === "web_fetch") refuse("is matched against the site, not the address as written: write web_fetch(domain:host)");
+	// The arguments of these calls are compared as the JSON they are written in, which starts and ends with a brace.
+	if (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse("is matched against the arguments of the call written as JSON: a pattern that does not start and end with * matches no call");
 	if (!PATH_RULE_TOOLS.has(tool.toLowerCase())) return;
 	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
 	if (/[[\]]/.test(pattern)) refuse("uses a character set, which path patterns do not support: write one rule per alternative");
 	if (pattern !== pattern.trim()) refuse("has a blank at the edge of its pattern, so it would match no file");
 	if (pattern.startsWith("!")) refuse('starts with "!": a path pattern cannot be negated');
 }
+
+/** The longest name pi gives a tool: an MCP name beyond it is cut and ends with a hash. */
+const LONGEST_TOOL_NAME = 64;
+
+/** Tools of this package whose call carries neither a path nor an address: a pattern on them is compared with their arguments as JSON. */
+const COMPARED_AS_JSON = new Set(["web_search", "todo", "ask_user", "send_message", "list_agents", "stop_agent", "exit_plan_mode"]);
 
 /** Tools whose rule pattern is a path: the file tools, under pi's names and Claude Code's. */
 const PATH_RULE_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls", "glob"]);

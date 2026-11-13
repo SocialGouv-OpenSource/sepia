@@ -2862,5 +2862,54 @@
 		"find": "return [...listed, ...beside].map(",
 		"replace": "return listed.map(",
 		"expect": "holds every replacement an edit runs: the ones of its list, and a pair given beside the list"
+	},
+	{
+		"name": "a rule names the tool of an MCP server as the server is called",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (name.startsWith(\"mcp__\")) return name.replace(/[^A-Za-z0-9_*?]/g, \"_\");\n",
+		"replace": "",
+		"expect": "names the tool of an MCP server as pi names it, whatever the server is called"
+	},
+	{
+		"name": "the marks of a pattern in the name of an MCP tool are taken for letters",
+		"file": "extensions/permissions/rules.ts",
+		"find": "return name.replace(/[^A-Za-z0-9_*?]/g, \"_\");",
+		"replace": "return name.replace(/[^A-Za-z0-9_]/g, \"_\");",
+		"expect": "names the tool of an MCP server as pi names it, whatever the server is called"
+	},
+	{
+		"name": "a pattern on the agent tool is compared with all it is given",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (call.toolName === \"agent\") {\n",
+		"replace": "\tif (call.toolName === \"no such tool\") {\n",
+		"expect": "names the kind of agent a call starts, alone or among several"
+	},
+	{
+		"name": "only the first agent of several is looked at",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const kinds = [call.input.agent, ...tasks.map(",
+		"replace": "const kinds = [call.input.agent, ...tasks.slice(0, 1).map(",
+		"expect": "names the kind of agent a call starts, alone or among several"
+	},
+	{
+		"name": "an address written out is accepted as a rule on a site",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (named === \"web_fetch\") refuse(\"is matched against the site, not the address as written: write web_fetch(domain:host)\");\n",
+		"replace": "",
+		"expect": "is refused when its pattern can match no call of the tool it names"
+	},
+	{
+		"name": "a pattern that matches no JSON is accepted",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse(",
+		"replace": "\tif (COMPARED_AS_JSON.has(named) && pattern === \"\") refuse(",
+		"expect": "is refused when its pattern can match no call of the tool it names"
+	},
+	{
+		"name": "a name pi shortens is accepted as written",
+		"file": "extensions/permissions/config.ts",
+		"find": "if (named.startsWith(\"mcp__\") && named.length > LONGEST_TOOL_NAME && !/[*?]/.test(named)) refuse(",
+		"replace": "if (named.startsWith(\"mcp__\") && named.length > 1000 && !/[*?]/.test(named)) refuse(",
+		"expect": "is refused when its pattern can match no call of the tool it names"
 	}
 ]

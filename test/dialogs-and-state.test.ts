@@ -467,6 +467,59 @@ describe("a rule that is accepted", () => {
 		assert.equal(parseRule("mcp__Server__Read").tool, "mcp__Server__Read");
 	});
 
+	it("names the tool of an MCP server as pi names it, whatever the server is called", async () => {
+		const { createMcpToolName } = (await import("@earendil-works/pi-mcp")) as { createMcpToolName(server: string, tool: string): string };
+		// Every name short enough for pi to keep whole: the rule written with the server's own name is the tool's.
+		for (const server of ["db", "my-db", "db.prod", "claude-in-chrome", "brave search", "caf\u00e9", "a__b", "x/y:z"]) {
+			for (const tool of ["query", "drop-database", "javascript_tool", "list.all"]) {
+				const called = createMcpToolName(server, tool);
+				assert.equal(parseRule(`mcp__${server}__${tool}`).tool, called, `${server} ${tool}`);
+				for (const written of [`mcp__${server}__${tool}`, `mcp__${server}__*`]) {
+					assert.ok(findMatchingRule(parseRules([written]), { toolName: called, input: {} }, context, "deny"), `${written} against ${called}`);
+				}
+			}
+		}
+		assert.equal(findMatchingRule(parseRules(["mcp__my-db__*"]), { toolName: "mcp__other__query", input: {} }, context, "deny"), undefined);
+		// A tool of another extension keeps the name it has.
+		assert.equal(parseRule("my-tool").tool, "my-tool");
+	});
+
+	it("names the kind of agent a call starts, alone or among several", () => {
+		for (const written of ["agent(general)", "Task(general)", "Agent(gen*)"]) {
+			const rules = parseRules([written]);
+			assert.ok(findMatchingRule(rules, { toolName: "agent", input: { agent: "general", task: "look" } }, context, "deny"), written);
+			assert.ok(findMatchingRule(rules, { toolName: "agent", input: { tasks: [{ agent: "explore", task: "a" }, { agent: "general", task: "b" }] } }, context, "deny"), written);
+			assert.equal(findMatchingRule(rules, { toolName: "agent", input: { agent: "explore", task: "be general" } }, context, "deny"), undefined, written);
+		}
+		assert.ok(findMatchingRule(parseRules(["agent"]), { toolName: "agent", input: { agent: "explore", task: "x" } }, context, "deny"));
+	});
+
+	it("is refused when its pattern can match no call of the tool it names", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-matches-"));
+		const projectFile = path.join(root, "permissions.json");
+		for (const [written, why] of [
+			["web_fetch(https://evil.example/*)", /domain:host/],
+			["WebFetch(evil.example)", /domain:host/],
+			["WebSearch(evil)", /written as JSON/],
+			["web_search(evil*)", /written as JSON/],
+			["todo(secret)", /written as JSON/],
+			[`mcp__a-server-with-a-very-long-name__${"a_tool_with_a_long_name_".repeat(3)}`, /which pi shortens/],
+		] as const) {
+			writeFileSync(projectFile, JSON.stringify({ deny: [written, "bash(rm -rf:*)"] }));
+			const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+			assert.deepEqual(config.deny, ["bash(rm -rf:*)"], written);
+			assert.match(problems.join("\n"), why, written);
+		}
+		writeFileSync(projectFile, JSON.stringify({ deny: ["web_fetch(domain:evil.example)", "web_search(*evil*)", `mcp__a-server-with-a-very-long-name__${"a_tool_".repeat(8)}*`, "mcp__playwright__browser_navigate(https://intranet.example/*)"] }));
+		const accepted = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+		assert.deepEqual(accepted.problems, []);
+		assert.equal(accepted.config.deny.length, 4);
+		assert.ok(findMatchingRule(parseRules(["web_search(*evil*)"]), { toolName: "web_search", input: { query: "an evil query" } }, context, "deny"));
+		for (const address of ["https://evil.example/x", "https://EVIL.example:443/x", "https://evil.example./x", "https://sub.evil.example/"]) {
+			assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.example)"]), { toolName: "web_fetch", input: { url: address } }, context, "deny"), address);
+		}
+	});
+
 	it("is refused when a blank makes its command pattern match nothing", () => {
 		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-blanks-"));
 		const projectFile = path.join(root, "permissions.json");
