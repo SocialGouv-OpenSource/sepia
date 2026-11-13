@@ -421,7 +421,9 @@ nomme rien le laisse sans outils. `/agents` signale ces définitions, les noms d
 inconnus et les fichiers illisibles (qui n'empêchent plus pi de démarrer).
 
 Un subagent reste dans le cadre de la session : son répertoire de travail est dans le projet,
-il n'a aucun outil que la session n'a pas, il applique les règles du projet, et si tu durcis le
+il n'a aucun outil que la session n'a pas (les outils de serveurs MCP que tu as écartés au
+lancement, par `--exclude-tools` ou par une liste `--tools` qui en nomme certains, le sont
+aussi pour un agent qui se connecte lui-même à ces serveurs), il applique les règles du projet, et si tu durcis le
 mode en cours de route il le suit aussitôt, même lancé en arrière-plan : dès son appel
 suivant, et sans qu'un changement déjà autorisé reste en attente derrière une question
 (l'appel qui demande ton accord est alors renvoyé à l'agent, qui le repose seul). S'il ne peut plus lire

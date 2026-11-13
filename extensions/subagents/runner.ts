@@ -122,7 +122,11 @@ export function piInvocation(args: string[], facts: ProcessFacts = processFacts(
 export const PASSED_ON = ["--no-extensions", "-ne", "--no-mcp", "--no-skills", "-ns", "--no-prompt-templates", "-np", "--no-context-files", "-nc", "--no-themes", "--offline"];
 /** Passed on with their value: the extensions given on the command line, pi-claw itself among them. */
 export const PASSED_ON_WITH_VALUE = ["--extension", "-e"];
-/** Decided anew for each child: its mode, model, tools, prompt and trust. Tool switches are covered by the tool list a child is given. */
+/**
+ * Decided anew for each child: its mode, model, tools, prompt and trust. The tools a child is
+ * given are a list made from the caller's own; what the caller's switches say of the tools of
+ * MCP servers, which are in no such list, is read by `toolSwitches`.
+ */
 export const DECIDED_FOR_THE_CHILD = [
 	"--mode", "--no-session", "--model", "--provider", "--thinking", "--tools", "-t", "--no-tools", "-nt", "--no-builtin-tools", "-nbt", "--exclude-tools", "-xt",
 	"--append-system-prompt", "--system-prompt", "--approve", "-a", "--no-approve", "-na", "--permission-mode",
@@ -139,6 +143,46 @@ const TAKES_THE_NEXT = [
 	"--provider", "--model", "--api-key", "--system-prompt", "--append-system-prompt", "--name", "-n", "--session", "--session-id", "--fork", "--session-dir", "--models",
 	"--tools", "-t", "--exclude-tools", "-xt", "--thinking", "--export", "--skill", "--prompt-template", "--theme",
 ];
+
+/**
+ * The two lists of tools a command line gives pi, as pi reads them: the last one of each
+ * kind, cut at commas, a list that mixes names with `+name` or `-name` entries left out.
+ */
+export function toolSwitches(argv: readonly string[]): { tools?: string[]; excludeTools?: string[] } {
+	const found: { tools?: string[]; excludeTools?: string[] } = {};
+	const entries = (value: string): string[] =>
+		value
+			.split(",")
+			.map((entry) => entry.trim())
+			.filter((entry) => entry.length > 0);
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index];
+		const next = argv[index + 1];
+		if (arg === "--") break;
+		if ((arg === "--tools" || arg === "-t") && next !== undefined) {
+			const tools = entries(argv[++index]);
+			const modifiers = tools.filter((entry) => /^[+-]/.test(entry));
+			// pi refuses a list that mixes the two kinds, or a pattern among `+name` and `-name`.
+			if (modifiers.length === 0 || (modifiers.length === tools.length && !modifiers.some((entry) => entry.includes("*")))) found.tools = tools;
+		} else if ((arg === "--exclude-tools" || arg === "-xt") && next !== undefined) found.excludeTools = entries(argv[++index]);
+		else if ((PASSED_ON_WITH_VALUE.includes(arg) || TAKES_THE_NEXT.includes(arg)) && next !== undefined) index++;
+	}
+	return found;
+}
+
+/**
+ * What a caller's command line takes away from the tools of MCP servers, for a child that
+ * connects those servers itself: the tools the caller excluded, and, when its list of tools
+ * names MCP tools, those alone. A caller with an empty list has none of them.
+ */
+export function mcpRestrictions(argv: readonly string[]): { exclude: string[]; only: string[] } {
+	const { tools, excludeTools } = toolSwitches(argv);
+	return {
+		exclude: [...(excludeTools ?? []), ...(tools?.length === 0 ? ["mcp__*"] : [])],
+		// Entries that add to or remove from the defaults start with a sign: none of them is a name of MCP tools to keep.
+		only: (tools ?? []).filter((entry) => entry.startsWith("mcp__")),
+	};
+}
 
 export function passedOn(argv: readonly string[], cwd: string): string[] {
 	const found: string[] = [];

@@ -2220,8 +2220,8 @@
 	{
 		"name": "what follows -- on a caller's command line is read for switches",
 		"file": "extensions/subagents/runner.ts",
-		"find": "\t\tif (arg === \"--\") break;\n",
-		"replace": "",
+		"find": "\t\tif (arg === \"--\") break;\n\t\tif (PASSED_ON.includes(arg)) found.push(arg);",
+		"replace": "\t\tif (PASSED_ON.includes(arg)) found.push(arg);",
 		"expect": "reads that command line as pi itself does, whatever stands where a value or a message is expected"
 	},
 	{
@@ -2911,5 +2911,53 @@
 		"find": "if (named.startsWith(\"mcp__\") && named.length > LONGEST_TOOL_NAME && !/[*?]/.test(named)) refuse(",
 		"replace": "if (named.startsWith(\"mcp__\") && named.length > 1000 && !/[*?]/.test(named)) refuse(",
 		"expect": "is refused when its pattern can match no call of the tool it names"
+	},
+	{
+		"name": "what a caller left out of the tools of MCP servers is given to its child",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tif (restricted.exclude.length > 0) args.push(\"--exclude-tools\", restricted.exclude.join(\",\"));\n",
+		"replace": "",
+		"expect": "does not give an agent a tool the session was started without, by a list of what is left out",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the tools of MCP servers a caller kept are not the only ones its child has",
+		"file": "extensions/subagents/index.ts",
+		"find": "...TEAM_TOOLS, ...restricted.only])",
+		"replace": "...TEAM_TOOLS])",
+		"expect": "does not give an agent a tool the session was started without, by a list of what is kept",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a list of tools pi refuses is taken as given",
+		"file": "extensions/subagents/runner.ts",
+		"find": "if (modifiers.length === 0 || (modifiers.length === tools.length && !modifiers.some((entry) => entry.includes(\"*\")))) found.tools = tools;",
+		"replace": "found.tools = tools;",
+		"expect": "reads the lists of tools of that command line as pi itself does"
+	},
+	{
+		"name": "an empty list of tools leaves a child the tools of the servers",
+		"file": "extensions/subagents/runner.ts",
+		"find": "...(tools?.length === 0 ? [\"mcp__*\"] : [])",
+		"replace": "",
+		"expect": "takes from a child that connects MCP servers the tools its caller's command line took away"
+	},
+	{
+		"name": "the tools a caller excluded are not read from its command line",
+		"file": "extensions/subagents/runner.ts",
+		"find": "exclude: [...(excludeTools ?? []),",
+		"replace": "exclude: [",
+		"expect": "takes from a child that connects MCP servers the tools its caller's command line took away"
+	},
+	{
+		"name": "what follows -- on a caller's command line is read for lists of tools",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\t\tif (arg === \"--\") break;\n\t\tif ((arg === \"--tools\"",
+		"replace": "\t\tif ((arg === \"--tools\"",
+		"expect": "reads the lists of tools of that command line as pi itself does"
 	}
 ]

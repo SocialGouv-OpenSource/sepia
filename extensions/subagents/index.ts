@@ -47,7 +47,7 @@ import { enterSession, publishMode, type SessionState } from "../shared/state.ts
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents } from "./agents.ts";
-import { AgentProcess, loadedPermissions, passedOn, runsAsPi } from "./runner.ts";
+import { AgentProcess, loadedPermissions, mcpRestrictions, passedOn, runsAsPi } from "./runner.ts";
 import {
 	BROADCAST,
 	createTeamDir,
@@ -361,7 +361,11 @@ export default function (pi: ExtensionAPI) {
 		// and whether the agent reaches MCP at all is settled by --no-mcp below.
 		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name) && !name.startsWith("mcp__"));
 		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
-		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS])].join(","));
+		// The tools of MCP servers are in no list of the caller's: what its command line took
+		// away from them is taken away from a child that connects those servers too.
+		const restricted = runsAsPi() ? mcpRestrictions(process.argv.slice(2)) : { exclude: [], only: [] };
+		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...restricted.only])].join(","));
+		if (restricted.exclude.length > 0) args.push("--exclude-tools", restricted.exclude.join(","));
 		// An agent reaches MCP only if its definition says so and its caller was not started without.
 		if (!definition.mcp && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);

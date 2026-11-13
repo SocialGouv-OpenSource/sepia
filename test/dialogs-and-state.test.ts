@@ -16,7 +16,7 @@ import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, showing } from "../extensions/shared/state.ts";
 import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, pageFor, pages, visible } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
-import { passedOn, type ProcessFacts, piInvocation, runsAsPi } from "../extensions/subagents/runner.ts";
+import { mcpRestrictions, passedOn, type ProcessFacts, piInvocation, runsAsPi, toolSwitches } from "../extensions/subagents/runner.ts";
 
 const ESCAPE = "\u001b";
 
@@ -679,6 +679,47 @@ describe("what a subagent is started with, from its caller's own command line", 
 			}
 		}
 		assert.deepEqual(wrong.slice(0, 10), [], `${wrong.length} command lines`);
+	});
+
+	it("reads the lists of tools of that command line as pi itself does", async () => {
+		const argsModule = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "args.js");
+		const { parseArgs } = (await import(argsModule)) as { parseArgs(args: string[]): { tools?: string[]; excludeTools?: string[] } };
+		const words = [
+			"--tools", "-t", "--exclude-tools", "-xt", "read,bash", "read, mcp__fake__alpha ,", "mcp__fake__*", "+todo,-bash", "read,+todo", "+mcp__fake__*", "", ",",
+			"--", "--name", "-e", "--model", "-ne", "hello", "--tools=read", "-xt=mcp__fake__beta",
+		];
+		const wrong: string[] = [];
+		const compare = (argv: string[]) => {
+			const pi = parseArgs(argv);
+			const ours = toolSwitches(argv);
+			if (JSON.stringify([pi.tools, pi.excludeTools]) !== JSON.stringify([ours.tools, ours.excludeTools])) wrong.push(`${JSON.stringify(argv)}: pi ${JSON.stringify([pi.tools, pi.excludeTools])}, here ${JSON.stringify([ours.tools, ours.excludeTools])}`);
+		};
+		for (const a of words) {
+			compare([a]);
+			for (const b of words) {
+				compare([a, b]);
+				for (const c of words) {
+					compare([a, b, c]);
+					for (const d of ["--tools", "-xt", "read,mcp__fake__alpha", "--"]) compare([a, b, c, d]);
+				}
+			}
+		}
+		assert.deepEqual(wrong.slice(0, 10), [], `${wrong.length} command lines`);
+	});
+
+	it("takes from a child that connects MCP servers the tools its caller's command line took away", () => {
+		assert.deepEqual(mcpRestrictions(["--mode", "rpc"]), { exclude: [], only: [] });
+		assert.deepEqual(mcpRestrictions(["--exclude-tools", "mcp__fake__beta, bash"]), { exclude: ["mcp__fake__beta", "bash"], only: [] });
+		assert.deepEqual(mcpRestrictions(["-xt", "a", "-xt", "mcp__fake__*"]), { exclude: ["mcp__fake__*"], only: [] });
+		// A list of tools that names MCP tools keeps those alone; one that names none keeps them all.
+		assert.deepEqual(mcpRestrictions(["--tools", "read,bash,mcp__fake__alpha,mcp__other__*"]), { exclude: [], only: ["mcp__fake__alpha", "mcp__other__*"] });
+		assert.deepEqual(mcpRestrictions(["-t", "read,bash"]), { exclude: [], only: [] });
+		// An empty list leaves no tool at all, those of the servers included.
+		assert.deepEqual(mcpRestrictions(["--tools", ","]), { exclude: ["mcp__*"], only: [] });
+		// Entries that add to or remove from the defaults are no list of what is allowed.
+		assert.deepEqual(mcpRestrictions(["--tools", "+mcp__fake__alpha,-bash"]), { exclude: [], only: [] });
+		// What stands after `--` is a message.
+		assert.deepEqual(mcpRestrictions(["--", "--exclude-tools", "mcp__fake__beta"]), { exclude: [], only: [] });
 	});
 
 	it("reads that command line only in a process that is pi", () => {

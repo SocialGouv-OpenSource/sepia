@@ -956,6 +956,46 @@ describe("a session started without MCP", () => {
 	});
 });
 
+describe("a session started without some tools of an MCP server", () => {
+	const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
+	/** What a call of the tool `beta` gives the session and an agent of it that connects the servers itself. */
+	const beta = async (args: string[]): Promise<{ lead: string; child: string }> => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [{ tool: "tool_search", args: { query: "beta" } }, { tool: "mcp__fake__beta", args: {} }, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")],
+				web: [{ tool: "tool_search", args: { query: "beta" } }, { tool: "mcp__fake__beta", args: {} }, { echoResult: "the agent's call gave: " }],
+			},
+		});
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass", ...args]);
+		try {
+			const transcript = await session.prompt("go");
+			return { lead: transcript.toolResults.find((result) => result.toolName === "mcp__fake__beta")?.text ?? "", child: transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "" };
+		} finally {
+			await session.close();
+		}
+	};
+
+	it("gives them to an agent that connects the servers when nothing took them away", async () => {
+		const both = await beta([]);
+		assert.match(both.lead, /beta/i);
+		assert.match(both.child, /the agent's call gave: .*beta/is);
+		assert.doesNotMatch(both.child, /not found/);
+	});
+
+	it("does not give an agent a tool the session was started without, by a list of what is left out", async () => {
+		const outcome = await beta(["--exclude-tools", "mcp__fake__beta"]);
+		assert.match(outcome.lead, /not found/);
+		assert.match(outcome.child, /not found/);
+	});
+
+	it("does not give an agent a tool the session was started without, by a list of what is kept", async () => {
+		const outcome = await beta(["--tools", "read,bash,edit,write,grep,find,ls,tool_search,codemode,agent,send_message,list_agents,stop_agent,todo,ask_user,mcp__fake__alpha"]);
+		assert.match(outcome.lead, /not found/);
+		assert.match(outcome.child, /not found/);
+	});
+});
+
 describe("a write and a shell command sent together", () => {
 	it("does not run a shell command that was checked before a write of the same batch ran", async () => {
 		const run = await runSession({
