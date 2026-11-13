@@ -808,12 +808,14 @@ describe("what a subagent is started with, from its caller's own command line", 
 			{ name: "list_mcp_resources", exposure: "hidden" },
 		];
 		// A tool declared to the model is the caller's while it is active; one that is hidden, or whose exposure is not known, is not.
-		assert.deepEqual(reachableMcpTools(tools, ["read", "codemode", "mcp__db__query"]), ["mcp__fake__alpha", "mcp__fake__gamma", "mcp__db__query", "read_mcp_resource"]);
+		// The tools that list and read resources are never handed on: they reach every server the child connects, whatever its caller reaches.
+		assert.deepEqual(reachableMcpTools(tools, ["read", "codemode", "mcp__db__query"]), ["mcp__fake__alpha", "mcp__fake__gamma", "mcp__db__query"]);
 		assert.deepEqual(reachableMcpTools([], ["read"]), []);
-		// The names pi takes for tools of MCP: held against pi's own.
-		const { isMcpToolName } = (await import(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "core", "mcp-servers.js"))) as { isMcpToolName(name: string): boolean };
-		for (const name of ["mcp__a__b", "mcp__", "mcp_a", "read", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "write_mcp_resource", "Mcp__a__b"]) {
-			assert.equal(reachableMcpTools([{ name, exposure: "codemode" }], []).length === 1, isMcpToolName(name), name);
+		// A caller that reaches resources alone hands on nothing: the child then connects no server at all.
+		assert.deepEqual(reachableMcpTools([{ name: "read_mcp_resource", exposure: "codemode" }, { name: "list_mcp_resources", exposure: "direct" }], ["list_mcp_resources"]), []);
+		// Every name handed on is one that makes pi keep the named tools of the servers and no others.
+		for (const name of ["mcp__a__b", "mcp__", "mcp_a", "read", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "Mcp__a__b"]) {
+			assert.equal(reachableMcpTools([{ name, exposure: "codemode" }], []).length === 1, name.startsWith("mcp__"), name);
 		}
 	});
 

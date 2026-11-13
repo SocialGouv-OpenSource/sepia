@@ -1024,6 +1024,23 @@ describe("a session started without some tools of an MCP server", () => {
 		assert.doesNotMatch(both.child, /does not exist|is not a function|Error/);
 	});
 
+	it("does not give an agent the tools of a server whose resources alone the session reaches", async () => {
+		// The session was started without any tool of the servers; the server has resources, so pi's resource tools stay.
+		const call = { tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } };
+		const sandbox = createSandbox({ script: { lead: [call, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] } });
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred", env: { FAKE_MCP_RESOURCES: "1" } } } }));
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass", "--exclude-tools", "mcp__*"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults.find((result) => result.toolName === "codemode")?.text ?? "", /does not exist|is not a function|Error/, "the session itself has no such tool");
+			const child = transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "";
+			assert.match(child, /the agent's call gave: /);
+			assert.doesNotMatch(child, /beta ran/);
+		} finally {
+			await session.close();
+		}
+	});
+
 	it("gives an agent the tools of a server the session had not finished connecting when it started the agent", async () => {
 		const sandbox = createSandbox({
 			script: { lead: [agent({ agent: "browser", name: "web", task: "click beta" }), say("done")], web: [{ tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } }, { echoResult: "the agent's call gave: " }] },

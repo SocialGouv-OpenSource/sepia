@@ -145,20 +145,19 @@ const TAKES_THE_NEXT = [
 	"--tools", "-t", "--exclude-tools", "-xt", "--thinking", "--export", "--skill", "--prompt-template", "--theme",
 ];
 
-/** The tools pi registers besides those of the servers themselves: they reach every server that has resources. */
-const MCP_RESOURCE_TOOLS = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
-
 /**
  * The tools of MCP servers a session can call, by name, for a child that connects those
  * servers itself. pi's list of a session's tools holds what its servers registered, less what
  * its command line took away; the exposure of each says what the configuration hid, a
  * project's override of a server among it. A tool declared to the model counts when it is
  * active, one that scripts or a search reach counts as it is, and any other exposure is not
- * reachable.
+ * reachable. Only the tools of the servers themselves are named: a name that starts with
+ * `mcp__` is what makes pi keep the named ones and no others, and the tools that list and
+ * read resources reach every server the child connects, not the ones its caller reaches.
  */
 export function reachableMcpTools(tools: readonly { name: string; exposure?: string }[], active: readonly string[]): string[] {
 	return tools
-		.filter((tool) => tool.name.startsWith("mcp__") || MCP_RESOURCE_TOOLS.includes(tool.name))
+		.filter((tool) => tool.name.startsWith("mcp__"))
 		.filter((tool) => tool.exposure === "codemode" || tool.exposure === "deferred" || (tool.exposure === "direct" && active.includes(tool.name)))
 		.map((tool) => tool.name);
 }

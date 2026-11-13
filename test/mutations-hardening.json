@@ -3151,10 +3151,10 @@
 		"expect": "gives a child that connects MCP servers the tools of them its caller can call"
 	},
 	{
-		"name": "the tools that read the resources of servers are no tools of MCP",
+		"name": "the tools that read the resources of servers are handed to a child",
 		"file": "extensions/subagents/runner.ts",
-		"find": " || MCP_RESOURCE_TOOLS.includes(tool.name))",
-		"replace": ")",
+		"find": ".filter((tool) => tool.name.startsWith(\"mcp__\"))",
+		"replace": ".filter((tool) => tool.name.startsWith(\"mcp__\") || tool.name.endsWith(\"_mcp_resource\") || tool.name.startsWith(\"list_mcp_\"))",
 		"expect": "gives a child that connects MCP servers the tools of them its caller can call"
 	},
 	{
@@ -3766,6 +3766,16 @@
 		"find": "[...live.values()].filter((agent) => agent.run.status === \"running\").length",
 		"replace": "live.size",
 		"expect": "asks at once again when the agents of the session have ended their turn",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a child of a session that reaches resources alone connects the servers",
+		"file": "extensions/subagents/runner.ts",
+		"find": ".filter((tool) => tool.name.startsWith(\"mcp__\"))",
+		"replace": ".filter((tool) => tool.name.includes(\"mcp_\"))",
+		"expect": "does not give an agent the tools of a server whose resources alone the session reaches",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
