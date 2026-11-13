@@ -80,6 +80,8 @@ export function analyzeBash(command: string): BashAnalysis {
 	let word = "";
 	let hasWord = false;
 	let wordHasGlob = false;
+	/** Where the word holds an unquoted `[`: a pattern only once a `]` follows it. */
+	let wordBrackets: number[] = [];
 	/** Part of the word was quoted or escaped: it is then text, never a file descriptor number. */
 	let wordQuoted = false;
 	/** Last character appended to the word outside quotes, for tilde expansion after `=` or `:`. */
@@ -132,11 +134,14 @@ export function analyzeBash(command: string): BashAnalysis {
 			pending = undefined;
 		} else {
 			words.push(word);
-			if (wordHasGlob) globWords.push(word);
+			// A `[` that nothing closes is the character itself: `[` and `[[` are commands. Any `]`
+			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
+			if (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1)) globWords.push(word);
 		}
 		word = "";
 		hasWord = false;
 		wordHasGlob = false;
+		wordBrackets = [];
 		wordQuoted = false;
 		previousUnquoted = "";
 	};
@@ -278,6 +283,7 @@ export function analyzeBash(command: string): BashAnalysis {
 				word = "";
 				hasWord = false;
 				wordHasGlob = false;
+				wordBrackets = [];
 				wordTilde = false;
 				wordBrace = false;
 				previousUnquoted = "";
@@ -336,7 +342,8 @@ export function analyzeBash(command: string): BashAnalysis {
 			if (expands && !plainHome) opaque.add("tilde expansion");
 			if (expands) wordTilde = true;
 		}
-		if (char === "*" || char === "?" || char === "[") wordHasGlob = true;
+		if (char === "*" || char === "?") wordHasGlob = true;
+		if (char === "[") wordBrackets.push(word.length);
 		append(char, true);
 	}
 	if (quote) opaque.add("unterminated quote");

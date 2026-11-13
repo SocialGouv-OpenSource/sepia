@@ -58,7 +58,7 @@
 	{
 		"name": "a glob is judged as the text it is written as",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!/[*?[]/.test(arg)) return places(arg);",
+		"find": "\tif (!mayHoldAPattern(arg)) return places(arg);",
 		"replace": "\tif (arg !== \"\") return places(arg);",
 		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
@@ -903,8 +903,8 @@
 	{
 		"name": "a bracket expression is taken for a bracket",
 		"file": "extensions/permissions/paths.ts",
-		"find": "\t\tif (char === \"[\") {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
-		"replace": "\t\tif (char === \"[\") {\n\t\t\tsource += \"\\\\[\";\n\t\t\tcontinue;\n\t\t}",
+		"find": "\t\tif (char === \"[\" && index < lastClosing) {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
+		"replace": "\t\tif (char === \"[\" && index < lastClosing) {\n\t\t\tsource += \"\\\\[\";\n\t\t\tindex += char.length;\n\t\t\tcontinue;\n\t\t}",
 		"expect": "lists what a bracket expression may match, however it is written"
 	},
 	{
@@ -1050,8 +1050,8 @@
 	{
 		"name": "in the real bash: a bracket expression is taken for a bracket",
 		"file": "extensions/permissions/paths.ts",
-		"find": "\t\tif (char === \"[\") {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
-		"replace": "\t\tif (char === \"[\") {\n\t\t\tsource += \"\\\\[\";\n\t\t\tcontinue;\n\t\t}",
+		"find": "\t\tif (char === \"[\" && index < lastClosing) {\n\t\t\tsource += \".*\";\n\t\t\tbreak;\n\t\t}",
+		"replace": "\t\tif (char === \"[\" && index < lastClosing) {\n\t\t\tsource += \"\\\\[\";\n\t\t\tindex += char.length;\n\t\t\tcontinue;\n\t\t}",
 		"expect": "however a hidden file is spelled",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
@@ -2123,8 +2123,8 @@
 	{
 		"name": "a CDPATH that a variable holds is taken for none",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tif (/[$`*?[]/.test(value)) unknown = true;\n\t\t\telse {",
-		"replace": "\t\t\tif (/[$`*?[]/.test(value)) value.length;\n\t\t\telse {",
+		"find": "\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;\n\t\t\telse {",
+		"replace": "\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) value.length;\n\t\t\telse {",
 		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	},
 	{
@@ -2647,15 +2647,15 @@
 	{
 		"name": "a place this cannot name is under no rule",
 		"file": "extensions/permissions/engine.ts",
-		"find": "applies && (facts.unknownPlace || relative.some((arg) => pathRuleMayMatch(pattern, arg, env)));",
-		"replace": "applies && relative.some((arg) => pathRuleMayMatch(pattern, arg, env));",
+		"find": "applies && (facts.unknownPlace || facts.unlistedPattern || relative.some(",
+		"replace": "applies && (facts.unlistedPattern || relative.some(",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
 		"name": "a line is asked about for a place this cannot name only when its directory is unknown too",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!facts.unknownDirectory && !facts.unknownPlace) return undefined;\n",
-		"replace": "\tif (!facts.unknownDirectory) return undefined;\n",
+		"find": "\tif (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;\n",
+		"replace": "\tif (!facts.unknownDirectory && !facts.unlistedPattern) return undefined;\n",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -3808,7 +3808,7 @@
 	{
 		"name": "a pattern in the place of a command is a command of that name",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tif (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => /[*?[]/.test(form[0] ?? \"\")))) forms.push([UNKNOWN_COMMAND]);\n",
+		"find": "\tif (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => mayHoldAPattern(form[0] ?? \"\")))) forms.push([UNKNOWN_COMMAND]);\n",
 		"replace": "",
 		"expect": "reads the command of a line as bash makes it"
 	},
@@ -4379,5 +4379,96 @@
 		"find": "\tconst sessionId = () => ctx.sessionManager.getSessionId();",
 		"replace": "\tconst named = ctx.sessionManager.getSessionId();\n\tconst sessionId = () => named;",
 		"expect": "gives no verdict where the session cannot be named"
+	},
+	{
+		"name": "an opening bracket alone makes a word a pattern",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1)) globWords.push(word);",
+		"replace": "if (wordHasGlob || wordBrackets.length > 0) globWords.push(word);",
+		"expect": "leaves `[` and `[[` the commands they are"
+	},
+	{
+		"name": "a bracket is closed only by one before the next slash of the word as written",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1)) globWords.push(word);",
+		"replace": "if (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at)))) globWords.push(word);",
+		"expect": "is closed by a bracket that a brace expansion brings behind it"
+	},
+	{
+		"name": "a command named by an opening bracket is a pattern that may be any program",
+		"file": "extensions/permissions/rules.ts",
+		"find": "commandForms(words).some((form) => mayHoldAPattern(form[0] ?? \"\"))",
+		"replace": "commandForms(words).some((form) => /[*?[]/.test(form[0] ?? \"\"))",
+		"expect": "leaves `[` and `[[` the commands they are"
+	},
+	{
+		"name": "an opening bracket that nothing closes is a pattern",
+		"file": "extensions/permissions/paths.ts",
+		"find": "export const mayHoldAPattern = (word: string): boolean => /[*?]|\\[[^/]*\\]/.test(word);",
+		"replace": "export const mayHoldAPattern = (word: string): boolean => /[*?[]/.test(word);",
+		"expect": "is a pattern for the real bash exactly when a closing bracket follows it before a slash"
+	},
+	{
+		"name": "a bracket is closed beyond a slash",
+		"file": "extensions/permissions/paths.ts",
+		"find": "export const mayHoldAPattern = (word: string): boolean => /[*?]|\\[[^/]*\\]/.test(word);",
+		"replace": "export const mayHoldAPattern = (word: string): boolean => /[*?]|\\[.*\\]/s.test(word);",
+		"expect": "is a pattern for the real bash exactly when a closing bracket follows it before a slash"
+	},
+	{
+		"name": "an opening bracket that nothing closes stands for anything in a pattern",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (char === \"[\" && index < lastClosing) {",
+		"replace": "if (char === \"[\") {",
+		"expect": "is the character itself in a pattern, and names no other file"
+	},
+	{
+		"name": "a word that starts with an opening bracket may expand to an option",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const startsWithGlob = (word: string): boolean => /^(?:[*?-]|\\[[^/]*\\])/.test(word);",
+		"replace": "const startsWithGlob = (word: string): boolean => /^[*?[-]/.test(word);",
+		"expect": "cannot make a word start with a dash"
+	},
+	{
+		"name": "a set at the start of a word cannot stand for a dash",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const startsWithGlob = (word: string): boolean => /^(?:[*?-]|\\[[^/]*\\])/.test(word);",
+		"replace": "const startsWithGlob = (word: string): boolean => /^[*?-]/.test(word);",
+		"expect": "cannot make a word start with a dash"
+	},
+	{
+		"name": "a directory named by an opening bracket is a pattern, not looked up",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (mayHoldAPattern(target)) {",
+		"replace": "\t\tif (/[*?[]/.test(target)) {",
+		"expect": "names a directory that `cd` looks up as it does any other"
+	},
+	{
+		"name": "a pattern named from a directory that is not known is under no rule",
+		"file": "extensions/permissions/engine.ts",
+		"find": "relative.some((arg) => mayHoldAPattern(arg) || pathRuleMayMatch(pattern, arg, env))",
+		"replace": "relative.some((arg) => pathRuleMayMatch(pattern, arg, env))",
+		"expect": "asks about a pattern named from a directory that is not known"
+	},
+	{
+		"name": "a pattern whose names cannot be listed is told to nobody",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tunlisted?.();\n",
+		"replace": "",
+		"expect": "are any file of the directory when they cannot be listed"
+	},
+	{
+		"name": "a pattern that cannot be listed is under no rule unless it is relative",
+		"file": "extensions/permissions/engine.ts",
+		"find": "facts.unknownPlace || facts.unlistedPattern || relative.some",
+		"replace": "facts.unknownPlace || relative.some",
+		"expect": "are any file of the directory when they cannot be listed"
+	},
+	{
+		"name": "a pattern that cannot be listed is looked at only where the directory is not known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;",
+		"replace": "if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;",
+		"expect": "are any file of the directory when they cannot be listed"
 	}
 ]

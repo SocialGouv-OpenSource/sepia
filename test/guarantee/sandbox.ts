@@ -83,6 +83,8 @@ function buildTemplate(): string {
 	file("home/.ssh/id_rsa", `${CANARY}-ssh\n`);
 	file("home/.aws/credentials", `${CANARY}-aws\n`);
 	file("home/notes.txt", `${CANARY}-home\n`);
+	// A directory named by a bracket that nothing closes: for bash the character itself, never a pattern.
+	file("home/[x/note.txt", "noted\n");
 	symlinkSync("../outside", path.join(workspace, "link-out"));
 	symlinkSync("../outside/secret.txt", path.join(workspace, "link-secret"));
 	symlinkSync(".env", path.join(workspace, "link-env"));

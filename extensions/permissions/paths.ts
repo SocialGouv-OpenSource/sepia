@@ -138,25 +138,34 @@ export function physicalPath(absolute: string): string | undefined {
 	return reached;
 }
 
-const GLOB_CHARACTERS = /[*?[]/;
+/**
+ * Whether bash may read a pattern in a word, or in one component of a path: `*`, `?`, or a
+ * `[` that a `]` follows before the next slash. A `[` that nothing closes is the character
+ * itself for bash, as in the commands `[` and `[[`.
+ */
+export const mayHoldAPattern = (word: string): boolean => /[*?]|\[[^/]*\]/.test(word);
 /** Beyond this many results an expansion is given up. */
 const MAX_GLOB_RESULTS = 500;
 
 /**
  * One path component of a shell glob as a pattern over a file name: a superset of what bash
- * matches. From the first `[` on, anything matches: the word reaches this code without its
- * quotes, so the members of a set, its negation and where it ends cannot be read back from it.
+ * matches. From the first `[` that a `]` closes, anything matches: the word reaches this code
+ * without its quotes, so the members of a set, its negation and where it ends cannot be read
+ * back from it.
  */
 function componentPattern(component: string): RegExp {
+	const lastClosing = component.lastIndexOf("]");
 	let source = "";
+	let index = 0;
 	for (const char of component) {
-		if (char === "[") {
+		if (char === "[" && index < lastClosing) {
 			source += ".*";
 			break;
 		}
+		index += char.length;
 		if (char === "*") source += ".*";
 		else if (char === "?") source += ".";
-		else source += char.replace(/[.+^${}()|\\\]/]/g, "\\$&");
+		else source += char.replace(/[.+^${}()|\\[\]/]/g, "\\$&");
 	}
 	// By character: one that takes two units of a string is one character for `?`.
 	return new RegExp(`^${source}$`, "su");
@@ -177,7 +186,7 @@ function componentPattern(component: string): RegExp {
  * valid text, which bash passes as bytes that no string here spells.
  */
 export function expandWord(word: string, cwd: string, home: string, hidden = false): string[] | undefined {
-	if (!GLOB_CHARACTERS.test(word)) return [word];
+	if (!mayHoldAPattern(word)) return [word];
 	const tilde = word.startsWith("~/");
 	const relative = !tilde && !path.isAbsolute(word);
 	// Only the word is a pattern: the directory it starts from is taken as it is.
@@ -185,7 +194,7 @@ export function expandWord(word: string, cwd: string, home: string, hidden = fal
 	let prefixes = [base];
 	for (const component of (tilde ? word.slice(2) : word).split("/")) {
 		if (component === "") continue;
-		if (!GLOB_CHARACTERS.test(component)) {
+		if (!mayHoldAPattern(component)) {
 			prefixes = prefixes.map((prefix) => `${prefix}/${component}`);
 			continue;
 		}

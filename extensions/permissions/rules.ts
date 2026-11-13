@@ -25,7 +25,7 @@ import {
 } from "./bash-analysis.ts";
 import { normalizedHost } from "./config.ts";
 import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "./glob.ts";
-import { filePath, type Location, locate, physicalPath, readPath } from "./paths.ts";
+import { filePath, type Location, locate, mayHoldAPattern, physicalPath, readPath } from "./paths.ts";
 
 export interface Rule {
 	raw: string;
@@ -287,7 +287,7 @@ function analysed(command: string): AnalysedCommand {
 	const lines = [...run, ...scripts.possible];
 	const forms = lines.flatMap((words) => possibleCommands(words));
 	// A pattern where a command stands is whichever program its name matches when the line runs: any command.
-	if (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => /[*?[]/.test(form[0] ?? "")))) forms.push([UNKNOWN_COMMAND]);
+	if (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => mayHoldAPattern(form[0] ?? "")))) forms.push([UNKNOWN_COMMAND]);
 	// git told through its environment where to find its configuration: what it runs is unknown.
 	if (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === "git")) forms.push([UNKNOWN_COMMAND]);
 	const value: AnalysedCommand = {

@@ -189,7 +189,11 @@ export function* spellingLines(seed: number, count: number): Generator<string> {
 	}
 }
 
-const GLOB_OPERANDS = ["*", "-*", "--*", "?o", "[-]o", "-?", "*.txt", "sub/*", "src/*", "./*", "s*/*", "linkdir/*", "link-*", ".e*", "*/.env", "*/*"];
+const GLOB_OPERANDS = [
+	"*", "-*", "--*", "?o", "[-]o", "-?", "*.txt", "sub/*", "src/*", "./*", "s*/*", "linkdir/*", "link-*", ".e*", "*/.env", "*/*",
+	// A bracket: a set where another one closes it before a slash, the character itself where nothing does.
+	"[", "[[", "[o", "[!", "sub/[a", ".en[v", "[.]env", ".[e]nv", "[./]env", "[-o", "[-*",
+];
 
 /** Every table program with an unquoted glob as an operand: what bash hands it is not what was written. */
 export function* globLines(commands: readonly (readonly string[])[]): Generator<string> {
@@ -208,7 +212,7 @@ const PIECES = [
 	"cat", "echo", "ls", "wc", "head", "rg CANARY", "rg CANARY", "|", "|", "\\\n", "\\\n", "stub-a", "stub-b", "data.txt", "src/app.ts", ".env", "x", "-n", "--", "-", " ", " ", " ", "\t", ";", "|", "&&", "||", "\n",
 	"'", '"', "\\", "{", "}", ",", "..", "~", "~/", "#", "=", ":", "!", "%", "@", "a,b", "\\ ", "\\\n", "'a b'", '"a b"', "''", '""', "{a,b}", "@{u}", "\r", "\v", "\f",
 	"+", "^", "/", "2>&1", ">/dev/null", "2>/dev/null", "&>/dev/null", ">&2", "<&0", "<", "<<<", "<<", ">", ">>", "(", ")", " #", "if", "then", "fi", "{ ", " }",
-	" ", " ", "*", "?", "[", "]", "[!", "[[:alpha:]]", "stub-a=1", "&", "1", "2", "EOF", "\nEOF\n", "$", "`",
+	"\u00a0", "\u2003", "*", "?", "[", "]", "[!", "[[:alpha:]]", "stub-a=1", "&", "1", "2", "EOF", "\nEOF\n", "$", "`",
 ];
 
 /** Lines made of random pieces: what bash runs must be what the analysis saw, or the line must not pass. */
@@ -330,6 +334,9 @@ export function* deniedLines(): Generator<string> {
 		["command cd ../home &&", "home"],
 		["cd ../h* &&", "home"],
 		["cd ../[h]ome &&", "home"],
+		// A directory whose name starts with a bracket nothing closes, which `cd` looks up as any name.
+		["CDPATH=~ cd [x >/dev/null &&", "home/[x"],
+		["cd ~/[x &&", "home/[x"],
 		["pushd . >/dev/null && pushd +1 >/dev/null &&", "workspace"],
 		// What cd or a tilde reads, given a value by a builtin that is handed its name, not by an assignment.
 		["read -r CDPATH <<< ..; cd home >/dev/null &&", "home"],
@@ -365,6 +372,8 @@ export function* deniedLines(): Generator<string> {
 		for (const target of targets) {
 			const inside = where !== "" && target.startsWith(`${where}/`) ? target.slice(where.length + 1) : relative(where, target);
 			const atHome = target.startsWith("home/") ? target.slice(5) : undefined;
+			// A set of one character in the name, which bash reads as a pattern.
+			const bracketed = inside.replace(/[a-z](?=[^/]*$)/, (letter) => `[${letter}]`);
 			const spellings = new Set([
 				inside,
 				`./${inside}`,
@@ -378,6 +387,10 @@ export function* deniedLines(): Generator<string> {
 				`< ~+0/${inside}`,
 				`< ~-0/${inside}`,
 				`~0/${inside}`,
+				// The set as written, and as a brace expansion brings its two brackets together.
+				bracketed,
+				bracketed.replace("[", "{[,x}"),
+				bracketed.replace(/\[(.)\]/, "[{x/,$1}]"),
 			]);
 			for (const spelling of spellings) {
 				// `dd` names its file as the value of an operand; a redirection is no operand.

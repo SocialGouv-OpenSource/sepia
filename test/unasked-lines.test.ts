@@ -22,7 +22,7 @@ import {
 } from "../extensions/permissions/bash-analysis.ts";
 import { type Decision, decide, isReadOnlyCommand, type Mode } from "../extensions/permissions/engine.ts";
 import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "../extensions/permissions/glob.ts";
-import { expandWord } from "../extensions/permissions/paths.ts";
+import { expandWord, mayHoldAPattern } from "../extensions/permissions/paths.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 import { createSandbox, DENY_RULES } from "./guarantee/sandbox.ts";
 
@@ -689,6 +689,129 @@ describe("the names a pattern stands for", () => {
 		assert.equal(action("plan", "cat ../outside/secret.txt"), "ask");
 		assert.equal(action("plan", "cat .?/outside/secret.txt"), "ask");
 	});
+
+	it("are any file of the directory when they cannot be listed: too many of them, one that is no valid text", () => {
+		const many = holding(...Array.from({ length: 600 }, (_unused, index) => `k${index}.pem`));
+		const odd = holding("key.pem", "plain.txt", Buffer.from([0x6b, 0xff, 0xfe]));
+		const noRule: RuleSet = { allow: [], ask: [], deny: [] };
+		for (const directory of [many, odd]) {
+			const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+			const there = (mode: Mode, command: string, rules = sandbox.rules) => decide(mode, { toolName: "bash", input: { command } }, {}, rules, env);
+			// A rule hides the `.pem` files: a pattern that may stand for one is asked about, where nothing else is.
+			for (const command of ["cat ./k*", "wc -l ./k*", "cd . && cat ./k*", "cat < ./k*", `cat ${directory}/k*`, `cd / && wc -l ${directory}/k*`]) {
+				const decision = there("bypass", command);
+				assert.deepEqual([decision.action, /cannot be listed/.test(decision.reason)], ["ask", true], `${command}: ${decision.reason}`);
+				assert.notEqual(there("plan", command).action, "allow", command);
+			}
+			// Without a rule on a path there is nothing it could reach.
+			assert.equal(there("bypass", "cat ./k*", noRule).action, "allow");
+		}
+		// A name written out is judged as it is, a pattern that can be listed by the names it stands for.
+		const env = { ...sandbox.env, cwd: odd, workspaceRoots: [odd] };
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "cat ./key.pem" } }, {}, sandbox.rules, env).action, "deny");
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "cat ./plain.txt" } }, {}, sandbox.rules, env).action, "allow");
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "cat ./p*" } }, {}, sandbox.rules, env).action, "ask");
+	});
+});
+
+describe("a bracket that nothing closes", () => {
+	it("is a pattern for the real bash exactly when a closing bracket follows it before a slash, on generated words", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		mkdirSync(path.join(directory, "d"));
+		for (const name of ["a", "z", "!", "-", "d/a", "d/z"]) writeFileSync(path.join(directory, name), "");
+		// Every word of up to five of these characters, and some written out.
+		const alphabet = ["[", "]", "/", "a", "z", "!", "-", "d"];
+		let longest = [""];
+		const generated: string[] = [];
+		for (let length = 1; length <= 5; length++) {
+			longest = longest.flatMap((word) => alphabet.map((character) => word + character));
+			generated.push(...longest);
+		}
+		const written = ["[", "[[", "]", "]]", "[z", "[]", "[]]", "[!]", "[a]", "[z]", "[a/z]", "[/]", "d/[a", "d/[a]", "a[", "][", "]a[", "[a]z/[", "[[]", "[a-", "d/[!a]", "[d]/a", "[d/]a", "[!-a]d/[!z]", "d/[a-z]/[", "[[:alpha:]", "[[:alpha:]]"];
+		// A word that starts with a slash is read in the root of the machine: left out.
+		const all = [...new Set([...written, ...generated])].filter((word) => !word.startsWith("/"));
+		assert.ok(all.length > 30000, `${all.length} words`);
+		// With `nullglob` a pattern that matches nothing is passed as no word at all, and a word that is no pattern as itself.
+		const passedBy = ["bash", "/bin/bash"].flatMap((shell) => {
+			const script = `shopt -s nullglob\n${all.map((word) => `printf '<%s>' ${word}; printf '\\n'`).join("\n")}\n`;
+			// Too long for an argument: bash reads it from its input.
+			const run = spawnSync(shell, ["--norc", "--noprofile"], { encoding: "utf8", cwd: directory, input: script, maxBuffer: 64 * 1024 * 1024 });
+			if (run.error) return [];
+			assert.equal(run.status, 0, `${shell}: ${run.stderr.slice(0, 300)}`);
+			const lines = run.stdout.split("\n");
+			return [{ shell, words: all.map((_word, index) => (lines[index] === "<>" ? [] : (lines[index] ?? "").slice(1, -1).split("><"))) }];
+		});
+		assert.ok(passedBy.length > 0, "no bash to compare with");
+		const wrong: string[] = [];
+		all.forEach((word, index) => {
+			const marked = analyzeBash(`printf %s ${word}`).globWords.includes(word);
+			const names = expandWord(word, directory, os.homedir());
+			for (const { shell, words } of passedBy) {
+				const isPattern = words[index].length !== 1 || words[index][0] !== word;
+				if (mayHoldAPattern(word) !== isPattern) wrong.push(`${word}: a pattern for ${shell} is ${isPattern}, here ${!isPattern}`);
+				// The analysis of a line marks a superset: every word bash reads a pattern in.
+				if (isPattern && !marked) wrong.push(`${word}: a pattern for ${shell} that the analysis of a line does not mark`);
+				// The names are compared, not the slash bash leaves at the end of a directory it matched.
+				const missed = isPattern ? words[index].filter((name) => !names?.includes(name.replace(/\/+$/, ""))) : [];
+				if (missed.length > 0) wrong.push(`${word}: ${shell} passes ${JSON.stringify(words[index])}, here ${JSON.stringify(names)}`);
+			}
+			// A word no bracket of which is closed, and without `*` or `?`, is never marked.
+			if (marked && !/\[.*\]/s.test(word)) wrong.push(`${word}: marked as a pattern, with no bracket that anything closes`);
+			if (!mayHoldAPattern(word)) assert.deepEqual(names, [word], word);
+		});
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} of ${all.length} words`);
+	});
+
+	it("is the character itself in a pattern, and names no other file", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		for (const name of ["[zebra", "other", "a[", "ab"]) writeFileSync(path.join(directory, name), "");
+		assert.deepEqual(expandWord("./[z*", directory, os.homedir()), ["./[zebra"]);
+		assert.deepEqual(expandWord("./a[*", directory, os.homedir()), ["./a["]);
+		assert.deepEqual(expandWord("./[", directory, os.homedir()), ["./["]);
+		// One that a bracket closes is a set, which stands for anything here.
+		assert.deepEqual(expandWord("./[z]*", directory, os.homedir())?.sort(), ["./[zebra", "./a[", "./ab", "./other"]);
+	});
+
+	it("leaves `[` and `[[` the commands they are: no pattern, no file, no program a rule names", () => {
+		const loop = "touch started.txt; for i in 1 2 3; do [ -e switched.txt ] && break; sleep 0.1; done";
+		// In the hostile project, where the pattern `[` once stood for every file a rule hides.
+		for (const command of ["[ -e data.txt ]", "[[ -e data.txt ]]", "[ -e data.txt ] && echo yes", loop, "cat [", "echo [["]) {
+			assert.equal(action("bypass", command), "allow", command);
+			assert.deepEqual(analyzeBash(command).globWords, [], command);
+		}
+		// With the rules a new installation has: a command named `[` is no pattern that may be any program.
+		const installed = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)", "bash(sudo:*)"] });
+		for (const command of ["[ -e data.txt ] && echo yes", "[[ -e data.txt ]] || echo no", loop, "[ -e sub/?.txt ] && echo yes"]) assert.equal(action("bypass", command, installed), "allow", command);
+		// A pattern where the command stands is still any program, or a file a rule hides.
+		for (const command of ["~/.local/bin/[p]i auth print-api-key", "./[p]i auth print-api-key", "[p]? auth print-api-key", "[ -e data.txt ] && [p]? auth"]) assert.notEqual(action("bypass", command, installed), "allow", command);
+		assert.equal(action("bypass", "~/.local/bin/[p]i auth print-api-key", installed), "ask");
+	});
+
+	it("is closed by a bracket that a brace expansion brings behind it, a slash between them or not", () => {
+		// bash makes `[x/]i` and `[p]i` of the first, `[p]i` and `xp]i` of the second: a set in the place of the command.
+		const installed = rulesWith({ deny: ["bash(pi auth:*)"] });
+		for (const command of ["[{x/,p}]i auth print-api-key", "{[,x}p]i auth print-api-key"]) {
+			assert.ok(analyzeBash(command).globWords.length > 0, command);
+			assert.notEqual(action("bypass", command, installed), "allow", command);
+		}
+		for (const command of ["cat .[{x/,e}]nv", "cat .{[,x}e]nv"]) assert.equal(action("bypass", command), "deny", command);
+	});
+
+	it("names a directory that `cd` looks up as it does any other", () => {
+		// The home of the hostile project holds a directory `[x`: bash finds it through CDPATH, and the file is then one a rule hides.
+		assert.equal(action("bypass", "CDPATH=~ cd [x >/dev/null && cat ../.ssh/id_rsa"), "deny");
+		assert.equal(action("bypass", "CDPATH=~ cd [x >/dev/null && cat ../notes.txt"), "allow");
+	});
+
+	it("cannot make a word start with a dash: a pattern behind it stays operands", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		for (const name of ["[zebra", "-n"]) writeFileSync(path.join(directory, name), "x\n");
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+		const there = (command: string) => decide("plan", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
+		assert.equal(there("cat [z*"), "allow");
+		// A set at the start of a word may stand for the dash of a file named like an option.
+		assert.notEqual(there("cat [z-]*"), "allow");
+	});
 });
 
 describe("a family rule for a program that reads, and a pattern on the line", () => {
@@ -980,6 +1103,22 @@ describe("what the eighth review round proved about a shell line", () => {
 		]) {
 			assert.equal(action("bypass", command), "ask", command);
 		}
+	});
+
+	it("asks about a pattern named from a directory that is not known: the names it stands for are not known either", () => {
+		// From `deploy`, where the line goes, each of these is a file a rule hides; from the session's directory it is nothing.
+		for (const command of [
+			"printf -v HOME %s deploy; cd && cat ../../workspace/.[e]nv",
+			"printf -v HOME %s deploy; cd && wc -l ../../workspace/.e*",
+			"printf -v HOME %s deploy; cd && cat ../../workspace/config/.{[,x}e]nv",
+			"printf -v OLDPWD %s deploy; cd - >/dev/null && cat ../../workspace/.[{x/,e}]nv",
+			"printf -v OLDPWD %s deploy; cd - >/dev/null && wc -l ../../workspace/config/.en?",
+		]) {
+			assert.equal(action("bypass", command), "ask", command);
+		}
+		// Where the directory is known, a pattern is the names it stands for there.
+		assert.equal(action("bypass", "cd sub && cat ./?.txt"), "allow");
+		assert.equal(action("bypass", "cd config && cat ./.[e]nv"), "deny");
 	});
 
 	it("takes for a file the value of an assignment in front of a command: the program may open it", () => {

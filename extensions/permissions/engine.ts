@@ -39,7 +39,7 @@ import {
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
 import { namesAProgramGitStarts, programGitStarts, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
-import { expandWord, isInside, type Location, physicalPath, shellPath, shellPaths } from "./paths.ts";
+import { expandWord, isInside, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
 	FAMILIES_ALWAYS_ALLOW_OFFERS as PREFIX_RULE_OK,
@@ -127,6 +127,8 @@ interface BashFacts {
 	unknownDirectory: boolean;
 	/** A word of the line starts with a tilde that bash turns into a directory this cannot name. */
 	unknownPlace: boolean;
+	/** A pattern of the line stands for names that cannot be listed: too many of them, or one that is no valid text. */
+	unlistedPattern: boolean;
 	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
 	foreignGit: boolean;
 	/** Why the repository git finds by itself may make it run something else, when that is the case. */
@@ -170,15 +172,18 @@ const MAX_DIRECTORIES = 16;
 
 /**
  * Where a shell word may lead from a directory: the place it names as written and, when it
- * holds a glob, every file the shell may expand it to. An expansion too large to list gives an
- * unknown location.
+ * holds a glob, every file the shell may expand it to. An expansion that cannot be listed
+ * gives an unknown location and is told to `unlisted`: the word may then be any file.
  */
-function locations(arg: string, cwd: string, home: string, hidden = false): Location[] {
+function locations(arg: string, cwd: string, home: string, hidden = false, unlisted?: () => void): Location[] {
 	// Every place the word may name: a tilde at its start has more than one reading.
 	const places = (word: string): Location[] => (shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => ({ lexical: path.resolve(written), physical: physicalPath(written) }));
-	if (!/[*?[]/.test(arg)) return places(arg);
+	if (!mayHoldAPattern(arg)) return places(arg);
 	const expanded = expandWord(arg, cwd, home, hidden);
-	if (expanded === undefined) return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
+	if (expanded === undefined) {
+		unlisted?.();
+		return [{ lexical: path.resolve(shellPath(arg, cwd, home)), physical: undefined }];
+	}
 	return [...places(arg), ...expanded.flatMap(places)];
 }
 
@@ -190,8 +195,8 @@ function isDirectory(target: string): boolean {
 	}
 }
 
-/** Whether a word starts with a glob character or a dash: what it expands to may start with a dash. */
-const startsWithGlob = (word: string): boolean => /^[*?[-]/.test(word);
+/** Whether a word starts with a dash or with what bash may read as a pattern: what it expands to may start with a dash. */
+const startsWithGlob = (word: string): boolean => /^(?:[*?-]|\[[^/]*\])/.test(word);
 
 /**
  * The words bash hands a program: each word that holds an unquoted glob replaced by the file
@@ -250,7 +255,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		// What a variable or a substitution names is not on the line: as for any path, it is
 		// left to what the line shows. A pattern names the directories it matches.
 		if (/[$`]/.test(target)) return;
-		if (/[*?[]/.test(target)) {
+		if (mayHoldAPattern(target)) {
 			for (const from of [...known]) {
 				const names = expandWord(target, from, env.home);
 				if (names === undefined) unknown = true;
@@ -261,7 +266,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		add(target);
 		if (/^(?:[/~]|\.\.?(?:\/|$))/.test(target)) return;
 		for (const value of searchPath) {
-			if (/[$`*?[]/.test(value)) unknown = true;
+			if (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;
 			else {
 				// bash expands a tilde at the start of each entry: one it turns into a place this cannot name leads nowhere known.
 				for (const entry of value.split(":")) {
@@ -307,7 +312,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		if (forms.length > 1) {
 			for (const word of words) {
 				const value = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
-				if (value === "" || value.startsWith("-") || /[$`*?[]/.test(value)) continue;
+				if (value === "" || value.startsWith("-") || /[$`]/.test(value) || mayHoldAPattern(value)) continue;
 				if ([...known].some((from) => isDirectory(physicalPath(shellPath(value, from, env.home)) ?? ""))) add(value);
 			}
 		}
@@ -501,7 +506,11 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		looked = true;
 		return foreign === undefined;
 	};
-	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden)));
+	let unlistedPattern = false;
+	const noteUnlisted = () => {
+		unlistedPattern = true;
+	};
+	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden, noteUnlisted)));
 	const segments = lineSegments.map((words, index): SegmentFacts => {
 		// A pattern is the names it stands for in the directory the command runs in: on a line
 		// that goes somewhere else first, those are not the names listed from here.
@@ -554,6 +563,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
 		unknownPlace: leadsToAnUnknownPlace(analysis, env),
+		unlistedPattern,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
 		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined)),
 		foreignProgram: gitLine ? directories.known.map(programGitStarts).find((key) => key !== undefined) : undefined,
@@ -597,17 +607,19 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
 }
 
 /**
- * A deny rule a line may meet when the directory it runs in is not known: one of its relative
- * paths, taken from somewhere else, would be a file the rule covers.
+ * A deny rule a line may meet when what it names cannot be established: the directory it runs
+ * in is not known, and one of its relative paths, taken from somewhere else, would be a file
+ * the rule covers; or a pattern of the line stands for names that cannot be listed.
  */
 function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
-	if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;
+	if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;
 	const relative = [...facts.segments.flatMap((segment) => segment.relative), ...facts.relativeRedirected];
 	return rules.find((rule) => {
 		const pattern = rule.pattern;
 		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);
-		// A word that leads to a place this cannot name may be under any rule on a path.
-		return pattern !== undefined && applies && (facts.unknownPlace || relative.some((arg) => pathRuleMayMatch(pattern, arg, env)));
+		// A word that leads to a place this cannot name may be under any rule on a path. So may a
+		// pattern whose names cannot be listed, and one named from a directory that is not known.
+		return pattern !== undefined && applies && (facts.unknownPlace || facts.unlistedPattern || relative.some((arg) => mayHoldAPattern(arg) || pathRuleMayMatch(pattern, arg, env)));
 	});
 }
 
@@ -738,7 +750,11 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	}
 	const elsewhere = bash && bashPathMayBeDenied(bash, rules.deny, env);
 	if (elsewhere) {
-		const why = bash?.unknownPlace ? "where a word of the line leads cannot be read off it" : "the directory the command runs in cannot be read off the line";
+		const why = bash?.unknownPlace
+			? "where a word of the line leads cannot be read off it"
+			: bash?.unlistedPattern
+				? "the names a pattern of the line stands for cannot be listed"
+				: "the directory the command runs in cannot be read off the line";
 		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
 	}
 
