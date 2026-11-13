@@ -4328,5 +4328,49 @@
 		"find": "\tif (read?.comments) {",
 		"replace": "\tif (false) {",
 		"expect": "reads the files of an agent directory as pi reads them"
+	},
+	{
+		"name": "the judge's request names no session",
+		"file": "extensions/permissions/classifier.ts",
+		"find": "{ signal, maxTokens: REPLY_TOKENS, sessionId, disableContinuation: true },",
+		"replace": "{ signal, maxTokens: REPLY_TOKENS, disableContinuation: true },",
+		"expect": "lets the classifier allow routine commands and block dangerous ones, without asking",
+		"tests": [
+			"test/e2e/permissions.e2e.ts"
+		]
+	},
+	{
+		"name": "the judge's exchange becomes the thread of the conversation",
+		"file": "extensions/permissions/classifier.ts",
+		"find": "{ signal, maxTokens: REPLY_TOKENS, sessionId, disableContinuation: true },",
+		"replace": "{ signal, maxTokens: REPLY_TOKENS, sessionId },",
+		"expect": "lets the classifier allow routine commands and block dangerous ones, without asking",
+		"tests": [
+			"test/e2e/permissions.e2e.ts"
+		]
+	},
+	{
+		"name": "the judge is given room for a verdict and none for its reasoning",
+		"file": "extensions/permissions/classifier.ts",
+		"find": "const REPLY_TOKENS = 4096;",
+		"replace": "const REPLY_TOKENS = 400;",
+		"expect": "lets the classifier allow routine commands and block dangerous ones, without asking",
+		"tests": [
+			"test/e2e/permissions.e2e.ts"
+		]
+	},
+	{
+		"name": "a title that is never closed is the rest of the page",
+		"file": "extensions/web/html.ts",
+		"find": "\tif (end === -1) return undefined;\n",
+		"replace": "",
+		"expect": "keeps the title a page gives itself"
+	},
+	{
+		"name": "a title of any length is a line of the result",
+		"file": "extensions/web/html.ts",
+		"find": ".slice(0, LONGEST_TITLE);",
+		"replace": ";",
+		"expect": "keeps the title a page gives itself"
 	}
 ]

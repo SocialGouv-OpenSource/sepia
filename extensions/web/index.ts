@@ -9,7 +9,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { htmlToText, parseDuckDuckGoResults } from "./html.ts";
+import { htmlToText, pageTitle, parseDuckDuckGoResults } from "./html.ts";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; pi-claw/0.1; +https://pi.dev)";
 const FETCH_TIMEOUT_MS = 30_000;
@@ -131,12 +131,14 @@ export default function (pi: ExtensionAPI) {
 				};
 			}
 			const { body, contentType, finalUrl } = page;
-			const text = contentType.includes("html") || /^\s*<(!doctype|html)/i.test(body) ? htmlToText(body, finalUrl) : body;
+			const html = contentType.includes("html") || /^\s*<(!doctype|html)/i.test(body);
+			const text = html ? htmlToText(body, finalUrl) : body;
+			const title = html ? pageTitle(body) : undefined;
 			const limit = Math.max(1000, Math.floor(params.maxChars ?? DEFAULT_MAX_CHARS));
 			const clipped = text.length > limit;
 			const content = clipped ? `${text.slice(0, limit)}\n\n[Truncated: ${text.length - limit} more characters. Pass a larger maxChars to read on.]` : text;
 			return {
-				content: [{ type: "text", text: `Source: ${finalUrl}\n\n${content || "(empty response)"}` }],
+				content: [{ type: "text", text: `Source: ${finalUrl}\n${title === undefined ? "" : `Title: ${title}\n`}\n${content || "(empty response)"}` }],
 				details: { url: finalUrl, characters: text.length, truncated: clipped } satisfies FetchDetails as FetchDetails,
 			};
 		},

@@ -32,6 +32,25 @@ function stripTags(html: string): string {
 	return decodeEntities(html.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
 }
 
+/** A title longer than this is cut: it is a line of the result, not the page. */
+const LONGEST_TITLE = 200;
+
+/**
+ * The title a document gives itself, on one line; undefined when it has none. The head of a
+ * document is left out of its text, and the title with it: a page may say what it is nowhere
+ * else. Looked up once, from the first `<title`, so that a page cannot make the search long.
+ */
+export function pageTitle(html: string): string | undefined {
+	const lower = html.toLowerCase();
+	const open = lower.indexOf("<title");
+	if (open === -1) return undefined;
+	const start = lower.indexOf(">", open);
+	const end = start === -1 ? -1 : lower.indexOf("</title", start);
+	if (end === -1) return undefined;
+	const title = stripTags(html.slice(start + 1, end)).slice(0, LONGEST_TITLE);
+	return title === "" ? undefined : title;
+}
+
 /** Convert an HTML document to markdown-flavoured text: headings, links, lists and code survive. */
 export function htmlToText(html: string, baseUrl?: string): string {
 	const absolute = (href: string): string => {

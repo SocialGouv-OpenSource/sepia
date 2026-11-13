@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { loadConfig, userConfigPath } from "../extensions/permissions/config.ts";
 import { MODE_FILE, publishMode } from "../extensions/shared/state.ts";
-import { htmlToText, parseDuckDuckGoResults } from "../extensions/web/html.ts";
+import { htmlToText, pageTitle, parseDuckDuckGoResults } from "../extensions/web/html.ts";
 import {
 	createTeamDir,
 	isValidMemberName,
@@ -318,6 +318,19 @@ describe("applying the defaults to an agent directory", () => {
 });
 
 describe("web text extraction", () => {
+	it("keeps the title a page gives itself, which is nowhere in its text when the page has no heading", () => {
+		assert.equal(pageTitle("<!doctype html><html lang=en><head><meta charset=utf-8><title>Example Domain</title></head><body><p>This domain is for use in documentation examples.</p></body></html>"), "Example Domain");
+		assert.equal(pageTitle('<HEAD><TITLE lang="fr">Guide &amp;\n  notes <b>2</b></TITLE></HEAD>'), "Guide & notes 2");
+		// None, an empty one, one that is never closed: no title. A long one is cut.
+		for (const html of ["<html><body><p>text</p></body></html>", "<title>  </title>", "<title>never closed <p>text"]) assert.equal(pageTitle(html), undefined, html);
+		assert.equal(pageTitle(`<title>${"x".repeat(5000)}</title>`)?.length, 200);
+		// The first one is the document's; the search does not start again from each of a million others.
+		const started = Date.now();
+		assert.equal(pageTitle(`<title>first</title>${"<title".repeat(1_000_000)}`), "first");
+		assert.equal(pageTitle("<title".repeat(1_000_000)), undefined);
+		assert.ok(Date.now() - started < 2000);
+	});
+
 	it("turns a page into readable text and drops scripts and styles", () => {
 		const html = `<html><head><title>T</title><style>p{color:red}</style></head><body>
 			<script>alert("x")</script>

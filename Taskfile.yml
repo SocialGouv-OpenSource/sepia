@@ -58,6 +58,11 @@ tasks:
     cmds:
       - node --test --test-concurrency=4 "test/e2e/*.e2e.ts"
 
+  test:real:
+    desc: Sessions against a real model - needs a provider's credentials in the environment and spends a little quota (REAL_MODEL=provider/id, scenario names after --); not part of check
+    cmds:
+      - node test/real/sessions.ts {{.CLI_ARGS}}
+
   mutate:
     desc: Mutation check - plant each defect of test/mutations.mjs and require its test to fail (optional name filter after --)
     cmds:

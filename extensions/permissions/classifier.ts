@@ -73,11 +73,19 @@ async function askTypedClassifier(
 	};
 }
 
+/**
+ * Room for the reply of a model that reasons before it answers: the verdict is a line, the
+ * reasoning in front of it is not, and a reply cut short is no verdict. The time a verdict
+ * may take is bounded elsewhere.
+ */
+const REPLY_TOKENS = 4096;
+
 async function askChatModel(
 	registry: Registry,
 	model: NonNullable<ReturnType<Registry["find"]>>,
 	input: ClassifierInput,
 	signal: AbortSignal,
+	sessionId: string,
 ): Promise<Attempt> {
 	const reply = await registry
 		.streamSimple(
@@ -86,7 +94,10 @@ async function askChatModel(
 				systemPrompt: CLASSIFIER_POLICY,
 				messages: [{ role: "user", content: renderClassifierPrompt(input), timestamp: Date.now() }],
 			},
-			{ signal, maxTokens: 400 },
+			// The request names its session, as every request pi makes for it does: a gateway that
+			// routes by conversation refuses one that does not. It is no turn of that conversation:
+			// a provider that keeps the thread on its side must not take the judge's exchange for it.
+			{ signal, maxTokens: REPLY_TOKENS, sessionId, disableContinuation: true },
 		)
 		.result();
 	// Only a reply the model finished is a verdict: one cut off at the token limit is not.
@@ -101,6 +112,7 @@ export async function runClassifier(
 	config: ClassifierConfig,
 	input: ClassifierInput,
 ): Promise<ClassifierOutcome> {
+	const sessionId = ctx.sessionManager.getSessionId();
 	const timeout = AbortSignal.timeout(config.timeoutMs);
 	const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
 	const failures: string[] = [];
@@ -137,14 +149,14 @@ export async function runClassifier(
 		if (typed) return typed;
 		const chat = ctx.modelRegistry.find(parsed.provider, parsed.id);
 		if (!chat || !ctx.modelRegistry.hasConfiguredAuth(chat)) continue;
-		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal));
+		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal, sessionId));
 		if (outcome) return outcome;
 	}
 
 	if (config.useSessionModel && ctx.model) {
 		const sessionModel = ctx.model;
 		const label = `${sessionModel.provider}/${sessionModel.id}`;
-		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal));
+		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal, sessionId));
 		if (outcome) return outcome;
 	}
 

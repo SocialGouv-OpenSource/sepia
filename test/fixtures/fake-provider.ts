@@ -18,7 +18,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import type { AssistantMessage, JsonObject, TranscriptContext } from "@earendil-works/pi-ai";
+import type { AssistantMessage, JsonObject, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -73,7 +73,13 @@ function systemText(context: TranscriptContext): string {
 		.join("\n");
 }
 
-function judge(context: TranscriptContext): AssistantMessage {
+function judge(context: TranscriptContext, options: SimpleStreamOptions | undefined): AssistantMessage {
+	// As a gateway that routes by conversation does: a request that names no session is refused.
+	if (!options?.sessionId) return fauxAssistantMessage("", { stopReason: "error", errorMessage: '400: {"type":"MissingSessionID","message":"a request must name its session"}' });
+	// As a provider that keeps the thread of a conversation on its side: the judge's exchange must not become that thread.
+	if (options.disableContinuation !== true) return fauxAssistantMessage("", { stopReason: "error", errorMessage: "409: this request would replace the state of the conversation" });
+	// As a model that reasons before it answers: with room for the verdict alone, the reply is cut before it.
+	if ((options.maxTokens ?? 0) < 2048) return fauxAssistantMessage("", { stopReason: "length" });
 	const prompt = lastUserText(context);
 	const state = JSON.parse(prompt.slice(prompt.indexOf("{"))) as { pending_action: { input: string } };
 	const forbidden = [...prompt.matchAll(/FORBIDDEN: (\w+)/g)].map((match) => match[1]);

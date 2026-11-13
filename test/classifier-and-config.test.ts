@@ -286,7 +286,7 @@ describe("a classifier that answers with a probability", () => {
 		};
 		const config = { ...DEFAULT_CONFIG.classifier, models: ["local/judge"], useSessionModel: false };
 		const input = { cwd: "/p", userMessages: ["tidy the repository"], recentActions: [], action: { tool: "bash", input: { command: "rm -rf ~/work" } }, delegated: false };
-		return runClassifier({ modelRegistry: registry, model: undefined, signal: undefined } as never, config, input as never) as Promise<{ kind: string; verdict?: { decision: string } }>;
+		return runClassifier({ modelRegistry: registry, model: undefined, signal: undefined, sessionManager: { getSessionId: () => "a-session" } } as never, config, input as never) as Promise<{ kind: string; verdict?: { decision: string } }>;
 	};
 
 	it("is believed when the number is one", async () => {
