@@ -4383,15 +4383,15 @@
 	{
 		"name": "an opening bracket alone makes a word a pattern",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
-		"replace": "if (!assigns && (wordHasGlob || wordBrackets.length > 0)) globWords.push(word);",
+		"find": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
+		"replace": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.length > 0)) globWords.push(word);",
 		"expect": "leaves `[` and `[[` the commands they are"
 	},
 	{
 		"name": "a bracket is closed only by one before the next slash of the word as written",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
-		"replace": "if (!assigns && (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at))))) globWords.push(word);",
+		"find": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
+		"replace": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at))))) globWords.push(word);",
 		"expect": "is closed by a bracket that a brace expansion brings behind it"
 	},
 	{
