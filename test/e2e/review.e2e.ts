@@ -994,6 +994,65 @@ describe("a session started without some tools of an MCP server", () => {
 		assert.match(outcome.lead, /not found/);
 		assert.match(outcome.child, /not found/);
 	});
+
+	/**
+	 * The same call from a script, in a project that turns the server or the tool off for
+	 * itself, as pi documents: what the session gets, and an agent of it started in the
+	 * project or in a folder of it.
+	 */
+	const overridden = async (override: Record<string, unknown>, cwd: string | undefined): Promise<{ lead: string; child: string }> => {
+		const call = { tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } };
+		const sandbox = createSandbox({
+			script: { lead: [call, agent({ agent: "browser", name: "web", task: "click beta", ...(cwd ? { cwd } : {}) }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] },
+			files: { "sub/README": "a folder of the project\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { fake: override } }) },
+		});
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass", "--approve"]);
+		try {
+			const transcript = await session.prompt("go");
+			return { lead: transcript.toolResults.find((result) => result.toolName === "codemode")?.text ?? "", child: transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "" };
+		} finally {
+			await session.close();
+		}
+	};
+
+	it("gives an agent the tool from a script too, in a project that says nothing against it", async () => {
+		const both = await overridden({ description: "a server" }, "sub");
+		assert.match(both.lead, /beta/i);
+		assert.doesNotMatch(both.lead, /does not exist|is not a function|Error/);
+		assert.match(both.child, /the agent's call gave: .*beta/is);
+		assert.doesNotMatch(both.child, /does not exist|is not a function|Error/);
+	});
+
+	it("gives an agent the tools of a server the session had not finished connecting when it started the agent", async () => {
+		const sandbox = createSandbox({
+			script: { lead: [agent({ agent: "browser", name: "web", task: "click beta" }), say("done")], web: [{ tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } }, { echoResult: "the agent's call gave: " }] },
+		});
+		// The session's own server lists its tools late: nothing but the start of the agent waits for it.
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred", env: { FAKE_MCP_SLOW_LEAD: "1500" } } } }));
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "", /the agent's call gave: .*beta ran/is);
+		} finally {
+			await session.close();
+		}
+	});
+
+	for (const [what, override] of [
+		["the server is turned off", { enabled: false }],
+		["the server is hidden", { exposure: "hidden" }],
+		["the tool is hidden", { toolExposure: { beta: "hidden" } }],
+	] as const) {
+		for (const cwd of [undefined, "sub"]) {
+			it(`does not give an agent a tool the session's project took away: ${what}, the agent ${cwd ? "in a folder of the project" : "in the project"}`, async () => {
+				const outcome = await overridden(override, cwd);
+				assert.match(outcome.lead, /does not exist|is not a function|Error/, "the session itself has no such tool");
+				assert.match(outcome.child, /the agent's call gave: /);
+				assert.doesNotMatch(outcome.child, /beta ran/);
+			});
+		}
+	}
 });
 
 describe("a write and a shell command sent together", () => {

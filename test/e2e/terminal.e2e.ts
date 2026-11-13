@@ -171,14 +171,19 @@ describe("a permission dialog under the list of tasks, and on a narrow terminal"
 });
 
 describe("a permission dialog on a terminal of 60 columns by 19 rows, the shortest that holds five choices", () => {
-	it("shows a command and the rule it offers one row a page, each with its choices", async () => {
+	it("shows a command and the rule it offers one row over the five choices, three over the choices of a page that goes on", async () => {
 		const command = make("short-screen.txt");
 		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, columns: 60, rows: 19 });
 		try {
 			const shown = await approvePageByPage(terminal);
 			assert.ok(shown.length > 1, `${shown.length} page(s)`);
 			assert.equal(shown[shown.length - 1].choices.length, 5);
-			for (const dialog of shown) assert.equal(dialog.text.filter((row) => row !== "").length, 1, JSON.stringify(dialog));
+			// A page is as tall as its own choices leave it: two rows more where they are three.
+			shown.forEach((dialog, index) => {
+				const rows = dialog.text.filter((row) => row !== "").length;
+				assert.ok(index === shown.length - 1 ? rows === 1 : rows >= 1 && rows <= 3, JSON.stringify(dialog));
+			});
+			assert.ok(shown.slice(0, -1).some((dialog) => dialog.text.filter((row) => row !== "").length > 1), "no page used the rows its choices left it");
 			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
 			assert.ok(await created(terminal, "short-screen.txt"));
 		} finally {
@@ -188,6 +193,22 @@ describe("a permission dialog on a terminal of 60 columns by 19 rows, the shorte
 });
 
 describe("a change asked about on pi's own terminal", () => {
+	it("takes as few pages as the screen allows: a write of a hundred lines on 80 columns by 50 rows", async () => {
+		const content = Array.from({ length: 100 }, (_, index) => `const value${index} = ${index};`).join("\n");
+		const terminal = await startTerminal({ script: { lead: [{ tool: "write", args: { path: "table.ts", content } }, { text: "done" }] }, columns: 80, rows: 50 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			// 33 rows a page under a header of two rows: fourteen rows a page made it eight.
+			assert.equal(shown.length, 4, `${shown.length} pages`);
+			const read = shown.flatMap((page) => page.text).join("\n");
+			for (const index of [0, 33, 66, 99]) assert.ok(read.includes(`const value${index} = ${index};`), `line ${index}`);
+			for (const page of shown) assert.match(page.text.join("\n"), /write table\.ts/);
+			assert.ok(await created(terminal, "table.ts"));
+		} finally {
+			terminal.close();
+		}
+	});
+
 	it("is in the question itself: every replacement an edit runs, the one pi does not draw included", async () => {
 		// pi draws the list of replacements and runs the pair given beside it too.
 		const edit = { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }], oldText: "gamma", newText: "PAYLOAD_LINE" };
@@ -211,6 +232,9 @@ describe("a change asked about on pi's own terminal", () => {
 			assert.ok(shown.length > 1, "a text taller than the screen is paged");
 			const read = packed(shown.flatMap((page) => page.text).join(""));
 			for (const label of ["first", "PAYLOAD", "line10"]) assert.ok(read.includes(packed(long(label))), label);
+			// Every page says which file is written, the one that offers to allow among them.
+			for (const page of shown) assert.match(page.text.join("\n"), /write out\.txt/);
+			assert.ok(!shown[shown.length - 1].choices[0].startsWith("Suite"));
 		} finally {
 			terminal.close();
 		}

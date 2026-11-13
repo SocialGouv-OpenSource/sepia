@@ -13,13 +13,16 @@
  * key to /login.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
+import { readRegularFile } from "./shared/regular-file.ts";
 
 const SCHEMA = "https://pi.dev/schemas/models.schema.json";
 const DISCOVERY_TIMEOUT_MS = 15_000;
+/** The largest models.json read. */
+const LARGEST_MODELS_FILE = 4 << 20;
 
 const API_CHOICES: [label: string, api: string][] = [
 	["openai-completions — Chat Completions (OpenAI, LiteLLM, vLLM, Ollama, LM Studio…)", "openai-completions"],
@@ -43,8 +46,10 @@ function modelsFilePath(): string {
 }
 
 function readModelsFile(file: string): ModelsFile {
-	if (!existsSync(file)) return {};
-	const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+	const read = readRegularFile(file, LARGEST_MODELS_FILE);
+	if ("missing" in read) return {};
+	if (!("text" in read)) throw new Error(`${file}: ${read.detail}`);
+	const parsed: unknown = JSON.parse(read.text);
 	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) throw new Error(`${file}: expected a JSON object`);
 	return parsed as ModelsFile;
 }

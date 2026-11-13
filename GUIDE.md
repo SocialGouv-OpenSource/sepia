@@ -104,9 +104,12 @@ la question d'un subagent arrive entière et est paginée comme les tiennes, de 
 question de l'agent (`ask_user`) ou une confirmation, dont les pages proposent « Suite » ou
 « Annuler ». Dans le terminal de pi, les pages sont mesurées comme il les dessine : lignes
 repliées aux mots, caractères larges, rangées de la raison et des choix comptées, pour que
-les choix restent à l'écran sous ce qu'ils approuvent. Une raison de plus de trois rangées
-(un chemin qui contient des sauts de ligne) est paginée avec la commande, sous un titre
-court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choix tienne en
+les choix restent à l'écran sous ce qu'ils approuvent. Une page est aussi haute que l'écran
+le permet, au-dessus des choix qu'elle propose : plus le terminal est haut, moins il y a de
+pages (une écriture de 100 lignes en prend 4 sur 50 lignes de terminal, 15 sur 24). Chaque
+page d'une écriture ou d'une édition redit dans son en-tête le fichier concerné, y compris
+celle qui propose d'autoriser. Un en-tête de plus de cinq rangées (un chemin qui contient
+des sauts de ligne) est paginé avec le reste, sous un titre court. Il faut un terminal d'au moins 19 lignes pour qu'un dialogue à cinq choix tienne en
 entier : en dessous, agrandis la fenêtre avant de répondre. La liste de tâches affichée
 au-dessus de l'éditeur est retirée le temps d'une question, pour laisser l'écran au
 dialogue, puis revient. Un champ de saisie libre n'est
@@ -150,7 +153,9 @@ pas lui parler.
   skills, le shell, la commande mise devant chaque commande, l'éditeur) ; dans `mcp.json`,
   la ligne de commande de chaque serveur (programme, arguments, variables, dossier de
   travail) et les valeurs que pi exécute quand elles commencent par `!` (un en-tête, une
-  variable, un secret client). Les autres clés ne nomment rien : la description d'un
+  variable, un secret client) ; dans `models.json` et `auth.json`, toute valeur qui commence
+  par `!`, que pi exécute pour obtenir une clé ou un en-tête (`"apiKey": "!outils/cle.sh"`).
+  Les autres clés ne nomment rien : la description d'un
   serveur ou le nom d'un fournisseur ne font pas d'un dossier du projet « la configuration
   de l'agent ». Ce qui est nommé est protégé — un fichier avec le dossier où il se trouve
   et les modules qu'il importe par un chemin relatif, un dossier avec ce qu'il contient et
@@ -165,8 +170,10 @@ pas lui parler.
     programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
     ./serveur`). Seuls les serveurs connus pour travailler sur ce qu'on leur donne (les
     serveurs de fichiers et git de référence, `@modelcontextprotocol/server-filesystem`,
-    `mcp-server-git`) laissent libre le dossier donné après leur nom. Avec un autre
-    serveur, les éditions dans ce dossier te reviennent ;
+    `mcp-server-git`) laissent libre le dossier donné après leur nom, lancés tels quels ou
+    par `npx -y`, `uvx`… sans autre option : avec `npx -p paquet node ./serveur` ou
+    `uvx --from paquet python ./serveur`, ce qui démarre est la ligne qui suit, et le
+    dossier est protégé. Avec un autre serveur, les éditions dans ce dossier te reviennent ;
   - quand un serveur lance le projet lui-même (`node .`, `go run .`), seuls ses points
     d'entrée et ce qu'ils importent par un chemin relatif sont protégés : le reste du
     projet ne peut pas l'être sans tout te demander ;
@@ -174,7 +181,12 @@ pas lui parler.
     greffons lus dans un dossier, et les modules qu'un langage nomme autrement que par un
     chemin relatif (les paquets Go ou Python du reste du projet). Si ton serveur charge du
     code depuis un dossier du projet, ajoute une règle `ask` sur ce dossier
-    (`edit(greffons/**)`).
+    (`edit(greffons/**)`) ;
+  - dans un dépôt à plusieurs projets, le dossier `.pi/` d'un sous-projet est protégé comme
+    tout `.pi/`, mais ce que sa configuration nomme ne l'est que dans une session lancée
+    depuis ce sous-projet : depuis la racine, pi ne lit pas cette configuration, et
+    pi-claw non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
+    ajoute une règle `ask` sur le code que `paquets/api/.pi/` fait démarrer.
 - Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
@@ -429,9 +441,12 @@ nomme rien le laisse sans outils. `/agents` signale ces définitions, les noms d
 inconnus et les fichiers illisibles (qui n'empêchent plus pi de démarrer).
 
 Un subagent reste dans le cadre de la session : son répertoire de travail est dans le projet,
-il n'a aucun outil que la session n'a pas (les outils de serveurs MCP que tu as écartés au
-lancement, par `--exclude-tools` ou par une liste `--tools` qui en nomme certains, le sont
-aussi pour un agent qui se connecte lui-même à ces serveurs), il applique les règles du projet, et si tu durcis le
+il n'a aucun outil que la session n'a pas (un agent qui se connecte lui-même aux serveurs
+MCP ne garde de leurs outils que ceux que la session peut appeler à ce moment-là, nommés un
+à un : ce que tu as écarté au lancement par `--exclude-tools` ou `--tools`, un serveur que
+le `.pi/mcp.json` du projet coupe ou cache, un outil qu'il cache, ne lui reviennent pas,
+qu'il travaille dans le projet ou dans un de ses dossiers ; si la session n'atteint aucun
+outil MCP, l'agent ne se connecte à aucun serveur), il applique les règles du projet, et si tu durcis le
 mode en cours de route il le suit aussitôt, même lancé en arrière-plan : dès son appel
 suivant, et sans qu'un changement déjà autorisé reste en attente derrière une question
 (l'appel qui demande ton accord est alors renvoyé à l'agent, qui le repose seul). S'il ne peut plus lire

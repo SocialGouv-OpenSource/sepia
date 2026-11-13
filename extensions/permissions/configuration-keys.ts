@@ -45,5 +45,20 @@ export const SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS: readonly string[] = [
 	"mcp-server-git",
 ];
 
-/** Programs that fetch a package by its name and start it: the word after their options is that package. */
+/** Programs that fetch a package by its name and start it: the word after their flags is that package. */
 export const PACKAGE_RUNNERS: readonly string[] = ["npx", "bunx", "pnpx", "uvx", "pipx"];
+
+/**
+ * The flags of those programs that take no value. Any other option in front of the package may
+ * take the next word for its value (`-p`, `--package`, `--from`, `--spec`): what follows is then
+ * a command line of its own, and the package is not what is started.
+ */
+export const RUNNER_FLAGS: readonly string[] = ["-y", "--yes", "-q", "--quiet"];
+
+/**
+ * The files of the agent directory in which pi runs a value as a shell command when it starts
+ * with `!`: the key and the headers of a provider or a model, a stored credential. The
+ * settings and the MCP servers have such values too, read by key above.
+ * `test/named-code.test.ts` holds the list against the modules of pi that run such a value.
+ */
+export const FILES_WITH_COMMAND_VALUES: readonly string[] = ["models.json", "auth.json"];

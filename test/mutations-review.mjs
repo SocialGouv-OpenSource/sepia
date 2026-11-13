@@ -104,8 +104,8 @@ export const reviewMutations = [
 	{
 		name: "a line of a command passes for a line of the dialog",
 		file: permissions,
-		find: "	if (call.toolName === \"bash\") return `$ ${visible(String(call.input.command ?? \"\"))}`;",
-		replace: "	if (call.toolName === \"bash\") return `$ ${String(call.input.command ?? \"\")}`;",
+		find: "	if (call.toolName === \"bash\") return { what: `$ ${visible(String(call.input.command ?? \"\"))}`, change: \"\" };",
+		replace: "	if (call.toolName === \"bash\") return { what: `$ ${String(call.input.command ?? \"\")}`, change: \"\" };",
 		expect: "marks each line break of a command",
 	},
 	{

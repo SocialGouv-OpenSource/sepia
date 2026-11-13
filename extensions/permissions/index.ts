@@ -28,7 +28,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -45,9 +45,10 @@ import {
 	userConfigPath,
 } from "./config.ts";
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
-import { PACKAGE_RUNNERS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
+import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { withoutDeniedLines } from "./grep-filter.ts";
 import { readJsonFile } from "./json-file.ts";
+import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 
@@ -119,6 +120,10 @@ const ASKED_BEHIND_AN_UNASKED_CHANGE =
 const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
 /** How many modules are followed from one that a setting names. */
 const MAX_IMPORTED_MODULES = 200;
+/** The largest module read for what it imports. */
+const LARGEST_MODULE = 4 << 20;
+/** The mode file of a team holds one word. */
+const LONGEST_MODE_FILE = 64;
 
 /** A settings or MCP file larger than this is not one a person or a tool wrote: it is not read, and the session does not start. */
 const LARGEST_CONFIGURATION = 4 << 20;
@@ -160,15 +165,20 @@ function changeDetail(call: ToolCall): string {
  * there is not for certain what runs. The question carries the change itself.
  */
 export function describeCall(call: ToolCall, cwd: string): string {
-	if (call.toolName === "bash") return `$ ${visible(String(call.input.command ?? ""))}`;
+	const { what, change } = partsOfCall(call, cwd);
+	return `${what}${change}`;
+}
+
+/** The call in two parts: what is called on what, and the change it makes when it makes one, which starts on a line of its own. */
+export function partsOfCall(call: ToolCall, cwd: string): { what: string; change: string } {
+	if (call.toolName === "bash") return { what: `$ ${visible(String(call.input.command ?? ""))}`, change: "" };
 	if (typeof call.input.path === "string") {
 		// Show where the path leads when that is not what it says: a link, a file URL, `..`.
 		const reached = targetLocation(call, cwd, os.homedir())?.physical;
 		const written = path.resolve(cwd, call.input.path);
-		const where = `${call.toolName} ${visible(call.input.path)}${reached && reached !== written ? ` → ${visible(reached)}` : ""}`;
-		return `${where}${changeDetail(call)}`;
+		return { what: `${call.toolName} ${visible(call.input.path)}${reached && reached !== written ? ` → ${visible(reached)}` : ""}`, change: changeDetail(call) };
 	}
-	return `${call.toolName} ${visible(JSON.stringify(call.input))}`;
+	return { what: `${call.toolName} ${visible(JSON.stringify(call.input))}`, change: "" };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -188,13 +198,9 @@ function realOrSelf(target: string): string {
 function followedMode(): Mode {
 	const teamDir = process.env[ENV_TEAM_DIR];
 	if (!teamDir) return "plan";
-	try {
-		const value = readFileSync(path.join(teamDir, MODE_FILE), "utf8").trim();
-		return isMode(value) ? value : "plan";
-	} catch {
-		// Missing, unreadable or replaced by something else: nothing valid to follow.
-		return "plan";
-	}
+	// Missing, unreadable or replaced by something else (every agent of the team may write there): nothing valid to follow.
+	const value = textOfRegularFile(path.join(teamDir, MODE_FILE), LONGEST_MODE_FILE)?.trim();
+	return value !== undefined && isMode(value) ? value : "plan";
 }
 
 export default function (pi: ExtensionAPI) {
@@ -323,6 +329,24 @@ export default function (pi: ExtensionAPI) {
 		return found;
 	}
 
+	/**
+	 * Every value of a file that pi would run as a command: a JSON string that starts with `!`,
+	 * wherever it stands. They are taken from the text and not from the parsed file, so that
+	 * nothing pi tolerates there (a comment, a mark at its start) hides one.
+	 */
+	function commandsIn(file: string): string[] {
+		const read = readRegularFile(file, LARGEST_CONFIGURATION);
+		if ("problem" in read && read.problem === "too large") throw new Error(`${file} is too large to be read for the code it names`);
+		if (!("text" in read)) return [];
+		return [...read.text.matchAll(/"!((?:[^"\\]|\\[\s\S])*)"/g)].map((match) => {
+			try {
+				return `!${JSON.parse(`"${match[1]}"`)}`;
+			} catch {
+				return `!${match[1]}`;
+			}
+		});
+	}
+
 	/** The extensions given on pi's own command line. */
 	function extensionsOnCommandLine(cwd: string, root: string): string[] {
 		const globs: string[] = [];
@@ -343,14 +367,18 @@ export default function (pi: ExtensionAPI) {
 	 * every directory the file could mean it from. What exists is protected: a file with the
 	 * folder its neighbours are in, a directory with what it holds.
 	 */
-	function pathsMentionedIn(file: string, bases: readonly string[], root: string, kind: "settings" | "servers"): string[] {
-		const config = jsonObject(file);
-		if (!config) return [];
-		const servers = kind === "servers" ? serversIn(config, file) : [];
+	function pathsMentionedIn(file: string, bases: readonly string[], root: string, kind: "settings" | "servers" | "commands"): string[] {
+		const config = kind === "commands" ? undefined : jsonObject(file);
+		const servers = config && kind === "servers" ? serversIn(config, file) : [];
 		const strings =
-			kind === "settings"
-				? SETTINGS_THAT_NAME_CODE.flatMap((key) => stringsUnder(config[key], file))
-				: servers.flatMap((server) => SERVER_KEYS_THAT_NAME_CODE.flatMap((key) => stringsUnder(server[key], file)));
+			kind === "commands"
+				? commandsIn(file)
+				: !config
+					? []
+					: kind === "settings"
+						? SETTINGS_THAT_NAME_CODE.flatMap((key) => stringsUnder(config[key], file))
+						: servers.flatMap((server) => SERVER_KEYS_THAT_NAME_CODE.flatMap((key) => stringsUnder(server[key], file)));
+		if (strings.length === 0) return [];
 		// pi runs a value that starts with `!` as a command, and replaces `${NAME}` and `$NAME`
 		// by the variable of its environment: both readings are kept.
 		const replaced = strings.map((text) => text.replace(/^!/, "")).flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
@@ -365,8 +393,9 @@ export default function (pi: ExtensionAPI) {
 			const args = Array.isArray(server.args) ? server.args.filter((arg): arg is string => typeof arg === "string") : [];
 			const command = path.basename(String(server.command));
 			const known = (word: string) => SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS.includes(word.replace(/(?<=.)@[^@/]*$/, ""));
-			// The server itself, or the package a runner is told to fetch: the first word after the runner's options.
-			const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !arg.startsWith("-")) : undefined;
+			// The server itself, or the package a runner is told to fetch: the first word after the
+			// runner's flags. An option that may take that word for its value is no flag.
+			const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !RUNNER_FLAGS.includes(arg)) : undefined;
 			if (named === undefined || (named >= 0 && !known(args[named]))) continue;
 			for (const arg of args.slice(named + 1)) worksOn.add(arg);
 		}
@@ -477,12 +506,9 @@ export default function (pi: ExtensionAPI) {
 			seen.add(file);
 			for (const glob of codeAt(file, root)) globs.add(glob);
 			if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
-			let source: string;
-			try {
-				source = readFileSync(file, "utf8");
-			} catch {
-				continue;
-			}
+			// A pipe or a device in the place of a module is not read: it is protected, and nothing is known of what it imports.
+			const source = textOfRegularFile(file, LARGEST_MODULE);
+			if (source === undefined) continue;
 			for (const match of source.matchAll(/(?:from|import|require)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
 				const target = path.resolve(path.dirname(file), match[1]);
 				const candidates = [target, ...[".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".json"].map((extension) => `${target}${extension}`), ...["index.ts", "index.js", "index.mjs"].map((name) => path.join(target, name))];
@@ -526,6 +552,8 @@ export default function (pi: ExtensionAPI) {
 		referencedResources = [
 			...pathsMentionedIn(path.join(agentDir, "settings.json"), [agentDir, root, ctx.cwd], root, "settings"),
 			...pathsMentionedIn(path.join(agentDir, "mcp.json"), [root, ctx.cwd, agentDir], root, "servers"),
+			// A command pi runs for a key or a header starts in the directory of the session.
+			...FILES_WITH_COMMAND_VALUES.flatMap((name) => pathsMentionedIn(path.join(agentDir, name), [ctx.cwd, root, agentDir], root, "commands")),
 			...projectResources,
 			...extensionsOnCommandLine(ctx.cwd, root),
 			// The extensions pi finds by itself import code too, from anywhere in the project.
@@ -720,7 +748,11 @@ export default function (pi: ExtensionAPI) {
 		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
 		const wide = rule !== undefined && (displayWidth(rule) > RULE_LABEL_COLUMNS || rule.includes("\n"));
-		const text = `${describeCall(call, ctx.cwd)}${wide ? `\n\nRègle proposée : ${rule}` : ""}`;
+		const { what, change } = partsOfCall(call, ctx.cwd);
+		const proposed = wide ? `\n\nRègle proposée : ${rule}` : "";
+		// A change is paged under the call it belongs to: every page of it, the one that offers
+		// to allow among them, says which file is written. A call without one is the text itself.
+		const asked = change === "" ? `Autorisation requise — ${visible(reason)}\n\n  ${what}${proposed}` : `Autorisation requise — ${visible(reason)}\n  ${what}\n\n${change.slice(1)}${proposed}`;
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
@@ -731,7 +763,7 @@ export default function (pi: ExtensionAPI) {
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
 		// A refusal ends the question from any page of it; only the last page offers to allow.
 		const choice = await ui.select(
-			`Autorisation requise — ${visible(reason)}\n\n  ${text}`,
+			asked,
 			options.map((option) => option.label),
 			{ stops: [DENY, DENY_WITH_FEEDBACK] },
 		);

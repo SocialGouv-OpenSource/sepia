@@ -84,7 +84,8 @@ const FEWEST_ROWS = 1;
 export function pageFor(terminal: { rows?: number; columns?: number }, header = 1, choices = 5, more = 0): PageSize {
 	return {
 		// The header, a blank row, the page, the choices; `more` is what else is on screen.
-		rows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)),
+		// A page is as tall as the screen leaves it: each one more is a key more to press.
+		rows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices),
 		columns: Math.max(20, (terminal.columns ?? DEFAULT_PAGE.columns) - 4),
 	};
 }
@@ -152,7 +153,7 @@ export interface Screen {
 const KEY_HINTS = "\u2191\u2193 navigate  enter select  escape/ctrl+c cancel";
 
 /** A header of more rows than this is paged with the text, under a short title. */
-const HEADER_ROWS = 3;
+const HEADER_ROWS = 5;
 /** Room kept in a header for the place of a page among the others. */
 const WIDEST_POSITION = " — page 9999/9999";
 
@@ -161,9 +162,10 @@ const WIDEST_POSITION = " — page 9999/9999";
  * over its choices is shown as it is. One that does not is cut where its first blank line
  * is: what stands before stays on every page, what follows is paged under it, and the
  * choices come under the last page only. What is below the screen is approved without
- * having been read. `choices` holds every list of choices a page may be shown over; the
- * tallest is counted. Rows are counted as the screen lays a line out, by its own function
- * where it gives one.
+ * having been read. `choices` holds the list the last page is shown over, then the list
+ * every other page is shown over when it is another: each page is as tall as its own list
+ * leaves it. Rows are counted as the screen lays a line out, by its own function where it
+ * gives one.
  */
 export function dialogPages(title: string, choices: readonly (readonly string[])[], screen: Screen = {}): string[] {
 	const { columns } = pageFor(screen);
@@ -173,19 +175,26 @@ export function dialogPages(title: string, choices: readonly (readonly string[])
 	const rowsOf = wrap ? (line: string): number => wrap(line, width).length : (line: string): number => Math.max(1, Math.ceil(displayWidth(line) / columns));
 	const tall = (text: string): number => text.split("\n").reduce((rows, line) => rows + rowsOf(line), 0);
 	// pi draws a mark of two columns in front of each choice.
-	const choiceRows = Math.max(0, ...choices.map((list) => tall(list.map((label) => `\u2192 ${label}`).join("\n"))));
+	const under = (list: readonly string[]): number => tall(list.map((label) => `\u2192 ${label}`).join("\n"));
+	const underTheLast = under(choices[0] ?? []);
+	const underTheOthers = under(choices[1] ?? choices[0] ?? []);
 	// The rows the key hints take beyond the one that is counted.
 	const more = wrap ? wrap(KEY_HINTS, width).length - 1 : 0;
 	const blank = title.indexOf("\n\n");
 	const asked = blank < 0 ? title : title.slice(0, blank);
 	const shown = blank < 0 ? undefined : title.slice(blank + 2);
 	// The rows a title may take: what the screen leaves it, or a header and a page where the screen is not known.
-	const room = screen.rows === undefined ? HEADER_ROWS + 1 + DEFAULT_PAGE.rows : screen.rows - AROUND_A_DIALOG - more - choiceRows;
-	if (tall(title) <= room && (shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];
+	const room = screen.rows === undefined ? HEADER_ROWS + 1 + DEFAULT_PAGE.rows : screen.rows - AROUND_A_DIALOG - more - underTheLast;
+	if (tall(title) <= room && (screen.rows !== undefined || shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];
 	// A header that is tall itself (a reason that names a path with line breaks), or a title
 	// that is nothing else, is paged whole under a short title.
 	const kept = shown !== undefined && tall(asked) <= HEADER_ROWS;
 	const header = kept ? asked : `${asked.split("\n")[0].slice(0, 40)}…`;
-	const parts = pages(kept ? shown : title, pageFor(screen, tall(`${header}${WIDEST_POSITION}`), choiceRows, more), rowsOf);
-	return parts.map((part, index) => `${header} — page ${index + 1}/${parts.length}\n\n${part}`);
+	const headerRows = tall(`${header}${WIDEST_POSITION}`);
+	const parts = pages(kept ? shown : title, pageFor(screen, headerRows, underTheOthers, more), rowsOf);
+	// The last page stands over the choices of the question itself, which may be more: what
+	// of it does not fit over them stays on a page before it.
+	const last = pages(parts.pop() as string, pageFor(screen, headerRows, underTheLast, more), rowsOf);
+	const all = [...parts, ...last];
+	return all.map((part, index) => `${header} — page ${index + 1}/${all.length}\n\n${part}`);
 }

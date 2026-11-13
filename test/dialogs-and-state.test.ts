@@ -16,8 +16,8 @@ import { textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, showing } from "../extensions/shared/state.ts";
 import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, editable, pageFor, pages, visible } from "../extensions/shared/visible.ts";
-import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
-import { mcpRestrictions, passedOn, type ProcessFacts, piInvocation, runsAsPi, toolSwitches } from "../extensions/subagents/runner.ts";
+import { type AgentDefinition, discoverAgentFiles, parseAgentFile, startsAnAgentWithMcp } from "../extensions/subagents/agents.ts";
+import { passedOn, type ProcessFacts, piInvocation, reachableMcpTools, runsAsPi } from "../extensions/subagents/runner.ts";
 
 const ESCAPE = "\u001b";
 
@@ -42,7 +42,9 @@ describe("a text cut into pages", () => {
 		// 24 rows: 11 around the dialog, the header, a blank row, 5 choices.
 		assert.deepEqual(pageFor({ rows: 24, columns: 80 }), { rows: 6, columns: 76 });
 		assert.deepEqual(pageFor({ rows: 24, columns: 80 }, 3, 3), { rows: 6, columns: 76 });
-		assert.deepEqual(pageFor({ rows: 60, columns: 80 }), { rows: 14, columns: 76 });
+		// A tall terminal has tall pages: nothing holds a page to fewer rows than the screen leaves it.
+		assert.deepEqual(pageFor({ rows: 60, columns: 80 }), { rows: 42, columns: 76 });
+		assert.deepEqual(pageFor({ rows: 60, columns: 80 }, 2, 3), { rows: 43, columns: 76 });
 		assert.deepEqual(pageFor({ rows: 20, columns: 60 }), { rows: 2, columns: 56 });
 		assert.deepEqual(pageFor({ rows: 12, columns: 60 }), { rows: 1, columns: 56 });
 		assert.deepEqual(pageFor({}), { rows: 14, columns: 76 });
@@ -167,7 +169,9 @@ describe("a dialog too tall for pi's own terminal", () => {
 			assert.ok(titles.length > 1);
 			titles.forEach((title, index) => {
 				assert.ok(title.startsWith(`point 1 of the question… — page ${index + 1}/${titles.length}\n\n`), title);
-				assert.ok(drawn(title, ["first", "second", "Autre…"], terminal.columns) + around(terminal.columns) <= terminal.rows);
+				// Each page over the choices it is shown with: the question's own under the last, to go on or to cancel under the others.
+				const shownOver = index === titles.length - 1 ? ["first", "second", "Autre…"] : ["Suite (page 9999/9999)", "Annuler"];
+				assert.ok(drawn(title, shownOver, terminal.columns) + around(terminal.columns) <= terminal.rows);
 			});
 			assert.equal(under(titles).replace(/\n/g, ""), question.replace(/\n/g, ""));
 		}
@@ -184,6 +188,34 @@ describe("a dialog too tall for pi's own terminal", () => {
 		assert.equal(new Text(wide[0], 1, 0).render(40).length, 1);
 		assert.equal(new Text(`→ ${wide[0]}`, 1, 0).render(40).length, 2);
 		for (let count = 1; count <= 30; count++) fits(asking(lines(count)), { rows: 24, columns: 40 }, wide);
+	});
+
+	it("takes no more pages than the screen makes it take: each page as tall as its own choices leave it", () => {
+		const reason = "Autorisation requise — Edits a file\n  write src/generated/table.ts";
+		const write = (count: number): string => `${reason}\n\n${lines(count)}`;
+		// 24 rows: 11 around the dialog, 2 of header, a blank row, 3 choices under a page that only goes on: 7 rows a page; 5 under the last.
+		const small = fits(write(100), { rows: 24, columns: 80 });
+		assert.equal(small.length, 15);
+		assert.equal(small[0].split("\n").length - 3, 7);
+		// 50 rows: 33 a page. Fourteen rows a page, whatever the screen, made it 8.
+		assert.equal(fits(write(100), { rows: 50, columns: 80 }).length, 4);
+		assert.equal(fits(write(300), { rows: 50, columns: 120 }).length, 10);
+		// The last page stands over more choices: what does not fit over them is a page of its own before it.
+		for (let count = 1; count <= 60; count++) fits(write(count), { rows: 30, columns: 80 });
+		// 30 rows: 13 a page, 11 over the choices of the question.
+		const rowsOfEach = (count: number): number[] => fits(write(count), { rows: 30, columns: 80 }).map((page) => page.split("\n").length - 3);
+		assert.deepEqual(rowsOfEach(13), [11, 2]);
+		assert.deepEqual(rowsOfEach(14), [13, 1]);
+		assert.deepEqual(rowsOfEach(26), [13, 11, 2]);
+	});
+
+	it("says on every page what is written: the page that offers to allow names the file", () => {
+		const titles = fits(`Autorisation requise — Edits a file\n  write src/generated/table.ts\n\n${lines(100)}`, { rows: 24, columns: 80 });
+		for (const page of titles) assert.match(page, /^Autorisation requise — Edits a file\n {2}write src\/generated\/table\.ts — page \d+\/\d+\n\n/);
+		// A reason and a path of five rows together are still kept; beyond that the text is paged under its first words.
+		const longPath = `write ${"deep/".repeat(20)}file.ts`;
+		const kept = fits(`Autorisation requise — Changes what the agent's configuration names, which it may load or start next time\n  ${longPath}\n\n${lines(40)}`, { rows: 40, columns: 80 });
+		for (const page of kept) assert.ok(page.includes(longPath), page.slice(0, 200));
 	});
 
 	it("is cut by width, a header and fourteen rows a page, where nothing says what the screen is", () => {
@@ -761,45 +793,41 @@ describe("what a subagent is started with, from its caller's own command line", 
 		assert.deepEqual(wrong.slice(0, 10), [], `${wrong.length} command lines`);
 	});
 
-	it("reads the lists of tools of that command line as pi itself does", async () => {
-		const argsModule = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "cli", "args.js");
-		const { parseArgs } = (await import(argsModule)) as { parseArgs(args: string[]): { tools?: string[]; excludeTools?: string[] } };
-		const words = [
-			"--tools", "-t", "--exclude-tools", "-xt", "read,bash", "read, mcp__fake__alpha ,", "mcp__fake__*", "+todo,-bash", "read,+todo", "+mcp__fake__*", "", ",",
-			"--", "--name", "-e", "--model", "-ne", "hello", "--tools=read", "-xt=mcp__fake__beta",
+	it("gives a child that connects MCP servers the tools of them its caller can call, by name, and no other", async () => {
+		const tools = [
+			{ name: "read", exposure: "direct" },
+			{ name: "codemode", exposure: "direct" },
+			{ name: "mcp__fake__alpha", exposure: "codemode" },
+			{ name: "mcp__fake__beta", exposure: "hidden" },
+			{ name: "mcp__fake__gamma", exposure: "deferred" },
+			{ name: "mcp__db__query", exposure: "direct" },
+			{ name: "mcp__db__drop", exposure: "direct" },
+			{ name: "mcp__db__later", exposure: "something pi adds later" },
+			{ name: "mcp__db__bare" },
+			{ name: "read_mcp_resource", exposure: "codemode" },
+			{ name: "list_mcp_resources", exposure: "hidden" },
 		];
-		const wrong: string[] = [];
-		const compare = (argv: string[]) => {
-			const pi = parseArgs(argv);
-			const ours = toolSwitches(argv);
-			if (JSON.stringify([pi.tools, pi.excludeTools]) !== JSON.stringify([ours.tools, ours.excludeTools])) wrong.push(`${JSON.stringify(argv)}: pi ${JSON.stringify([pi.tools, pi.excludeTools])}, here ${JSON.stringify([ours.tools, ours.excludeTools])}`);
-		};
-		for (const a of words) {
-			compare([a]);
-			for (const b of words) {
-				compare([a, b]);
-				for (const c of words) {
-					compare([a, b, c]);
-					for (const d of ["--tools", "-xt", "read,mcp__fake__alpha", "--"]) compare([a, b, c, d]);
-				}
-			}
+		// A tool declared to the model is the caller's while it is active; one that is hidden, or whose exposure is not known, is not.
+		assert.deepEqual(reachableMcpTools(tools, ["read", "codemode", "mcp__db__query"]), ["mcp__fake__alpha", "mcp__fake__gamma", "mcp__db__query", "read_mcp_resource"]);
+		assert.deepEqual(reachableMcpTools([], ["read"]), []);
+		// The names pi takes for tools of MCP: held against pi's own.
+		const { isMcpToolName } = (await import(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "core", "mcp-servers.js"))) as { isMcpToolName(name: string): boolean };
+		for (const name of ["mcp__a__b", "mcp__", "mcp_a", "read", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "write_mcp_resource", "Mcp__a__b"]) {
+			assert.equal(reachableMcpTools([{ name, exposure: "codemode" }], []).length === 1, isMcpToolName(name), name);
 		}
-		assert.deepEqual(wrong.slice(0, 10), [], `${wrong.length} command lines`);
 	});
 
-	it("takes from a child that connects MCP servers the tools its caller's command line took away", () => {
-		assert.deepEqual(mcpRestrictions(["--mode", "rpc"]), { exclude: [], only: [] });
-		assert.deepEqual(mcpRestrictions(["--exclude-tools", "mcp__fake__beta, bash"]), { exclude: ["mcp__fake__beta", "bash"], only: [] });
-		assert.deepEqual(mcpRestrictions(["-xt", "a", "-xt", "mcp__fake__*"]), { exclude: ["mcp__fake__*"], only: [] });
-		// A list of tools that names MCP tools keeps those alone; one that names none keeps them all.
-		assert.deepEqual(mcpRestrictions(["--tools", "read,bash,mcp__fake__alpha,mcp__other__*"]), { exclude: [], only: ["mcp__fake__alpha", "mcp__other__*"] });
-		assert.deepEqual(mcpRestrictions(["-t", "read,bash"]), { exclude: [], only: [] });
-		// An empty list leaves no tool at all, those of the servers included.
-		assert.deepEqual(mcpRestrictions(["--tools", ","]), { exclude: ["mcp__*"], only: [] });
-		// Entries that add to or remove from the defaults are no list of what is allowed.
-		assert.deepEqual(mcpRestrictions(["--tools", "+mcp__fake__alpha,-bash"]), { exclude: [], only: [] });
-		// What stands after `--` is a message.
-		assert.deepEqual(mcpRestrictions(["--", "--exclude-tools", "mcp__fake__beta"]), { exclude: [], only: [] });
+	it("says of a call of the agent tool whether it starts an agent that connects MCP servers: pi then connects the caller's first", () => {
+		const definitions = [
+			{ name: "browser", mcp: true },
+			{ name: "explorer", mcp: false },
+		] as AgentDefinition[];
+		assert.equal(startsAnAgentWithMcp({ agent: "browser", task: "t" }, definitions), true);
+		assert.equal(startsAnAgentWithMcp({ agent: "explorer", task: "t" }, definitions), false);
+		assert.equal(startsAnAgentWithMcp({ tasks: [{ agent: "explorer", task: "t" }, { agent: "browser", task: "t" }] }, definitions), true);
+		assert.equal(startsAnAgentWithMcp({ tasks: [{ agent: "explorer", task: "t" }, "browser", null] }, definitions), false);
+		assert.equal(startsAnAgentWithMcp({ agent: "unknown" }, definitions), false);
+		assert.equal(startsAnAgentWithMcp({}, definitions), false);
 	});
 
 	it("reads that command line only in a process that is pi", () => {

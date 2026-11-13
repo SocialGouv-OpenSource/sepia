@@ -453,8 +453,8 @@
 	{
 		"name": "a subagent that cannot read its caller's mode keeps its own",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t// Missing, unreadable or replaced by something else: nothing valid to follow.\n\t\treturn \"plan\";",
-		"replace": "\t\t// Missing, unreadable or replaced by something else: nothing valid to follow.\n\t\treturn \"bypass\";",
+		"find": "return value !== undefined && isMode(value) ? value : \"plan\";",
+		"replace": "return value !== undefined && isMode(value) ? value : \"bypass\";",
 		"expect": "works read-only once it cannot read the caller's mode any more",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -510,8 +510,8 @@
 	{
 		"name": "a write is shown by its path alone",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn `${where}${changeDetail(call)}`;",
-		"replace": "\t\treturn where;",
+		"find": "change: changeDetail(call) };",
+		"replace": "change: \"\" };",
 		"expect": "is carried by the question itself, however short and whatever draws the call"
 	},
 	{
@@ -1124,7 +1124,7 @@
 	{
 		"name": "a page is sized for a tall and wide terminal whatever the terminal",
 		"file": "extensions/shared/visible.ts",
-		"find": "\t\trows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)),",
+		"find": "\t\trows: terminal.rows === undefined ? DEFAULT_PAGE.rows : Math.max(FEWEST_ROWS, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices),",
 		"replace": "\t\trows: DEFAULT_PAGE.rows,",
 		"expect": "fits the terminal it is shown on"
 	},
@@ -1594,22 +1594,22 @@
 	{
 		"name": "the rows of a dialog's header are not counted",
 		"file": "extensions/shared/visible.ts",
-		"find": "pageFor(screen, tall(`${header}${WIDEST_POSITION}`), ",
-		"replace": "pageFor(screen, 1, ",
+		"find": "const headerRows = tall(`${header}${WIDEST_POSITION}`);",
+		"replace": "const headerRows = 1;",
 		"expect": "counts the rows of its header"
 	},
 	{
 		"name": "the place of a page is not counted in the header's rows",
 		"file": "extensions/shared/visible.ts",
-		"find": "pageFor(screen, tall(`${header}${WIDEST_POSITION}`), ",
-		"replace": "pageFor(screen, tall(header), ",
+		"find": "const headerRows = tall(`${header}${WIDEST_POSITION}`);",
+		"replace": "const headerRows = tall(header);",
 		"expect": "counts the rows of its header"
 	},
 	{
 		"name": "the rows of a dialog's choices are not counted",
 		"file": "extensions/shared/visible.ts",
-		"find": "Math.max(0, ...choices.map((list) => tall(list.map((label) => `\\u2192 ${label}`).join(\"\\n\"))))",
-		"replace": "5",
+		"find": "=> tall(list.map((label) => `\\u2192 ${label}`).join(\"\\n\"));",
+		"replace": "=> list.length;",
 		"expect": "counts the rows of its choices"
 	},
 	{
@@ -1671,22 +1671,22 @@
 	{
 		"name": "a title is taken to fit a screen it overflows",
 		"file": "extensions/shared/visible.ts",
-		"find": ": screen.rows - AROUND_A_DIALOG - more - choiceRows;",
-		"replace": ": screen.rows - more - choiceRows;",
+		"find": ": screen.rows - AROUND_A_DIALOG - more - underTheLast;",
+		"replace": ": screen.rows - more - underTheLast;",
 		"expect": "is shown as it is when it fits"
 	},
 	{
 		"name": "a title that is all there is is shown whole however tall",
 		"file": "extensions/shared/visible.ts",
-		"find": "\tif (tall(title) <= room && (shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
-		"replace": "\tif (shown === undefined || (tall(title) <= room && tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
+		"find": "\tif (tall(title) <= room && (screen.rows !== undefined || shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
+		"replace": "\tif (shown === undefined || tall(title) <= room) return [title];",
 		"expect": "pages a title that is all there is under its own first words"
 	},
 	{
 		"name": "a question of the model taller than the screen is shown whole",
 		"file": "extensions/shared/visible.ts",
-		"find": "\tif (tall(title) <= room && (shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
-		"replace": "\tif (shown === undefined || (tall(title) <= room && tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
+		"find": "\tif (tall(title) <= room && (screen.rows !== undefined || shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
+		"replace": "\tif (shown === undefined || tall(title) <= room) return [title];",
 		"expect": "shows a question of the model that is taller than the screen in pages, its choices under the last",
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
@@ -2779,7 +2779,7 @@
 	{
 		"name": "a folder a server is given is what it works on, whatever the server",
 		"file": "extensions/permissions/index.ts",
-		"find": "const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !arg.startsWith(\"-\")) : undefined;",
+		"find": "const named = known(command) ? -1 : PACKAGE_RUNNERS.includes(command) ? args.findIndex((arg) => !RUNNER_FLAGS.includes(arg)) : undefined;",
 		"replace": "const named = -1 as number | undefined;",
 		"expect": "is asked about before it is written, whatever starts it: go run ./cmd/server"
 	},
@@ -2813,14 +2813,14 @@
 	},
 	{
 		"name": "a pipe in the place of a configuration is read to its end",
-		"file": "extensions/permissions/json-file.ts",
+		"file": "extensions/shared/regular-file.ts",
 		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
 		"replace": "",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
 	},
 	{
 		"name": "a pipe in the place of the rules is read to its end",
-		"file": "extensions/permissions/json-file.ts",
+		"file": "extensions/shared/regular-file.ts",
 		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
 		"replace": "",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
@@ -2828,8 +2828,8 @@
 	{
 		"name": "a configuration too large to be read is passed over",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
-		"replace": "",
+		"find": "\t\tconst read = readJsonFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"replace": "\t\tconst read = readJsonFile(file, LARGEST_CONFIGURATION);\n",
 		"expect": "does not start where a configuration is too large to be read for the code it names: nothing runs"
 	},
 	{
@@ -2898,50 +2898,22 @@
 	{
 		"name": "what a caller left out of the tools of MCP servers is given to its child",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\tif (restricted.exclude.length > 0) args.push(\"--exclude-tools\", restricted.exclude.join(\",\"));\n",
-		"replace": "",
+		"find": "...TEAM_TOOLS, ...reachable])",
+		"replace": "...TEAM_TOOLS])",
 		"expect": "does not give an agent a tool the session was started without, by a list of what is left out",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
 	},
 	{
-		"name": "the tools of MCP servers a caller kept are not the only ones its child has",
+		"name": "the tools of MCP servers a project hid are its child's",
 		"file": "extensions/subagents/index.ts",
-		"find": "...TEAM_TOOLS, ...restricted.only])",
+		"find": "...TEAM_TOOLS, ...reachable])",
 		"replace": "...TEAM_TOOLS])",
-		"expect": "does not give an agent a tool the session was started without, by a list of what is kept",
+		"expect": "does not give an agent a tool the session's project took away: the tool is hidden, the agent in a folder of the project",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
-	},
-	{
-		"name": "a list of tools pi refuses is taken as given",
-		"file": "extensions/subagents/runner.ts",
-		"find": "if (modifiers.length === 0 || (modifiers.length === tools.length && !modifiers.some((entry) => entry.includes(\"*\")))) found.tools = tools;",
-		"replace": "found.tools = tools;",
-		"expect": "reads the lists of tools of that command line as pi itself does"
-	},
-	{
-		"name": "an empty list of tools leaves a child the tools of the servers",
-		"file": "extensions/subagents/runner.ts",
-		"find": "...(tools?.length === 0 ? [\"mcp__*\"] : [])",
-		"replace": "",
-		"expect": "takes from a child that connects MCP servers the tools its caller's command line took away"
-	},
-	{
-		"name": "the tools a caller excluded are not read from its command line",
-		"file": "extensions/subagents/runner.ts",
-		"find": "exclude: [...(excludeTools ?? []),",
-		"replace": "exclude: [",
-		"expect": "takes from a child that connects MCP servers the tools its caller's command line took away"
-	},
-	{
-		"name": "what follows -- on a caller's command line is read for lists of tools",
-		"file": "extensions/subagents/runner.ts",
-		"find": "\t\tif (arg === \"--\") break;\n\t\tif ((arg === \"--tools\"",
-		"replace": "\t\tif ((arg === \"--tools\"",
-		"expect": "reads the lists of tools of that command line as pi itself does"
 	},
 	{
 		"name": "a list that changes while a question is open is drawn over it",
@@ -3044,15 +3016,15 @@
 	{
 		"name": "a byte order mark is left at the start of a file pi reads without it",
 		"file": "extensions/permissions/json-file.ts",
-		"find": "JSON.parse(text.startsWith(\"\\ufeff\") ? text.slice(1) : text)",
-		"replace": "JSON.parse(text)",
+		"find": "JSON.parse(read.text.startsWith(\"\\ufeff\") ? read.text.slice(1) : read.text)",
+		"replace": "JSON.parse(read.text)",
 		"expect": "is read by the same reading as pi's own"
 	},
 	{
 		"name": "every byte order mark is taken off, where pi takes one",
 		"file": "extensions/permissions/json-file.ts",
-		"find": "JSON.parse(text.startsWith(\"\\ufeff\") ? text.slice(1) : text)",
-		"replace": "JSON.parse(text.replace(/^\\ufeff+/, \"\"))",
+		"find": "JSON.parse(read.text.startsWith(\"\\ufeff\") ? read.text.slice(1) : read.text)",
+		"replace": "JSON.parse(read.text.replace(/^\\ufeff+/, \"\"))",
 		"expect": "is read by the same reading as pi's own"
 	},
 	{
@@ -3110,5 +3082,161 @@
 		"find": "\tif (field !== \"allow\") {\n\t\t// The address",
 		"replace": "\t{\n\t\t// The address",
 		"expect": "is not refused where it can only fail to allow"
+	},
+	{
+		"name": "a pipe in the place of a module a configuration names is read to its end",
+		"file": "extensions/shared/regular-file.ts",
+		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
+		"replace": "",
+		"expect": "a pipe in the place of the code a server is started with"
+	},
+	{
+		"name": "a pipe in the place of an agent definition is read to its end",
+		"file": "extensions/shared/regular-file.ts",
+		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
+		"replace": "",
+		"expect": "a link to a pipe in the place of an agent definition"
+	},
+	{
+		"name": "a pipe in the place of the mode of a team is read to its end",
+		"file": "extensions/shared/regular-file.ts",
+		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
+		"replace": "",
+		"expect": "a pipe in the place of the mode its team publishes"
+	},
+	{
+		"name": "a command pi runs for a key names nothing",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t...FILES_WITH_COMMAND_VALUES.flatMap((name) => pathsMentionedIn(path.join(agentDir, name), [ctx.cwd, root, agentDir], root, \"commands\")),\n",
+		"replace": "",
+		"expect": "names code: the key of a provider"
+	},
+	{
+		"name": "a stored credential is not read for the command it names",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "export const FILES_WITH_COMMAND_VALUES: readonly string[] = [\"models.json\", \"auth.json\"];",
+		"replace": "export const FILES_WITH_COMMAND_VALUES: readonly string[] = [\"models.json\"];",
+		"expect": "names code: a stored credential"
+	},
+	{
+		"name": "a command written with an escape is cut at the escape",
+		"file": "extensions/permissions/index.ts",
+		"find": "(?:[^\"\\\\]|\\\\[\\s\\S])*",
+		"replace": "[^\"\\\\]*",
+		"expect": "names code: a key written with an escape"
+	},
+	{
+		"name": "a command is read from the file as parsed, which a comment stops",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (!(\"text\" in read)) return [];\n\t\treturn [...read.text.matchAll(",
+		"replace": "\t\tif (!(\"text\" in read) || read.text.includes(\"//\")) return [];\n\t\treturn [...read.text.matchAll(",
+		"expect": "names code: a key in a file pi reads with its comments and its mark"
+	},
+	{
+		"name": "a file of commands too large to be read is passed over",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst read = readRegularFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"replace": "\t\tconst read = readRegularFile(file, LARGEST_CONFIGURATION);\n",
+		"expect": "does not start where the file of the providers is too large"
+	},
+	{
+		"name": "an option of a runner that takes a value is taken for a flag",
+		"file": "extensions/permissions/index.ts",
+		"find": "args.findIndex((arg) => !RUNNER_FLAGS.includes(arg))",
+		"replace": "args.findIndex((arg) => !arg.startsWith(\"-\"))",
+		"expect": "is not what such a server is given before its name"
+	},
+	{
+		"name": "a tool of a server that is hidden is its caller's to give",
+		"file": "extensions/subagents/runner.ts",
+		"find": ".filter((tool) => tool.exposure === \"codemode\" || tool.exposure === \"deferred\" || (tool.exposure === \"direct\" && active.includes(tool.name)))",
+		"replace": ".filter(() => true)",
+		"expect": "gives a child that connects MCP servers the tools of them its caller can call"
+	},
+	{
+		"name": "a tool declared to the model is its caller's to give when it is not active",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(tool.exposure === \"direct\" && active.includes(tool.name))",
+		"replace": "tool.exposure === \"direct\"",
+		"expect": "gives a child that connects MCP servers the tools of them its caller can call"
+	},
+	{
+		"name": "the tools that read the resources of servers are no tools of MCP",
+		"file": "extensions/subagents/runner.ts",
+		"find": " || MCP_RESOURCE_TOOLS.includes(tool.name))",
+		"replace": ")",
+		"expect": "gives a child that connects MCP servers the tools of them its caller can call"
+	},
+	{
+		"name": "an agent of any kind makes pi connect the servers",
+		"file": "extensions/subagents/agents.ts",
+		"find": "definition.name === kind && definition.mcp)",
+		"replace": "definition.name === kind)",
+		"expect": "says of a call of the agent tool whether it starts an agent that connects MCP servers"
+	},
+	{
+		"name": "an agent whose caller reaches no MCP tool connects the servers all the same",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tif (reachable.length === 0 && !inherited.includes(\"--no-mcp\")) args.push(\"--no-mcp\");\n",
+		"replace": "",
+		"expect": "took away: the server is turned off, the agent in the project",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the agent tool does not say it reaches the tools of MCP servers",
+		"file": "extensions/subagents/index.ts",
+		"find": "reachesTools: (input) => (startsAnAgentWithMcp(input, definitions) ? \"all\" : []),",
+		"replace": "reachesTools: () => [],",
+		"expect": "had not finished connecting when it started the agent",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a page is held to fourteen rows on a screen that has more",
+		"file": "extensions/shared/visible.ts",
+		"find": "Math.max(FEWEST_ROWS, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices)",
+		"replace": "Math.max(FEWEST_ROWS, Math.min(DEFAULT_PAGE.rows, terminal.rows - AROUND_A_DIALOG - more - header - 1 - choices))",
+		"expect": "fits the terminal it is shown on"
+	},
+	{
+		"name": "every page is as tall as the choices of the last leave it",
+		"file": "extensions/shared/visible.ts",
+		"find": "const underTheOthers = under(choices[1] ?? choices[0] ?? []);",
+		"replace": "const underTheOthers = underTheLast;",
+		"expect": "takes no more pages than the screen makes it take"
+	},
+	{
+		"name": "the last page is as tall as the choices of the others leave it",
+		"file": "extensions/shared/visible.ts",
+		"find": "const last = pages(parts.pop() as string, pageFor(screen, headerRows, underTheLast, more), rowsOf);",
+		"replace": "const last = [parts.pop() as string];",
+		"expect": "takes no more pages than the screen makes it take"
+	},
+	{
+		"name": "a header of four rows is paged with the text",
+		"file": "extensions/shared/visible.ts",
+		"find": "const HEADER_ROWS = 5;",
+		"replace": "const HEADER_ROWS = 3;",
+		"expect": "says on every page what is written"
+	},
+	{
+		"name": "a text of more than a page is one dialog where the screen is not known",
+		"file": "extensions/shared/visible.ts",
+		"find": "\tif (tall(title) <= room && (screen.rows !== undefined || shown === undefined || tall(shown) <= DEFAULT_PAGE.rows)) return [title];",
+		"replace": "\tif (tall(title) <= room) return [title];",
+		"expect": "is cut by width, a header and fourteen rows a page"
+	},
+	{
+		"name": "the file a change is made to is said on its first page only",
+		"file": "extensions/permissions/index.ts",
+		"find": "`Autorisation requise — ${visible(reason)}\\n  ${what}\\n\\n${change.slice(1)}${proposed}`",
+		"replace": "`Autorisation requise — ${visible(reason)}\\n\\n  ${what}${change}${proposed}`",
+		"expect": "a write of a few lines too long for the screen, page after page",
+		"tests": [
+			"test/e2e/terminal.e2e.ts"
+		]
 	}
 ]

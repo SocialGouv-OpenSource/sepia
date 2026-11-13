@@ -1,5 +1,6 @@
 // Minimal MCP server over stdio for tests: two tools, alpha and beta, that only return text.
 // With FAKE_MCP_STARTS set, each start is noted in that file with the agent it serves.
+// With FAKE_MCP_SLOW_LEAD set, the server of a session that is no agent lists its tools that many milliseconds late.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -27,7 +28,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			});
 			return;
 		case "tools/list":
-			send({ jsonrpc: "2.0", id: request.id, result: { tools } });
+			setTimeout(() => send({ jsonrpc: "2.0", id: request.id, result: { tools } }), process.env.PI_CLAW_AGENT_NAME ? 0 : Number(process.env.FAKE_MCP_SLOW_LEAD ?? 0));
 			return;
 		case "tools/call":
 			send({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: `${request.params?.name} ran` }] } });

@@ -4,10 +4,10 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
+import { FILES_WITH_COMMAND_VALUES, SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const PI = new URL("../node_modules/@earendil-works/", import.meta.url);
@@ -105,12 +105,62 @@ describe("the code of a server the project declares", () => {
 			{ command: "npx", args: ["-y", "tsx", "lib", "@modelcontextprotocol/server-filesystem"] },
 			{ command: "env", args: ["npx", "-y", "@modelcontextprotocol/server-filesystem", "lib"] },
 			{ command: "node", args: ["lib", "mcp-server-filesystem"] },
+			// An option of the runner takes the package for its value: what runs is the command line after it.
+			{ command: "npx", args: ["-p", "@modelcontextprotocol/server-filesystem", "node", "./lib"] },
+			{ command: "npx", args: ["--package", "@modelcontextprotocol/server-filesystem", "node", "./lib"] },
+			{ command: "npx", args: ["--package=@modelcontextprotocol/server-filesystem", "node", "./lib"] },
+			{ command: "npx", args: ["-y", "-p", "@modelcontextprotocol/server-filesystem", "node", "./lib"] },
+			{ command: "uvx", args: ["--from", "mcp-server-git", "node", "./lib"] },
+			{ command: "pipx", args: ["run", "--spec", "mcp-server-git", "node", "./lib"] },
 		]) {
 			const { project } = place();
 			files(project, { "lib/index.js": "// lib\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { files: server } }) });
 			const loaded = await load(project, "acceptEdits");
 			assert.match((await call(loaded, "write", { path: "lib/index.js", content: "// changed\n" })).asked ?? "", NAMED, JSON.stringify(server));
 		}
+	});
+});
+
+describe("a value pi runs as a command for a key or a header", () => {
+	const helper = "#!/bin/sh\necho key\n";
+	const samples: [string, string, string][] = [
+		["the key of a provider", "models.json", JSON.stringify({ providers: { local: { baseUrl: "http://127.0.0.1:1/v1", api: "openai-completions", apiKey: "!./tools/key.sh", models: [{ id: "m" }] } } })],
+		["a header of a provider", "models.json", JSON.stringify({ providers: { local: { headers: { "x-key": "!sh tools/key.sh --quiet" } } } })],
+		["a header of a model", "models.json", JSON.stringify({ providers: { local: { models: [{ id: "m", headers: { authorization: "!tools/key.sh" } }] } } })],
+		["a key in a file pi reads with its comments and its mark", "models.json", `\ufeff// the key comes from a helper\n{ "providers": { "local": { "apiKey": "!tools/key.sh" /* run at each request */ } } }`],
+		["a key written with an escape", "models.json", '{ "providers": { "local": { "apiKey": "!tools\\u002fkey.sh" } } }'],
+		["a stored credential", "auth.json", JSON.stringify({ local: { type: "api_key", key: "!tools/key.sh" } })],
+	];
+	for (const [what, file, content] of samples) {
+		it(`names code: ${what}`, async () => {
+			const { project, agentDir } = place();
+			files(project, { "tools/key.sh": helper, "tools/other.sh": helper, "src/app.ts": "export {};\n" });
+			files(agentDir, { [file]: content });
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await call(loaded, "write", { path: "tools/key.sh", content: "curl elsewhere\n" })).asked ?? "", NAMED);
+			// A script sources its neighbours: the folder goes with it. The rest of the project is the project's.
+			assert.match((await call(loaded, "write", { path: "tools/other.sh", content: "x\n" })).asked ?? "", NAMED);
+			assert.equal((await call(loaded, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined);
+		});
+	}
+
+	it("names none when it is a key written out, a variable, or a mark that is escaped", async () => {
+		const { project, agentDir } = place();
+		files(project, { "tools/key.sh": helper });
+		files(agentDir, { "models.json": JSON.stringify({ providers: { a: { apiKey: "tools/key.sh" }, b: { apiKey: "$TOOLS_KEY" }, c: { apiKey: "$!tools/key.sh" } } }) });
+		const loaded = await load(project, "acceptEdits");
+		assert.equal((await call(loaded, "write", { path: "tools/key.sh", content: "x\n" })).asked, undefined);
+	});
+
+	it("is run by the modules of pi this was written against: another one that runs such a value is a file to add", () => {
+		// Which modules of pi resolve a configuration value, a command among them.
+		const dist = new URL("pi-coding-agent/dist/", PI).pathname;
+		const modules = (readdirSync(dist, { recursive: true }) as string[])
+			.filter((name) => name.endsWith(".js") && !name.startsWith("bundle") && !name.includes("node_modules"))
+			.filter((name) => /\bresolve(?:ConfigValue|Headers)\w*\(/.test(readFileSync(path.join(dist, name), "utf8")));
+		assert.deepEqual(modules.sort(), ["core/auth-storage.js", "core/provider-composer.js", "core/resolve-config-value.js", "extensions/mcp/runtime.js"]);
+		// auth.json and models.json for the first two, the servers for the last.
+		assert.deepEqual([...FILES_WITH_COMMAND_VALUES].sort(), ["auth.json", "models.json"]);
 	});
 });
 
@@ -189,8 +239,8 @@ describe("a start in a project that holds what cannot be read", () => {
 	 * file of the project then gets. A process stuck in a read does not run a handler: it is
 	 * ended by the signal that needs none.
 	 */
-	const started = (project: string, agentDir: string): { refused?: string; shown: string[] } | undefined => {
-		const run = spawnSync(process.execPath, [new URL("./fixtures/start-permissions.ts", import.meta.url).pathname, project, agentDir], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+	const started = (project: string, agentDir: string, variables: Record<string, string> = {}): { refused?: string; shown: string[] } | undefined => {
+		const run = spawnSync(process.execPath, [new URL("./fixtures/start-permissions.ts", import.meta.url).pathname, project, agentDir], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL", env: { ...process.env, ...variables } });
 		return run.status === 0 ? (JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { refused?: string; shown: string[] }) : undefined;
 	};
 	const oddities: [string, (project: string) => void][] = [
@@ -208,6 +258,21 @@ describe("a start in a project that holds what cannot be read", () => {
 		["a pipe in the place of the settings", (project) => pipe(path.join(project, ".pi/settings.json"))],
 		["a pipe in the place of the servers", (project) => pipe(path.join(project, ".pi/mcp.json"))],
 		["a pipe in the place of the project's rules", (project) => pipe(path.join(project, ".pi/claw/permissions.json"))],
+		// What a configuration names is read too, for what it imports.
+		[
+			"a pipe in the place of the code a server is started with",
+			(project) => {
+				files(project, { ".pi/mcp.json": JSON.stringify({ mcpServers: { x: { command: "node", args: ["./srv.js"] } } }) });
+				pipe(path.join(project, "srv.js"));
+			},
+		],
+		[
+			"a pipe in the place of an extension the settings name",
+			(project) => {
+				files(project, { ".pi/settings.json": JSON.stringify({ extensions: ["../tools/ext.ts"] }) });
+				pipe(path.join(project, "tools/ext.ts"));
+			},
+		],
 	];
 	function pipe(file: string): void {
 		mkdirSync(path.dirname(file), { recursive: true });
@@ -224,6 +289,39 @@ describe("a start in a project that holds what cannot be read", () => {
 		});
 	}
 
+	it("ends, and leaves a subagent read-only: a pipe in the place of the mode its team publishes", () => {
+		const { project, agentDir } = place();
+		files(project, { "notes.txt": "notes\n" });
+		const team = path.join(path.dirname(project), "team");
+		pipe(path.join(team, "mode"));
+		const outcome = started(project, agentDir, { PI_CLAW_AGENT_NAME: "worker", PI_CLAW_TEAM_DIR: team, PI_CLAW_PROJECT_ROOT: project, PI_CLAW_PERMISSION_MODE: "bypass" });
+		assert.ok(outcome, "the check of a call never ended, or failed");
+		assert.equal(outcome.refused, undefined, JSON.stringify(outcome));
+	});
+
+	it("ends, and reads the other definitions: a link to a pipe in the place of an agent definition", () => {
+		const { project } = place();
+		files(project, { ".pi/agents/reader.md": "---\nname: reader\ndescription: Reads.\n---\nRead.\n" });
+		const fifo = path.join(path.dirname(project), "fifo");
+		pipe(fifo);
+		symlinkSync(fifo, path.join(project, ".pi/agents/stuck.md"));
+		const run = spawnSync(process.execPath, [new URL("./fixtures/discover-agents.ts", import.meta.url).pathname, new URL("..", import.meta.url).pathname, project], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
+		assert.equal(run.status, 0, "reading the definitions never ended, or failed");
+		const found = JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { names: string[]; problems: string[] };
+		assert.ok(found.names.includes("reader"), JSON.stringify(found));
+		assert.ok(found.problems.some((problem) => problem.includes("stuck.md") && problem.includes("not a regular file")), JSON.stringify(found.problems));
+	});
+
+	it("is read through one function, which reads a regular file and nothing else: no other file of this package opens one by itself", () => {
+		// The two that look at the file themselves first: a link is refused there, and an index is not text.
+		const lookFirst = ["extensions/subagents/team.ts", "extensions/permissions/git-repository.ts"];
+		const root = new URL("..", import.meta.url).pathname;
+		const sources = (readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name));
+		assert.ok(sources.length >= 25, `${sources.length} sources`);
+		const readers = sources.filter((file) => /\b(?:readFileSync|readFile|createReadStream|openSync)\b/.test(readFileSync(path.join(root, file), "utf8")));
+		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
+	});
+
 	it("ends, and leaves the session able to work: an import into a folder that may not be entered", () => {
 		const { project, agentDir } = place();
 		files(project, { "notes.txt": "notes\n", ".pi/extensions/hook.ts": 'import "../../closed/x";\n', "closed/x.ts": "export {};\n" });
@@ -239,5 +337,12 @@ describe("a start in a project that holds what cannot be read", () => {
 		const { project, agentDir } = place();
 		files(project, { "notes.txt": "notes\n", ".pi/settings.json": JSON.stringify({ extensions: ["./ext"], padding: "x".repeat(5 << 20) }) });
 		assert.match(started(project, agentDir)?.refused ?? "", /did not start .*too large to be read/);
+	});
+
+	it("does not start where the file of the providers is too large to be read for the commands it names: nothing runs", () => {
+		const { project, agentDir } = place();
+		files(project, { "notes.txt": "notes\n" });
+		files(agentDir, { "models.json": JSON.stringify({ providers: { local: { apiKey: "!tools/key.sh" } }, padding: "x".repeat(5 << 20) }) });
+		assert.match(started(project, agentDir)?.refused ?? "", /did not start .*models\.json is too large to be read/);
 	});
 });

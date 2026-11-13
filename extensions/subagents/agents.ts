@@ -26,6 +26,7 @@ import * as path from "node:path";
 import { CONFIG_DIR_NAME, getAgentDir, parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import { canonicalToolName } from "../permissions/rules.ts";
 import { isMode, type Mode } from "../shared/modes.ts";
+import { readRegularFile } from "../shared/regular-file.ts";
 
 export type AgentSource = "builtin" | "user" | "project";
 
@@ -114,6 +115,9 @@ export function parseAgentFile(content: string, filePath: string, source: AgentS
 	};
 }
 
+/** The largest agent definition read. */
+const LARGEST_DEFINITION = 1 << 20;
+
 function loadDirectory(dir: string, source: AgentSource, problems: string[]): AgentDefinition[] {
 	let entries: fs.Dirent[];
 	try {
@@ -127,7 +131,10 @@ function loadDirectory(dir: string, source: AgentSource, problems: string[]): Ag
 		if (!entry.name.endsWith(".md") || (!entry.isFile() && !entry.isSymbolicLink())) continue;
 		const filePath = path.join(dir, entry.name);
 		try {
-			const agent = parseAgentFile(fs.readFileSync(filePath, "utf8"), filePath, source);
+			// A link may lead to a pipe or a device, which a read would never see the end of.
+			const read = readRegularFile(filePath, LARGEST_DEFINITION);
+			if (!("text" in read)) throw new Error("missing" in read ? "no such file" : read.detail);
+			const agent = parseAgentFile(read.text, filePath, source);
 			if (agent) agents.push(agent);
 			else problems.push(`${filePath}: no name or no description, ignored`);
 		} catch (error) {
@@ -166,4 +173,11 @@ export function discoverAgentFiles(packageRoot: string, cwd: string, includeProj
 
 export function discoverAgents(packageRoot: string, cwd: string, includeProject: boolean): AgentDefinition[] {
 	return discoverAgentFiles(packageRoot, cwd, includeProject).definitions;
+}
+
+/** Whether a call of the agent tool starts an agent whose definition lets it connect the MCP servers. */
+export function startsAnAgentWithMcp(input: Record<string, unknown>, definitions: readonly AgentDefinition[]): boolean {
+	const tasks: unknown[] = Array.isArray(input.tasks) ? input.tasks : [];
+	const kinds = [input.agent, ...tasks.map((task) => (typeof task === "object" && task !== null ? (task as { agent?: unknown }).agent : undefined))];
+	return kinds.some((kind) => definitions.some((definition) => definition.name === kind && definition.mcp));
 }
