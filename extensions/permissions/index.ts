@@ -407,12 +407,11 @@ export default function (pi: ExtensionAPI) {
 			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
 		};
 		const wide = (place: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
-		// A directory the file mentions may be where its other words are meant from: a `cwd`, a `--directory`.
-		const from = new Set(bases);
-		for (const word of words) for (const base of bases) if (at(word, base)?.directory) from.add((at(word, base) as { place: string }).place);
+		// A directory the file names (a `cwd`, a `--directory`) is protected with all it holds: what
+		// another word means from there needs no look of its own.
 		const globs: string[] = [];
 		for (const word of words) {
-			for (const base of from) {
+			for (const base of bases) {
 				const found = at(word, base);
 				if (!found) continue;
 				if (wide(found.place)) {

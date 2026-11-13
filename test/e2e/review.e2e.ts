@@ -1205,7 +1205,7 @@ describe("a settings file with something in it that cannot be looked up as a pat
 	// A project's settings are read to find the code they name, trusted or not. A word too
 	// long for a file name, or a name that loops, must not stop the rules from being read.
 	for (const [what, settings, files] of [
-		["a word longer than a file name may be", { note: "x".repeat(300) }, {}],
+		["a word longer than a file name may be", { extensions: ["x".repeat(300)] }, {}],
 		["a path longer than the system takes", { extensions: [`${"d/".repeat(3000)}x.ts`.slice(0, 1000)] }, {}],
 	] as const) {
 		it(`still applies the deny rules: ${what}`, async () => {

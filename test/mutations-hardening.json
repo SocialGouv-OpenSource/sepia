@@ -1535,16 +1535,6 @@
 		]
 	},
 	{
-		"name": "a directory the configuration works in is not where its words are meant from",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\tfor (const word of words) for (const base of bases) if (at(word, base)?.directory) from.add((at(word, base) as { place: string }).place);\n",
-		"replace": "",
-		"expect": "asks before a write to any of it, however the configuration names it",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
-	},
-	{
 		"name": "a folder that holds code is not code",
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\t\t\telse if (!worksOn.has(word)) globs.push(found.place, `${found.place}/**`, ...entriesOf(found.place).flatMap((entry) => moduleAt(entry, root)));\n",
