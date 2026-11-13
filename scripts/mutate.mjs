@@ -10,6 +10,7 @@
  * that need a real pi session do.
  *
  * Usage: node scripts/mutate.mjs [filter]
+ *        node scripts/mutate.mjs --names FILE    the mutations a file names, one name a line
  */
 
 import { spawnSync } from "node:child_process";
@@ -19,7 +20,9 @@ import { fileURLToPath } from "node:url";
 import { mutations } from "../test/mutations.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const filter = process.argv[2];
+/** The mutations of a lot, by their whole names: a name that starts another one selects itself alone. */
+const named = process.argv[2] === "--names" ? new Set(readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean)) : undefined;
+const filter = named ? undefined : process.argv[2];
 const unitTests = readdirSync(path.join(root, "test"))
 	.filter((name) => name.endsWith(".test.ts"))
 	.map((name) => path.join("test", name));
@@ -39,7 +42,13 @@ function failedTests(testFiles = unitTests) {
 }
 
 let survivors = 0;
-const selected = mutations.filter((mutation) => !filter || mutation.name.includes(filter));
+const selected = mutations.filter((mutation) => (named ? named.has(mutation.name) : !filter || mutation.name.includes(filter)));
+for (const name of named ?? []) {
+	if (!mutations.some((mutation) => mutation.name === name)) {
+		console.error(`No mutation is named "${name}"`);
+		process.exit(2);
+	}
+}
 
 // Every test file a selected mutation relies on must be green before anything is mutated.
 for (const files of new Set(selected.map((mutation) => JSON.stringify(mutation.tests ?? unitTests)))) {
