@@ -68,6 +68,10 @@ La clé n'est jamais saisie ni écrite : l'assistant enregistre le nom d'une var
 d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`.
 
 `/provider remove` supprime un endpoint, `/provider list` montre ce qui est disponible.
+`models.json` est lu comme pi le lit (marque d'ordre des octets, commentaires `//`, virgule
+avant une accolade fermante). S'il contient des commentaires, `/provider add` et
+`/provider remove` ne le réécrivent pas, pour ne pas les effacer : ils le disent, et le
+fichier est à modifier à la main.
 
 ## Modes de permission
 
@@ -154,7 +158,8 @@ pas lui parler.
   la ligne de commande de chaque serveur (programme, arguments, variables, dossier de
   travail) et les valeurs que pi exécute quand elles commencent par `!` (un en-tête, une
   variable, un secret client) ; dans `models.json` et `auth.json`, toute valeur qui commence
-  par `!`, que pi exécute pour obtenir une clé ou un en-tête (`"apiKey": "!outils/cle.sh"`).
+  par `!`, que pi exécute pour obtenir une clé ou un en-tête (`"apiKey": "!outils/cle.sh"`),
+  y compris quand le `!` est écrit par un échappement ou que la valeur suit un commentaire.
   Les autres clés ne nomment rien : la description d'un
   serveur ou le nom d'un fournisseur ne font pas d'un dossier du projet « la configuration
   de l'agent ». Ce qui est nommé est protégé — un fichier avec le dossier où il se trouve
@@ -164,7 +169,13 @@ pas lui parler.
   `--extension`, tout `node_modules` d'un projet qui configure pi, et les commandes git qui
   réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`). Un
   nom est lu comme son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`,
-  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. La
+  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Une
+  entrée `pi.extensions` du `package.json` d'un paquet est lue comme pi la lit : un dossier
+  vaut pour toutes les extensions qu'il contient et pour celles qu'on y ajouterait, un motif
+  (`../src/plugins/*.ts`) pour ce qu'il désigne et désignerait. Quand un réglage nomme le
+  projet lui-même comme paquet ou comme extension (`"packages": [".."]`, le cas d'un projet
+  qui développe un paquet pi et se charge lui-même), ce que pi y charge est protégé : ce que
+  son `package.json` nomme, son `index`, son dossier `extensions/`. La
   question dit alors « Changes what the agent's configuration names ». À savoir :
   - un dossier que la ligne d'un serveur nomme est tenu pour son code, quel que soit le
     programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
@@ -290,11 +301,15 @@ Quelques précisions sur l'écriture des règles :
   termine par une marque. Écris l'outil en entier, tel que son serveur le nomme : la règle
   le retrouve sous le nom marqué. Un motif d'une règle `deny` ou `ask` vaut aussi pour un
   nom marqué, jusqu'à l'endroit où pi l'a coupé ; un motif d'une règle `allow` ne vaut que
-  pour le nom tel que pi l'écrit ;
+  pour le nom tel que pi l'écrit. Le serveur seul, comme l'écrit Claude Code
+  (`mcp__github`), désigne tous ses outils : c'est `mcp__github__*` ;
 - sur `web_fetch`, une règle `deny` ou `ask` n'accepte que `domain:` : une adresse écrite
   en entier (`web_fetch(https://site/*)`) y est refusée, car le même site s'écrit de bien
   des façons (casse, port, point final) et la règle ne protégerait rien. Dans `allow` elle
-  est acceptée : au pire elle ne correspond pas, et l'appel t'est demandé ;
+  est acceptée, et comparée à l'adresse qui sera réellement demandée, telle que l'analyseur
+  d'URL l'écrit : `https://site/docs/../admin` y est `https://site/admin`, que
+  `web_fetch(https://site/docs/*)` n'autorise pas. Au pire la règle ne correspond pas, et
+  l'appel t'est demandé ;
 - sur un outil qui ne prend ni chemin ni adresse (`web_search`, `todo`…), le motif est
   comparé aux arguments écrits en JSON : dans `deny` et `ask` il doit commencer et finir
   par `*` (`web_search(*mot*)`), sinon il est refusé.
@@ -339,29 +354,51 @@ donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où tou
 revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer,
 ne lire aucun fichier de leur choix et ne joindre aucune autre machine, sans hook
 `post-index-change`. Il en va de même de chaque dépôt extrait à l'intérieur (un
-sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`, extrait ou non :
-git y regarde avec la configuration et les hooks de ce dépôt-là. Les chemins qu'un dépôt
-nomme (un fichier `.git`, `commondir`, `core.worktree`, `core.hooksPath`) sont suivis comme
-git les suit, liens compris, et un dossier `.git` que git lui-même écarterait (sans `refs`,
-avec un `HEAD` qui ne nomme rien) n'est pas tenu pour le dépôt : git irait en chercher un
-autre autour. Une option ou une clé qui fait regarder un diff dans les sous-modules
-(`--submodule`, `diff.submodule`) n'est pas de la lecture seule. Sinon chaque
+sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`, extrait ou non,
+où que son nom mène (sous le dépôt d'un autre sous-module aussi) : git y regarde avec la
+configuration et les hooks de ce dépôt-là. Un dépôt ne doit rien lire non plus qui ne soit
+pas à lui : s'il emprunte ses objets à un autre dépôt (`objects/info/alternates`, ce que
+laissent `git clone --shared` et `--reference`), ou si ses objets, ses refs, une branche,
+son index sont un lien qui sort de son dossier git, `git log -p` afficherait l'historique
+de cet autre dépôt. Les chemins qu'un dépôt nomme (un fichier `.git`, `commondir`,
+`core.worktree`, `core.hooksPath`) sont suivis comme git les suit, liens compris, et lus
+comme git les lit : un blanc que git garde fait partie du nom, `~` est ton dossier
+personnel, `~autre` celui d'un autre compte, que pi-claw ne cherche pas. Un dossier `.git`
+que git lui-même écarterait (sans `refs`, avec un `HEAD` qui ne nomme rien ou dont le nom de
+branche commence au-delà de ce que git en lit, avec un `objects` ou un `refs` où l'on ne
+peut pas entrer) n'est pas tenu pour le dépôt : git irait en chercher un autre autour. Une
+option ou une clé qui fait regarder dans les sous-modules (`--submodule`, `diff.submodule`,
+`--recurse-submodules`) n'est pas de la lecture seule. Sinon chaque
 commande git te revient, dans tous les modes, `bypass` compris, et elle est refusée en mode
 `plan` ; la raison affichée nomme ce qui gêne (« its configuration holds core.fsmonitor »).
 C'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs installé
 avec `--local`), `core.fsmonitor`, un pager, un fichier à lire (`core.excludesFile`,
 `blame.ignoreRevsFile`) ou une clé que pi-claw ne connaît pas ; d'un clone partiel
-(`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un index
-scindé ; et de tout dossier git écrit ailleurs que sous `.git`. Les clés qui ne servent
+(`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un clone
+qui emprunte ses objets (`--shared`, `--reference`) ; d'un index scindé ; et de tout dossier
+git écrit ailleurs que sous `.git`. Les clés qui ne servent
 qu'à écrire ou à ouvrir un outil (`credential.helper`, `core.editor`, `core.sshCommand`,
-`diff.tool`, `merge.tool`, un alias, un pilote de merge, `commit.template`) ne gênent pas
+`diff.tool`, `merge.tool`, un alias, un pilote de merge) ne gênent pas
 une commande qui lit. Elles comptent pour les autres : dans un dépôt dont la configuration
 locale en porte une, une commande git qui fait plus que lire (`git commit`, `git fetch`,
 `git x` pour un alias) te revient dans tous les modes, `bypass` compris, dès qu'une règle
-`deny` porte sur une commande, parce que le programme nommé là pourrait être celle-ci. De
-même `git commit`, `git tag -a` ou `git notes add` sans message sur la ligne (`-m`, `-F`,
-`-C`, `--no-edit`) ouvrent un éditeur : ce que la ligne leur donne en entrée est alors lu
-comme un script possible, pas comme un message. Ta configuration globale, elle, est la tienne :
+`deny` porte sur une commande, parce que le programme nommé là pourrait être celle-ci ; la
+question nomme la clé. Ne comptent pas un alias d'un seul mot (`co = checkout`, qui n'est
+qu'une autre sous-commande) ni une façon de mettre à jour un sous-module qui est celle de
+git (`rebase`, `merge`). La question est posée pour toute commande git qui écrit, pas
+seulement pour celles qui lanceraient le programme : c'est large, et connu. D'autres clés
+nomment un fichier ou un dépôt du disque qu'une telle commande ouvre : `commit.template`,
+un dépôt distant qui est un chemin (`remote.<nom>.url`, `pushurl`, l'URL d'un sous-module,
+la base d'un `url.<base>.insteadOf`). Ce fichier ou ce dépôt compte alors parmi ceux que
+la commande touche : une règle `deny` de lecture qui le couvre refuse la commande. De
+même `git commit`, `git tag` ou `git notes` ne prennent ce que la ligne leur donne en
+entrée pour un message que si chaque mot de la ligne est connu pour n'ouvrir aucun
+éditeur : le message donné (`-m`, `-F`, `-C` ; `--no-edit` pour `git commit`) et les
+options courantes (`-a`, `-q`, `-s`, `--amend`, `--allow-empty`, `--author`…). Avec tout
+autre mot (`-e` ou `--edit` même abrégé, `-p`, `--interactive`, `git tag --no-edit` sans
+message) un éditeur peut s'ouvrir, et un éditeur exécute ce que les touches qu'on lui
+envoie composent : la ligne te revient alors dès qu'une règle `deny` ou `ask` porte sur
+une commande. Ta configuration globale, elle, est la tienne :
 elle n'est pas examinée. `git remote show origin` interroge l'autre machine : il te
 revient, `git remote show -n origin` non. De même, une variable ou une option qui envoie
 git lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
@@ -374,14 +411,17 @@ chaque programme, des milliers d'écritures d'un même chemin, des globs, des op
 un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté. Pour git, il
 règle chaque clé tenue pour inoffensive sur des valeurs qui se verraient si git en tenait
 compte, plante tous les hooks, un sous-module, un clone partiel, et relance les commandes
-git de la liste.
+git de la liste. Il compare aussi, sur 2 432 états d'un dossier `.git`, le dépôt que pi-claw
+trouve avec celui que git lui-même annonce.
 
 Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
 `diff` entre deux dossiers) n'est jamais en lecture seule : sa sortie ne peut pas être
 filtrée, et `rg -g '*'` ou un fichier `.ignore` suffisent à lui faire lire les fichiers
 cachés. Elle te revient en mode `default`, passe par le classifieur en `auto`, et est refusée
 en `plan`. L'outil `grep` de pi, lui, retire de ses résultats les lignes des fichiers
-interdits : c'est lui que l'agent est invité à utiliser. Le filtre lit les noms comme pi
+interdits : c'est lui que l'agent est invité à utiliser. La recherche d'un seul fichier
+n'est pas filtrée : ses lignes sont les siennes, et un fichier interdit n'est pas ouvert.
+Le filtre lit les noms comme pi
 les imprime : le nom seul pour un fichier sous un dossier dont le nom commence par deux
 points (`..services/…` : une ligne `token.txt:1: …` est alors retirée dès qu'un fichier
 interdit de ce nom s'y trouve), un nom coupé par un saut de ligne. Quand ripgrep échoue,
@@ -430,6 +470,11 @@ un processus :
   `CDPATH` posé sur la ligne. Des accolades comptent pour chacun des mots que bash en tire
   (`cat {.env,}` nomme `.env`, `cd {dossier,}` y va, `{pi,} auth` lance `pi auth`). Un tilde
   entre guillemets, ou ailleurs qu'en début de mot, n'est que du texte (`grep '~>' fichier`).
+  Un crochet ouvrant que rien ne ferme avant la barre oblique suivante n'est que lui-même,
+  comme pour bash : `[ -e fichier ]` et `[[ … ]]` sont des commandes ordinaires. Un glob que
+  bash compare à du texte sans le développer (dans `[[ … ]]`, dans un `case`) est en
+  revanche lu comme les fichiers qu'il désigne : si une règle `deny` en cache un, la ligne
+  est refusée (`[[ $f == .e* ]]` dans un projet qui a un `.env`).
   Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
   `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
   (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
@@ -438,9 +483,17 @@ un processus :
   bash lit les globs (`shopt`, `BASHOPTS`). Quand le dossier ne
   peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
   dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
-  une règle `deny`, dans tous les modes. Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
+  une règle `deny`, dans tous les modes ; un glob relatif aussi, puisque les noms qu'il
+  désigne là-bas ne sont pas connus. De même un glob dont pi-claw ne peut pas dresser la
+  liste des noms, parce qu'il en désigne plus de 500 ou que le dossier contient un nom qui
+  n'est pas du texte valide : la ligne te revient dans tous les modes dès qu'une règle
+  `deny` porte sur un chemin (`cat node_modules/*` dans un gros projet). Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
   pas suivi : comme tout chemin écrit avec une variable, il échappe aux règles `deny` en
   mode `bypass` ;
+- un hook du dépôt qu'une commande git qui écrit déclenche (`pre-commit`, `commit-msg`,
+  `pre-push`, ceux de husky) est du code du projet, comme un `Makefile` : `git commit` le
+  lance sans autre question que celle de la commande elle-même, et en mode `bypass` une
+  règle `deny` sur une commande ne voit pas ce qu'il exécute ;
 - git peut prendre sa configuration ailleurs que sur la ligne (variables `GIT_CONFIG…`,
   `-c include.path=…`, `--config-env`) : ce qu'il lance alors n'est pas connu, et la ligne te
   revient dès qu'une règle `deny` ou `ask` porte sur une commande ;
@@ -635,6 +688,19 @@ task check
 
 lance la vérification complète du dépôt : types, tests unitaires, sessions pi réelles pilotées
 par un modèle scripté.
+
+```bash
+task test:real
+```
+
+lance sept sessions contre un vrai modèle (écriture demandée, mode `plan`, mode `auto` avec
+son classifieur, subagent, `web_fetch`, bascule de modèle, navigation par l'agent `browser`).
+Il faut les identifiants d'un provider dans l'environnement (`OPENCODE_API_KEY` pour
+`opencode-go`) et `REAL_MODEL=provider/modèle` pour en changer ; cela consomme un peu de
+quota, et ne fait pas partie de `task check`.
+
+`task apply` lit les fichiers de `~/.pi/agent` comme pi les lit. Un `models.json` qui
+contient des commentaires n'est pas réécrit : ce qui lui manque est listé, à ajouter à la main.
 
 Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au
 prochain `/reload`.

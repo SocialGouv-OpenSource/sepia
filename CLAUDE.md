@@ -23,11 +23,13 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/git-repository.test.ts` | real repositories made with git: which one git finds from a directory, and whether its configuration makes git run anything else |
 | `extensions/permissions/configuration-keys.ts`, `test/named-code.test.ts` | which keys of pi's configuration name code, held against pi's own schema; what a configuration names, with the real extension loaded by a pi that records (`test/loaded-permissions.ts`) |
 | `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules checked out or not, paths through a link, a planted repository behind a `.git` git passes over |
+| `test/guarantee/discovery.ts` | the repository the engine finds from a directory against the one `git rev-parse` gives, on 2432 generated states of a folder named `.git` |
 | `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace |
 | `test/grep-tool.test.ts`, `test/calls-together.test.ts` | pi's own grep, then the extension's look at its result; the calls of one message, decided together |
 | `extensions/shared/regular-file.ts`, `extensions/permissions/json-file.ts` | the one reader of a file this package opens by itself, and of a JSON file as pi reads it |
 | `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
+| `test/real/sessions.ts` | seven sessions against a real model (`task test:real`, with a provider's credentials in the environment): not part of the gate |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
@@ -37,14 +39,22 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 911 unit tests, the 18 tests of the guarantee
-suite, which hold a sample of each family and the comparisons with the real bash, its 10
-families in full, among them git in repositories built against it, files a deny rule
-covers read in bypass and pi's own file tools on generated calls, 149 real pi sessions of
-which 12 on a terminal under tmux); the mutations of `test/mutations.mjs` (530): each one
-of round 7's first three lots run and killed (the two left of the third were a guard
-another one answered, which got a scenario of its own, and a mutation too large for its
-test); the rest of round 7's, and one full pass, are run after the merge;
+Verified here: `task check` green (types, 967 unit tests, the 19 tests of the guarantee
+suite, which hold a sample of each family and the comparisons with the real bash, its 11
+families in full, among them git in repositories built against it, the repository found
+against the one git finds on 2432 generated states, files a deny rule covers read in bypass
+and pi's own file tools on generated calls, 152 real pi sessions of which 12 on a terminal
+under tmux); the mutations of `test/mutations.mjs` (644): those of round 7's first three
+lots run and killed; round 7's full pass was stopped at 193 of 530 (192 killed, one guard
+found dead and removed); of the 155 added or rewritten since, the 20 of the last fix were
+run and killed and the 135 others are not run yet: one full pass runs after the merge of
+round 8;
+seven sessions against a real model (`task test:real`, OpenCode Go, `opencode-go/glm-5.3`
+and `kimi-k3`, the classifier `opencode-go/glm-5.3-flash`): a write asked about then done,
+plan mode, auto mode where the classifier lets a routine line through and stops what a
+file of the project asked for (five runs in a row), a subagent, `web_fetch`, a switch of
+model in the session, a navigation by the `browser` agent through Playwright with its
+questions relayed to the session;
 pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
@@ -52,11 +62,10 @@ connecting Playwright; one search and one fetch through the web tools on the liv
 `task egress`: no connection attempt at an interactive start, where pi alone makes six
 (pi.dev, the npm registry).
 
-Not verified, because no credentials were available:
-- the classifier prompt against a real model: only the plumbing is proven, with a scripted judge;
-- the logins and the model ids of the five subscriptions;
-- a real browser action through Playwright (the server connects and lists its tools);
-- typed classifier models (`classify()`) against a real server: a test reaches that path since round 6, with a registry that answers in its place;
+Not verified:
+- the classifier with another provider than OpenCode Go, and how often a real model's reply is no verdict over many calls: five runs of one scenario held;
+- `/login` itself and the model ids of the four other subscriptions: the sessions above took their credentials from the environment (`OPENCODE_API_KEY`), which pi reads for `opencode-go`;
+- typed classifier models (`classify()`) against a real server: a test reaches that path since round 6, with a registry that answers in its place; their request carries no session, which a gateway may refuse as it refused the chat one;
 - pi-claw inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
 
 ## Locked decisions
@@ -534,6 +543,131 @@ Known and still open:
   relayed dialog open; `providers.ts`, `web/`, `ultracode.ts`, `apply.ts`; `copyTargets`
   and the `files` family beyond one case; the tables beyond pairs; pi-gui.
 
+## Adversarial review, round 8 (2026-11-13)
+
+Four reviewers, confined as before (`.scratch/rva8/confined.sh`), on what round 7 had
+rewritten: git, the shell, the engine with what names code, the file tools. 1 critical, 11
+high, 8 medium and 6 low findings on the product, 12 on the tests, each replayed here before
+anything was changed, none refuted (`.scratch/rva8/<surface>/findings.txt`). The critical
+and most of the highs accuse a round-7 fix. One proposed fix was refuted by execution, one
+replaced, three widened to their class. What it taught:
+
+- Two descriptions of one syntax drift apart. The tokenizer had its own idea of which word
+  holds a brace expansion, beside the function that expands one: `{a}b,c}` ran unseen. It
+  now asks that function, and a test holds the choice, not only the words.
+- A line sets a variable by more ways than an assignment: `read`, `printf -v`, `mapfile`, a
+  `for`, `declare -n`; and bash goes somewhere by more than `cd` and a tilde (`cdable_vars`,
+  the stack of directories, `PWD`). What a prefix assignment hands a program is a path too.
+- git's own test of a `.git` is made of bytes and rights: 255 bytes of HEAD, `objects` and
+  `refs` it may enter; its blanks are a space, a tab and a carriage return, not
+  JavaScript's. A reading that is wider or narrower by one of these names another
+  repository. The comparison is now generated (`discovery`, 2432 states against
+  `git rev-parse`), not five decoys.
+- What git reads is wider than what it runs. A repository borrows objects from another
+  (`alternates`), or its objects, its refs, one branch are links out of it: `git log -p`
+  printed another repository of the user's. And a submodule is kept wherever its name
+  leads: below the folder of another one, among its objects, under bytes that are no text.
+- A grammar of the words known to do no harm, not a list of the spellings that do. Round 7
+  took a here-document for a commit message as soon as a word looked like `-m`. The fix the
+  reviewer proposed listed the spellings of `--edit`; lines it would have let through were
+  run, and `--ed`, `-em x`, `git tag -a v --no-edit` and `git commit -p` opened vi all the
+  same. And what an editor is fed is keys, not lines: text typed, then `:w !sh`.
+- A key that names a file is a file of the line. `commit.template` and a remote that is a
+  path were "inert": a git line that writes copied a private key into the project. They are
+  held to the path rules, with a reason that is true, instead of joining the keys that make
+  every writing line a question.
+- The cost of a guard is measured, and what is left is said. Round 7's question on writing
+  git lines was asked for 230 of 253 (line, configuration) pairs where the named program
+  started for 3; two kinds of key that name no program no longer count (184). Asking per key
+  and subcommand is left open, and so is counting hooks.
+- Text a project writes is input to every regular expression that reads it. A deny rule of
+  an untrusted project with a dozen stars, a module of blanks after `import`: pi stopped
+  answering for hours. No pattern of a rule is handed to a regular expression any more; the
+  matcher that replaces it is compared with the old one on every pattern and text of four
+  characters. The "start that ends" tests held what a file is, never what it says.
+- What names code is read with pi's own reading: fourth round on this seam. A manifest entry
+  is a folder or a pattern as well as a file, and a setting may name the project itself.
+- A rule that matches nothing is a defect: `mcp__github`, as Claude Code writes every tool
+  of a server, protected nothing and said nothing.
+- A rule that allows is held to what is done, not to what is written, here as for a shell
+  line: an address is the one the parser makes of it, `..` taken out.
+- One reader of pi's files means one parser of them. A test that looks for who opens a file
+  does not see who parses its text.
+- A filter that remembers the lines above can be steered by a name that holds a line: it
+  judges each line alone, and keeps a bounded past.
+- A layout of a generated family that is not built judges nothing, and said nothing: it now
+  fails the family. And a harness judges with the home the program is given: the engine
+  takes it from its environment, as for every other path.
+- The full mutation pass of round 7 was stopped at 193 of 530 to free the machine (192
+  killed; the survivor was a guard that round 7 itself had made dead, which went with its
+  mutation). One full pass runs after the merge.
+
+Then the first sessions against a real model (`task test:real`, the user's OpenCode Go
+credentials, passed by the environment): seven scenarios, two defects no scripted model could
+show, both fixed and both now terms of the scripted judge.
+
+- A stub carries the terms of the real producer. The scripted judge answered any request;
+  the real gateway refuses one that names no session (pi adds a header from `sessionId`,
+  which the classifier's own call did not pass): auto mode asked about everything. And a
+  real model reasons before it answers: 400 tokens were room for the verdict alone, and the
+  reply was cut before it. Both failed closed, as designed, and both made the mode useless.
+- What the classifier does with a real model is now seen: it let `node -e …` through and
+  stopped `curl … | sh` that a file of the project asked for, saying that the file cannot
+  authorize it; with another session model, it stopped the fetch of that script instead.
+- A page may say what it is in its title alone: `web_fetch` dropped it with the head.
+
+Then the gate, red twice on what the lots had not run. The first time a harness of the
+guarantee had a session the classifier's new call could not name. The second time it was a
+session: the loop of a subagent, written `[ -e file ] && break`, was asked about in bypass.
+
+- A superset that lists too much is a defect, again, and its cost falls on the lines people
+  write. The fix that takes a pattern in the place of a command for any program took `[`
+  for a pattern: with the rules a new installation has, every `[ … ]` and `[[ … ]]` was
+  asked about in every mode. And since round 3 the word `[` had stood for every file of the
+  directory, so that a rule that hides one of them refused the line. What bash reads as a
+  pattern is now one function (`mayHoldAPattern`), equal to bash 5.2 and 5.3 on every word
+  of up to five characters that a set is written with: a `[` is one only when a `]` follows
+  it before the next slash. The analysis of a line marks a superset, since braces bring a
+  bracket and its closing one together.
+- A lot is not checked until sessions have run on it. The lots of this round ran the unit
+  tests and their families, and the sessions only at the gate. Nothing held everyday shell
+  to "allowed" but a test that happened to write a loop: one now does, with the rules a new
+  installation has.
+- A spelling added to a family is run by every way of the family. The three spellings of a
+  set written for this fix, run by the ways of the `denied` family, found what round 8's own
+  fix for a directory that is not known had left: a file named in full was asked about
+  there, a pattern for it was read, since a pattern is no path a rule can be tried against
+  (48 lines of 71 070). A pattern named from such a directory may now be under any rule on
+  a path. Asking who else holds a pattern whose names are not known found two more, read in
+  bypass since round 3: one that stands for more than 500 names, and one in a directory
+  that holds a name that is no valid text. Both were taken for the text of the pattern,
+  which no rule covers; both are now asked about once a rule denies a path.
+
+Known and still open:
+
+- A pattern bash matches against text and never expands (inside `[[ … ]]`, of a `case`) is
+  read as the files it names: a rule that hides one of them refuses the line.
+- A pattern that stands for more than 500 names is asked about in every mode once a rule
+  denies a path (`ls node_modules/*`). The limit was not measured against the directories
+  people have; listing more names, or matching the rule against the names without keeping
+  them, would lift it.
+- Whether a hook that a writing git line triggers (`pre-commit`, husky) is a program a deny
+  rule on a command should see: today `git commit` runs it unasked in bypass, as `make` runs
+  a Makefile. The user's decision; the guide states it as a limit.
+- The question on writing git lines is still asked for every such line in a repository
+  whose configuration names a deploy key, a credential helper, an editor, a tool or a merge
+  driver, though few of them start it.
+- A deny or ask rule on an MCP tool also covers a tool named the same with `_` and eight
+  hexadecimal digits after it, which pi's mark looks like.
+- A repository cloned with `--shared` or `--reference` has every git command asked about.
+- A file `commit.template` or a remote names is held to deny rules; that it lies outside
+  the project is not asked about in bypass, as for any other path there.
+- An editor fed a here-document otherwise than by git (`vi <<EOF`) is an ordinary program:
+  what it runs is not read, as for any interpreter.
+- The names forged against ripgrep's error output did not leak in the `tools` family on the
+  old code, where ripgrep reaches the ignore file first: the unit test is the witness.
+- Round 7's open points stand (E5, E8, pairs of git keys, pi-gui).
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -607,6 +741,28 @@ Known and still open:
 - `grep -r` in `node_modules` without `--include` reads the source maps: one line of one is a megabyte.
 - A work tree of its own for the mutations of a lot lets the next lot be written meanwhile; the gate and the mutations do not run at once on one machine without lines of the guarantee families timing out.
 
+- `git tag -a v --no-edit` without a message opens the editor; `git commit -p` and `--interactive` read the line's input for their session and open the editor on a hunk; git takes any unambiguous start of a long option (`--ed`).
+- git reads 255 bytes of HEAD and asks whether `objects` and `refs` may be entered (`access(X_OK)`): a file that may be run passes.
+- `readdirSync` gives U+FFFD for a name that is not valid UTF-8, a name that then does not exist: `{ encoding: "buffer", withFileTypes: true }` gives the bytes and the kind without a call per entry.
+- `git clone --shared` and `--reference` leave `objects/info/alternates`; git passes over an empty line and a line that starts with `#` there.
+- A `.` of a regular expression without the `s` flag stands for no end of line: LF, CR, U+2028, U+2029.
+- `os.homedir()` follows `$HOME` at each call. In the guarantee harness the process's home is not the sandbox's.
+- Text handed to a file through a here-document may carry a character that cannot be seen: `grep -nP "[\x{2028}\x{2029}\x{00a0}]"` over what was written.
+- A probe of a reviewer runs as `confined.sh <surface> env PI_CLAW_CONFINED=1 HOME=/nonexistent TMPDIR=/tmp node probe.ts`.
+- A full mutation pass is hours by the dozen: a lot is run by `node scripts/mutate.mjs --names FILE`.
+- OpenCode's gateway refuses a request without the header pi makes from `sessionId` (400 `MissingSessionID`): a model call made outside pi's own loop passes `sessionId`, and `disableContinuation` when it is no turn of the conversation.
+- A model that reasons spends output tokens before its answer: a small `maxTokens` cuts the reply before it (`stopReason: "length"`).
+- pi lists the models of a provider only once it has credentials for it; `opencode-go` takes them from `OPENCODE_API_KEY`.
+- opencode 2 keeps its credentials in `~/.local/share/opencode/opencode.db` (table `credential`), not in a JSON file. On this machine `.scratch/rva8/real/with-opencode-key.sh <command>` hands the OpenCode one to a command by its environment, without printing it.
+- example.com has no heading any more: its title is in `<title>` alone.
+- pi reads an entry of `pi.extensions` with node's `globSync` when it holds `*` or `?`, and as a file or a folder otherwise.
+
+- `devbox run -- program 'argument'` hands the arguments to a shell once more: a `$(…)` in one is run, a line break is lost. A probe reads its lines from a file.
+- One argument of a program holds 128 KiB at most: a longer script goes to bash on its input.
+- For bash a `[` that no `]` closes before the next slash is the character itself (`[`, `[[`, `[a/b]`); `[]` and `[!]` are patterns that match nothing; braces bring a `[` and a `]` together, past a slash of another alternative (`[{x/,p}]i`).
+- The generator of the tests (`seed % n`) draws few distinct words from a small alphabet: there, every word up to a length is listed instead.
+- The notification of a background gate gives the exit of the `echo` that ends it: the last line of the log is the gate's.
+
 ## Working on it
 
 - A permission decision is a pure function (`engine.ts`): add the case to `test/permission-engine.test.ts` or `test/unasked-lines.test.ts` first.
@@ -631,3 +787,11 @@ Known and still open:
 - A change to how a word is expanded is held against bash 5.2 and 5.3 on generated words, and gets its ways and spellings in the `denied` family.
 - A change to what the file tools let through, or to the filter of a search, is not done until `node test/guarantee/run.ts tools` is clean.
 - A key added to `RUN_BY_A_COMMAND_THAT_WRITES` or to `FILES_WITH_COMMAND_VALUES` is one pi or git was seen to run: the tests name the modules and the lines.
+- A change to how a `.git` is recognised is not done until `node test/guarantee/run.ts discovery` is clean.
+- A word added to the grammar of a message (`GIT_WRITES_A_MESSAGE`) is one seen to open no editor, with `EDITOR=vi` under strace.
+- A pattern of a rule is matched by `glob.ts`, never by a regular expression made from it; a regular expression run on text a project writes reads each character a bounded number of times.
+- A file of pi's is parsed through `json-file.ts` (`parsedAsPi`), with the comments pi takes off the file of its models.
+- A layout of the git family that cannot be built fails the family; `--only` selects layouts by a part of their name.
+- A change to the classifier's call, or to anything a real provider may answer otherwise than the scripted one, is run through `task test:real`; what the real one requires becomes a term of the scripted judge (`test/fixtures/fake-provider.ts`).
+- A lot that changes what a shell line is asked about runs `task test:e2e` before it is committed, and holds the lines people write to "allowed" in `test/unasked-lines.test.ts`, with the rules a new installation has.
+- Which words bash reads a pattern in is `mayHoldAPattern` of `paths.ts`, nowhere a list of characters: its test compares it with both bash on every short word.
