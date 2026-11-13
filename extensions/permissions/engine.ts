@@ -38,7 +38,7 @@ import {
 	scriptSegments,
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
-import { namesAProgramGitStarts, whatGitMayRun } from "./git-repository.ts";
+import { namesAProgramGitStarts, programGitStarts, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
 import { expandWord, isInside, type Location, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -131,6 +131,8 @@ interface BashFacts {
 	foreignGit: boolean;
 	/** Why the repository git finds by itself may make it run something else, when that is the case. */
 	foreignRepository: string | undefined;
+	/** The key by which the configuration of that repository names a program a git line that does more than read may start. */
+	foreignProgram: string | undefined;
 	/** A glob at the start of a word: it may expand, now or by the time the line runs, to a name that starts with a dash. */
 	optionGlob: boolean;
 }
@@ -531,13 +533,17 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const scripts = scriptSegments(analysis);
 	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
 	const lines = [...lineSegments, ...scripts.certain, ...scripts.possible];
+	const gitLine = lines.some((words) => possibleCommands(words).some((form) => form[0] === "git"));
+	// A git line that does more than read opens what the configuration of its repository names for
+	// it: the template of a message, a remote that is a path. They are files of the line.
+	const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ? directories.known.map(whatAWritingGitLineReads) : [];
 	return {
 		segments,
 		opaque: analysis.opaque,
 		plain,
 		redirected,
 		relativeRedirected: asBashSplits([...analysis.redirections, ...analysis.inputs]).flatMap(fromWhereItRuns),
-		paths: [...segments.flatMap((segment) => segment.paths), ...redirected],
+		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home))],
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
 		// not be what was judged. They are allowed only as a line of their own.
@@ -549,7 +555,8 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		unknownDirectory: directories.unknown,
 		unknownPlace: leadsToAnUnknownPlace(analysis, env),
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
-		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts)),
+		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined)),
+		foreignProgram: gitLine ? directories.known.map(programGitStarts).find((key) => key !== undefined) : undefined,
 		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines
@@ -723,7 +730,9 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	const disguised = mayRun(rules.deny);
 	if (disguised) {
 		// Said as what it is when no word of the line is the reason: the repository git reads.
-		const repository = bash?.foreignRepository !== undefined && findPossibleBashRule(rules.deny, command) === undefined ? `git may start other programs in this repository: ${bash.foreignRepository}` : undefined;
+		const unnamed = findPossibleBashRule(rules.deny, command) === undefined;
+		const program = unnamed && bash?.foreignProgram !== undefined ? `git may start a program the configuration of this repository names (${bash.foreignProgram}), which rule ${disguised.raw} may deny` : undefined;
+		const repository = bash?.foreignRepository !== undefined && unnamed ? `git may start other programs in this repository: ${bash.foreignRepository}` : program;
 		if (mode === "plan" && mutating) return repository === undefined ? planRefusal : { action: "deny", reason: `Read-only mode: ${repository}` };
 		return { action: "ask", reason: repository ?? `May run a command that rule ${disguised.raw} denies` };
 	}

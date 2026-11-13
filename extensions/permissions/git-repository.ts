@@ -268,6 +268,9 @@ export function isInertConfig(text: string): boolean {
 /** A line of a configuration without the blanks git takes off its ends: a space, a tab, a carriage return. Any other blank is a character of the line. */
 const withoutGitBlanks = (line: string): string => line.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
 
+/** A path whose tilde git replaces by the home: `~` alone and `~/…`. Any other path is as written. */
+const inTheHome = (named: string): string => (named === "~" ? os.homedir() : named.startsWith("~/") ? path.join(os.homedir(), named.slice(2)) : named);
+
 /** The value of a key that names a place, when it is one this reads as git does. */
 const PLAIN_PATH_VALUE = /^[A-Za-z0-9._/~+@%-]+(?: [A-Za-z0-9._/~+@%-]+)*$/;
 
@@ -303,6 +306,8 @@ function placesNamedBy(text: string): { hooks?: string; workTree?: string } | st
 			const value = entry[2] ?? "";
 			// A path of ordinary characters, single spaces inside: what git makes of anything else (a quote, an escape, a tab, a blank of another kind) is not read here.
 			if (!PLAIN_PATH_VALUE.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
+			// git reads `~user` at the start of a folder of hooks as the home of that user, which is not looked up here.
+			if (key === "hookspath" && /^~[^/]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
 			places[key === "hookspath" ? "hooks" : "workTree"] = value;
 		}
 	}
@@ -426,7 +431,7 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		if (typeof places === "string") return `its configuration holds ${places}`;
 		if (places.hooks !== undefined) {
 			// git reads a relative folder of hooks from the top of the work tree; from the git directory when there is none.
-			const named = places.hooks.startsWith("~/") ? path.join(os.homedir(), places.hooks.slice(2)) : places.hooks;
+			const named = inTheHome(places.hooks);
 			hookFolders.push(from(found.top, named), from(common, named));
 		}
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
@@ -577,49 +582,143 @@ function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefi
 	return undefined;
 }
 
-/** Whether a configuration holds a key that a command which does more than read honours by starting a program. */
-function namesAProgramForACommandThatWrites(text: string): boolean {
+/** The entries of a configuration: section, the part of its header between quotes, key, and the value when the line gives one as `key = value`. Undefined for a header that cannot be read. */
+function entriesOf(text: string): { section: string; subsection: string | undefined; key: string; value: string | undefined }[] | undefined {
+	const entries: { section: string; subsection: string | undefined; key: string; value: string | undefined }[] = [];
 	let section = "";
+	let subsection: string | undefined;
 	for (const raw of text.split("\n")) {
 		let line = withoutGitBlanks(raw);
 		if (line.startsWith("[")) {
-			const header = /^\[[ \t]*([A-Za-z0-9-]+)(?:[ \t]+"(?:[^"\\]|\\.)*")?[ \t]*\][ \t]*(.*)$/.exec(line);
-			// A header that cannot be read may be the section of such a key.
-			if (!header) return true;
+			const header = /^\[[ \t]*([A-Za-z0-9-]+)(?:[ \t]+"((?:[^"\\]|\\.)*)")?[ \t]*\][ \t]*(.*)$/.exec(line);
+			if (!header) return undefined;
 			section = header[1].toLowerCase();
-			line = header[2];
+			subsection = header[2]?.replace(/\\(.)/g, "$1");
+			line = header[3];
 		}
 		const key = /^([A-Za-z][A-Za-z0-9-]*)/.exec(line)?.[1].toLowerCase();
-		if (key !== undefined && (RUN_BY_A_COMMAND_THAT_WRITES.has(section) || RUN_BY_A_COMMAND_THAT_WRITES.has(`${section}.${key}`))) return true;
+		if (key !== undefined) entries.push({ section, subsection, key, value: /^[A-Za-z][A-Za-z0-9-]*[ \t]*=[ \t]*(.*)$/.exec(line)?.[1] });
 	}
-	return false;
+	return entries;
+}
+
+/** The ways of updating a submodule that are git's own: any other value is a command. */
+const WAYS_OF_UPDATING = new Set(["checkout", "rebase", "merge", "none"]);
+
+/**
+ * The key by which a configuration makes a command that does more than read start a program,
+ * or what in it cannot be read. Undefined when it holds none.
+ */
+function programOfACommandThatWrites(text: string): string | undefined {
+	const entries = entriesOf(text);
+	// A header that cannot be read may be the section of such a key.
+	if (entries === undefined) return "a section whose name cannot be read";
+	for (const { section, key, value } of entries) {
+		if (!RUN_BY_A_COMMAND_THAT_WRITES.has(section) && !RUN_BY_A_COMMAND_THAT_WRITES.has(`${section}.${key}`)) continue;
+		// An alias that is one word is another subcommand, or another alias, which answers for itself:
+		// only words of its own may hand a subcommand a program.
+		if (section === "alias" && value !== undefined && /^[A-Za-z][A-Za-z0-9-]*$/.test(value)) continue;
+		if (section === "submodule" && key === "update" && value !== undefined && WAYS_OF_UPDATING.has(value)) continue;
+		return `${section}.${key}`;
+	}
+	return undefined;
+}
+
+/** The path a URL names when git takes it for a place on this machine: the `file` scheme, or no colon before the first slash. */
+function pathOfALocalUrl(url: string): string | undefined {
+	if (url.startsWith("file://")) return url.slice("file://".length);
+	const colon = url.indexOf(":");
+	const slash = url.indexOf("/");
+	return colon === -1 || (slash !== -1 && slash < colon) ? url : undefined;
 }
 
 /**
- * Whether the repository git finds from `directory` may make a git command that does more
- * than read start a program of its configuration's choosing: an alias, an editor, a helper.
- * True as well when that repository cannot be made out.
+ * The files and the repositories on disk a configuration makes a command that does more than
+ * read open: the template of a commit's message, a remote that is a path, by its own URL or
+ * by the one another is rewritten to. Undefined when one of them is not written as a path
+ * this reads as git does.
  */
-export function namesAProgramGitStarts(directory: string): boolean {
+function readByACommandThatWrites(text: string, top: string): string[] | undefined {
+	const entries = entriesOf(text);
+	if (entries === undefined) return undefined;
+	const places: string[] = [];
+	for (const { section, subsection, key, value } of entries) {
+		const template = section === "commit" && key === "template";
+		const url = (section === "remote" && (key === "url" || key === "pushurl")) || (section === "submodule" && key === "url");
+		const rewritten = section === "url" && (key === "insteadof" || key === "pushinsteadof");
+		const named = template ? (value ?? "") : url ? pathOfALocalUrl(value ?? "") : rewritten ? pathOfALocalUrl(subsection ?? "") : undefined;
+		if (named === undefined) continue;
+		// git replaces a tilde in the path of a template, another user's too; a URL is a path as written.
+		if (!PLAIN_PATH_VALUE.test(named) || (template && /^~[^/]/.test(named))) return undefined;
+		const place = from(top, template ? inTheHome(named) : named);
+		places.push(place);
+		// What git opens first in a repository, with a work tree or without.
+		if (!template) places.push(`${place}/HEAD`, `${place}/.git/HEAD`);
+	}
+	return places;
+}
+
+/**
+ * The texts of the configuration of the repository git finds from `directory`, with the top
+ * of its work tree. "none" where there is no repository, undefined when it cannot be made out
+ * or read.
+ */
+function configurationFrom(directory: string): { top: string; texts: string[] } | "none" | undefined {
 	const found = discover(directory);
-	if (found === "none") return false;
-	if (found === "unknown") return true;
+	if (found === "none") return "none";
+	if (found === "unknown") return undefined;
 	const gitDirectory = underDotGit(found.gitDirectory);
-	if (gitDirectory === undefined) return true;
+	if (gitDirectory === undefined) return undefined;
 	let common = gitDirectory;
 	if (kind(`${gitDirectory}/commondir`) !== "missing") {
 		const pointer = sharedDirectoryIn(textOf(`${gitDirectory}/commondir`));
 		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
-		if (shared === undefined) return true;
+		if (shared === undefined) return undefined;
 		common = shared;
 	}
+	const texts: string[] = [];
 	for (const file of [`${common}/config`, `${gitDirectory}/config.worktree`]) {
 		const present = kind(file);
 		if (present === "missing") continue;
 		const text = present === "file" ? textOf(file) : undefined;
-		if (text === undefined || namesAProgramForACommandThatWrites(text)) return true;
+		if (text === undefined) return undefined;
+		texts.push(text);
 	}
-	return false;
+	return { top: found.top, texts };
+}
+
+/**
+ * By which key the repository git finds from `directory` may make a git command that does
+ * more than read start a program of its configuration's choosing: an alias, an editor, a
+ * helper. Said as well when that repository cannot be made out. Undefined when there is none.
+ */
+export function programGitStarts(directory: string): string | undefined {
+	const configuration = configurationFrom(directory);
+	if (configuration === "none") return undefined;
+	if (configuration === undefined) return "a configuration that cannot be read";
+	return configuration.texts.map(programOfACommandThatWrites).find((key) => key !== undefined);
+}
+
+/** Whether there is such a key. */
+export function namesAProgramGitStarts(directory: string): boolean {
+	return programGitStarts(directory) !== undefined;
+}
+
+/**
+ * The files and the repositories on disk that the repository git finds from `directory`
+ * makes a git command that does more than read open. Undefined when that cannot be made out.
+ */
+export function whatAWritingGitLineReads(directory: string): string[] | undefined {
+	const configuration = configurationFrom(directory);
+	if (configuration === "none") return [];
+	if (configuration === undefined) return undefined;
+	const places: string[] = [];
+	for (const text of configuration.texts) {
+		const read = readByACommandThatWrites(text, configuration.top);
+		if (read === undefined) return undefined;
+		places.push(...read);
+	}
+	return places;
 }
 
 /** Whether git, started in `directory`, runs nothing but itself for a command that only reads. */

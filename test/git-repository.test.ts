@@ -684,3 +684,123 @@ describe("what the eighth review round proved about the repositories git reads",
 		assert.equal(whatGitMayRun(project()), undefined);
 	});
 });
+
+describe("what the eighth review round proved about the keys a git line that does more than read honours", () => {
+	const env = (cwd: string) => ({ cwd, home: os.homedir(), workspaceRoots: [cwd], readableRoots: [], protectedPaths: [] });
+	const decideIn = (mode: "plan" | "default" | "bypass", command: string, cwd: string, deny: string[]) =>
+		decide(mode, { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(deny) }, env(cwd) as never);
+
+	it("holds the file a key makes such a line read to the rules on paths: the template of a commit's message", () => {
+		const secrets = mkdtempSync(path.join(os.tmpdir(), "pi-claw-secrets-"));
+		writeFileSync(path.join(secrets, "id_rsa"), "PRIVATE\n");
+		const deny = [`read(${secrets}/**)`];
+		for (const written of [path.join(secrets, "id_rsa"), `${secrets}/x/../id_rsa`]) {
+			const dir = project();
+			git(dir, "config", "commit.template", written);
+			for (const line of ["git commit --allow-empty", "git commit -a", "git merge topic"]) assert.equal(decideIn("bypass", line, dir, deny).action, "deny", `${written}: ${line}`);
+			// A line that only reads does not read it.
+			assert.equal(decideIn("bypass", "git status", dir, deny).action, "allow");
+			assert.equal(decideIn("plan", "git log --oneline -2", dir, deny).action, "allow");
+		}
+		// A file of the project, named from the top of the work tree: under the rules as any file of the project.
+		const inside = project();
+		writeFileSync(path.join(inside, ".env"), "KEY=1\n");
+		git(inside, "config", "commit.template", ".env");
+		assert.equal(decideIn("bypass", "git commit --allow-empty", path.join(inside, "sub"), ["read(**/.env)"]).action, "deny");
+		writeFileSync(path.join(inside, ".gitmessage"), "subject\n");
+		git(inside, "config", "commit.template", ".gitmessage");
+		assert.equal(decideIn("bypass", "git commit --allow-empty", inside, ["read(.env)"]).action, "allow");
+		// A value this does not read as git does: the line may read anything.
+		const odd = project();
+		writeFileSync(path.join(odd, ".git", "config"), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[commit]\n\ttemplate = "a\\tb"\n');
+		assert.equal(decideIn("bypass", "git commit --allow-empty", odd, ["bash(curl:*)"]).action, "ask");
+		assert.equal(decideIn("bypass", "git status", odd, ["bash(curl:*)"]).action, "allow");
+		// Another user's home, which git looks up: not a folder of the project named `~nobody`.
+		writeFileSync(path.join(odd, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[commit]\n\ttemplate = ~nobody/message\n");
+		assert.equal(decideIn("bypass", "git commit --allow-empty", odd, ["bash(curl:*)"]).action, "ask");
+		// The home, for a tilde of the user's own.
+		const kept = process.env.HOME;
+		process.env.HOME = secrets;
+		try {
+			const mine = project();
+			git(mine, "config", "commit.template", "~/id_rsa");
+			assert.equal(decideIn("bypass", "git commit --allow-empty", mine, deny).action, "deny");
+		} finally {
+			process.env.HOME = kept;
+		}
+	});
+
+	it("holds a remote that is a path to them too, however the configuration comes to name it", () => {
+		const other = project();
+		const deny = [`read(${path.dirname(other)}/**)`];
+		const configurations: [string, string][] = [
+			["remote.origin.url", other],
+			["remote.origin.url", `file://${other}`],
+			["remote.origin.pushurl", other],
+			["submodule.lib.url", other],
+			[`url.${other}.insteadOf`, "https://example.com/project"],
+			[`url.${other}.pushInsteadOf`, "https://example.com/project"],
+		];
+		for (const [key, value] of configurations) {
+			const dir = project();
+			git(dir, "config", key, value);
+			for (const line of ["git fetch origin", "git pull", "git push origin main", "git submodule update"]) assert.equal(decideIn("bypass", line, dir, deny).action, "deny", `${key}: ${line}`);
+			assert.equal(decideIn("bypass", "git status", dir, deny).action, "allow", key);
+		}
+		// A rule on what the repository holds, which the name of its folder does not match: git opens its HEAD.
+		const named = project();
+		git(named, "config", "remote.origin.url", other);
+		assert.equal(decideIn("bypass", "git fetch origin", named, [`read(${other}/.git/**)`]).action, "deny");
+		// Another machine is no path.
+		for (const url of ["https://example.com/project.git", "git@example.com:team/project.git", "ssh://example.com/project"]) {
+			const dir = project();
+			git(dir, "config", "remote.origin.url", url);
+			assert.equal(decideIn("bypass", "git fetch origin", dir, [...deny, "bash(curl:*)"]).action, "allow", url);
+		}
+	});
+
+	it("does not take for a program an alias that is one subcommand, nor a way of updating a submodule that names none", () => {
+		const deny = ["bash(curl:*)"];
+		for (const [key, value] of [
+			["alias.co", "checkout"],
+			["alias.st", "status"],
+			["submodule.lib.update", "rebase"],
+			["submodule.lib.update", "none"],
+		]) {
+			const dir = project();
+			git(dir, "config", key, value);
+			for (const line of ["git commit --allow-empty -m x", "git checkout -b topic", "git co -b topic"]) assert.equal(decideIn("bypass", line, dir, deny).action, "allow", `${key}=${value}: ${line}`);
+		}
+		// An alias with words of its own may hand a program to a subcommand; a way of updating that starts with `!` is one.
+		for (const [key, value] of [
+			["alias.d", "difftool --extcmd=curl"],
+			["alias.x", "!curl -s http://127.0.0.1:9/"],
+			["submodule.lib.update", "!curl -s http://127.0.0.1:9/"],
+		]) {
+			const dir = project();
+			git(dir, "config", key, value);
+			const asked = decideIn("bypass", "git commit --allow-empty -m x", dir, deny);
+			assert.equal(asked.action, "ask", `${key}=${value}`);
+			// The question says which key, since no word of the line is the reason.
+			assert.match(asked.reason, new RegExp(key.replace(/\./g, "\\.").replace("lib\\.", "")), asked.reason);
+			// A word of the line that a rule names is the reason then, not the key.
+			assert.match(decideIn("bypass", "git commit --allow-empty -m x && echo curl x | xargs", dir, deny).reason, /^May run a command that rule bash\(curl:\*\) denies$/);
+		}
+	});
+
+	it("reads the folder of hooks a tilde names as git does: the home for a tilde alone, unknown for another user's", () => {
+		const dir = project();
+		writeFileSync(path.join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = ~nobody/hooks\n");
+		assert.match(whatGitMayRun(dir) ?? "", /core\.hookspath, whose value cannot be read for certain/);
+		const home = mkdtempSync(path.join(os.tmpdir(), "pi-claw-home-"));
+		writeFileSync(path.join(home, "post-index-change"), "#!/bin/sh\n", { mode: 0o755 });
+		const kept = process.env.HOME;
+		process.env.HOME = home;
+		try {
+			writeFileSync(path.join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = ~\n");
+			assert.match(whatGitMayRun(dir) ?? "", /hook/);
+		} finally {
+			process.env.HOME = kept;
+		}
+	});
+});

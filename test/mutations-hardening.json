@@ -1984,15 +1984,15 @@
 	{
 		"name": "git told by a variable or an option to read elsewhere runs only what its line shows",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts))",
-		"replace": "(!ownRepository() || directories.known.some(namesAProgramGitStarts))",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) ||",
+		"replace": "(!ownRepository() || directories.known.some(namesAProgramGitStarts) ||",
 		"expect": "may run a command a rule denies: the user is asked in every mode"
 	},
 	{
 		"name": "git started in a directory that is not the project's repository runs only what its line shows",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts))",
-		"replace": "(lines.some(pointsGitElsewhere) || directories.known.some(namesAProgramGitStarts))",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) ||",
+		"replace": "(lines.some(pointsGitElsewhere) || directories.known.some(namesAProgramGitStarts) ||",
 		"expect": "may run a command a rule denies: the user is asked in every mode"
 	},
 	{
@@ -2615,7 +2615,7 @@
 	{
 		"name": "what a line shows is put down to the repository",
 		"file": "extensions/permissions/engine.ts",
-		"find": "bash?.foreignRepository !== undefined && findPossibleBashRule(rules.deny, command) === undefined ? ",
+		"find": "bash?.foreignRepository !== undefined && unnamed ? ",
 		"replace": "bash?.foreignRepository !== undefined ? ",
 		"expect": "is not said of what a line itself shows: a rule on a command is what is named then"
 	},
@@ -3519,8 +3519,8 @@
 	{
 		"name": "a program the configuration names for a command that writes is no program",
 		"file": "extensions/permissions/engine.ts",
-		"find": " || directories.known.some(namesAProgramGitStarts))",
-		"replace": ")",
+		"find": " || directories.known.some(namesAProgramGitStarts) ||",
+		"replace": " ||",
 		"expect": "goes to the user in every mode when a rule denies a command: core.editor, for git commit --allow-empty"
 	},
 	{
@@ -4017,5 +4017,138 @@
 		"find": "!takesItsInputForData(words) && possibleCommands(words).some((form) => form[0] === \"git\"));",
 		"replace": "!takesItsInputForData(words) && words[0] === \"git\");",
 		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "what its configuration makes a git line read is no file of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home))],",
+		"replace": "],",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "a git line that only reads opens the template of a commit",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ?",
+		"replace": "const readByGit = gitLine ?",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "a template this does not read as git does is no reason to ask",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || readByGit.includes(undefined)),",
+		"replace": "),",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "the tilde of a template is a folder of the project",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tconst place = from(top, template ? inTheHome(named) : named);",
+		"replace": "\t\tconst place = from(top, named);",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "another user's home in a template is a folder of the project",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!PLAIN_PATH_VALUE.test(named) || (template && /^~[^/]/.test(named))) return undefined;",
+		"replace": "\t\tif (!PLAIN_PATH_VALUE.test(named)) return undefined;",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "a path that is not plain is read as written",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!PLAIN_PATH_VALUE.test(named) || (template && /^~[^/]/.test(named))) return undefined;",
+		"replace": "\t\tif (template && /^~[^/]/.test(named)) return undefined;",
+		"expect": "holds the file a key makes such a line read to the rules on paths"
+	},
+	{
+		"name": "a URL of the file scheme is another machine",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (url.startsWith(\"file://\")) return url.slice(\"file://\".length);\n",
+		"replace": "",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "a URL that names another machine is a path",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\treturn colon === -1 || (slash !== -1 && slash < colon) ? url : undefined;",
+		"replace": "\treturn url;",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "what a repository named as a remote holds is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!template) places.push(`${place}/HEAD`, `${place}/.git/HEAD`);\n",
+		"replace": "",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "the place a URL is rewritten to is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": " : rewritten ? pathOfALocalUrl(subsection ?? \"\") : undefined;",
+		"replace": " : undefined;",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "the URL a remote is pushed to is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\");",
+		"replace": "(key === \"url\")) || (section === \"submodule\" && key === \"url\");",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "the URL of a submodule is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\");",
+		"replace": "(key === \"url\" || key === \"pushurl\"));",
+		"expect": "holds a remote that is a path to them too"
+	},
+	{
+		"name": "an alias that is one subcommand names a program",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (section === \"alias\" && value !== undefined && /^[A-Za-z][A-Za-z0-9-]*$/.test(value)) continue;\n",
+		"replace": "",
+		"expect": "does not take for a program an alias that is one subcommand"
+	},
+	{
+		"name": "an alias with words of its own names no program",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (section === \"alias\" && value !== undefined && /^[A-Za-z][A-Za-z0-9-]*$/.test(value)) continue;",
+		"replace": "\t\tif (section === \"alias\" && value !== undefined) continue;",
+		"expect": "does not take for a program an alias that is one subcommand"
+	},
+	{
+		"name": "a way of updating a submodule that is git's own names a program",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (section === \"submodule\" && key === \"update\" && value !== undefined && WAYS_OF_UPDATING.has(value)) continue;\n",
+		"replace": "",
+		"expect": "does not take for a program an alias that is one subcommand"
+	},
+	{
+		"name": "any way of updating a submodule is git's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "value !== undefined && WAYS_OF_UPDATING.has(value)) continue;",
+		"replace": "value !== undefined) continue;",
+		"expect": "does not take for a program an alias that is one subcommand"
+	},
+	{
+		"name": "another user's home in a folder of hooks is a folder of the project",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (key === \"hookspath\" && /^~[^/]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
+		"replace": "",
+		"expect": "reads the folder of hooks a tilde names as git does"
+	},
+	{
+		"name": "a tilde alone is a folder of the project",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "(named === \"~\" ? os.homedir() : named.startsWith(\"~/\")",
+		"replace": "(named.startsWith(\"~/\")",
+		"expect": "reads the folder of hooks a tilde names as git does"
+	},
+	{
+		"name": "what a line shows is put down to a key of the configuration",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const program = unnamed && bash?.foreignProgram !== undefined ?",
+		"replace": "const program = bash?.foreignProgram !== undefined ?",
+		"expect": "does not take for a program an alias that is one subcommand"
 	}
 ]
