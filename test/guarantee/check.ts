@@ -85,6 +85,9 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			if (next.done) return;
 			const line = next.value;
 			outcome.candidates++;
+			// A long run of lines that are only decided, none of them run, would keep the lines
+			// other workers are running from being heard of when they end, until after their time is up.
+			if (outcome.candidates % 64 === 0) await new Promise((resolve) => setImmediate(resolve));
 			if (options.every && outcome.candidates % options.every !== 0) continue;
 			// The engine reads from its own environment what a shell it starts inherits.
 			const around = surroundings(sandbox, options.withoutSearchPath !== true);

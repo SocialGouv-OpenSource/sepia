@@ -279,6 +279,8 @@ function analysed(command: string): AnalysedCommand {
 	const run = [...analysis.segments.map(asBashSplits), ...scripts.certain];
 	const lines = [...run, ...scripts.possible];
 	const forms = lines.flatMap((words) => possibleCommands(words));
+	// A pattern where a command stands is whichever program its name matches when the line runs: any command.
+	if (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => /[*?[]/.test(form[0] ?? "")))) forms.push([UNKNOWN_COMMAND]);
 	// git told through its environment where to find its configuration: what it runs is unknown.
 	if (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === "git")) forms.push([UNKNOWN_COMMAND]);
 	const value: AnalysedCommand = {

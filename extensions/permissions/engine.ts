@@ -111,6 +111,8 @@ interface BashFacts {
 	plain: boolean;
 	/** Files the line redirects from or to. */
 	redirected: Location[];
+	/** The files the line redirects from or to that are named from the directory the command runs in. */
+	relativeRedirected: string[];
 	/** Every location the line names. */
 	paths: Location[];
 	readOnly: boolean;
@@ -269,13 +271,18 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		}
 	};
 	// The line may set what a `cd` without a directory and `cd -` read: where they lead is then not what this process was started with.
-	const sets = (name: string): boolean => segments.some((words) => words.some((word) => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`)));
-	const setsHome = sets("HOME");
-	const setsOldDirectory = sets("OLDPWD");
+	const setsHome = setsVariable(segments, "HOME");
+	const setsOldDirectory = setsVariable(segments, "OLDPWD");
+	const setsStack = setsVariable(segments, "DIRSTACK");
+	// A search path a builtin was given by name holds a value that is not on the line; an option of bash may make `cd` read its operand as a variable.
+	const searchPathUnknown = setsVariable(segments, "CDPATH", true);
+	const readsOperandsOtherwise = segments.some((words) => words.some((word) => word === "shopt" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word)));
 	for (const words of segments) {
 		const forms = commandForms(words);
 		for (const form of forms) {
 			// `popd` and `cd -` lead back to a directory the line has been in, or to the one bash was told it came from.
+			// The stack of directories, once the line has written into it, leads where it says.
+			if ((form[0] === "popd" || form[0] === "pushd") && setsStack) unknown = true;
 			if (form[0] !== "cd" && form[0] !== "pushd") continue;
 			const operand = form.slice(1).find((word) => word === "-" || !word.startsWith("-"));
 			if (operand === "-") {
@@ -283,6 +290,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 				else reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));
 			} else {
 				if (setsHome && (operand === undefined || operand.startsWith("~"))) unknown = true;
+				if (operand !== undefined && (readsOperandsOtherwise || (searchPathUnknown && !/^(?:[/~]|\.\.?(?:\/|$))/.test(operand)))) unknown = true;
 				change(operand ?? "~");
 			}
 		}
@@ -418,6 +426,31 @@ function pointsGitElsewhere(words: readonly string[]): boolean {
 }
 
 /**
+ * A word of a line as a path from the directory its command runs in, when it is one: a
+ * relative path, and what `~+`, `~0` and `~+0` stand in front of, which bash reads from the
+ * directory it is in. Where that directory is not known, such a path may lead anywhere.
+ */
+function fromWhereItRuns(word: string): string[] {
+	const current = /^~(?:\+0|\+|0)(?:\/(.*))?$/s.exec(word);
+	if (current) return [current[1] === undefined || current[1] === "" ? "." : current[1]];
+	return /^[/~]/.test(word) ? [] : [word];
+}
+
+/** Builtins that give a variable a value by its name: `read NAME`, `printf -v NAME`, `for NAME in`, a reference declared to it. */
+const SETS_BY_NAME = new Set(["read", "printf", "mapfile", "readarray", "for", "select", "declare", "typeset", "local", "export", "readonly", "unset", "getopts"]);
+
+/**
+ * Whether a line gives a variable a value: by an assignment, wherever it stands, or by a
+ * builtin that is given the name. `byNameOnly` leaves the assignments out, whose value is on
+ * the line.
+ */
+function setsVariable(segments: readonly (readonly string[])[], name: string, byNameOnly = false): boolean {
+	const assigned = (word: string): boolean => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`) || word.startsWith(`${name}[`);
+	const named = (words: readonly string[]): boolean => words.some((word) => SETS_BY_NAME.has(word)) && words.some((word) => word === name || word.endsWith(`=${name}`));
+	return segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words));
+}
+
+/**
  * Whether a word of the line leads where this cannot name. A tilde bash expands (in a word
  * or the target of a redirection, at its start or after `=` or `:`) into the home of
  * another user or an entry of the directory stack, or into whatever the line itself sets
@@ -428,11 +461,12 @@ function pointsGitElsewhere(words: readonly string[]): boolean {
 function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: EngineEnv): boolean {
 	if (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;
 	const lineWords = analysis.segments.flat();
-	const sets = (name: string): boolean => lineWords.some((word) => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`));
-	// The parts of a word a tilde may start: the word, and after `=` each part between colons.
-	const tildes = analysis.tildeWords.flatMap((word) => [word, ...(word.includes("=") ? word.slice(word.indexOf("=") + 1).split(":") : [])]).filter((part) => part.startsWith("~"));
+	const sets = (name: string): boolean => setsVariable(analysis.segments, name);
+	// The parts of a word a tilde may start: the word, and after `=` each part between colons; and the words a brace expansion makes, which bash reads for a tilde after it has made them.
+	const tildes = [...analysis.tildeWords, ...analysis.braceWords.flatMap((word) => braceExpansions(word) ?? [])].flatMap((word) => [word, ...(word.includes("=") ? word.slice(word.indexOf("=") + 1).split(":") : [])]).filter((part) => part.startsWith("~"));
 	if (tildes.length > 0 && sets("HOME")) return true;
 	if (tildes.some((part) => /^~-(?:\/|$)/.test(part)) && sets("OLDPWD")) return true;
+	if (tildes.some((part) => /^~(?:\+|0|\+0)(?:\/|$)/.test(part)) && sets("PWD")) return true;
 	if (tildes.some((part) => shellPaths(part, env.cwd, env.home) === undefined)) return true;
 	// nocaseglob, globstar, extglob: a pattern then stands for names that are not listed here,
 	// and an extended pattern is cut at its parenthesis before it is read as one.
@@ -467,7 +501,10 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	};
 	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden)));
 	const segments = lineSegments.map((words, index): SegmentFacts => {
-		const run = asRun(words, globs, env, hidden);
+		// A pattern is the names it stands for in the directory the command runs in: on a line
+		// that goes somewhere else first, those are not the names listed from here.
+		const elsewhere = (directories.known.length > 1 || directories.unknown) && words.some((word) => globs.has(word));
+		const run = elsewhere ? undefined : asRun(words, globs, env, hidden);
 		const judged = run ?? words;
 		const search = directorySearch(judged, analysis.piped[index]);
 		const descends = search === "working directory" || (search !== undefined && everywhere(search).some((place) => place.physical === undefined || isDirectory(place.physical)));
@@ -485,19 +522,21 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 			fileCommand,
 			paths: [...everywhere(named), ...(fileCommand ? copyTargets(judged, env) : [])],
 			transfer: transferOf(judged, everywhere),
-			relative: named.filter((arg) => !/^[/~]/.test(arg)),
+			relative: named.flatMap(fromWhereItRuns),
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to.
 	const redirected = everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]));
 	// What the line runs: its commands, and the lines of a script it hands on.
 	const scripts = scriptSegments(analysis);
-	const lines = [...analysis.segments, ...scripts.certain, ...scripts.possible];
+	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
+	const lines = [...lineSegments, ...scripts.certain, ...scripts.possible];
 	return {
 		segments,
 		opaque: analysis.opaque,
 		plain,
 		redirected,
+		relativeRedirected: asBashSplits([...analysis.redirections, ...analysis.inputs]).flatMap(fromWhereItRuns),
 		paths: [...segments.flatMap((segment) => segment.paths), ...redirected],
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
@@ -556,7 +595,7 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
  */
 function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
 	if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;
-	const relative = facts.segments.flatMap((segment) => segment.relative);
+	const relative = [...facts.segments.flatMap((segment) => segment.relative), ...facts.relativeRedirected];
 	return rules.find((rule) => {
 		const pattern = rule.pattern;
 		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);

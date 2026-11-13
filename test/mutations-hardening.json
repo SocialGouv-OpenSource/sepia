@@ -941,7 +941,7 @@
 	{
 		"name": "a program is judged on the pattern, not on what bash passes it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst run = asRun(words, globs, env, hidden);",
+		"find": "\t\tconst run = elsewhere ? undefined : asRun(words, globs, env, hidden);",
 		"replace": "\t\tconst run: string[] | undefined = [...words];",
 		"expect": "counts every file a glob expands to as an operand"
 	},
@@ -1077,7 +1077,7 @@
 	{
 		"name": "in the real bash: a program is judged on the pattern",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst run = asRun(words, globs, env, hidden);",
+		"find": "\t\tconst run = elsewhere ? undefined : asRun(words, globs, env, hidden);",
 		"replace": "\t\tconst run: string[] | undefined = [...words];",
 		"expect": "whatever an unquoted glob expands to",
 		"tests": [
@@ -3365,8 +3365,8 @@
 	{
 		"name": "a tilde in quotes is a place bash goes to",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const tildes = analysis.tildeWords.flatMap(",
-		"replace": "const tildes = analysis.segments.flat().flatMap(",
+		"find": "const tildes = [...analysis.tildeWords, ...analysis.braceWords.flatMap((word) => braceExpansions(word) ?? [])].flatMap(",
+		"replace": "const tildes = [...analysis.segments.flat(), ...analysis.braceWords.flatMap((word) => braceExpansions(word) ?? [])].flatMap(",
 		"expect": "is only text where bash expands nothing"
 	},
 	{
@@ -3779,5 +3779,96 @@
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
+	},
+	{
+		"name": "a variable is set by an assignment only, not by a builtin given its name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words));",
+		"replace": "\treturn segments.some((words) => !byNameOnly && words.some(assigned));",
+		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
+	},
+	{
+		"name": "the stack of directories leads back whatever the line wrote into it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif ((form[0] === \"popd\" || form[0] === \"pushd\") && setsStack) unknown = true;\n",
+		"replace": "",
+		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
+	},
+	{
+		"name": "cd reads its operand as a name of a directory whatever the line told bash",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif (operand !== undefined && (readsOperandsOtherwise || (searchPathUnknown && !/^(?:[/~]|\\.\\.?(?:\\/|$))/.test(operand)))) unknown = true;\n",
+		"replace": "",
+		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
+	},
+	{
+		"name": "a tilde for the current directory is this one whatever the line set PWD to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (tildes.some((part) => /^~(?:\\+|0|\\+0)(?:\\/|$)/.test(part)) && sets(\"PWD\")) return true;\n",
+		"replace": "",
+		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
+	},
+	{
+		"name": "a tilde a brace expansion puts at the start of a word is not looked at",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const tildes = [...analysis.tildeWords, ...analysis.braceWords.flatMap((word) => braceExpansions(word) ?? [])].flatMap(",
+		"replace": "const tildes = [...analysis.tildeWords].flatMap(",
+		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
+	},
+	{
+		"name": "the value of an assignment in front of a command is no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tconst given = words.slice(0, command).flatMap((word) => word.slice(word.indexOf(\"=\") + 1).split(\":\")).filter((value) => value !== \"\" && value !== \"-\");",
+		"replace": "\tconst given: string[] = [];",
+		"expect": "takes for a file the value of an assignment in front of a command"
+	},
+	{
+		"name": "the commands of a line are read off its words before braces are expanded",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst lines = [...lineSegments, ...scripts.certain, ...scripts.possible];",
+		"replace": "\tconst lines = [...analysis.segments, ...scripts.certain, ...scripts.possible];",
+		"expect": "reads the command of a line as bash makes it"
+	},
+	{
+		"name": "a pattern in the place of a command is a command of that name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => /[*?[]/.test(form[0] ?? \"\")))) forms.push([UNKNOWN_COMMAND]);\n",
+		"replace": "",
+		"expect": "reads the command of a line as bash makes it"
+	},
+	{
+		"name": "a pattern is listed from the session's directory on a line that goes elsewhere",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst run = elsewhere ? undefined : asRun(words, globs, env, hidden);",
+		"replace": "\t\tconst run = asRun(words, globs, env, hidden);",
+		"expect": "does not cover by a family rule a pattern the line reads from another directory"
+	},
+	{
+		"name": "a range is counted as far as a number goes here, not as far as bash counts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (uncounted) return Array.from(",
+		"replace": "\tif (uncounted && letters) return Array.from(",
+		"expect": "does not list a range it cannot count as bash counts it"
+	},
+	{
+		"name": "a range of letters of two cases is listed",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (uncounted) return Array.from(",
+		"replace": "\tif (uncounted && !letters) return Array.from(",
+		"expect": "does not list a range it cannot count as bash counts it"
+	},
+	{
+		"name": "a file a line redirects from is no path from the directory its command runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const relative = [...facts.segments.flatMap((segment) => segment.relative), ...facts.relativeRedirected];",
+		"replace": "const relative = facts.segments.flatMap((segment) => segment.relative);",
+		"expect": "asks about a file named from the directory a command runs in, once that directory is not known"
+	},
+	{
+		"name": "a tilde for the current directory names a known place where the directory is not known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (current) return [current[1] === undefined || current[1] === \"\" ? \".\" : current[1]];\n",
+		"replace": "",
+		"expect": "asks about a file named from the directory a command runs in, once that directory is not known"
 	}
 ]

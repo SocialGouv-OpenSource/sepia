@@ -450,6 +450,11 @@ function rangeOf(inner: string): string[] | undefined {
 	const [, from, to, by] = range;
 	const letters = /^[A-Za-z]$/.test(from) && /^[A-Za-z]$/.test(to);
 	if (!letters && !(/\d/.test(from) && /\d/.test(to))) return undefined;
+	// A range this does not count as bash counts it is not listed: numbers beyond what bash
+	// keeps in a machine word of every size it is built with, letters of two cases, between
+	// which stand characters bash passes in a way of its own.
+	const uncounted = letters ? /[a-z]/.test(from) !== /[a-z]/.test(to) : [from, to, by ?? "1"].some((value) => value.replace(/^[-+]?0*/, "").length > 10 || Math.abs(Number(value)) > 2147483647);
+	if (uncounted) return Array.from({ length: MOST_BRACE_WORDS + 1 }, () => "");
 	const first = letters ? from.charCodeAt(0) : Number(from);
 	const last = letters ? to.charCodeAt(0) : Number(to);
 	const step = Math.max(1, Math.abs(Number(by ?? 1)) || 1);
@@ -1302,8 +1307,14 @@ function possibleFiles(args: readonly string[]): string[] {
  * the deny rules and the workspace.
  */
 export function pathArguments(words: readonly string[]): string[] {
-	const [name, ...args] = words;
-	if (!name || TEXT_ONLY_COMMANDS.has(name)) return [];
+	// What stands in front of a command as NAME=value goes to the program in its environment,
+	// and a program opens the file such a value names (`BASH_ENV=file bash`), each part
+	// between colons. An assignment with no command after it only sets a variable.
+	const command = words.findIndex((word) => !ASSIGNMENT.test(word));
+	if (command < 0) return [];
+	const given = words.slice(0, command).flatMap((word) => word.slice(word.indexOf("=") + 1).split(":")).filter((value) => value !== "" && value !== "-");
+	const [name, ...args] = words.slice(command);
+	if (!name || TEXT_ONLY_COMMANDS.has(name)) return given;
 	const files = knownFiles(name, args) ?? possibleFiles(args);
-	return files.filter((candidate) => candidate !== "" && candidate !== "-");
+	return [...given, ...files.filter((candidate) => candidate !== "" && candidate !== "-")];
 }

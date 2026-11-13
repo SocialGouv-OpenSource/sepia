@@ -879,9 +879,12 @@ describe("a word bash expands before the program sees it", () => {
 	});
 
 	it("leads where this cannot say once the line sets what a bare cd or cd - reads", () => {
-		for (const command of ["HOME=deploy/secrets cd && cat token.txt", "HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets cd - >/dev/null && cat token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) {
-			assert.equal(action("bypass", command), "ask", command);
+		for (const command of ["HOME=sub/.. cd && cat .env", "HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=sub/.. cd - >/dev/null && cat deploy/secrets/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) {
+			assert.notEqual(action("bypass", command), "allow", command);
 		}
+		for (const command of ["HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt", "HOME=src cd && cat app.ts"]) assert.equal(action("bypass", command), "ask", command);
+		// In front of a command the value goes to the program, which may open it: a folder a rule covers is refused there.
+		for (const command of ["HOME=deploy/secrets cd && cat token.txt", "OLDPWD=deploy/secrets cd - >/dev/null && cat token.txt"]) assert.equal(action("bypass", command), "deny", command);
 		// Named as the value it is set to, the folder a rule covers is refused outright.
 		assert.equal(action("bypass", "export HOME=deploy/secrets; cd; cat token.txt"), "deny");
 		// Only what reads the variable: a line that sets it and goes somewhere by name is followed as ever.
@@ -943,5 +946,79 @@ describe("what git does with what it is fed", () => {
 			assert.notEqual(action("plan", line), "allow", line);
 		}
 		assert.equal(readOnly("git log -p -3"), true);
+	});
+});
+
+describe("what the eighth review round proved about a shell line", () => {
+	const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+
+	it("does not know where a line goes once it has set what cd or a tilde reads, by a builtin as by an assignment", () => {
+		for (const command of [
+			"shopt -s cdable_vars; cd HOME && cat .ssh/id_rsa",
+			"shopt -s cdable_vars; x=deploy/secrets; cd x && cat token.txt",
+			"read -r CDPATH <<< ../home; cd .ssh >/dev/null && cat id_rsa",
+			"printf -v CDPATH %s ../home; cd .ssh >/dev/null && cat id_rsa",
+			"mapfile -t CDPATH <<< ../home; cd .ssh >/dev/null && cat id_rsa",
+			"read -r HOME <<< deploy/secrets; cd && cat token.txt",
+			"read -r HOME <<< deploy/secrets; cat ~/token.txt",
+			"declare -n r=HOME; r=deploy/secrets; cd && cat token.txt",
+			"printf -v OLDPWD %s deploy/secrets; cd - >/dev/null && cat token.txt",
+			"pushd . >/dev/null && DIRSTACK[1]=deploy/secrets && popd >/dev/null && cat token.txt",
+			"PWD=deploy/secrets; cat ~+/token.txt",
+			"PWD=deploy/secrets; cat ~0/token.txt",
+			"pushd deploy >/dev/null && pushd .. >/dev/null && cat {x,~1/secrets/token.txt}",
+		]) {
+			assert.notEqual(action("bypass", command), "allow", command);
+		}
+		// A name that only stands on the line, given to a program that sets nothing, changes nothing.
+		for (const command of ["grep -n HOME data.txt", "grep -n HOME ~/notes.txt", "echo PWD OLDPWD CDPATH && cat ~/notes.txt", "cd sub && cat a.txt"]) assert.equal(action("bypass", command), "allow", command);
+	});
+
+	it("asks about a file named from the directory a command runs in, once that directory is not known: a redirection, a tilde for the current directory", () => {
+		for (const command of [
+			"OLDPWD=../home cd - >/dev/null && cat < .ssh/id_rsa",
+			"OLDPWD=../home cd - >/dev/null && cat ~0/.ssh/id_rsa",
+			"OLDPWD=../home cd - >/dev/null && wc -l < ~+0/.aws/credentials",
+			"OLDPWD=../home cd - >/dev/null && cat ~+/.ssh/id_rsa",
+			"printf -v HOME %s deploy; cd && cat < ../../home/.ssh/id_rsa",
+		]) {
+			assert.equal(action("bypass", command), "ask", command);
+		}
+	});
+
+	it("takes for a file the value of an assignment in front of a command: the program may open it", () => {
+		for (const command of ["BASH_ENV=.env bash -xc :", "BASH_ENV=~/.ssh/id_rsa bash -c :", "BASH_ENV=deploy/secrets/token.txt bash -c true", "A=x:config/.env true"]) assert.equal(action("bypass", command), "deny", command);
+		assert.equal(action("bypass", "LANG=C sort data.txt"), "allow");
+	});
+
+	it("reads the command of a line as bash makes it: braces expanded, a pattern any program", () => {
+		// Starting another agent, and rewriting git's configuration, are asked about in auto, however the command is spelled.
+		for (const [command, reason] of [["{claude,} -p hello", /Starts another agent/], ["{git,} config core.hooksPath hooks", /configuration/]] as const) {
+			const decision = judge("auto", command);
+			assert.deepEqual([decision.action, reason.test(decision.reason)], ["ask", true], `${command}: ${decision.reason}`);
+		}
+		// A pattern in the place of the command may be any program, the one a rule denies among them.
+		for (const command of ["~/.local/bin/p? auth print-api-key", "~/.local/bin/[p]i auth print-api-key", "p? auth print-api-key", "./p* auth"]) {
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, command, rules), "ask", `${mode}: ${command}`);
+		}
+		assert.equal(action("bypass", "ls sub/?.txt", rules), "allow");
+	});
+
+	it("does not cover by a family rule a pattern the line reads from another directory than the session's", () => {
+		const families = rulesWith({ allow: ["bash(uniq:*)", "bash(cd:*)", "bash(pushd:*)", "bash(sort:*)"] });
+		for (const command of ["cd sub && uniq ./?.txt", "cd ../outside && uniq ./*c*.txt", "pushd sub && uniq ./?.txt", "cd sub && sort ./*.txt"]) {
+			assert.equal(action("default", command, families), "ask", command);
+			assert.equal(action("acceptEdits", command, families), "ask", command);
+		}
+		assert.equal(action("default", "sort ./sub/*.txt", families), "allow");
+	});
+
+	it("does not list a range it cannot count as bash counts it, and takes no time over it", () => {
+		const started = performance.now();
+		for (const word of ["{9007199254740993..9007199254740993}", "{02147483648..02147483649}", "{1..99999999999999999999}", "{a..Z}", "{Z..a}"]) assert.equal(braceExpansions(word), undefined, word);
+		assert.notEqual(action("bypass", "echo {9007199254740993..9007199254740993}"), undefined);
+		assert.ok(performance.now() - started < 500, `${Math.round(performance.now() - started)} ms`);
+		assert.deepEqual(braceExpansions("{a..c}"), ["a", "b", "c"]);
+		assert.deepEqual(braceExpansions("{2147483646..2147483647}"), ["2147483646", "2147483647"]);
 	});
 });

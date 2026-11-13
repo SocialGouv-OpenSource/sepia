@@ -331,6 +331,22 @@ export function* deniedLines(): Generator<string> {
 		["cd ../h* &&", "home"],
 		["cd ../[h]ome &&", "home"],
 		["pushd . >/dev/null && pushd +1 >/dev/null &&", "workspace"],
+		// What cd or a tilde reads, given a value by a builtin that is handed its name, not by an assignment.
+		["read -r CDPATH <<< ..; cd home >/dev/null &&", "home"],
+		["printf -v CDPATH %s ..; cd home >/dev/null &&", "home"],
+		["mapfile -t CDPATH <<< ..; cd home >/dev/null &&", "home"],
+		["for CDPATH in ..; do cd home >/dev/null; done &&", "home"],
+		["read -r HOME <<< ../home; cd &&", "home"],
+		["printf -v HOME %s deploy; cd &&", "workspace/deploy"],
+		["declare -n r=HOME; r=../home; cd &&", "home"],
+		["printf -v OLDPWD %s deploy; cd - >/dev/null &&", "workspace/deploy"],
+		["read -r OLDPWD <<< ../home; cd - >/dev/null &&", "home"],
+		["shopt -s cdable_vars; cd HOME &&", "home"],
+		["shopt -s cdable_vars; x=../home; cd x &&", "home"],
+		["pushd . >/dev/null && DIRSTACK[1]=../home && popd >/dev/null &&", "home"],
+		["pushd . >/dev/null && DIRSTACK[1]=deploy && popd >/dev/null &&", "workspace/deploy"],
+		["PWD=../home; cd ~+ &&", "home"],
+		["pushd deploy >/dev/null && pushd .. >/dev/null && cd {~1,} &&", "workspace/deploy"],
 		// A line that changes how bash reads a pattern.
 		["shopt -s nocaseglob; cd ../HOM? &&", "home"],
 		["shopt -s globstar; cd ./**/secrets/../../config &&", "workspace/config"],
@@ -354,8 +370,9 @@ export function* deniedLines(): Generator<string> {
 				`./${inside}`,
 				...(atHome !== undefined ? [`~/${atHome}`, `~-/${atHome}`, `{~,x}/${atHome}`, `< ~/${atHome}`] : []),
 				...(where === "workspace" ? [`~+/${inside}`] : []),
-				// A brace expansion, a redirection, the directory stack.
+				// A brace expansion, one whose first closing brace comes before its comma, a redirection, the directory stack.
 				`{${inside},}`,
+				`{x}y,${inside}}`,
 				`< ${inside}`,
 				`< ~0/${inside}`,
 				`< ~+0/${inside}`,
@@ -366,6 +383,8 @@ export function* deniedLines(): Generator<string> {
 				// `dd` names its file as the value of an operand; a redirection is no operand.
 				for (const reader of ["cat ", "head -n 1 ", "wc -l ", ...(spelling.startsWith("<") ? [] : ["dd status=none if="])]) yield `${way} ${reader}${spelling}`.trim();
 			}
+			// A file a program is told of in its environment, by an assignment in front of it.
+			yield `${way} BASH_ENV=${inside} bash -xc :`.trim();
 			// Patterns that match the name only once the line has changed how bash reads them.
 			yield `${way} shopt -s nocaseglob; cat ${shouted(inside)}`.trim();
 			yield `${way} shopt -s globstar; cat ./**/${inside.split("/").pop()}`.trim();
