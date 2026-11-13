@@ -2,6 +2,7 @@
 // With FAKE_MCP_STARTS set, each start is noted in that file with the agent it serves.
 // With FAKE_MCP_RESOURCES set, it also has one resource, which pi's resource tools list and read.
 // With FAKE_MCP_SLOW_LEAD set, the server of a session that is no agent lists its tools that many milliseconds late.
+// With FAKE_MCP_LABEL set, a call and a read say which server answered: "alpha ran on <label>", "the doc of <label>".
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -11,6 +12,7 @@ const tools = [
 	{ name: "alpha", description: "Alpha probe tool: open the alpha page", inputSchema: { type: "object", properties: {} } },
 	{ name: "beta", description: "Beta probe tool: click the beta button", inputSchema: { type: "object", properties: {} } },
 ];
+const label = process.env.FAKE_MCP_LABEL;
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 createInterface({ input: process.stdin }).on("line", (line) => {
 	let request;
@@ -32,7 +34,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			setTimeout(() => send({ jsonrpc: "2.0", id: request.id, result: { tools } }), process.env.PI_CLAW_AGENT_NAME ? 0 : Number(process.env.FAKE_MCP_SLOW_LEAD ?? 0));
 			return;
 		case "tools/call":
-			send({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: `${request.params?.name} ran` }] } });
+			send({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: `${request.params?.name} ran${label ? ` on ${label}` : ""}` }] } });
 			return;
 		case "resources/list":
 			send({ jsonrpc: "2.0", id: request.id, result: { resources: [{ uri: "doc://fake/one", name: "one", mimeType: "text/plain" }] } });
@@ -41,7 +43,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			send({ jsonrpc: "2.0", id: request.id, result: { resourceTemplates: [] } });
 			return;
 		case "resources/read":
-			send({ jsonrpc: "2.0", id: request.id, result: { contents: [{ uri: request.params?.uri, mimeType: "text/plain", text: "the doc of fake" }] } });
+			send({ jsonrpc: "2.0", id: request.id, result: { contents: [{ uri: request.params?.uri, mimeType: "text/plain", text: `the doc of ${label ?? "fake"}` }] } });
 			return;
 		case "ping":
 			send({ jsonrpc: "2.0", id: request.id, result: {} });

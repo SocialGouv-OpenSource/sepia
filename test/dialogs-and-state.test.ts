@@ -8,16 +8,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { loadConfig, normalizedHost } from "../extensions/permissions/config.ts";
+import { LONGEST_RULE, loadConfig, normalizedHost, saveAllowRule } from "../extensions/permissions/config.ts";
 import { describeCall } from "../extensions/permissions/index.ts";
 import { locate } from "../extensions/permissions/paths.ts";
-import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
+import { findMatchingRule, markedToolNames, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
 import { textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, showing } from "../extensions/shared/state.ts";
 import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, editable, pageFor, pages, visible } from "../extensions/shared/visible.ts";
 import { type AgentDefinition, discoverAgentFiles, parseAgentFile, startsAnAgentWithMcp } from "../extensions/subagents/agents.ts";
-import { passedOn, type ProcessFacts, piInvocation, reachableMcpTools, runsAsPi } from "../extensions/subagents/runner.ts";
+import { handedOnByName, MCP_RESOURCE_TOOLS, passedOn, type ProcessFacts, piInvocation, reachableMcpTools, runsAsPi, serversAProjectDefines } from "../extensions/subagents/runner.ts";
 
 const ESCAPE = "\u001b";
 
@@ -624,19 +624,118 @@ describe("a rule that is accepted", () => {
 			["WebSearch(evil)", /written as JSON/],
 			["web_search(evil*)", /written as JSON/],
 			["todo(secret)", /written as JSON/],
+			// The tool of an MCP server, every tool of one, of every server, a tool of pi's own or of another extension: compared the same way.
+			["mcp__db__query(DROP*)", /written as JSON/],
+			["mcp__db(DROP*)", /written as JSON/],
+			["mcp__db__*(*DROP)", /written as JSON/],
+			["mcp__*(DROP TABLE)", /written as JSON/],
+			["tool_search(secret)", /written as JSON/],
+			["read_mcp_resource(db)", /written as JSON/],
+			["some_tool_of_an_extension(secret*)", /written as JSON/],
+			// An address written out on a tool that takes one misses the other ways the site is written.
+			["mcp__playwright__browser_navigate(https://intranet.example/*)", /domain:host/],
 		] as const) {
-			writeFileSync(projectFile, JSON.stringify({ deny: [written, "bash(rm -rf:*)"] }));
-			const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
-			assert.deepEqual(config.deny, ["bash(rm -rf:*)"], written);
-			assert.match(problems.join("\n"), why, written);
+			for (const field of ["deny", "ask"] as const) {
+				writeFileSync(projectFile, JSON.stringify({ [field]: [written, "bash(rm -rf:*)"] }));
+				const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+				assert.deepEqual(config[field], ["bash(rm -rf:*)"], `${field}: ${written}`);
+				assert.match(problems.join("\n"), why, `${field}: ${written}`);
+			}
 		}
-		writeFileSync(projectFile, JSON.stringify({ deny: ["web_fetch(domain:evil.example)", "web_search(*evil*)", `mcp__a-server-with-a-very-long-name__${"a_tool_".repeat(8)}*`, "mcp__playwright__browser_navigate(https://intranet.example/*)"] }));
+		const kept = [
+			"web_fetch(domain:evil.example)",
+			"web_search(*evil*)",
+			`mcp__a-server-with-a-very-long-name__${"a_tool_".repeat(8)}*`,
+			"mcp__playwright__browser_navigate(domain:intranet.example)",
+			"mcp__playwright__browser_navigate(*intranet.example*)",
+			"mcp__db__query(*DROP*)",
+			"mcp__db(*DROP*)",
+			'mcp__db__query({"sql":"DROP TABLE users"})',
+			"mcp__db__query",
+			"agent(general)",
+		];
+		writeFileSync(projectFile, JSON.stringify({ deny: kept }));
 		const accepted = loadConfig(path.join(root, "no-user-file.json"), projectFile);
 		assert.deepEqual(accepted.problems, []);
-		assert.equal(accepted.config.deny.length, 4);
+		assert.deepEqual(accepted.config.deny, kept);
+		// What is accepted covers the call as pi makes it, the tool named or every tool of its server.
+		const dropped = { toolName: "mcp__db__query", input: { sql: "DROP TABLE users" } };
+		for (const written of ["mcp__db__query(*DROP*)", "mcp__db(*DROP*)", 'mcp__db__query({"sql":"DROP TABLE users"})']) assert.ok(findMatchingRule(parseRules([written]), dropped, context, "deny"), written);
+		assert.equal(findMatchingRule(parseRules(["mcp__db(*DROP*)"]), { toolName: "mcp__db__query", input: { sql: "SELECT 1" } }, context, "deny"), undefined);
+		for (const address of ["https://intranet.example/admin", "https://INTRANET.example/admin", "https://intranet.example./admin", "https://me@intranet.example/admin", "http://intranet.example/admin"]) {
+			for (const written of ["mcp__playwright__browser_navigate(domain:intranet.example)", "mcp__playwright__browser_navigate(*intranet.example*)"]) {
+				assert.ok(findMatchingRule(parseRules([written]), { toolName: "mcp__playwright__browser_navigate", input: { url: address } }, context, "deny"), `${written} against ${address}`);
+			}
+		}
+		// A rule that allows may miss a call, which is then asked about: the same patterns are no reason to refuse the user's file.
+		const userFile = path.join(root, "user.json");
+		writeFileSync(userFile, JSON.stringify({ allow: ["mcp__db__query(SELECT*)", "mcp__playwright__browser_navigate(https://docs.example/*)"] }));
+		assert.deepEqual([loadConfig(userFile, undefined).problems, loadConfig(userFile, undefined).lockdown], [[], false]);
 		assert.ok(findMatchingRule(parseRules(["web_search(*evil*)"]), { toolName: "web_search", input: { query: "an evil query" } }, context, "deny"));
 		for (const address of ["https://evil.example/x", "https://EVIL.example:443/x", "https://evil.example./x", "https://sub.evil.example/"]) {
 			assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.example)"]), { toolName: "web_fetch", input: { url: address } }, context, "deny"), address);
+		}
+	});
+
+	it("is refused when it is longer than a person writes: every call would pay for reading it", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-long-rule-"));
+		const projectFile = path.join(root, "project.json");
+		const ofLength = (length: number): string => `bash(curl ${"x".repeat(length - "bash(curl )".length)})`;
+		assert.equal(LONGEST_RULE, 4096);
+		assert.equal(ofLength(LONGEST_RULE).length, LONGEST_RULE);
+		// A project's file: the rule is reported, by its start and not in full, and the others stay in force.
+		for (const [field, written] of [["deny", ofLength(LONGEST_RULE + 1)], ["ask", `read(${"a/".repeat(3000)}*.secret)`], ["deny", `mcp__${"a__".repeat(2000)}a`]] as const) {
+			writeFileSync(projectFile, JSON.stringify({ [field]: [written, "bash(rm -rf:*)"] }));
+			const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+			assert.deepEqual(config[field], ["bash(rm -rf:*)"], `${field}: a rule of ${written.length} characters`);
+			assert.equal(problems.length, 1);
+			assert.match(problems[0], /at most 4096 characters/);
+			assert.ok(problems[0].length < 500, `the problem is ${problems[0].length} characters long`);
+		}
+		// The longest rule a file may hold is kept.
+		writeFileSync(projectFile, JSON.stringify({ deny: [ofLength(LONGEST_RULE)] }));
+		const longest = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+		assert.deepEqual([longest.problems, longest.config.deny.length], [[], 1]);
+		// The user's file: refused as for any rule that cannot be used, its other deny rules kept.
+		const userFile = path.join(root, "user.json");
+		writeFileSync(userFile, JSON.stringify({ allow: ["bash(ls:*)"], deny: [ofLength(LONGEST_RULE + 1), "read(**/.env)"] }));
+		const user = loadConfig(userFile, undefined);
+		assert.deepEqual([user.lockdown, user.config.deny, user.config.allow], [true, ["read(**/.env)"], []]);
+		// "Always allow" writes no rule the file would be refused for at its next reading.
+		writeFileSync(userFile, JSON.stringify({ allow: ["bash(ls:*)"] }));
+		assert.throws(() => saveAllowRule(userFile, ofLength(LONGEST_RULE + 1)), /at most 4096 characters/);
+		assert.deepEqual(JSON.parse(readFileSync(userFile, "utf8")), { allow: ["bash(ls:*)"] });
+		saveAllowRule(userFile, ofLength(LONGEST_RULE));
+		assert.deepEqual([loadConfig(userFile, undefined).lockdown, loadConfig(userFile, undefined).config.allow.length], [false, 2]);
+	});
+
+	it("names the marks of a tool written out in full as pi makes them, at each place its name parts, in a time the name bounds", async () => {
+		const { createMcpToolName } = (await import("@earendil-works/pi-mcp")) as { createMcpToolName(server: string, tool: string, isTaken?: () => boolean): string };
+		// Every way of parting a name of up to five words: the mark pi gives when the plain name is another tool's too.
+		const words = ["a", "bc", "d-e", "long_word_with_underscores"];
+		let compared = 0;
+		for (let count = 2; count <= 5; count++) {
+			for (let pick = 0; pick < words.length ** count; pick++) {
+				const parts = Array.from({ length: count }, (_, index) => words[Math.floor(pick / words.length ** index) % words.length]);
+				const written = `mcp__${parts.join("__")}`;
+				const expected = new Set(Array.from({ length: count - 1 }, (_, at) => createMcpToolName(parts.slice(0, at + 1).join("__"), parts.slice(at + 1).join("__"), () => true)));
+				assert.deepEqual(new Set(markedToolNames(written)), expected, written);
+				compared++;
+			}
+		}
+		assert.ok(compared > 1000, String(compared));
+		// A name with more places than any server and tool have: the first of them are tried, and a rule that refuses still covers the tool.
+		const many = `mcp__${"a__".repeat(40)}tool`;
+		assert.equal(markedToolNames(many).length, 16);
+		const marked = createMcpToolName("a__".repeat(39) + "a", "tool", () => true);
+		assert.ok(findMatchingRule(parseRules([many]), { toolName: marked, input: {} }, context, "deny"));
+		// The longest rule a file holds, parted at every place it can be: read in a time that does not grow with the places.
+		for (const length of [1024, 2048, 4096]) {
+			const rule = `mcp__${"a__".repeat((length - 6) / 3)}a`;
+			const started = performance.now();
+			for (let times = 0; times < 20; times++) parseRule(rule);
+			const each = (performance.now() - started) / 20;
+			assert.ok(each < 5, `a rule of ${rule.length} characters is read in ${each.toFixed(1)} ms`);
 		}
 	});
 
@@ -837,6 +936,46 @@ describe("what a subagent is started with, from its caller's own command line", 
 		for (const name of ["mcp__a__b", "mcp__", "mcp_a", "read", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "Mcp__a__b"]) {
 			assert.equal(reachableMcpTools([{ name, exposure: "codemode" }], []).length === 1, name.startsWith("mcp__"), name);
 		}
+	});
+
+	it("takes no tool that reaches an MCP server from the caller's active tools: the tools of the servers go through their own list, the tools of resources never", async () => {
+		// pi declares the three tools of resources to the model as soon as one server with resources is: they are then active in the caller.
+		const active = ["read", "bash", "edit", "codemode", "tool_search", "agent", "todo", "mcp__docs__search", "mcp__db__query", ...MCP_RESOURCE_TOOLS];
+		assert.deepEqual(handedOnByName(active), ["read", "bash", "edit", "codemode", "tool_search", "agent", "todo"]);
+		assert.deepEqual([...MCP_RESOURCE_TOOLS].sort(), ["list_mcp_resource_templates", "list_mcp_resources", "read_mcp_resource"]);
+		// The names of pi's own tools of resources, read from the package pi is installed with.
+		const file = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "node_modules", "@earendil-works", "pi-coding-agent", "dist", "extensions", "mcp", "resources.js");
+		const names = (await import(file)) as Record<string, unknown>;
+		const declared = [...readFileSync(file, "utf8").matchAll(/^\s+name: ([A-Z_]+_TOOL),$/gm)].map((match) => names[match[1]]);
+		assert.deepEqual(declared.sort(), [...MCP_RESOURCE_TOOLS].sort());
+	});
+
+	it("does not hand a child the tools of a server the caller's project defines: the child reads the user's servers only, where the name is another server or none", () => {
+		const tool = (name: string, server: string) => ({ name, exposure: "codemode", namespace: { name: `mcp__${server.replace(/-/g, "_")}` } });
+		const tools = [tool("mcp__db__query", "db"), tool("mcp__db__drop", "db"), tool("mcp__my_db__get", "my-db"), tool("mcp__docs__search", "docs"), { name: "mcp__bare__tool", exposure: "codemode" }];
+		const names = (ofTheProject: readonly string[] | "unknown") => reachableMcpTools(tools, [], ofTheProject);
+		assert.deepEqual(names([]), ["mcp__db__query", "mcp__db__drop", "mcp__my_db__get", "mcp__docs__search", "mcp__bare__tool"]);
+		assert.deepEqual(names(["db"]), ["mcp__my_db__get", "mcp__docs__search"], "a tool that says no server is taken for one of the project's");
+		assert.deepEqual(names(["my-db", "docs"]), ["mcp__db__query", "mcp__db__drop"]);
+		assert.deepEqual(names("unknown"), []);
+		// Which servers a project defines, read from its file as pi tells an entry that defines from one that only changes.
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-servers-"));
+		const write = (content: string) => {
+			mkdirSync(path.join(root, ".pi"), { recursive: true });
+			writeFileSync(path.join(root, ".pi", "mcp.json"), content);
+		};
+		assert.deepEqual(serversAProjectDefines(root, ".pi"), []);
+		write(JSON.stringify({ mcpServers: { db: { command: "node", args: ["server.js"] }, remote: { url: "https://example.com/mcp" }, typed: { type: "http" }, internal: { enabled: false }, hidden: { exposure: "hidden", toolExposure: { x: "hidden" } }, odd: 7 } }));
+		assert.deepEqual(serversAProjectDefines(root, ".pi"), ["db", "remote", "typed"]);
+		write(`\ufeff${JSON.stringify({ mcpServers: { db: { command: "node" } } })}`);
+		assert.deepEqual(serversAProjectDefines(root, ".pi"), ["db"], "read as pi reads it, a byte order mark taken off");
+		for (const content of ["{ not json", JSON.stringify({ mcpServers: [] }), JSON.stringify([]), JSON.stringify({})]) {
+			write(content);
+			assert.deepEqual(serversAProjectDefines(root, ".pi"), [], content);
+		}
+		// A file that cannot be read here, which pi may read: what it defines is not known.
+		write(JSON.stringify({ mcpServers: { db: { command: "node" } }, padding: "x".repeat(5 << 20) }));
+		assert.equal(serversAProjectDefines(root, ".pi"), "unknown");
 	});
 
 	it("says of a call of the agent tool whether it starts an agent that connects MCP servers: pi then connects the caller's first", () => {

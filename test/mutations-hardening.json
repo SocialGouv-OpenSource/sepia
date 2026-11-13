@@ -917,8 +917,8 @@
 	{
 		"name": "a path pattern stops at a line break",
 		"file": "extensions/permissions/glob.ts",
-		"find": "\tconst single = (character: string): boolean => (path ? character !== \"/\" : !ENDS_A_LINE.has(character));",
-		"replace": "\tconst single = (character: string): boolean => character !== \"/\" && !ENDS_A_LINE.has(character);",
+		"find": "if (reached[at] !== 1 || text.charCodeAt(at) === SLASH) continue;",
+		"replace": "if (reached[at] !== 1 || text.charCodeAt(at) === SLASH || ENDS_A_LINE.has(text[at])) continue;",
 		"expect": "is still covered by a rule that says ** or *"
 	},
 	{
@@ -1177,9 +1177,9 @@
 	},
 	{
 		"name": "a directory named without a glob covers only itself",
-		"file": "extensions/permissions/rules.ts",
-		"find": "\t\tconst directory = /[*?[]/.test(glob) ? undefined : `${glob.replace(/\\/+$/, \"\")}/`;",
-		"replace": "\t\tconst directory = undefined as string | undefined;",
+		"file": "extensions/permissions/glob.ts",
+		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
+		"replace": "if (reached.places[at] === 1 && at >= text.length - 1) return true;",
 		"expect": "cover what a directory holds when it is named without a glob"
 	},
 	{
@@ -1234,8 +1234,8 @@
 	{
 		"name": "a child of a session started without the project's files gets them",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted()),",
-		"replace": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir),",
+		"find": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),",
+		"replace": "\t\t\t\targs: childArgs(definition, model, thinking, promptFile, childDir === callerDir, ctx.cwd),",
 		"expect": "does not run the project's extensions either, even where the user trusts every project",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -1503,8 +1503,8 @@
 	{
 		"name": "a word of a command line is not a path",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\\s\"'=,;:]+/)]))].filter(",
-		"replace": "\t\tconst words = [...new Set(replaced)].filter(",
+		"find": "\t\t\treturn [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\\s\"'=,;:]+/)]))].filter(",
+		"replace": "\t\t\treturn [...new Set(replaced)].filter(",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2294,8 +2294,8 @@
 	{
 		"name": "a variable pi replaces in a configuration is read as written",
 		"file": "extensions/permissions/index.ts",
-		"find": "const replaced = strings.map((text) => text.replace(/^!/, \"\")).flatMap((text) => [text, text.replace(/\\$\\{(\\w+)\\}|\\$(\\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? \"\"] ?? \"\")]);",
-		"replace": "const replaced = strings.map((text) => text.replace(/^!/, \"\"));",
+		"find": "const replaced = texts.map((text) => text.replace(/^!/, \"\")).flatMap((text) => [text, text.replace(/\\$\\{(\\w+)\\}|\\$(\\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? \"\"] ?? \"\")]);",
+		"replace": "const replaced = texts.map((text) => text.replace(/^!/, \"\"));",
 		"expect": "asks before a write to any of it, however the configuration names it",
 		"tests": [
 			"test/e2e/review.e2e.ts"
@@ -2724,8 +2724,8 @@
 	{
 		"name": "a value pi runs as a command is read with its mark",
 		"file": "extensions/permissions/index.ts",
-		"find": "strings.map((text) => text.replace(/^!/, \"\")).flatMap(",
-		"replace": "strings.flatMap(",
+		"find": "texts.map((text) => text.replace(/^!/, \"\")).flatMap(",
+		"replace": "texts.flatMap(",
 		"expect": "is asked about before it is written when pi runs it for a value: a header, a variable, a client secret"
 	},
 	{
@@ -2857,8 +2857,8 @@
 	{
 		"name": "a pattern that matches no JSON is accepted",
 		"file": "extensions/permissions/config.ts",
-		"find": "\tif (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse(",
-		"replace": "\tif (COMPARED_AS_JSON.has(named) && pattern === \"\") refuse(",
+		"find": "if (!PATH_RULE_TOOLS.has(named) && named !== \"agent\" && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) {",
+		"replace": "if (!PATH_RULE_TOOLS.has(named) && named !== \"agent\" && pattern === \"\") {",
 		"expect": "is refused when its pattern can match no call of the tool it names"
 	},
 	{
@@ -3038,8 +3038,8 @@
 	{
 		"name": "a pattern is not compared whole with what pi kept",
 		"file": "extensions/permissions/glob.ts",
-		"find": "for (let end = 0; end <= glob.length; end++) {",
-		"replace": "for (let end = 0; end < glob.length; end++) {",
+		"find": "if (piece.length >= start.length) return pieceMatchesAt(piece.slice(0, start.length), start, 0);",
+		"replace": "if (piece.length > start.length) return pieceMatchesAt(piece.slice(0, start.length), start, 0);",
 		"expect": "names the tool of an MCP server by whatever name pi gave it"
 	},
 	{
@@ -4105,8 +4105,8 @@
 	{
 		"name": "a pattern of a manifest stands only for what it matches now",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\treturn pattern ? [...found, path.resolve(directory, entry)] : found;",
-		"replace": "\t\treturn found;",
+		"find": "\t\tif (!/[{}[\\]()\\\\]/.test(entry)) return [...found, path.resolve(directory, entry)];",
+		"replace": "\t\tif (!/[{}[\\]()\\\\]/.test(entry)) return found;",
 		"expect": "is what the manifest of a package names as pi reads it"
 	},
 	{
@@ -4140,43 +4140,43 @@
 	{
 		"name": "a star of a path pattern crosses a slash",
 		"file": "extensions/permissions/glob.ts",
-		"find": "(at > 0 && next[at - 1] === 1 && (!path || text[at - 1] !== \"/\"))) next[at] = 1;",
-		"replace": "(at > 0 && next[at - 1] === 1)) next[at] = 1;",
+		"find": "(at > first && next[at - 1] === 1 && text.charCodeAt(at - 1) !== SLASH)) {",
+		"replace": "(at > first && next[at - 1] === 1)) {",
 		"expect": "matches what it always matched"
 	},
 	{
 		"name": "two stars and a slash need a directory",
 		"file": "extensions/permissions/glob.ts",
-		"find": "\t\t\t\tif (reached[at] === 1 || (at > 0 && any === 1 && text[at - 1] === \"/\")) next[at] = 1;",
-		"replace": "\t\t\t\tif (at > 0 && any === 1 && text[at - 1] === \"/\") next[at] = 1;",
+		"find": "if ((at <= last && reached[at] === 1) || (at > first && text.charCodeAt(at - 1) === SLASH)) {",
+		"replace": "if (at > first && text.charCodeAt(at - 1) === SLASH) {",
 		"expect": "matches what it always matched"
 	},
 	{
 		"name": "two stars and a slash end anywhere",
 		"file": "extensions/permissions/glob.ts",
-		"find": "\t\t\t\tif (reached[at] === 1 || (at > 0 && any === 1 && text[at - 1] === \"/\")) next[at] = 1;",
-		"replace": "\t\t\t\tif (reached[at] === 1 || (at > 0 && any === 1)) next[at] = 1;",
+		"find": "if ((at <= last && reached[at] === 1) || (at > first && text.charCodeAt(at - 1) === SLASH)) {",
+		"replace": "if ((at <= last && reached[at] === 1) || at > first) {",
 		"expect": "matches what it always matched"
 	},
 	{
 		"name": "a question mark of a text pattern stands for the end of a line",
 		"file": "extensions/permissions/glob.ts",
-		"find": "(path ? character !== \"/\" : !ENDS_A_LINE.has(character));",
-		"replace": "(path ? character !== \"/\" : true);",
+		"find": "if (expected === \"?\" ? ENDS_A_LINE.has(found) : expected !== found) return false;",
+		"replace": "if (expected !== \"?\" && expected !== found) return false;",
 		"expect": "matches what it always matched"
 	},
 	{
 		"name": "a pattern is matched from its start only",
 		"file": "extensions/permissions/glob.ts",
-		"find": "\treturn reached[length] === 1;",
-		"replace": "\treturn reached.includes(1);",
+		"find": "\treturn reached !== undefined && reached.last === path.length;",
+		"replace": "\treturn reached !== undefined;",
 		"expect": "matches what it always matched"
 	},
 	{
 		"name": "two stars not followed by a slash are one star",
 		"file": "extensions/permissions/glob.ts",
-		"find": "\t\t\tsteps.push({ kind: directories ? \"directories\" : \"anything\" });",
-		"replace": "\t\t\tsteps.push({ kind: directories ? \"directories\" : \"run\" });",
+		"find": "part = glob[index + 2] === \"/\" ? \"directories\" : \"anything\";",
+		"replace": "part = glob[index + 2] === \"/\" ? \"directories\" : \"run\";",
 		"expect": "matches what it always matched"
 	},
 	{
@@ -4217,22 +4217,22 @@
 	{
 		"name": "a rule that allows an address reads it as it is written",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tif (strict) return fetched !== undefined && matchesTextGlob(pattern, fetched);\n",
+		"find": "\tif (strict) return fetched !== undefined && addressPatternAllows(pattern, fetched);\n",
 		"replace": "",
 		"expect": "holds a rule on an address to the address that is fetched"
 	},
 	{
 		"name": "a rule that refuses an address reads it as it is written only",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched));",
+		"find": "\treturn matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched.toString()));",
 		"replace": "\treturn matchesTextGlob(pattern, call.input.url);",
 		"expect": "holds a rule on an address to the address that is fetched"
 	},
 	{
 		"name": "a rule that refuses an address reads it as it is fetched only",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched));",
-		"replace": "\treturn fetched !== undefined && matchesTextGlob(pattern, fetched);",
+		"find": "\treturn matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched.toString()));",
+		"replace": "\treturn fetched !== undefined && matchesTextGlob(pattern, fetched.toString());",
 		"expect": "holds a rule on an address to the address that is fetched"
 	},
 	{
@@ -5523,6 +5523,486 @@
 		"expect": "ends for the whole list when the user stops the agent",
 		"tests": [
 			"test/classifier-and-config.test.ts"
+		]
+	},
+	{
+		"name": "a child is handed the tools of resources its caller has among its active tools",
+		"file": "extensions/subagents/runner.ts",
+		"find": "return active.filter((name) => !name.startsWith(\"mcp__\") && !MCP_RESOURCE_TOOLS.includes(name));",
+		"replace": "return active.filter((name) => !name.startsWith(\"mcp__\"));",
+		"expect": "takes no tool that reaches an MCP server from the caller's active tools",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a child is handed the tools of a server its caller has among its active tools",
+		"file": "extensions/subagents/runner.ts",
+		"find": "return active.filter((name) => !name.startsWith(\"mcp__\") && !MCP_RESOURCE_TOOLS.includes(name));",
+		"replace": "return active.filter((name) => !MCP_RESOURCE_TOOLS.includes(name));",
+		"expect": "takes no tool that reaches an MCP server from the caller's active tools",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "the active tools of a caller go to its child as they are",
+		"file": "extensions/subagents/index.ts",
+		"find": "const callerTools = handedOnByName(pi.getActiveTools()).filter(",
+		"replace": "const callerTools = pi.getActiveTools().filter(",
+		"expect": "does not give an agent pi's own tools of resources",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the tools of a server the project defines are handed on",
+		"file": "extensions/subagents/runner.ts",
+		"find": ".filter((tool) => elsewhere.size === 0 || (tool.namespace !== undefined && !elsewhere.has(tool.namespace.name)))",
+		"replace": ".filter(() => true)",
+		"expect": "does not hand a child the tools of a server the caller's project defines",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a tool that names no server is handed on beside the servers of a project",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(tool.namespace !== undefined && !elsewhere.has(tool.namespace.name))",
+		"replace": "(tool.namespace === undefined || !elsewhere.has(tool.namespace.name))",
+		"expect": "does not hand a child the tools of a server the caller's project defines",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "the tools of every server are handed on when the servers of the project are not known",
+		"file": "extensions/subagents/runner.ts",
+		"find": "\tif (ofTheProject === \"unknown\") return [];\n",
+		"replace": "\tif (ofTheProject === \"unknown\") ofTheProject = [];\n",
+		"expect": "does not hand a child the tools of a server the caller's project defines",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a server the project defines by an address is taken for one it only changes",
+		"file": "extensions/subagents/runner.ts",
+		"find": "(entry.command !== undefined || entry.url !== undefined || entry.type !== undefined)",
+		"replace": "entry.command !== undefined",
+		"expect": "does not hand a child the tools of a server the caller's project defines",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a file of servers that cannot be read here defines none",
+		"file": "extensions/subagents/runner.ts",
+		"find": "if (\"problem\" in read) return read.problem === \"not JSON\" ? [] : \"unknown\";",
+		"replace": "if (\"problem\" in read) return [];",
+		"expect": "does not hand a child the tools of a server the caller's project defines",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a child is handed the tools of a server whatever the project of its caller defines",
+		"file": "extensions/subagents/index.ts",
+		"find": "reachableMcpTools(pi.getAllTools(), pi.getActiveTools(), serversAProjectDefines(callerDir, CONFIG_DIR_NAME))",
+		"replace": "reachableMcpTools(pi.getAllTools(), pi.getActiveTools())",
+		"expect": "does not give an agent a tool by a name that is another server for it",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the servers of a project are read by a reader of their own",
+		"file": "extensions/subagents/runner.ts",
+		"find": "const read = readJsonFile(path.join(directory, configDirName, \"mcp.json\"), LARGEST_SERVERS_FILE);",
+		"replace": "const read = { value: JSON.parse(fs.readFileSync(path.join(directory, configDirName, \"mcp.json\"), \"utf8\")) as unknown } as ReturnType<typeof readJsonFile>;",
+		"expect": "is read through one function, which reads a regular file and nothing else",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a rule of any length is kept",
+		"file": "extensions/permissions/config.ts",
+		"find": "if (rule.length > LONGEST_RULE) throw new Error(",
+		"replace": "if (rule.length > Number.MAX_SAFE_INTEGER) throw new Error(",
+		"expect": "is refused when it is longer than a person writes",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a rule the file would be refused for is written into it",
+		"file": "extensions/permissions/config.ts",
+		"find": "\trequireRule(rule, \"allow\", userFile);\n",
+		"replace": "",
+		"expect": "is refused when it is longer than a person writes",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "the marks of a tool are made at every place its name parts, however many",
+		"file": "extensions/permissions/rules.ts",
+		"find": "at >= 0 && parted < MOST_PLACES_PARTED;",
+		"replace": "at >= 0;",
+		"expect": "names the marks of a tool written out in full as pi makes them",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a rule is followed down however deep it goes",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (from.length > MOST_DIRECTORIES_TRIED) return true;\n",
+		"replace": "",
+		"expect": "may cover a relative path from a directory that is not known as it always did",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a relative path is tried under a rule from one name too far",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const rest = glob.slice(base.endsWith(\"/\") ? base.length - 1 : base.length);",
+		"replace": "const rest = glob.slice(base.length + 1);",
+		"expect": "may cover a relative path from a directory that is not known as it always did",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a rule that names a place covers no relative path from that place",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (rest === \"\" || pathGlobCovers(rest, `/${relative}`)) return true;",
+		"replace": "if (pathGlobCovers(rest, `/${relative}`)) return true;",
+		"expect": "may cover a relative path from a directory that is not known as it always did",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a relative path with two dots is tried as it is written",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const asWritten = relative !== \"\" && !relative.startsWith(\"/\") && resolvesToItself(relative);",
+		"replace": "const asWritten = relative !== \"\" && !relative.startsWith(\"/\");",
+		"expect": "may cover a relative path from a directory that is not known as it always did",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a piece of a text pattern may start inside the one before it",
+		"file": "extensions/permissions/glob.ts",
+		"find": "\t\t\tat = found + (to - from);",
+		"replace": "\t\t\tat = found;",
+		"expect": "matches what it always matched",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a piece of a text pattern may reach into the last one",
+		"file": "extensions/permissions/glob.ts",
+		"find": "const found = findPiece(glob.slice(from, to), text, at, limit - (to - from));",
+		"replace": "const found = findPiece(glob.slice(from, to), text, at, text.length - (to - from));",
+		"expect": "matches what it always matched",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a question mark of a long piece stands for the end of a line",
+		"file": "extensions/permissions/glob.ts",
+		"find": "const any = !ENDS_A_LINE.has(character);",
+		"replace": "const any = true;",
+		"expect": "matches what it always matched",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a piece that starts with a question mark is looked for one place too far",
+		"file": "extensions/permissions/glob.ts",
+		"find": "\t\t\tat = next - anchor;",
+		"replace": "\t\t\tat = next;",
+		"expect": "matches what it always matched",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a piece longer than a machine word is cut at the word",
+		"file": "extensions/permissions/glob.ts",
+		"find": "carry = before >>> 31;",
+		"replace": "carry = 0;",
+		"expect": "matches what it always matched on longer patterns and texts drawn at random",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the first piece of a text pattern may be longer than the text before the last",
+		"file": "extensions/permissions/glob.ts",
+		"find": "if (star > limit || !pieceMatchesAt(glob.slice(0, star), text, 0)",
+		"replace": "if (!pieceMatchesAt(glob.slice(0, star), text, 0)",
+		"expect": "matches what it always matched",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern may start a text by a beginning of its first piece and a star",
+		"file": "extensions/permissions/glob.ts",
+		"find": "\treturn star !== -1 && pieceMatchesAt(piece, start, 0);",
+		"replace": "\treturn star !== -1;",
+		"expect": "says whether a text it matches may start with another as its meaning says",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a rule covers the path it matches and not what a folder it matches holds",
+		"file": "extensions/permissions/glob.ts",
+		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
+		"replace": "if (reached.places[at] === 1 && at >= text.length - 1) return true;",
+		"expect": "deny what a folder named like a secret holds",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule covers a path by a beginning of it that ends inside a name",
+		"file": "extensions/permissions/glob.ts",
+		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
+		"replace": "if (reached.places[at] === 1) return true;",
+		"expect": "covers a path as an ignore file would",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a rule that allows covers what a folder it matches holds",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));",
+		"replace": "if (strict) return physical !== undefined && globs.some((glob) => pathGlobCovers(glob, physical));",
+		"expect": "leaves a rule that allows to the files its pattern names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the words of a rule that allows an address may stand anywhere in the address",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (strict) return fetched !== undefined && addressPatternAllows(pattern, fetched);",
+		"replace": "\tif (strict) return fetched !== undefined && matchesTextGlob(pattern, fetched.toString());",
+		"expect": "holds a rule that allows an address to the host it names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a star in the host of an address that is allowed is the character itself",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (/[*?]/.test(under ?? host)) return false;\n",
+		"replace": "",
+		"expect": "holds a rule that allows an address to the host it names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a star in front of a name allows every host that ends like it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "!(fetched.host.length > under.length && fetched.host.endsWith(under))",
+		"replace": "!fetched.host.endsWith(under.slice(1))",
+		"expect": "holds a rule that allows an address to the host it names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a name and a password in front of an allowed host are let through",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (fetched.username !== \"\" || fetched.password !== \"\") return false;\n",
+		"replace": "",
+		"expect": "holds a rule that allows an address to the host it names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule that allows an address allows it under any scheme",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (!matchesTextGlob(scheme, fetched.protocol.slice(0, -1))) return false;\n",
+		"replace": "",
+		"expect": "holds a rule that allows an address to the host it names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern on the tool of an MCP server is not held to the arguments of its calls",
+		"file": "extensions/permissions/config.ts",
+		"find": "if (!PATH_RULE_TOOLS.has(named) && named !== \"agent\" && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) {",
+		"replace": "if (!PATH_RULE_TOOLS.has(named) && named !== \"agent\" && !named.startsWith(\"mcp__\") && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) {",
+		"expect": "is refused when its pattern can match no call of the tool it names",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "the manifest of a project named as a package is the project's own",
+		"file": "extensions/permissions/index.ts",
+		"find": "const globs = [at(\"package.json\"), ...[\"index.ts\", \"index.js\", \"index.mjs\", \"index.cjs\"].map((name) => at(name)),",
+		"replace": "const globs = [...[\"index.ts\", \"index.js\", \"index.mjs\", \"index.cjs\"].map((name) => at(name)),",
+		"expect": "is what decides the load of a project named as a package",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the folders pi looks into for resources are protected once they are there",
+		"file": "extensions/permissions/index.ts",
+		"find": "...RESOURCE_KINDS.flatMap((kind) => [at(kind), `${at(kind)}/**`])];",
+		"replace": "];",
+		"expect": "is what decides the load of a project named as a package",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a project named as a package is read as a folder of extensions too",
+		"file": "extensions/permissions/index.ts",
+		"find": "const folderOfExtensions = asFolderOfExtensions && !started;",
+		"replace": "const folderOfExtensions = !started;",
+		"expect": "is what decides the load of a project named as a package",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a project named as an extension is read as a folder of extensions beside its index",
+		"file": "extensions/permissions/index.ts",
+		"find": "const folderOfExtensions = asFolderOfExtensions && !started;",
+		"replace": "const folderOfExtensions = asFolderOfExtensions;",
+		"expect": "is what decides the load of a project named as an extension",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the scripts of a project named as an extension are its own until they are there",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (folderOfExtensions) globs.push(at(\"*.ts\"), at(\"*.js\"), at(\"*\", \"index.ts\"), at(\"*\", \"index.js\"), at(\"*\", \"package.json\"));\n",
+		"replace": "",
+		"expect": "is what decides the load of a project named as an extension",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a setting of any kind that leads to the project makes its manifest the agent's own",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (packages.has(word) || extensions.has(word)) globs.push(",
+		"replace": "if (true) globs.push(",
+		"expect": "is not the manifest of a project that a setting of another kind leads to",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the manifest of a folder of extensions itself is not read",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst own = entriesOf(directory, root, seen);",
+		"replace": "\t\tconst own: string[] = [];",
+		"expect": "is what the manifest of a folder of extensions itself names",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "an entry of a manifest that is not there yet is nobody's",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tif (isFile(place) || !isDirectory(place)) return [place];",
+		"replace": "\t\t\tif (isFile(place)) return [place];\n\t\t\tif (!isDirectory(place)) return [];",
+		"expect": "is what the manifest of a folder of extensions itself names",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a pattern with braces of a manifest stands for what this package reads in it",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (!/[{}[\\]()\\\\]/.test(entry)) return [...found, path.resolve(directory, entry)];",
+		"replace": "\t\tif (entry !== undefined) return [...found, path.resolve(directory, entry)];",
+		"expect": "is everything under the folder a pattern starts in",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a manifest names what pi loads by its extensions alone",
+		"file": "extensions/permissions/index.ts",
+		"find": "for (const kind of RESOURCE_KINDS) for (const entry of Array.isArray(declared[kind])",
+		"replace": "for (const kind of [\"extensions\"]) for (const entry of Array.isArray(declared[kind])",
+		"expect": "is what the manifest of a package names for each kind of resource pi loads",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a folder given on the command line is its files and no more",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\treturn [place, `${place}/**`, ...entriesOf(place, root).flatMap((entry) => moduleAt(entry, root))];",
+		"replace": "\t\treturn [place, `${place}/**`];",
+		"expect": "is what the manifest of a folder given on the command line names",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the project given on the command line is kept whole",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (holdsTheProjectOrTheHome(place, root)) return loadedFromAFolderNotKeptWhole(place, root, false);\n",
+		"replace": "",
+		"expect": "is what the manifest of a folder given on the command line names",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a manifest that names the folder it is read from is read again",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (seen.has(reached)) return [];\n",
+		"replace": "",
+		"expect": "a manifest in a folder of extensions that names the folder above it",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a setting that names an editor is taken to name nothing pi starts",
+		"file": "extensions/permissions/configuration-keys.ts",
+		"find": "[\"externalEditor\", \"shellPath\",",
+		"replace": "[\"shellPath\",",
+		"expect": "makes what it names the agent's own: externalEditor",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the directory a rule names is looked at for links however deep it is",
+		"file": "extensions/permissions/rules.ts",
+		"find": "literal === \"\" || literal.split(\"/\").length > MOST_DIRECTORIES_RESOLVED ? undefined : physicalPath(literal);",
+		"replace": "literal === \"\" ? undefined : physicalPath(literal);",
+		"expect": "leave a read decided in a time that follows the rules when the directories they name are there",
+		"tests": [
+			"test/permission-engine.test.ts"
 		]
 	}
 ]

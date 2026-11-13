@@ -76,6 +76,8 @@ export function projectConfigPath(projectRoot: string, configDirName: string): s
  * nothing, which for a deny rule means protection that silently is not there.
  */
 function requireRule(rule: string, field: string, file: string): void {
+	// Every rule is read against every call: one longer than a person writes costs each call the time to read it.
+	if (rule.length > LONGEST_RULE) throw new Error(`${file}: "${field}" has a rule of ${rule.length} characters, ${JSON.stringify(`${rule.slice(0, 60)}…`)}: a rule is at most ${LONGEST_RULE} characters long`);
 	const match = /^([^()\s]+)(?:\(([\s\S]*)\))?$/.exec(rule.trim());
 	if (!match) throw new Error(`${file}: "${field}" has a malformed rule ${JSON.stringify(rule)}: write tool or tool(pattern)`);
 	const [, tool, pattern] = match;
@@ -98,8 +100,12 @@ function requireRule(rule: string, field: string, file: string): void {
 	if (field !== "allow") {
 		// The address of a page is written in many ways for one site (the case of the host, a port, a final dot): only the site is compared.
 		if (named === "web_fetch") refuse("is matched against the site, not the address as written: write web_fetch(domain:host)");
-		// The arguments of these calls are compared as the JSON they are written in, which starts and ends with a brace.
-		if (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse("is matched against the arguments of the call written as JSON: a pattern that does not start and end with * matches no call");
+		// Any other tool but an agent's is one of this package, of an MCP server or of another
+		// extension. Its arguments are compared as the JSON they are written in, which starts and
+		// ends with a brace, or as its address, which one site writes in many ways.
+		if (!PATH_RULE_TOOLS.has(named) && named !== "agent" && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) {
+			refuse("is matched against the arguments of the call written as JSON, or against its address as written: a pattern that does not start and end with * matches no call, or misses the other ways the address is written (write *text*, or domain:host for a site)");
+		}
 	}
 	if (!PATH_RULE_TOOLS.has(tool.toLowerCase())) return;
 	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
@@ -108,8 +114,8 @@ function requireRule(rule: string, field: string, file: string): void {
 	if (pattern.startsWith("!")) refuse('starts with "!": a path pattern cannot be negated');
 }
 
-/** Tools of this package whose call carries neither a path nor an address: a pattern on them is compared with their arguments as JSON. */
-const COMPARED_AS_JSON = new Set(["web_search", "todo", "ask_user", "send_message", "list_agents", "stop_agent", "exit_plan_mode"]);
+/** The longest rule a file may hold. The longest of the rules this package installs is some forty characters. */
+export const LONGEST_RULE = 4096;
 
 /** Tools whose rule pattern is a path: the file tools, under pi's names and Claude Code's. */
 const PATH_RULE_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls", "glob"]);
@@ -287,6 +293,8 @@ export function saveAllowRule(userFile: string, rule: string): void {
 	const current = existsSync(userFile) ? readJsonObject(userFile) : {};
 	const allow = stringList(current.allow, "allow", userFile);
 	if (allow.includes(rule)) return;
+	// A rule the file would be refused for at its next reading is not written into it.
+	requireRule(rule, "allow", userFile);
 	mkdirSync(path.dirname(userFile), { recursive: true });
 	writeFileSync(userFile, `${JSON.stringify({ ...current, allow: [...allow, rule] }, null, 2)}\n`, "utf8");
 }

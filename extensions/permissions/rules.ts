@@ -25,7 +25,7 @@ import {
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
 import { normalizedHost } from "./config.ts";
-import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "./glob.ts";
+import { matchesPathGlob, matchesTextGlob, pathGlobCovers, textGlobMayStartWith } from "./glob.ts";
 import { filePath, type Location, locate, mayHoldAPattern, physicalPath, readPath } from "./paths.ts";
 
 export interface Rule {
@@ -84,20 +84,29 @@ const KEPT_OF_A_MARKED_NAME = LONGEST_TOOL_NAME - 9;
 /** A name pi ended with a mark: what it kept of the name. */
 const MARKED_NAME = /^(mcp__[\s\S]*)_[0-9a-f]{8}$/;
 
+/** The places a name is parted at to find its marks. The names of a server and of a tool together hold fewer pairs of underscores. */
+const MOST_PLACES_PARTED = 16;
+
 /**
  * The names pi gives the tool of an MCP server when it cannot give the plain one, which is too
  * long or is another tool's too: what it keeps of the name, then a mark made from the server's
  * name and the tool's. Which part of a rule's name is the server's is not written in it, so
- * each place the two may be parted gives a name.
+ * each place the two may be parted gives a name. A mark is made from the whole name, so the
+ * places tried are counted: past them a rule that allows misses a marked name, which is then
+ * asked about, and a rule that refuses or asks still covers it by what pi kept of the name.
  */
 export function markedToolNames(written: string): string[] {
 	const names = new Set<string>();
 	const body = written.slice("mcp__".length);
-	for (let at = body.indexOf("__"); at >= 0; at = body.indexOf("__", at + 1)) {
+	// What pi keeps of the name is the same wherever the two are parted: only the mark differs.
+	const kept = canonicalToolName(written).slice(0, KEPT_OF_A_MARKED_NAME);
+	let parted = 0;
+	for (let at = body.indexOf("__"); at >= 0 && parted < MOST_PLACES_PARTED; at = body.indexOf("__", at + 1)) {
 		const [server, tool] = [body.slice(0, at), body.slice(at + 2)];
 		if (server === "" || tool === "") continue;
+		parted++;
 		const mark = createHash("sha256").update(`${server}\0${tool}`).digest("hex").slice(0, 8);
-		names.add(`${canonicalToolName(written).slice(0, KEPT_OF_A_MARKED_NAME)}_${mark}`);
+		names.add(`${kept}_${mark}`);
 	}
 	return [...names];
 }
@@ -166,12 +175,15 @@ export interface PathContext {
 }
 
 const SPELLINGS_TTL_MS = 2000;
+/** The directories of a rule's literal part that are looked at for links. A project may hold a tree deeper than any a person keeps, and looking at each directory of it takes the square of its depth. */
+const MOST_DIRECTORIES_RESOLVED = 64;
 const spellingsCache = new Map<string, { globs: string[]; at: number }>();
 
 /**
  * A rule's path pattern as absolute globs. `.` and `..` are resolved, glob characters kept.
  * When the directory the pattern names is a symbolic link, the files are also reachable under
- * the directory it leads to, so that spelling is returned too.
+ * the directory it leads to, so that spelling is returned too. A directory named deeper than
+ * links are looked for is taken as it is written.
  */
 function patternSpellings(pattern: string, context: PathContext): string[] {
 	if (pattern.startsWith("**")) return [pattern];
@@ -186,7 +198,7 @@ function patternSpellings(pattern: string, context: PathContext): string[] {
 	const firstGlob = absolute.search(/[*?[]/);
 	const literalEnd = firstGlob === -1 ? absolute.length : absolute.lastIndexOf("/", firstGlob);
 	const literal = absolute.slice(0, literalEnd);
-	const reached = literal === "" ? undefined : physicalPath(literal);
+	const reached = literal === "" || literal.split("/").length > MOST_DIRECTORIES_RESOLVED ? undefined : physicalPath(literal);
 	const globs = reached !== undefined && reached !== literal ? [absolute, `${reached}${absolute.slice(literalEnd)}`] : [absolute];
 	spellingsCache.set(key, { globs, at: Date.now() });
 	return globs;
@@ -208,20 +220,45 @@ export function isAboveRule(pattern: string, location: Location, context: PathCo
 	});
 }
 
+/** The directories of a rule's own literal part a relative path is tried from. A rule that reaches deeper is not followed down. */
+const MOST_DIRECTORIES_TRIED = 32;
+
+/** Whether a path is what it resolves to as it is written: no empty name in it, no `.` and no `..`. */
+const resolvesToItself = (text: string): boolean => !/\/\/|(?:^|\/)\.\.?(?:\/|$)/.test(text);
+
 /**
  * Whether a path rule could cover a relative path taken from a directory that is not known:
- * it is tried from the root and from every directory of the rule's own literal part.
+ * it is tried from the root and from every directory of the rule's own literal part. A rule
+ * whose literal part is deeper than any tree a person keeps may cover it from one of the
+ * directories that are not tried: the answer is yes, and the time stays the rule's length
+ * times the number of directories tried.
  */
 export function pathRuleMayMatch(pattern: string, relative: string, context: PathContext): boolean {
-	return patternSpellings(pattern, context).some((glob) => {
+	const globs = patternSpellings(pattern, context);
+	// A relative path with nothing to resolve in it stands after a directory as it is written.
+	const asWritten = relative !== "" && !relative.startsWith("/") && resolvesToItself(relative);
+	return globs.some((glob) => {
 		const firstGlob = glob.search(/[*?[]/);
 		let directory = firstGlob === -1 ? glob : glob.slice(0, glob.lastIndexOf("/", firstGlob));
 		const from = ["/"];
 		while (directory.length > 1) {
+			if (from.length > MOST_DIRECTORIES_TRIED) return true;
 			from.push(directory);
 			directory = path.posix.dirname(directory);
 		}
-		return from.some((base) => pathRuleMatches(pattern, { lexical: path.posix.normalize(`${base}/${relative}`), physical: undefined }, context, false));
+		// A directory of an absolute rule is the beginning of the rule's own text: from there, the
+		// rule covers the path when the rest of it covers what follows the directory.
+		const goesOn = asWritten && glob.startsWith("/");
+		return from.some((base) => {
+			const within = goesOn && base !== "/";
+			if (within) {
+				const rest = glob.slice(base.endsWith("/") ? base.length - 1 : base.length);
+				if (rest === "" || pathGlobCovers(rest, `/${relative}`)) return true;
+				if (globs.length === 1) return false;
+			}
+			const candidate = path.posix.normalize(`${base}/${relative}`);
+			return globs.some((spelling) => !(within && spelling === glob) && pathGlobCovers(spelling, candidate));
+		});
 	});
 }
 
@@ -230,19 +267,18 @@ export function pathRuleMayMatch(pattern: string, relative: string, context: Pat
  *
  * `strict` is for allow rules: the place the kernel reaches must match, and a location that
  * cannot be resolved never matches. Otherwise (deny, ask, protected paths) any hit counts: the
- * path as written or as reached, and a rule for the contents of a directory (`dir/**`) also
- * covers the directory itself, so that searching or moving it is caught.
+ * path as written or as reached, and the rule is read as an ignore file is. A rule that
+ * matches a directory covers what the directory holds, whether the rule names the directory
+ * or a pattern of it does (a rule for every `.env` and a folder named `.env`), and a rule
+ * for the contents of a directory (`dir/**`) also covers the directory itself, so that
+ * searching or moving it is caught.
  */
 export function pathRuleMatches(pattern: string, location: Location, context: PathContext, strict: boolean): boolean {
 	const globs = patternSpellings(pattern, context);
 	const physical = location.physical;
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
-	const spellings = [location.lexical, ...(physical === undefined ? [] : [physical])];
-	return globs.some((glob) => {
-		// A pattern without a glob names a place: a directory written that way covers what it holds.
-		const directory = /[*?[]/.test(glob) ? undefined : `${glob.replace(/\/+$/, "")}/`;
-		return spellings.some((spelling) => matchesPathGlob(glob, spelling) || matchesPathGlob(glob, `${spelling}/`) || (directory !== undefined && `${spelling}/`.startsWith(directory)));
-	});
+	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
+	return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
 }
 
 function bashPatternMatches(pattern: string, text: string): boolean {
@@ -400,6 +436,27 @@ function urlHost(input: Record<string, unknown>): string | undefined {
 	}
 }
 
+/**
+ * Whether a pattern written as an address allows the address that is fetched. The pattern is
+ * read in the parts an address has, and each is compared with its own: a `*` of a text glob
+ * also stands for `/`, `.` and `?`, so the words of the pattern compared with the whole
+ * address may stand in the path or the query of another site. The host is compared as a host:
+ * written out, or `*.` in front of a name for the hosts under it. Any other mark there
+ * matches nothing, as does a pattern in which no host can be read.
+ */
+function addressPatternAllows(pattern: string, fetched: URL): boolean {
+	const parts = /^([^:/?#]*):\/\/([^/?#]*)([\s\S]*)$/.exec(pattern);
+	if (!parts) return false;
+	const [, scheme, host, rest] = parts;
+	// A name and a password in front of the host are sent to it: no pattern on a host says which.
+	if (fetched.username !== "" || fetched.password !== "") return false;
+	if (!matchesTextGlob(scheme, fetched.protocol.slice(0, -1))) return false;
+	const under = host.startsWith("*.") ? host.slice(1) : undefined;
+	if (/[*?]/.test(under ?? host)) return false;
+	if (under === undefined ? fetched.host !== host : !(fetched.host.length > under.length && fetched.host.endsWith(under))) return false;
+	return matchesTextGlob(rest, `${fetched.pathname}${fetched.search}${fetched.hash}`);
+}
+
 function genericRuleMatches(pattern: string | undefined, call: ToolCall, strict: boolean): boolean {
 	if (pattern === undefined) return true;
 	if (pattern.startsWith("domain:")) {
@@ -418,14 +475,14 @@ function genericRuleMatches(pattern: string | undefined, call: ToolCall, strict:
 	if (typeof call.input.url !== "string") return matchesTextGlob(pattern, JSON.stringify(call.input));
 	// An address is fetched as the URL parser writes it, `..` taken out of its path: a rule that
 	// allows is held to that one. A rule that refuses or asks covers the address as written too.
-	let fetched: string | undefined;
+	let fetched: URL | undefined;
 	try {
-		fetched = new URL(call.input.url).toString();
+		fetched = new URL(call.input.url);
 	} catch {
 		// Not an address: nothing is fetched, and nothing is allowed.
 	}
-	if (strict) return fetched !== undefined && matchesTextGlob(pattern, fetched);
-	return matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched));
+	if (strict) return fetched !== undefined && addressPatternAllows(pattern, fetched);
+	return matchesTextGlob(pattern, call.input.url) || (fetched !== undefined && matchesTextGlob(pattern, fetched.toString()));
 }
 
 /**

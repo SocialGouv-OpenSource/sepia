@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeF
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { parseUserConfig } from "../extensions/permissions/config.ts";
+import { LONGEST_RULE, loadConfig, parseUserConfig } from "../extensions/permissions/config.ts";
 import { type Decision, decide, type EngineEnv, type Mode, MODES, type ToolMeta } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet, type ToolCall } from "../extensions/permissions/rules.ts";
 
@@ -327,6 +327,208 @@ describe("the defaults shipped in config/permissions.json", () => {
 	it("leave ordinary project work to the mode", () => {
 		assert.equal(action("default", readFile("src/app.ts"), env, rules), "allow");
 		assert.equal(action("auto", bash("npm test"), env, rules), "classify");
+	});
+
+	it("deny what a folder named like a secret holds, as they deny the folder: an envdir, a store of credentials, a folder of kubeconfigs", () => {
+		const inside = ["envdir/.env/DATABASE_URL", ".env.d/production", ".credentials/gcp-oauth.json", "deploy/kubeconfigs/prod.yaml", "certs/prod.pem/key", "backup/id_rsa.old/key", "keys/tls.key/private"];
+		for (const mode of MODES) {
+			for (const target of inside) {
+				assert.equal(action(mode, readFile(target), env, rules), "deny", `${mode}: read ${target}`);
+				assert.equal(action(mode, bash(`cat ${target}`), env, rules), "deny", `${mode}: cat ${target}`);
+				assert.equal(action(mode, file("grep", target), env, rules), "deny", `${mode}: grep ${target}`);
+			}
+			// The folder itself was covered already.
+			assert.equal(action(mode, bash("ls envdir/.env"), env, rules), "deny", mode);
+		}
+	});
+
+	it("refuse, of ordinary names, what lies in a folder whose name a rule matches, and nothing next to it", () => {
+		// The cost of reading a rule as an ignore file is read: a folder named after a secret hides what it holds.
+		for (const target of ["docs/kubeconfig-guide/README.md", "tools/id_rsa-rotation/README.md"]) assert.equal(action("default", readFile(target), env, rules), "deny", target);
+		// A name that only holds the word, or starts like it, in another place of the path stays readable.
+		for (const target of ["src/env.ts", "docs/environment.md", "src/envdir/loader.ts", "keys/README.md", "pem/notes.txt", "config/credentials.example/README.md", "docs/secrets.md", "src/kube/config.ts"]) {
+			assert.equal(action("default", readFile(target), env, rules), "allow", target);
+			assert.equal(action("default", bash(`cat ${target}`), env, rules), "allow", `cat ${target}`);
+		}
+		// What the list refuses today among the files projects commit, a template and the public half of a key: the names it covers are the user's to decide.
+		for (const target of [".env.example", "id_rsa.pub", "deploy/ca.pem"]) assert.equal(action("default", readFile(target), env, rules), "deny", target);
+	});
+});
+
+describe("a rule on a path, read as an ignore file is", () => {
+	const { env, home } = fixture();
+
+	it("covers what a directory its pattern matches holds, for a rule that refuses, one that asks, and what is protected", () => {
+		const denied = ruleSet({ deny: ["read(build/*)", "edit(**/generated)", "read(~/vault*)"] });
+		for (const target of ["build/out/app.js", "build/out/deep/app.js", path.join(home, "vault-2024", "notes", "a.txt")]) {
+			assert.equal(action("bypass", readFile(target), env, denied), "deny", target);
+			assert.equal(action("bypass", bash(`cat ${target}`), env, denied), "deny", `cat ${target}`);
+		}
+		assert.equal(action("bypass", file("write", "src/generated/types.ts"), env, denied), "deny");
+		assert.equal(action("bypass", readFile("builds/app.js"), env, denied), "allow");
+		const asked = ruleSet({ ask: ["edit(config/*)"] });
+		assert.equal(action("acceptEdits", file("write", "config/prod/db.yaml"), env, asked), "ask");
+		assert.equal(action("acceptEdits", file("write", "configs/prod/db.yaml"), env, asked), "allow");
+		// A protected name that is a folder: what it holds is the agent's own too.
+		const guarded = { ...env, protectedPaths: ["**/AGENTS.md"] };
+		assert.equal(action("acceptEdits", file("write", "docs/AGENTS.md/part.md"), guarded), "ask");
+	});
+
+	it("leaves a rule that allows to the files its pattern names: a star does not reach into a folder", () => {
+		const allowed = ruleSet({ allow: [`read(${home}/notes/*)`] });
+		mkdirSync(path.join(home, "notes", "private"), { recursive: true });
+		writeFileSync(path.join(home, "notes", "todo.txt"), "x\n");
+		writeFileSync(path.join(home, "notes", "private", "diary.txt"), "x\n");
+		assert.equal(action("default", readFile(path.join(home, "notes", "todo.txt")), env, allowed), "allow");
+		assert.equal(action("default", readFile(path.join(home, "notes", "private", "diary.txt")), env, allowed), "ask");
+	});
+});
+
+describe("the rules of a project that is not trusted, each as long as a rule may be and as many as its file holds", () => {
+	const { env } = fixture();
+	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-cost-"));
+	type Reporter = { diagnostic(message: string): void };
+	/** The time of the fastest of three runs, in milliseconds: what the work costs, not what else the machine does. */
+	const fastest = (run: () => unknown): number => {
+		let best = Number.POSITIVE_INFINITY;
+		for (let times = 0; times < 3; times++) {
+			const started = performance.now();
+			run();
+			best = Math.min(best, performance.now() - started);
+		}
+		return best;
+	};
+	/** A rule of the longest length: `unit` as many times as fit between a head and a tail. */
+	const long = (head: string, unit: string, tail: string): string => `${head}${unit.repeat(Math.floor((LONGEST_RULE - head.length - tail.length) / unit.length))}${tail}`;
+	/** A file of `count` rules made by `shape`, each of the longest length, loaded as the session loads it. */
+	const loaded = (count: number, shape: (index: number) => string): { rules: RuleSet; ms: number } => {
+		const projectFile = path.join(root, `project-${count}.json`);
+		const written = Array.from({ length: count }, (_, index) => shape(index));
+		for (const rule of written) assert.ok(rule.length <= LONGEST_RULE && rule.length > LONGEST_RULE - 300, `a rule of ${rule.length} characters`);
+		writeFileSync(projectFile, JSON.stringify({ deny: written }));
+		let rules: RuleSet = NO_RULES;
+		const ms = fastest(() => {
+			const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+			assert.deepEqual(problems, []);
+			assert.equal(config.deny.length, count);
+			rules = ruleSet({ deny: config.deny });
+		});
+		return { rules, ms };
+	};
+	/** One rule, sixteen, and as many as a file of a megabyte holds. */
+	const COUNTS = [1, 16, 240];
+	/**
+	 * What one decision may take. A rule of the longest length costs a small part of it, and
+	 * so do sixteen. A file filled to its limit with such rules is held to a time that follows
+	 * their number: half a millisecond for each, on any call.
+	 */
+	const limit = (count: number): number => (count <= 16 ? 50 : 50 + count / 2);
+	/** The times of one shape of rule by number of rules, each held to the limit, and written in the report of the run so that growth is read off it. */
+	const held = (t: Reporter, name: string, measure: (rules: RuleSet) => number, shape: (index: number) => string): void => {
+		const times = COUNTS.map((count) => {
+			const ms = measure(loaded(count, shape).rules);
+			assert.ok(ms < limit(count), `${name}: ${count} rules, decided in ${ms.toFixed(1)} ms, over ${limit(count)} ms`);
+			return `${count} rules ${ms.toFixed(1)} ms`;
+		});
+		t.diagnostic(`${name}: ${times.join(", ")}`);
+	};
+	const hereDocument = (size: number): string => `cat > NOTES.md <<'EOF'\n${"Notes on the module, line by line.\n".repeat(Math.ceil(size / 35))}EOF`;
+
+	it("are loaded in a time that follows their number, a tool of a server written out with a place to part at every step", (t) => {
+		const times = COUNTS.map((count) => {
+			const { ms } = loaded(count, (index) => long("mcp__", "a__", String(index)));
+			assert.ok(ms < limit(count), `${count} rules loaded in ${ms.toFixed(1)} ms, over ${limit(count)} ms`);
+			return `${count} rules ${ms.toFixed(1)} ms`;
+		});
+		t.diagnostic(`loading: ${times.join(", ")}`);
+	});
+
+	it("leave a shell line with a here-document decided in a time that follows the line, not the rules times the line", (t) => {
+		const shapes: [string, (index: number) => string][] = [
+			["stars between letters the text does not hold", (index) => long("bash(curl", "*x", `${index})`)],
+			["stars between letters the text holds", (index) => long("bash(", "*e", `Z${index})`)],
+			["a star and a question mark by turns", (index) => long("bash(", "*?", `Z${index})`)],
+			["one piece as long as the rule", (index) => long("bash(*", "Notes on the module, line by line.\n", `Z${index}*)`)],
+		];
+		for (const [name, shape] of shapes) {
+			for (const size of [1000, 4000, 16000]) {
+				const command = hereDocument(size);
+				held(t, `${name}, a line of ${command.length} characters`, (rules) => fastest(() => assert.equal(action("bypass", bash(command), env, rules), "allow")), shape);
+			}
+		}
+	});
+
+	it("leaves a shell line that follows a rule's own words, question marks among them, decided in a time that follows the rule's length by the line's, a machine word at a time", (t) => {
+		// The one shape whose time follows both lengths: a piece with `?` that the text matches all along and never to its end.
+		const shape = (index: number) => long("bash(*", "N?tes on the module, line by line?", `Z${index}*)`);
+		for (const size of [1000, 4000, 16000]) {
+			const command = hereDocument(size);
+			const times = [1, 16].map((count) => {
+				const { rules } = loaded(count, shape);
+				const ms = fastest(() => assert.equal(action("bypass", bash(command), env, rules), "allow"));
+				// Under a millisecond for each rule and each thousand characters of the line.
+				assert.ok(ms < 20 + count * (command.length / 1000), `${count} rules, a line of ${command.length} characters decided in ${ms.toFixed(1)} ms`);
+				return `${count} rules ${ms.toFixed(1)} ms`;
+			});
+			t.diagnostic(`a line of ${command.length} characters: ${times.join(", ")}`);
+		}
+	});
+
+	it("leave a call of an MCP tool whose name pi marked decided in a time that follows the rules", (t) => {
+		const marked = `${"mcp__github__list_pull_request_review_comments_for_repository_owner".slice(0, 55)}_3fa9c2d1`;
+		const call: ToolCall = { toolName: marked, input: { query: "x".repeat(2000) } };
+		const shapes: [string, (index: number) => string][] = [
+			["a server alone", (index) => long("mcp__", "b", String(index))],
+			["every tool, a pattern on the arguments", (index) => long("mcp__*(", "*x", `${index}*)`)],
+			["a tool written out in full", (index) => long("mcp__", "a__", String(index))],
+		];
+		for (const [name, shape] of shapes) held(t, name, (rules) => fastest(() => assert.equal(action("bypass", call, env, rules), "allow")), shape);
+	});
+
+	it("leave a read and a shell line on a file decided in a time that follows the rules and the path", (t) => {
+		const shapes: [string, (index: number) => string][] = [
+			["directories by the thousand", (index) => long("read(", "a/", `*.secret${index})`)],
+			["two stars at every step", (index) => long("read(", "**/", `x${index})`)],
+			["two stars and a question mark by turns", (index) => long("read(", "**?", `${index})`)],
+			["a star and a letter by turns", (index) => long("read(**/", "*s", `Z${index})`)],
+		];
+		const deep = `src/${"components/".repeat(12)}button.tsx`;
+		for (const [name, shape] of shapes) {
+			for (const call of [readFile("src/app.ts"), readFile(deep), bash(`wc -l ${deep} src/app.ts`)]) {
+				held(t, `${name}, ${call.toolName} ${JSON.stringify(call.input).length} characters`, (rules) => fastest(() => assert.equal(action("bypass", call, env, rules), "allow")), shape);
+			}
+		}
+	});
+
+	it("leave a read decided in a time that follows the rules when the directories they name are there, as deep as a project can make a tree", (t) => {
+		// What a rule names is looked at for links, one directory after the other: a tree of the project's own making is as deep as a path is long.
+		const { env: here, workspace } = fixture();
+		const times = [100, 500, 1900].map((depth) => {
+			mkdirSync(path.join(workspace, "t/".repeat(depth)), { recursive: true });
+			const rules = ruleSet({ deny: Array.from({ length: 16 }, (_, index) => `read(${"t/".repeat(depth)}*.secret${index})`) });
+			const started = performance.now();
+			assert.equal(action("bypass", readFile("src/app.ts"), here, rules), "allow");
+			const ms = performance.now() - started;
+			assert.ok(ms < limit(16), `16 rules over ${depth} directories that exist, decided in ${ms.toFixed(1)} ms, over ${limit(16)} ms`);
+			return `${depth} directories ${ms.toFixed(1)} ms`;
+		});
+		t.diagnostic(`16 rules whose directories exist: ${times.join(", ")}`);
+		// A rule on a directory that is a link still covers what the link leads to, by either name.
+		mkdirSync(path.join(workspace, "real", "vault"), { recursive: true });
+		symlinkSync(path.join(workspace, "real"), path.join(workspace, "through"));
+		const linked = ruleSet({ deny: ["read(through/vault/**)"] });
+		for (const target of ["through/vault/key.txt", "real/vault/key.txt"]) assert.equal(action("bypass", readFile(target), here, linked), "deny", target);
+	});
+
+	it("leave a shell line whose directory is not on it decided in a time that follows the rules: a rule deeper than any tree is not followed down", (t) => {
+		// A rule of a few directories is tried from each of them and covers neither word; one that goes deeper than is followed may cover any.
+		const shapes: [string, "allow" | "ask", (index: number) => string][] = [
+			["sixteen long directories, each tried", "allow", (index) => long("read(", `${"d".repeat(250)}/`, `*.secret${index})`)],
+			["directories by the thousand", "ask", (index) => long("read(", "a/", `*.secret${index})`)],
+			["directories by the thousand under any other", "ask", (index) => long("read(**/", "a/", `x${index})`)],
+		];
+		const line = "OLDPWD=/srv; cd - && cat notes.txt src/app.ts";
+		for (const [name, outcome, shape] of shapes) held(t, name, (rules) => fastest(() => assert.equal(action("bypass", bash(line), env, rules), outcome)), shape);
 	});
 });
 
@@ -688,6 +890,43 @@ describe("rules and the many names of one place", () => {
 			assert.equal(action("bypass", fetch(url), env, denied, meta), "deny", url);
 		}
 		assert.equal(action("bypass", fetch("https://intranet.example/docs/x"), env, denied, meta), "allow");
+	});
+
+	it("holds a rule that allows an address to the host it names: a star there stands for the hosts under a name, and the words of the rule elsewhere in an address allow nothing", () => {
+		const fetch = (url: string): ToolCall => ({ toolName: "web_fetch", input: { url } });
+		const meta = { readOnly: true, openWorld: true };
+		const under = ruleSet({ allow: ["web_fetch(https://*.github.io/*)"] });
+		for (const url of ["https://someone.github.io/notes", "https://a.b.github.io/", "HTTPS://Someone.GitHub.io:443/notes?page=2"]) assert.equal(action("default", fetch(url), env, under, meta), "allow", url);
+		for (const url of [
+			"https://attacker.example/.github.io/collect?d=secret",
+			"https://attacker.example/c?x=.github.io/&d=secret",
+			"https://attacker.example/#.github.io/",
+			"https://evilgithub.io/x",
+			"https://github.io/x",
+			"https://someone.github.io.attacker.example/x",
+			"https://someone.github.io:8443/x",
+			"http://someone.github.io/notes",
+			"https://user:secret@someone.github.io/notes",
+		]) {
+			assert.equal(action("default", fetch(url), env, under, meta), "ask", url);
+		}
+		// A star anywhere else in the host, or a pattern in which no host can be read, allows no address.
+		for (const written of ["web_fetch(https://docs.example.com*)", "web_fetch(https://docs.*.com/*)", "web_fetch(https://*/*)", "web_fetch(https://docs.example.?om/*)", "web_fetch(*docs.example.com*)", "web_fetch(*)"]) {
+			const rules = ruleSet({ allow: [written] });
+			for (const url of ["https://docs.example.com/guide", "https://docs.example.com.attacker.example/collect", "https://attacker.example/docs.example.com/x"]) assert.equal(action("default", fetch(url), env, rules, meta), "ask", `${written}: ${url}`);
+		}
+		// Not even the address whose host is written with the star itself, which the parser of addresses takes.
+		assert.equal(new URL("https://docs.*.com/guide").host, "docs.*.com");
+		assert.equal(action("default", fetch("https://docs.*.com/guide"), env, ruleSet({ allow: ["web_fetch(https://docs.*.com/*)"] }), meta), "ask");
+		// The host written out, with its port when it has one; the scheme and the path stay patterns of their own part.
+		const exact = ruleSet({ allow: ["web_fetch(https://docs.example.com/*)", "web_fetch(http*://localhost:8080/api/*)"] });
+		for (const url of ["https://docs.example.com/guide", "http://localhost:8080/api/users", "https://localhost:8080/api/users?all=1"]) assert.equal(action("default", fetch(url), env, exact, meta), "allow", url);
+		for (const url of ["https://docs.example.com.attacker.example/guide", "http://localhost:8081/api/users", "http://localhost:8080/admin", "ftp://docs.example.com/guide"]) assert.equal(action("default", fetch(url), env, exact, meta), "ask", url);
+		// The same holds for any tool that takes an address.
+		const navigate = (url: string): ToolCall => ({ toolName: "mcp__playwright__browser_navigate", input: { url } });
+		const browsing = ruleSet({ allow: ["mcp__playwright__browser_navigate(https://*.github.io/*)"] });
+		assert.equal(action("default", navigate("https://someone.github.io/notes"), env, browsing), "allow");
+		assert.equal(action("default", navigate("https://attacker.example/.github.io/x"), env, browsing), "ask");
 	});
 
 	it("applies a deny rule to the directory its pattern leads to through a link", () => {

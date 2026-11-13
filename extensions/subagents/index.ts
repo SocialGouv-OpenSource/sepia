@@ -20,6 +20,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Message, Usage } from "@earendil-works/pi-ai";
 import {
+	CONFIG_DIR_NAME,
 	type ExtensionAPI,
 	type ExtensionContext,
 	getMarkdownTheme,
@@ -47,7 +48,7 @@ import { countsAgents, enterSession, publishMode, type SessionState } from "../s
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgentWithMcp } from "./agents.ts";
-import { AgentProcess, loadedPermissions, passedOn, reachableMcpTools, runsAsPi } from "./runner.ts";
+import { AgentProcess, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
 import {
 	BROADCAST,
 	createTeamDir,
@@ -342,7 +343,7 @@ export default function (pi: ExtensionAPI) {
 		}
 	}
 
-	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, asCaller: boolean): string[] {
+	function childArgs(definition: AgentDefinition, model: string | undefined, thinking: string | undefined, promptFile: string, asCaller: boolean, callerDir: string): string[] {
 		// In the caller's own directory, when the caller itself runs with the project's files,
 		// pi decides by itself whether the project is trusted, as it did for the caller: this
 		// session never vouches for what the directory holds now. In any other case the
@@ -357,15 +358,17 @@ export default function (pi: ExtensionAPI) {
 		if (model) args.push("--model", model);
 		if (thinking) args.push("--thinking", thinking);
 		// A subagent never has a tool its caller lacks: its definition can only narrow the set.
-		// Which tools of MCP servers it reaches is settled below, by name, and by --no-mcp.
-		const callerTools = pi.getActiveTools().filter((name) => !LEAD_ONLY_TOOLS.has(name));
+		// Which tools of MCP servers it reaches is settled below, by name, and by --no-mcp: none
+		// of them comes from the caller's active tools.
+		const callerTools = handedOnByName(pi.getActiveTools()).filter((name) => !LEAD_ONLY_TOOLS.has(name));
 		const allowed = definition.tools ? definition.tools.filter((name) => callerTools.includes(name)) : callerTools;
 		// An agent reaches MCP only if its definition says so and its caller was not started
 		// without. It then connects the servers itself, from a configuration that may not be
 		// its caller's (another directory, a project it does not trust): the tools of them it
-		// keeps are the ones its caller can call, by name. pi has connected the caller's
+		// keeps are the ones its caller can call, by name, less those of a server the caller's
+		// project defines, which the child does not connect. pi has connected the caller's
 		// servers by now, since the agent tool says it reaches them (`reachesTools`).
-		const reachable = definition.mcp && !inherited.includes("--no-mcp") ? reachableMcpTools(pi.getAllTools(), pi.getActiveTools()) : [];
+		const reachable = definition.mcp && !inherited.includes("--no-mcp") ? reachableMcpTools(pi.getAllTools(), pi.getActiveTools(), serversAProjectDefines(callerDir, CONFIG_DIR_NAME)) : [];
 		args.push("--tools", [...new Set([...allowed, ...TEAM_TOOLS, ...reachable])].join(","));
 		if (reachable.length === 0 && !inherited.includes("--no-mcp")) args.push("--no-mcp");
 		args.push("--append-system-prompt", promptFile);
@@ -495,7 +498,7 @@ export default function (pi: ExtensionAPI) {
 			startedAt: Date.now(),
 			process: new AgentProcess({
 				cwd: childDir,
-				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted()),
+				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),
 				env: {
 					...inherited,
 					[ENV_AGENT_NAME]: run.name,

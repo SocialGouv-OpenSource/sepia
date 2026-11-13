@@ -21,9 +21,9 @@ import {
 	UNKNOWN_COMMAND,
 } from "../extensions/permissions/bash-analysis.ts";
 import { type Decision, decide, isReadOnlyCommand, type Mode } from "../extensions/permissions/engine.ts";
-import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "../extensions/permissions/glob.ts";
+import { matchesPathGlob, matchesTextGlob, pathGlobCovers, textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { expandWord, mayHoldAPattern } from "../extensions/permissions/paths.ts";
-import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
+import { parseRules, pathRuleMatches, pathRuleMayMatch, type RuleSet } from "../extensions/permissions/rules.ts";
 import { createSandbox, DENY_RULES } from "./guarantee/sandbox.ts";
 
 const sandbox = createSandbox();
@@ -1320,6 +1320,186 @@ describe("a pattern of a rule, which a project that is not trusted may write", (
 			assert.equal(matchesTextGlob("a?b", `a${end}b`), asText("a?b").test(`a${end}b`), JSON.stringify(end));
 			assert.equal(matchesTextGlob("a*b", `a${end}b`), true, JSON.stringify(end));
 		}
+	});
+
+	it("matches what it always matched on longer patterns and texts drawn at random, and on pieces longer than a machine word", () => {
+		let state = 11;
+		const next = (below: number): number => {
+			state = (state * 1103515245 + 12345) % 2147483648;
+			return state % below;
+		};
+		const draw = (from: readonly string[], most: number): string => Array.from({ length: next(most + 1) }, () => from[next(from.length)]).join("");
+		for (let sample = 0; sample < 80_000; sample++) {
+			const glob = draw(["*", "*", "?", "?", "/", "a", "b", "ab", "\n", "**/", "**", "a?b"], 8);
+			const candidate = draw(["/", "a", "b", "ab", "ba", "\n", ".", "aab"], 10);
+			if (matchesPathGlob(glob, candidate) !== asPath(glob).test(candidate)) assert.fail(`path ${JSON.stringify(glob)} against ${JSON.stringify(candidate)}`);
+			if (matchesTextGlob(glob, candidate) !== asText(glob).test(candidate)) assert.fail(`text ${JSON.stringify(glob)} against ${JSON.stringify(candidate)}`);
+		}
+		// A piece with question marks that takes more than one machine word, and more than two: found where it is, and nowhere it is not.
+		const outcomes = new Set<boolean>();
+		for (const length of [31, 32, 33, 63, 64, 65, 66, 100, 129]) {
+			const piece = Array.from({ length }, (_, index) => (index % 3 === 1 ? "?" : "ab"[index % 2])).join("");
+			const filled = piece.replaceAll("?", "z");
+			for (const text of [
+				`start ${filled} end`,
+				`${filled.slice(1)}${filled}`,
+				`start ${filled.slice(0, -1)}X end ${filled.slice(0, -2)}`,
+				`start ${filled.slice(0, -3)}XYZ end ${filled.slice(2)}`,
+				`start ${piece.replaceAll("?", "\n")} end`,
+				filled.slice(0, length - 1),
+				`${filled.slice(0, 40)}${filled}`,
+			]) {
+				for (const glob of [`*${piece}*`, `s*${piece}*`, `*${piece}* end`, `*${piece}`, piece]) {
+					const expected = asText(glob).test(text);
+					outcomes.add(expected);
+					assert.equal(matchesTextGlob(glob, text), expected, `a piece of ${length} characters, ${JSON.stringify(glob.slice(0, 4))}… in ${JSON.stringify(text)}`);
+				}
+			}
+		}
+		assert.deepEqual([...outcomes].sort(), [false, true]);
+	});
+
+	it("says whether a text it matches may start with another as its meaning says: some beginning of the pattern matches it", () => {
+		const words = (most: number, from: readonly string[]): string[] => {
+			let all = [""];
+			let last = [""];
+			for (let length = 1; length <= most; length++) {
+				last = last.flatMap((word) => from.map((character) => word + character));
+				all = all.concat(last);
+			}
+			return all;
+		};
+		const starts = words(4, ["a", "b", "\n", "*"]);
+		let compared = 0;
+		for (const glob of words(5, ["*", "?", "a", "b", "\n"])) {
+			const beginnings = Array.from({ length: glob.length + 1 }, (_, end) => glob.slice(0, end));
+			for (const start of starts) {
+				compared++;
+				if (textGlobMayStartWith(glob, start) !== beginnings.some((beginning) => matchesTextGlob(beginning, start))) assert.fail(`${JSON.stringify(glob)} may start with ${JSON.stringify(start)}`);
+			}
+		}
+		assert.ok(compared > 1_000_000, String(compared));
+	});
+
+	it("covers a path as an ignore file would: it matches the path or a directory above it, with or without a final slash", () => {
+		const words = (most: number, from: readonly string[]): string[] => {
+			let all = [""];
+			let last = [""];
+			for (let length = 1; length <= most; length++) {
+				last = last.flatMap((word) => from.map((character) => word + character));
+				all = all.concat(last);
+			}
+			return all;
+		};
+		/** The path and every directory above it, as they are written. */
+		const above = (target: string): string[] => {
+			const found = [target];
+			for (let at = target.length - 1; at > 0; at--) if (target[at] === "/") found.push(target.slice(0, at));
+			if (target.startsWith("/")) found.push("/");
+			return found.filter((place) => place !== "");
+		};
+		const covers = (glob: string, target: string): boolean => above(target).some((place) => matchesPathGlob(glob, place) || (!place.endsWith("/") && matchesPathGlob(glob, `${place}/`)));
+		const targets = words(4, ["a", "b", "/"]).filter((target) => target !== "" && !target.includes("//")).map((target) => `/${target}`.replace("//", "/"));
+		let compared = 0;
+		for (const glob of words(5, ["*", "?", "/", "a", "b"])) {
+			for (const target of targets) {
+				compared++;
+				if (pathGlobCovers(glob, target) !== covers(glob, target)) assert.fail(`${JSON.stringify(glob)} covers ${JSON.stringify(target)}: ${covers(glob, target)} by its meaning`);
+			}
+		}
+		assert.ok(compared > 200_000, String(compared));
+		for (const [glob, target, expected] of [
+			["**/.env", "/p/envdir/.env/DATABASE_URL", true],
+			["**/.env", "/p/envdir/.environment/DATABASE_URL", false],
+			["**/*kubeconfig*", "/p/deploy/kubeconfigs/prod.yaml", true],
+			["/p/build/*", "/p/build/out/deep/app.js", true],
+			["/p/build/*", "/p/builds/app.js", false],
+			["/p/secrets", "/p/secrets/db/password", true],
+			["/p/secrets/", "/p/secrets", true],
+			["/p/secrets/**", "/p/secrets", true],
+			["/p/secrets", "/p/secrets-old/db", false],
+			["/", "/anything/at/all", true],
+			["/p/a?c", "/p/abc/x", true],
+			["/p/a?c", "/p/a/c/x", false],
+		] as const) {
+			assert.equal(pathGlobCovers(glob, target), expected, `${glob} covers ${target}`);
+			assert.equal(covers(glob, target), expected, `by its meaning: ${glob} covers ${target}`);
+		}
+		// A rule is the same reading: one that refuses covers what the folder holds, one that allows the files its pattern names.
+		const context = { cwd: "/p", home: "/home/u", ruleBase: "/p" };
+		assert.equal(pathRuleMatches("build/*", { lexical: "/p/build/out/app.js", physical: "/p/build/out/app.js" }, context, false), true);
+		assert.equal(pathRuleMatches("build/*", { lexical: "/p/build/out/app.js", physical: "/p/build/out/app.js" }, context, true), false);
+	});
+
+	it("may cover a relative path from a directory that is not known as it always did, and takes a rule deeper than any tree to cover it", () => {
+		const context = { cwd: "/w/project", home: "/home/u", ruleBase: "/w/project" };
+		/** The meaning: the path tried from the root and from every directory of the literal part of the rule, as written out. */
+		const tried = (pattern: string, relative: string): boolean => {
+			const glob = pattern.startsWith("**") ? pattern : path.posix.normalize(pattern.startsWith("/") ? pattern : `${context.ruleBase}/${pattern}`);
+			const firstGlob = glob.search(/[*?[]/);
+			let directory = firstGlob === -1 ? glob : glob.slice(0, glob.lastIndexOf("/", firstGlob));
+			const from = ["/"];
+			while (directory.length > 1) {
+				from.push(directory);
+				directory = path.posix.dirname(directory);
+			}
+			return from.some((base) => pathRuleMatches(pattern, { lexical: path.posix.normalize(`${base}/${relative}`), physical: undefined }, context, false));
+		};
+		const patterns = ["secrets/**", "deploy/secrets/*.key", "**/.env", "**/.ssh/id_rsa", "**/secrets/**", "/etc/shadow", "a/b/c/d.txt", "src/*/private/*", "**", "**/*.pem", "/w/project", "notes.txt", "x/../y/*.txt"];
+		const relatives = ["notes.txt", ".env", "id_rsa", "db.key", "secrets/db.key", "../secrets/db.key", "../../x", "private/a", ".", "..", "d.txt", "c/d.txt", "sub/dir/", "./a/../b.pem", "y/z.txt"];
+		for (const pattern of patterns) {
+			for (const relative of relatives) assert.equal(pathRuleMayMatch(pattern, relative, context), tried(pattern, relative), `${pattern} from an unknown directory, ${relative}`);
+		}
+		assert.equal(pathRuleMayMatch("deploy/secrets/*.key", "db.key", context), true);
+		assert.equal(pathRuleMayMatch("deploy/secrets/*.key", "notes.txt", context), false);
+		// As deep as the deepest rule that is followed down, then one directory more.
+		const deep = (directories: number): string => `/${"d/".repeat(directories)}*.secret`;
+		assert.equal(pathRuleMayMatch(deep(32), "notes.txt", context), false);
+		assert.equal(tried(deep(33), "notes.txt"), false);
+		assert.equal(pathRuleMayMatch(deep(33), "notes.txt", context), true);
+	});
+
+	it("is matched in a time that does not follow its length times the text's, at the longest a rule may be", (t) => {
+		const LONGEST = 4096;
+		const long = (head: string, unit: string, tail: string): string => `${head}${unit.repeat(Math.floor((LONGEST - head.length - tail.length) / unit.length))}${tail}`;
+		const fastest = (run: () => unknown): number => {
+			let best = Number.POSITIVE_INFINITY;
+			for (let times = 0; times < 3; times++) {
+				const started = performance.now();
+				run();
+				best = Math.min(best, performance.now() - started);
+			}
+			return best;
+		};
+		/** Each size of text under the limit, and the times written in the report of the run. */
+		const held = (name: string, limit: number, sizes: readonly number[], run: (size: number) => unknown): void => {
+			const times = sizes.map((size) => {
+				const ms = fastest(() => run(size));
+				assert.ok(ms < limit, `${name}, a text of ${size} characters: ${ms.toFixed(1)} ms, over ${limit} ms`);
+				return `${size}: ${ms.toFixed(2)} ms`;
+			});
+			t.diagnostic(`${name}: ${times.join(", ")}`);
+		};
+		const prose = (size: number): string => "lorem ipsum dolor sit amet ".repeat(Math.ceil(size / 27)).slice(0, size);
+		const sizes = [4_000, 16_000, 64_000];
+		// A text glob: stars between letters the text holds or not, question marks, a piece the text follows to its last character.
+		held("stars between letters", 20, sizes, (size) => assert.equal(matchesTextGlob(long("", "*m", "Z"), prose(size)), false));
+		held("a star and a question mark by turns", 20, sizes, (size) => assert.equal(matchesTextGlob(long("", "*?", "\n"), prose(size)), false));
+		held("one long piece the text follows", 20, sizes, (size) => assert.equal(matchesTextGlob(long("*", "a", "b*"), "a".repeat(size)), false));
+		held("stars between letters the text is made of", 20, sizes, (size) => assert.equal(matchesTextGlob(long("", "*a", "b"), "a".repeat(size)), false));
+		// The one shape that follows both lengths, a machine word at a time: a piece with question marks that the text matches all along.
+		held("one long piece with question marks the text follows", 100, sizes, (size) => assert.equal(matchesTextGlob(long("*", "a?", "b*"), "a".repeat(size)), false));
+		held("a name pi marked against a rule on a server", 5, [55], () => assert.equal(textGlobMayStartWith(long("mcp__", "b", "__*"), `mcp__srv__${"t".repeat(45)}`), false));
+		// A path glob, against paths longer than any a system takes.
+		const deep = (size: number): string => `/${"dir/".repeat(size / 4)}file.txt`;
+		const paths = [200, 800, 3200];
+		held("two stars at every step", 100, paths, (size) => assert.equal(matchesPathGlob(long("", "**/", "x"), deep(size)), false));
+		held("two stars and a question mark by turns", 100, paths, (size) => assert.equal(matchesPathGlob(long("", "**?", "Z"), deep(size)), false));
+		held("a star and a letter by turns", 100, paths, (size) => assert.equal(matchesPathGlob(long("", "*d", "/x"), deep(size)), false));
+		held("directories by the thousand", 100, paths, (size) => assert.equal(pathGlobCovers(long("/", "dir/", "*.secret"), deep(size)), false));
+		// A relative path tried under a rule from every directory of the rule.
+		const context = { cwd: "/w/project", home: "/home/u", ruleBase: "/w/project" };
+		held("a relative path under a rule of directories by the thousand", 50, [1024, 2048, 4096], (length) => pathRuleMayMatch(`${"a/".repeat((length - 8) / 2)}*.secret`, "notes.txt", context));
 	});
 
 	it("is matched in a time its length bounds, however many stars it holds", () => {

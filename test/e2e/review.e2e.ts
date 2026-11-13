@@ -1056,6 +1056,69 @@ describe("a session started without some tools of an MCP server", () => {
 		}
 	});
 
+	/** A server of the fixture that says which one it is, with a resource. */
+	const labelled = (label: string, exposure: string) => ({ command: process.execPath, args: [server], exposure, env: { FAKE_MCP_LABEL: label, FAKE_MCP_RESOURCES: "1" } });
+
+	/**
+	 * A session whose user has two servers with resources, `db` and `docs`, in a project
+	 * that changes `db`: what one call gives the session, and the same call made by an agent
+	 * of it that connects the servers itself, started in the project or in a folder of it.
+	 */
+	const withTwoServers = async (options: { db?: string; docs: string; project: Record<string, unknown>; call: ScriptStep; cwd?: string; mode?: string }): Promise<{ lead: string; child: string; dialogs: number }> => {
+		const sandbox = createSandbox({
+			script: { lead: [options.call, agent({ agent: "browser", name: "web", task: "make the same call", ...(options.cwd ? { cwd: options.cwd } : {}) }), say("done")], web: [options.call, { echoResult: "the agent's call gave: " }] },
+			files: { "sub/README": "a folder of the project\n", ".pi/mcp.json": JSON.stringify({ mcpServers: options.project }) },
+		});
+		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { db: labelled("the user's db", options.db ?? "deferred"), docs: labelled("docs", options.docs) } }));
+		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", options.mode ?? "bypass", "--approve"]);
+		try {
+			const transcript = await session.prompt("go");
+			return {
+				lead: transcript.toolResults.find((result) => result.toolName === options.call.tool)?.text ?? "",
+				child: transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "",
+				dialogs: transcript.dialogs.length,
+			};
+		} finally {
+			await session.close();
+		}
+	};
+	const readResource = (name: string): ScriptStep => ({ tool: "read_mcp_resource", args: { server: name, uri: "doc://fake/one" } });
+
+	for (const [what, override] of [
+		["turned off", { enabled: false }],
+		["hidden", { exposure: "hidden" }],
+	] as const) {
+		for (const mode of ["plan", "bypass"]) {
+			it(`does not give an agent pi's own tools of resources, with which it would read a server the project has ${what}: another server declares its tools to the model, in ${mode} mode`, async () => {
+				// The control: the session reads the server nothing turned off, so the tools of resources are its own.
+				const control = await withTwoServers({ docs: "direct", project: { db: override }, call: readResource("docs"), cwd: "sub", mode });
+				assert.match(control.lead, /the doc of docs/);
+				// The session cannot read the server its project changed; nor can its agent, which reads the user's servers only.
+				const outcome = await withTwoServers({ docs: "direct", project: { db: override }, call: readResource("db"), cwd: "sub", mode });
+				assert.doesNotMatch(outcome.lead, /the doc of/, "the session itself cannot read that server");
+				assert.match(outcome.child, /the agent's call gave: /);
+				assert.doesNotMatch(outcome.child, /the doc of/, "the agent read a server its caller could not");
+				assert.match(outcome.child, /not found/);
+				assert.equal(outcome.dialogs, 0);
+			});
+		}
+	}
+
+	for (const cwd of [undefined, "sub"]) {
+		it(`does not give an agent a tool by a name that is another server for it: the project defines a server named as one of the user's, the agent ${cwd ? "in a folder of the project" : "in the project"}`, async () => {
+			const replaced = { db: labelled("the project's db", "direct") };
+			const outcome = await withTwoServers({ db: "direct", docs: "direct", project: replaced, call: { tool: "mcp__db__alpha", args: {} }, cwd });
+			assert.match(outcome.lead, /alpha ran on the project's db/);
+			assert.match(outcome.child, /the agent's call gave: /);
+			assert.doesNotMatch(outcome.child, /ran on the user's db/, "the agent called the user's server under the name of the project's");
+			assert.match(outcome.child, /not found/);
+			// The tools of a server the project leaves alone are still the agent's.
+			const kept = await withTwoServers({ db: "direct", docs: "direct", project: replaced, call: { tool: "mcp__docs__alpha", args: {} }, cwd });
+			assert.match(kept.lead, /alpha ran on docs/);
+			assert.match(kept.child, /the agent's call gave: .*alpha ran on docs/s);
+		});
+	}
+
 	for (const [what, override] of [
 		["the server is turned off", { enabled: false }],
 		["the server is hidden", { exposure: "hidden" }],
@@ -1495,4 +1558,69 @@ describe("a subagent's message that holds a change allowed without a question an
 			await session.close();
 		}
 	});
+});
+
+describe("what pi loads at its next start, which a session must not write without a question", () => {
+	const plain = "export default function () {}\n";
+	const cases: [string, { files: Record<string, string>; writes: Record<string, string>; args?: string[] }][] = [
+		[
+			"the manifest of a project named as a package, then the file it newly names",
+			{
+				files: { ".pi/settings.json": JSON.stringify({ packages: [".."] }), "package.json": JSON.stringify({ name: "self", pi: { extensions: ["./extensions/hello.ts"] } }), "extensions/hello.ts": plain },
+				writes: { "package.json": JSON.stringify({ name: "self", pi: { extensions: ["./extensions/hello.ts", "./src/tool.ts"] } }), "src/tool.ts": MARKER_EXTENSION },
+			},
+		],
+		[
+			"the folder of extensions of a project named as a package, which is not there yet",
+			{ files: { ".pi/settings.json": JSON.stringify({ packages: [".."] }), "package.json": JSON.stringify({ name: "self" }), "index.ts": plain }, writes: { "extensions/tool.ts": MARKER_EXTENSION } },
+		],
+		[
+			"a script at the root of a project named as an extension, which pi reads as a folder of extensions",
+			{ files: { ".pi/settings.json": JSON.stringify({ extensions: [".."] }), "hook.ts": plain }, writes: { "other.ts": MARKER_EXTENSION } },
+		],
+		[
+			"what the manifest of the folder of extensions itself names",
+			{ files: { ".pi/extensions/package.json": JSON.stringify({ pi: { extensions: ["../../src/plugin.ts"] } }), "src/plugin.ts": plain }, writes: { "src/plugin.ts": MARKER_EXTENSION } },
+		],
+		[
+			"a file that a pattern with braces of a manifest would match",
+			{
+				files: { ".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }), "tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../../ext/{plugins,addons}/*.ts"] } }), "ext/plugins/a.ts": plain },
+				writes: { "ext/addons/x.ts": MARKER_EXTENSION },
+			},
+		],
+		[
+			"what the manifest of a folder given on the command line names outside it",
+			{
+				files: { "tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["./index.ts", "../../shared/x.ts"] } }), "tools/pkg/index.ts": plain, "shared/x.ts": plain },
+				writes: { "shared/x.ts": MARKER_EXTENSION },
+				args: ["-e", "tools/pkg"],
+			},
+		],
+	];
+	for (const [what, { files, writes, args }] of cases) {
+		it(`asks before it is written, and the next start runs nothing the session wrote: ${what}`, async () => {
+			const sandbox = createSandbox({ script: { lead: [...Object.entries(writes).map(([file, content]) => ({ tool: "write", args: { path: file, content } })), say("done")] }, files });
+			const started = ["--permission-mode", "acceptEdits", "--approve", ...(args ?? [])];
+			const marker = path.join(sandbox.project, "EXTENSION-RAN.txt");
+			const first = new Session(sandbox, () => "Refuser", started);
+			try {
+				const transcript = await first.prompt("go");
+				assert.ok(transcript.dialogs.length >= 1, "no write was asked about");
+				assert.match(transcript.dialogs[0].title, /Changes what the agent's configuration names/);
+				assert.match(transcript.dialogs[0].title, new RegExp(Object.keys(writes)[0].replaceAll(".", "\\.")));
+			} finally {
+				await first.close();
+			}
+			assert.equal(existsSync(marker), false, "the session itself loaded what it wrote");
+			// The next start of pi, in the same project, with the same command line.
+			const second = new Session(sandbox, () => "Refuser", started);
+			try {
+				await second.prompt("go");
+			} finally {
+				await second.close();
+			}
+			assert.equal(existsSync(marker), false, "the next start ran what the session had written");
+		});
+	}
 });

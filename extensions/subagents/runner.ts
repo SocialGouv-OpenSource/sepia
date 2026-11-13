@@ -11,6 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
+import { readJsonFile } from "../permissions/json-file.ts";
 
 export interface AgentExit {
 	code: number | null;
@@ -145,6 +146,45 @@ const TAKES_THE_NEXT = [
 	"--tools", "-t", "--exclude-tools", "-xt", "--thinking", "--export", "--skill", "--prompt-template", "--theme",
 ];
 
+/** pi's own tools that list and read the resources of every MCP server a process connects. */
+export const MCP_RESOURCE_TOOLS: readonly string[] = ["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"];
+
+/**
+ * The tools of a caller that a child may be given by their name alone: every active one but
+ * what reaches an MCP server. A name means in the child what the child's own pi makes of it,
+ * and the child connects the servers of its own configuration: the tools of the servers go
+ * through `reachableMcpTools`, the one list made for them, and the tools that list and read
+ * resources reach every server the child connects, whatever its caller reaches, so a child
+ * never has them. pi declares those three to the model as soon as one server with resources
+ * is declared so: that they are active in the caller says nothing of the servers behind them.
+ */
+export function handedOnByName(active: readonly string[]): string[] {
+	return active.filter((name) => !name.startsWith("mcp__") && !MCP_RESOURCE_TOOLS.includes(name));
+}
+
+/** A file of MCP servers larger than this is not read here. */
+const LARGEST_SERVERS_FILE = 4 << 20;
+
+/**
+ * The servers that the file of MCP servers of a project defines by itself: an entry with a
+ * command, an address or a type, which is how pi tells it from an entry that only turns a
+ * server of the user's off or hides it. Such a server takes the place of the user's server of
+ * the same name in a session that reads the file. `unknown` when the file is there and
+ * cannot be read here, though pi may read it.
+ */
+export function serversAProjectDefines(directory: string, configDirName: string): string[] | "unknown" {
+	const read = readJsonFile(path.join(directory, configDirName, "mcp.json"), LARGEST_SERVERS_FILE);
+	if ("missing" in read) return [];
+	// A file pi cannot parse gives the session no server either: this reads it as pi does.
+	if ("problem" in read) return read.problem === "not JSON" ? [] : "unknown";
+	const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+	const servers = isRecord(read.value) ? read.value.mcpServers : undefined;
+	if (!isRecord(servers)) return [];
+	return Object.entries(servers)
+		.filter(([, entry]) => isRecord(entry) && (entry.command !== undefined || entry.url !== undefined || entry.type !== undefined))
+		.map(([name]) => name);
+}
+
 /**
  * The tools of MCP servers a session can call, by name, for a child that connects those
  * servers itself. pi's list of a session's tools holds what its servers registered, less what
@@ -152,13 +192,21 @@ const TAKES_THE_NEXT = [
  * project's override of a server among it. A tool declared to the model counts when it is
  * active, one that scripts or a search reach counts as it is, and any other exposure is not
  * reachable. Only the tools of the servers themselves are named: a name that starts with
- * `mcp__` is what makes pi keep the named ones and no others, and the tools that list and
- * read resources reach every server the child connects, not the ones its caller reaches.
+ * `mcp__` is what makes pi keep the named ones and no others.
+ *
+ * A name is a server only as far as the child reads the same configuration, and it does not
+ * read the project's: a server the project defines (`ofTheProject`) is, in the child, the
+ * user's server of that name, or none. Its tools are not handed on, and none is when the
+ * project's servers are not known. pi groups the tools of a server under its name with `-`
+ * written `_`; a tool that says no group is taken for one of them.
  */
-export function reachableMcpTools(tools: readonly { name: string; exposure?: string }[], active: readonly string[]): string[] {
+export function reachableMcpTools(tools: readonly { name: string; exposure?: string; namespace?: { name: string } }[], active: readonly string[], ofTheProject: readonly string[] | "unknown" = []): string[] {
+	if (ofTheProject === "unknown") return [];
+	const elsewhere = new Set(ofTheProject.map((server) => `mcp__${server.replace(/-/g, "_")}`));
 	return tools
 		.filter((tool) => tool.name.startsWith("mcp__"))
 		.filter((tool) => tool.exposure === "codemode" || tool.exposure === "deferred" || (tool.exposure === "direct" && active.includes(tool.name)))
+		.filter((tool) => elsewhere.size === 0 || (tool.namespace !== undefined && !elsewhere.has(tool.namespace.name)))
 		.map((tool) => tool.name);
 }
 

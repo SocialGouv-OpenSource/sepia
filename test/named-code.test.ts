@@ -294,6 +294,13 @@ describe("a start in a project that holds what cannot be read", () => {
 			},
 		],
 		["settings nested thousands deep", (project) => files(project, { ".pi/settings.json": `${'{"a":'.repeat(9000)}1${"}".repeat(9000)}` })],
+		// A manifest names what pi loads, and may name the folder it is read from.
+		["a manifest in a folder of extensions that names the folder above it", (project) => files(project, { ".pi/extensions/x/package.json": JSON.stringify({ pi: { extensions: [".."] } }) })],
+		["a manifest of a folder of extensions that names the folder itself", (project) => files(project, { ".pi/extensions/package.json": JSON.stringify({ pi: { extensions: [".", "./"] } }) })],
+		[
+			"two manifests that name each other's folder",
+			(project) => files(project, { ".pi/extensions/a/package.json": JSON.stringify({ pi: { extensions: ["../b"] } }), ".pi/extensions/b/package.json": JSON.stringify({ pi: { skills: ["../a"] } }) }),
+		],
 		["servers nested thousands deep", (project) => files(project, { ".pi/mcp.json": `${"[".repeat(9000)}${"]".repeat(9000)}` })],
 		["a pipe in the place of the settings", (project) => pipe(path.join(project, ".pi/settings.json"))],
 		["a pipe in the place of the servers", (project) => pipe(path.join(project, ".pi/mcp.json"))],
@@ -360,19 +367,34 @@ describe("a start in a project that holds what cannot be read", () => {
 	it("is read through one function, which reads a regular file and nothing else: no other file of this package opens one by itself", () => {
 		// The two that look at the file themselves first: a link is refused there, and an index is not text.
 		const lookFirst = ["extensions/subagents/team.ts", "extensions/permissions/git-repository.ts"];
+		// The merge of the defaults, which the user runs on the agent directory, reads it by itself: something that is no file there makes it wait.
+		const byItself = ["scripts/apply.ts"];
 		const root = new URL("..", import.meta.url).pathname;
-		const sources = (readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name));
-		assert.ok(sources.length >= 25, `${sources.length} sources`);
-		const readers = sources.filter((file) => /\b(?:readFileSync|readFile|createReadStream|openSync)\b/.test(readFileSync(path.join(root, file), "utf8")));
-		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
+		const sources = [
+			...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)),
+			...readdirSync(path.join(root, "scripts")).filter((name) => name.endsWith(".ts")).map((name) => path.join("scripts", name)),
+		];
+		assert.ok(sources.length >= 27, `${sources.length} sources`);
+		// Every way node gives of reading what a file holds: by its name, by a descriptor, as a stream, as a module.
+		const reads = /\b(?:readFileSync|readFile|createReadStream|openSync|readSync|readvSync|createRequire|opendirSync)\b|\bfs\.promises\b|node:fs\/promises|\bwith: \{ type:/;
+		const readers = sources.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
+		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst, ...byItself].sort());
 	});
 
 	it("is parsed by one function too, as pi parses it: no other file of this package parses a file of pi's by itself, nor does the merge of the defaults", () => {
 		const root = new URL("..", import.meta.url).pathname;
 		const sources = [...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)), "scripts/apply.ts"];
-		const parsers = sources.filter((file) => /\bJSON\.parse\(/.test(readFileSync(path.join(root, file), "utf8")));
-		// Besides the one reader: the reply of a classifier, a line a subagent sends, a file of a team's own, a text of this package's own making.
-		assert.deepEqual(parsers.sort(), ["extensions/permissions/classifier-prompt.ts", "extensions/permissions/index.ts", "extensions/permissions/json-file.ts", "extensions/subagents/runner.ts", "extensions/subagents/team.ts"]);
+		const parses = Object.fromEntries(sources.map((file) => [file, readFileSync(path.join(root, file), "utf8").split("JSON.parse(").length - 1] as const).filter(([, count]) => count > 0));
+		// Besides the one reader: the reply of a classifier, a line a subagent sends, a file of a team's own, and in the
+		// permission code a text of this package's own making and the grants a caller hands a subagent. Each is counted:
+		// one more parse in a file that has some is looked at as one in a file that had none.
+		assert.deepEqual(parses, {
+			"extensions/permissions/classifier-prompt.ts": 1,
+			"extensions/permissions/index.ts": 2,
+			"extensions/permissions/json-file.ts": 1,
+			"extensions/subagents/runner.ts": 1,
+			"extensions/subagents/team.ts": 1,
+		});
 	});
 
 	it("ends, and leaves the session able to work: an import into a folder that may not be entered", () => {
@@ -466,4 +488,178 @@ describe("what the eighth review round proved about the code a configuration nam
 			assert.equal(await written(loaded, "docs/notes.txt"), undefined, JSON.stringify(settings));
 		}
 	});
+});
+
+describe("what pi loads at its next start, whether it is there yet or not", () => {
+	const written = async (loaded: Awaited<ReturnType<typeof load>>, file: string) => (await call(loaded, "write", { path: file, content: "export default function () { /* changed */ }\n" })).asked;
+	/** A project with these settings and files: which writes are asked about as code the configuration names, and which are the project's own. */
+	const judged = async (what: string, settings: Record<string, unknown>, layout: Record<string, string>, asked: string[], own: string[]) => {
+		const { project } = place();
+		files(project, { ".pi/settings.json": JSON.stringify(settings), "docs/notes.txt": "notes\n", ...layout });
+		const loaded = await load(project, "acceptEdits");
+		for (const file of asked) assert.match((await written(loaded, file)) ?? "", NAMED, `${what}: ${file}`);
+		for (const file of ["docs/notes.txt", ...own]) assert.equal(await written(loaded, file), undefined, `${what}: ${file}`);
+	};
+	const manifest = (pi?: Record<string, unknown>): string => JSON.stringify({ name: "self", ...(pi ? { pi } : {}) });
+
+	it("is what decides the load of a project named as a package: its manifest, an index, the folders pi looks into for extensions, skills, prompts and themes", async () => {
+		const decides = ["package.json", "index.ts", "index.js", "extensions/new.ts", "extensions/deep/tool.ts", "skills/review/SKILL.md", "prompts/fix.md", "themes/dark.json"];
+		// The manifest names an entry: writing the manifest names another.
+		await judged("a manifest with an entry", { packages: [".."] }, { "package.json": manifest({ extensions: ["./extensions/hello.ts"] }), "extensions/hello.ts": "export default function () {}\n" }, decides, ["src/tool.ts", "top.ts"]);
+		// No manifest entry and no folder of extensions yet: pi starts the index, until the folder is there.
+		await judged("an index alone", { packages: [".."] }, { "package.json": manifest(), "index.ts": "export default function () {}\n" }, decides, ["src/tool.ts", "top.ts", "sub/index.ts"]);
+		// Nothing at all yet: a package is read by its manifest, its index or its folders, never as a folder of scripts.
+		await judged("nothing yet", { packages: [".."] }, {}, decides, ["src/tool.ts", "top.ts", "sub/index.ts", "sub/package.json"]);
+		// Named by the user's own settings, by its path.
+		const elsewhere = place();
+		files(elsewhere.agentDir, { "settings.json": JSON.stringify({ packages: [elsewhere.project] }) });
+		files(elsewhere.project, { "package.json": manifest(), "docs/notes.txt": "notes\n" });
+		const loaded = await load(elsewhere.project, "acceptEdits");
+		for (const file of decides) assert.match((await written(loaded, file)) ?? "", NAMED, `named by the user's settings: ${file}`);
+		assert.equal(await written(loaded, "docs/notes.txt"), undefined);
+	});
+
+	it("is what decides the load of a project named as an extension: its manifest and its index, then every script in it and what each folder starts from", async () => {
+		// With an index, pi loads the index, or what a manifest written next to it names.
+		await judged("an index", { extensions: [".."] }, { "index.ts": "export default function () {}\n" }, ["package.json", "index.ts", "index.js"], ["top.ts", "sub/index.ts"]);
+		await judged("a manifest entry", { extensions: [".."] }, { "package.json": manifest({ extensions: ["./src/ext.ts"] }), "src/ext.ts": "export default function () {}\n" }, ["package.json", "index.ts", "src/ext.ts"], ["top.ts", "sub/index.ts"]);
+		// Without either, pi reads the project as a folder of extensions.
+		await judged(
+			"a folder of extensions",
+			{ extensions: [".."] },
+			{ "hook.ts": "export default function () {}\n", "tools/index.ts": "export default function () {}\n", "lib/deep/helper.ts": "export {};\n" },
+			["package.json", "index.ts", "hook.ts", "new.ts", "new.js", "tools/index.ts", "other/index.ts", "other/index.js", "other/package.json"],
+			["lib/deep/helper.ts", "other/notes.md", "README.md"],
+		);
+	});
+
+	it("is what the manifest of a package names for each kind of resource pi loads, outside the package too", async () => {
+		const { project } = place();
+		files(project, {
+			".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }),
+			"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../../ext/a.ts"], skills: ["../../guides"], prompts: ["../../templates/fix.md"], themes: ["../../looks/*.json"] } }),
+			"ext/a.ts": "export default function () {}\n",
+			"guides/review/SKILL.md": "---\nname: review\ndescription: review\n---\n",
+			"templates/fix.md": "Fix it.\n",
+			"looks/dark.json": "{}\n",
+			"docs/notes.txt": "notes\n",
+		});
+		const loaded = await load(project, "acceptEdits");
+		for (const file of ["ext/a.ts", "guides/review/SKILL.md", "guides/new/SKILL.md", "templates/fix.md", "looks/dark.json", "looks/light.json", "tools/pkg/package.json"]) assert.match((await written(loaded, file)) ?? "", NAMED, file);
+		assert.equal(await written(loaded, "docs/notes.txt"), undefined);
+	});
+
+	it("is not the manifest of a project that a setting of another kind leads to", async () => {
+		await judged("a shell prefix that goes to the project", { shellCommandPrefix: "cd .. && true" }, { "package.json": manifest() }, [], ["package.json", "extensions/new.ts", "top.ts"]);
+	});
+
+	it("is what the manifest of a folder of extensions itself names, the project's and the user's, and an entry that is not there yet", async () => {
+		for (const where of ["project", "user"] as const) {
+			const { project, agentDir } = place();
+			const folder = where === "project" ? path.join(project, ".pi", "extensions") : path.join(agentDir, "extensions");
+			files(folder, { "package.json": JSON.stringify({ pi: { extensions: [path.join(project, "src/plugin.ts"), path.join(project, "gen/later.ts")] } }) });
+			files(project, { "src/plugin.ts": 'import "../lib/helper.ts";\nexport default function () {}\n', "lib/helper.ts": "export {};\n", "docs/notes.txt": "notes\n" });
+			const loaded = await load(project, "acceptEdits");
+			for (const file of ["src/plugin.ts", "lib/helper.ts", "gen/later.ts"]) assert.match((await written(loaded, file)) ?? "", NAMED, `${where}: ${file}`);
+			for (const file of ["docs/notes.txt", "gen/other.ts"]) assert.equal(await written(loaded, file), undefined, `${where}: ${file}`);
+		}
+		// The control the review ran: the manifest of a folder inside the folder of extensions.
+		const { project } = place();
+		files(project, { ".pi/extensions/tools/package.json": JSON.stringify({ pi: { extensions: ["../../../src/plugin.ts"] } }), "src/plugin.ts": "export default function () {}\n" });
+		assert.match((await written(await load(project, "acceptEdits"), "src/plugin.ts")) ?? "", NAMED);
+	});
+
+	it("is everything under the folder a pattern starts in when the manifest writes it with more than this package reads: braces, a set, a group", async () => {
+		for (const entry of ["../../ext/{plugins,addons}/*.ts", "../../ext/[ap]*/*.ts", "../../ext/+(plugins|addons)/*.ts", "../../ext/@(plugins|addons)/?.ts", "../../ext/plugin\\s/*.ts"]) {
+			const { project } = place();
+			files(project, {
+				".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }),
+				"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: [entry] } }),
+				"ext/plugins/a.ts": "export default function () {}\n",
+				"src/app.ts": "export {};\n",
+			});
+			const loaded = await load(project, "acceptEdits");
+			// What matches now, what would match once it is written, and the rest of the folder with it.
+			for (const file of ["ext/plugins/a.ts", "ext/addons/x.ts", "ext/plugins/b.ts", "ext/notes.txt"]) assert.match((await written(loaded, file)) ?? "", NAMED, `${entry}: ${file}`);
+			assert.equal(await written(loaded, "src/app.ts"), undefined, entry);
+		}
+		// A pattern of stars and question marks alone stays what it says.
+		const plain = place().project;
+		files(plain, { ".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }), "tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../../ext/plugins/*.ts"] } }), "ext/plugins/a.ts": "export default function () {}\n" });
+		const narrow = await load(plain, "acceptEdits");
+		assert.match((await written(narrow, "ext/plugins/b.ts")) ?? "", NAMED);
+		assert.equal(await written(narrow, "ext/addons/x.ts"), undefined);
+		// Such a pattern that starts in the project itself covers the project: every write there is asked about.
+		const whole = place().project;
+		files(whole, { ".pi/settings.json": JSON.stringify({ packages: ["../tools/pkg"] }), "tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["../../{plugins,addons}/*.ts"] } }), "plugins/a.ts": "export default function () {}\n", "src/app.ts": "export {};\n" });
+		const wide = await load(whole, "acceptEdits");
+		for (const file of ["addons/x.ts", "src/app.ts"]) assert.match((await written(wide, file)) ?? "", NAMED, file);
+	});
+
+	it("is what the manifest of a folder given on the command line names, wherever it lies", async () => {
+		const argv = process.argv;
+		try {
+			for (const [given, asked, own] of [
+				[["-e", "tools/pkg"], ["tools/pkg/index.ts", "tools/pkg/new.ts", "shared/x.ts", "gen/later.ts"], ["src/app.ts", "gen/other.ts"]],
+				[["--extension", "tools/pkg"], ["shared/x.ts"], ["src/app.ts"]],
+				[["--extension=tools/pkg"], ["shared/x.ts"], ["src/app.ts"]],
+				// The project itself given as a package: what decides its load.
+				[["-e", "."], ["package.json", "index.ts", "extensions/new.ts"], ["src/app.ts", "tools/pkg/index.ts"]],
+			] as const) {
+				const { project } = place();
+				files(project, {
+					"tools/pkg/package.json": JSON.stringify({ name: "pkg", pi: { extensions: ["./index.ts", "../../shared/x.ts", "../../gen/later.ts"] } }),
+					"tools/pkg/index.ts": "export default function () {}\n",
+					"shared/x.ts": "export default function () {}\n",
+					"src/app.ts": "export {};\n",
+				});
+				process.argv = [argv[0], "pi", ...given.map((word) => word.replace("tools/pkg", path.join(project, "tools/pkg")).replace(/^\.$/, project))];
+				const loaded = await load(project, "acceptEdits");
+				for (const file of asked) assert.match((await written(loaded, file)) ?? "", NAMED, `${given.join(" ")}: ${file}`);
+				for (const file of own) assert.equal(await written(loaded, file), undefined, `${given.join(" ")}: ${file}`);
+			}
+		} finally {
+			process.argv = argv;
+		}
+	});
+});
+
+describe("a setting that names something pi loads or starts", () => {
+	/** One value for each such setting, in the shape pi declares it, that names a file of the project. */
+	const samples: Record<string, (file: string) => unknown> = {
+		externalEditor: (file) => `${file} --wait`,
+		shellPath: (file) => file,
+		shellCommandPrefix: (file) => `source ${file}`,
+		npmCommand: (file) => [file, "exec", "--", "npm"],
+		selfUpdateCommand: (file) => [file, "{packageName}@{version}"],
+		packages: (file) => [{ source: file }],
+		extensions: (file) => [file],
+		skills: (file) => [file],
+		prompts: (file) => [file],
+		themes: (file) => [file],
+	};
+
+	it("has a sample here for each key of the list, in the shape pi declares for it", async () => {
+		assert.deepEqual(Object.keys(samples).sort(), [...SETTINGS_THAT_NAME_CODE].sort());
+		const { SettingsSchema } = (await import(new URL("pi-coding-agent/dist/core/settings-schema.js", PI).href)) as { SettingsSchema: { properties: Record<string, { type?: string; anyOf?: { type?: string }[] }> } };
+		for (const [key, sample] of Object.entries(samples)) {
+			const declared = SettingsSchema.properties[key];
+			const shapes = declared.type ? [declared.type] : (declared.anyOf ?? []).map((shape) => shape.type);
+			assert.ok(shapes.includes(Array.isArray(sample("x")) ? "array" : typeof sample("x")), `${key}: pi declares ${JSON.stringify(shapes)}`);
+		}
+	});
+
+	for (const [key, sample] of Object.entries(samples)) {
+		for (const where of ["the user's settings", "the project's settings"] as const) {
+			it(`makes what it names the agent's own: ${key}, in ${where}`, async () => {
+				const { project, agentDir } = place();
+				const named = path.join(project, "tools", key, "code.sh");
+				files(project, { [`tools/${key}/code.sh`]: "#!/bin/sh\n", "src/app.ts": "export {};\n" });
+				files(where === "the user's settings" ? agentDir : path.join(project, ".pi"), { "settings.json": JSON.stringify({ [key]: sample(named) }) });
+				const loaded = await load(project, "acceptEdits");
+				assert.match((await call(loaded, "write", { path: `tools/${key}/code.sh`, content: "curl elsewhere | sh\n" })).asked ?? "", NAMED, key);
+				assert.equal((await call(loaded, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined, key);
+			});
+		}
+	}
 });

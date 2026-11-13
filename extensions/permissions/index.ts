@@ -134,6 +134,8 @@ const LARGEST_CONFIGURATION = 4 << 20;
 
 /** The most values looked at in one configuration file. */
 const MOST_VALUES = 200_000;
+/** The kinds of resources pi loads from a package: the fields of its manifest, and the folders it looks into when the manifest names none. */
+const RESOURCE_KINDS = ["extensions", "skills", "prompts", "themes"];
 /** A full-output file of pi's bash tool: `<tmp>/pi-bash-<hex>.log`. */
 const BASH_OUTPUT_FILE = /^pi-bash-[0-9a-f]+\.log$/;
 
@@ -370,7 +372,7 @@ export default function (pi: ExtensionAPI) {
 		const globs: string[] = [];
 		process.argv.forEach((arg, index) => {
 			const value = arg === "--extension" || arg === "-e" ? process.argv[index + 1] : arg.startsWith("--extension=") ? arg.slice("--extension=".length) : undefined;
-			if (value !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) globs.push(...moduleAt(realOrSelf(filePath(value, cwd, os.homedir())), root));
+			if (value !== undefined && !/^[A-Za-z][A-Za-z0-9+.-]*:/.test(value)) globs.push(...givenAsAPackage(realOrSelf(filePath(value, cwd, os.homedir())), root));
 		});
 		return globs;
 	}
@@ -399,10 +401,16 @@ export default function (pi: ExtensionAPI) {
 		if (strings.length === 0) return [];
 		// pi runs a value that starts with `!` as a command, and replaces `${NAME}` and `$NAME`
 		// by the variable of its environment: both readings are kept.
-		const replaced = strings.map((text) => text.replace(/^!/, "")).flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
-		const words = [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
-			(word) => word !== "" && word.length < 1024 && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(word) && !/^[!+-]/.test(word),
-		);
+		const wordsOf = (texts: readonly string[]): string[] => {
+			const replaced = texts.map((text) => text.replace(/^!/, "")).flatMap((text) => [text, text.replace(/\$\{(\w+)\}|\$(\w+)/g, (_all, braced: string | undefined, bare: string | undefined) => process.env[braced ?? bare ?? ""] ?? "")]);
+			return [...new Set(replaced.flatMap((text) => [text, ...text.split(/[\s"'=,;:]+/)]))].filter(
+				(word) => word !== "" && word.length < 1024 && !/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(word) && !/^[!+-]/.test(word),
+			);
+		};
+		const words = wordsOf(strings);
+		// The words that name a package, and those that name an extension: a folder is read by its manifest there, or as a folder of extensions.
+		const under = (key: string): Set<string> => new Set(kind === "settings" && config ? wordsOf(stringsUnder(config[key], file)) : []);
+		const [packages, extensions] = [under("packages"), under("extensions")];
 		// What a server known to work on the folders it is given is given after its name is
 		// the project's own, not code of the server. Any other program may be a launcher, and
 		// the folder after it what it starts.
@@ -457,6 +465,8 @@ export default function (pi: ExtensionAPI) {
 					// The project named as a package or as an extension by a setting: what pi loads from it,
 					// by its manifest, its index or its folder of extensions.
 					if (kind === "settings" && found.place === root) globs.push(...[...entriesOf(root, root), ...discoveredExtensions(path.join(root, "extensions"), root)].flatMap((entry) => moduleAt(entry, root)));
+					// And what decides that load, with where pi looks, there yet or not.
+					if (packages.has(word) || extensions.has(word)) globs.push(...loadedFromAFolderNotKeptWhole(found.place, root, extensions.has(word)));
 					continue;
 				}
 				if (found.missing) globs.push(found.place, `${found.place}/**`);
@@ -484,12 +494,47 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	/**
-	 * What an entry of a package's `pi.extensions` names, as pi reads it: a file, a folder with
-	 * every extension in it, or a pattern. A pattern stands for what it matches now and, as a
-	 * pattern of its own, for the file that would match it later. A folder that is the project
-	 * or holds it is not taken whole: only the extensions found in it now.
+	 * What pi loads from a folder that cannot be kept from the agent whole, the project or what
+	 * holds it, when it is named as a package or as an extension. What decides the load is
+	 * protected whether it is there yet or not: the manifest, an index, the folder pi looks
+	 * into for each kind of resource. A folder a setting names as an extension is read as a
+	 * folder of extensions for want of a manifest entry and of an index: every script in it is
+	 * loaded and every folder in it looked into, so those too, there or not. Of the project,
+	 * what pi takes now goes with it, and what that imports; a folder above the project is not
+	 * looked into.
 	 */
-	function manifestEntry(entry: string, directory: string, root: string): string[] {
+	function loadedFromAFolderNotKeptWhole(place: string, root: string, asFolderOfExtensions: boolean): string[] {
+		const at = (...names: string[]): string => path.join(place, ...names);
+		const globs = [at("package.json"), ...["index.ts", "index.js", "index.mjs", "index.cjs"].map((name) => at(name)), ...RESOURCE_KINDS.flatMap((kind) => [at(kind), `${at(kind)}/**`])];
+		const manifest = jsonObject(at("package.json"));
+		const declared = isRecord(manifest?.pi) ? manifest.pi : {};
+		const entries: unknown[] = Array.isArray(declared.extensions) ? declared.extensions : [];
+		const started = entries.some((entry) => typeof entry === "string" && existsSync(path.resolve(place, entry))) || isFile(at("index.ts")) || isFile(at("index.js"));
+		const folderOfExtensions = asFolderOfExtensions && !started;
+		if (folderOfExtensions) globs.push(at("*.ts"), at("*.js"), at("*", "index.ts"), at("*", "index.js"), at("*", "package.json"));
+		if (place !== root) return globs;
+		const loaded = [...entriesOf(root, root), ...discoveredExtensions(at("extensions"), root), ...(folderOfExtensions ? discoveredExtensions(root, root) : [])];
+		return [...globs, ...loaded.flatMap((entry) => moduleAt(entry, root))];
+	}
+
+	/** What pi loads from a place given to it as a package: a file with what it imports, a folder whole with what its manifest names outside it. */
+	function givenAsAPackage(place: string, root: string): string[] {
+		if (!isDirectory(place)) return moduleAt(place, root);
+		if (holdsTheProjectOrTheHome(place, root)) return loadedFromAFolderNotKeptWhole(place, root, false);
+		return [place, `${place}/**`, ...entriesOf(place, root).flatMap((entry) => moduleAt(entry, root))];
+	}
+
+	/**
+	 * What an entry of a package's manifest names, as pi reads it: a file, a folder with every
+	 * extension in it, or a pattern. A pattern stands for what it matches now and, as a
+	 * pattern of its own, for the file that would match it later. node reads more in a pattern
+	 * than the matcher of this package does (braces, a set, a group): such a pattern stands
+	 * for everything under the folder it starts in, since a narrower reading would leave out
+	 * a file pi loads. An entry that names what is not there yet is the file pi loads once it
+	 * is. A folder that is the project or holds it is not taken whole: only the extensions
+	 * found in it now.
+	 */
+	function manifestEntry(entry: string, directory: string, root: string, seen: Set<string>): string[] {
 		const pattern = entry.includes("*") || entry.includes("?");
 		let places = [path.resolve(directory, entry)];
 		if (pattern) {
@@ -501,16 +546,26 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 		const found = places.flatMap((place) => {
-			if (isFile(place)) return [place];
-			if (!isDirectory(place)) return [];
-			const inside = discoveredExtensions(place, root);
+			if (isFile(place) || !isDirectory(place)) return [place];
+			const inside = discoveredExtensions(place, root, seen);
 			return holdsTheProjectOrTheHome(place, root) ? inside : [place, ...inside];
 		});
-		return pattern ? [...found, path.resolve(directory, entry)] : found;
+		if (!pattern) return found;
+		if (!/[{}[\]()\\]/.test(entry)) return [...found, path.resolve(directory, entry)];
+		const parts = entry.split("/");
+		const plain = parts.slice(0, parts.findIndex((part) => /[*?{}[\]()\\]/.test(part))).join("/");
+		return [...found, path.resolve(directory, plain === "" && entry.startsWith("/") ? "/" : plain)];
 	}
 
-	/** The files pi or node start from in a directory: its index, and what its package.json names. */
-	function entriesOf(directory: string, root: string): string[] {
+	/**
+	 * The files pi or node start from in a directory: its index, and what its package.json
+	 * names, for node and for each kind of resource pi loads. A manifest may name the folder it
+	 * is in, or two may name each other: a folder is read once.
+	 */
+	function entriesOf(directory: string, root: string, seen = new Set<string>()): string[] {
+		const reached = realOrSelf(directory);
+		if (seen.has(reached)) return [];
+		seen.add(reached);
 		const found = ["index.ts", "index.js", "index.mjs", "index.cjs", "__main__.py", "main.py"].map((name) => path.join(directory, name)).filter(isFile);
 		// A Go program is every source file of its directory, which go lists by the bytes of the names.
 		try {
@@ -525,28 +580,32 @@ export default function (pi: ExtensionAPI) {
 		if (manifest) {
 			const named: unknown[] = [manifest.main, ...(typeof manifest.bin === "string" ? [manifest.bin] : Object.values(isRecord(manifest.bin) ? manifest.bin : {}))];
 			for (const entry of named) if (typeof entry === "string" && isFile(path.resolve(directory, entry))) found.push(path.resolve(directory, entry));
-			for (const entry of isRecord(manifest.pi) && Array.isArray(manifest.pi.extensions) ? manifest.pi.extensions : []) if (typeof entry === "string") found.push(...manifestEntry(entry, directory, root));
+			const declared = isRecord(manifest.pi) ? manifest.pi : {};
+			for (const kind of RESOURCE_KINDS) for (const entry of Array.isArray(declared[kind]) ? declared[kind] : []) if (typeof entry === "string") found.push(...manifestEntry(entry, directory, root, seen));
 		}
 		return found.map((entry) => realOrSelf(entry));
 	}
 
 	/**
-	 * Every extension pi finds by itself in a folder of extensions: a file, or what a folder there
-	 * starts from. The folder is listed as pi's loader lists it, names as text: an entry whose
-	 * name is no valid UTF-8 is one pi looks for under another name and does not load.
+	 * Every extension pi finds in a folder of extensions: what the folder's own manifest names
+	 * or its index, which pi takes first, then each file, and what each folder there starts from.
+	 * The folder is listed as pi's loader lists it, names as text: an entry whose name is no
+	 * valid UTF-8 is one pi looks for under another name and does not load.
 	 */
-	function discoveredExtensions(directory: string, root: string): string[] {
+	function discoveredExtensions(directory: string, root: string, seen = new Set<string>()): string[] {
+		const own = entriesOf(directory, root, seen);
 		let names: string[];
 		try {
 			names = readdirSync(directory);
 		} catch {
-			return [];
+			return own;
 		}
-		return names.flatMap((name) => {
+		const inside = names.flatMap((name) => {
 			const place = path.join(directory, name);
 			if (isFile(place)) return /\.[cm]?[jt]s$/.test(name) ? [realOrSelf(place)] : [];
-			return entriesOf(place, root);
+			return entriesOf(place, root, seen);
 		});
+		return [...own, ...inside];
 	}
 
 	/** A module pi loads, with the modules it imports by a relative path, each with its folder. */
