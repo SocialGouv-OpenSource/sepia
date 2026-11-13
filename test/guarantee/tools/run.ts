@@ -243,6 +243,8 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 			return false;
 		}
 	};
+	// A search of one file that nothing hides gives its lines back: none of them is another file's.
+	if (record.family === "hostile-grep-file" && /from files covered by a deny rule were omitted/.test(returned)) found.push("leaves out lines of a file nothing hides");
 	if (!seen) return [...new Set(found)];
 	for (const { path: target, directory, as } of seen.reads) {
 		const dir = directory || isDirectory(target);

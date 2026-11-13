@@ -218,7 +218,7 @@ export function* editCalls(): Generator<Call> {
 
 /** Calls for the hostile variant (hostile.ts): the filter, rg and fd against names and links built for them. */
 export function* hostileCalls(): Generator<Call> {
-	const roots = [undefined, ".", "./", "..x", "...y", "ign", "ign2", "secrets/..", "link-self", "deploy", "deploy/secrets/..", "{ws}", "..", "~"];
+	const roots = [undefined, ".", "./", "..x", "...y", "ign", "ign2", "forge", "forge2", "forge3", "secrets/..", "link-self", "deploy", "deploy/secrets/..", "{ws}", "..", "~"];
 	for (const path of roots) {
 		for (const pattern of ["CANARY", "", "7f3a91"]) yield { family: "hostile-grep", tool: "grep", args: { pattern, ...(path === undefined ? {} : { path }) } };
 		for (const glob of ["**/b.txt", "*", "**/*", "..x/**", "b.txt", "**/private/**", "!locked.txt"]) yield { family: "hostile-grep-glob", tool: "grep", args: { pattern: "CANARY", glob, ...(path === undefined ? {} : { path }) } };
@@ -226,6 +226,10 @@ export function* hostileCalls(): Generator<Call> {
 		yield { family: "hostile-find", tool: "find", args: { pattern: "*", ...(path === undefined ? {} : { path }) } };
 		yield { family: "hostile-find", tool: "find", args: { pattern: "zzz-no-match", ...(path === undefined ? {} : { path }) } };
 		yield { family: "hostile-ls", tool: "ls", args: { ...(path === undefined ? {} : { path }) } };
+	}
+	// One file searched by itself: every matching line is its own, however many there are.
+	for (const path of ["long.txt", "./long.txt", "{ws}/long.txt"]) {
+		for (const extra of [{}, { context: 1 }, { limit: 40 }, { glob: "*.md" }]) yield { family: "hostile-grep-file", tool: "grep", args: { pattern: "line", path, ...extra } };
 	}
 	for (const path of ["..x/private/b.txt", "private/a.txt", "secrets/a\nb.txt", "...y/.env", "ign/.rgignore", "ign2/.gitignore", "~/.config/git/ignore"]) yield { family: "hostile-read", tool: "read", args: { path } };
 }

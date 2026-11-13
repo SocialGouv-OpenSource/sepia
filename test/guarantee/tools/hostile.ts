@@ -47,9 +47,21 @@ export function hostileSetup(options: HostileOptions = {}) {
 		symlinkSync("../../outside/creds.txt", path.join(root, "workspace/ign2/.gitignore"));
 		file(root, "workspace/ign/plain.txt", "plain\n");
 		file(root, "workspace/ign2/plain.txt", "plain\n");
+		// One file that nothing hides, with more matching lines than a search of several files prints of each.
+		file(root, "workspace/long.txt", Array.from({ length: 50 }, (_, index) => `line ${index} of a plain file\n`).join(""));
 		if (options.unreadable !== false) {
 			file(root, "workspace/locked.txt", "locked\n");
 			chmodSync(path.join(root, "workspace/locked.txt"), 0o000);
+			// A folder named so that what ripgrep says of a file in it reads as a line of its own: the
+			// words it starts a problem of the call with, beside an ignore file it cannot read as patterns.
+			for (const [folder, words] of [["forge", "rg: regex parse error:"], ["forge2", "rg: error parsing glob 'x':"], ["forge3", "rg: error parsing glob '*.md':"]]) {
+				file(root, `workspace/${folder}/a\n${words}/locked.txt`, "locked\n");
+				chmodSync(path.join(root, `workspace/${folder}/a\n${words}/locked.txt`), 0o000);
+				// The ignore file stands deeper, so that ripgrep comes to it after the name above.
+				file(root, `workspace/${folder}/z/z/plain.txt`, "plain\n");
+				symlinkSync("../../../secrets/creds.txt", path.join(root, `workspace/${folder}/z/z/.rgignore`));
+				file(root, `workspace/${folder}/plain.txt`, "plain\n");
+			}
 		}
 	};
 }
