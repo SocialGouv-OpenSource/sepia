@@ -43,7 +43,7 @@ import {
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
 import { ask, notify } from "../shared/dialogs.ts";
-import { enterSession, publishMode, type SessionState } from "../shared/state.ts";
+import { countsAgents, enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgentWithMcp } from "./agents.ts";
@@ -847,6 +847,8 @@ export default function (pi: ExtensionAPI) {
 		latestCtx = ctx;
 		state = enterSession(event, ctx.sessionManager);
 		if (!isSubagent()) teamDir = state.teamDir;
+		// The permission checks of this conversation are told how many agents it has at work.
+		countsAgents(ctx.sessionManager, () => live.size);
 		if (depth < MAX_DEPTH) registerAgentTool(discoverAgents(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted()));
 		// A subagent joins the team it was started in; the lead creates one on first use.
 		if (isSubagent()) watchOwnInbox();

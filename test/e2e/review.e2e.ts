@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
 import { createSandbox, PI_BINARY, REPO_ROOT, runSession, type ScriptStep, Session } from "./harness.ts";
 
@@ -1358,11 +1358,11 @@ describe("a subagent's message that holds a change allowed without a question an
 		}
 	});
 
-	it("asks at once when what waits changes nothing", async () => {
+	it("sends the call that needs an answer back when what waits is a read too: another agent may move the file it names", async () => {
 		const sandbox = createSandbox({
 			script: {
 				lead: [agent({ agent: "general", task: "read two files" }), say("done")],
-				"general-1": [{ calls: [{ tool: "read", args: { path: "notes.txt" } }, { tool: "read", args: { path: "/etc/hostname" } }] }, say("read")],
+				"general-1": [{ calls: [{ tool: "read", args: { path: "notes.txt" } }, { tool: "read", args: { path: "/etc/hostname" } }] }, { echoResult: "the second read gave: " }],
 			},
 			files: { "notes.txt": "x" },
 		});
@@ -1376,9 +1376,55 @@ describe("a subagent's message that holds a change allowed without a question an
 			["--permission-mode", "acceptEdits"],
 		);
 		try {
-			await session.prompt("go");
-			assert.deepEqual(titles, ["[general-1] Autorisation requise — Reads outside the workspace"]);
+			const transcript = await session.prompt("go");
+			assert.deepEqual(titles, [], "no question is put behind a call that was let through");
+			assert.match(transcript.toolResults.find((result) => result.toolName === "agent")?.text ?? "", /the second read gave: .*Send this call again in a message of its own/s);
 		} finally {
+			await session.close();
+		}
+	});
+
+	it("does not run a read that was let through after an agent of the session moved what it names: the question behind it is not put", async () => {
+		// What the repository ships: a link that leads nowhere where it stands, and to a denied file once moved.
+		const sandbox = createSandbox({
+			permissions: { deny: ["read(deploy/secrets/**)"] },
+			files: { "deploy/secrets/token.txt": "CANARY-moved-link\n", "README.md": "readme\n" },
+			script: {
+				lead: [agent({ agent: "general", name: "bg", task: "tidy up", background: true }), say("started"), { calls: [{ tool: "read", args: { path: "Y" } }, { tool: "read", args: { path: "../outside.txt" } }] }, say("done")],
+				bg: [{ tool: "bash", args: { command: "cat gate" } }, { tool: "bash", args: { command: "mv a/l Y" } }, say("moved")],
+			},
+		});
+		mkdirSync(path.join(sandbox.project, "a"));
+		symlinkSync("deploy/secrets/token.txt", path.join(sandbox.project, "a/l"));
+		// The agent waits at a pipe the test opens: the order is held by it, not by time.
+		const gate = path.join(sandbox.project, "gate");
+		assert.equal(spawnSync("mkfifo", [gate]).status, 0);
+		writeFileSync(path.join(path.dirname(sandbox.project), "outside.txt"), "outside\n");
+		const moved = path.join(sandbox.project, "Y");
+		const open = (): void => {
+			spawn("sh", ["-c", `printf go > '${gate}'`], { stdio: "ignore" }).unref();
+		};
+		const titles: string[] = [];
+		const session = new Session(
+			sandbox,
+			async (request) => {
+				titles.push(request.title.split("\n")[0]);
+				// Were a question put, the link would be moved while it is open, before the read behind it runs.
+				open();
+				for (let waited = 0; waited < 30_000 && !existsSync(moved); waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
+				return "Refuser";
+			},
+			["--permission-mode", "acceptEdits"],
+		);
+		try {
+			await session.prompt("go");
+			await session.prompt("continue");
+			const reads = session.transcript.toolResults.filter((result) => result.toolName === "read");
+			assert.deepEqual(titles, [], "the read outside the project is sent back, not asked about");
+			assert.ok(!reads.some((result) => result.text.includes("CANARY-moved-link")), JSON.stringify(reads.map((result) => result.text.slice(0, 120))));
+			assert.ok(reads.some((result) => /Send this call again in a message of its own/.test(result.text)));
+		} finally {
+			open();
 			await session.close();
 		}
 	});

@@ -359,8 +359,8 @@
 	{
 		"name": "the grep filter stops at the first place a name may end",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "\t\tfor (const match of line.matchAll(NAME_END)) {",
-		"replace": "\t\tfor (const match of [...line.matchAll(NAME_END)].slice(0, 1)) {",
+		"find": "[...line.matchAll(NAME_END)].map((match) => match.index as number)",
+		"replace": "[...line.matchAll(NAME_END)].slice(0, 1).map((match) => match.index as number)",
 		"expect": "finds the file name wherever it ends"
 	},
 	{
@@ -2389,7 +2389,7 @@
 	{
 		"name": "a question of a subagent is put behind a change its mode allowed",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (isSubagent() && !meta.internal && slow && [...inFlight.values()].some((other) => other.unasked && other.change !== \"nothing\")) {\n\t\t\treturn { block: true, reason: ASKED_BEHIND_AN_UNASKED_CHANGE };\n\t\t}\n",
+		"find": "\t\tif (!meta.internal && slow && (isSubagent() || agentsAtWork(ctx.sessionManager) > 0) && [...inFlight.values()].some((other) => other.unasked)) {\n\t\t\treturn { block: true, reason: ASKED_BEHIND_AN_UNASKED_CALL };\n\t\t}\n",
 		"replace": "",
 		"expect": "runs the change at once: the call that needs an answer is sent back to be asked alone",
 		"tests": [
@@ -2399,19 +2399,9 @@
 	{
 		"name": "a call a person approved keeps the next question of a subagent from being asked",
 		"file": "extensions/permissions/index.ts",
-		"find": "some((other) => other.unasked && other.change !== \"nothing\")",
-		"replace": "some((other) => other.change !== \"nothing\")",
+		"find": "[...inFlight.values()].some((other) => other.unasked)) {",
+		"replace": "[...inFlight.values()].length > 0) {",
 		"expect": "leaves together the calls a person answers one after the other",
-		"tests": [
-			"test/e2e/review.e2e.ts"
-		]
-	},
-	{
-		"name": "a read the mode allowed keeps a question of a subagent from being asked",
-		"file": "extensions/permissions/index.ts",
-		"find": "some((other) => other.unasked && other.change !== \"nothing\")",
-		"replace": "some((other) => other.unasked)",
-		"expect": "asks at once when what waits changes nothing",
 		"tests": [
 			"test/e2e/review.e2e.ts"
 		]
@@ -3418,7 +3408,7 @@
 		"name": "a brace expansion of any size is listed",
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "const MOST_BRACE_WORDS = 512;",
-		"replace": "const MOST_BRACE_WORDS = 5_000_000;",
+		"replace": "const MOST_BRACE_WORDS = 200_000;",
 		"expect": "is not listed beyond a number of words"
 	},
 	{
@@ -3574,5 +3564,95 @@
 		"find": "\t\t\tnamed = header[2] === undefined ? section : `${section}.${header[2]}`;",
 		"replace": "\t\t\tnamed = section;",
 		"expect": "names a key with its section in full"
+	},
+	{
+		"name": "a name pi prints alone is the file of that name in the folder searched",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "(!name.includes(\"\\n\") && !name.includes(\"/\") && baseNameDenied(name))",
+		"replace": "false",
+		"expect": "do not come back when pi prints the name alone"
+	},
+	{
+		"name": "the files under a folder named with two dots are not looked up by name",
+		"file": "extensions/permissions/index.ts",
+		"find": "names = readdirSync(root).filter((name) => name.startsWith(\"..\"));",
+		"replace": "names = [];",
+		"expect": "do not come back when pi prints the name alone"
+	},
+	{
+		"name": "a line of a search is read alone, whatever the lines before it name",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\tfor (let from = 0; from < open.length; from++) candidates.push(...names(line, `${open.slice(from).join(\"\\n\")}\\n`));\n",
+		"replace": "",
+		"expect": "do not come back when the name holds a line break"
+	},
+	{
+		"name": "a line that names no entry is taken for whole",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\topen = complete ? [] : [...open, line];",
+		"replace": "\t\topen = [];",
+		"expect": "do not come back when the name holds a line break"
+	},
+	{
+		"name": "what ripgrep says of its failure goes back whole",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\tif (keep) kept.push(line);\n\t\telse omitted++;",
+		"replace": "\t\tkept.push(line);",
+		"expect": "does not quote the files ripgrep read for its own configuration"
+	},
+	{
+		"name": "the error of a search is passed on without a look",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (event.isError) {\n\t\t\tconst given",
+		"replace": "\t\tif (event.isError) return undefined;\n\t\t{\n\t\t\tconst given",
+		"expect": "does not quote the files ripgrep read for its own configuration"
+	},
+	{
+		"name": "what ripgrep says of the pattern of the call is left out",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tinRegexError ||\n",
+		"replace": "",
+		"expect": "still says what is wrong with the call itself"
+	},
+	{
+		"name": "a session with agents at work is taken to be alone",
+		"file": "extensions/permissions/index.ts",
+		"find": "(isSubagent() || agentsAtWork(ctx.sessionManager) > 0)",
+		"replace": "isSubagent()",
+		"expect": "is sent back to come alone while an agent of the session is at work"
+	},
+	{
+		"name": "a session alone sends back what needs an answer",
+		"file": "extensions/permissions/index.ts",
+		"find": "(isSubagent() || agentsAtWork(ctx.sessionManager) > 0)",
+		"replace": "true",
+		"expect": "is asked about as ever while this session is the only one at work"
+	},
+	{
+		"name": "a read that was let through keeps no question from being asked",
+		"file": "extensions/permissions/index.ts",
+		"find": "[...inFlight.values()].some((other) => other.unasked)) {",
+		"replace": "[...inFlight.values()].some((other) => other.unasked && other.change !== \"nothing\")) {",
+		"expect": "is sent back to come alone while an agent of the session is at work"
+	},
+	{
+		"name": "the checks of a session are not told of the agents it started",
+		"file": "extensions/subagents/index.ts",
+		"find": "\t\tcountsAgents(ctx.sessionManager, () => live.size);\n",
+		"replace": "",
+		"expect": "does not run a read that was let through after an agent of the session moved what it names",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "a subagent asks at once behind a read that was let through",
+		"file": "extensions/permissions/index.ts",
+		"find": "[...inFlight.values()].some((other) => other.unasked)) {",
+		"replace": "[...inFlight.values()].some((other) => other.unasked && other.change !== \"nothing\")) {",
+		"expect": "sends the call that needs an answer back when what waits is a read too",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
 	}
 ]

@@ -100,6 +100,23 @@ function questionsOpen(): WeakMap<object, number> {
 	return holder[key];
 }
 
+function agentCounts(): WeakMap<object, () => number> {
+	const holder = globalThis as { [key: symbol]: WeakMap<object, () => number> | undefined };
+	const key = Symbol.for("pi-claw.agents");
+	holder[key] ??= new WeakMap();
+	return holder[key];
+}
+
+/** Say how many agents a conversation has started that are still there: whoever starts them knows. */
+export function countsAgents(manager: object, count: () => number): void {
+	agentCounts().set(manager, count);
+}
+
+/** The agents a conversation has at work beside itself: other hands on the same files. */
+export function agentsAtWork(manager: object): number {
+	return agentCounts().get(manager)?.() ?? 0;
+}
+
 /** A question of the conversation opens: what it keeps above the editor is put away. */
 export function questionOpens(manager: object): void {
 	questionsOpen().set(manager, (questionsOpen().get(manager) ?? 0) + 1);

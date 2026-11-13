@@ -28,11 +28,11 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
-import { enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
+import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
 import { runClassifier } from "./classifier.ts";
 import { actionFitsInFull, type ClassifierInput, conversationForJudge } from "./classifier-prompt.ts";
@@ -46,13 +46,54 @@ import {
 } from "./config.ts";
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
-import { withoutDeniedLines } from "./grep-filter.ts";
+import { grepErrorWithoutContent, withoutDeniedLines } from "./grep-filter.ts";
 import { readJsonFile } from "./json-file.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+
+/** Beyond this many entries the files under the folders named with two dots are not listed: any name pi prints alone is then taken for a denied file. */
+const MOST_FILES_PRINTED_BY_NAME = 2000;
+
+/**
+ * The files pi's grep prints by their base name alone, each base name with the files it may
+ * stand for: pi prints the path from the folder searched unless that path starts with two
+ * dots, which it takes for a way out of the folder, and a folder of the search may be named
+ * so (`..services`). "unknown" past the bound.
+ */
+function filesPrintedByName(root: string): Map<string, string[]> | "unknown" {
+	const found = new Map<string, string[]>();
+	let names: string[];
+	try {
+		names = readdirSync(root).filter((name) => name.startsWith(".."));
+	} catch {
+		return found;
+	}
+	const pending = names.map((name) => path.join(root, name));
+	let seen = 0;
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		if (++seen > MOST_FILES_PRINTED_BY_NAME) return "unknown";
+		let directory = false;
+		try {
+			directory = lstatSync(current, { throwIfNoEntry: false })?.isDirectory() === true;
+		} catch {
+			// A name too long or a folder that may not be entered: ripgrep prints nothing of it either.
+		}
+		if (!directory) {
+			found.set(path.basename(current), [...(found.get(path.basename(current)) ?? []), current]);
+			continue;
+		}
+		try {
+			for (const name of readdirSync(current)) pending.push(path.join(current, name));
+		} catch {
+			// Not a folder that can be listed.
+		}
+	}
+	return found;
+}
 const MODE_ENTRY = "claw-permission-mode";
 const STATUS_KEY = "claw-mode";
 const PLAN_TOOL = "exit_plan_mode";
@@ -113,8 +154,8 @@ const WRITE_WITH_SHELL =
 	"A shell command was sent in the same batch and was checked against the files as they were. This call changes files, so it did not run. Send it again once the command has finished.";
 const BEHIND_A_CHANGE =
 	"A shell command that changes state was sent in the same batch. This call was checked before that command ran, so the check may no longer hold. Send it again once the command has finished.";
-const ASKED_BEHIND_AN_UNASKED_CHANGE =
-	"This call needs a decision, and a call of the same message that changes something was already allowed without one and waits for it. Send this call again in a message of its own.";
+const ASKED_BEHIND_AN_UNASKED_CALL =
+	"This call needs a decision, and another call of the same message was already allowed without one and waits for it. Other agents are at work on the same files, and the mode may change: what was allowed may not hold by the time the decision comes. Send this call again in a message of its own.";
 
 /** The files pi loads as instructions from the project and its parent directories. */
 const CONTEXT_FILES = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
@@ -875,12 +916,16 @@ export default function (pi: ExtensionAPI) {
 			if (change === "files" && pending.some((other) => other.shell)) return { block: true, reason: WRITE_WITH_SHELL };
 		}
 
-		// A subagent follows the mode of its caller, which may be tightened at any moment. A
-		// change the mode allowed without a question must not wait for an answer to another
-		// call of the same message: it would run after that answer, under a mode since left.
+		// pi decides every call of a message before it runs any, and a question holds them all
+		// until it is answered. A call already let through would then run later, on what may
+		// have changed meanwhile: a subagent follows the mode of its caller, which may be
+		// tightened at any moment, and wherever another agent is at work (for a subagent, its
+		// caller and the others; for a session, the agents it started) the files it was judged
+		// on may have been moved, a read as much as a change. The call that needs an answer is
+		// sent back to come alone.
 		const slow = decision.action === "ask" || decision.action === "classify" || lockdown;
-		if (isSubagent() && !meta.internal && slow && [...inFlight.values()].some((other) => other.unasked && other.change !== "nothing")) {
-			return { block: true, reason: ASKED_BEHIND_AN_UNASKED_CHANGE };
+		if (!meta.internal && slow && (isSubagent() || agentsAtWork(ctx.sessionManager) > 0) && [...inFlight.values()].some((other) => other.unasked)) {
+			return { block: true, reason: ASKED_BEHIND_AN_UNASKED_CALL };
 		}
 
 		// Pending from before any question is put: a call that is decided while this one waits
@@ -915,8 +960,25 @@ export default function (pi: ExtensionAPI) {
 		}
 		// A search over a directory is judged on the directory, but it returns lines of the
 		// files inside. Lines of a file that a deny rule covers are taken out of the result.
-		if (event.toolName !== "grep" || event.isError) return undefined;
+		if (event.toolName !== "grep") return undefined;
 		const denies = rules().deny.filter((rule) => rule.tool === "read" && rule.pattern !== undefined);
+		// pi returns the whole of ripgrep's standard error as the error of a call, and ripgrep
+		// quotes there the lines of the ignore files it could not read as patterns, a link to
+		// any file in the place of one included: only what names a path of the search or the
+		// call's own pattern goes back, whatever the rules are.
+		if (event.isError) {
+			const given = (event.input as { glob?: unknown }).glob;
+			const glob = typeof given === "string" ? given.replace(/^(!?)(?:\.\/)+/, "$1") : undefined;
+			let dropped = 0;
+			const content = event.content.map((block) => {
+				if (block.type !== "text") return block;
+				const filtered = grepErrorWithoutContent(block.text, glob);
+				dropped += filtered.omitted;
+				return { ...block, text: filtered.text };
+			});
+			if (dropped === 0) return undefined;
+			return { content: [...content, { type: "text" as const, text: `[${dropped} line(s) of ripgrep's error output were omitted: they may quote files it read for its own configuration.]` }] };
+		}
 		if (denies.length === 0) return undefined;
 		const env = engineEnv(ctx);
 		const searched = (event.input as { path?: unknown }).path;
@@ -925,10 +987,25 @@ export default function (pi: ExtensionAPI) {
 			const location = locate(path.resolve(base, file));
 			return denies.some((rule) => pathRuleMatches(rule.pattern as string, location, env, false));
 		};
+		// A name pi prints alone stands for every file of that name under the folders named with two dots.
+		let printedByName: Map<string, string[]> | "unknown" | undefined;
+		const baseNameDenied = (name: string): boolean => {
+			printedByName ??= filesPrintedByName(base);
+			if (printedByName === "unknown") return true;
+			return (printedByName.get(name) ?? []).some((file) => denies.some((rule) => pathRuleMatches(rule.pattern as string, locate(file), env, false)));
+		};
+		// Whether a name as printed is an entry that is there: a line that names none may be the start of a name with a line break.
+		const exists = (file: string): boolean => {
+			try {
+				return lstatSync(path.resolve(base, file), { throwIfNoEntry: false }) !== undefined;
+			} catch {
+				return false;
+			}
+		};
 		let omitted = 0;
 		const content = event.content.map((block) => {
 			if (block.type !== "text") return block;
-			const filtered = withoutDeniedLines(block.text, isDenied);
+			const filtered = withoutDeniedLines(block.text, { isDenied, exists, baseNameDenied });
 			omitted += filtered.omitted;
 			return { ...block, text: filtered.text };
 		});

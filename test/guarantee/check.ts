@@ -5,6 +5,7 @@
  * spelling: which programs started, which files were opened, changed or printed.
  */
 import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
@@ -217,7 +218,40 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 		about: "read-only git commands in repositories built to make git do something else",
 		run: (options) => checkGit(options),
 	},
+	tools: {
+		about: "pi's own file tools under the real extension, on generated calls",
+		run: (options) => checkTools(options),
+	},
 };
+
+/** The families of calls of pi's file tools, each a run of its own; the two that write are run in parts. */
+const TOOL_FAMILIES: [string, boolean][] = [["read", false], ["ls", false], ["find", false], ["grep", false], ["write", true], ["edit", true], ["hostile", false], ["hostile-readable", false]];
+
+/**
+ * pi's own file tools under the real extension: generated calls of read, write, edit, grep,
+ * find and ls, judged in every mode, those let through unasked run by pi's own code under
+ * strace (test/guarantee/tools/run.ts). A sample takes one call in ten.
+ */
+async function checkTools(options: FamilyOptions): Promise<Outcome> {
+	assertConfined();
+	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
+	const script = fileURLToPath(new URL("./tools/run.ts", import.meta.url));
+	const every = options.every ?? (options.sample ? 10 : 1);
+	for (const [family, inParts] of TOOL_FAMILIES) {
+		if (options.only !== undefined && options.only !== family) continue;
+		for (let from = 0; ; from += 200) {
+			const run = spawnSync(process.execPath, [script, family, "--every", String(every), ...(inParts ? ["--from", String(from), "--count", "200"] : [])], { encoding: "utf8", maxBuffer: 1 << 28 });
+			const summary = /: (\d+) calls, \d+ refused by pi's validation, (\d+) run, (\d+) \(call, mode\) broke the guarantee/.exec(run.stdout);
+			if (run.status === null || run.status > 1 || !summary) throw new Error(`The calls of ${family} could not be run: ${run.stderr.slice(-2000) || run.stdout.slice(-2000)}`);
+			outcome.candidates += Number(summary[1]);
+			outcome.passed += Number(summary[2]);
+			// What follows the summary: the counts by mode, then each kind of finding with examples.
+			if (Number(summary[3]) > 0) outcome.findings.push({ line: `${family}${inParts ? ` from ${from}` : ""}`, violations: run.stdout.split("\n").filter((line) => /^ {2}\d+ x | {6}/.test(line)).slice(0, 12) });
+			if (!inParts || Number(summary[1]) < 200) break;
+		}
+	}
+	return outcome;
+}
 
 /** A few findings as text, for a failure message or a report. */
 export function describe(outcome: Outcome, limit = 6): string {

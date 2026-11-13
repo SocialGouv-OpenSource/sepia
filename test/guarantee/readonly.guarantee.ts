@@ -55,6 +55,10 @@ describe("a line that runs unasked does, in the real bash, only what was promise
 	it("for git, whatever the repository it finds holds", () => holds("git", ["--sample"], 1500));
 });
 
+describe("a call of pi's own file tools that nothing asks about does what the mode allows and no more", { skip }, () => {
+	it("on generated calls of read, write, edit, grep, find and ls, judged by the real extension and run by pi's own code", () => holds("tools", ["--sample"], 300));
+});
+
 describe("a line that nothing asks about still reads no file a deny rule covers", { skip }, () => {
 	it("wherever it goes first, by every way bash has of going somewhere", () => holds("denied", [], 500));
 });

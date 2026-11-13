@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-type Handler = (event: unknown, ctx: unknown) => unknown;
+export type Handler = (event: unknown, ctx: unknown) => unknown;
 
 export interface Loaded {
 	handlers: Map<string, Handler>;

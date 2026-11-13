@@ -191,7 +191,12 @@ pas lui parler.
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
   qu'ils étaient ne vaut plus si un autre appel les change. Les appels en trop sont refusés
-  et l'agent les renvoie au tour suivant.
+  et l'agent les renvoie au tour suivant. De même, tant qu'un autre agent travaille sur les
+  mêmes fichiers (un agent que la session a lancé et qui tourne encore ; pour un subagent,
+  la session et les autres agents), un appel qui demande ta réponse n'est pas posé derrière
+  un appel du même message déjà passé sans question : il est renvoyé à l'agent, qui le
+  renvoie seul. Sinon l'appel déjà passé attendrait ta réponse, et s'exécuterait sur des
+  fichiers que l'autre agent a pu déplacer entre-temps.
 
 Le classifieur essaie dans l'ordre les modèles de `classifier.models` et prend le premier qui a
 des identifiants ; à défaut, le modèle de la session.
@@ -376,7 +381,16 @@ Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg
 filtrée, et `rg -g '*'` ou un fichier `.ignore` suffisent à lui faire lire les fichiers
 cachés. Elle te revient en mode `default`, passe par le classifieur en `auto`, et est refusée
 en `plan`. L'outil `grep` de pi, lui, retire de ses résultats les lignes des fichiers
-interdits : c'est lui que l'agent est invité à utiliser. `rg` sur des fichiers nommés reste
+interdits : c'est lui que l'agent est invité à utiliser. Le filtre lit les noms comme pi
+les imprime : le nom seul pour un fichier sous un dossier dont le nom commence par deux
+points (`..services/…` : une ligne `token.txt:1: …` est alors retirée dès qu'un fichier
+interdit de ce nom s'y trouve), un nom coupé par un saut de ligne. Quand ripgrep échoue,
+pi renvoie tout ce qu'il a écrit sur sa sortie d'erreur : pi-claw n'en garde que ce qui
+nomme un chemin de la recherche ou le motif de l'appel, car ripgrep y cite les lignes des
+fichiers `.gitignore`, `.ignore` et `.rgignore` qu'il n'a pas su lire comme motifs, y
+compris quand l'un d'eux est un lien vers un autre fichier. Limite assumée : ripgrep et fd
+ouvrent ces fichiers-là (et ton `~/.config/git/ignore`) pour savoir quoi sauter ; rien de
+leur contenu ne revient, mais un lien nommé `.ignore` les leur fait lire. `rg` sur des fichiers nommés reste
 libre. Si tu préfères la vitesse, `bash(rg:*)` dans `allow` rend `rg` libre partout, pipes
 compris : les règles `deny` ne s'appliquent alors plus à ce qu'il imprime. Cette règle de
 famille (c'est celle que « Toujours autoriser » propose pour une recherche) couvre les
