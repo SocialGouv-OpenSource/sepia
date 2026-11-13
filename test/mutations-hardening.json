@@ -4086,7 +4086,7 @@
 		"file": "extensions/permissions/index.ts",
 		"find": "\t\t\treturn holdsTheProjectOrTheHome(place, root) ? inside : [place, ...inside];",
 		"replace": "\t\t\treturn inside;",
-		"expect": "is what the manifest of a package names as pi reads it"
+		"expect": "is what the manifest of a package names for each kind of resource pi loads, outside the package too"
 	},
 	{
 		"name": "the project a manifest names as a folder is taken whole",
@@ -4108,27 +4108,6 @@
 		"find": "\t\t\t\tplaces = globSync(entry, { cwd: directory }).map((match) => path.resolve(directory, match));",
 		"replace": "\t\t\t\tplaces = [];",
 		"expect": "is what the manifest of a package names as pi reads it"
-	},
-	{
-		"name": "the project named by a setting holds no code",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\t\tif (kind === \"settings\" && found.place === root) globs.push(",
-		"replace": "\t\t\t\t\tif (false) globs.push(",
-		"expect": "is what pi loads from the project when the settings name the project itself"
-	},
-	{
-		"name": "the folder of extensions of a project named as a package is not looked at",
-		"file": "extensions/permissions/index.ts",
-		"find": "[...entriesOf(root, root), ...discoveredExtensions(path.join(root, \"extensions\"), root)]",
-		"replace": "[...entriesOf(root, root)]",
-		"expect": "is what pi loads from the project when the settings name the project itself"
-	},
-	{
-		"name": "what a manifest of the project names is not looked at when a setting names the project",
-		"file": "extensions/permissions/index.ts",
-		"find": "[...entriesOf(root, root), ...discoveredExtensions(path.join(root, \"extensions\"), root)]",
-		"replace": "[...discoveredExtensions(path.join(root, \"extensions\"), root)]",
-		"expect": "is what pi loads from the project when the settings name the project itself"
 	},
 	{
 		"name": "a star of a path pattern crosses a slash",

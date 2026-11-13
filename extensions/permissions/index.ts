@@ -462,10 +462,8 @@ export default function (pi: ExtensionAPI) {
 					// The project itself, or what holds it, cannot be kept from the agent: what a
 					// runtime starts from the project is, with what that imports.
 					if (kind === "servers" && found.place === root) globs.push(...entriesOf(root, root).flatMap((entry) => moduleAt(entry, root)));
-					// The project named as a package or as an extension by a setting: what pi loads from it,
-					// by its manifest, its index or its folder of extensions.
-					if (kind === "settings" && found.place === root) globs.push(...[...entriesOf(root, root), ...discoveredExtensions(path.join(root, "extensions"), root)].flatMap((entry) => moduleAt(entry, root)));
-					// And what decides that load, with where pi looks, there yet or not.
+					// The project, or what holds it, named as a package or as an extension by a setting: what
+					// pi loads from it now, and what decides that load, with where pi looks, there yet or not.
 					if (packages.has(word) || extensions.has(word)) globs.push(...loadedFromAFolderNotKeptWhole(found.place, root, extensions.has(word)));
 					continue;
 				}

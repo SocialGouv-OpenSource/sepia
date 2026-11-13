@@ -1121,6 +1121,13 @@ describe("what the eighth review round proved about a shell line", () => {
 	const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
 
 	it("does not know where a line goes once it has set what cd or a tilde reads, by a builtin as by an assignment", () => {
+		// One rule, anchored: the file is under it only from the directory the line really goes to, so that no other rule answers for these two.
+		const anchored: RuleSet = { allow: [], ask: [], deny: parseRules(["read(deploy/secrets/**)"]) };
+		assert.equal(action("bypass", "cat secrets/token.txt", anchored), "allow");
+		// The stack of directories written into: `popd` leads where the line said.
+		assert.equal(action("bypass", "pushd . >/dev/null && DIRSTACK[1]=deploy && popd >/dev/null && cat secrets/token.txt", anchored), "ask");
+		// `~+` is the directory bash holds as its own, which the line set.
+		assert.equal(action("bypass", "PWD=deploy; cat ~+/secrets/token.txt", anchored), "ask");
 		for (const command of [
 			"shopt -s cdable_vars; cd HOME && cat .ssh/id_rsa",
 			"shopt -s cdable_vars; x=deploy/secrets; cd x && cat token.txt",
