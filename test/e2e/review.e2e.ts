@@ -1429,6 +1429,35 @@ describe("a subagent's message that holds a change allowed without a question an
 		}
 	});
 
+	it("asks at once again when the agents of the session have ended their turn: one that waits for a message touches nothing", async () => {
+		const sandbox = createSandbox({
+			files: { "README.md": "readme\n" },
+			script: {
+				lead: [agent({ agent: "general", name: "bg", task: "say hello", background: true }), say("started"), { calls: [{ tool: "read", args: { path: "README.md" } }, { tool: "read", args: { path: "../outside.txt" } }] }, say("done")],
+				bg: [say("hello")],
+			},
+		});
+		writeFileSync(path.join(path.dirname(sandbox.project), "outside.txt"), "outside\n");
+		const titles: string[] = [];
+		const session = new Session(
+			sandbox,
+			(request) => {
+				titles.push(request.title.split("\n")[0]);
+				return "Refuser";
+			},
+			["--permission-mode", "acceptEdits"],
+		);
+		try {
+			await session.prompt("go");
+			// The agent has said its word and stays there, idle, for a message that may come.
+			await session.until((seen) => seen.customMessages.some((message) => message.includes("hello")), "the background agent's turn");
+			await session.prompt("continue");
+			assert.deepEqual(titles, ["Autorisation requise — Reads outside the workspace"]);
+		} finally {
+			await session.close();
+		}
+	});
+
 	it("leaves together the calls a person answers one after the other", async () => {
 		const sandbox = createSandbox({
 			script: {

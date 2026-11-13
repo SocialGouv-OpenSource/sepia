@@ -848,7 +848,8 @@ export default function (pi: ExtensionAPI) {
 		state = enterSession(event, ctx.sessionManager);
 		if (!isSubagent()) teamDir = state.teamDir;
 		// The permission checks of this conversation are told how many agents it has at work.
-		countsAgents(ctx.sessionManager, () => live.size);
+		// An agent that has ended its turn and waits for a message touches nothing: only those at work count.
+		countsAgents(ctx.sessionManager, () => [...live.values()].filter((agent) => agent.run.status === "running").length);
 		if (depth < MAX_DEPTH) registerAgentTool(discoverAgents(PACKAGE_ROOT, ctx.cwd, ctx.isProjectTrusted()));
 		// A subagent joins the team it was started in; the lead creates one on first use.
 		if (isSubagent()) watchOwnInbox();

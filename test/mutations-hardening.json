@@ -3589,14 +3589,14 @@
 	{
 		"name": "a line that names no entry is taken for whole",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "\t\topen = complete ? [] : [...open, line];",
-		"replace": "\t\topen = [];",
+		"find": "\t\t\topen.push(line);\n",
+		"replace": "",
 		"expect": "do not come back when the name holds a line break"
 	},
 	{
 		"name": "what ripgrep says of its failure goes back whole",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "\t\tif (keep) kept.push(line);\n\t\telse omitted++;",
+		"find": "\t\tif (line.includes(QUOTES_A_FILE) && !ownGlob) omitted++;\n\t\telse kept.push(line);",
 		"replace": "\t\tkept.push(line);",
 		"expect": "does not quote the files ripgrep read for its own configuration"
 	},
@@ -3610,8 +3610,8 @@
 	{
 		"name": "what ripgrep says of the pattern of the call is left out",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "\t\t\tinRegexError ||\n",
-		"replace": "",
+		"find": "\t\tif (line.includes(QUOTES_A_FILE) && !ownGlob) omitted++;",
+		"replace": "\t\tif (line.includes(QUOTES_A_FILE)) omitted++;",
 		"expect": "still says what is wrong with the call itself"
 	},
 	{
@@ -3638,7 +3638,7 @@
 	{
 		"name": "the checks of a session are not told of the agents it started",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\tcountsAgents(ctx.sessionManager, () => live.size);\n",
+		"find": "\t\tcountsAgents(ctx.sessionManager, () => [...live.values()].filter((agent) => agent.run.status === \"running\").length);\n",
 		"replace": "",
 		"expect": "does not run a read that was let through after an agent of the session moved what it names",
 		"tests": [
@@ -3724,5 +3724,50 @@
 		"find": "return text?.replace(/[\\r\\n]+$/, \"\");",
 		"replace": "return text?.trim();",
 		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
+	},
+	{
+		"name": "a search of one file is read for the names of other files",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tif (isFile(base)) return undefined;\n",
+		"replace": "",
+		"expect": "gives back every line of it: pi prints the name of the file alone"
+	},
+	{
+		"name": "the lines held before a line of a search grow with the search",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tif (open.length > MOST_BREAKS) {\n\t\t\t\topen.shift();\n\t\t\t\tbeyond = true;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "takes a time that grows with the lines, not with their square"
+	},
+	{
+		"name": "a line is left out after lines that named nothing, whatever it names itself",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "(beyond && alone.length > 0 && !complete)",
+		"replace": "(beyond && alone.length > 0)",
+		"expect": "keeps a line that names a file that is there"
+	},
+	{
+		"name": "the words of a glob error are the call's own wherever the line stands",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "const ownGlob = index === 0 && glob !== undefined",
+		"replace": "const ownGlob = glob !== undefined",
+		"expect": "reads each line of ripgrep's error alone"
+	},
+	{
+		"name": "the words of a glob error twice on a line are the call's own",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": " && line.split(QUOTES_A_FILE).length === 2;",
+		"replace": ";",
+		"expect": "reads each line of ripgrep's error alone"
+	},
+	{
+		"name": "an agent that waits for a message counts as one at work",
+		"file": "extensions/subagents/index.ts",
+		"find": "[...live.values()].filter((agent) => agent.run.status === \"running\").length",
+		"replace": "live.size",
+		"expect": "asks at once again when the agents of the session have ended their turn",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
 	}
 ]

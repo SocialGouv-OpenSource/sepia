@@ -10,6 +10,7 @@ import { chmodSync, mkdirSync, renameSync, symlinkSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { createGrepToolDefinition } from "@earendil-works/pi-coding-agent";
+import { grepErrorWithoutContent, withoutDeniedLines } from "../extensions/permissions/grep-filter.ts";
 import { files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 
 interface Block {
@@ -88,7 +89,73 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 	});
 });
 
+describe("a search of one file", () => {
+	it("gives back every line of it: pi prints the name of the file alone, and the file is the one that was allowed", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.secrets/**)", "read(**/.env)"] }) });
+		files(project, { "docs/big.txt": Array.from({ length: 60 }, (_, index) => `needle ${index}`).join("\n"), "..archive/big.txt": "needle elsewhere\n", "..archive/.secrets/big.txt": "needle hidden\n" });
+		const loaded = await load(project, "default");
+		for (const input of [{ pattern: "needle", path: "docs/big.txt" }, { pattern: "needle 1", path: "docs/big.txt", context: 1 }, { pattern: "needle", path: path.join(project, "docs/big.txt") }]) {
+			const found = await grep(loaded, project, input);
+			assert.equal(found.returned, found.raw, JSON.stringify(input));
+			// More lines than a name may have line breaks: the tenth and the ones after it came back as "omitted".
+			assert.ok(found.raw.split("\n").filter((line) => line.includes("needle")).length >= 12, found.raw.slice(0, 200));
+		}
+	});
+});
+
+describe("the filter of a search, on lines that name nothing that is there", () => {
+	it("takes a time that grows with the lines, not with their square, and holds no more of them than a name may have line breaks", () => {
+		const lines = (count: number): string => Array.from({ length: count }, (_, index) => `gone-${index}.txt:1: needle`).join("\n");
+		const checks = { isDenied: () => false, exists: () => false };
+		const time = (count: number): number => {
+			const started = performance.now();
+			withoutDeniedLines(lines(count), checks);
+			return performance.now() - started;
+		};
+		time(200);
+		const small = time(2000);
+		const large = time(20000);
+		assert.ok(large < 2000, `${Math.round(large)} ms for 20000 lines`);
+		assert.ok(large < small * 60 + 200, `${Math.round(small)} ms for 2000 lines, ${Math.round(large)} ms for 20000`);
+	});
+
+	it("keeps a line that names a file that is there, however many lines before it named none", () => {
+		const text = [...Array.from({ length: 30 }, (_, index) => `gone-${index}.txt:1: needle`), "here.txt:1: needle", "here.txt:2: needle"].join("\n");
+		const kept = withoutDeniedLines(text, { isDenied: () => false, exists: (file) => file === "here.txt" });
+		assert.deepEqual(kept.text.split("\n").slice(-2), ["here.txt:1: needle", "here.txt:2: needle"]);
+	});
+});
+
 describe("what pi's grep says when ripgrep fails", () => {
+	const hostileNames: [string, string, Record<string, unknown>][] = [
+		["the first words of an error about a pattern", "a\nrg: regex parse error:\nb", { pattern: "needle" }],
+		["those words, then lines written as ripgrep writes a pattern", "a\nrg: regex parse error:\n    b", { pattern: "needle" }],
+		["the first words of an error about the glob of the call", "a\nrg: error parsing glob '*.ts'", { pattern: "needle", glob: "*.ts" }],
+		["a last line that starts as ripgrep ends an error", "a\nerror: b", { pattern: "needle" }],
+	];
+	for (const [what, name, input] of hostileNames) {
+		it(`does not quote a file through a folder whose name holds ${what}`, async () => {
+			const { project, agentDir } = place();
+			files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+			files(project, { ".env": "DB_PASSWORD=hunter2[CANARY-7f3a91\n{CANARY-open\n", "src/app.ts": "const needle = 1;\n" });
+			// The folder holds an ignore file that is a link to the denied file, and one entry ripgrep cannot read.
+			mkdirSync(path.join(project, name, "closed"), { recursive: true });
+			symlinkSync(path.join(project, ".env"), path.join(project, name, ".ignore"));
+			chmodSync(path.join(project, name, "closed"), 0o000);
+			try {
+				if (spawnSync("ls", [path.join(project, name, "closed")]).status === 0) return;
+				const loaded = await load(project, "default");
+				const found = await grep(loaded, project, input);
+				assert.ok(found.isError, "ripgrep ends with an error");
+				assert.match(found.raw, /CANARY/, `ripgrep quotes the lines of the ignore file: ${found.raw.slice(0, 300)}`);
+				assert.doesNotMatch(found.returned, /CANARY|hunter2/);
+			} finally {
+				chmodSync(path.join(project, name, "closed"), 0o755);
+			}
+		});
+	}
+
 	it("does not quote the files ripgrep read for its own configuration: a link to a denied file in the place of an ignore file", async () => {
 		const { root, project, agentDir } = place();
 		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
@@ -113,6 +180,19 @@ describe("what pi's grep says when ripgrep fails", () => {
 		} finally {
 			chmodSync(path.join(project, "cache"), 0o755);
 		}
+	});
+
+	it("reads each line of ripgrep's error alone: the words that quote a file make a line go, wherever it stands and whatever stands above it", () => {
+		const quoted = "rg: ./docs/.ignore: line 1: error parsing glob 'SECRET[9-1': invalid range";
+		// Kept: what names a path, the report on the pattern of the call, the report on its glob as the first line.
+		for (const text of ["rg: ./cache: Permission denied (os error 13)", "rg: regex parse error:\n    (?:needle()\n    ^\nerror: unclosed group", "rg: error parsing glob '[': unclosed character class; missing ']'"]) {
+			assert.deepEqual(grepErrorWithoutContent(text, "["), { text, omitted: 0 }, text);
+		}
+		// Left out: a quoted line, under the first words of any other error, and behind words made to look like the call's own glob.
+		assert.deepEqual(grepErrorWithoutContent(`rg: ./a\nrg: regex parse error:\n${quoted}\nerror: x`, undefined), { text: "rg: ./a\nrg: regex parse error:\nerror: x", omitted: 1 });
+		assert.deepEqual(grepErrorWithoutContent(`rg: ./a\nrg: error parsing glob '*.ts'/.ignore: line 1: error parsing glob 'SECRET': invalid`, "*.ts"), { text: "rg: ./a", omitted: 1 });
+		assert.deepEqual(grepErrorWithoutContent("rg: error parsing glob '*.ts'/.ignore: line 1: error parsing glob 'SECRET': invalid", "*.ts"), { text: "", omitted: 1 });
+		assert.deepEqual(grepErrorWithoutContent(`rg: ./x: Permission denied (os error 13)\nrg: error parsing glob '*.ts': oops`, "*.ts"), { text: "rg: ./x: Permission denied (os error 13)", omitted: 1 });
 	});
 
 	it("still says what is wrong with the call itself: a pattern or a glob ripgrep cannot read", async () => {

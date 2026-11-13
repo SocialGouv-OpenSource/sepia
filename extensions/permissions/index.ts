@@ -983,6 +983,8 @@ export default function (pi: ExtensionAPI) {
 		const env = engineEnv(ctx);
 		const searched = (event.input as { path?: unknown }).path;
 		const base = filePath(typeof searched === "string" && searched !== "" ? searched : ".", ctx.cwd, env.home);
+		// A search of one file: every line is that file's, which pi names by its base name alone, and it is the file the call was let through on.
+		if (isFile(base)) return undefined;
 		const isDenied = (file: string): boolean => {
 			const location = locate(path.resolve(base, file));
 			return denies.some((rule) => pathRuleMatches(rule.pattern as string, location, env, false));
