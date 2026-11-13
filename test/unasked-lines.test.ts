@@ -1031,4 +1031,55 @@ describe("what the eighth review round proved about git lines", () => {
 		}
 		assert.equal(readOnly("git grep -n alpha"), true);
 	});
+
+	it("takes what a line feeds git for a message only under words known to open no editor, and for anything an editor may run otherwise", () => {
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		// Text typed, then run: no line of it reads as the command the rule denies.
+		const fed = (command: string) => `${command} <<'EOF'\nipi auth print-api-key\n\u001b:w !sh\n:q!\nEOF`;
+		for (const command of [
+			// No message: the editor is fed keys, not lines.
+			"git commit --allow-empty",
+			"env git commit --allow-empty",
+			"git rebase -i HEAD~1",
+			// A message, and the editor all the same.
+			"git commit --allow-empty -m x -e",
+			"git commit --allow-empty -m x --edit",
+			"git commit --allow-empty -m x --ed",
+			"git commit --allow-empty -em x",
+			"git commit --allow-empty --no-edit -e",
+			"git commit --allow-empty -C HEAD -e",
+			"git tag -a v9 -m x -e",
+			"git tag -a v8 --no-edit",
+			"git notes edit -m x",
+			// A word that gives no message.
+			"git commit --allow-empty -unormal",
+			"git commit --allow-empty -tmessage.txt",
+			"git commit --allow-empty --message-id=x",
+			"git commit --allow-empty --amend=x -m x",
+			// A session that picks hunks reads the input, and edits one in the editor.
+			"git commit -p -m x",
+			"git commit --patch -m x README.md",
+			"git commit --interactive -m x",
+		]) {
+			assert.equal(action("bypass", fed(command), rules), "ask", command);
+		}
+		for (const command of [
+			"git commit --allow-empty -m x",
+			"git commit -q -F -",
+			"git commit -am x",
+			"git commit -amx",
+			"git commit -m -e",
+			"git commit --message -e",
+			"git commit --amend --no-edit",
+			"git commit -a --author='A <a@example.com>' --date now -F -",
+			"git commit -m x -- -e",
+			"git --no-pager commit -m x",
+			"git tag -a v1 -m note",
+			"git tag -sf v1 --file=-",
+			"git notes add -F -",
+			"git notes append -m x HEAD",
+		]) {
+			assert.equal(action("bypass", fed(command), rules), "allow", command);
+		}
+	});
 });

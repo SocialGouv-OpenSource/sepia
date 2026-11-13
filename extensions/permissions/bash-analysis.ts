@@ -1188,15 +1188,84 @@ export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; p
 	if (bodies.length === 0) return { certain: [], possible: [] };
 	if (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };
 	const text = analysis.segments.every((words) => commandForms(words).length === 0 || takesItsInputForData(words));
-	return text ? { certain: [], possible: [] } : { certain: [], possible: bodies };
+	if (text) return { certain: [], possible: [] };
+	// git hands what it is fed to an editor, and an editor runs whatever the keys it is fed make:
+	// text typed, then run, holds no line that reads as a command.
+	const editor = analysis.segments.some((words) => !takesItsInputForData(words) && possibleCommands(words).some((form) => form[0] === "git"));
+	return { certain: [], possible: editor ? [...bodies, [UNKNOWN_COMMAND]] : bodies };
 }
 
 /** Subcommands of git that read what they are fed as a patch or an object, and run none of it. */
 const GIT_READS_DATA = new Set(["hash-object", "stripspace", "interpret-trailers", "patch-id", "apply", "am"]);
-/** Subcommands that write a message: without one on the line they open an editor, which reads what the line feeds it. */
-const GIT_WRITES_A_MESSAGE = new Set(["commit", "tag", "notes"]);
-/** What tells such a command where its message comes from, so that no editor is opened: a message, a file, another commit's, or none to edit. */
-const MESSAGE_IS_GIVEN = /^(?:--message(?:=.*)?|--file(?:=.*)?|--reuse-message(?:=.*)?|--no-edit|-[A-Za-z]*[mFC].*)$/;
+
+/** The words under which a subcommand of git that writes a message takes what it is fed for that message. */
+interface MessageGrammar {
+	/** Letters that give the message: the rest of the word, or the next word, is their value. */
+	message: string;
+	/** Long options that give the message, by `=` or by the next word. */
+	messageLong: readonly string[];
+	/** Long options without a value under which no editor is opened although no message is given. */
+	noEditor: readonly string[];
+	/** Letters and long options without a value that neither open an editor nor read the input. */
+	flags: string;
+	long: readonly string[];
+	/** Long options with a value, by `=` or by the next word, that do neither. */
+	valued: readonly string[];
+	/** What the first operand must be, where the subcommand has actions of its own. */
+	actions?: readonly string[];
+}
+
+/**
+ * Subcommands that write a message. Without one on the line they open an editor, which reads
+ * what the line feeds it; so do `--edit` however it is spelled, a session that picks hunks,
+ * `git tag --no-edit` without a message. The grammar is of the words known to do neither:
+ * any other word leaves an editor possible.
+ */
+const GIT_WRITES_A_MESSAGE: Readonly<Record<string, MessageGrammar>> = {
+	commit: {
+		message: "mFC",
+		messageLong: ["message", "file", "reuse-message"],
+		noEditor: ["no-edit"],
+		flags: "aqsvn",
+		long: ["all", "quiet", "signoff", "no-signoff", "verbose", "no-verify", "allow-empty", "allow-empty-message", "amend", "no-gpg-sign"],
+		valued: ["author", "date", "cleanup"],
+	},
+	tag: { message: "mF", messageLong: ["message", "file"], noEditor: [], flags: "asf", long: ["annotate", "sign", "no-sign", "force"], valued: ["cleanup"] },
+	notes: { message: "mFC", messageLong: ["message", "file", "reuse-message"], noEditor: [], flags: "f", long: ["force", "allow-empty"], valued: [], actions: ["add", "append"] },
+};
+
+/** Whether every word given to such a subcommand is of its grammar, and one of them says where the message comes from or that none is edited. */
+function givesItsMessage(grammar: MessageGrammar, args: readonly string[]): boolean {
+	let given = false;
+	let operands = 0;
+	for (let index = 0; index < args.length; index++) {
+		const word = args[index];
+		if (word === "--") break;
+		if (word === "-") return false;
+		if (!word.startsWith("-")) {
+			if (operands++ === 0 && grammar.actions !== undefined && !grammar.actions.includes(word)) return false;
+			continue;
+		}
+		if (word.startsWith("--")) {
+			const equals = word.indexOf("=");
+			const name = word.slice(2, equals === -1 ? undefined : equals);
+			const valued = grammar.messageLong.includes(name) || grammar.valued.includes(name);
+			if (!valued && (equals !== -1 || !(grammar.long.includes(name) || grammar.noEditor.includes(name)))) return false;
+			if (grammar.messageLong.includes(name) || grammar.noEditor.includes(name)) given = true;
+			if (valued && equals === -1) index++;
+			continue;
+		}
+		for (let at = 1; at < word.length; at++) {
+			if (grammar.message.includes(word[at])) {
+				given = true;
+				if (at === word.length - 1) index++;
+				break;
+			}
+			if (!grammar.flags.includes(word[at])) return false;
+		}
+	}
+	return given && (grammar.actions === undefined || operands > 0);
+}
 
 /**
  * Whether a command is known to take what it is fed for data: a recognised read-only
@@ -1207,8 +1276,9 @@ const MESSAGE_IS_GIVEN = /^(?:--message(?:=.*)?|--file(?:=.*)?|--reuse-message(?
 function takesItsInputForData(words: readonly string[]): boolean {
 	if (runsNothingElse(words) || words[0] === "tee") return true;
 	if (words[0] !== "git") return false;
-	const subcommand = words[1] === "--no-pager" ? (words[2] ?? "") : (words[1] ?? "");
-	if (GIT_WRITES_A_MESSAGE.has(subcommand)) return words.slice(2).some((word) => MESSAGE_IS_GIVEN.test(word));
+	const at = words[1] === "--no-pager" ? 2 : 1;
+	const subcommand = words[at] ?? "";
+	if (Object.hasOwn(GIT_WRITES_A_MESSAGE, subcommand)) return givesItsMessage(GIT_WRITES_A_MESSAGE[subcommand], words.slice(at + 1));
 	return GIT_READS_DATA.has(subcommand);
 }
 

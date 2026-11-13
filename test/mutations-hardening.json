@@ -899,8 +899,8 @@
 	{
 		"name": "a here-document is a script whatever reads it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn text ? { certain: [], possible: [] } : { certain: [], possible: bodies };",
-		"replace": "\treturn { certain: [], possible: bodies };",
+		"find": "\tif (text) return { certain: [], possible: [] };\n",
+		"replace": "",
 		"expect": "takes a here-document for a script only when something on the line may run it"
 	},
 	{
@@ -2077,8 +2077,8 @@
 	{
 		"name": "a message fed to git commit is a script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (GIT_WRITES_A_MESSAGE.has(subcommand)) return words.slice(2).some((word) => MESSAGE_IS_GIVEN.test(word));",
-		"replace": "\tif (GIT_WRITES_A_MESSAGE.has(subcommand)) return false;",
+		"find": "\tif (Object.hasOwn(GIT_WRITES_A_MESSAGE, subcommand)) return givesItsMessage(GIT_WRITES_A_MESSAGE[subcommand], words.slice(at + 1));",
+		"replace": "\tif (Object.hasOwn(GIT_WRITES_A_MESSAGE, subcommand)) return false;",
 		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
 	},
 	{
@@ -3547,8 +3547,8 @@
 	{
 		"name": "a message is given by any option of a commit",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const MESSAGE_IS_GIVEN = /^(?:--message(?:=.*)?|--file(?:=.*)?|--reuse-message(?:=.*)?|--no-edit|-[A-Za-z]*[mFC].*)$/;",
-		"replace": "const MESSAGE_IS_GIVEN = /^-/;",
+		"find": "\treturn given && (grammar.actions === undefined || operands > 0);",
+		"replace": "\treturn true;",
 		"expect": "is to hand it to an editor when the line gives no message"
 	},
 	{
@@ -3954,5 +3954,68 @@
 		"find": "\t\tif (entries === undefined) return \"its refs cannot be listed\";",
 		"replace": "\t\tif (entries === undefined) continue;",
 		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "a word outside the grammar of a message leaves what git is fed a message",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!grammar.flags.includes(word[at])) return false;\n",
+		"replace": "",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "a long option outside the grammar of a message leaves what git is fed a message",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!valued && (equals !== -1 || !(grammar.long.includes(name) || grammar.noEditor.includes(name)))) return false;\n",
+		"replace": "",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "a tag told not to edit has its message",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\ttag: { message: \"mF\", messageLong: [\"message\", \"file\"], noEditor: [],",
+		"replace": "\ttag: { message: \"mF\", messageLong: [\"message\", \"file\"], noEditor: [\"no-edit\"],",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "any action of git notes takes a message",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (operands++ === 0 && grammar.actions !== undefined && !grammar.actions.includes(word)) return false;\n",
+		"replace": "\t\t\toperands++;\n",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "the value of a message is read as an option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (at === word.length - 1) index++;\n",
+		"replace": "",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "the value of a long message option is read as an option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (valued && equals === -1) index++;\n",
+		"replace": "",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "a word after the end of options is read as an option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (word === \"--\") break;\n\t\tif (word === \"-\") return false;",
+		"replace": "\t\tif (word === \"-\") return false;",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "what an editor is fed is read as command lines only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn { certain: [], possible: editor ? [...bodies, [UNKNOWN_COMMAND]] : bodies };",
+		"replace": "\treturn { certain: [], possible: bodies };",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
+	},
+	{
+		"name": "only git started by its own name may feed an editor",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "!takesItsInputForData(words) && possibleCommands(words).some((form) => form[0] === \"git\"));",
+		"replace": "!takesItsInputForData(words) && words[0] === \"git\");",
+		"expect": "takes what a line feeds git for a message only under words known to open no editor"
 	}
 ]
