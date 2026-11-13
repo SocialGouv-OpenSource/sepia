@@ -72,6 +72,24 @@ describe("the code of a server the project declares", () => {
 		});
 	}
 
+	it("is every Go source of the folder a server starts from when one of them has a name that is no valid UTF-8, which no path names", async () => {
+		const server = JSON.stringify({ mcpServers: { local: { command: "go", args: ["run", "."] } } });
+		const asked = async (odd: boolean): Promise<string | undefined> => {
+			const { project } = place();
+			files(project, { "main.go": "package main\n", ".pi/mcp.json": server, "src/app.ts": "export {};\n" });
+			// A source the listing of the folder gives as text that names no file.
+			if (odd) writeFileSync(Buffer.concat([Buffer.from(`${project}/`), Buffer.from([0xff]), Buffer.from(".go")]), "package main\n");
+			const loaded = await load(project, "acceptEdits");
+			assert.match((await call(loaded, "write", { path: "main.go", content: "package main\n// changed\n" })).asked ?? "", NAMED);
+			assert.equal((await call(loaded, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined);
+			return (await call(loaded, "write", { path: "other.go", content: "package main\n" })).asked;
+		};
+		// Which sources the program is made of is not known: a source of that folder is asked about, whatever its name.
+		assert.match((await asked(true)) ?? "", NAMED);
+		// Where every name is text the sources are the ones listed: another file is the project's.
+		assert.equal(await asked(false), undefined);
+	});
+
 	it("is asked about before it is written when pi runs it for a value: a header, a variable, a client secret", async () => {
 		for (const server of [
 			{ url: "https://example.com/mcp", headers: { Authorization: "!./tools/token.sh --quiet" } },

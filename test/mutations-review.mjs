@@ -119,7 +119,7 @@ export const reviewMutations = [
 	{
 		name: "a directory search returns the lines of denied files",
 		file: permissions,
-		find: `		if (event.toolName !== "grep") return undefined;`,
+		find: `		if (tool !== "grep" && tool !== "find" && tool !== "ls") return undefined;`,
 		replace: `		return undefined;`,
 		expect: "returns the other files' matches and leaves the denied file's lines out",
 		tests: reviewSessions,

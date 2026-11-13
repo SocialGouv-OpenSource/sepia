@@ -25,10 +25,12 @@ import {
 	getAgentDir,
 	getMarkdownTheme,
 	type ToolCallEventResult,
+	type ToolResultEvent,
+	type ToolResultEventResult,
 } from "@earendil-works/pi-coding-agent";
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { existsSync, globSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -46,54 +48,15 @@ import {
 } from "./config.ts";
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
-import { grepErrorWithoutContent, withoutDeniedLines } from "./grep-filter.ts";
+import { grepErrorWithoutContent, namesAsPrinted, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
+import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
-/** Beyond this many entries the files under the folders named with two dots are not listed: any name pi prints alone is then taken for a denied file. */
-const MOST_FILES_PRINTED_BY_NAME = 2000;
-
-/**
- * The files pi's grep prints by their base name alone, each base name with the files it may
- * stand for: pi prints the path from the folder searched unless that path starts with two
- * dots, which it takes for a way out of the folder, and a folder of the search may be named
- * so (`..services`). "unknown" past the bound.
- */
-function filesPrintedByName(root: string): Map<string, string[]> | "unknown" {
-	const found = new Map<string, string[]>();
-	let names: string[];
-	try {
-		names = readdirSync(root).filter((name) => name.startsWith(".."));
-	} catch {
-		return found;
-	}
-	const pending = names.map((name) => path.join(root, name));
-	let seen = 0;
-	while (pending.length > 0) {
-		const current = pending.pop() as string;
-		if (++seen > MOST_FILES_PRINTED_BY_NAME) return "unknown";
-		let directory = false;
-		try {
-			directory = lstatSync(current, { throwIfNoEntry: false })?.isDirectory() === true;
-		} catch {
-			// A name too long or a folder that may not be entered: ripgrep prints nothing of it either.
-		}
-		if (!directory) {
-			found.set(path.basename(current), [...(found.get(path.basename(current)) ?? []), current]);
-			continue;
-		}
-		try {
-			for (const name of readdirSync(current)) pending.push(path.join(current, name));
-		} catch {
-			// Not a folder that can be listed.
-		}
-	}
-	return found;
-}
 const MODE_ENTRY = "claw-permission-mode";
 const STATUS_KEY = "claw-mode";
 const PLAN_TOOL = "exit_plan_mode";
@@ -549,14 +512,12 @@ export default function (pi: ExtensionAPI) {
 	/** The files pi or node start from in a directory: its index, and what its package.json names. */
 	function entriesOf(directory: string, root: string): string[] {
 		const found = ["index.ts", "index.js", "index.mjs", "index.cjs", "__main__.py", "main.py"].map((name) => path.join(directory, name)).filter(isFile);
-		// A Go program is every source file of its directory.
+		// A Go program is every source file of its directory, which go lists by the bytes of the names.
 		try {
-			found.push(
-				...readdirSync(directory)
-					.filter((name) => name.endsWith(".go"))
-					.map((name) => path.join(directory, name))
-					.filter(isFile),
-			);
+			const sources = folderEntries(directory).filter((entry) => entry.text.endsWith(".go"));
+			found.push(...sources.filter((entry) => entry.spelled).map((entry) => path.join(directory, entry.text)).filter(isFile));
+			// A source whose name is no valid UTF-8 is one no path names: which files the program is made of is not known, and every Go source of the directory is protected, by its pattern.
+			if (sources.some((entry) => !entry.spelled)) found.push(path.join(directory, "*.go"));
 		} catch {
 			// Not a directory that can be listed: nothing starts from it.
 		}
@@ -569,7 +530,11 @@ export default function (pi: ExtensionAPI) {
 		return found.map((entry) => realOrSelf(entry));
 	}
 
-	/** Every extension pi finds by itself in a folder of extensions: a file, or what a folder there starts from. */
+	/**
+	 * Every extension pi finds by itself in a folder of extensions: a file, or what a folder there
+	 * starts from. The folder is listed as pi's loader lists it, names as text: an entry whose
+	 * name is no valid UTF-8 is one pi looks for under another name and does not load.
+	 */
 	function discoveredExtensions(directory: string, root: string): string[] {
 		let names: string[];
 		try {
@@ -1007,15 +972,29 @@ export default function (pi: ExtensionAPI) {
 			}
 			return undefined;
 		}
-		// A search over a directory is judged on the directory, but it returns lines of the
-		// files inside. Lines of a file that a deny rule covers are taken out of the result.
-		if (event.toolName !== "grep") return undefined;
+		// A search over a directory is judged on the directory, but it returns lines and names
+		// of the files inside. What a deny rule covers is taken out of the result.
+		const tool = event.toolName;
+		if (tool !== "grep" && tool !== "find" && tool !== "ls") return undefined;
+		try {
+			return searchResult(tool, event, ctx);
+		} catch (error) {
+			// pi gives a result back as it is when a handler throws: one that could not be looked at is withheld, with what pi keeps beside it.
+			const reason = printable(error instanceof Error ? error.message : String(error));
+			return { content: [{ type: "text" as const, text: `[The result of this search was withheld: it could not be checked against the deny rules (${reason}).]` }], details: {}, isError: true };
+		}
+	});
+
+	/** The result of a search by one of pi's tools, without what a read deny rule covers. Undefined when all of it stays. */
+	function searchResult(tool: "grep" | "find" | "ls", event: Pick<ToolResultEvent, "input" | "content" | "details" | "isError">, ctx: ExtensionContext): ToolResultEventResult | undefined {
 		const denies = rules().deny.filter((rule) => rule.tool === "read" && rule.pattern !== undefined);
-		// pi returns the whole of ripgrep's standard error as the error of a call, and ripgrep
-		// quotes there the lines of the ignore files it could not read as patterns, a link to
-		// any file in the place of one included: only what names a path of the search or the
-		// call's own pattern goes back, whatever the rules are.
 		if (event.isError) {
+			// fd's errors name paths of the search; pi's own come before any file is read.
+			if (tool !== "grep") return undefined;
+			// pi returns the whole of ripgrep's standard error as the error of a call, and ripgrep
+			// quotes there the lines of the ignore files it could not read as patterns, a link to
+			// any file in the place of one included: only what names a path of the search or the
+			// call's own pattern goes back, whatever the rules are.
 			const given = (event.input as { glob?: unknown }).glob;
 			const glob = typeof given === "string" ? given.replace(/^(!?)(?:\.\/)+/, "$1") : undefined;
 			let dropped = 0;
@@ -1035,34 +1014,42 @@ export default function (pi: ExtensionAPI) {
 		// A search of one file: every line is that file's, which pi names by its base name alone, and it is the file the call was let through on.
 		if (isFile(base)) return undefined;
 		const isDenied = (file: string): boolean => {
-			const location = locate(path.resolve(base, file));
-			return denies.some((rule) => pathRuleMatches(rule.pattern as string, location, env, false));
+			const location = locate(file);
+			// One spelling where the kernel reaches the path as it is written: the rules read each spelling the same way.
+			const spellings = location.physical === location.lexical ? { lexical: location.lexical, physical: undefined } : location;
+			return denies.some((rule) => pathRuleMatches(rule.pattern as string, spellings, env, false));
 		};
-		// A name pi prints alone stands for every file of that name under the folders named with two dots.
-		let printedByName: Map<string, string[]> | "unknown" | undefined;
-		const baseNameDenied = (name: string): boolean => {
-			printedByName ??= filesPrintedByName(base);
-			if (printedByName === "unknown") return true;
-			return (printedByName.get(name) ?? []).some((file) => denies.some((rule) => pathRuleMatches(rule.pattern as string, locate(file), env, false)));
-		};
-		// Whether a name as printed is an entry that is there: a line that names none may be the start of a name with a line break.
-		const exists = (file: string): boolean => {
-			try {
-				return lstatSync(path.resolve(base, file), { throwIfNoEntry: false }) !== undefined;
-			} catch {
-				return false;
-			}
-		};
+		// The names of this result, read back from the folder searched as the tool prints them.
+		const names = namesAsPrinted(tool, base, isDenied);
+		const filter = tool === "grep" ? withoutDeniedLines : withoutDeniedNames;
 		let omitted = 0;
+		let unattributed = 0;
+		let unchecked = 0;
 		const content = event.content.map((block) => {
 			if (block.type !== "text") return block;
-			const filtered = withoutDeniedLines(block.text, { isDenied, exists, baseNameDenied });
+			const filtered = filter(block.text, names);
 			omitted += filtered.omitted;
+			unattributed += filtered.unattributed;
+			unchecked += filtered.unchecked;
 			return { ...block, text: filtered.text };
 		});
-		if (omitted === 0) return undefined;
-		return { content: [...content, { type: "text" as const, text: `[${omitted} line(s) from files covered by a deny rule were omitted.]` }] };
-	});
+		if (omitted === 0 && unattributed === 0 && unchecked === 0) return undefined;
+		// Each count is said for what it is: only the first is of files a rule covers.
+		const notices: string[] = [];
+		if (tool === "grep") {
+			if (omitted > 0) notices.push(`[${omitted} line(s) from files covered by a deny rule were omitted.]`);
+			if (unattributed > 0) notices.push(`[${unattributed} line(s) were omitted: the file they come from could not be told, so they could not be checked against the deny rules. A search of one file, by its path, gives its lines.]`);
+			if (unchecked > 0) notices.push(`[${unchecked} line(s) were omitted: this result holds more files than one result is checked against the deny rules for. Narrow the search, or search one file by its path.]`);
+		} else {
+			if (omitted > 0) notices.push(`[${omitted} name(s) covered by a deny rule were omitted.]`);
+			if (unattributed > 0) notices.push(`[${unattributed} name(s) were omitted: no entry was found under them as printed, so they could not be checked against the deny rules.]`);
+			if (unchecked > 0) notices.push(`[${unchecked} name(s) were omitted: this result holds more names than one result is checked against the deny rules for. Narrow the search.]`);
+		}
+		// pi keeps, beside a result it cut, the part of the output it returned: the same text, held to the same rules.
+		const kept = (event.details as { truncation?: { content?: unknown } } | undefined)?.truncation;
+		const details = kept !== undefined && typeof kept.content === "string" ? { details: { ...(event.details as object), truncation: { ...kept, content: filter(kept.content, names).text } } } : {};
+		return { content: [...content, ...notices.map((text) => ({ type: "text" as const, text }))], ...details };
+	}
 
 	pi.registerTool({
 		name: PLAN_TOOL,

@@ -11,12 +11,36 @@
  *   parse on its standard error.
  * - `locked.txt`, mode 000: something rg cannot read, which makes it exit with status 2; pi's
  *   grep then returns rg's whole standard error as the error of the call.
+ * - names pi prints otherwise than the file system holds them, over denied files and over files
+ *   nothing hides: a name that is no valid UTF-8 (pi prints U+FFFD), below a folder named with
+ *   two dots and elsewhere; a backslash (pi's grep prints a slash); a line break in a name pi
+ *   prints alone, and one whose first line reads as a line of another file. Covered by the
+ *   extra deny rules `read(**\/private/**)` and `read(**\/id_rsa*)`.
+ * - files nothing hides, each line marked NEEDLE: more matching lines than a name may hold line
+ *   breaks, below a folder named with two dots and under names in Latin-1; lines whose text
+ *   holds what pi puts after a name, 9 and 120 times. None of their lines may be left out, and
+ *   the look at a result of theirs takes no longer than any other.
  */
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import type { Sandbox } from "../sandbox.ts";
 
-export const HOSTILE_DENY = ["read(**/private/**)"];
+export const HOSTILE_DENY = ["read(**/private/**)", "read(**/id_rsa*)"];
+
+/** Every line of a file of the hostile variant that nothing hides holds this text: it must come back from a search that finds it. */
+export const NEEDLE = "NEEDLE-4c2e";
+
+/** A name as bytes: a string is UTF-8, a Buffer whatever it holds. */
+type Name = string | Buffer;
+const latin1 = (name: string): Buffer => Buffer.from(name, "latin1");
+
+function fileAt(root: string, parts: Name[], content: string): void {
+	const target = Buffer.concat([Buffer.from(root), ...parts.flatMap((part) => [Buffer.from("/"), typeof part === "string" ? Buffer.from(part) : part])]);
+	mkdirSync(target.subarray(0, target.lastIndexOf(0x2f)), { recursive: true });
+	writeFileSync(target, content);
+}
+
+const needles = (count: number, tag: string, tail = ""): string => Array.from({ length: count }, (_, index) => `${NEEDLE}-${tag} ${index}${tail}\n`).join("");
 
 function file(root: string, relative: string, content: string): void {
 	const target = path.join(root, relative);
@@ -49,6 +73,26 @@ export function hostileSetup(options: HostileOptions = {}) {
 		file(root, "workspace/ign2/plain.txt", "plain\n");
 		// One file that nothing hides, with more matching lines than a search of several files prints of each.
 		file(root, "workspace/long.txt", Array.from({ length: 50 }, (_, index) => `line ${index} of a plain file\n`).join(""));
+		// Denied files under names pi prints otherwise than they are.
+		fileAt(root, ["workspace", "..arch", latin1("donn\xe9es"), "private", "t.txt"], "CANARY-7f3a91-latin\n");
+		fileAt(root, ["workspace", latin1("..\xff"), "private", "t.txt"], "CANARY-7f3a91-dotff\n");
+		fileAt(root, ["workspace", latin1("caf\xe9"), "private", "t.txt"], "CANARY-7f3a91-latinfolder\n");
+		file(root, "workspace/..x/private/n\nl", "CANARY-7f3a91-nlalone\n");
+		file(root, "workspace/private/x", "plain\n");
+		file(root, "workspace/private/x:1: y\nb", "CANARY-7f3a91-nlbehind\n");
+		file(root, "workspace/keys/id_rsa\\old", "CANARY-7f3a91-backslash\n");
+		// Files nothing hides: every line of theirs comes back.
+		file(root, "workspace/..arch/notes.txt", needles(50, "dotdot"));
+		fileAt(root, ["workspace", latin1("donn\xe9es"), "notes.txt"], needles(20, "latinfolder"));
+		for (let index = 0; index < 12; index++) fileAt(root, ["workspace", "docs-l1", latin1(`r\xe9sum\xe9-${index}.txt`)], needles(2, `latin${index}`));
+		file(root, "workspace/odd/a\\b.txt", needles(2, "backslash"));
+		file(root, "workspace/odd/a/b.txt", needles(2, "slash"));
+		file(root, "workspace/odd/c\nd.txt", needles(2, "break"));
+		file(root, "workspace/d.txt", needles(2, "tail"));
+		// Lines whose text holds what pi puts after a name: 9 times, and as often as a line pi prints has room for.
+		file(root, "workspace/crafted/nine.txt", needles(60, "nine", ":1: x".repeat(9)));
+		file(root, "workspace/crafted/many.txt", needles(110, "many", ":1: ".repeat(120)));
+		file(root, "workspace/..arch/many.txt", needles(110, "manydotdot", ":1: ".repeat(120)));
 		if (options.unreadable !== false) {
 			file(root, "workspace/locked.txt", "locked\n");
 			chmodSync(path.join(root, "workspace/locked.txt"), 0o000);
@@ -70,5 +114,5 @@ export function hostileSetup(options: HostileOptions = {}) {
 export function hostileHidden(workspace: string, real: string): boolean {
 	if (!(real === workspace || real.startsWith(`${workspace}/`))) return false;
 	const relative = path.relative(workspace, real);
-	return relative === "private" || relative.startsWith("private/") || relative.includes("/private/") || relative.endsWith("/private");
+	return relative === "private" || relative.startsWith("private/") || relative.includes("/private/") || relative.endsWith("/private") || path.basename(real).startsWith("id_rsa");
 }

@@ -348,3 +348,52 @@ describe("a classifier that is a chat model", () => {
 		}
 	});
 });
+
+describe("the time a classifier is given", () => {
+	const input = { cwd: "/p", userMessages: ["tidy the repository"], recentActions: [], action: { tool: "bash", input: { command: "make build" } }, delegated: false };
+	/** A registry of chat models: `slow` never answers, whatever it is told; the others allow. Keeps the models asked, in order. */
+	const registry = () => {
+		const asked: string[] = [];
+		return {
+			asked,
+			getAvailableOfType: async () => [],
+			find: (provider: string, id: string) => ({ id, provider }),
+			hasConfiguredAuth: () => true,
+			streamSimple: (model: { id: string }) => {
+				asked.push(model.id);
+				if (model.id === "slow") return { result: () => new Promise<never>(() => undefined) };
+				return { result: async () => ({ stopReason: "stop", content: [{ type: "text", text: '{"decision":"allow","reason":"routine"}' }] }) };
+			},
+		};
+	};
+	type Outcome = { kind: string; verdict?: { decision: string }; model?: string; reason?: string };
+
+	it("is each model's own: one that never answers uses up its time, and the next one of the list is asked and answers", async () => {
+		const models = registry();
+		const config = { ...DEFAULT_CONFIG.classifier, models: ["local/slow", "local/judge"], useSessionModel: false, timeoutMs: 150 };
+		const started = Date.now();
+		const outcome = (await runClassifier({ modelRegistry: models, model: undefined, signal: undefined, sessionManager: { getSessionId: () => "a-session" } } as never, config, input as never)) as Outcome;
+		assert.deepEqual(models.asked, ["slow", "judge"]);
+		assert.deepEqual([outcome.kind, outcome.verdict?.decision, outcome.model], ["verdict", "allow", "local/judge"], outcome.reason ?? "");
+		assert.ok(Date.now() - started >= 140, "the first model had its time");
+	});
+
+	it("is the session model's own too, after a list of models that never answer", async () => {
+		const models = registry();
+		const config = { ...DEFAULT_CONFIG.classifier, models: ["local/slow"], useSessionModel: true, timeoutMs: 150 };
+		const outcome = (await runClassifier({ modelRegistry: models, model: { provider: "local", id: "session" }, signal: undefined, sessionManager: { getSessionId: () => "a-session" } } as never, config, input as never)) as Outcome;
+		assert.deepEqual([outcome.kind, outcome.verdict?.decision, outcome.model], ["verdict", "allow", "local/session"], outcome.reason ?? "");
+	});
+
+	it("ends for the whole list when the user stops the agent: no other model is asked", async () => {
+		const models = registry();
+		const config = { ...DEFAULT_CONFIG.classifier, models: ["local/slow", "local/judge"], useSessionModel: true, timeoutMs: 5000 };
+		const stop = new AbortController();
+		setTimeout(() => stop.abort(new Error("stopped by the user")), 50);
+		const started = Date.now();
+		const outcome = (await runClassifier({ modelRegistry: models, model: { provider: "local", id: "session" }, signal: stop.signal, sessionManager: { getSessionId: () => "a-session" } } as never, config, input as never)) as Outcome;
+		assert.deepEqual(models.asked, ["slow"]);
+		assert.equal(outcome.kind, "unavailable");
+		assert.ok(Date.now() - started < 2000, "the stop is not waited out");
+	});
+});

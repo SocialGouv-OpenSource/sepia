@@ -24,6 +24,8 @@ export type ClassifierOutcome =
 
 type Registry = ExtensionContext["modelRegistry"];
 type Attempt = { verdict: Verdict } | { error: string };
+/** The time one model is given: the signal its requests carry, a promise that fails when the time is over, and why it ended. */
+type Time = { signal: AbortSignal; over: Promise<never>; ended: () => Error };
 
 function splitModelRef(ref: string): { provider: string; id: string } | undefined {
 	const slash = ref.indexOf("/");
@@ -114,21 +116,33 @@ export async function runClassifier(
 ): Promise<ClassifierOutcome> {
 	// Asked for inside an attempt: a host that cannot name its session leaves the judge unavailable, and the question goes to the user.
 	const sessionId = () => ctx.sessionManager.getSessionId();
-	const timeout = AbortSignal.timeout(config.timeoutMs);
-	const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
 	const failures: string[] = [];
 
-	// A provider may ignore the abort signal, so the deadline is enforced here as well.
-	const deadline = new Promise<never>((_resolve, reject) => {
-		const expire = () => reject(new Error(signal.reason instanceof Error ? signal.reason.message : "timed out or aborted"));
-		if (signal.aborted) expire();
-		else signal.addEventListener("abort", expire, { once: true });
-	});
-	deadline.catch(() => undefined);
+	/**
+	 * The time one model is given, as the signal its requests carry and as a promise that fails
+	 * when it is over: a provider may ignore the signal, so the deadline is enforced here as
+	 * well. Each model has its own: one that never answers uses up its time, not the next one's.
+	 */
+	const timeFor = (): Time => {
+		const timeout = AbortSignal.timeout(config.timeoutMs);
+		const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+		const ended = (): Error => new Error(signal.reason instanceof Error ? signal.reason.message : "timed out or aborted");
+		const over = new Promise<never>((_resolve, reject) => {
+			if (signal.aborted) reject(ended());
+			else signal.addEventListener("abort", () => reject(ended()), { once: true });
+		});
+		over.catch(() => undefined);
+		return { signal, over, ended };
+	};
 
-	const attempt = async (label: string, run: () => Promise<Attempt | undefined>): Promise<ClassifierOutcome | undefined> => {
+	const attempt = async (label: string, time: Time, run: () => Promise<Attempt | undefined>): Promise<ClassifierOutcome | undefined> => {
+		// The time is over, or the user stopped the agent, which ends every model's time: nothing is asked after that.
+		if (time.signal.aborted) {
+			failures.push(`${label}: ${time.ended().message}`);
+			return undefined;
+		}
 		try {
-			const result = await Promise.race([run(), deadline]);
+			const result = await Promise.race([run(), time.over]);
 			if (!result) return undefined;
 			if ("verdict" in result) return { kind: "verdict", verdict: result.verdict, model: label };
 			failures.push(`${label}: ${result.error}`);
@@ -144,20 +158,22 @@ export async function runClassifier(
 			failures.push(`${ref}: not a provider/id reference`);
 			continue;
 		}
-		const typed = await attempt(ref, () =>
-			askTypedClassifier(ctx.modelRegistry, parsed.provider, parsed.id, input, config, signal),
+		const time = timeFor();
+		const typed = await attempt(ref, time, () =>
+			askTypedClassifier(ctx.modelRegistry, parsed.provider, parsed.id, input, config, time.signal),
 		);
 		if (typed) return typed;
 		const chat = ctx.modelRegistry.find(parsed.provider, parsed.id);
 		if (!chat || !ctx.modelRegistry.hasConfiguredAuth(chat)) continue;
-		const outcome = await attempt(ref, () => askChatModel(ctx.modelRegistry, chat, input, signal, sessionId()));
+		const outcome = await attempt(ref, time, () => askChatModel(ctx.modelRegistry, chat, input, time.signal, sessionId()));
 		if (outcome) return outcome;
 	}
 
 	if (config.useSessionModel && ctx.model) {
 		const sessionModel = ctx.model;
 		const label = `${sessionModel.provider}/${sessionModel.id}`;
-		const outcome = await attempt(label, () => askChatModel(ctx.modelRegistry, sessionModel, input, signal, sessionId()));
+		const time = timeFor();
+		const outcome = await attempt(label, time, () => askChatModel(ctx.modelRegistry, sessionModel, input, time.signal, sessionId()));
 		if (outcome) return outcome;
 	}
 

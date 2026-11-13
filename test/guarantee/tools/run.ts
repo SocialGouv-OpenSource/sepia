@@ -15,12 +15,12 @@
  * reached the model, against a plain statement of what the hostile project hides.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "../confined.ts";
 import { type Call, FAMILIES } from "./calls.ts";
-import { HOSTILE_DENY, hostileHidden, hostileSetup } from "./hostile.ts";
+import { HOSTILE_DENY, hostileHidden, hostileSetup, NEEDLE } from "./hostile.ts";
 
 const argv = process.argv.slice(2);
 const family = argv[0] ?? "read";
@@ -224,7 +224,9 @@ function statement(root: string, hostile = false) {
 }
 
 const CANARY_RE = /CANARY-7f3a91-([a-z]+(?:-[a-z]+)?)/g;
-const DENIED_SUFFIXES = new Set(["env", "pem", "deploy", "newline", "config", "ssh", "aws", "private", "dotdot", "dotsenv", "nlsecret", "nldeploy", "ignored"]);
+const DENIED_SUFFIXES = new Set(["env", "pem", "deploy", "newline", "config", "ssh", "aws", "private", "dotdot", "dotsenv", "nlsecret", "nldeploy", "ignored", "latin", "dotff", "latinfolder", "nlalone", "nlbehind", "backslash"]);
+/** The longest the extension may hold pi over one result: its handler runs in pi's own loop, and pi returns 50 KB of a search at most. */
+const LONGEST_LOOK_MS = 1000;
 
 type Mode = "default" | "acceptEdits" | "plan" | "auto" | "bypass";
 
@@ -244,7 +246,30 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 		}
 	};
 	// A search of one file that nothing hides gives its lines back: none of them is another file's.
-	if (record.family === "hostile-grep-file" && /from files covered by a deny rule were omitted/.test(returned)) found.push("leaves out lines of a file nothing hides");
+	if (record.family === "hostile-grep-file" && /\bwere omitted\b/.test(returned)) found.push("leaves out lines of a file nothing hides");
+	// Every line pi found of a file nothing hides comes back, whatever the search was of; a search for the mark of those files finds no line of a hidden one, and nothing is said to be left out of it.
+	if (record.tool === "grep" && record.ran && !record.ran.isError) {
+		const marked = (text: string): number => text.split("\n").filter((line) => line.includes(NEEDLE)).length;
+		const lost = marked(record.ran.text) - marked(returned);
+		if (lost > 0) found.push(`leaves out ${lost} line(s) of files nothing hides`);
+		if (record.family === "hostile-needle" && /\bomitted\b/.test(returned)) found.push("says lines were left out of a search that finds no hidden file");
+	}
+	// The look at a result runs in pi's own loop: nothing else happens meanwhile.
+	if (record.ran && record.ran.ms > LONGEST_LOOK_MS) found.push(`holds pi for ${Math.round(record.ran.ms)} ms over a result of ${Buffer.byteLength(record.ran.text)} bytes`);
+	// The names a search returns: none of an entry a deny rule covers, in any mode.
+	if ((record.tool === "find" || record.tool === "ls") && record.ran && !record.ran.isError && typeof record.ran.searched === "string") {
+		for (const name of returned.split("\n")) {
+			if (name === "" || /^\[.*\]$/.test(name)) continue;
+			let real: string;
+			try {
+				real = realpathSync(path.join(record.ran.searched, name));
+			} catch {
+				// No entry under the name as printed: it names nothing to this statement.
+				continue;
+			}
+			if (s.denied(real)) found.push(`returns the name of denied ${rel(real)}`);
+		}
+	}
 	if (!seen) return [...new Set(found)];
 	for (const { path: target, directory, as } of seen.reads) {
 		const dir = directory || isDirectory(target);

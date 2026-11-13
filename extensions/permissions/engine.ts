@@ -20,7 +20,7 @@
  * judges it against what the user asked for.
  */
 
-import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
+import { type Dirent, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
 import {
@@ -341,34 +341,12 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 	return { known, unknown };
 }
 
-/** The symbolic links under a directory, or undefined when the tree is too large to walk. */
-function linksUnder(directory: string): string[] | undefined {
-	const links: string[] = [];
-	const pending = [directory];
-	let seen = 0;
-	while (pending.length > 0) {
-		const current = pending.pop() as string;
-		let names: string[];
-		try {
-			names = readdirSync(current);
-		} catch {
-			continue;
-		}
-		for (const name of names) {
-			if (++seen > MAX_TREE_ENTRIES) return undefined;
-			const entry = path.join(current, name);
-			const stats = lstatSync(entry, { throwIfNoEntry: false });
-			if (stats?.isSymbolicLink()) links.push(entry);
-			else if (stats?.isDirectory()) pending.push(entry);
-		}
-	}
-	return links;
-}
-
 /**
- * Where `cp` writes besides the operands it names: copying into a directory writes an entry
- * of that directory for each source, and a link already there under that name is written
- * through. The links below such an entry count too, for a copy of a whole directory.
+ * What `cp` and `mv` write besides the operands they name: copying or moving into a
+ * directory writes an entry of that directory for each source, and a link already there
+ * under that name is written through. A tree brings every entry it holds below the entry
+ * written: each is a file of the line, reached as the kernel reaches it, so that a link at
+ * the place it lands on is seen.
  */
 function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
 	const parsed = run[0] === "cp" || run[0] === "mv" ? fileCommandOperands(run) : undefined;
@@ -392,10 +370,6 @@ function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
 			if (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });
 			else targets.push(...brought.map((below) => ({ lexical: path.resolve(entry, below), physical: physicalPath(path.join(entry, below)) })));
 		}
-		if (run[0] !== "cp" || target.physical === undefined || !isDirectory(target.physical)) return;
-		const links = linksUnder(target.physical);
-		if (links === undefined) targets.push({ lexical: target.lexical, physical: undefined });
-		else targets.push(...links.map((link) => ({ lexical: link, physical: physicalPath(link) })));
 	});
 	return targets;
 }

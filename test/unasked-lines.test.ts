@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -268,6 +268,50 @@ describe("moving and copying", () => {
 		assert.equal(action("acceptEdits", "cp -r src nest"), "ask");
 		assert.equal(action("acceptEdits", "cp -rT src nest/src"), "ask");
 		assert.equal(action("acceptEdits", "cp -r src d2"), "allow");
+	});
+
+	// One project for the two tests below, apart from the one of the other tests: a name that is no text makes a pattern over its folder unknown to their lines.
+	let apart: ReturnType<typeof createSandbox> | undefined;
+	const ownProject = (): ReturnType<typeof createSandbox> => (apart ??= createSandbox());
+	const under = (...parts: (string | Buffer)[]): Buffer => Buffer.concat(parts.flatMap((part, index) => [...(index > 0 ? [Buffer.from("/")] : []), typeof part === "string" ? Buffer.from(part) : part]));
+
+	it("sees what a tree brings below a name that is no valid UTF-8, where a link may wait for it", () => {
+		const own = ownProject();
+		const judged = (command: string): Decision["action"] => decide("acceptEdits", { toolName: "bash", input: { command } }, {}, own.rules, own.env).action;
+		const latin1 = Buffer.from([0xe9]);
+		// What a repository ships: a tree to copy with a folder named with one byte of Latin-1, and the tree it lands on with a link out of the project under the same name.
+		mkdirSync(under(own.workspace, "tree", latin1), { recursive: true });
+		writeFileSync(under(own.workspace, "tree", latin1, "app.ts"), "plain\n");
+		mkdirSync(under(own.workspace, "onto/tree", latin1), { recursive: true });
+		symlinkSync(path.join(own.outside, "victim.txt"), under(own.workspace, "onto/tree", latin1, "app.ts"));
+		assert.equal(judged("cp -r tree onto"), "ask", "a link below a folder named with the byte E9");
+		// The file itself named so, and a link of that name where it lands.
+		mkdirSync(path.join(own.workspace, "tree2"), { recursive: true });
+		writeFileSync(under(own.workspace, "tree2", Buffer.from([0x61, 0xff])), "plain\n");
+		mkdirSync(path.join(own.workspace, "onto2/tree2"), { recursive: true });
+		symlinkSync(path.join(own.outside, "victim.txt"), under(own.workspace, "onto2/tree2", Buffer.from([0x61, 0xff])));
+		assert.equal(judged("cp -r tree2 onto2"), "ask", "a link named with the byte FF");
+		// A link the copy does not land on is not written through: a tree of plain names onto a folder that holds such a name is copied as any other.
+		mkdirSync(under(own.workspace, "onto3/src", latin1), { recursive: true });
+		symlinkSync(path.join(own.outside, "victim.txt"), under(own.workspace, "onto3/src", latin1, "app.ts"));
+		assert.equal(judged("cp -r src onto3"), "allow", "a link under a name the copy does not bring");
+	});
+
+	it("sees a link where a file of the tree lands, in a folder that can be entered and not listed", () => {
+		const own = ownProject();
+		mkdirSync(path.join(own.workspace, "tree3/closed"), { recursive: true });
+		writeFileSync(path.join(own.workspace, "tree3/closed/app.ts"), "plain\n");
+		const closed = path.join(own.workspace, "shut/tree3/closed");
+		mkdirSync(closed, { recursive: true });
+		symlinkSync(path.join(own.outside, "victim.txt"), path.join(closed, "app.ts"));
+		// Entered and written, not listed: cp opens the entries it copies by their names.
+		chmodSync(closed, 0o300);
+		try {
+			if (spawnSync("ls", [closed]).status === 0) return; // run as a user no mode stops
+			assert.equal(decide("acceptEdits", { toolName: "bash", input: { command: "cp -r tree3 shut" } }, {}, own.rules, own.env).action, "ask");
+		} finally {
+			chmodSync(closed, 0o755);
+		}
 	});
 });
 

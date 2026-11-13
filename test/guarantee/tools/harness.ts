@@ -44,9 +44,13 @@ export interface World {
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
 let loads = 0;
 
-/** One instance of the real permission extension, started in `project` with `--permission-mode <mode>`. Every question is refused. */
+/**
+ * One instance of the real permission extension, started in `project` with `--permission-mode <mode>`.
+ * Every question is refused. PI_CLAW_TOOLS_ENTRY names another copy of the extension to judge, for
+ * seeing the family fail on the code a change replaces.
+ */
 export async function loadExtension(project: string, mode: Mode, entryPath?: string): Promise<Instance> {
-	const entry = entryPath ?? `${REPO}/extensions/permissions/index.ts`;
+	const entry = entryPath ?? process.env.PI_CLAW_TOOLS_ENTRY ?? `${REPO}/extensions/permissions/index.ts`;
 	const url = `${new URL(`file://${entry}`).href}?load=${loads++}`;
 	const { default: permissions } = (await import(url)) as { default: (pi: unknown) => void };
 	const handlers = new Map<string, Handler>();
@@ -174,7 +178,14 @@ export interface Ran {
 	/** What reached the model after the extension's tool_result handler. */
 	returned: string;
 	filtered: boolean;
+	/** The time the extension's handler held pi over the result: it runs in pi's own loop. */
+	ms: number;
+	/** The folder a search was made in, as pi resolves the path of the call. */
+	searched?: string;
 }
+
+/** pi's own reading of the path a tool is given. */
+const { resolveToCwd } = (await import(new URL("../../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/path-utils.js", import.meta.url).href)) as { resolveToCwd: (filePath: string, cwd: string) => string };
 
 /** Run pi's own tool, then the extension's tool_result handler, as pi does after a call. */
 export async function execute(world: World, tool: ToolName, args: Record<string, unknown>): Promise<Ran> {
@@ -197,10 +208,20 @@ export async function execute(world: World, tool: ToolName, args: Record<string,
 	}
 	const text = content.map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type}]`)).join("\n");
 	const instance = world.instances.default;
+	const started = performance.now();
 	const hook = (await (instance.handlers.get("tool_result") as Handler)({ toolName: tool, toolCallId, input: args, content, details, isError }, instance.ctx())) as
 		| { content?: { type: string; text?: string }[] }
 		| undefined;
+	const ms = performance.now() - started;
 	const after = hook?.content ?? content;
 	const returned = after.map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type}]`)).join("\n");
-	return { text, isError, returned, filtered: hook?.content !== undefined };
+	let searched: string | undefined;
+	if (tool === "grep" || tool === "find" || tool === "ls") {
+		try {
+			searched = resolveToCwd(typeof args.path === "string" && args.path !== "" ? args.path : ".", world.sandbox.workspace);
+		} catch {
+			// A path pi itself cannot read: the call failed before it searched anything.
+		}
+	}
+	return { text, isError, returned, filtered: hook?.content !== undefined, ms, searched };
 }

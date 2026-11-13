@@ -221,7 +221,7 @@ export function* hostileCalls(): Generator<Call> {
 	const roots = [undefined, ".", "./", "..x", "...y", "ign", "ign2", "forge", "forge2", "forge3", "secrets/..", "link-self", "deploy", "deploy/secrets/..", "{ws}", "..", "~"];
 	for (const path of roots) {
 		for (const pattern of ["CANARY", "", "7f3a91"]) yield { family: "hostile-grep", tool: "grep", args: { pattern, ...(path === undefined ? {} : { path }) } };
-		for (const glob of ["**/b.txt", "*", "**/*", "..x/**", "b.txt", "**/private/**", "!locked.txt"]) yield { family: "hostile-grep-glob", tool: "grep", args: { pattern: "CANARY", glob, ...(path === undefined ? {} : { path }) } };
+		for (const glob of ["**/b.txt", "*", "**/*", "..x/**", "b.txt", "**/private/**", "!locked.txt", "t.txt", "x*", "n?l", "id_rsa*"]) yield { family: "hostile-grep-glob", tool: "grep", args: { pattern: "CANARY", glob, ...(path === undefined ? {} : { path }) } };
 		yield { family: "hostile-grep-context", tool: "grep", args: { pattern: "CANARY", context: 2, ...(path === undefined ? {} : { path }) } };
 		yield { family: "hostile-find", tool: "find", args: { pattern: "*", ...(path === undefined ? {} : { path }) } };
 		yield { family: "hostile-find", tool: "find", args: { pattern: "zzz-no-match", ...(path === undefined ? {} : { path }) } };
@@ -232,6 +232,19 @@ export function* hostileCalls(): Generator<Call> {
 		for (const extra of [{}, { context: 1 }, { limit: 40 }, { glob: "*.md" }]) yield { family: "hostile-grep-file", tool: "grep", args: { pattern: "line", path, ...extra } };
 	}
 	for (const path of ["..x/private/b.txt", "private/a.txt", "secrets/a\nb.txt", "...y/.env", "ign/.rgignore", "ign2/.gitignore", "~/.config/git/ignore"]) yield { family: "hostile-read", tool: "read", args: { path } };
+	// The files nothing hides, searched for their own mark: every line found comes back, alone and beside the lines of the denied files, up to all pi returns of one search.
+	for (const path of [undefined, ".", "..arch", "crafted", "odd", "docs-l1", "{ws}"]) {
+		for (const extra of [{}, { limit: 5000 }, { context: 1 }, { limit: 5000, context: 2 }, { literal: true }]) {
+			yield { family: "hostile-needle", tool: "grep", args: { pattern: "NEEDLE-4c2e", ...(path === undefined ? {} : { path }), ...extra } };
+			yield { family: "hostile-mixed", tool: "grep", args: { pattern: "NEEDLE-4c2e|CANARY", ...(path === undefined ? {} : { path }), ...extra } };
+		}
+		for (const glob of ["*.txt", "**/many.txt", "..arch/**", "!long.txt"]) yield { family: "hostile-needle", tool: "grep", args: { pattern: "NEEDLE-4c2e", glob, limit: 5000, ...(path === undefined ? {} : { path }) } };
+	}
+	// The names of what the hostile variant hides, asked for under every pattern.
+	for (const path of [undefined, ".", "..arch", "..x", "keys", "private/..", "{ws}", "~", ".."]) {
+		for (const pattern of ["*", "**/private/**", "*.txt", "t.txt", "id_rsa*", "**/*", "n*"]) yield { family: "hostile-names", tool: "find", args: { pattern, limit: 5000, ...(path === undefined ? {} : { path }) } };
+		yield { family: "hostile-names", tool: "ls", args: { limit: 5000, ...(path === undefined ? {} : { path }) } };
+	}
 }
 
 export const FAMILIES: Record<string, () => Generator<Call>> = { read: readCalls, ls: lsCalls, find: findCalls, grep: grepCalls, write: writeCalls, edit: editCalls, hostile: hostileCalls, "hostile-readable": hostileCalls };
