@@ -9,6 +9,7 @@
  *   web_fetch(domain:pi.dev)  URL host of a tool that takes a `url`
  */
 
+import { createHash } from "node:crypto";
 import * as path from "node:path";
 import {
 	analyzeBash,
@@ -22,13 +23,15 @@ import {
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
 import { normalizedHost } from "./config.ts";
-import { matchesPathGlob, matchesTextGlob } from "./glob.ts";
+import { matchesPathGlob, matchesTextGlob, textGlobMayStartWith } from "./glob.ts";
 import { filePath, type Location, locate, physicalPath, readPath } from "./paths.ts";
 
 export interface Rule {
 	raw: string;
 	tool: string;
 	pattern?: string;
+	/** The other names pi may have given the tool the rule names: the tool of an MCP server whose plain name pi could not give. */
+	marked?: string[];
 }
 
 export interface RuleSet {
@@ -72,10 +75,52 @@ export function canonicalToolName(name: string): string {
 	return /^[A-Z][A-Za-z]*$/.test(name) || BUILT_IN_TOOLS.has(lower) ? lower : name;
 }
 
+/** The longest name pi gives a tool. */
+const LONGEST_TOOL_NAME = 64;
+/** What pi keeps of a name it marks, in front of the mark. */
+const KEPT_OF_A_MARKED_NAME = LONGEST_TOOL_NAME - 9;
+/** A name pi ended with a mark: what it kept of the name. */
+const MARKED_NAME = /^(mcp__[\s\S]*)_[0-9a-f]{8}$/;
+
+/**
+ * The names pi gives the tool of an MCP server when it cannot give the plain one, which is too
+ * long or is another tool's too: what it keeps of the name, then a mark made from the server's
+ * name and the tool's. Which part of a rule's name is the server's is not written in it, so
+ * each place the two may be parted gives a name.
+ */
+export function markedToolNames(written: string): string[] {
+	const names = new Set<string>();
+	const body = written.slice("mcp__".length);
+	for (let at = body.indexOf("__"); at >= 0; at = body.indexOf("__", at + 1)) {
+		const [server, tool] = [body.slice(0, at), body.slice(at + 2)];
+		if (server === "" || tool === "") continue;
+		const mark = createHash("sha256").update(`${server}\0${tool}`).digest("hex").slice(0, 8);
+		names.add(`${canonicalToolName(written).slice(0, KEPT_OF_A_MARKED_NAME)}_${mark}`);
+	}
+	return [...names];
+}
+
+/**
+ * Whether a rule on tool names covers the name pi gave a tool. A rule that allows covers the
+ * name as pi gives it, and the marked names of a tool written out in full. A rule that refuses
+ * or asks also covers a marked name by the name it stands for: whole where pi kept it whole,
+ * as far as it goes where pi cut it.
+ */
+function namesTheTool(rule: Rule, name: string, strict: boolean): boolean {
+	if (matchesTextGlob(rule.tool, name) || rule.marked?.includes(name) === true) return true;
+	if (strict) return false;
+	const kept = MARKED_NAME.exec(name)?.[1];
+	if (kept === undefined) return false;
+	return kept.length < KEPT_OF_A_MARKED_NAME ? matchesTextGlob(rule.tool, kept) : textGlobMayStartWith(rule.tool, kept);
+}
+
 export function parseRule(raw: string): Rule {
 	const text = raw.trim();
 	const match = /^([^()\s]+)\(([\s\S]*)\)$/.exec(text);
-	const tool = canonicalToolName(match ? match[1] : text);
+	const written = match ? match[1] : text;
+	const tool = canonicalToolName(written);
+	// The tool of an MCP server written out in full: pi may have given it a marked name.
+	if (tool.startsWith("mcp__") && !/[*?]/.test(tool)) return { raw: text, tool, pattern: match ? match[2] : undefined, marked: markedToolNames(written) };
 	// A path pattern on one of the tools that read is a rule about reading those files.
 	return { raw: text, tool: match && READ_TOOLS.has(tool) ? "read" : tool, pattern: match ? match[2] : undefined };
 }
@@ -349,7 +394,7 @@ export function ruleMatches(rule: Rule, call: ToolCall, context: PathContext, ki
 	// A shell command and a file are allowed only by a rule of their own kind, which reads
 	// the command or the path: a pattern on tool names would allow them on the text of the call.
 	if (strict && (call.toolName === "bash" || FILE_TOOLS.has(call.toolName))) return false;
-	return matchesTextGlob(rule.tool, call.toolName) && genericRuleMatches(rule.pattern, call);
+	return namesTheTool(rule, call.toolName, strict) && genericRuleMatches(rule.pattern, call);
 }
 
 export function findMatchingRule(

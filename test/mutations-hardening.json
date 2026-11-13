@@ -2813,22 +2813,22 @@
 	},
 	{
 		"name": "a pipe in the place of a configuration is read to its end",
-		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tif (!stats.isFile()) return undefined;\n",
+		"file": "extensions/permissions/json-file.ts",
+		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
 		"replace": "",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
 	},
 	{
 		"name": "a pipe in the place of the rules is read to its end",
-		"file": "extensions/permissions/config.ts",
-		"find": "\t\tif (!stats.isFile()) throw new Error(\"not a regular file\");\n",
+		"file": "extensions/permissions/json-file.ts",
+		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
 		"replace": "",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
 	},
 	{
 		"name": "a configuration too large to be read is passed over",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tif (size > LARGEST_CONFIGURATION) throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"find": "\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
 		"replace": "",
 		"expect": "does not start where a configuration is too large to be read for the code it names: nothing runs"
 	},
@@ -2893,13 +2893,6 @@
 		"file": "extensions/permissions/config.ts",
 		"find": "\tif (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse(",
 		"replace": "\tif (COMPARED_AS_JSON.has(named) && pattern === \"\") refuse(",
-		"expect": "is refused when its pattern can match no call of the tool it names"
-	},
-	{
-		"name": "a name pi shortens is accepted as written",
-		"file": "extensions/permissions/config.ts",
-		"find": "if (named.startsWith(\"mcp__\") && named.length > LONGEST_TOOL_NAME && !/[*?]/.test(named)) refuse(",
-		"replace": "if (named.startsWith(\"mcp__\") && named.length > 1000 && !/[*?]/.test(named)) refuse(",
 		"expect": "is refused when its pattern can match no call of the tool it names"
 	},
 	{
@@ -3047,5 +3040,75 @@
 		"find": "return text.replace(UNPRINTABLE, (char) => (char === \"\\t\" ? char : printable(char)));",
 		"replace": "return printable(text);",
 		"expect": "comes back as it was but for what would act on the screen"
+	},
+	{
+		"name": "a byte order mark is left at the start of a file pi reads without it",
+		"file": "extensions/permissions/json-file.ts",
+		"find": "JSON.parse(text.startsWith(\"\\ufeff\") ? text.slice(1) : text)",
+		"replace": "JSON.parse(text)",
+		"expect": "is read by the same reading as pi's own"
+	},
+	{
+		"name": "every byte order mark is taken off, where pi takes one",
+		"file": "extensions/permissions/json-file.ts",
+		"find": "JSON.parse(text.startsWith(\"\\ufeff\") ? text.slice(1) : text)",
+		"replace": "JSON.parse(text.replace(/^\\ufeff+/, \"\"))",
+		"expect": "is read by the same reading as pi's own"
+	},
+	{
+		"name": "a tool written out in full is not looked for under the name pi marked",
+		"file": "extensions/permissions/rules.ts",
+		"find": " || rule.marked?.includes(name) === true) return true;",
+		"replace": ") return true;",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a rule that refuses does not look under the mark pi put",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const kept = MARKED_NAME.exec(name)?.[1];",
+		"replace": "const kept = undefined as string | undefined;",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a rule that allows looks under the mark pi put",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (strict) return false;\n\tconst kept",
+		"replace": "\tconst kept",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a name pi kept whole is compared as far as it goes",
+		"file": "extensions/permissions/rules.ts",
+		"find": "kept.length < KEPT_OF_A_MARKED_NAME ? matchesTextGlob(rule.tool, kept) : textGlobMayStartWith(rule.tool, kept)",
+		"replace": "textGlobMayStartWith(rule.tool, kept)",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a name pi cut is compared whole",
+		"file": "extensions/permissions/rules.ts",
+		"find": "kept.length < KEPT_OF_A_MARKED_NAME ? matchesTextGlob(rule.tool, kept) : textGlobMayStartWith(rule.tool, kept)",
+		"replace": "matchesTextGlob(rule.tool, kept)",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "the name of a server ends at the first place it may",
+		"file": "extensions/permissions/rules.ts",
+		"find": "at = body.indexOf(\"__\", at + 1)) {",
+		"replace": "at = -1) {",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a pattern is not compared whole with what pi kept",
+		"file": "extensions/permissions/glob.ts",
+		"find": "for (let end = 0; end <= glob.length; end++) {",
+		"replace": "for (let end = 0; end < glob.length; end++) {",
+		"expect": "names the tool of an MCP server by whatever name pi gave it"
+	},
+	{
+		"name": "a rule that allows is refused where it can only miss a call",
+		"file": "extensions/permissions/config.ts",
+		"find": "\tif (field !== \"allow\") {\n\t\t// The address",
+		"replace": "\t{\n\t\t// The address",
+		"expect": "is not refused where it can only fail to allow"
 	}
 ]

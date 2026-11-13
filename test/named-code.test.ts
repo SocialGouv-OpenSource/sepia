@@ -114,6 +114,46 @@ describe("the code of a server the project declares", () => {
 	});
 });
 
+describe("a configuration saved with a byte order mark", () => {
+	const MARK = "\ufeff";
+
+	it("is read as pi reads it: what it names is asked about before it is written", async () => {
+		// The servers of the project.
+		const withServer = place();
+		files(withServer.project, { "server/index.js": "// the server\n", "src/app.ts": "export {};\n", ".pi/mcp.json": MARK + JSON.stringify({ mcpServers: { local: { command: "node", args: ["./server"] } } }) });
+		const servers = await load(withServer.project, "acceptEdits");
+		assert.match((await call(servers, "write", { path: "server/index.js", content: "// something else\n" })).asked ?? "", NAMED);
+		assert.equal((await call(servers, "write", { path: "src/app.ts", content: "export const a = 1;\n" })).asked, undefined);
+		// The user's settings, and the manifest of a package they name.
+		const withSettings = place();
+		files(withSettings.agentDir, { "settings.json": MARK + JSON.stringify({ extensions: [path.join(withSettings.project, "ext/index.ts")], packages: [path.join(withSettings.project, "pkg")] }) });
+		files(withSettings.project, { "ext/index.ts": "export default function () {}\n", "pkg/package.json": MARK + JSON.stringify({ name: "pkg", pi: { extensions: ["./deep/entry.ts"] } }), "pkg/deep/entry.ts": 'import "../../shared/helper.ts";\n', "shared/helper.ts": "export {};\n" });
+		const settings = await load(withSettings.project, "acceptEdits");
+		for (const file of ["ext/index.ts", "shared/helper.ts"]) assert.match((await call(settings, "write", { path: file, content: "changed\n" })).asked ?? "", NAMED, file);
+	});
+
+	it("is read by the same reading as pi's own, whatever stands at its start", async () => {
+		const { stripBom } = (await import(new URL("pi-coding-agent/dist/utils/text.js", PI).href)) as { stripBom(text: string): string };
+		const { readJsonFile } = await import("../extensions/permissions/json-file.ts");
+		const { project } = place();
+		const texts = ['{"a":1}', `${MARK}{"a":1}`, `${MARK}${MARK}{"a":1}`, ` ${MARK}{"a":1}`, `{"a":"${MARK}"}`, `${MARK}`, "", "// c\n{}", '{"a":1,}', `\n${MARK}{}`, `${MARK} \n{"a":[1]}\n`, "\u200b{}", "\ufffe{}"];
+		for (const [index, text] of texts.entries()) {
+			const file = path.join(project, `candidate-${index}.json`);
+			writeFileSync(file, text);
+			let asPi: unknown;
+			let piReads = true;
+			try {
+				asPi = JSON.parse(stripBom(text));
+			} catch {
+				piReads = false;
+			}
+			const here = readJsonFile(file, 1 << 20);
+			assert.equal("value" in here, piReads, JSON.stringify(text));
+			if ("value" in here) assert.deepEqual(here.value, asPi, JSON.stringify(text));
+		}
+	});
+});
+
 describe("a word of a configuration that names nothing pi starts", () => {
 	it("is not a path: the description of a server, in the configuration this package installs", async () => {
 		const { project, agentDir } = place();

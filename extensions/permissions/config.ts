@@ -13,9 +13,10 @@
  * also has what it allows dropped, and the session is locked down until it is fixed.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { isMode, type Mode } from "../shared/modes.ts";
+import { readJsonFile } from "./json-file.ts";
 import { canonicalToolName } from "./rules.ts";
 
 export interface ClassifierConfig {
@@ -82,8 +83,6 @@ function requireRule(rule: string, field: string, file: string): void {
 		throw new Error(`${file}: "${field}" rule ${JSON.stringify(rule)} ${why}`);
 	};
 	const named = canonicalToolName(tool);
-	// pi shortens the name of an MCP tool beyond this length and ends it with a hash: the name as written is no tool's.
-	if (named.startsWith("mcp__") && named.length > LONGEST_TOOL_NAME && !/[*?]/.test(named)) refuse(`names a tool by more than ${LONGEST_TOOL_NAME} characters, which pi shortens: end the name with * instead`);
 	if (pattern === undefined) return;
 	if (pattern.startsWith("domain:")) {
 		// A domain is a host name: it covers its subdomains by itself, and is compared as the URL parser writes it.
@@ -95,19 +94,19 @@ function requireRule(rule: string, field: string, file: string): void {
 		if (pattern !== pattern.trim() || /\s:\*$/.test(pattern)) refuse("has a blank at the edge of its pattern or in front of `:*`, so it would match no command");
 		return;
 	}
-	// The address of a page is written in many ways for one site (the case of the host, a port, a final dot): only the site is compared.
-	if (named === "web_fetch") refuse("is matched against the site, not the address as written: write web_fetch(domain:host)");
-	// The arguments of these calls are compared as the JSON they are written in, which starts and ends with a brace.
-	if (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse("is matched against the arguments of the call written as JSON: a pattern that does not start and end with * matches no call");
+	// A rule that refuses or asks must not miss the call it names: one that allows may miss it, and the call is then asked about.
+	if (field !== "allow") {
+		// The address of a page is written in many ways for one site (the case of the host, a port, a final dot): only the site is compared.
+		if (named === "web_fetch") refuse("is matched against the site, not the address as written: write web_fetch(domain:host)");
+		// The arguments of these calls are compared as the JSON they are written in, which starts and ends with a brace.
+		if (COMPARED_AS_JSON.has(named) && !(/^[*{]/.test(pattern) && /[*}]$/.test(pattern))) refuse("is matched against the arguments of the call written as JSON: a pattern that does not start and end with * matches no call");
+	}
 	if (!PATH_RULE_TOOLS.has(tool.toLowerCase())) return;
 	if (/[{}]/.test(pattern)) refuse("uses braces, which path patterns do not support: write one rule per alternative");
 	if (/[[\]]/.test(pattern)) refuse("uses a character set, which path patterns do not support: write one rule per alternative");
 	if (pattern !== pattern.trim()) refuse("has a blank at the edge of its pattern, so it would match no file");
 	if (pattern.startsWith("!")) refuse('starts with "!": a path pattern cannot be negated');
 }
-
-/** The longest name pi gives a tool: an MCP name beyond it is cut and ends with a hash. */
-const LONGEST_TOOL_NAME = 64;
 
 /** Tools of this package whose call carries neither a path nor an address: a pattern on them is compared with their arguments as JSON. */
 const COMPARED_AS_JSON = new Set(["web_search", "todo", "ask_user", "send_message", "list_agents", "stop_agent", "exit_plan_mode"]);
@@ -157,20 +156,13 @@ function stringList(value: unknown, field: string, file: string): string[] {
 const LARGEST_RULE_FILE = 1 << 20;
 
 function readJsonObject(file: string): Record<string, unknown> {
-	let parsed: unknown;
-	try {
-		// A pipe or a device in the place of the file would never end, or never stop.
-		const stats = statSync(file);
-		if (!stats.isFile()) throw new Error("not a regular file");
-		if (stats.size > LARGEST_RULE_FILE) throw new Error("too large to be a rule file");
-		parsed = JSON.parse(readFileSync(file, "utf8"));
-	} catch (error) {
-		throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
-	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+	const read = readJsonFile(file, LARGEST_RULE_FILE);
+	if ("missing" in read) throw new Error(`${file}: no such file`);
+	if ("problem" in read) throw new Error(`${file}: ${read.problem === "too large" ? "too large to be a rule file" : read.detail}`);
+	if (typeof read.value !== "object" || read.value === null || Array.isArray(read.value)) {
 		throw new Error(`${file}: expected a JSON object`);
 	}
-	return parsed as Record<string, unknown>;
+	return read.value as Record<string, unknown>;
 }
 
 function requireKnownKeys(source: Record<string, unknown>, known: ReadonlySet<string>, where: string, file: string): void {

@@ -266,14 +266,22 @@ Quelques précisions sur l'écriture des règles :
   ces fichiers, comme `read(**/.env)` ;
 - l'outil d'un serveur MCP s'écrit avec le nom du serveur tel que tu l'as déclaré :
   `mcp__my-db__*` désigne bien les outils que pi nomme `mcp__my_db__…` (il remplace par `_`
-  tout ce qui n'est ni lettre ni chiffre). Au-delà de 64 caractères pi abrège le nom :
-  termine alors la règle par `*` ;
-- sur `web_fetch`, seul `domain:` est accepté : une adresse écrite en entier
-  (`web_fetch(https://site/*)`) est refusée, car le même site s'écrit de bien des façons
-  (casse, port, point final) et la règle ne protégerait rien ;
+  tout ce qui n'est ni lettre ni chiffre). Quand pi ne peut pas donner ce nom tel quel
+  (au-delà de 64 caractères, ou quand deux outils auraient le même), il le coupe et le
+  termine par une marque. Écris l'outil en entier, tel que son serveur le nomme : la règle
+  le retrouve sous le nom marqué. Un motif d'une règle `deny` ou `ask` vaut aussi pour un
+  nom marqué, jusqu'à l'endroit où pi l'a coupé ; un motif d'une règle `allow` ne vaut que
+  pour le nom tel que pi l'écrit ;
+- sur `web_fetch`, une règle `deny` ou `ask` n'accepte que `domain:` : une adresse écrite
+  en entier (`web_fetch(https://site/*)`) y est refusée, car le même site s'écrit de bien
+  des façons (casse, port, point final) et la règle ne protégerait rien. Dans `allow` elle
+  est acceptée : au pire elle ne correspond pas, et l'appel t'est demandé ;
 - sur un outil qui ne prend ni chemin ni adresse (`web_search`, `todo`…), le motif est
-  comparé aux arguments écrits en JSON : il doit commencer et finir par `*`
-  (`web_search(*mot*)`), sinon il est refusé.
+  comparé aux arguments écrits en JSON : dans `deny` et `ask` il doit commencer et finir
+  par `*` (`web_search(*mot*)`), sinon il est refusé.
+
+Un fichier de règles ou de configuration enregistré avec une marque d'ordre d'octets (BOM,
+ce que font certains éditeurs sous Windows) est lu comme pi le lit : la marque est ignorée.
 
 Le fichier de règles est validé strictement : une clé inconnue, une règle mal formée, un
 motif de chemin qui ne peut rien reconnaître (accolades, classe de caractères, `!`, espace

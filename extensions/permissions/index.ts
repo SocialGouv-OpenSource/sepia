@@ -47,6 +47,7 @@ import {
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { PACKAGE_RUNNERS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { withoutDeniedLines } from "./grep-filter.ts";
+import { readJsonFile } from "./json-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 
@@ -288,21 +289,9 @@ export default function (pi: ExtensionAPI) {
 	 * large to be read here is one pi may still read: that stops the start.
 	 */
 	function jsonObject(file: string): Record<string, unknown> | undefined {
-		let size: number;
-		try {
-			const stats = statSync(file);
-			if (!stats.isFile()) return undefined;
-			size = stats.size;
-		} catch {
-			return undefined;
-		}
-		if (size > LARGEST_CONFIGURATION) throw new Error(`${file} is too large to be read for the code it names`);
-		try {
-			const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-			return isRecord(parsed) ? parsed : undefined;
-		} catch {
-			return undefined;
-		}
+		const read = readJsonFile(file, LARGEST_CONFIGURATION);
+		if ("problem" in read && read.problem === "too large") throw new Error(`${file} is too large to be read for the code it names`);
+		return "value" in read && isRecord(read.value) ? read.value : undefined;
 	}
 
 	/** Every string under a value, however deep it is nested. More values than a configuration holds stop the start. */

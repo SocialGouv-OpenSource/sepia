@@ -12,6 +12,7 @@ import { loadConfig, normalizedHost } from "../extensions/permissions/config.ts"
 import { describeCall } from "../extensions/permissions/index.ts";
 import { locate } from "../extensions/permissions/paths.ts";
 import { findMatchingRule, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
+import { textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { ask } from "../extensions/shared/dialogs.ts";
 import { enterSession, inTurn, leaveSession, showing } from "../extensions/shared/state.ts";
 import { actsOnScreen, DEFAULT_PAGE, dialogPages, displayWidth, editable, pageFor, pages, visible } from "../extensions/shared/visible.ts";
@@ -496,6 +497,62 @@ describe("a rule that is accepted", () => {
 		assert.equal(parseRule("my-tool").tool, "my-tool");
 	});
 
+	it("names the tool of an MCP server by whatever name pi gave it: the plain one, or a marked one where it is too long or another tool's too", async () => {
+		const { createMcpToolName } = (await import("@earendil-works/pi-mcp")) as { createMcpToolName(server: string, tool: string, isTaken?: () => boolean): string };
+		const long = "create_pull_request_review_comment_reply";
+		const tools = [["github-enterprise", `${long}_in_thread`], ["a__b", `${long}_${long}`], ["srv", "x".repeat(70)], ["a-server-with-a-very-long-name-that-goes-on-and-on-and-on-and-on", "t"], ["my-db", "get-item"], ["srv", "delete"]];
+		const matched = (rule: string, toolName: string, kind: "allow" | "deny" | "ask") => findMatchingRule(parseRules([rule]), { toolName, input: {} }, context, kind) !== undefined;
+		let marked = 0;
+		for (const [server, tool] of tools) {
+			const plain = `mcp__${server}__${tool}`;
+			const asPiWrites = plain.replace(/[^A-Za-z0-9_]/g, "_");
+			// The name pi gives the tool alone, and the one it gives it when another tool has the same plain name.
+			for (const called of new Set([createMcpToolName(server, tool), createMcpToolName(server, tool, () => true)])) {
+				if (called !== asPiWrites) marked++;
+				// A rule that refuses or asks: the tool written out as its server names it or as pi writes it, and any pattern its name matches.
+				for (const kind of ["deny", "ask"] as const) {
+					for (const rule of [plain, asPiWrites, `mcp__${server}__*`, `${plain.slice(0, 58)}*`, `${plain.slice(0, 20)}*`, `mcp__*__${tool}`, `mcp__*${tool.slice(-1)}`, "mcp__*"]) {
+						assert.ok(matched(rule, called, kind), `${kind} rule ${rule} for ${called}`);
+					}
+					// Not a rule on another server; nor on another tool, where pi kept the tool's name; nor, where it kept it whole, a pattern for a longer one.
+					for (const rule of ["mcp__elsewhere__*", ...(server.length < 40 ? [`mcp__${server}__other`] : []), ...(called.length < 64 ? [`mcp__*__${tool}_more`] : [])]) {
+						assert.ok(!matched(rule, called, kind), `${kind} rule ${rule} for ${called}`);
+					}
+				}
+				// A rule that allows: the tool written out in full, under the name pi gave it; a pattern, only as pi wrote the name.
+				assert.ok(matched(plain, called, "allow"), `allow rule ${plain} for ${called}`);
+				assert.equal(matched(`mcp__*__${tool}`, called, "allow"), called === asPiWrites, `allow pattern for ${called}`);
+			}
+			// A rule that allows names one tool: not another one pi cut at the same place, or marked as well.
+			assert.ok(!matched(plain, createMcpToolName(server, `${tool}_other`, () => true), "allow"), plain);
+			assert.ok(!matched(plain, `${createMcpToolName(server, tool, () => true).slice(0, -8)}00000000`, "allow"), plain);
+		}
+		assert.equal(marked, 6, "four names too long, two that another tool has too");
+		// A name that only looks marked is not taken for the mark of another tool by a rule that allows.
+		assert.ok(matched("mcp__srv__delete", "mcp__srv__delete_deadbeef", "deny") && !matched("mcp__srv__delete", "mcp__srv__delete_deadbeef", "allow"));
+		assert.ok(!matched("mcp__srv__delete", "mcp__srv__delete_all", "deny"));
+		// "As far as it goes": some text the pattern matches starts with what pi kept.
+		for (const [glob, start, may] of [["abc", "abc", true], ["abc", "ab", true], ["abc", "abd", false], ["abc", "abcd", false], ["a*c", "axyz", true], ["a?c", "ab", true], ["a?c", "abd", false], ["", "", true], ["", "a", false]] as const) {
+			assert.equal(textGlobMayStartWith(glob, start), may, `${glob} / ${start}`);
+		}
+		// No such rule is refused when the file is loaded.
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-long-names-"));
+		const userFile = path.join(root, "user.json");
+		writeFileSync(userFile, JSON.stringify({ allow: [`mcp__github-enterprise__${long}_in_*`, `mcp__github-enterprise__${long}_in_thread`], deny: [`mcp__github-enterprise__${long}_in_*`, `mcp__github-enterprise__${long}_in_thread`] }));
+		assert.deepEqual(loadConfig(userFile, undefined).problems, []);
+	});
+
+	it("is not refused where it can only fail to allow: a rule that allows may miss a call, which is then asked about", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-allow-misses-"));
+		const userFile = path.join(root, "user.json");
+		const allow = ["web_fetch(https://docs.python.org/*)", "WebFetch(https://github.com/*)", "WebSearch(python)", "bash(ls:*)"];
+		writeFileSync(userFile, JSON.stringify({ allow }));
+		const loaded = loadConfig(userFile, undefined);
+		assert.deepEqual([loaded.problems, loaded.lockdown], [[], false]);
+		assert.deepEqual(loaded.config.allow, allow);
+		assert.ok(findMatchingRule(parseRules(allow), { toolName: "web_fetch", input: { url: "https://docs.python.org/3/" } }, context, "allow"));
+	});
+
 	it("names the kind of agent a call starts, alone or among several", () => {
 		for (const written of ["agent(general)", "Task(general)", "Agent(gen*)"]) {
 			const rules = parseRules([written]);
@@ -515,7 +572,6 @@ describe("a rule that is accepted", () => {
 			["WebSearch(evil)", /written as JSON/],
 			["web_search(evil*)", /written as JSON/],
 			["todo(secret)", /written as JSON/],
-			[`mcp__a-server-with-a-very-long-name__${"a_tool_with_a_long_name_".repeat(3)}`, /which pi shortens/],
 		] as const) {
 			writeFileSync(projectFile, JSON.stringify({ deny: [written, "bash(rm -rf:*)"] }));
 			const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
@@ -530,6 +586,18 @@ describe("a rule that is accepted", () => {
 		for (const address of ["https://evil.example/x", "https://EVIL.example:443/x", "https://evil.example./x", "https://sub.evil.example/"]) {
 			assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.example)"]), { toolName: "web_fetch", input: { url: address } }, context, "deny"), address);
 		}
+	});
+
+	it("is read from a file an editor saved with a byte order mark, the project's and the user's", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-mark-"));
+		const userFile = path.join(root, "user.json");
+		const projectFile = path.join(root, "project.json");
+		writeFileSync(userFile, `\ufeff${JSON.stringify({ deny: ["read(**/.env)"], allow: ["bash(ls:*)"] })}`);
+		writeFileSync(projectFile, `\ufeff${JSON.stringify({ deny: ["read(secrets/**)"] })}`);
+		const loaded = loadConfig(userFile, projectFile);
+		assert.deepEqual([loaded.problems, loaded.lockdown], [[], false]);
+		assert.deepEqual(loaded.config.deny.filter((rule) => rule === "read(**/.env)" || rule === "read(secrets/**)"), ["read(**/.env)", "read(secrets/**)"]);
+		assert.ok(loaded.config.allow.includes("bash(ls:*)"));
 	});
 
 	it("is refused when a blank makes its command pattern match nothing", () => {

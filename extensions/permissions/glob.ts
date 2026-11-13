@@ -72,3 +72,11 @@ export function matchesPathGlob(glob: string, path: string): boolean {
 export function matchesTextGlob(glob: string, text: string): boolean {
 	return textGlobToRegExp(glob).test(text);
 }
+
+/** Whether some text `glob` matches starts with `start`: a beginning of the pattern matches it, and the rest of the pattern can always go on from there. */
+export function textGlobMayStartWith(glob: string, start: string): boolean {
+	for (let end = 0; end <= glob.length; end++) {
+		if (matchesTextGlob(glob.slice(0, end), start)) return true;
+	}
+	return false;
+}
