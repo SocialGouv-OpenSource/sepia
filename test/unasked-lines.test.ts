@@ -1289,3 +1289,216 @@ describe("a pattern of a rule, which a project that is not trusted may write", (
 		assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
 	});
 });
+
+describe("a script the line hands a shell", () => {
+	const handed = [
+		"bash -c 'cat .env'",
+		"sh -c 'cat .env'",
+		"bash <<< 'cat .env'",
+		"bash <<'EOF'\ncat .env\nEOF",
+		"env bash -c 'cat ~/.ssh/id_rsa'",
+		"timeout 5 sh -c 'head -n 1 deploy/secrets/token.txt'",
+		"find . -maxdepth 0 -exec sh -c 'cat .env' \;",
+		"xargs -a /dev/null sh -c 'cat .env'",
+		"eval 'cat .env'",
+		"git -c alias.x='!cat .env' x",
+	];
+
+	it("is held to the rules on paths as the same commands written on the line are", () => {
+		// The control: the command by itself is refused in every mode, and a script that names no such file runs in bypass.
+		assert.equal(action("bypass", "cat .env"), "deny");
+		assert.equal(action("bypass", "bash -c 'cat data.txt'"), "allow");
+		for (const line of handed) for (const mode of ["plan", "default", "acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+	});
+
+	it("is read however deep it is handed on, and whatever of bash's syntax it is written in", () => {
+		for (const line of [
+			`bash -c "sh -c 'cat .env'"`,
+			"bash -c 'cat<.env'",
+			"bash -c 'cat ./.e*'",
+			"bash -c 'cd deploy && cat secrets/token.txt'",
+			"cd deploy && bash -c 'cat secrets/token.txt'",
+			"ksh -c 'cat .env'",
+			"bash -c 'mv deploy d2'",
+		]) {
+			assert.equal(action("bypass", line), "deny", line);
+		}
+		// What the line sets is what the script reads: a home, the names a pattern stands for.
+		assert.notEqual(action("bypass", "HOME=deploy bash -c 'cat ~/secrets/token.txt'"), "allow");
+		assert.equal(action("bypass", "export GLOBIGNORE=x; bash -c 'cat ./?env'"), "deny");
+		assert.equal(action("bypass", "bash -O dotglob -c 'cat ./?env'"), "deny");
+		assert.equal(action("bypass", "BASHOPTS=dotglob bash -c 'cat ./?env'"), "deny");
+	});
+
+	it("is a line for the rules on commands whatever separates its words", () => {
+		const rules = rulesWith({ deny: ["bash(sudo:*)"] });
+		assert.equal(action("bypass", "sh -c 'sudo id'", rules), "deny");
+		assert.equal(action("bypass", "sh -c 'sudo<data.txt'", rules), "deny");
+		assert.equal(action("bypass", "sh -c '(sudo)'", rules), "deny");
+		// Every shell is a program that runs what it is given: one list.
+		assert.equal(action("bypass", "ksh -c 'sudo id'", rules), "deny");
+	});
+
+	it("is said to be unread deeper than a command line inside a command line is read: the line is then asked about", () => {
+		const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+		const nested = (depth: number): string => (depth === 0 ? "cat .env" : `sh -c ${quoted(nested(depth - 1))}`);
+		assert.equal(action("bypass", nested(3)), "deny");
+		assert.equal(action("bypass", nested(6)), "deny");
+		for (const depth of [7, 8, 12]) assert.equal(action("bypass", nested(depth)), "ask", `${depth} deep`);
+		// Without a rule on a path nothing is asked for it.
+		assert.equal(action("bypass", nested(8), { allow: [], ask: [], deny: [] }), "allow");
+	});
+
+	it("leaves a rule that allows the line as written what it covered: the shell, not each command of its script", () => {
+		const rules = rulesWith({ allow: ["bash(bash:*)"] });
+		assert.equal(action("default", "bash -c 'make build'", rules), "allow");
+		assert.equal(action("default", "bash -c 'make build'"), "ask");
+		// On a line of several commands each one is covered by a rule or only reads: the script is no command of the line.
+		assert.equal(action("default", "bash -c 'make build' && ls sub", rules), "allow");
+		assert.equal(action("default", "bash -c 'make build' && make install", rules), "ask");
+		assert.equal(action("default", "bash -c 'cat .env'", rules), "deny");
+		assert.equal(action("default", "bash -c 'cat .env' && ls sub", rules), "deny");
+	});
+
+	it("is not every text that names a file: what a program that is no shell is given stays text", () => {
+		for (const line of [
+			'git commit -m "stop reading .env at startup"',
+			'xargs grep -l "from .env"',
+			'timeout 5 grep "load .env" data.txt',
+			'echo "cat .env"',
+			'printf "%s\\n" "bash -c cat .env"',
+			'echo sh "cat .env"',
+			'grep -c bash "notes .env" data.txt',
+			"bash -c 'echo .env'",
+			`bash -c 'grep "cat .env" data.txt'`,
+		]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		assert.equal(action("plan", 'grep "cat .env" data.txt'), "allow");
+	});
+});
+
+describe("the names of a pattern that start with a dot", () => {
+	it("are listed however the line sets GLOBIGNORE, as bash sets it", () => {
+		assert.equal(action("plan", "cat ./?env"), "allow");
+		for (const line of [
+			"GLOBIGNORE=x; cat ./?env",
+			"GLOBIGNORE+=x; cat ./?env",
+			"GLOBIGNORE[0]=x; cat ./?env",
+			"read -r GLOBIGNORE <<< x; cat ./?env",
+			"printf -v GLOBIGNORE %s x; cat ./?env",
+			"for GLOBIGNORE in x; do cat ./?env; done",
+			"declare -n r=GLOBIGNORE; r=x; cat ./?env",
+		]) {
+			for (const mode of ["plan", "default", "acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("a value bash expands no pattern in", () => {
+	it("is an assignment for the real bash in the forms the analysis takes for one, and a word bash expands elsewhere", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-assignments-"));
+		// A name that the whole word `A=*` matches: where bash expands the word, the value becomes `x`.
+		writeFileSync(path.join(directory, "A=x"), "");
+		writeFileSync(path.join(directory, "x"), "");
+		const shown = 'printf "<%s>\\n" "$A"';
+		const lines = [
+			`A=* eval '${shown}'`,
+			`A=*; ${shown}`,
+			`B=1 A=* eval '${shown}'`,
+			`export A=*; ${shown}`,
+			`export B=1 A=*; ${shown}`,
+			`declare A=*; ${shown}`,
+			`declare -x A=*; ${shown}`,
+			`typeset A=*; ${shown}`,
+			`readonly A=*; ${shown}`,
+			`f() { local A=*; ${shown}; }; f`,
+			`if A=* eval '${shown}'; then :; fi`,
+			`! A=* eval '${shown}'`,
+			`command export A=*; ${shown}`,
+			`builtin export A=*; ${shown}`,
+			`\\export A=*; ${shown}`,
+			`'export' A=*; ${shown}`,
+			`e=export; $e A=*; ${shown}`,
+			`env A=* sh -c '${shown}'`,
+			`time A=* eval '${shown}'`,
+			`"B=1" A=* 2>/dev/null; printf "<%s>\\n" "\${A-unset}"`,
+			`printenv A=* >/dev/null; printf "<%s>\\n" "\${A-unset}"`,
+		];
+		// Whether bash expanded the word is read off the value, or off the words a command was passed.
+		const passed = (line: string, shell: string): string | undefined => {
+			const run = spawnSync(shell, ["--norc", "--noprofile", "-c", line], { encoding: "utf8", cwd: directory, env: { PATH: process.env.PATH ?? "", LC_ALL: "C" } });
+			return run.error ? undefined : run.stdout.trim().split("\n").at(-1);
+		};
+		let compared = 0;
+		for (const shell of ["bash", "/bin/bash"]) {
+			for (const line of lines.slice(0, -2)) {
+				const value = passed(line, shell);
+				if (value === undefined) continue;
+				compared++;
+				const expanded = value === "<x>";
+				const marked = analyzeBash(line).globWords.includes("A=*");
+				// The side that matters: a word bash expands is one the analysis lists.
+				if (expanded) assert.ok(marked, `${shell} expands A=* in: ${line}`);
+				// And the forms taken for an assignment are ones bash expands nothing in.
+				if (!marked) assert.equal(value, "<*>", `${shell}: ${line}`);
+			}
+		}
+		assert.ok(compared > 0, "no bash to compare with");
+		for (const line of ["A=* true", "A=*", "export A=*", "export B=1 A=*", "declare -x A=*", "typeset A=*", "readonly A=*", "local A=*", "if A=* true; then :; fi"]) {
+			assert.deepEqual(analyzeBash(line).globWords, [], line);
+		}
+		// What bash does expand: an operand of a program, of a builtin that declares nothing, of one reached by another word.
+		for (const line of ["env A=* true", "printenv A=*", "command export A=*", "'export' A=*", '"B=1" A=*', "echo A=*"]) {
+			assert.deepEqual(analyzeBash(line).globWords, ["A=*"], line);
+		}
+	});
+
+	it("is not the files of the directory: a variable set to a star is refused in no mode", () => {
+		for (const line of ["DEBUG=* printenv DEBUG", "DEBUG='*' printenv DEBUG", "DEBUG=express:* printenv DEBUG", "export DEBUG=*; printenv DEBUG", "export DEBUG='*'", "declare -x Y=*; printenv Y", "env Z='*' printenv Z"]) {
+			assert.equal(action("bypass", line), "allow", line);
+			assert.notEqual(action("default", line), "deny", line);
+		}
+		assert.equal(action("plan", "cat '*'"), "allow");
+	});
+
+	it("still names a file where bash expands the whole word: a name planted so that the value becomes a hidden file", () => {
+		// `dd if=./.e*` with a folder named `if=.` that holds `.env`: bash passes `if=./.env`, and dd reads the project's own.
+		for (const line of ["dd if=.env status=none", "dd if=./.e* status=none", "cd . && dd if=./.e* status=none", "env BASH_ENV=./.e* bash -c :"]) {
+			assert.equal(action("bypass", line), "deny", line);
+		}
+		// `dd if=*` with a file named `if=.env`, which may be made by the time the line runs: the
+		// value is then a name that starts with a dot, which a pattern at the start of a word never is.
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-values-"));
+		for (const name of [".env", "plain.txt"]) writeFileSync(path.join(directory, name), "x\n");
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+		const there = (command: string) => decide("bypass", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
+		assert.equal(there("cat *"), "allow");
+		assert.equal(there("dd if=* status=none"), "deny");
+		assert.equal(there("dd 'if=*' status=none"), "allow");
+	});
+
+	it("is no pattern either where the directory of the line is not known", () => {
+		// `cd -` after the line set where it leads. With one rule on a base name, a relative name is
+		// under it only if it is that name; a pattern may be any file; the value of a variable is neither.
+		const rules: RuleSet = { allow: [], ask: [], deny: parseRules(["read(**/.env)"]) };
+		const there = (command: string) => action("bypass", `export OLDPWD=sub; cd - >/dev/null && ${command}`, rules);
+		assert.equal(there("cat .env"), "deny");
+		assert.equal(there("cat ./d*"), "ask");
+		assert.equal(there("cat data.txt"), "allow");
+		assert.equal(there("DEBUG=* printenv DEBUG"), "allow");
+		assert.equal(there("DEBUG='*' printenv DEBUG"), "allow");
+		assert.equal(there("cat '*'"), "allow");
+	});
+});
+
+describe("a file command inside a script", () => {
+	it("gets an answer: the decision does not fail on mv or cp that stands in no word of the line", () => {
+		for (const line of ["bash -c 'cp data.txt copy.txt'", "sh -c 'mv sub sub2'", "env sh -c 'mv a b'", "timeout 5 bash -c 'cp -r src out'", "xargs sh -c 'mv x y'", "watch 'cp data.txt copy.txt'", "nice 'mv a b'"]) {
+			for (const mode of ["plan", "default", "acceptEdits", "auto", "bypass"] as const) assert.doesNotThrow(() => judge(mode, line), `${mode}: ${line}`);
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// What such a script moves is what the line moves: a directory above a rule on a path.
+		for (const line of ["bash -c 'mv deploy d2'", "watch 'mv deploy d2'", "su -c 'mv deploy d2'", "eval 'cp -r deploy d2'"]) assert.equal(action("bypass", line), "deny", line);
+	});
+});

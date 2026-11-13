@@ -25,6 +25,7 @@ import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
 import {
 	analyzeBash,
+	type BashAnalysis,
 	braceExpansions,
 	commandForms,
 	directorySearch,
@@ -37,6 +38,7 @@ import {
 	runsNothingElse,
 	scriptSegments,
 	UNKNOWN_GIT_SUBCOMMAND,
+	withItsScripts,
 } from "./bash-analysis.ts";
 import { namesAProgramGitStarts, programGitStarts, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
 import { expandWord, isInside, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
@@ -111,8 +113,12 @@ interface BashFacts {
 	plain: boolean;
 	/** Files the line redirects from or to. */
 	redirected: Location[];
-	/** The files the line redirects from or to that are named from the directory the command runs in. */
-	relativeRedirected: string[];
+	/** What the line names from the directory a command runs in: arguments, and what it redirects from or to. */
+	relative: string[];
+	/** Those of them bash expands as a pattern. */
+	relativePatterns: string[];
+	/** What the line moves or copies, and where to. */
+	transfers: { sources: Location[]; destination: Location[] }[];
 	/** Every location the line names. */
 	paths: Location[];
 	readOnly: boolean;
@@ -171,14 +177,16 @@ const MAX_TREE_ENTRIES = 2000;
 const MAX_DIRECTORIES = 16;
 
 /**
- * Where a shell word may lead from a directory: the place it names as written and, when it
- * holds a glob, every file the shell may expand it to. An expansion that cannot be listed
- * gives an unknown location and is told to `unlisted`: the word may then be any file.
+ * Where a shell word may lead from a directory: the place it names as written and, when bash
+ * expands it as a pattern, every file it may stand for. Whether bash does is the caller's to
+ * say: a word in quotes and the value of an assignment are the text they are. An expansion
+ * that cannot be listed gives an unknown location and is told to `unlisted`: the word may
+ * then be any file.
  */
-function locations(arg: string, cwd: string, home: string, hidden = false, unlisted?: () => void): Location[] {
+function locations(arg: string, cwd: string, home: string, pattern: boolean, hidden = false, unlisted?: () => void): Location[] {
 	// Every place the word may name: a tilde at its start has more than one reading.
 	const places = (word: string): Location[] => (shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => ({ lexical: path.resolve(written), physical: physicalPath(written) }));
-	if (!mayHoldAPattern(arg)) return places(arg);
+	if (!pattern || !mayHoldAPattern(arg)) return places(arg);
 	const expanded = expandWord(arg, cwd, home, hidden);
 	if (expanded === undefined) {
 		unlisted?.();
@@ -283,7 +291,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 	const setsStack = setsVariable(segments, "DIRSTACK");
 	// A search path a builtin was given by name holds a value that is not on the line; an option of bash may make `cd` read its operand as a variable.
 	const searchPathUnknown = setsVariable(segments, "CDPATH", true);
-	const readsOperandsOtherwise = segments.some((words) => words.some((word) => word === "shopt" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word)));
+	const readsOperandsOtherwise = segments.some((words) => words.some(setsAnOptionOfBash));
 	for (const words of segments) {
 		const forms = commandForms(words);
 		for (const form of forms) {
@@ -372,6 +380,8 @@ function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
 function transferOf(words: readonly string[], everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
 	if (!commandForms(words).some((form) => form[0] === "mv" || form[0] === "cp")) return undefined;
 	const at = words.findIndex((word) => /(?:^|\/)(?:mv|cp)$/.test(word));
+	// mv or cp inside a script the segment hands on: that script is a line of its own.
+	if (at < 0) return undefined;
 	const command = [words[at].slice(words[at].lastIndexOf("/") + 1), ...words.slice(at + 1)];
 	const operands = fileCommandOperands(command)?.operands ?? pathArguments(command);
 	if (operands.length < 2) return undefined;
@@ -443,6 +453,12 @@ function fromWhereItRuns(word: string): string[] {
 	return /^[/~]/.test(word) ? [] : [word];
 }
 
+/**
+ * A word by which a line may change an option of bash: the builtin, the variables a shell
+ * reads its options from when it starts, the option of a shell that sets one.
+ */
+const setsAnOptionOfBash = (word: string): boolean => word === "shopt" || word === "-O" || word === "+O" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word);
+
 /** Builtins that give a variable a value by its name: `read NAME`, `printf -v NAME`, `for NAME in`, a reference declared to it. */
 const SETS_BY_NAME = new Set(["read", "printf", "mapfile", "readarray", "for", "select", "declare", "typeset", "local", "export", "readonly", "unset", "getopts"]);
 
@@ -466,7 +482,7 @@ function setsVariable(segments: readonly (readonly string[])[], name: string, by
  * inside a word, is text.
  */
 function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: EngineEnv): boolean {
-	if (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;
+	if (analysis.unlistedBraces || analysis.unreadScripts || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;
 	const lineWords = analysis.segments.flat();
 	const sets = (name: string): boolean => setsVariable(analysis.segments, name);
 	// The parts of a word a tilde may start: the word, and after `=` each part between colons; and the words a brace expansion makes, which bash reads for a tilde after it has made them.
@@ -477,25 +493,43 @@ function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: En
 	if (tildes.some((part) => shellPaths(part, env.cwd, env.home) === undefined)) return true;
 	// nocaseglob, globstar, extglob: a pattern then stands for names that are not listed here,
 	// and an extended pattern is cut at its parenthesis before it is read as one.
-	const readsPatternsOtherwise = lineWords.some((word) => word === "shopt" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word)) || /globstar|nocaseglob|extglob/.test(process.env.BASHOPTS ?? "");
+	const readsPatternsOtherwise = lineWords.some(setsAnOptionOfBash) || /globstar|nocaseglob|extglob/.test(process.env.BASHOPTS ?? "");
 	return readsPatternsOtherwise && (analysis.globWords.length > 0 || analysis.opaque.includes("grouping"));
 }
 
+/**
+ * What a line does. A script it hands a shell is judged as if its commands were written on
+ * the line: the files it names, where it goes, what it moves and which repository git finds
+ * there are the line's own. What an allow rule and a mode are asked about stays the line as
+ * written, whose shell is no read-only command.
+ */
 function bashFacts(command: string, env: EngineEnv): BashFacts {
-	const analysis = analyzeBash(command);
+	const written = analyzeBash(command);
+	const facts = factsOf(written, env);
+	const whole = withItsScripts(written);
+	if (whole === written) return facts;
+	const { segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob } = facts;
+	return { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };
+}
+
+function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
-	const globs = new Set(analysis.globWords);
 	// A brace expansion is several words by the time anything else is read: a path, a
 	// directory to go to, what is moved. The line is not plain, and is judged on those words.
 	const braces = new Set(analysis.braceWords);
+	// The words bash expands as a pattern: those the analysis marked, and the words a brace
+	// expansion makes of one of them.
+	const globs = new Set(analysis.globWords.flatMap((word) => [word, ...(braces.has(word) ? (braceExpansions(word) ?? []) : [])]));
 	const asBashSplits = (words: readonly string[]): string[] => words.flatMap((word) => (braces.has(word) ? (braceExpansions(word) ?? [word]) : [word]));
 	const lineSegments = braces.size === 0 ? analysis.segments : analysis.segments.map(asBashSplits);
 	// A line that changes how bash expands a pattern, or a shell started with such a change:
-	// a pattern may then stand for the names that start with a dot too.
+	// a pattern may then stand for the names that start with a dot too. GLOBIGNORE is set as
+	// any other variable is: by an assignment or by a builtin given its name.
 	const hidden =
 		process.env.GLOBIGNORE !== undefined ||
 		/dotglob/.test(process.env.BASHOPTS ?? "") ||
-		analysis.segments.some((words) => words.some((word) => word === "shopt" || word === "set" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));
+		setsVariable(analysis.segments, "GLOBIGNORE") ||
+		analysis.segments.some((words) => words.some((word) => word === "set" || setsAnOptionOfBash(word)));
 	const directories = workingDirectories(lineSegments, env);
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
@@ -510,7 +544,15 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const noteUnlisted = () => {
 		unlistedPattern = true;
 	};
-	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden, noteUnlisted)));
+	// What bash expands as a pattern: a word the analysis marked, where no quote stands around
+	// the pattern, and a part of such a word (the value after `=`, what follows an option's
+	// letter): bash matches the whole word, and a name planted to match it gives the part any
+	// value the pattern allows, one that starts with a dot too.
+	const globWords = [...globs];
+	const partOfAPattern = (arg: string): boolean => globWords.some((word) => word.length > arg.length && word.endsWith(arg));
+	const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && (globs.has(arg) || partOfAPattern(arg));
+	const everywhere = (args: readonly string[], pattern: (arg: string) => boolean = isPattern): Location[] =>
+		args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted)));
 	const segments = lineSegments.map((words, index): SegmentFacts => {
 		// A pattern is the names it stands for in the directory the command runs in: on a line
 		// that goes somewhere else first, those are not the names listed from here.
@@ -536,8 +578,11 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 			relative: named.flatMap(fromWhereItRuns),
 		};
 	});
-	// Every file the line names in clear text: arguments, and what it redirects from or to.
-	const redirected = everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]));
+	// Every file the line names in clear text: arguments, and what it redirects from or to. The
+	// target of a redirection is not marked by the analysis: a pattern in it is taken for one.
+	const targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);
+	const redirected = everywhere(targets, mayHoldAPattern);
+	const relativeArguments = segments.flatMap((segment) => segment.relative);
 	// What the line runs: its commands, and the lines of a script it hands on.
 	const scripts = scriptSegments(analysis);
 	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
@@ -551,8 +596,10 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		opaque: analysis.opaque,
 		plain,
 		redirected,
-		relativeRedirected: asBashSplits([...analysis.redirections, ...analysis.inputs]).flatMap(fromWhereItRuns),
-		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home))],
+		relative: [...relativeArguments, ...targets.flatMap(fromWhereItRuns)],
+		relativePatterns: [...relativeArguments.filter(isPattern), ...targets.flatMap(fromWhereItRuns).filter(mayHoldAPattern)],
+		transfers: segments.flatMap((segment) => (segment.transfer === undefined ? [] : [segment.transfer])),
+		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
 		// not be what was judged. They are allowed only as a line of their own.
@@ -602,7 +649,7 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
 		// Moving or copying a directory that holds the rule's files takes them out of its reach;
 		// copying onto one puts other files in the place of the ones it protects from change.
 		const above = (candidate: Location) => isAboveRule(pattern, candidate, env);
-		return facts.segments.some(({ transfer }) => transfer !== undefined && (transfer.sources.some(above) || (write && transfer.destination.some(above))));
+		return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));
 	});
 }
 
@@ -613,13 +660,13 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
  */
 function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
 	if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;
-	const relative = [...facts.segments.flatMap((segment) => segment.relative), ...facts.relativeRedirected];
+	const patterns = new Set(facts.relativePatterns);
 	return rules.find((rule) => {
 		const pattern = rule.pattern;
 		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);
 		// A word that leads to a place this cannot name may be under any rule on a path. So may a
 		// pattern whose names cannot be listed, and one named from a directory that is not known.
-		return pattern !== undefined && applies && (facts.unknownPlace || facts.unlistedPattern || relative.some((arg) => mayHoldAPattern(arg) || pathRuleMayMatch(pattern, arg, env)));
+		return pattern !== undefined && applies && (facts.unknownPlace || facts.unlistedPattern || facts.relative.some((arg) => patterns.has(arg) || pathRuleMayMatch(pattern, arg, env)));
 	});
 }
 
@@ -761,7 +808,7 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
 
 	if (mutating) {
-		const candidates = target ? [target] : bash ? [...bash.paths, ...(bash.rewritesGitConfig ? locations(".git/config", env.cwd, env.home) : [])] : [];
+		const candidates = target ? [target] : bash ? [...bash.paths, ...(bash.rewritesGitConfig ? locations(".git/config", env.cwd, env.home, false) : [])] : [];
 		const protectedHit = touches(candidates, env.protectedPaths, env);
 		if (protectedHit) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };

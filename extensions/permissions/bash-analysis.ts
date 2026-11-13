@@ -35,6 +35,8 @@ export interface BashAnalysis {
 	braceWords: string[];
 	/** A brace expansion stands in a word that is quoted in part: what bash makes of it cannot be read off the word. */
 	unlistedBraces: boolean;
+	/** The line hands a shell a script, nested deeper than this reads: what that script names is not known. */
+	unreadScripts?: boolean;
 }
 
 /** Where bash ends a word. Only these: a no-break space or a carriage return is part of the word. */
@@ -77,6 +79,9 @@ export function analyzeBash(command: string): BashAnalysis {
 	let wordTilde = false;
 	let wordBrace = false;
 	let words: string[] = [];
+	/** Whether the command of the segment has been read, and whether it is a builtin that declares variables. */
+	let commandRead = false;
+	let declares = false;
 	let word = "";
 	let hasWord = false;
 	let wordHasGlob = false;
@@ -134,9 +139,16 @@ export function analyzeBash(command: string): BashAnalysis {
 			pending = undefined;
 		} else {
 			words.push(word);
+			// bash expands no pattern in an assignment: in front of the command, by itself, or given
+			// to a builtin that declares variables. A name written in quotes is no assignment.
+			const assigns = !wordQuoted && ASSIGNMENT.test(word) && (!commandRead || declares);
+			if (!commandRead && !assigns && (wordQuoted || !RESERVED.has(word))) {
+				commandRead = true;
+				declares = !wordQuoted && DECLARES.has(word);
+			}
 			// A `[` that nothing closes is the character itself: `[` and `[[` are commands. Any `]`
 			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
-			if (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1)) globWords.push(word);
+			if (!assigns && (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1))) globWords.push(word);
 		}
 		word = "";
 		hasWord = false;
@@ -157,6 +169,8 @@ export function analyzeBash(command: string): BashAnalysis {
 			piped.push(segmentPiped);
 		}
 		words = [];
+		commandRead = false;
+		declares = false;
 		segmentPiped = nextIsPiped;
 	};
 	const append = (char: string, unquoted: boolean) => {
@@ -1027,15 +1041,21 @@ export function directorySearch(words: readonly string[], piped: boolean): strin
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 const RESERVED = new Set(["!", "if", "then", "elif", "else", "do", "while", "until", "{"]);
+/** Builtins that declare variables: bash reads a `NAME=value` given to one as an assignment. */
+const DECLARES = new Set(["export", "declare", "typeset", "local", "readonly"]);
+/** Programs that read a command line as a script. */
+const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh"]);
 /** Programs that run the command given in their arguments. */
 const WRAPPERS = new Set([
+	...SHELLS,
 	"command", "builtin", "exec", "eval", "time", "coproc", "nohup", "env", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs",
-	"watch", "flock", "script", "npx", "bunx", "pnpx", "uvx", "node", "bun", "deno", "bash", "sh", "zsh", "dash", "taskset", "chrt", "prlimit", "unshare",
+	"watch", "flock", "script", "npx", "bunx", "pnpx", "uvx", "node", "bun", "deno", "taskset", "chrt", "prlimit", "unshare",
 	"strace", "ltrace", "numactl", "systemd-run", "chroot", "fakeroot", "su", "runuser", "sg", "unbuffer", "parallel", "firejail", "bwrap",
 ]);
 /** A rule names a command by its first words; a form keeps no more than this many. */
 const FORM_WORDS = 16;
-const HOLDS_A_COMMAND_LINE = /[ \t\n;|&]/;
+/** A word holds a command line when bash, reading it as one, would end a word inside it. */
+const HOLDS_A_COMMAND_LINE = WORD_END;
 
 const GIT_GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--attr-source"];
 /** How deep a command line inside a command line is read. Deeper, what it runs is unknown. */
@@ -1181,8 +1201,6 @@ export function runsNothingElse(words: readonly string[]): boolean {
 	return isReadOnlyInvocation(words) || isFileCommand(words);
 }
 
-const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish"]);
-
 /**
  * The command lines a here-document or a here-string holds, by how sure it is that they run.
  * With a shell anywhere on the line (as a command, behind a wrapper, in an alias, after
@@ -1193,13 +1211,71 @@ const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish"]);
 export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; possible: string[][] } {
 	const bodies = analysis.embedded.flatMap((body) => analyzeBash(body).segments);
 	if (bodies.length === 0) return { certain: [], possible: [] };
-	if (analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])))) return { certain: bodies, possible: [] };
+	if (feedsAShell(analysis)) return { certain: bodies, possible: [] };
 	const text = analysis.segments.every((words) => commandForms(words).length === 0 || takesItsInputForData(words));
 	if (text) return { certain: [], possible: [] };
 	// git hands what it is fed to an editor, and an editor runs whatever the keys it is fed make:
 	// text typed, then run, holds no line that reads as a command.
 	const editor = analysis.segments.some((words) => !takesItsInputForData(words) && possibleCommands(words).some((form) => form[0] === "git"));
 	return { certain: [], possible: editor ? [...bodies, [UNKNOWN_COMMAND]] : bodies };
+}
+
+/** Whether a shell stands among the commands a line may run: what the line feeds it is then a script. */
+function feedsAShell(analysis: BashAnalysis): boolean {
+	return analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])));
+}
+
+/**
+ * What is given a script among its own words: a shell, the builtin that runs its arguments
+ * as a line, and the programs that hand the command line they are given to a shell.
+ */
+const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "watch", "su", "runuser", "sg", "script", "flock", "parallel"]);
+/** An alias of git that starts with `!`: a line git hands a shell. */
+const SHELL_ALIAS = /^(?:-c)?alias\.[^=]+=!(.*)$/s;
+
+/**
+ * The command lines a line hands a shell for certain, as text: where a shell or `eval` is a
+ * word of a segment, each word that holds a command line; an alias of git that starts with
+ * `!`; and what the line feeds a shell. What a program that is no shell is given stays text:
+ * a message, a pattern to search for.
+ */
+export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
+	const scripts: string[] = [];
+	for (const words of analysis.segments) {
+		if (runsNothingElse(words)) continue;
+		const given = words.filter((word) => !ASSIGNMENT.test(word));
+		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)))) scripts.push(...given.filter((word) => HOLDS_A_COMMAND_LINE.test(word)));
+		if (given.some(isGitWord)) scripts.push(...given.flatMap((word) => SHELL_ALIAS.exec(word)?.[1] ?? []));
+	}
+	if (feedsAShell(analysis)) scripts.push(...analysis.embedded);
+	return scripts;
+}
+
+const isGitWord = (word: string): boolean => word === "git" || word.endsWith("/git");
+
+/**
+ * A line with the scripts it hands a shell, as if their commands were written on it: what
+ * they name, where they go and what they move are the line's own. Deeper than a command line
+ * inside a command line is read, the scripts are said to be unread.
+ */
+export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis {
+	const texts = scriptsHandedToAShell(analysis);
+	if (texts.length === 0) return analysis;
+	if (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };
+	const all = [analysis, ...texts.map((text) => withItsScripts(analyzeBash(text), depth + 1))];
+	return {
+		segments: all.flatMap((one) => one.segments),
+		piped: all.flatMap((one) => one.piped),
+		opaque: [...new Set(all.flatMap((one) => one.opaque))],
+		redirections: all.flatMap((one) => one.redirections),
+		inputs: all.flatMap((one) => one.inputs),
+		embedded: all.flatMap((one) => one.embedded),
+		globWords: all.flatMap((one) => one.globWords),
+		tildeWords: all.flatMap((one) => one.tildeWords),
+		braceWords: all.flatMap((one) => one.braceWords),
+		unlistedBraces: all.some((one) => one.unlistedBraces),
+		unreadScripts: all.some((one) => one.unreadScripts === true),
+	};
 }
 
 /** Subcommands of git that read what they are fed as a patch or an object, and run none of it. */

@@ -4470,5 +4470,225 @@
 		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;",
 		"replace": "if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;",
 		"expect": "are any file of the directory when they cannot be listed"
+	},
+	{
+		"name": "an assignment is a word bash expands a pattern in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const assigns = !wordQuoted && ASSIGNMENT.test(word) && (!commandRead || declares);",
+		"replace": "const assigns = false;",
+		"expect": "a variable set to a star is refused in no mode",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word written as name=value is an assignment wherever it stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const assigns = !wordQuoted && ASSIGNMENT.test(word) && (!commandRead || declares);",
+		"replace": "const assigns = !wordQuoted && ASSIGNMENT.test(word);",
+		"expect": "is an assignment for the real bash in the forms the analysis takes for one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name in quotes is an assignment",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const assigns = !wordQuoted && ASSIGNMENT.test(word) && (!commandRead || declares);",
+		"replace": "const assigns = ASSIGNMENT.test(word) && (!commandRead || declares);",
+		"expect": "is an assignment for the real bash in the forms the analysis takes for one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a builtin that declares, written in quotes, still declares",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "declares = !wordQuoted && DECLARES.has(word);",
+		"replace": "declares = DECLARES.has(word);",
+		"expect": "is an assignment for the real bash in the forms the analysis takes for one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word in quotes is a pattern as soon as it holds a star",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && (globs.has(arg) || partOfAPattern(arg));",
+		"replace": "const isPattern = (arg: string): boolean => mayHoldAPattern(arg);",
+		"expect": "a variable set to a star is refused in no mode",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the value of a pattern word is not a pattern",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && (globs.has(arg) || partOfAPattern(arg));",
+		"replace": "const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && globs.has(arg);",
+		"expect": "still names a file where bash expands the whole word",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the value of a pattern word never starts with a dot",
+		"file": "extensions/permissions/engine.ts",
+		"find": "pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted)",
+		"replace": "pattern(arg), hidden, noteUnlisted)",
+		"expect": "still names a file where bash expands the whole word",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a relative word that holds a star is a pattern where the directory is not known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "facts.relative.some((arg) => patterns.has(arg) || pathRuleMayMatch(pattern, arg, env))",
+		"replace": "facts.relative.some((arg) => mayHoldAPattern(arg) || pathRuleMayMatch(pattern, arg, env))",
+		"expect": "is no pattern either where the directory of the line is not known",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a script handed to a shell is not read for the files it names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const whole = withItsScripts(written);",
+		"replace": "const whole = written;",
+		"expect": "is held to the rules on paths as the same commands written on the line are",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a line with a script is judged for an allow rule on the commands of the script too",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };",
+		"replace": "return factsOf(whole, env);",
+		"expect": "leaves a rule that allows the line as written what it covered",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a program that reads is given is a script when a shell is named among it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (runsNothingElse(words)) continue;\n\t\tconst given = words.filter((word) => !ASSIGNMENT.test(word));",
+		"replace": "\t\tconst given = words.filter((word) => !ASSIGNMENT.test(word));",
+		"expect": "is not every text that names a file",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "only a shell is given a script among its words",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_ITS_WORDS = new Set([...SHELLS, \"eval\", \"watch\", \"su\", \"runuser\", \"sg\", \"script\", \"flock\", \"parallel\"]);",
+		"replace": "const RUNS_ITS_WORDS = new Set([...SHELLS]);",
+		"expect": "is held to the rules on paths as the same commands written on the line are",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an alias of git that starts a shell is not read as a script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (given.some(isGitWord)) scripts.push(...given.flatMap((word) => SHELL_ALIAS.exec(word)?.[1] ?? []));\n",
+		"replace": "",
+		"expect": "is held to the rules on paths as the same commands written on the line are",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a line feeds a shell is not read as a script for its files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (feedsAShell(analysis)) scripts.push(...analysis.embedded);\n\treturn scripts;",
+		"replace": "\treturn scripts;",
+		"expect": "is held to the rules on paths as the same commands written on the line are",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word holds a command line only where a blank or an operator of control stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const HOLDS_A_COMMAND_LINE = WORD_END;",
+		"replace": "const HOLDS_A_COMMAND_LINE = /[ \\t\\n;|&]/;",
+		"expect": "is a line for the rules on commands whatever separates its words",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a shell is no program that runs what it is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const WRAPPERS = new Set([\n\t...SHELLS,",
+		"replace": "const WRAPPERS = new Set([\n\t\"bash\", \"sh\", \"zsh\", \"dash\",",
+		"expect": "is a line for the rules on commands whatever separates its words",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "scripts deeper than is read are taken for none",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };",
+		"replace": "\tif (depth >= MAX_DEPTH) return analysis;",
+		"expect": "is said to be unread deeper than a command line inside a command line is read",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "scripts said to be unread lead nowhere unknown",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (analysis.unlistedBraces || analysis.unreadScripts || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;",
+		"replace": "if (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;",
+		"expect": "is said to be unread deeper than a command line inside a command line is read",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "mv or cp inside a script is looked up among the words of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t// mv or cp inside a script the segment hands on: that script is a line of its own.\n\tif (at < 0) return undefined;\n",
+		"replace": "",
+		"expect": "gets an answer: the decision does not fail on mv or cp",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "GLOBIGNORE is set only by a word that starts with its name and an equals sign",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tsetsVariable(analysis.segments, \"GLOBIGNORE\") ||\n",
+		"replace": "\t\tanalysis.segments.some((words) => words.some((word) => word.startsWith(\"GLOBIGNORE=\"))) ||\n",
+		"expect": "are listed however the line sets GLOBIGNORE",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a shell started with an option of its own reads patterns as this one does",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const setsAnOptionOfBash = (word: string): boolean => word === \"shopt\" || word === \"-O\" || word === \"+O\" || /^(?:BASHOPTS|SHELLOPTS)\\+?=/.test(word);",
+		"replace": "const setsAnOptionOfBash = (word: string): boolean => word === \"shopt\" || /^(?:BASHOPTS|SHELLOPTS)\\+?=/.test(word);",
+		"expect": "is read however deep it is handed on",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word a brace expansion makes of a pattern word is text",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const globs = new Set(analysis.globWords.flatMap((word) => [word, ...(braces.has(word) ? (braceExpansions(word) ?? []) : [])]));",
+		"replace": "const globs = new Set(analysis.globWords);",
+		"expect": "is closed by a bracket that a brace expansion brings behind it",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	}
 ]
