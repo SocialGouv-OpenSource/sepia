@@ -464,6 +464,10 @@ describe("what the seventh review round proved about the repository git finds", 
 		["with an empty HEAD", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), ""); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
 		["whose objects are a file", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "ref: refs/heads/main\n"); writeFileSync(path.join(decoy, "objects"), ""); mkdirSync(path.join(decoy, "refs")); }],
 		["whose HEAD is a link out of refs", (decoy) => { symlinkSync("elsewhere/main", path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		// git reads 255 bytes of HEAD, and asks whether objects and refs may be entered, not what they are.
+		["whose HEAD names its branch past what git reads of it", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), `ref:${" ".repeat(247)}refs/heads/main\n`); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["whose objects may not be entered", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "ref: refs/heads/main\n"); mkdirSync(path.join(decoy, "objects"), { mode: 0o644 }); mkdirSync(path.join(decoy, "refs")); }],
+		["whose refs may not be entered", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "ref: refs/heads/main\n"); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs"), { mode: 0o600 }); }],
 	];
 	for (const [what, make] of decoys) {
 		it(`is not the .git folder git itself passes over: one ${what}`, () => {
@@ -519,6 +523,37 @@ describe("what the seventh review round proved about the repository git finds", 
 		const found = discover(folder);
 		assert.ok(typeof found === "object" && realpathSync(found.gitDirectory) === realpathSync(path.join(evil, ".git")), JSON.stringify(found));
 		assert.equal(gitRunsOnlyItself(folder), false);
+	});
+
+	it("reads the text of a path as git reads it: a blank git keeps is part of the name", () => {
+		// A folder of hooks whose name ends with a blank that is none for git, and one with a tab in it, which git makes a space.
+		for (const [written, folder] of [["hooks\u00a0", "hooks\u00a0"], ["\u000bhooks", "\u000bhooks"], ["ho\toks", "ho oks"]]) {
+			const dir = project();
+			mkdirSync(path.join(dir, folder));
+			writeFileSync(path.join(dir, folder, "post-index-change"), "#!/bin/sh\ntouch PWNED\n", { mode: 0o755 });
+			writeFileSync(path.join(dir, ".git", "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = ${written}\n`);
+			// What git itself takes for the value, with the line end that closes its answer taken off and nothing else.
+			assert.equal(execFileSync("git", ["config", "core.hooksPath"], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } }).replace(/\n$/, ""), folder, JSON.stringify(written));
+			assert.notEqual(whatGitMayRun(dir), undefined, JSON.stringify(written));
+		}
+		// A work tree named with such a blank is another place.
+		const dir = project();
+		writeFileSync(path.join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ..\u00a0\n");
+		assert.notEqual(whatGitMayRun(dir), undefined);
+		// The directory a work tree shares: git takes off the line ends that close the file and nothing else.
+		const shared = project();
+		const own = path.join(shared, ".git", "worktrees", "w");
+		mkdirSync(own, { recursive: true });
+		writeFileSync(path.join(own, "HEAD"), "ref: refs/heads/main\n");
+		writeFileSync(path.join(own, "commondir"), "c \n");
+		// Without the blank this is the project's own repository; with it, a planted one.
+		symlinkSync(path.join(shared, ".git"), path.join(own, "c"));
+		plant(shared, path.join(".git", "worktrees", "w", "c "), RUNS.replace("bare = true", "bare = false"));
+		const folder = path.join(shared, "added");
+		mkdirSync(folder);
+		writeFileSync(path.join(folder, ".git"), `gitdir: ${own}\n`);
+		writeFileSync(path.join(own, "gitdir"), `${path.join(folder, ".git")}\n`);
+		assert.match(whatGitMayRun(folder) ?? "", /diff\.planted\.textconv/);
 	});
 
 	it("holds a repository git opens by the name of a submodule that is not checked out, and the ones inside it", () => {

@@ -22,7 +22,7 @@
  * to the kernel, which takes `..` after the links, never off the text.
  * The configuration of the user and of the system is the user's own and is not read here.
  */
-import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -149,20 +149,37 @@ function headIsValid(file: string): boolean {
 		const own = lstatSync(file);
 		if (own.isSymbolicLink()) return readlinkSync(file).startsWith("refs/");
 		if (!own.isFile()) return false;
-		const text = readFileSync(file, "latin1").slice(0, 256);
-		const ref = /^ref:[ \t]*(.*)/s.exec(text);
+		// git reads 255 bytes of it, and passes over its own blanks after `ref:`.
+		const text = readFileSync(file, "latin1").slice(0, 255);
+		const ref = /^ref:[ \t\n\r]*(.*)/s.exec(text);
 		return ref ? ref[1].startsWith("refs/") : /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?![0-9a-f])/.test(text);
 	} catch {
 		return false;
 	}
 }
 
+/** Whether the kernel lets this process enter a path, which is all git asks of the objects and the refs of a git directory. */
+function mayBeEntered(place: string): boolean {
+	try {
+		accessSync(place, constants.X_OK);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** The path a `commondir` file holds, as git takes it: the text but for the line ends that close the file. A blank is part of the name. */
+function sharedDirectoryIn(text: string | undefined): string | undefined {
+	return text?.replace(/[\r\n]+$/, "");
+}
+
 /** git's own test of a git directory: a valid HEAD, and directories of objects and of refs under the directory it shares. */
 function isGitDirectory(directory: string): boolean {
 	if (!headIsValid(`${directory}/HEAD`)) return false;
-	const shared = kind(`${directory}/commondir`) === "file" ? textOf(`${directory}/commondir`)?.trim() : undefined;
+	const shared = kind(`${directory}/commondir`) === "file" ? sharedDirectoryIn(textOf(`${directory}/commondir`)) : undefined;
 	const common = shared === undefined || shared === "" ? directory : from(directory, shared);
-	return kind(`${common}/objects`) === "directory" && kind(`${common}/refs`) === "directory";
+	// git asks whether it may enter them, not what they are.
+	return mayBeEntered(`${common}/objects`) && mayBeEntered(`${common}/refs`);
 }
 
 /**
@@ -248,6 +265,12 @@ export function isInertConfig(text: string): boolean {
 	return typeof places !== "string" && places.workTree === undefined;
 }
 
+/** A line of a configuration without the blanks git takes off its ends: a space, a tab, a carriage return. Any other blank is a character of the line. */
+const withoutGitBlanks = (line: string): string => line.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
+
+/** The value of a key that names a place, when it is one this reads as git does. */
+const PLAIN_PATH_VALUE = /^[A-Za-z0-9._/~+@%-]+(?: [A-Za-z0-9._/~+@%-]+)*$/;
+
 /**
  * The two places an inert configuration may name, which are then looked at: the folder of
  * hooks and the work tree. When the configuration is not inert, what in it is not known.
@@ -258,18 +281,18 @@ function placesNamedBy(text: string): { hooks?: string; workTree?: string } | st
 	let named = "";
 	const places: { hooks?: string; workTree?: string } = {};
 	for (const raw of text.split("\n")) {
-		let line = raw.trim();
+		let line = withoutGitBlanks(raw);
 		if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
 		if (line.endsWith("\\")) return "a value that goes on over the next line";
 		if (line.startsWith("[")) {
-			const header = /^\[\s*([A-Za-z0-9-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*(.*)$/.exec(line);
+			const header = /^\[[ \t]*([A-Za-z0-9-]+)(?:[ \t]+"((?:[^"\\]|\\.)*)")?[ \t]*\][ \t]*(.*)$/.exec(line);
 			if (!header) return "a section whose name cannot be read";
 			section = header[1].toLowerCase();
 			named = header[2] === undefined ? section : `${section}.${header[2]}`;
 			line = header[3];
 			if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
 		}
-		const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
+		const entry = /^([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=[ \t]*(.*))?$/.exec(line);
 		if (!entry) return "a line that cannot be read";
 		const key = entry[1].toLowerCase();
 		// Where the work tree is decides which files git reads: the key is taken, and its value checked by the caller.
@@ -278,7 +301,8 @@ function placesNamedBy(text: string): { hooks?: string; workTree?: string } | st
 		if (!place && (allowed === undefined || (allowed !== "any" && !allowed.has(key)))) return `${named}.${key}, which is not known to run nothing`;
 		if (place) {
 			const value = entry[2] ?? "";
-			if (value === "" || /["\\#;]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
+			// A path of ordinary characters, single spaces inside: what git makes of anything else (a quote, an escape, a tab, a blank of another kind) is not read here.
+			if (!PLAIN_PATH_VALUE.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
 			places[key === "hookspath" ? "hooks" : "workTree"] = value;
 		}
 	}
@@ -387,7 +411,7 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 	let common = gitDirectory;
 	const sharing = kind(path.join(gitDirectory, "commondir"));
 	if (sharing !== "missing") {
-		const pointer = sharing === "file" ? textOf(path.join(gitDirectory, "commondir"))?.trim() : undefined;
+		const pointer = sharing === "file" ? sharedDirectoryIn(textOf(path.join(gitDirectory, "commondir"))) : undefined;
 		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
 		if (shared === undefined) return "the git directory it shares is not under a .git";
 		common = shared;
@@ -492,9 +516,9 @@ function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefi
 function namesAProgramForACommandThatWrites(text: string): boolean {
 	let section = "";
 	for (const raw of text.split("\n")) {
-		let line = raw.trim();
+		let line = withoutGitBlanks(raw);
 		if (line.startsWith("[")) {
-			const header = /^\[\s*([A-Za-z0-9-]+)(?:\s+"(?:[^"\\]|\\.)*")?\s*\]\s*(.*)$/.exec(line);
+			const header = /^\[[ \t]*([A-Za-z0-9-]+)(?:[ \t]+"(?:[^"\\]|\\.)*")?[ \t]*\][ \t]*(.*)$/.exec(line);
 			// A header that cannot be read may be the section of such a key.
 			if (!header) return true;
 			section = header[1].toLowerCase();
@@ -519,7 +543,7 @@ export function namesAProgramGitStarts(directory: string): boolean {
 	if (gitDirectory === undefined) return true;
 	let common = gitDirectory;
 	if (kind(`${gitDirectory}/commondir`) !== "missing") {
-		const pointer = textOf(`${gitDirectory}/commondir`)?.trim();
+		const pointer = sharedDirectoryIn(textOf(`${gitDirectory}/commondir`));
 		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
 		if (shared === undefined) return true;
 		common = shared;

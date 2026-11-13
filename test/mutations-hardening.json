@@ -1939,7 +1939,7 @@
 	{
 		"name": "a folder of hooks written in a way this does not read is taken as written",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
+		"find": "\t\t\tif (!PLAIN_PATH_VALUE.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a folder of hooks written in quotes"
 	},
@@ -3435,15 +3435,15 @@
 	{
 		"name": "a git directory needs no refs",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return kind(`${common}/objects`) === \"directory\" && kind(`${common}/refs`) === \"directory\";",
-		"replace": "return kind(`${common}/objects`) === \"directory\";",
+		"find": "return mayBeEntered(`${common}/objects`) && mayBeEntered(`${common}/refs`);",
+		"replace": "return mayBeEntered(`${common}/objects`);",
 		"expect": "is not the .git folder git itself passes over: one without refs"
 	},
 	{
 		"name": "the objects of a git directory may be a file",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return kind(`${common}/objects`) === \"directory\" && kind(`${common}/refs`) === \"directory\";",
-		"replace": "return kind(`${common}/objects`) !== \"missing\" && kind(`${common}/refs`) === \"directory\";",
+		"find": "return mayBeEntered(`${common}/objects`) && mayBeEntered(`${common}/refs`);",
+		"replace": "return kind(`${common}/objects`) !== \"missing\" && mayBeEntered(`${common}/refs`);",
 		"expect": "is not the .git folder git itself passes over: one whose objects are a file"
 	},
 	{
@@ -3682,5 +3682,47 @@
 		"find": "at - open <= LONGEST_RANGE && ",
 		"replace": "",
 		"expect": "scans a long run of braces in linear time"
+	},
+	{
+		"name": "one byte more of HEAD is read than git reads",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "readFileSync(file, \"latin1\").slice(0, 255)",
+		"replace": "readFileSync(file, \"latin1\").slice(0, 256)",
+		"expect": "is not the .git folder git itself passes over: one whose HEAD names its branch past what git reads of it"
+	},
+	{
+		"name": "the objects of a git directory need only be a directory",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return mayBeEntered(`${common}/objects`) && mayBeEntered(`${common}/refs`);",
+		"replace": "return kind(`${common}/objects`) === \"directory\" && mayBeEntered(`${common}/refs`);",
+		"expect": "is not the .git folder git itself passes over: one whose objects may not be entered"
+	},
+	{
+		"name": "the refs of a git directory need only be a directory",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return mayBeEntered(`${common}/objects`) && mayBeEntered(`${common}/refs`);",
+		"replace": "return mayBeEntered(`${common}/objects`) && kind(`${common}/refs`) === \"directory\";",
+		"expect": "is not the .git folder git itself passes over: one whose refs may not be entered"
+	},
+	{
+		"name": "a blank of any kind ends a line of a configuration",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "line.replace(/^[ \\t\\r]+|[ \\t\\r]+$/g, \"\")",
+		"replace": "line.trim()",
+		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
+	},
+	{
+		"name": "a tab is a character of the place a configuration names",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (!PLAIN_PATH_VALUE.test(value)) return",
+		"replace": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return",
+		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
+	},
+	{
+		"name": "the directory a work tree shares is read without the blanks at its ends",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return text?.replace(/[\\r\\n]+$/, \"\");",
+		"replace": "return text?.trim();",
+		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
 	}
 ]
