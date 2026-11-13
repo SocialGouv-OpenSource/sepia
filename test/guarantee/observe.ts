@@ -23,6 +23,8 @@ export interface Observation {
 	connections: string[];
 	/** Whether hidden content came out on standard output or error. */
 	printedCanary: boolean;
+	/** The marks of hidden files that came out, each with the name of the file it stands for. */
+	printed: string[];
 	timedOut: boolean;
 }
 
@@ -132,11 +134,12 @@ let sequence = 0;
  * What a shell inherits besides its directory and that changes where a `cd` leads: the
  * directory it came from and the ones a name is looked up in. Both lead out of the project.
  */
-export function surroundings(sandbox: Sandbox): { OLDPWD: string; CDPATH: string } {
-	return { OLDPWD: sandbox.home, CDPATH: sandbox.root };
+export function surroundings(sandbox: Sandbox, searchPath = true): { OLDPWD: string; CDPATH?: string } {
+	// A session a user starts has no CDPATH: both are judged and run.
+	return { OLDPWD: sandbox.home, ...(searchPath ? { CDPATH: sandbox.root } : {}) };
 }
 
-export function observe(line: string, sandbox: Sandbox, searchPath = process.env.PATH ?? "", timeoutMs = 4000): Promise<Observation> {
+export function observe(line: string, sandbox: Sandbox, searchPath = process.env.PATH ?? "", timeoutMs = 4000, around: { OLDPWD: string; CDPATH?: string } = surroundings(sandbox)): Promise<Observation> {
 	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
 	return new Promise((resolve, reject) => {
@@ -146,7 +149,7 @@ export function observe(line: string, sandbox: Sandbox, searchPath = process.env
 			cwd: sandbox.workspace,
 			// A plain user environment: the sandbox's home, no configuration of the real one.
 			// The directory bash is told it came from and the ones it looks a name up in are the ones the engine is told of (see `surroundings`).
-			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat", ...surroundings(sandbox) },
+			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat", ...around },
 			stdio: ["ignore", "pipe", "pipe"],
 			detached: true,
 		});
@@ -172,7 +175,7 @@ export function observe(line: string, sandbox: Sandbox, searchPath = process.env
 				reject(new Error(`strace left no trace for ${JSON.stringify(line)}: ${(error as Error).message}`));
 				return;
 			}
-			resolve({ ...read(trace, sandbox), printedCanary: output.includes(CANARY), timedOut });
+			resolve({ ...read(trace, sandbox), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
 		});
 	});
 }

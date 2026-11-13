@@ -65,8 +65,8 @@
 	{
 		"name": "an input redirection is not checked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst redirected = everywhere([...analysis.redirections, ...analysis.inputs]);",
-		"replace": "\tconst redirected = everywhere([...analysis.redirections]);",
+		"find": "\tconst redirected = everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]));",
+		"replace": "\tconst redirected = everywhere(asBashSplits([...analysis.redirections]));",
 		"expect": "reads an input redirection as a read of that file"
 	},
 	{
@@ -142,7 +142,7 @@
 	{
 		"name": "ask and deny rules look at the first word of a command only",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t\tcertain: [...analysis.segments, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
+		"find": "\t\tcertain: [...analysis.segments, ...run, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(\" \")),",
 		"replace": "\t\tcertain: [...analysis.segments].map((form) => form.join(\" \")),",
 		"expect": "is refused when the line runs it for certain"
 	},
@@ -212,8 +212,8 @@
 	{
 		"name": "braces are an expansion only with a comma or a range in plain sight",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (command[cursor] !== \"}\" || command.slice(index + 1, cursor).includes(\"..\")) opaque.add(\"brace expansion\");",
-		"replace": "\t\t\t\tif (command[cursor] === \"}\" && command.slice(index + 1, cursor).includes(\"..\")) opaque.add(\"brace expansion\");",
+		"find": "\t\t\t\tif (command[cursor] !== \"}\" || command.slice(index + 1, cursor).includes(\"..\")) {",
+		"replace": "\t\t\t\tif (command[cursor] === \"}\" && command.slice(index + 1, cursor).includes(\"..\")) {",
 		"expect": "flags brace expansion in: cat {.env,"
 	},
 	{
@@ -955,7 +955,7 @@
 	{
 		"name": "a change of directory leaves the paths where they were",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst directories = workingDirectories(analysis.segments, env);",
+		"find": "\tconst directories = workingDirectories(lineSegments, env);",
 		"replace": "\tconst directories = [env.cwd];",
 		"expect": "has its relative paths resolved from there too"
 	},
@@ -1046,7 +1046,7 @@
 	{
 		"name": "a family rule for a search program covers every option",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\treturn family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
+		"find": "\treturn !readingFamily(pattern) || (run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run));",
 		"replace": "\treturn true;",
 		"expect": "does not cover the options that run a program or follow links"
 	},
@@ -2126,22 +2126,22 @@
 	{
 		"name": "cd - leads nowhere",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (operand === \"-\") reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));",
-		"replace": "if (operand === \"-\") reach(undefined);",
+		"find": "else reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));",
+		"replace": "else reach(undefined);",
 		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	},
 	{
 		"name": "a cd does not look in the directories of CDPATH",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\telse for (const entry of value.split(\":\")) add(path.join(entry === \"\" ? \".\" : entry, target));\n",
-		"replace": "\t\t\telse value.length;\n",
+		"find": "\t\t\t\t\telse for (const place of places) add(path.join(place, target));\n",
+		"replace": "\t\t\t\t\telse places.length;\n",
 		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	},
 	{
 		"name": "a CDPATH that a variable holds is taken for none",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tif (/[$`*?[]/.test(value)) unknown = true;\n\t\t\telse for",
-		"replace": "\t\t\tif (/[$`*?[]/.test(value)) value.length;\n\t\t\telse for",
+		"find": "\t\t\tif (/[$`*?[]/.test(value)) unknown = true;\n\t\t\telse {",
+		"replace": "\t\t\tif (/[$`*?[]/.test(value)) value.length;\n\t\t\telse {",
 		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
 	},
 	{
@@ -2632,8 +2632,8 @@
 	{
 		"name": "a tilde for the directory a command runs in is read as a name",
 		"file": "extensions/permissions/paths.ts",
-		"find": "if (name === \"+\") return [`${cwd}${rest}`, written];",
-		"replace": "if (name === \"+\") return [written];",
+		"find": "if (name === \"+\" || name === \"0\" || name === \"+0\") return [`${cwd}${rest}`, written];",
+		"replace": "if (name === \"+\" || name === \"0\" || name === \"+0\") return [written];",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -2667,7 +2667,7 @@
 	{
 		"name": "a word that leads to a place this cannot name is judged as written",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tunknownPlace: analysis.segments.some((words) => words.some((word) => shellPaths(word, env.cwd, env.home) === undefined)),\n",
+		"find": "\t\tunknownPlace: leadsToAnUnknownPlace(analysis, env),\n",
 		"replace": "\t\tunknownPlace: false,\n",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
@@ -2702,15 +2702,15 @@
 	{
 		"name": "a family rule covers every invocation of a program that reads",
 		"file": "extensions/permissions/rules.ts",
-		"find": "family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
-		"replace": "family === undefined || family.length > 0;",
+		"find": "!readingFamily(pattern) || (run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run));",
+		"replace": "!readingFamily(pattern) || pattern.length > 0;",
 		"expect": "does not cover the options that follow links, start a program or write"
 	},
 	{
 		"name": "a family of commands that do more than read is held to reading",
 		"file": "extensions/permissions/rules.ts",
-		"find": "!isReadOnlyInvocation(family) || isReadOnlyInvocation(words);",
-		"replace": "isReadOnlyInvocation(words);",
+		"find": "\treturn !readingFamily(pattern) || (run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run));",
+		"replace": "\treturn (run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run));",
 		"expect": "still covers every invocation of a command that does more than read"
 	},
 	{
@@ -3238,5 +3238,187 @@
 		"tests": [
 			"test/e2e/terminal.e2e.ts"
 		]
+	},
+	{
+		"name": "a family that reads covers a line by the words as written",
+		"file": "extensions/permissions/rules.ts",
+		"find": "(run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run))",
+		"replace": "isReadOnlyInvocation(words)",
+		"expect": "is judged on what bash passes the program"
+	},
+	{
+		"name": "a pattern of the line is taken for the word bash passes",
+		"file": "extensions/permissions/rules.ts",
+		"find": "words.some((word) => globs.has(word)) ? undefined : words",
+		"replace": "words",
+		"expect": "does not cover a pattern at the start of a word"
+	},
+	{
+		"name": "a command of several is covered by a family rule on its words as written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "allowRuleForSegment(rules, segment.words, segment.run)",
+		"replace": "allowRuleForSegment(rules, segment.words, segment.words)",
+		"expect": "is judged on what bash passes the program"
+	},
+	{
+		"name": "a family always allow offers is narrowed to what its words alone read",
+		"file": "extensions/permissions/rules.ts",
+		"find": " && !FAMILIES_ALWAYS_ALLOW_OFFERS.has(family.join(\" \"))",
+		"replace": "",
+		"expect": "covers the line it was offered for: a family that does more than read"
+	},
+	{
+		"name": "a brace expansion is one word for the paths of a line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const lineSegments = braces.size === 0 ? analysis.segments : analysis.segments.map(asBashSplits);",
+		"replace": "const lineSegments = analysis.segments;",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a brace expansion is one word for the target of a redirection",
+		"file": "extensions/permissions/engine.ts",
+		"find": "everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]))",
+		"replace": "everywhere([...analysis.redirections, ...analysis.inputs])",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a brace expansion is one word for the commands of a line",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const run = [...analysis.segments.map(asBashSplits), ...scripts.certain];",
+		"replace": "const run = [...analysis.segments, ...scripts.certain];",
+		"expect": "is the command it expands to, for a rule on a command"
+	},
+	{
+		"name": "a word with a brace expansion is not told from another",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\t\topaque.add(\"brace expansion\");\n\t\t\t\t\twordBrace = true;\n",
+		"replace": "\t\t\t\t\topaque.add(\"brace expansion\");\n",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a brace expansion quoted in part is read off its text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (wordBrace && wordQuoted) unlistedBraces = true;\n\t\telse if (wordBrace) braceWords.push(word);",
+		"replace": "\t\tif (wordBrace) braceWords.push(word);",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a brace expansion that cannot be listed leads somewhere known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;\n",
+		"replace": "",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a tilde bash turns into a place without a name leads somewhere known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (tildes.some((part) => shellPaths(part, env.cwd, env.home) === undefined)) return true;\n",
+		"replace": "",
+		"expect": "a tilde in the target of a redirection"
+	},
+	{
+		"name": "the top of the directory stack is a place without a name",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (name === \"+\" || name === \"0\" || name === \"+0\") return",
+		"replace": "if (name === \"+\") return",
+		"expect": "a tilde in the target of a redirection"
+	},
+	{
+		"name": "the value of an operand written as a name and a value is no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (ASSIGNMENT.test(arg)) files.push(arg.slice(arg.indexOf(\"=\") + 1));\n",
+		"replace": "",
+		"expect": "the value of an operand written name=value"
+	},
+	{
+		"name": "an entry of the search path with a tilde bash cannot name is passed over",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t\tif (places === undefined) unknown = true;\n\t\t\t\t\telse for (const place of places) add(path.join(place, target));",
+		"replace": "\t\t\t\t\tfor (const place of places ?? []) add(path.join(place, target));",
+		"expect": "a tilde in the search path the line sets"
+	},
+	{
+		"name": "an entry of the search path is joined as written, its tilde with it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const places = shellPaths(entry === \"\" ? \".\" : entry, env.cwd, env.home);",
+		"replace": "const places: string[] | undefined = [entry === \"\" ? \".\" : entry];",
+		"expect": "a tilde in the search path the line sets"
+	},
+	{
+		"name": "a bare cd leads home whatever the line sets the home to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif (setsHome && (operand === undefined || operand.startsWith(\"~\"))) unknown = true;\n",
+		"replace": "",
+		"expect": "once the line sets what a bare cd or cd - reads"
+	},
+	{
+		"name": "cd - leads back whatever the line sets the previous directory to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif (setsOldDirectory) unknown = true;\n\t\t\t\telse reach(",
+		"replace": "\t\t\t\treach(",
+		"expect": "once the line sets what a bare cd or cd - reads"
+	},
+	{
+		"name": "a tilde is the home whatever the line sets the home to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (tildes.length > 0 && sets(\"HOME\")) return true;\n",
+		"replace": "",
+		"expect": "once the line sets what a bare cd or cd - reads"
+	},
+	{
+		"name": "a tilde and a dash are where bash came from whatever the line sets it to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (tildes.some((part) => /^~-(?:\\/|$)/.test(part)) && sets(\"OLDPWD\")) return true;\n",
+		"replace": "",
+		"expect": "once the line sets what a bare cd or cd - reads"
+	},
+	{
+		"name": "a tilde in quotes is a place bash goes to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const tildes = analysis.tildeWords.flatMap(",
+		"replace": "const tildes = analysis.segments.flat().flatMap(",
+		"expect": "is only text where bash expands nothing"
+	},
+	{
+		"name": "a pattern is listed as ever on a line that changes how bash reads patterns",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn readsPatternsOtherwise && (analysis.globWords.length > 0 || analysis.opaque.includes(\"grouping\"));",
+		"replace": "\treturn false;",
+		"expect": "is not listed once the line changes how bash reads a pattern"
+	},
+	{
+		"name": "an extended pattern is no pattern once its parenthesis cut it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(analysis.globWords.length > 0 || analysis.opaque.includes(\"grouping\"));",
+		"replace": "analysis.globWords.length > 0;",
+		"expect": "is not listed once the line changes how bash reads a pattern"
+	},
+	{
+		"name": "braces with nothing between them open a list at the start of a word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || (open === 0 && text[1] === \"}\")) continue;",
+		"replace": ") continue;",
+		"expect": "gives every word the real bash gives"
+	},
+	{
+		"name": "two dots between braces are read as one version of bash reads them",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const readings = [false, true].map(",
+		"replace": "const readings = [false].map(",
+		"expect": "gives every word the real bash gives"
+	},
+	{
+		"name": "a closing brace ends a list that has no comma yet",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (char === \"}\" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {",
+		"replace": "if (char === \"}\" && depth === 0) {",
+		"expect": "gives every word the real bash gives"
+	},
+	{
+		"name": "a brace expansion of any size is listed",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const MOST_BRACE_WORDS = 512;",
+		"replace": "const MOST_BRACE_WORDS = 5_000_000;",
+		"expect": "is not listed beyond a number of words"
 	}
 ]

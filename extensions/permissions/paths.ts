@@ -72,7 +72,7 @@ function ownAccount(): { username: string; homedir: string } | undefined {
 /**
  * The absolute paths a shell word may name, as written: `.` and `..` are kept, because the
  * kernel applies them after following links. A tilde at its start is what bash makes of it:
- * `~` the home directory, `~+` the directory the command runs in, `~-` the one bash came
+ * `~` the home directory, `~+`, `~0` and `~+0` the directory the command runs in, `~-` the one bash came
  * from (the one it was started with, or one the line has been in, which is some directory a
  * command of the line runs in), `~name` the home of that user. A word reaches this without
  * its quotes, so the path it names when the tilde was quoted is one of them too. Undefined
@@ -85,7 +85,8 @@ export function shellPaths(word: string, cwd: string, home: string): string[] | 
 	if (!tilde) return [written];
 	const [, name, rest = ""] = tilde;
 	if (name === "") return [`${home}${rest}`];
-	if (name === "+") return [`${cwd}${rest}`, written];
+	// `~+`, and the top of the directory stack, are the directory the command runs in.
+	if (name === "+" || name === "0" || name === "+0") return [`${cwd}${rest}`, written];
 	if (name === "-") return [...(process.env.OLDPWD === undefined ? [] : [`${process.env.OLDPWD}${rest}`]), `${cwd}${rest}`, written];
 	const own = ownAccount();
 	return own !== undefined && name === own.username ? [`${own.homedir}${rest}`, written] : undefined;

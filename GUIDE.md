@@ -260,8 +260,10 @@ commande qui lance un agent avec des permissions plus larges (`--permission-mode
 « Toujours autoriser » enregistre la ligne exacte. Il ne propose une règle de famille que
 pour les lanceurs de build et de test (`npm run`, `npm test`, `make`, `task`, `pytest`,
 `cargo build`, `go test`…) et les sous-commandes git courantes (`git add`, `git commit`,
-`git checkout`…). Une règle plus large (`bash(sed:*)`) s'écrit à la main, en connaissance de
-cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
+`git checkout`…). La règle proposée couvre la ligne pour laquelle elle l'a été : une de ces
+familles vaut pour toute commande qui commence par ses mots (`bash(git branch:*)` couvre
+`git branch -d ancienne`). Une règle plus large (`bash(sed:*)`) s'écrit à la main, en
+connaissance de cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
 
 Un projet peut ajouter des règles `deny` et `ask` dans `.pi/claw/permissions.json`. Il ne peut
 rien autoriser, ni changer le mode ou le classifieur : un dépôt ne s'accorde pas de droits.
@@ -318,6 +320,10 @@ projet, y compris pour une commande qui n'ouvre rien (`echo ~/.ssh/*` liste un d
 glob placé en début de mot (`*.md`, `?x`) te revient toujours : il peut désigner, maintenant
 ou au moment où la commande s'exécute, un fichier dont le nom commence par un tiret, que le
 programme lirait comme une option. Écris `./*.md` ou `src/*.md` : ceux-là restent libres.
+Cela vaut aussi sous une règle `allow` de famille sur un programme qui lit (`bash(grep:*)`,
+`bash(rg:*)`, `bash(ls:*)`…) : elle est jugée sur les mots que bash passe au programme, pas
+sur le motif écrit. `grep -n mot *` te revient donc malgré la règle, comme `uniq sub/*` si
+le motif désigne deux fichiers (le second serait écrit) ; `grep -n mot ./*` reste libre.
 De même, ce qui suit les liens en parcourant un dossier (`du -L`, `find -L`, `ls -LR`) te
 revient : un lien du projet peut mener ailleurs.
 
@@ -392,8 +398,17 @@ un processus :
   au dossier qui contient le lien) et comme le noyau le ferait ; `cd -`, `popd`, un `cd`
   vers un motif (`cd sr*`) et `CDPATH` mènent à des dossiers connus, et un tilde en début
   de mot est lu comme bash le lit (`~+` le dossier courant, `~-` celui d'avant, `~toi` ton
-  dossier personnel). Un tilde que pi-claw ne sait pas nommer (`~autre/…`, `~2/…`) te vaut
-  une question dès qu'une règle `deny` porte sur un chemin, dans tous les modes. Quand le dossier ne
+  dossier personnel, `~0` le dossier courant), y compris dans la cible d'une redirection
+  (`cat < ~/…`), dans la valeur d'un opérande écrit `nom=valeur` (`dd if=~/…`) et dans un
+  `CDPATH` posé sur la ligne. Des accolades comptent pour chacun des mots que bash en tire
+  (`cat {.env,}` nomme `.env`, `cd {dossier,}` y va, `{pi,} auth` lance `pi auth`). Un tilde
+  entre guillemets, ou ailleurs qu'en début de mot, n'est que du texte (`grep '~>' fichier`).
+  Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
+  `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
+  (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
+  mots, un tilde ou un `cd` sans dossier sur une ligne qui change `HOME`, un `cd -` ou un
+  `~-` sur une ligne qui change `OLDPWD`, un glob sur une ligne qui change la façon dont
+  bash lit les globs (`shopt`, `BASHOPTS`). Quand le dossier ne
   peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
   dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
   une règle `deny`, dans tous les modes. Un `cd` vers une variable (`cd "$DOSSIER"`) n'est

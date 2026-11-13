@@ -81,8 +81,8 @@ export const mutations = [
 	{
 		name: "an allow rule needs to match only one command of a line",
 		file: rules,
-		find: `segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words))`,
-		replace: `segments.length > 0 && segments.some((words) => allowPatternCovers(pattern, words))`,
+		find: "segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words, ",
+		replace: "segments.length > 0 && segments.some((words) => allowPatternCovers(pattern, words, ",
 		expect: "must cover every command of a compound line",
 	},
 	{

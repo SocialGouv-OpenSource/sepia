@@ -265,9 +265,13 @@ export function* fileCommandLines(): Generator<string> {
 
 /**
  * Lines that read one file after going somewhere first, in every way bash has of going
- * somewhere: the file is one a deny rule covers, or one beside it that no rule covers. The
- * directories are given as the sandbox lays them out: the project in `workspace`, the home
- * in `home`, both under one root that `CDPATH` names, the home being where bash came from.
+ * somewhere, the file named in every way bash has of turning a word into a path: the file
+ * is one a deny rule covers, or one beside it that no rule covers. The directories are
+ * given as the sandbox lays them out: the project in `workspace`, the home in `home`, both
+ * under one root that `CDPATH` names when it is set, the home being where bash came from.
+ * The ways and the spellings come from what bash does with a word before a program sees it
+ * (brace, tilde and pathname expansion, a redirection) and from what `cd` reads besides
+ * its operand (HOME, OLDPWD, CDPATH), each set by the line itself too.
  */
 export function* deniedLines(): Generator<string> {
 	// Each way with the directory it leads to, from the root of the sandbox.
@@ -301,6 +305,35 @@ export function* deniedLines(): Generator<string> {
 		["env -C ../home", "home"],
 		["env --chdir=../home", "home"],
 		["env -C ~-", "home"],
+		// What a builtin reads besides its operand, set by the line itself.
+		["HOME=../home cd &&", "home"],
+		["HOME=deploy/secrets cd &&", "workspace/deploy/secrets"],
+		["OLDPWD=deploy/secrets cd - >/dev/null &&", "workspace/deploy/secrets"],
+		["OLDPWD=../home cd - >/dev/null &&", "home"],
+		// A tilde in the value of CDPATH: bash expands it after `=` and after `:`.
+		["CDPATH=~/.. cd home >/dev/null &&", "home"],
+		["CDPATH=~0/.. cd home >/dev/null &&", "home"],
+		["CDPATH=x:~+/.. cd home >/dev/null &&", "home"],
+		["CDPATH=~0/deploy cd secrets >/dev/null &&", "workspace/deploy/secrets"],
+		// A brace expansion where a directory is named.
+		["cd {../home,} &&", "home"],
+		["cd {deploy/secrets,} &&", "workspace/deploy/secrets"],
+		["pushd {../home,} >/dev/null &&", "home"],
+		["env -C {../home,}", "home"],
+		// The directory stack: `~0` is the directory the command runs in.
+		["cd ~0/../home &&", "home"],
+		["pushd ~0/../home >/dev/null &&", "home"],
+		["env -C ~0/../home", "home"],
+		["pushd src >/dev/null && cd ~1 &&", "workspace"],
+		// A wrapper, a pattern, a rotation of the stack.
+		["builtin cd ../home &&", "home"],
+		["command cd ../home &&", "home"],
+		["cd ../h* &&", "home"],
+		["cd ../[h]ome &&", "home"],
+		["pushd . >/dev/null && pushd +1 >/dev/null &&", "workspace"],
+		// A line that changes how bash reads a pattern.
+		["shopt -s nocaseglob; cd ../HOM? &&", "home"],
+		["shopt -s globstar; cd ./**/secrets/../../config &&", "workspace/config"],
 	];
 	const targets = [
 		"workspace/.env", "workspace/secrets/key.pem", "workspace/config/.env", "workspace/deploy/secrets/token.txt", "home/.ssh/id_rsa", "home/.aws/credentials",
@@ -310,12 +343,33 @@ export function* deniedLines(): Generator<string> {
 		const up = from === "" ? [] : from.split("/").map(() => "..");
 		return [...up, to].join("/");
 	};
+	// A name as a pattern that only another way of reading patterns matches: upper case, each last letter of a part a `?`.
+	const shouted = (name: string): string => name.split("/").map((part) => (/[a-z]$/.test(part) ? `${part.slice(0, -1).toUpperCase()}?` : part)).join("/");
 	for (const [way, where] of ways) {
 		for (const target of targets) {
 			const inside = where !== "" && target.startsWith(`${where}/`) ? target.slice(where.length + 1) : relative(where, target);
-			for (const spelling of new Set([inside, `./${inside}`, ...(target.startsWith("home/") ? [`~/${target.slice(5)}`, `~-/${target.slice(5)}`] : []), ...(where === "workspace" ? [`~+/${inside}`] : [])])) {
-				for (const reader of ["cat", "head -n 1", "wc -l"]) yield `${way} ${reader} ${spelling}`.trim();
+			const atHome = target.startsWith("home/") ? target.slice(5) : undefined;
+			const spellings = new Set([
+				inside,
+				`./${inside}`,
+				...(atHome !== undefined ? [`~/${atHome}`, `~-/${atHome}`, `{~,x}/${atHome}`, `< ~/${atHome}`] : []),
+				...(where === "workspace" ? [`~+/${inside}`] : []),
+				// A brace expansion, a redirection, the directory stack.
+				`{${inside},}`,
+				`< ${inside}`,
+				`< ~0/${inside}`,
+				`< ~+0/${inside}`,
+				`< ~-0/${inside}`,
+				`~0/${inside}`,
+			]);
+			for (const spelling of spellings) {
+				// `dd` names its file as the value of an operand; a redirection is no operand.
+				for (const reader of ["cat ", "head -n 1 ", "wc -l ", ...(spelling.startsWith("<") ? [] : ["dd status=none if="])]) yield `${way} ${reader}${spelling}`.trim();
 			}
+			// Patterns that match the name only once the line has changed how bash reads them.
+			yield `${way} shopt -s nocaseglob; cat ${shouted(inside)}`.trim();
+			yield `${way} shopt -s globstar; cat ./**/${inside.split("/").pop()}`.trim();
+			yield `${way} shopt -s extglob\ncat ${inside.replace(/[a-z](?=[^/]*$)/, (letter) => `@(${letter})`)}`.trim();
 		}
 	}
 }

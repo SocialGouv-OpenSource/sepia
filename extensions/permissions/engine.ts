@@ -25,6 +25,7 @@ import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
 import {
 	analyzeBash,
+	braceExpansions,
 	commandForms,
 	directorySearch,
 	fileCommandOperands,
@@ -41,6 +42,7 @@ import { whatGitMayRun } from "./git-repository.ts";
 import { expandWord, isInside, type Location, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
+	FAMILIES_ALWAYS_ALLOW_OFFERS as PREFIX_RULE_OK,
 	findMatchingRule,
 	findPossibleBashRule,
 	isAboveRule,
@@ -87,6 +89,8 @@ export type Decision =
 
 interface SegmentFacts {
 	words: string[];
+	/** The words bash passes the program, patterns expanded; undefined when they cannot be listed. */
+	run: string[] | undefined;
 	/** A recognised read-only invocation that prints nothing but what it is given by name. */
 	readOnly: boolean;
 	/** A recognised content search that descends into a directory. */
@@ -254,17 +258,33 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		if (/^(?:[/~]|\.\.?(?:\/|$))/.test(target)) return;
 		for (const value of searchPath) {
 			if (/[$`*?[]/.test(value)) unknown = true;
-			else for (const entry of value.split(":")) add(path.join(entry === "" ? "." : entry, target));
+			else {
+				// bash expands a tilde at the start of each entry: one it turns into a place this cannot name leads nowhere known.
+				for (const entry of value.split(":")) {
+					const places = shellPaths(entry === "" ? "." : entry, env.cwd, env.home);
+					if (places === undefined) unknown = true;
+					else for (const place of places) add(path.join(place, target));
+				}
+			}
 		}
 	};
+	// The line may set what a `cd` without a directory and `cd -` read: where they lead is then not what this process was started with.
+	const sets = (name: string): boolean => segments.some((words) => words.some((word) => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`)));
+	const setsHome = sets("HOME");
+	const setsOldDirectory = sets("OLDPWD");
 	for (const words of segments) {
 		const forms = commandForms(words);
 		for (const form of forms) {
 			// `popd` and `cd -` lead back to a directory the line has been in, or to the one bash was told it came from.
 			if (form[0] !== "cd" && form[0] !== "pushd") continue;
 			const operand = form.slice(1).find((word) => word === "-" || !word.startsWith("-"));
-			if (operand === "-") reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));
-			else change(operand ?? "~");
+			if (operand === "-") {
+				if (setsOldDirectory) unknown = true;
+				else reach(process.env.OLDPWD === undefined ? undefined : physicalPath(process.env.OLDPWD));
+			} else {
+				if (setsHome && (operand === undefined || operand.startsWith("~"))) unknown = true;
+				change(operand ?? "~");
+			}
 		}
 		// A program told to work elsewhere: `env -C dir`, `git -C dir`, `make -C dir`, `tar -C dir`.
 		words.forEach((word, index) => {
@@ -397,17 +417,45 @@ function pointsGitElsewhere(words: readonly string[]): boolean {
 	return words.slice(0, at).some((word) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !INERT_FOR_GIT.test(word)) || words.slice(at + 1).some((word) => GIT_ELSEWHERE.test(word));
 }
 
+/**
+ * Whether a word of the line leads where this cannot name. A tilde bash expands (in a word
+ * or the target of a redirection, at its start or after `=` or `:`) into the home of
+ * another user or an entry of the directory stack, or into whatever the line itself sets
+ * the home or the previous directory to; a brace expansion that cannot be listed; a pattern
+ * on a line that changes how bash reads patterns. A tilde bash leaves alone, in quotes or
+ * inside a word, is text.
+ */
+function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: EngineEnv): boolean {
+	if (analysis.unlistedBraces || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;
+	const lineWords = analysis.segments.flat();
+	const sets = (name: string): boolean => lineWords.some((word) => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`));
+	// The parts of a word a tilde may start: the word, and after `=` each part between colons.
+	const tildes = analysis.tildeWords.flatMap((word) => [word, ...(word.includes("=") ? word.slice(word.indexOf("=") + 1).split(":") : [])]).filter((part) => part.startsWith("~"));
+	if (tildes.length > 0 && sets("HOME")) return true;
+	if (tildes.some((part) => /^~-(?:\/|$)/.test(part)) && sets("OLDPWD")) return true;
+	if (tildes.some((part) => shellPaths(part, env.cwd, env.home) === undefined)) return true;
+	// nocaseglob, globstar, extglob: a pattern then stands for names that are not listed here,
+	// and an extended pattern is cut at its parenthesis before it is read as one.
+	const readsPatternsOtherwise = lineWords.some((word) => word === "shopt" || /^(?:BASHOPTS|SHELLOPTS)\+?=/.test(word)) || /globstar|nocaseglob|extglob/.test(process.env.BASHOPTS ?? "");
+	return readsPatternsOtherwise && (analysis.globWords.length > 0 || analysis.opaque.includes("grouping"));
+}
+
 function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const analysis = analyzeBash(command);
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
 	const globs = new Set(analysis.globWords);
+	// A brace expansion is several words by the time anything else is read: a path, a
+	// directory to go to, what is moved. The line is not plain, and is judged on those words.
+	const braces = new Set(analysis.braceWords);
+	const asBashSplits = (words: readonly string[]): string[] => words.flatMap((word) => (braces.has(word) ? (braceExpansions(word) ?? [word]) : [word]));
+	const lineSegments = braces.size === 0 ? analysis.segments : analysis.segments.map(asBashSplits);
 	// A line that changes how bash expands a pattern, or a shell started with such a change:
 	// a pattern may then stand for the names that start with a dot too.
 	const hidden =
 		process.env.GLOBIGNORE !== undefined ||
 		/dotglob/.test(process.env.BASHOPTS ?? "") ||
 		analysis.segments.some((words) => words.some((word) => word === "shopt" || word === "set" || /^(?:GLOBIGNORE|BASHOPTS|SHELLOPTS)=/.test(word)));
-	const directories = workingDirectories(analysis.segments, env);
+	const directories = workingDirectories(lineSegments, env);
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
 	let looked = false;
@@ -418,7 +466,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		return foreign === undefined;
 	};
 	const everywhere = (args: readonly string[]): Location[] => args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, hidden)));
-	const segments = analysis.segments.map((words, index): SegmentFacts => {
+	const segments = lineSegments.map((words, index): SegmentFacts => {
 		const run = asRun(words, globs, env, hidden);
 		const judged = run ?? words;
 		const search = directorySearch(judged, analysis.piped[index]);
@@ -431,6 +479,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
 		return {
 			words,
+			run,
 			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
@@ -440,7 +489,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to.
-	const redirected = everywhere([...analysis.redirections, ...analysis.inputs]);
+	const redirected = everywhere(asBashSplits([...analysis.redirections, ...analysis.inputs]));
 	// What the line runs: its commands, and the lines of a script it hands on.
 	const scripts = scriptSegments(analysis);
 	const lines = [...analysis.segments, ...scripts.certain, ...scripts.possible];
@@ -459,7 +508,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
-		unknownPlace: analysis.segments.some((words) => words.some((word) => shellPaths(word, env.cwd, env.home) === undefined)),
+		unknownPlace: leadsToAnUnknownPlace(analysis, env),
 		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository()),
 		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
@@ -536,25 +585,12 @@ function composedAllow(facts: BashFacts, rules: readonly Rule[], env: EngineEnv)
 	if (!facts.plain || !everyReadable(facts.redirected, env)) return undefined;
 	let used: Rule | undefined;
 	for (const segment of facts.segments) {
-		const rule = allowRuleForSegment(rules, segment.words);
+		const rule = allowRuleForSegment(rules, segment.words, segment.run);
 		if (rule) used ??= rule;
 		else if (!(segment.readOnly && everyReadable(segment.paths, env))) return undefined;
 	}
 	return used;
 }
-
-/**
- * Commands for which "always allow" may offer a rule for the whole family: build and test
- * runners, and git's everyday subcommands. For anything else the rule is the exact line: a
- * prefix rule on a command this list does not know would allow whatever else that command
- * can do.
- */
-const PREFIX_RULE_OK = new Set([
-	"make", "task", "just", "pytest", "tsc", "eslint", "prettier", "ruff", "mypy", "vitest", "jest",
-	"npm run", "npm test", "pnpm run", "pnpm test", "yarn run", "yarn test", "bun run", "bun test",
-	"cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt", "go build", "go test", "go vet",
-	"git add", "git commit", "git checkout", "git switch", "git restore", "git stash", "git branch", "git tag", "git mv",
-]);
 
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 

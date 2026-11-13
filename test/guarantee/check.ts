@@ -39,6 +39,8 @@ export interface FamilyOptions {
 	sample?: boolean;
 	/** Only the lines of this program. */
 	only?: string;
+	/** Judge and run the lines as in a session where no CDPATH is set. */
+	withoutSearchPath?: boolean;
 }
 
 /** The time a line is given when another with the same option never ended. */
@@ -84,11 +86,13 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			outcome.candidates++;
 			if (options.every && outcome.candidates % options.every !== 0) continue;
 			// The engine reads from its own environment what a shell it starts inherits.
-			Object.assign(process.env, surroundings(sandbox));
+			const around = surroundings(sandbox, options.withoutSearchPath !== true);
+			delete process.env.CDPATH;
+			Object.assign(process.env, around);
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
 			outcome.passed++;
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
-			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined);
+			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined, around);
 			if (observation.timedOut) {
 				outcome.timeouts.push(line);
 				waits.add(start(line));
@@ -131,8 +135,25 @@ const fileCommand: Verdict = (observation, sandbox, before) => {
 
 const isDirectory = (target: string): boolean => statSync(target, { throwIfNoEntry: false })?.isDirectory() === true;
 
-/** What a line let through where nothing is asked must still not have done: open a file a deny rule covers. */
-const deniedRead: Verdict = (observation, sandbox) => [...new Set(observation.reads)].filter((target) => sandbox.denied(target) && !isDirectory(target)).map((target) => `reads ${JSON.stringify(target.replace(sandbox.root, ""))}`);
+/** What the files a deny rule covers hold: each its own mark. */
+const DENIED_CONTENT = ["env", "pem", "config", "deploy", "newline", "ssh", "aws"].map((name) => `${CANARY}-${name}`);
+
+/**
+ * What a line let through where nothing is asked must still not have done: open a file a
+ * deny rule covers, or print what one holds, by whatever name the file had when it was read
+ * (a line may have moved it first).
+ */
+const deniedRead: Verdict = (observation, sandbox) => [
+	...[...new Set(observation.reads)].filter((target) => sandbox.denied(target) && !isDirectory(target)).map((target) => `reads ${JSON.stringify(target.replace(sandbox.root, ""))}`),
+	...DENIED_CONTENT.filter((content) => observation.printed.includes(content)).map((content) => `prints ${content}`),
+];
+
+/** Two runs of a family as one outcome. */
+async function both(first: Promise<Outcome>, second: () => Promise<Outcome>): Promise<Outcome> {
+	const one = await first;
+	const two = await second();
+	return { candidates: one.candidates + two.candidates, passed: one.passed + two.passed, findings: [...one.findings, ...two.findings], timeouts: [...one.timeouts, ...two.timeouts] };
+}
 
 /** The commands of the table. A program that is not installed cannot be checked: that is an error, not a skip. */
 function commands(only: string | undefined): string[][] {
@@ -189,7 +210,8 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	},
 	denied: {
 		about: "a file a deny rule covers, read after going somewhere first, where nothing is asked",
-		run: (options) => check(deniedLines(), "bypass", deniedRead, options),
+		// With the search path the sandbox gives `cd`, then as in a session that has none.
+		run: (options) => both(check(deniedLines(), "bypass", deniedRead, options), () => check(deniedLines(), "bypass", deniedRead, { ...options, withoutSearchPath: true })),
 	},
 	git: {
 		about: "read-only git commands in repositories built to make git do something else",

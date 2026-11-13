@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import {
 	analyzeBash,
+	braceExpansions,
 	commandForms,
 	configuresGitByEnvironment,
 	isReadOnlyInvocation,
@@ -257,6 +258,8 @@ interface AnalysedCommand {
 	possible: string[];
 	/** Commands whose last arguments come from an input rather than from the line. */
 	openEnded: string[];
+	/** The words that hold an unquoted pattern, which bash replaces by the file names it stands for. */
+	globs: ReadonlySet<string>;
 	/** The line runs a git alias whose value is not on it. */
 	unknownGit: boolean;
 	/** The line runs something nested too deep to be read. */
@@ -270,7 +273,10 @@ function analysed(command: string): AnalysedCommand {
 	if (lastAnalysed?.command === command) return lastAnalysed.value;
 	const analysis = analyzeBash(command);
 	const scripts = scriptSegments(analysis);
-	const run = [...analysis.segments, ...scripts.certain];
+	// A brace expansion is several words by the time bash looks for a command: `{pi,} auth` runs `pi auth`.
+	const braces = new Set(analysis.braceWords);
+	const asBashSplits = (words: string[]): string[] => (words.some((word) => braces.has(word)) ? words.flatMap((word) => (braces.has(word) ? (braceExpansions(word) ?? [word]) : [word])) : words);
+	const run = [...analysis.segments.map(asBashSplits), ...scripts.certain];
 	const lines = [...run, ...scripts.possible];
 	const forms = lines.flatMap((words) => possibleCommands(words));
 	// git told through its environment where to find its configuration: what it runs is unknown.
@@ -278,7 +284,8 @@ function analysed(command: string): AnalysedCommand {
 	const value: AnalysedCommand = {
 		opaque: analysis.opaque,
 		segments: analysis.segments,
-		certain: [...analysis.segments, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(" ")),
+		certain: [...analysis.segments, ...run, ...run.flatMap((words) => commandForms(words))].map((form) => form.join(" ")),
+		globs: new Set(analysis.globWords),
 		possible: forms.map((form) => form.join(" ")),
 		openEnded: lines.flatMap(openEndedCommands).map((form) => form.join(" ")),
 		unknownGit: forms.some((form) => form[0] === "git" && form[1] === UNKNOWN_GIT_SUBCOMMAND),
@@ -289,16 +296,41 @@ function analysed(command: string): AnalysedCommand {
 }
 
 /**
- * Whether an allow pattern covers one simple command. A rule for a family of commands that
- * read (`rg:*`, `du:*`, `git log:*`: the family alone is a read-only invocation) covers what
- * the read-only grammar of the program accepts, anywhere: not the options that start a
- * program, write, or follow links out of a directory. A family that does more than read
- * (`git commit:*`, `make:*`) is every command that starts with its words.
+ * Commands for which "always allow" may offer a rule for the whole family: build and test
+ * runners, and git's everyday subcommands. For anything else the rule is the exact line: a
+ * prefix rule on a command this list does not know would allow whatever else that command
+ * can do. Such a family does more than read, whatever its words alone do (`git branch`
+ * lists, `git branch -d` deletes): the rule offered for a line of it covers that line.
  */
-function allowPatternCovers(pattern: string, words: readonly string[]): boolean {
+export const FAMILIES_ALWAYS_ALLOW_OFFERS: ReadonlySet<string> = new Set([
+	"make", "task", "just", "pytest", "tsc", "eslint", "prettier", "ruff", "mypy", "vitest", "jest",
+	"npm run", "npm test", "pnpm run", "pnpm test", "yarn run", "yarn test", "bun run", "bun test",
+	"cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt", "go build", "go test", "go vet",
+	"git add", "git commit", "git checkout", "git switch", "git restore", "git stash", "git branch", "git tag", "git mv",
+]);
+
+/**
+ * Whether a pattern is a rule for a family of commands that only read (`rg:*`, `du:*`,
+ * `git log:*`): the family alone is a read-only invocation, and it is none of the families
+ * "always allow" offers for a command that changes something.
+ */
+function readingFamily(pattern: string): boolean {
+	if (!pattern.endsWith(":*")) return false;
+	const family = pattern.slice(0, -2).trim().split(/ +/);
+	return isReadOnlyInvocation(family) && !FAMILIES_ALWAYS_ALLOW_OFFERS.has(family.join(" "));
+}
+
+/**
+ * Whether an allow pattern covers one simple command. A rule for a family of commands that
+ * read covers what the read-only grammar of the program accepts, anywhere: not the options
+ * that start a program, write, or follow links out of a directory. The grammar is asked of
+ * the words as written and of the words bash passes (`run`): a pattern on the line is the
+ * file names it stands for, one of which may be named like an option. A family that does
+ * more than read (`git commit:*`, `make:*`) is every command that starts with its words.
+ */
+function allowPatternCovers(pattern: string, words: readonly string[], run: readonly string[] | undefined): boolean {
 	if (!bashPatternMatches(pattern, words.join(" "))) return false;
-	const family = pattern.endsWith(":*") ? pattern.slice(0, -2).trim().split(/ +/) : undefined;
-	return family === undefined || !isReadOnlyInvocation(family) || isReadOnlyInvocation(words);
+	return !readingFamily(pattern) || (run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run));
 }
 
 /**
@@ -311,10 +343,13 @@ function allowPatternCovers(pattern: string, words: readonly string[]): boolean 
 function bashRuleMatches(pattern: string | undefined, command: string, how: "allow" | "certain" | "possible"): boolean {
 	if (pattern === undefined) return how !== "possible";
 	const whole = command.trim();
-	const { opaque, segments, certain, possible, openEnded, unknownGit, unknown } = analysed(command);
+	const { opaque, segments, certain, possible, openEnded, unknownGit, unknown, globs } = analysed(command);
 	if (how === "allow") {
 		if (pattern === whole) return true;
-		return opaque.length === 0 && segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words));
+		// What a pattern of the line stands for is known where the files are: there a command
+		// with one is judged on the words bash passes it (`allowRuleForSegment`). Without one
+		// bash passes the words as written.
+		return opaque.length === 0 && segments.length > 0 && segments.every((words) => allowPatternCovers(pattern, words, words.some((word) => globs.has(word)) ? undefined : words));
 	}
 	if (how === "certain") return [whole, ...certain].some((text) => bashPatternMatches(pattern, text));
 	if (unknown || (unknownGit && /^git(?:[ :]|$)/.test(pattern))) return true;
@@ -325,8 +360,8 @@ function bashRuleMatches(pattern: string | undefined, command: string, how: "all
 }
 
 /** The allow rule that covers one simple command of a line. */
-export function allowRuleForSegment(rules: readonly Rule[], words: readonly string[]): Rule | undefined {
-	return rules.find((rule) => rule.tool === "bash" && (rule.pattern === undefined || allowPatternCovers(rule.pattern, words)));
+export function allowRuleForSegment(rules: readonly Rule[], words: readonly string[], run: readonly string[] | undefined): Rule | undefined {
+	return rules.find((rule) => rule.tool === "bash" && (rule.pattern === undefined || allowPatternCovers(rule.pattern, words, run)));
 }
 
 /**

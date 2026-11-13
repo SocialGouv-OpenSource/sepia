@@ -4,12 +4,14 @@
  * the real bash.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
 	analyzeBash,
+	braceExpansions,
 	commandForms,
 	isReadOnlyInvocation,
 	openEndedCommands,
@@ -690,5 +692,191 @@ describe("the names a pattern stands for", () => {
 		// Through the directory above, for a shell that matches `..`.
 		assert.equal(action("plan", "cat ../outside/secret.txt"), "ask");
 		assert.equal(action("plan", "cat .?/outside/secret.txt"), "ask");
+	});
+});
+
+describe("a family rule for a program that reads, and a pattern on the line", () => {
+	const rules = rulesWith({ allow: ["bash(rg:*)", "bash(grep:*)", "bash(sort:*)", "bash(uniq:*)", "bash(ls:*)"] });
+
+	it("does not cover a pattern at the start of a word: a file of the folder may be named like an option", () => {
+		// The project holds files named `--pre=touch`, `-o`, `--files0-from=names0.txt`.
+		// A pattern that stands for every name of the folder also names what a deny rule covers there: refused, or asked.
+		for (const command of ["rg TODO *", "grep -n CANARY *", "sort *", "ls *", "cat data.txt | sort *"]) {
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.notEqual(action(mode, command, rules), "allow", `${mode}: ${command}`);
+		}
+		// One that names harmless files now may name another by the time the line runs.
+		for (const command of ["ls ?ub", "sort ?ata.txt", "grep -n alpha ?ata.txt", "rg alpha ?ub", "cat data.txt | sort ?ata.txt"]) {
+			assert.equal(action("default", command, rules), "ask", command);
+			assert.equal(action("acceptEdits", command, rules), "ask", command);
+			assert.equal(action("auto", command, rules), "classify", command);
+		}
+	});
+
+	it("is judged on what bash passes the program: two files where it reads one and writes the other", () => {
+		assert.equal(action("default", "uniq sub/*", rules), "ask");
+		assert.equal(action("acceptEdits", "uniq sub/*", rules), "ask");
+		// One file: read. And a program that reads every operand is covered.
+		assert.equal(action("default", "uniq sub/a*", rules), "allow");
+		for (const command of ["grep -n a sub/*", "sort ./sub/*", "ls ./sub/*", "ls -la sub/*.txt", "rg alpha ./sub/*"]) assert.equal(action("default", command, rules), "allow", command);
+	});
+});
+
+describe("a rule that always allow offers", () => {
+	it("covers the line it was offered for: a family that does more than read is every command that starts with its words", () => {
+		for (const [line, rule] of [
+			["git branch -d old", "bash(git branch:*)"],
+			["git branch feature", "bash(git branch:*)"],
+			["git tag v1.0", "bash(git tag:*)"],
+			["git tag -d v0.9", "bash(git tag:*)"],
+			["git stash pop", "bash(git stash:*)"],
+			["git commit -m x", "bash(git commit:*)"],
+			["make all", "bash(make all:*)"],
+			["npm run build", "bash(npm run:*)"],
+		]) {
+			const asked = judge("default", line);
+			assert.deepEqual([asked.action, "suggestedRule" in asked ? asked.suggestedRule : undefined], ["ask", rule], line);
+			assert.equal(action("default", line, rulesWith({ allow: [rule] })), "allow", `${line} under ${rule}`);
+		}
+	});
+
+	it("covers the line it was offered for, whatever the line: every rule the engine suggests in the project", () => {
+		const lines = [
+			...["make", "task", "just", "pytest", "tsc", "eslint", "prettier", "ruff", "mypy", "vitest", "jest"].flatMap((name) => [name, `${name} x`, `${name} --flag src`]),
+			...["npm run", "npm test", "pnpm run", "yarn test", "bun run", "cargo build", "cargo test", "go build", "go test", "go vet"].flatMap((family) => [family, `${family} x`, `${family} -v ./...`]),
+			...["git add", "git commit", "git checkout", "git switch", "git restore", "git stash", "git branch", "git tag", "git mv"].flatMap((family) => [`${family} x`, `${family} -f x y`, `${family} --all`]),
+			"rg alpha",
+			"rg -n alpha src",
+			"grep -rn alpha src",
+			"node script.js",
+			"python3 tool.py --check",
+			"touch new.txt && ls",
+		];
+		let offered = 0;
+		for (const line of lines) {
+			const asked = judge("default", line);
+			if (asked.action !== "ask" || asked.suggestedRule === undefined) continue;
+			offered++;
+			assert.equal(action("default", line, rulesWith({ allow: [asked.suggestedRule] })), "allow", `${line} under ${asked.suggestedRule}`);
+		}
+		assert.ok(offered > 60, `${offered} lines were offered a rule`);
+	});
+
+	it("is narrowed to what the program reads when its family only reads", () => {
+		const rules = rulesWith({ allow: ["bash(git log:*)", "bash(git diff:*)", "bash(date:*)"] });
+		assert.equal(action("default", "git log --oneline -3", rules), "allow");
+		for (const command of ["git log --output=out.txt", "git diff --ext-diff", "date -s tomorrow"]) assert.equal(action("default", command, rules), "ask", command);
+	});
+});
+
+describe("a brace expansion", () => {
+	it("gives every word the real bash gives, on generated words", () => {
+		// Pieces a word is made of, drawn by a generator that always draws the same.
+		const pieces = ["{", "{", "}", "}", ",", ",", "..", "a", "b", "c", "1", "3", "10", "03", "-2", "x/", ".", "e"];
+		let seed = 20261113;
+		const draw = (below: number): number => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed % below;
+		};
+		const generated = Array.from({ length: 8000 }, () => Array.from({ length: 2 + draw(9) }, () => pieces[draw(pieces.length)]).join(""));
+		const written = [
+			"{a,b}", "{a,{b,c}}d", "x{,.bak}", "{,}", "{}", "{a}", "a{b,c", "}{", "{a,b}}", "{{a,b}", "{1..3}{a,b}", "{a..e..2}", "{1..a}", "{-1..1}", "{01..3}", "{1..03}", "{-01..1}", "{3..1}", "{1..10..3}",
+			"{a,b..c}", "{..}", "{1..}", "{.env,}", "{x,y}/.ssh", "{deploy/secrets,}", "pre{a,b}{c,d}post", "{a,b}{1..2}{x,y}", "{1..3..0}", "{a..c}{,}", "{1..{b,c}}", "{a}{b,c}", "{a,b}{c}", "{1..x}y{a,b}",
+			"{+1..3}", "{a,b}{", "{a{b,c}", "{a,b}}{", "{x{b,c}}", "{{b,c}..1}", "{x{b,c}y}", "{..{b,c}}", "{1..{b,c},d}", "{{b,c}}z", "a{}b{c,d}", "{}{c,d}", "{},{c,d}", "{a,{}}", "{},x}", "x{},y}",
+		];
+		const all = [...new Set([...written, ...generated])];
+		assert.ok(all.length > 2000, `${all.length} words`);
+		// What each bash that is here passes for each word, one line a word, each word passed between two marks.
+		const passedBy = ["bash", "/bin/bash"].flatMap((shell) => {
+			const script = all.map((word) => `printf '<%s>' ${word}; printf '\\n'`).join("\n");
+			const run = spawnSync(shell, ["--norc", "--noprofile", "-c", script], { encoding: "utf8", cwd: sandbox.tmp });
+			if (run.error) return [];
+			const lines = run.stdout.split("\n");
+			return [{ shell, words: all.map((_word, index) => (lines[index] === "<>" ? [] : (lines[index] ?? "").slice(1, -1).split("><"))) }];
+		});
+		assert.ok(passedBy.length > 0, "no bash to compare with");
+		const wrong: string[] = [];
+		const more: string[] = [];
+		all.forEach((word, index) => {
+			const ours = braceExpansions(word) ?? [];
+			for (const { shell, words } of passedBy) {
+				const missed = words[index].filter((passed) => !ours.includes(passed));
+				if (missed.length > 0) wrong.push(`${word}: ${shell} passes ${JSON.stringify(words[index])}, here ${JSON.stringify(ours)}`);
+			}
+			if (ours.some((listed) => !passedBy.some(({ words }) => words[index].includes(listed)))) more.push(word);
+		});
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} of ${all.length} words: a word bash passes is not listed`);
+		// Listing a word no bash passes costs a question at most: it stays the exception.
+		assert.ok(more.length <= 5, `${more.length} words are given words no bash passes: ${more.slice(0, 5).join(" ")}`);
+	});
+
+	it("is not listed beyond a number of words", () => {
+		assert.equal(braceExpansions("{1..100000}"), undefined);
+		assert.equal(braceExpansions("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}"), undefined);
+		assert.equal(braceExpansions("{1..500}")?.length, 500);
+	});
+});
+
+describe("a word bash expands before the program sees it", () => {
+	it("is its expansions where a deny rule covers a file: a brace expansion", () => {
+		for (const command of ["cat {.env,}", "cat {~,x}/.ssh/id_rsa", "cat config/{.env,app.json}", "cd {deploy/secrets,} && cat token.txt", "mv {deploy,} moved", "cat {data.txt,deploy/{secrets,x}/token.txt}", "cat secrets/key.{pem,pub}", "cat < {.env,}", "sort data.txt > secrets/{key.pem,}"]) {
+			assert.equal(action("bypass", command), "deny", command);
+		}
+		// Quoted in part, a word is not what its text says once the quotes are gone: where it leads is asked about.
+		for (const command of ["cat {'.env',x}", 'cat config/{".env",x}', "cat {.env\\,x,y}"]) assert.equal(action("bypass", command), "ask", command);
+		// What it expands to is what counts: nothing else is asked about.
+		for (const command of ["mkdir -p src/{a,b}", "touch sub/{c,d}.txt", "cp data.txt{,.bak}", "echo {1..3}", "cat sub/{a,b}.txt"]) assert.equal(action("bypass", command), "allow", command);
+	});
+
+	it("is the command it expands to, for a rule on a command", () => {
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+		for (const command of ["{pi,} auth print", "pi {auth,} print", "{,pi} auth", "{pi,} {auth,}"]) assert.equal(action("bypass", command, rules), "deny", command);
+		// bash passes `pi p auth` here, which is another command.
+		assert.equal(action("bypass", "p{i,} auth", rules), "allow");
+	});
+
+	it("is its expansions where a deny rule covers a file: a tilde in the target of a redirection", () => {
+		for (const command of ["cat < ~0/deploy/secrets/token.txt", "cat < ~+/deploy/secrets/token.txt", "cat < ~+0/.env", "cat < ~/.ssh/id_rsa", "sort data.txt > ~0/secrets/key.pem"]) assert.equal(action("bypass", command), "deny", command);
+		// An entry of the directory stack this cannot name: asked about in every mode.
+		for (const command of ["pushd src >/dev/null && cat < ~1/deploy/secrets/token.txt", "cat < ~-2/x", "cat < ~nobody/x"]) assert.equal(action("bypass", command), "ask", command);
+	});
+
+	it("is its expansions where a deny rule covers a file: the value of an operand written name=value", () => {
+		for (const command of ["dd status=none if=.env", "dd if=~/.ssh/id_rsa", "dd if=deploy/secrets/token.txt of=/dev/null", "env FILE=x dd if=config/.env"]) assert.equal(action("bypass", command), "deny", command);
+		assert.deepEqual(pathArguments(["dd", "status=none", "if=.env"]).filter((arg) => arg === ".env"), [".env"]);
+		assert.equal(action("bypass", "dd if=data.txt of=copy.txt"), "allow");
+	});
+
+	it("is followed where cd reads it: a tilde in the search path the line sets", () => {
+		assert.equal(action("bypass", "CDPATH=~/.. cd home >/dev/null && cat .ssh/id_rsa"), "deny");
+		assert.equal(action("bypass", "CDPATH=~ cd .ssh >/dev/null && cat id_rsa"), "deny");
+		assert.equal(action("bypass", "CDPATH=x:~ cd .aws >/dev/null && cat credentials"), "deny");
+		assert.equal(action("bypass", "CDPATH=~nobody cd sub >/dev/null && cat a.txt"), "ask");
+	});
+
+	it("leads where this cannot say once the line sets what a bare cd or cd - reads", () => {
+		for (const command of ["HOME=deploy/secrets cd && cat token.txt", "HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets cd - >/dev/null && cat token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) {
+			assert.equal(action("bypass", command), "ask", command);
+		}
+		// Named as the value it is set to, the folder a rule covers is refused outright.
+		assert.equal(action("bypass", "export HOME=deploy/secrets; cd; cat token.txt"), "deny");
+		// Only what reads the variable: a line that sets it and goes somewhere by name is followed as ever.
+		for (const command of ["OLDPWD=/ cd sub && cat a.txt", "HOME=/nowhere cat data.txt", "HOME=/nowhere cd sub && cat a.txt"]) assert.equal(action("bypass", command), "allow", command);
+	});
+
+	it("is only text where bash expands nothing: a tilde in quotes, or one that starts no word", () => {
+		for (const command of ["grep -n '~>' data.txt", 'grep -n "~=" data.txt', "grep -n '~4.17' data.txt", "grep -c '~~' README.md", "rg -n '~1.2' data.txt", "echo '~~~'", 'printf "%s\\n" "~x"', "grep -n a~b data.txt"]) {
+			for (const mode of ["plan", "default", "bypass"] as const) assert.equal(action(mode, command), "allow", `${mode}: ${command}`);
+		}
+		// One bash does expand, to a place this cannot name, is asked about as ever.
+		assert.equal(action("bypass", "cat ~nobody/notes.txt"), "ask");
+		assert.equal(action("bypass", "cat ~2/notes.txt"), "ask");
+	});
+
+	it("is not listed once the line changes how bash reads a pattern", () => {
+		for (const command of ["shopt -s nocaseglob; cat DEPLO?/SECRET?/TOKEN.TX?", "shopt -s nocaseglob; cat ~/.SS?/ID_RS?", "shopt -s globstar; cat sub/**/token.tx?", "shopt -s extglob\ncat .e@(n)v", "shopt -s extglob\ncat config/.e@(n)v", "BASHOPTS=nocaseglob bash -c 'cat DATA.TX?'; cat .EN?"]) {
+			assert.equal(action("bypass", command), "ask", command);
+		}
+		// Without a pattern there is nothing to read differently.
+		assert.equal(action("bypass", "shopt -s nullglob; cat data.txt"), "allow");
 	});
 });

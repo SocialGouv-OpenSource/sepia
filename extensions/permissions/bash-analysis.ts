@@ -29,6 +29,12 @@ export interface BashAnalysis {
 	embedded: string[];
 	/** Words that contain an unquoted glob character, which the shell expands to file names. */
 	globWords: string[];
+	/** Words and redirection targets in which bash expands a tilde: unquoted, at the start or after `=` or `:`. */
+	tildeWords: string[];
+	/** Words and redirection targets that hold an unquoted brace expansion, which bash turns into several words. */
+	braceWords: string[];
+	/** A brace expansion stands in a word that is quoted in part: what bash makes of it cannot be read off the word. */
+	unlistedBraces: boolean;
 }
 
 /** Where bash ends a word. Only these: a no-break space or a carriage return is part of the word. */
@@ -65,6 +71,12 @@ export function analyzeBash(command: string): BashAnalysis {
 	const inputs: string[] = [];
 	const embedded: string[] = [];
 	const globWords: string[] = [];
+	const tildeWords: string[] = [];
+	const braceWords: string[] = [];
+	let unlistedBraces = false;
+	/** The word holds a tilde bash expands, or an unquoted brace expansion. */
+	let wordTilde = false;
+	let wordBrace = false;
 	let words: string[] = [];
 	let word = "";
 	let hasWord = false;
@@ -102,6 +114,11 @@ export function analyzeBash(command: string): BashAnalysis {
 	};
 	const endWord = () => {
 		if (!hasWord) return;
+		if (wordTilde) tildeWords.push(word);
+		if (wordBrace && wordQuoted) unlistedBraces = true;
+		else if (wordBrace) braceWords.push(word);
+		wordTilde = false;
+		wordBrace = false;
 		if (pending !== undefined) {
 			takeRedirection(pending, word, wordQuoted);
 			pending = undefined;
@@ -253,6 +270,8 @@ export function analyzeBash(command: string): BashAnalysis {
 				word = "";
 				hasWord = false;
 				wordHasGlob = false;
+				wordTilde = false;
+				wordBrace = false;
 				previousUnquoted = "";
 			} else {
 				endWord();
@@ -289,7 +308,10 @@ export function analyzeBash(command: string): BashAnalysis {
 				// range, a quote, an escape, a blank of any kind.
 				let cursor = index + 1;
 				while (cursor < command.length && PLAIN_BRACE_CONTENT.test(command[cursor])) cursor++;
-				if (command[cursor] !== "}" || command.slice(index + 1, cursor).includes("..")) opaque.add("brace expansion");
+				if (command[cursor] !== "}" || command.slice(index + 1, cursor).includes("..")) {
+					opaque.add("brace expansion");
+					wordBrace = true;
+				}
 			}
 			append(char, true);
 			continue;
@@ -312,13 +334,129 @@ export function analyzeBash(command: string): BashAnalysis {
 			const plainHome = startsWord && (next === undefined || next === "/" || WORD_END.test(next));
 			const expands = startsWord || previousUnquoted === "=" || previousUnquoted === ":";
 			if (expands && !plainHome) opaque.add("tilde expansion");
+			if (expands) wordTilde = true;
 		}
 		if (char === "*" || char === "?" || char === "[") wordHasGlob = true;
 		append(char, true);
 	}
 	if (quote) opaque.add("unterminated quote");
 	endSegment(false);
-	return { segments, piped, opaque: [...opaque], redirections, inputs, embedded, globWords };
+	return { segments, piped, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces };
+}
+
+/** A brace expansion gives at most this many words before it is taken for one that cannot be listed. */
+const MOST_BRACE_WORDS = 512;
+
+/**
+ * The words bash makes of a word that holds a brace expansion: a list between braces with a
+ * comma outside any inner braces, or a range `a..b` with an optional step, each put between
+ * what stands before and after it, inner ones expanded in their turn. Braces that are
+ * neither stay as written, and a word that comes out empty is no word. Two versions of bash
+ * read braces around two dots that are no range differently: the words of both readings are
+ * given, since which bash runs the line is not known here. Undefined when there are more
+ * words than are listed. The expansion is of the text: bash does it before any other, and
+ * the word reaches this without its quotes, which is why a word quoted in part is not given
+ * to it.
+ */
+export function braceExpansions(word: string): string[] | undefined {
+	const readings = [false, true].map((rangesOnly) => expandBraces(word, { left: MOST_BRACE_WORDS }, rangesOnly));
+	if (readings.some((reading) => reading === undefined)) return undefined;
+	return [...new Set(readings.flatMap((reading) => reading as string[]))].filter((part) => part !== "");
+}
+
+/**
+ * One reading of the braces of a text. Two dots between braces close them like a comma does
+ * (bash up to 5.2), or only where what the braces hold is a range (`rangesOnly`, bash 5.3).
+ */
+function expandBraces(text: string, budget: { left: number }, rangesOnly: boolean): string[] | undefined {
+	// The first brace that opens an expansion: one that a brace closes after a comma or a range
+	// that stand outside any inner braces. A closing brace met before either is a character
+	// like another, as is an opening one that nothing closes so.
+	let open = -1;
+	let close = -1;
+	for (let from = 0; close < 0; from = open + 1) {
+		open = text.indexOf("{", from);
+		if (open < 0) return [text];
+		// `${` starts a parameter expansion, which is not looked into; `{}` at the very start opens nothing.
+		if (text[open - 1] === "$" || (open === 0 && text[1] === "}")) continue;
+		let depth = 0;
+		let separators = 0;
+		for (let at = open + 1; at < text.length; at++) {
+			const char = text[at];
+			if (char === "}" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {
+				close = at;
+				break;
+			}
+			if (char === "{") depth++;
+			else if (char === "}" && depth > 0) depth--;
+			else if (depth === 0 && (char === "," || (!rangesOnly && text.startsWith("..", at) && text[at + 2] !== "}"))) separators++;
+		}
+	}
+	const before = text.slice(0, open);
+	const inner = text.slice(open + 1, close);
+	const rest = text.slice(close + 1);
+	let middles: string[];
+	if (!inner.includes(",")) {
+		// No list: a range, or the braces as written when something follows them, or the whole word as it is.
+		const range = rangeOf(inner);
+		if (range === undefined && rest === "") return [text];
+		middles = range ?? [`{${inner}}`];
+	} else {
+		// The parts between the commas that stand outside any inner braces, each expanded in its turn.
+		const parts: string[] = [];
+		let depth = 0;
+		let start = 0;
+		for (let at = 0; at <= inner.length; at++) {
+			const char = inner[at];
+			if (char === "{") depth++;
+			else if (char === "}" && depth > 0) depth--;
+			else if (at === inner.length || (char === "," && depth === 0)) {
+				parts.push(inner.slice(start, at));
+				start = at + 1;
+			}
+		}
+		middles = [];
+		for (const part of parts) {
+			const expanded = expandBraces(part, budget, rangesOnly);
+			if (expanded === undefined) return undefined;
+			middles.push(...expanded);
+		}
+	}
+	const after = expandBraces(rest, budget, rangesOnly);
+	if (after === undefined) return undefined;
+	const result: string[] = [];
+	for (const middle of middles) {
+		for (const end of after) {
+			if (--budget.left < 0) return undefined;
+			result.push(`${before}${middle}${end}`);
+		}
+	}
+	return result;
+}
+
+/** The words of a range between braces: `1..5`, `a..e`, `05..10..5`. Undefined when the text is no range. */
+function rangeOf(inner: string): string[] | undefined {
+	const range = /^([-+]?\d+|[A-Za-z])\.\.([-+]?\d+|[A-Za-z])(?:\.\.([-+]?\d+))?$/.exec(inner);
+	if (!range) return undefined;
+	const [, from, to, by] = range;
+	const letters = /^[A-Za-z]$/.test(from) && /^[A-Za-z]$/.test(to);
+	if (!letters && !(/\d/.test(from) && /\d/.test(to))) return undefined;
+	const first = letters ? from.charCodeAt(0) : Number(from);
+	const last = letters ? to.charCodeAt(0) : Number(to);
+	const step = Math.max(1, Math.abs(Number(by ?? 1)) || 1);
+	// More words than are listed: as many as it takes for the caller to stop.
+	if (Math.abs(last - first) / step > MOST_BRACE_WORDS) return Array.from({ length: MOST_BRACE_WORDS + 1 }, () => "");
+	// A number written with a zero in front makes every number as wide as the widest.
+	const padded = !letters && [from, to].some((value) => /^-?0\d/.test(value));
+	const width = padded ? Math.max(from.length, to.length) : 0;
+	const write = (value: number): string => {
+		if (letters) return String.fromCharCode(value);
+		if (!padded) return String(value);
+		return value < 0 ? `-${String(-value).padStart(width - 1, "0")}` : String(value).padStart(width, "0");
+	};
+	const values: string[] = [];
+	for (let value = first; first <= last ? value <= last : value >= last; value += first <= last ? step : -step) values.push(write(value));
+	return values;
 }
 
 /**
@@ -1126,6 +1264,8 @@ function possibleFiles(args: readonly string[]): string[] {
 	for (const arg of args) {
 		if (!arg.startsWith("-") || arg === "-") {
 			files.push(arg);
+			// `if=file`: an operand written as a name and a value, which bash expands a tilde in as it does for an assignment.
+			if (ASSIGNMENT.test(arg)) files.push(arg.slice(arg.indexOf("=") + 1));
 			continue;
 		}
 		const equals = arg.indexOf("=");
