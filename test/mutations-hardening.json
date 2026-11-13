@@ -3369,7 +3369,7 @@
 	{
 		"name": "a closing brace ends a list that has no comma yet",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (char === \"}\" && depth === 0 && (separators > 0 || (rangesOnly && at - open <= LONGEST_RANGE && rangeOf(text.slice(open + 1, at)) !== undefined))) {",
+		"find": "if (char === \"}\" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {",
 		"replace": "if (char === \"}\" && depth === 0) {",
 		"expect": "gives every word the real bash gives"
 	},
