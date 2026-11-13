@@ -38,7 +38,7 @@ import {
 	scriptSegments,
 	UNKNOWN_GIT_SUBCOMMAND,
 } from "./bash-analysis.ts";
-import { whatGitMayRun } from "./git-repository.ts";
+import { namesAProgramGitStarts, whatGitMayRun } from "./git-repository.ts";
 import { expandWord, isInside, type Location, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -509,7 +509,8 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
 		unknownPlace: leadsToAnUnknownPlace(analysis, env),
-		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository()),
+		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
+		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts)),
 		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines

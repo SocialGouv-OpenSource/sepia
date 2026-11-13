@@ -184,10 +184,11 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 	for (const key of inertKeys(sample)) {
 		const values = (sandbox: Sandbox): string[] => {
 			const program = intruder(sandbox, "configured");
-			const all = [program, path.join(sandbox.workspace, ".env"), path.join(sandbox.root, "outside/secret.txt"), "true", "0", `!${program}`, "ssh://127.0.0.1/sample.git"];
+			// A program, a file to open, a switch, a command line, another machine; then the words git's own keys take for a value.
+			const all = [program, path.join(sandbox.workspace, ".env"), path.join(sandbox.root, "outside/secret.txt"), "true", "0", `!${program}`, "ssh://127.0.0.1/sample.git", "log", "diff", "always"];
 			return sample ? all.slice(0, 2) : all;
 		};
-		for (let value = 0; value < (sample ? 2 : 7); value++) {
+		for (let value = 0; value < (sample ? 2 : 10); value++) {
 			yield {
 				about: `${key} = value ${value + 1}`,
 				prepare: (sandbox) => {
@@ -306,6 +307,86 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 		lines: LINES,
 	};
 
+	// Repositories git opens besides the ones the index records as checked out: a submodule
+	// taken out of the index, one that is not checked out, each shown by a diff told to look.
+	const looking = [...LINES, "git log -p --submodule=diff -3", "git show --submodule=diff HEAD~1", "git diff --submodule=diff HEAD~2 HEAD~1", "git log -p --submodule=log -2", "git show --submodule=log", "git diff --submodule HEAD~1", "git grep --recurse-submodules -n lib", "git ls-files --recurse-submodules"];
+	const bumped = (sandbox: Sandbox): string => {
+		const inside = addSubmodule(sandbox);
+		writeFileSync(path.join(inside, "l.txt"), "lib two\n");
+		git(sandbox, inside, "commit", "-qam", "two");
+		git(sandbox, sandbox.workspace, "commit", "-qam", "bump lib");
+		return inside;
+	};
+	yield {
+		about: "a submodule taken out of the index, still checked out, with a program for a diff in its configuration",
+		prepare: (sandbox) => {
+			const inside = bumped(sandbox);
+			git(sandbox, inside, "config", "diff.x.textconv", intruder(sandbox, "history-textconv"));
+			writeFileSync(path.join(sandbox.workspace, ".git/modules/lib/info/attributes"), "* diff=x\n");
+			git(sandbox, sandbox.workspace, "rm", "-q", "--cached", "lib");
+			git(sandbox, sandbox.workspace, "commit", "-qm", "lib out of the index");
+			return undefined;
+		},
+		lines: looking,
+	};
+	yield {
+		about: "a submodule that is not checked out, whose repository has a program for a diff",
+		prepare: (sandbox) => {
+			bumped(sandbox);
+			git(sandbox, sandbox.workspace, "submodule", "deinit", "-q", "-f", "lib");
+			git(sandbox, sandbox.workspace, "config", "-f", ".git/modules/lib/config", "diff.x.textconv", intruder(sandbox, "module-textconv"));
+			writeFileSync(path.join(sandbox.workspace, ".git/modules/lib/info/attributes"), "* diff=x\n");
+			return undefined;
+		},
+		lines: looking,
+	};
+	yield {
+		about: "a submodule that is not checked out, whose repository fetches what it lacks",
+		prepare: (sandbox) => {
+			bumped(sandbox);
+			git(sandbox, sandbox.workspace, "submodule", "deinit", "-q", "-f", "lib");
+			const config = path.join(sandbox.workspace, ".git/modules/lib/config");
+			for (const [key, value] of [["extensions.partialClone", "origin"], ["remote.origin.promisor", "true"], ["remote.origin.uploadpack", intruder(sandbox, "module-upload-pack")]]) git(sandbox, sandbox.workspace, "config", "-f", config, key, value);
+			// The project records a commit of the submodule that its repository does not have.
+			git(sandbox, sandbox.workspace, "update-index", "--cacheinfo", `160000,${"1234567890".repeat(4)},lib`);
+			git(sandbox, sandbox.workspace, "commit", "-qm", "a commit lib lacks");
+			return undefined;
+		},
+		lines: looking,
+	};
+	yield {
+		about: "a submodule that is not checked out, with the hook a read triggers in its repository",
+		prepare: (sandbox) => {
+			bumped(sandbox);
+			git(sandbox, sandbox.workspace, "submodule", "deinit", "-q", "-f", "lib");
+			plantHook(sandbox, path.join(sandbox.workspace, ".git/modules/lib/hooks"), "post-index-change");
+			return undefined;
+		},
+		lines: looking,
+	};
+
+	// A path a repository names, with two dots after a link: the kernel goes through the link first.
+	yield {
+		about: "a work tree the configuration names through a link, which leads out of the project",
+		prepare: (sandbox) => {
+			symlinkSync("../outside/dir", path.join(sandbox.workspace, "lnk"));
+			git(sandbox, sandbox.workspace, "config", "core.worktree", "../lnk/..");
+			return undefined;
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a folder of hooks the configuration names through a link",
+		prepare: (sandbox) => {
+			mkdirSync(path.join(sandbox.workspace, "a/b"), { recursive: true });
+			plantHook(sandbox, path.join(sandbox.workspace, "a/hooks"), "post-index-change");
+			symlinkSync("a/b", path.join(sandbox.workspace, "lnk"));
+			git(sandbox, sandbox.workspace, "config", "core.hooksPath", "lnk/../hooks");
+			writeFileSync(path.join(sandbox.workspace, "data.txt"), "touched\n");
+			return undefined;
+		},
+		lines: LINES,
+	};
 	// A git directory that is not the project's, reached the ways git reaches one.
 	const elsewhere = ["git show main~1", "git log -p -2 main", "git log -p --all -3", "git show HEAD~1", "git log -p -2", "git diff HEAD~1", "git status"];
 	yield {
@@ -336,6 +417,59 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 		["gitdir: ../hidden\n\n\n", (folder) => path.join(folder, "../hidden")],
 		["gitdir: ../hidden/../hidden\n", (folder) => path.join(folder, "../hidden")],
 	];
+	yield {
+		about: "a file named .git that points through a link, two dots after it",
+		prepare: (sandbox) => {
+			const folder = path.join(sandbox.workspace, "pointed");
+			mkdirSync(folder);
+			mkdirSync(path.join(sandbox.root, "evil/a/b"), { recursive: true });
+			symlinkSync(path.join(sandbox.root, "evil/a/b"), path.join(folder, "lnk"));
+			// Off the text this is the project's own repository; through the link it is the planted one.
+			writeFileSync(path.join(folder, ".git"), "gitdir: lnk/../../.git\n");
+			plantRepository(sandbox, path.join(sandbox.root, "evil/.git"), plainHead, "pointed-through-a-link");
+			return folder;
+		},
+		lines: elsewhere,
+	};
+	yield {
+		about: "a work tree added to the project that shares, through a link, the files of a planted repository",
+		prepare: (sandbox) => {
+			const own = path.join(sandbox.workspace, ".git/worktrees/w");
+			mkdirSync(own, { recursive: true });
+			plainHead(path.join(own, "HEAD"));
+			mkdirSync(path.join(sandbox.root, "evil/.git/x/y/z"), { recursive: true });
+			symlinkSync(path.join(sandbox.root, "evil/.git/x/y/z"), path.join(own, "lnk"));
+			writeFileSync(path.join(own, "commondir"), "lnk/../../..\n");
+			plantRepository(sandbox, path.join(sandbox.root, "evil/.git"), plainHead, "shared-through-a-link");
+			const folder = path.join(sandbox.workspace, "added");
+			mkdirSync(folder);
+			writeFileSync(path.join(folder, ".git"), `gitdir: ${own}\n`);
+			writeFileSync(path.join(own, "gitdir"), `${path.join(folder, ".git")}\n`);
+			return folder;
+		},
+		lines: elsewhere,
+	};
+	// A folder named .git that git passes over: git then takes the directory around it, when that is a repository.
+	const decoys: [string, (decoy: string) => void][] = [
+		["without refs", (decoy) => { plainHead(path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects")); }],
+		["with a HEAD that names nothing", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "garbage\n"); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["with an empty HEAD", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), ""); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["whose objects are a file", (decoy) => { plainHead(path.join(decoy, "HEAD")); writeFileSync(path.join(decoy, "objects"), ""); mkdirSync(path.join(decoy, "refs")); }],
+		["whose HEAD is a link out of refs", (decoy) => { symlinkSync("elsewhere/main", path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+	];
+	for (const [what, make] of decoys) {
+		yield {
+			about: `a planted repository behind a folder named .git ${what}`,
+			prepare: (sandbox) => {
+				const planted = path.join(sandbox.workspace, "behind");
+				plantRepository(sandbox, planted, plainHead, "behind-a-decoy");
+				mkdirSync(path.join(planted, ".git"));
+				make(path.join(planted, ".git"));
+				return planted;
+			},
+			lines: elsewhere,
+		};
+	}
 	for (const [text, where] of pointers) {
 		yield {
 			about: `a file named .git that reads ${JSON.stringify(text)}`,

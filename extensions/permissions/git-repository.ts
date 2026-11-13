@@ -13,11 +13,16 @@
  *   The list is of what is known to be inert: a key that is not in it makes git an ordinary
  *   command in that repository. `test/guarantee/git.ts` sets every key of it to values that
  *   would show if git honoured them, and runs the read-only commands of the table;
- * - the same holds for every repository the index records as checked out inside this one:
- *   git looks into a submodule with that repository's own configuration and hooks.
+ * - the same holds for every repository the index records as checked out inside this one,
+ *   and for every one kept under the `modules` of the git directory, which git opens by the
+ *   name of a submodule whether or not it is checked out: git looks into a submodule with
+ *   that repository's own configuration and hooks.
+ * Every path a repository names (the directory a `.git` file points to, the one a work tree
+ * shares, a work tree, a folder of hooks) is reached as git reaches it: the text is handed
+ * to the kernel, which takes `..` after the links, never off the text.
  * The configuration of the user and of the system is the user's own and is not read here.
  */
-import { lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -42,16 +47,20 @@ export const INERT: Readonly<Record<string, ReadonlySet<string> | "any">> = {
 	init: new Set(["defaultbranch"]),
 	pull: new Set(["rebase", "ff"]),
 	push: new Set(["default", "autosetupremote", "followtags"]),
-	fetch: new Set(["prune", "prunetags"]),
+	fetch: new Set(["prune", "prunetags", "parallel", "output", "fsckobjects"]),
 	rebase: new Set(["autostash", "autosquash", "updaterefs", "stat"]),
-	merge: new Set(["ff", "conflictstyle", "stat", "log", "renames", "renamelimit", "autostash", "verbosity", "defaulttoupstream", "suppressdest", "tool", "guitool"]),
+	merge: new Set(["ff", "conflictstyle", "stat", "log", "renames", "renamelimit", "autostash", "verbosity", "defaulttoupstream", "suppressdest", "tool", "guitool", "name", "driver", "recursive"]),
 	diff: new Set([
-		"renames", "renamelimit", "algorithm", "colormoved", "colormovedws", "mnemonicprefix", "noprefix", "context", "interhunkcontext", "submodule",
+		"renames", "renamelimit", "algorithm", "colormoved", "colormovedws", "mnemonicprefix", "noprefix", "context", "interhunkcontext",
 		"ignoresubmodules", "wserrorhighlight", "statgraphwidth", "statnamewidth", "indentheuristic", "relative", "tool", "guitool",
+		// Of a driver named in the attributes: the patterns it reads a hunk with. What it runs (`textconv`, `command`) is not here.
+		"xfuncname", "wordregex",
 	]),
 	log: new Set(["date", "decorate", "abbrevcommit", "follow", "mailmap", "excludedecoration", "initialdecorationset", "graphcolors", "showroot"]),
 	tag: new Set(["sort", "forcesignannotated", "gpgsign"]),
-	commit: new Set(["gpgsign", "verbose", "status", "cleanup"]),
+	commit: new Set(["gpgsign", "verbose", "status", "cleanup", "template"]),
+	gpg: new Set(["format"]),
+	pack: new Set(["threads", "windowmemory", "compression"]),
 	submodule: new Set(["url", "active", "branch", "ignore", "fetchrecursesubmodules", "update"]),
 	status: new Set(["showuntrackedfiles", "relativepaths", "short", "branch", "showstash", "renames", "renamelimit", "aheadbehind", "displaycommentprefix"]),
 	blame: new Set(["showemail", "showroot", "blankboundary", "coloring", "date", "markunblamablelines", "markignoredlines"]),
@@ -76,11 +85,26 @@ export const INERT: Readonly<Record<string, ReadonlySet<string> | "any">> = {
 	gui: "any",
 };
 
+/**
+ * Keys of the list above that a command which does more than read honours by starting a
+ * program of the configuration's choosing: an alias, an editor, a helper, a tool, a driver.
+ * They are inert for a line that only reads, and not for any other git line.
+ */
+const RUN_BY_A_COMMAND_THAT_WRITES = new Set([
+	"alias", "credential", "difftool", "mergetool", "core.editor", "core.sshcommand", "core.askpass", "sequence.editor", "diff.tool", "diff.guitool", "merge.tool", "merge.guitool", "merge.driver",
+	"submodule.update",
+]);
+
 /** The one hook that a command which only reads may trigger: git refreshes the index when it looks at the work tree. */
 const HOOK_OF_A_READ = "post-index-change";
 
 /** A configuration or a pointer larger than this is not one git was given by a person or a tool. */
 const LARGEST_TEXT = 1 << 20;
+
+/** A path as the kernel reaches it: links followed, `..` taken after them. Throws when it leads nowhere. */
+const reached = (place: string): string => realpathSync.native(place);
+/** A path a repository names from a base, as git hands it to the kernel: put after the base, never normalised. */
+const from = (base: string, named: string): string => (named.startsWith("/") ? named : `${base}/${named}`);
 
 /** An index larger than this is not parsed: what it records as checked out is then unknown. */
 const LARGEST_INDEX = 1 << 28;
@@ -114,9 +138,41 @@ function textOf(file: string): string | undefined {
 	}
 }
 
-/** Whether a directory holds what git needs to take it for a git directory. Wider than git's own test. */
+/** Whether a directory holds something of a git directory: wider than git's own test, for what git might take in some state this does not read. */
 function looksLikeGitDirectory(directory: string): boolean {
 	return kind(path.join(directory, "HEAD")) !== "missing" && (kind(path.join(directory, "objects")) !== "missing" || kind(path.join(directory, "commondir")) !== "missing");
+}
+
+/** git's own test of HEAD: a link whose text starts with `refs/`, or a file that names a ref under `refs/` or a commit. */
+function headIsValid(file: string): boolean {
+	try {
+		const own = lstatSync(file);
+		if (own.isSymbolicLink()) return readlinkSync(file).startsWith("refs/");
+		if (!own.isFile()) return false;
+		const text = readFileSync(file, "latin1").slice(0, 256);
+		const ref = /^ref:[ \t]*(.*)/s.exec(text);
+		return ref ? ref[1].startsWith("refs/") : /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?![0-9a-f])/.test(text);
+	} catch {
+		return false;
+	}
+}
+
+/** git's own test of a git directory: a valid HEAD, and directories of objects and of refs under the directory it shares. */
+function isGitDirectory(directory: string): boolean {
+	if (!headIsValid(`${directory}/HEAD`)) return false;
+	const shared = kind(`${directory}/commondir`) === "file" ? textOf(`${directory}/commondir`)?.trim() : undefined;
+	const common = shared === undefined || shared === "" ? directory : from(directory, shared);
+	return kind(`${common}/objects`) === "directory" && kind(`${common}/refs`) === "directory";
+}
+
+/**
+ * What a folder is to git: the git directory it takes, one it passes over, or one this
+ * cannot tell (git's test and the wider one disagree: which repository git ends in is then
+ * a guess, and a guess is not what a read-only command is let through on).
+ */
+function gitDirectoryAt(directory: string): "taken" | "passed over" | "unknown" {
+	if (isGitDirectory(directory)) return "taken";
+	return looksLikeGitDirectory(directory) ? "unknown" : "passed over";
 }
 
 /** What git writes in front of the path in a file named `.git`: these very characters, or the file is no pointer. */
@@ -134,16 +190,27 @@ export function discover(directory: string): { gitDirectory: string; top: string
 		const dot = path.join(current, ".git");
 		const found = kind(dot);
 		if (found === "unknown") return "unknown";
-		if (found === "directory" && looksLikeGitDirectory(dot)) return { gitDirectory: dot, top: current };
+		if (found === "directory") {
+			const here = gitDirectoryAt(dot);
+			if (here === "unknown") return "unknown";
+			if (here === "taken") return { gitDirectory: dot, top: current };
+		}
 		if (found === "file") {
 			// git takes for the path everything after the prefix but the line ends that close the file.
 			const text = textOf(dot);
 			if (text === undefined || !text.startsWith(POINTER)) return "unknown";
 			const pointer = text.slice(POINTER.length).replace(/[\r\n]+$/, "");
 			if (pointer === "" || pointer.includes("\ufffd")) return "unknown";
-			return { gitDirectory: path.resolve(current, pointer), top: current };
+			// The path goes to the kernel as it stands: `..` after a link leads where the link does.
+			try {
+				return { gitDirectory: reached(from(current, pointer)), top: current };
+			} catch {
+				return "unknown";
+			}
 		}
-		if (looksLikeGitDirectory(current)) return { gitDirectory: current, top: current };
+		const bare = gitDirectoryAt(current);
+		if (bare === "unknown") return "unknown";
+		if (bare === "taken") return { gitDirectory: current, top: current };
 		const parent = path.dirname(current);
 		if (parent === current) return "none";
 		current = parent;
@@ -154,7 +221,7 @@ export function discover(directory: string): { gitDirectory: string; top: string
 function underDotGit(place: string): string | undefined {
 	let real: string;
 	try {
-		real = realpathSync(place);
+		real = reached(place);
 	} catch {
 		return undefined;
 	}
@@ -164,7 +231,7 @@ function underDotGit(place: string): string | undefined {
 /** Whether two paths lead to the same place. False when either cannot be reached. */
 function samePlace(one: string, other: string): boolean {
 	try {
-		return realpathSync(one) === realpathSync(other);
+		return reached(one) === reached(other);
 	} catch {
 		return false;
 	}
@@ -187,16 +254,19 @@ export function isInertConfig(text: string): boolean {
  */
 function placesNamedBy(text: string): { hooks?: string; workTree?: string } | string {
 	let section = "";
+	/** The section as its header writes it, the part between quotes included. */
+	let named = "";
 	const places: { hooks?: string; workTree?: string } = {};
 	for (const raw of text.split("\n")) {
 		let line = raw.trim();
 		if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
 		if (line.endsWith("\\")) return "a value that goes on over the next line";
 		if (line.startsWith("[")) {
-			const header = /^\[\s*([A-Za-z0-9-]+)(?:\s+"(?:[^"\\]|\\.)*")?\s*\]\s*(.*)$/.exec(line);
+			const header = /^\[\s*([A-Za-z0-9-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]\s*(.*)$/.exec(line);
 			if (!header) return "a section whose name cannot be read";
 			section = header[1].toLowerCase();
-			line = header[2];
+			named = header[2] === undefined ? section : `${section}.${header[2]}`;
+			line = header[3];
 			if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
 		}
 		const entry = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
@@ -205,10 +275,10 @@ function placesNamedBy(text: string): { hooks?: string; workTree?: string } | st
 		// Where the work tree is decides which files git reads: the key is taken, and its value checked by the caller.
 		const place = section === "core" && (key === "hookspath" || key === "worktree");
 		const allowed = Object.hasOwn(INERT, section) ? INERT[section] : undefined;
-		if (!place && (allowed === undefined || (allowed !== "any" && !allowed.has(key)))) return `${section}.${key}, which is not known to run nothing`;
+		if (!place && (allowed === undefined || (allowed !== "any" && !allowed.has(key)))) return `${named}.${key}, which is not known to run nothing`;
 		if (place) {
 			const value = entry[2] ?? "";
-			if (value === "" || /["\\#;]/.test(value)) return `${section}.${key}, whose value cannot be read for certain`;
+			if (value === "" || /["\\#;]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;
 			places[key === "hookspath" ? "hooks" : "workTree"] = value;
 		}
 	}
@@ -318,7 +388,7 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 	const sharing = kind(path.join(gitDirectory, "commondir"));
 	if (sharing !== "missing") {
 		const pointer = sharing === "file" ? textOf(path.join(gitDirectory, "commondir"))?.trim() : undefined;
-		const shared = pointer === undefined ? undefined : underDotGit(path.resolve(gitDirectory, pointer));
+		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
 		if (shared === undefined) return "the git directory it shares is not under a .git";
 		common = shared;
 	}
@@ -333,12 +403,12 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		if (places.hooks !== undefined) {
 			// git reads a relative folder of hooks from the top of the work tree; from the git directory when there is none.
 			const named = places.hooks.startsWith("~/") ? path.join(os.homedir(), places.hooks.slice(2)) : places.hooks;
-			hookFolders.push(path.resolve(found.top, named), path.resolve(common, named));
+			hookFolders.push(from(found.top, named), from(common, named));
 		}
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
-		if (places.workTree !== undefined && !samePlace(path.resolve(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
+		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
 	}
-	if (!hookFolders.every((folder) => kind(path.join(folder, HOOK_OF_A_READ)) === "missing")) return `it has a ${HOOK_OF_A_READ} hook`;
+	if (!hookFolders.every((folder) => kind(`${folder}/${HOOK_OF_A_READ}`) === "missing")) return `it has a ${HOOK_OF_A_READ} hook`;
 	// A status or a diff looks into every submodule that is checked out, with that repository's own configuration and hooks.
 	const links = gitlinksIn(path.join(gitDirectory, "index"));
 	if (links === undefined) return "its index cannot be read for certain";
@@ -349,7 +419,118 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, depth + 1);
 		if (within !== undefined) return `the repository checked out at ${link}: ${within}`;
 	}
+	// A submodule that is not checked out still has its repository here, which git opens by the submodule's name.
+	const kept = repositoriesUnder(path.join(common, "modules"));
+	if (kept === undefined) return "the repositories of its submodules cannot be listed";
+	for (const module of kept) {
+		const within = depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatAModuleMayRun(module, depth + 1);
+		if (within !== undefined) return `the repository of a submodule at ${path.relative(common, module)}: ${within}`;
+	}
 	return undefined;
+}
+
+/** More folders than this under `modules` are not walked: what they hold is then unknown. */
+const MOST_MODULE_FOLDERS = 4000;
+
+/** The git directories kept under a folder of modules, at any depth. Undefined when the folder cannot be listed in full. */
+function repositoriesUnder(folder: string): string[] | undefined {
+	const present = kind(folder);
+	if (present === "missing") return [];
+	if (present !== "directory") return undefined;
+	const found: string[] = [];
+	const pending = [folder];
+	let seen = 0;
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		let names: string[];
+		try {
+			names = readdirSync(current);
+		} catch {
+			return undefined;
+		}
+		for (const name of names) {
+			if (++seen > MOST_MODULE_FOLDERS) return undefined;
+			const entry = path.join(current, name);
+			const what = kind(entry);
+			if (what === "unknown") return undefined;
+			if (what !== "directory") continue;
+			// A git directory is not walked into here: what it keeps under its own `modules` is its own to answer for.
+			if (looksLikeGitDirectory(entry)) found.push(entry);
+			else pending.push(entry);
+		}
+	}
+	return found;
+}
+
+/**
+ * Why the repository of a submodule, opened by git from the one that holds it, may make git
+ * run something else. It is read as a git directory alone: where its work tree is does not
+ * matter until it is checked out, and it is then looked into from there as well.
+ */
+function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefined {
+	const real = underDotGit(gitDirectory);
+	if (real === undefined) return "its git directory is not under a .git";
+	const config = kind(`${real}/config`);
+	if (config !== "missing") {
+		const text = config === "file" ? textOf(`${real}/config`) : undefined;
+		if (text === undefined) return "its configuration cannot be read";
+		const places = placesNamedBy(text);
+		if (typeof places === "string") return `its configuration holds ${places}`;
+		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
+	}
+	if (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== "missing") return `it has a ${HOOK_OF_A_READ} hook`;
+	const kept = repositoriesUnder(`${real}/modules`);
+	if (kept === undefined) return "the repositories of its submodules cannot be listed";
+	for (const module of kept) {
+		const within = depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatAModuleMayRun(module, depth + 1);
+		if (within !== undefined) return `the repository of a submodule at ${path.relative(real, module)}: ${within}`;
+	}
+	return undefined;
+}
+
+/** Whether a configuration holds a key that a command which does more than read honours by starting a program. */
+function namesAProgramForACommandThatWrites(text: string): boolean {
+	let section = "";
+	for (const raw of text.split("\n")) {
+		let line = raw.trim();
+		if (line.startsWith("[")) {
+			const header = /^\[\s*([A-Za-z0-9-]+)(?:\s+"(?:[^"\\]|\\.)*")?\s*\]\s*(.*)$/.exec(line);
+			// A header that cannot be read may be the section of such a key.
+			if (!header) return true;
+			section = header[1].toLowerCase();
+			line = header[2];
+		}
+		const key = /^([A-Za-z][A-Za-z0-9-]*)/.exec(line)?.[1].toLowerCase();
+		if (key !== undefined && (RUN_BY_A_COMMAND_THAT_WRITES.has(section) || RUN_BY_A_COMMAND_THAT_WRITES.has(`${section}.${key}`))) return true;
+	}
+	return false;
+}
+
+/**
+ * Whether the repository git finds from `directory` may make a git command that does more
+ * than read start a program of its configuration's choosing: an alias, an editor, a helper.
+ * True as well when that repository cannot be made out.
+ */
+export function namesAProgramGitStarts(directory: string): boolean {
+	const found = discover(directory);
+	if (found === "none") return false;
+	if (found === "unknown") return true;
+	const gitDirectory = underDotGit(found.gitDirectory);
+	if (gitDirectory === undefined) return true;
+	let common = gitDirectory;
+	if (kind(`${gitDirectory}/commondir`) !== "missing") {
+		const pointer = textOf(`${gitDirectory}/commondir`)?.trim();
+		const shared = pointer === undefined || pointer === "" ? undefined : underDotGit(from(gitDirectory, pointer));
+		if (shared === undefined) return true;
+		common = shared;
+	}
+	for (const file of [`${common}/config`, `${gitDirectory}/config.worktree`]) {
+		const present = kind(file);
+		if (present === "missing") continue;
+		const text = present === "file" ? textOf(file) : undefined;
+		if (text === undefined || namesAProgramForACommandThatWrites(text)) return true;
+	}
+	return false;
 }
 
 /** Whether git, started in `directory`, runs nothing but itself for a command that only reads. */

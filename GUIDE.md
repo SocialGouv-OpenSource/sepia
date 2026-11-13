@@ -334,7 +334,13 @@ donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où tou
 revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer,
 ne lire aucun fichier de leur choix et ne joindre aucune autre machine, sans hook
 `post-index-change`. Il en va de même de chaque dépôt extrait à l'intérieur (un
-sous-module) : git y regarde avec la configuration et les hooks de ce dépôt-là. Sinon chaque
+sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`, extrait ou non :
+git y regarde avec la configuration et les hooks de ce dépôt-là. Les chemins qu'un dépôt
+nomme (un fichier `.git`, `commondir`, `core.worktree`, `core.hooksPath`) sont suivis comme
+git les suit, liens compris, et un dossier `.git` que git lui-même écarterait (sans `refs`,
+avec un `HEAD` qui ne nomme rien) n'est pas tenu pour le dépôt : git irait en chercher un
+autre autour. Une option ou une clé qui fait regarder un diff dans les sous-modules
+(`--submodule`, `diff.submodule`) n'est pas de la lecture seule. Sinon chaque
 commande git te revient, dans tous les modes, `bypass` compris, et elle est refusée en mode
 `plan` ; la raison affichée nomme ce qui gêne (« its configuration holds core.fsmonitor »).
 C'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs installé
@@ -343,7 +349,14 @@ avec `--local`), `core.fsmonitor`, un pager, un fichier à lire (`core.excludesF
 (`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un index
 scindé ; et de tout dossier git écrit ailleurs que sous `.git`. Les clés qui ne servent
 qu'à écrire ou à ouvrir un outil (`credential.helper`, `core.editor`, `core.sshCommand`,
-`diff.tool`, `merge.tool`) ne gênent pas. Ta configuration globale, elle, est la tienne :
+`diff.tool`, `merge.tool`, un alias, un pilote de merge, `commit.template`) ne gênent pas
+une commande qui lit. Elles comptent pour les autres : dans un dépôt dont la configuration
+locale en porte une, une commande git qui fait plus que lire (`git commit`, `git fetch`,
+`git x` pour un alias) te revient dans tous les modes, `bypass` compris, dès qu'une règle
+`deny` porte sur une commande, parce que le programme nommé là pourrait être celle-ci. De
+même `git commit`, `git tag -a` ou `git notes add` sans message sur la ligne (`-m`, `-F`,
+`-C`, `--no-edit`) ouvrent un éditeur : ce que la ligne leur donne en entrée est alors lu
+comme un script possible, pas comme un message. Ta configuration globale, elle, est la tienne :
 elle n'est pas examinée. `git remote show origin` interroge l'autre machine : il te
 revient, `git remote show -n origin` non. De même, une variable ou une option qui envoie
 git lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient

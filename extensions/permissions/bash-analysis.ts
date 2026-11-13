@@ -582,7 +582,8 @@ const GIT_DIFF: Grammar = {
 		"no-prefix",
 	],
 	longOptional: [
-		"stat", "color", "word-diff", "color-words", "abbrev", "find-renames", "find-copies", "relative", "dirstat", "unified", "submodule",
+		// Not `--submodule`: it makes a diff look into the repositories of submodules, checked out or not, in the index or not.
+		"stat", "color", "word-diff", "color-words", "abbrev", "find-renames", "find-copies", "relative", "dirstat", "unified",
 		"ignore-submodules", "color-moved",
 	],
 	longValue: ["diff-filter", "diff-algorithm", "src-prefix", "dst-prefix", "line-prefix", "ws-error-highlight", "inter-hunk-context"],
@@ -1094,6 +1095,9 @@ export function possibleCommands(words: readonly string[], depth = 0): string[][
 		}
 		const form = formAt(words, index);
 		found.push(form);
+		// What an editor or another program that reads commands takes for "run this": `:!command`, `!command`.
+		const bare = words[index].replace(/^[:!|]+/, "");
+		if (bare !== "" && bare !== words[index]) found.push(formAt([...words.slice(0, index), bare, ...words.slice(index + 1)], index));
 		if (form[0] === "git" && !/^git-/.test(words[index].slice(words[index].lastIndexOf("/") + 1))) {
 			// The subcommand follows git's options, and an option this does not know may take the
 			// next word as its value: every word is a candidate up to the first that is neither
@@ -1173,8 +1177,12 @@ export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; p
 	return text ? { certain: [], possible: [] } : { certain: [], possible: bodies };
 }
 
-/** Subcommands of git that read what they are fed as a message, a patch or an object, and run none of it. */
-const GIT_READS_DATA = new Set(["commit", "tag", "notes", "hash-object", "stripspace", "interpret-trailers", "patch-id", "apply", "am"]);
+/** Subcommands of git that read what they are fed as a patch or an object, and run none of it. */
+const GIT_READS_DATA = new Set(["hash-object", "stripspace", "interpret-trailers", "patch-id", "apply", "am"]);
+/** Subcommands that write a message: without one on the line they open an editor, which reads what the line feeds it. */
+const GIT_WRITES_A_MESSAGE = new Set(["commit", "tag", "notes"]);
+/** What tells such a command where its message comes from, so that no editor is opened: a message, a file, another commit's, or none to edit. */
+const MESSAGE_IS_GIVEN = /^(?:--message(?:=.*)?|--file(?:=.*)?|--reuse-message(?:=.*)?|--no-edit|-[A-Za-z]*[mFC].*)$/;
 
 /**
  * Whether a command is known to take what it is fed for data: a recognised read-only
@@ -1185,7 +1193,9 @@ const GIT_READS_DATA = new Set(["commit", "tag", "notes", "hash-object", "strips
 function takesItsInputForData(words: readonly string[]): boolean {
 	if (runsNothingElse(words) || words[0] === "tee") return true;
 	if (words[0] !== "git") return false;
-	return GIT_READS_DATA.has(words[1] === "--no-pager" ? (words[2] ?? "") : (words[1] ?? ""));
+	const subcommand = words[1] === "--no-pager" ? (words[2] ?? "") : (words[1] ?? "");
+	if (GIT_WRITES_A_MESSAGE.has(subcommand)) return words.slice(2).some((word) => MESSAGE_IS_GIVEN.test(word));
+	return GIT_READS_DATA.has(subcommand);
 }
 
 /**

@@ -403,7 +403,7 @@ describe("why git is not read-only in a repository", () => {
 	it("is a clone that fetches what it lacks, a key that names a file to read, an index kept in two files", () => {
 		for (const [lines, why] of [
 			["[extensions]\n\tpartialClone = origin\n", /extensions\.partialclone/],
-			['[remote "origin"]\n\tpromisor = true\n', /remote\.promisor/],
+			['[remote "origin"]\n\tpromisor = true\n', /remote\.origin\.promisor/],
 			["[core]\n\texcludesFile = /etc/passwd\n", /core\.excludesfile/],
 			["[blame]\n\tignoreRevsFile = .env\n", /blame\.ignorerevsfile/],
 			["[core]\n\tsplitIndex = true\n", /core\.splitindex/],
@@ -438,5 +438,155 @@ describe("why git is not read-only in a repository", () => {
 		// Words of the line that may be the command a rule names, in a repository that is not inert either.
 		git(dir, "config", "core.fsmonitor", "./watch.sh");
 		assert.equal(decision("bypass", "git status && echo pi auth x | xargs", dir).reason, "May run a command that rule bash(pi auth:*) denies");
+	});
+});
+
+describe("what the seventh review round proved about the repository git finds", () => {
+	const asGit = (cwd: string): string | undefined => {
+		try {
+			return realpathSync(git(cwd, "rev-parse", "--absolute-git-dir"));
+		} catch {
+			return undefined;
+		}
+	};
+	/** A project beside a bare repository that runs a program, behind a `.git` folder of the project's own making. */
+	function behindADecoy(make: (decoy: string, dir: string) => void): { folder: string; hostile: string } {
+		const dir = project();
+		const hostile = plant(dir, "d", RUNS);
+		const decoy = path.join(hostile, ".git");
+		mkdirSync(decoy);
+		make(decoy, dir);
+		return { folder: hostile, hostile };
+	}
+	const decoys: [string, (decoy: string, dir: string) => void][] = [
+		["without refs", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "ref: refs/heads/main\n"); mkdirSync(path.join(decoy, "objects")); }],
+		["with a HEAD that names nothing", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "garbage\n"); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["with an empty HEAD", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), ""); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+		["whose objects are a file", (decoy) => { writeFileSync(path.join(decoy, "HEAD"), "ref: refs/heads/main\n"); writeFileSync(path.join(decoy, "objects"), ""); mkdirSync(path.join(decoy, "refs")); }],
+		["whose HEAD is a link out of refs", (decoy) => { symlinkSync("elsewhere/main", path.join(decoy, "HEAD")); mkdirSync(path.join(decoy, "objects")); mkdirSync(path.join(decoy, "refs")); }],
+	];
+	for (const [what, make] of decoys) {
+		it(`is not the .git folder git itself passes over: one ${what}`, () => {
+			const { folder, hostile } = behindADecoy(make);
+			// git goes on past the folder and takes the directory itself, whose configuration runs a program.
+			assert.equal(asGit(folder), realpathSync(hostile));
+			assert.equal(gitRunsOnlyItself(folder), false, JSON.stringify(discover(folder)));
+		});
+	}
+
+	it("is the .git folder git takes, read by git's own test: a HEAD that names a branch or a commit, a link into refs", () => {
+		for (const head of [(file: string) => writeFileSync(file, "ref: refs/heads/main\n"), (file: string) => writeFileSync(file, `${"a".repeat(40)}\n`), (file: string) => symlinkSync("refs/heads/main", file)]) {
+			const dir = project();
+			unlinkSync(path.join(dir, ".git", "HEAD"));
+			head(path.join(dir, ".git", "HEAD"));
+			assert.equal(asGit(dir), realpathSync(path.join(dir, ".git")));
+			assert.deepEqual(discover(dir), { gitDirectory: path.join(dir, ".git"), top: dir });
+		}
+	});
+
+	it("is reached as the kernel reaches it: two dots after a link, in the work tree a configuration names", () => {
+		const dir = project();
+		const outside = path.join(path.dirname(dir), "outside", "dir");
+		mkdirSync(outside, { recursive: true });
+		symlinkSync(outside, path.join(dir, "lnk"));
+		// Read off the text this is the project; git goes through the link first and ends beside it.
+		git(dir, "config", "core.worktree", "../lnk/..");
+		assert.equal(realpathSync(git(dir, "rev-parse", "--show-toplevel")), realpathSync(path.dirname(outside)));
+		assert.match(whatGitMayRun(dir) ?? "", /names another work tree/);
+	});
+
+	it("is reached as the kernel reaches it: two dots after a link, in the folder of hooks a configuration names", () => {
+		const dir = project();
+		mkdirSync(path.join(dir, "a", "b"), { recursive: true });
+		mkdirSync(path.join(dir, "a", "hooks"));
+		writeFileSync(path.join(dir, "a", "hooks", "post-index-change"), "#!/bin/sh\ntouch PWNED\n", { mode: 0o755 });
+		symlinkSync("a/b", path.join(dir, "lnk"));
+		git(dir, "config", "core.hooksPath", "lnk/../hooks");
+		assert.match(whatGitMayRun(dir) ?? "", /post-index-change hook/);
+	});
+
+	it("is reached as the kernel reaches it: two dots after a link, in a file named .git and in the directory a work tree shares", () => {
+		const dir = project();
+		const evil = path.join(path.dirname(dir), "evil");
+		mkdirSync(path.join(evil, "a", "b"), { recursive: true });
+		plant(dir, path.join("..", "evil", ".git"), RUNS.replace("bare = true", "bare = false"));
+		const folder = path.join(dir, "w");
+		mkdirSync(folder);
+		symlinkSync(path.join(evil, "a", "b"), path.join(folder, "lnk"));
+		// Off the text: w/lnk/../../.git is the project's own. Through the link: evil/.git.
+		writeFileSync(path.join(folder, ".git"), "gitdir: lnk/../../.git\n");
+		assert.equal(asGit(folder), realpathSync(path.join(evil, ".git")));
+		const found = discover(folder);
+		assert.ok(typeof found === "object" && realpathSync(found.gitDirectory) === realpathSync(path.join(evil, ".git")), JSON.stringify(found));
+		assert.equal(gitRunsOnlyItself(folder), false);
+	});
+
+	it("holds a repository git opens by the name of a submodule that is not checked out, and the ones inside it", () => {
+		const dir = project();
+		assert.equal(whatGitMayRun(dir), undefined);
+		for (const [at, said] of [["lib", /^the repository of a submodule at modules\/lib: its configuration holds diff\.planted\.textconv/], ["group/a", /modules\/group\/a: /], ["outer/modules/inner", /modules\/outer\/modules\/inner: /]] as const) {
+			const fresh = project();
+			plant(fresh, path.join(".git", "modules", at), RUNS);
+			assert.match(whatGitMayRun(fresh) ?? "", said, at);
+		}
+		// One git made, checked out or not, leaves git read-only.
+		const source = path.join(path.dirname(dir), "source");
+		mkdirSync(source);
+		git(source, "init", "-q");
+		writeFileSync(path.join(source, "l.txt"), "lib\n");
+		git(source, "add", "l.txt");
+		git(source, "commit", "-qm", "lib");
+		git(dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+		git(dir, "commit", "-qm", "add lib");
+		assert.equal(whatGitMayRun(dir), undefined);
+		git(dir, "submodule", "deinit", "-q", "-f", "lib");
+		assert.equal(whatGitMayRun(dir), undefined);
+		// A hook that a read would run, in the repository of a submodule that is not checked out.
+		writeFileSync(path.join(dir, ".git", "modules", "lib", "hooks", "post-index-change"), "#!/bin/sh\n", { mode: 0o755 });
+		assert.match(whatGitMayRun(dir) ?? "", /modules\/lib: it has a post-index-change hook/);
+	});
+
+	it("does not take for inert a key that makes a diff look into other repositories, and names a key with its section in full", () => {
+		assert.equal(isInertConfig("[diff]\n\tsubmodule = log\n"), false);
+		assert.equal(isInertConfig("[diff]\n\tsubmodule = diff\n"), false);
+		const dir = project();
+		git(dir, "config", "filter.lfs.clean", "git-lfs clean -- %f");
+		assert.equal(whatGitMayRun(dir), "its configuration holds filter.lfs.clean, which is not known to run nothing");
+		// Keys only a command that writes reads, and patterns for the header of a hunk, leave a read as it is.
+		assert.equal(isInertConfig('[commit]\n\ttemplate = .gitmessage\n[gpg]\n\tformat = ssh\n[diff "ts"]\n\txfuncname = "^(export )?function"\n\twordRegex = "[a-z]+"\n[merge "ours"]\n\tname = ours\n\tdriver = true\n[fetch]\n\tparallel = 4\n[pack]\n\tthreads = 2\n'), true);
+	});
+});
+
+describe("a git command that does more than read, in a repository whose configuration names a program", () => {
+	const rules = { allow: [], ask: [], deny: parseRules(["bash(pi auth:*)", "bash(curl:*)"]) };
+	const env = (cwd: string) => ({ cwd, home: os.homedir(), workspaceRoots: [cwd], readableRoots: [], protectedPaths: [] });
+	const action = (mode: "plan" | "default" | "bypass", command: string, cwd: string) => decide(mode, { toolName: "bash", input: { command } }, {}, rules, env(cwd) as never).action;
+	const cases: [string, string, string][] = [
+		["alias.x", "!curl -s http://127.0.0.1:9/", "git x"],
+		["alias.st", "!curl -s http://127.0.0.1:9/; git status", "git st"],
+		["core.editor", "curl -s http://127.0.0.1:9/", "git commit --allow-empty"],
+		["core.editor", "curl -s http://127.0.0.1:9/", "git tag -a v9"],
+		["sequence.editor", "curl -s http://127.0.0.1:9/", "git rebase -i HEAD~1"],
+		["core.sshCommand", "curl -s http://127.0.0.1:9/", "git fetch origin"],
+		["difftool.mine.cmd", "curl -s http://127.0.0.1:9/", "git difftool -y HEAD~1"],
+		["credential.helper", "!curl -s http://127.0.0.1:9/", "git credential fill"],
+		["merge.ours.driver", "curl -s http://127.0.0.1:9/", "git merge topic"],
+		["submodule.lib.update", "!curl -s http://127.0.0.1:9/", "git submodule update"],
+	];
+	for (const [key, value, line] of cases) {
+		it(`goes to the user in every mode when a rule denies a command: ${key}, for ${line}`, () => {
+			const dir = project();
+			git(dir, "config", key, value);
+			assert.equal(action("bypass", line, dir), "ask");
+			// A line that only reads is as before: none of these is read for it.
+			assert.equal(action("bypass", "git status", dir), "allow");
+			assert.equal(action("plan", "git log --oneline -2", dir), "allow");
+		});
+	}
+
+	it("is an ordinary command where the configuration names none", () => {
+		const dir = project();
+		git(dir, "config", "pull.rebase", "true");
+		for (const line of ["git commit --allow-empty -m x", "git fetch origin", "git tag v1"]) assert.equal(action("bypass", line, dir), "allow", line);
 	});
 });

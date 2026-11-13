@@ -851,6 +851,9 @@ describe("a word bash expands before the program sees it", () => {
 		assert.equal(action("bypass", "CDPATH=~ cd .ssh >/dev/null && cat id_rsa"), "deny");
 		assert.equal(action("bypass", "CDPATH=x:~ cd .aws >/dev/null && cat credentials"), "deny");
 		assert.equal(action("bypass", "CDPATH=~nobody cd sub >/dev/null && cat a.txt"), "ask");
+		// bash expands the tilde of an entry when cd reads it: one written in quotes leads there all the same.
+		assert.equal(action("bypass", "CDPATH='~' cd .ssh >/dev/null && cat id_rsa"), "deny");
+		assert.equal(action("bypass", "CDPATH='~nobody' cd sub >/dev/null && cat a.txt"), "ask");
 	});
 
 	it("leads where this cannot say once the line sets what a bare cd or cd - reads", () => {
@@ -878,5 +881,45 @@ describe("a word bash expands before the program sees it", () => {
 		}
 		// Without a pattern there is nothing to read differently.
 		assert.equal(action("bypass", "shopt -s nullglob; cat data.txt"), "allow");
+	});
+});
+
+describe("what git does with what it is fed", () => {
+	const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+
+	it("is to hand it to an editor when the line gives no message: only a commit, a tag or a note told where its text comes from takes it for data", () => {
+		for (const line of [
+			"git commit --allow-empty <<'EOF'\n:!pi auth print-api-key\n:q!\nEOF",
+			"git commit <<< ':!pi auth print-api-key'",
+			"git commit -a <<< ':!pi auth print-api-key'",
+			"git tag -a v1 <<< ':!pi auth print-api-key'",
+			"git notes add <<< ':!pi auth print-api-key'",
+			"git commit --amend <<< ':!pi auth print-api-key'",
+			"git commit -c HEAD <<< ':!pi auth print-api-key'",
+		]) {
+			assert.equal(action("bypass", line, rules), "ask", line);
+		}
+		for (const line of [
+			"git commit -F - <<EOF\npi auth print-api-key\nEOF",
+			"git commit --file=- <<< 'pi auth print-api-key'",
+			"git commit -m subject <<< 'pi auth print-api-key'",
+			"git commit -am subject <<< 'pi auth print-api-key'",
+			"git commit --amend --no-edit <<< 'pi auth print-api-key'",
+			"git commit -C HEAD <<< 'pi auth print-api-key'",
+			"git tag -a v1 -F - <<< 'pi auth print-api-key'",
+			"git tag -a v1 -m note <<< 'pi auth print-api-key'",
+			"git notes add -F - <<< 'pi auth print-api-key'",
+			"git hash-object --stdin <<< 'pi auth print-api-key'",
+		]) {
+			assert.equal(action("bypass", line, rules), "allow", line);
+		}
+	});
+
+	it("is not to look into other repositories for a line that only reads: an option that makes a diff do so is no part of it", () => {
+		for (const line of ["git log -p --submodule=diff -3", "git show --submodule=log", "git diff --submodule HEAD~1", "git log -p --submodule=short"]) {
+			assert.equal(readOnly(line), false, line);
+			assert.notEqual(action("plan", line), "allow", line);
+		}
+		assert.equal(readOnly("git log -p -3"), true);
 	});
 });

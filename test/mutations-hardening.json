@@ -1918,7 +1918,7 @@
 	{
 		"name": "a key of a repository's configuration that is not known is taken for inert",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (!place && (allowed === undefined || (allowed !== \"any\" && !allowed.has(key)))) return `${section}.${key}, which is not known to run nothing`;\n",
+		"find": "\t\tif (!place && (allowed === undefined || (allowed !== \"any\" && !allowed.has(key)))) return `${named}.${key}, which is not known to run nothing`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a key this does not know"
 	},
@@ -1939,21 +1939,21 @@
 	{
 		"name": "a folder of hooks written in a way this does not read is taken as written",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return `${section}.${key}, whose value cannot be read for certain`;\n",
+		"find": "\t\t\tif (value === \"\" || /[\"\\\\#;]/.test(value)) return `${named}.${key}, whose value cannot be read for certain`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a folder of hooks written in quotes"
 	},
 	{
 		"name": "a hook that a status runs is not looked for",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (!hookFolders.every((folder) => kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\")) return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"find": "\tif (!hookFolders.every((folder) => kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\")) return `it has a ${HOOK_OF_A_READ} hook`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a hook that a status runs"
 	},
 	{
 		"name": "the folder of hooks a configuration names is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\thookFolders.push(path.resolve(found.top, named), path.resolve(common, named));\n",
+		"find": "\t\t\thookFolders.push(from(found.top, named), from(common, named));\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: that hook in the folder the configuration names for hooks"
 	},
@@ -1984,15 +1984,15 @@
 	{
 		"name": "git told by a variable or an option to read elsewhere runs only what its line shows",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(lines.some(pointsGitElsewhere) || !ownRepository())",
-		"replace": "!ownRepository()",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts))",
+		"replace": "(!ownRepository() || directories.known.some(namesAProgramGitStarts))",
 		"expect": "may run a command a rule denies: the user is asked in every mode"
 	},
 	{
 		"name": "git started in a directory that is not the project's repository runs only what its line shows",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(lines.some(pointsGitElsewhere) || !ownRepository())",
-		"replace": "lines.some(pointsGitElsewhere)",
+		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts))",
+		"replace": "(lines.some(pointsGitElsewhere) || directories.known.some(namesAProgramGitStarts))",
 		"expect": "may run a command a rule denies: the user is asked in every mode"
 	},
 	{
@@ -2070,15 +2070,15 @@
 	{
 		"name": "git takes what it is fed for data whatever its subcommand",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn GIT_READS_DATA.has(words[1] === \"--no-pager\" ? (words[2] ?? \"\") : (words[1] ?? \"\"));",
+		"find": "\treturn GIT_READS_DATA.has(subcommand);",
 		"replace": "\treturn true;",
 		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
 	},
 	{
 		"name": "a message fed to git commit is a script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn GIT_READS_DATA.has(words[1] === \"--no-pager\" ? (words[2] ?? \"\") : (words[1] ?? \"\"));",
-		"replace": "\treturn false;",
+		"find": "\tif (GIT_WRITES_A_MESSAGE.has(subcommand)) return words.slice(2).some((word) => MESSAGE_IS_GIVEN.test(word));",
+		"replace": "\tif (GIT_WRITES_A_MESSAGE.has(subcommand)) return false;",
 		"expect": "takes what a line feeds a program for a script unless the program is known to take it for data"
 	},
 	{
@@ -2590,7 +2590,7 @@
 	{
 		"name": "a work tree a repository names is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (places.workTree !== undefined && !samePlace(path.resolve(gitDirectory, places.workTree), found.top)) return \"its configuration names another work tree\";\n",
+		"find": "\t\tif (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return \"its configuration names another work tree\";\n",
 		"replace": "",
 		"expect": "leave git read-only only where the work tree a repository names is the one it is found from"
 	},
@@ -3420,5 +3420,159 @@
 		"find": "const MOST_BRACE_WORDS = 512;",
 		"replace": "const MOST_BRACE_WORDS = 5_000_000;",
 		"expect": "is not listed beyond a number of words"
+	},
+	{
+		"name": "a folder named .git is a git directory by a wider test than git's",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (isGitDirectory(directory)) return \"taken\";\n\treturn looksLikeGitDirectory(directory) ? \"unknown\" : \"passed over\";",
+		"replace": "\treturn looksLikeGitDirectory(directory) ? \"taken\" : \"passed over\";",
+		"expect": "is not the .git folder git itself passes over"
+	},
+	{
+		"name": "a folder git passes over is passed over without a word",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\treturn looksLikeGitDirectory(directory) ? \"unknown\" : \"passed over\";",
+		"replace": "\treturn \"passed over\";",
+		"expect": "is not the .git folder git itself passes over"
+	},
+	{
+		"name": "a HEAD that names nothing is a HEAD",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (!headIsValid(`${directory}/HEAD`)) return false;\n",
+		"replace": "\tif (kind(`${directory}/HEAD`) === \"missing\") return false;\n",
+		"expect": "is not the .git folder git itself passes over: one with a HEAD that names nothing"
+	},
+	{
+		"name": "a git directory needs no refs",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return kind(`${common}/objects`) === \"directory\" && kind(`${common}/refs`) === \"directory\";",
+		"replace": "return kind(`${common}/objects`) === \"directory\";",
+		"expect": "is not the .git folder git itself passes over: one without refs"
+	},
+	{
+		"name": "the objects of a git directory may be a file",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return kind(`${common}/objects`) === \"directory\" && kind(`${common}/refs`) === \"directory\";",
+		"replace": "return kind(`${common}/objects`) !== \"missing\" && kind(`${common}/refs`) === \"directory\";",
+		"expect": "is not the .git folder git itself passes over: one whose objects are a file"
+	},
+	{
+		"name": "a HEAD that is a link is valid wherever it leads",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (own.isSymbolicLink()) return readlinkSync(file).startsWith(\"refs/\");",
+		"replace": "if (own.isSymbolicLink()) return true;",
+		"expect": "is not the .git folder git itself passes over: one whose HEAD is a link out of refs"
+	},
+	{
+		"name": "a path a repository names is put after its base with its dots taken off the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const from = (base: string, named: string): string => (named.startsWith(\"/\") ? named : `${base}/${named}`);",
+		"replace": "const from = (base: string, named: string): string => path.resolve(base, named);",
+		"expect": "is reached as the kernel reaches it: two dots after a link, in the work tree a configuration names"
+	},
+	{
+		"name": "a folder of hooks is looked into after its dots were taken off the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\")) return",
+		"replace": "kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\")) return",
+		"expect": "is reached as the kernel reaches it: two dots after a link, in the folder of hooks a configuration names"
+	},
+	{
+		"name": "the directory a file named .git points to is read off the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return { gitDirectory: reached(from(current, pointer)), top: current };",
+		"replace": "return { gitDirectory: path.resolve(current, pointer), top: current };",
+		"expect": "is reached as the kernel reaches it: two dots after a link, in a file named .git"
+	},
+	{
+		"name": "a repository kept under modules is not looked into",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tconst kept = repositoriesUnder(path.join(common, \"modules\"));\n",
+		"replace": "\tconst kept: string[] | undefined = [];\n",
+		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
+	},
+	{
+		"name": "a repository kept under the modules of a module is not looked into",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tconst kept = repositoriesUnder(`${real}/modules`);\n",
+		"replace": "\tconst kept: string[] | undefined = [];\n",
+		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
+	},
+	{
+		"name": "a repository kept under modules may hold the hook a read triggers",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== \"missing\") return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"replace": "",
+		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
+	},
+	{
+		"name": "only the folders right under modules are taken for repositories",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);\n\t\t\telse pending.push(entry);",
+		"replace": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);",
+		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
+	},
+	{
+		"name": "a diff told by the configuration to look into submodules is inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"renames\", \"renamelimit\", \"algorithm\", \"colormoved\", \"colormovedws\", \"mnemonicprefix\", \"noprefix\", \"context\", \"interhunkcontext\",\n",
+		"replace": "\"renames\", \"renamelimit\", \"algorithm\", \"colormoved\", \"colormovedws\", \"mnemonicprefix\", \"noprefix\", \"context\", \"interhunkcontext\", \"submodule\",\n",
+		"expect": "does not take for inert a key that makes a diff look into other repositories"
+	},
+	{
+		"name": "a diff told on the line to look into submodules only reads",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"stat\", \"color\", \"word-diff\", \"color-words\", \"abbrev\", \"find-renames\", \"find-copies\", \"relative\", \"dirstat\", \"unified\",\n",
+		"replace": "\"stat\", \"color\", \"word-diff\", \"color-words\", \"abbrev\", \"find-renames\", \"find-copies\", \"relative\", \"dirstat\", \"unified\", \"submodule\",\n",
+		"expect": "is not to look into other repositories for a line that only reads"
+	},
+	{
+		"name": "a program the configuration names for a command that writes is no program",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || directories.known.some(namesAProgramGitStarts))",
+		"replace": ")",
+		"expect": "goes to the user in every mode when a rule denies a command: core.editor, for git commit --allow-empty"
+	},
+	{
+		"name": "an alias of the repository's own configuration starts nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\"alias\", \"credential\", \"difftool\", \"mergetool\", \"core.editor\",",
+		"replace": "\t\"credential\", \"difftool\", \"mergetool\", \"core.editor\",",
+		"expect": "goes to the user in every mode when a rule denies a command: alias.x, for git x"
+	},
+	{
+		"name": "a driver for merges of the repository's own configuration starts nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"merge.guitool\", \"merge.driver\",",
+		"replace": "\"merge.guitool\",",
+		"expect": "goes to the user in every mode when a rule denies a command: merge.ours.driver"
+	},
+	{
+		"name": "what a submodule is updated by starts nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\"submodule.update\",\n",
+		"replace": "",
+		"expect": "goes to the user in every mode when a rule denies a command: submodule.lib.update"
+	},
+	{
+		"name": "a message is given by any option of a commit",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const MESSAGE_IS_GIVEN = /^(?:--message(?:=.*)?|--file(?:=.*)?|--reuse-message(?:=.*)?|--no-edit|-[A-Za-z]*[mFC].*)$/;",
+		"replace": "const MESSAGE_IS_GIVEN = /^-/;",
+		"expect": "is to hand it to an editor when the line gives no message"
+	},
+	{
+		"name": "what an editor is told to run is not read off its own way of saying it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (bare !== \"\" && bare !== words[index]) found.push(",
+		"replace": "\t\tif (false) found.push(",
+		"expect": "is to hand it to an editor when the line gives no message"
+	},
+	{
+		"name": "a key is named without the part of its section between quotes",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tnamed = header[2] === undefined ? section : `${section}.${header[2]}`;",
+		"replace": "\t\t\tnamed = section;",
+		"expect": "names a key with its section in full"
 	}
 ]
