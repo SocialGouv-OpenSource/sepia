@@ -625,3 +625,62 @@ describe("a git command that does more than read, in a repository whose configur
 		for (const line of ["git commit --allow-empty -m x", "git fetch origin", "git tag v1"]) assert.equal(action("bypass", line, dir), "allow", line);
 	});
 });
+
+describe("what the eighth review round proved about the repositories git reads", () => {
+	it("looks into a repository kept under modules below another one, and does not read a name that is no text", () => {
+		const dir = project();
+		// `modules/foo` is itself a git directory, inert; the submodule `foo/bar` is kept inside it.
+		const foo = plant(dir, path.join(".git", "modules", "foo"), "[core]\n\tbare = false\n");
+		unlinkSync(path.join(foo, "objects", "info", "alternates"));
+		// As many objects as a repository at work keeps, each a plain file: they are not folders to walk.
+		mkdirSync(path.join(foo, "objects", "ab"));
+		for (let index = 0; index < 4100; index++) writeFileSync(path.join(foo, "objects", "ab", String(index)), "");
+		assert.equal(whatGitMayRun(dir), undefined);
+		plant(dir, path.join(".git", "modules", "foo", "bar"), RUNS);
+		assert.match(whatGitMayRun(dir) ?? "", /modules\/foo\/bar: its configuration holds diff\.planted\.textconv/);
+		// A name leads wherever it says: among the objects of the repository above, too.
+		const among = project();
+		unlinkSync(path.join(plant(among, path.join(".git", "modules", "foo"), "[core]\n\tbare = false\n"), "objects", "info", "alternates"));
+		plant(among, path.join(".git", "modules", "foo", "objects", "x"), RUNS);
+		assert.match(whatGitMayRun(among) ?? "", /modules\/foo\/objects\/x: its configuration holds diff\.planted\.textconv/);
+		const odd = project();
+		mkdirSync(Buffer.concat([Buffer.from(path.join(odd, ".git", "modules") + path.sep), Buffer.from([0xfe])]), { recursive: true });
+		assert.match(whatGitMayRun(odd) ?? "", /cannot be listed/);
+	});
+
+	it("is not one where git only reads the project: objects borrowed from another repository, or kept behind a link out of the git directory", () => {
+		const other = path.join(project(), ".git");
+		const packed = path.join(project(), ".git");
+		git(path.dirname(packed), "pack-refs", "--all");
+		const borrowing = project();
+		writeFileSync(path.join(borrowing, ".git", "objects", "info", "alternates"), `${path.join(other, "objects")}\n`);
+		assert.match(whatGitMayRun(borrowing) ?? "", /another repository/);
+		const overHttp = project();
+		writeFileSync(path.join(overHttp, ".git", "objects", "info", "http-alternates"), "/elsewhere/objects\n");
+		assert.match(whatGitMayRun(overHttp) ?? "", /another repository/);
+		// A line git passes over lists nothing.
+		writeFileSync(path.join(borrowing, ".git", "objects", "info", "alternates"), "# none\n\n");
+		assert.equal(whatGitMayRun(borrowing), undefined);
+		// The repository of a submodule is held to the same.
+		const module = project();
+		plant(module, path.join(".git", "modules", "lib"), "[core]\n\tbare = false\n");
+		assert.match(whatGitMayRun(module) ?? "", /modules\/lib: it takes objects from another repository/);
+		for (const part of ["objects", "refs", "packed-refs", "logs"]) {
+			const linked = project();
+			const place = path.join(linked, ".git", part);
+			if (existsSync(place)) renameSync(place, `${place}.own`);
+			symlinkSync(path.join(part === "packed-refs" ? packed : other, part), place);
+			assert.match(whatGitMayRun(linked) ?? "", /out of its git directory/, part);
+		}
+		// One branch that is a link to a file of another repository.
+		const branch = project();
+		symlinkSync(path.join(other, "refs", "heads", git(path.dirname(other), "branch", "--show-current")), path.join(branch, ".git", "refs", "heads", "leak"));
+		assert.match(whatGitMayRun(branch) ?? "", /out of its git directory/);
+		// A branch whose name is no text may be such a link: it cannot be looked at.
+		const odd = project();
+		symlinkSync(path.join(other, "HEAD"), Buffer.concat([Buffer.from(path.join(odd, ".git", "refs", "heads") + path.sep), Buffer.from([0xfe])]));
+		assert.match(whatGitMayRun(odd) ?? "", /cannot be listed/);
+		// As git makes it, a repository is the project's own.
+		assert.equal(whatGitMayRun(project()), undefined);
+	});
+});

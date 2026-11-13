@@ -22,7 +22,7 @@
  * to the kernel, which takes `..` after the links, never off the text.
  * The configuration of the user and of the system is the user's own and is not read here.
  */
-import { accessSync, constants, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
@@ -433,6 +433,8 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
 	}
 	if (!hookFolders.every((folder) => kind(`${folder}/${HOOK_OF_A_READ}`) === "missing")) return `it has a ${HOOK_OF_A_READ} hook`;
+	const out = whatLeadsOut(gitDirectory, common);
+	if (out !== undefined) return out;
 	// A status or a diff looks into every submodule that is checked out, with that repository's own configuration and hooks.
 	const links = gitlinksIn(path.join(gitDirectory, "index"));
 	if (links === undefined) return "its index cannot be read for certain";
@@ -453,8 +455,73 @@ export function whatGitMayRun(directory: string, depth = 0): string | undefined 
 	return undefined;
 }
 
-/** More folders than this under `modules` are not walked: what they hold is then unknown. */
-const MOST_MODULE_FOLDERS = 4000;
+/**
+ * Why a git directory makes git read what is not the project's: objects it borrows from
+ * another repository, or a part of it (the objects, the refs, one branch, the packed refs,
+ * the logs, the index) that is a link out of it. Undefined when all of it is its own.
+ * Both directories are given as the kernel reaches them.
+ */
+function whatLeadsOut(gitDirectory: string, common: string): string | undefined {
+	for (const list of ["objects/info/alternates", "objects/info/http-alternates"]) {
+		const present = kind(`${common}/${list}`);
+		if (present === "missing") continue;
+		const text = present === "file" ? textOf(`${common}/${list}`) : undefined;
+		// git passes over an empty line and a line that starts with `#`.
+		if (text === undefined || text.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) return "it takes objects from another repository";
+	}
+	const inside = (place: string, home: string): boolean => {
+		try {
+			const real = reached(place);
+			return real === home || real.startsWith(`${home}/`);
+		} catch {
+			// A link that leads nowhere opens nothing.
+			return true;
+		}
+	};
+	for (const [home, parts] of [[common, ["objects", "refs", "packed-refs", "logs"]], [gitDirectory, ["index", "HEAD", "logs"]]] as const) {
+		for (const part of parts) if (kind(`${home}/${part}`) !== "missing" && !inside(`${home}/${part}`, home)) return `its ${part} lead out of its git directory`;
+	}
+	// Every branch and tag kept as a file of its own.
+	const pending = [`${common}/refs`];
+	let seen = 0;
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		const entries = whatIsNoPlainFileIn(current);
+		if (entries === undefined) return "its refs cannot be listed";
+		for (const entry of entries) {
+			if (++seen > MOST_FOLDERS_WALKED) return "its refs are too many to be looked at";
+			if (!inside(entry, common)) return "one of its refs leads out of its git directory";
+			if (kind(entry) === "directory") pending.push(entry);
+		}
+	}
+	return undefined;
+}
+
+/** More folders and links than this under `modules`, or under `refs`, are not walked: what they hold is then unknown. */
+const MOST_FOLDERS_WALKED = 4000;
+
+/**
+ * The entries of a folder that are not plain files: folders, links and whatever else. A
+ * repository keeps its objects and its refs as plain files by the thousand, which are passed
+ * over at no cost. Undefined when the folder cannot be listed, or when a name in it is no
+ * text: git opens an entry by the bytes of its name, which cannot be told from another here.
+ */
+function whatIsNoPlainFileIn(folder: string): string[] | undefined {
+	let entries: Dirent<Buffer>[];
+	try {
+		entries = readdirSync(folder, { encoding: "buffer", withFileTypes: true });
+	} catch {
+		return undefined;
+	}
+	const found: string[] = [];
+	for (const own of entries) {
+		if (own.isFile()) continue;
+		const name = own.name.toString("utf8");
+		if (!Buffer.from(name, "utf8").equals(own.name)) return undefined;
+		found.push(`${folder}/${name}`);
+	}
+	return found;
+}
 
 /** The git directories kept under a folder of modules, at any depth. Undefined when the folder cannot be listed in full. */
 function repositoriesUnder(folder: string): string[] | undefined {
@@ -466,21 +533,17 @@ function repositoriesUnder(folder: string): string[] | undefined {
 	let seen = 0;
 	while (pending.length > 0) {
 		const current = pending.pop() as string;
-		let names: string[];
-		try {
-			names = readdirSync(current);
-		} catch {
-			return undefined;
-		}
-		for (const name of names) {
-			if (++seen > MOST_MODULE_FOLDERS) return undefined;
-			const entry = path.join(current, name);
+		const entries = whatIsNoPlainFileIn(current);
+		if (entries === undefined) return undefined;
+		for (const entry of entries) {
+			if (++seen > MOST_FOLDERS_WALKED) return undefined;
 			const what = kind(entry);
 			if (what === "unknown") return undefined;
 			if (what !== "directory") continue;
-			// A git directory is not walked into here: what it keeps under its own `modules` is its own to answer for.
 			if (looksLikeGitDirectory(entry)) found.push(entry);
-			else pending.push(entry);
+			// A submodule named `a/b` is kept below the folder of `a`, which may be a repository
+			// itself: git opens it wherever its name leads, among the objects of another too.
+			pending.push(entry);
 		}
 	}
 	return found;
@@ -503,6 +566,8 @@ function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefi
 		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
 	}
 	if (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== "missing") return `it has a ${HOOK_OF_A_READ} hook`;
+	const out = whatLeadsOut(real, real);
+	if (out !== undefined) return out;
 	const kept = repositoriesUnder(`${real}/modules`);
 	if (kept === undefined) return "the repositories of its submodules cannot be listed";
 	for (const module of kept) {

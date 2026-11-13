@@ -3498,7 +3498,7 @@
 	{
 		"name": "only the folders right under modules are taken for repositories",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);\n\t\t\telse pending.push(entry);",
+		"find": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);\n\t\t\t// A submodule named `a/b` is kept below the folder of `a`, which may be a repository\n\t\t\t// itself: git opens it wherever its name leads, among the objects of another too.\n\t\t\tpending.push(entry);",
 		"replace": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);",
 		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
 	},
@@ -3870,5 +3870,89 @@
 		"find": "\tif (current) return [current[1] === undefined || current[1] === \"\" ? \".\" : current[1]];\n",
 		"replace": "",
 		"expect": "asks about a file named from the directory a command runs in, once that directory is not known"
+	},
+	{
+		"name": "a listing told to go into submodules is read-only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"exclude-standard\", \"error-unmatch\", \"full-name\", \"debug\", \"sparse\", \"deduplicate\"],",
+		"replace": "\"exclude-standard\", \"error-unmatch\", \"full-name\", \"debug\", \"sparse\", \"deduplicate\", \"recurse-submodules\"],",
+		"expect": "does not take for read-only a search or a listing told to go into submodules"
+	},
+	{
+		"name": "a search told to go into submodules is read-only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"show-function\", \"function-context\", \"cached\", \"full-name\", \"all-match\", \"and\", \"or\", \"not\", \"no-color\", \"no-textconv\",",
+		"replace": "\"show-function\", \"function-context\", \"cached\", \"full-name\", \"all-match\", \"and\", \"or\", \"not\", \"no-color\", \"no-textconv\", \"recurse-submodules\",",
+		"expect": "does not take for read-only a search or a listing told to go into submodules"
+	},
+	{
+		"name": "a git directory under modules is not walked into",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (looksLikeGitDirectory(entry)) found.push(entry);\n\t\t\t// A submodule named",
+		"replace": "\t\t\tif (looksLikeGitDirectory(entry)) {\n\t\t\t\tfound.push(entry);\n\t\t\t\tcontinue;\n\t\t\t}\n\t\t\t// A submodule named",
+		"expect": "looks into a repository kept under modules below another one"
+	},
+	{
+		"name": "a name that is no text is passed over",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!Buffer.from(name, \"utf8\").equals(own.name)) return undefined;",
+		"replace": "\t\tif (!Buffer.from(name, \"utf8\").equals(own.name)) continue;",
+		"expect": "looks into a repository kept under modules below another one"
+	},
+	{
+		"name": "what leads out of the project's git directory is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tconst out = whatLeadsOut(gitDirectory, common);",
+		"replace": "\tconst out = undefined as string | undefined;",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "what leads out of the repository of a submodule is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tconst out = whatLeadsOut(real, real);",
+		"replace": "\tconst out = undefined as string | undefined;",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "a list of objects served over http is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tfor (const list of [\"objects/info/alternates\", \"objects/info/http-alternates\"]) {",
+		"replace": "\tfor (const list of [\"objects/info/alternates\"]) {",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "a line of alternates git passes over counts as a repository",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": ".some((line) => line.trim() !== \"\" && !line.startsWith(\"#\"))) return \"it takes objects from another repository\";",
+		"replace": ".some((line) => line.trim() !== \"\")) return \"it takes objects from another repository\";",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "a part of a git directory that is a link out of it is its own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (kind(`${home}/${part}`) !== \"missing\" && !inside(`${home}/${part}`, home)) return",
+		"replace": "if (false) return",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "a branch that is a link out of the git directory is its own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (!inside(entry, common)) return \"one of its refs leads out of its git directory\";\n",
+		"replace": "",
+		"expect": "is not one where git only reads the project"
+	},
+	{
+		"name": "the plain files of a repository count among its folders",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (own.isFile()) continue;\n",
+		"replace": "",
+		"expect": "looks into a repository kept under modules below another one"
+	},
+	{
+		"name": "refs that cannot be listed lead nowhere",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (entries === undefined) return \"its refs cannot be listed\";",
+		"replace": "\t\tif (entries === undefined) continue;",
+		"expect": "is not one where git only reads the project"
 	}
 ]

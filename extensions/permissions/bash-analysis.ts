@@ -667,7 +667,7 @@ const GIT: Record<string, Spec> = {
 	// Not --eol: with -o it opens every untracked file, the ones a deny rule hides included.
 	"ls-files": {
 		short: "cdoismktvfz",
-		long: ["cached", "deleted", "others", "ignored", "stage", "unmerged", "killed", "modified", "exclude-standard", "error-unmatch", "full-name", "recurse-submodules", "debug", "sparse", "deduplicate"],
+		long: ["cached", "deleted", "others", "ignored", "stage", "unmerged", "killed", "modified", "exclude-standard", "error-unmatch", "full-name", "debug", "sparse", "deduplicate"],
 		longOptional: ["abbrev"],
 		longValue: ["exclude", "with-tree", "format"],
 	},
@@ -696,7 +696,7 @@ const GIT: Record<string, Spec> = {
 		long: [
 			"ignore-case", "invert-match", "word-regexp", "text", "line-number", "column", "files-with-matches", "name-only", "files-without-match",
 			"count", "extended-regexp", "basic-regexp", "fixed-strings", "perl-regexp", "null", "only-matching", "quiet", "heading", "break",
-			"show-function", "function-context", "cached", "recurse-submodules", "full-name", "all-match", "and", "or", "not", "no-color", "no-textconv",
+			"show-function", "function-context", "cached", "full-name", "all-match", "and", "or", "not", "no-color", "no-textconv",
 		],
 		longOptional: ["color"],
 		longValue: ["max-depth", "threads", "max-count", "after-context", "before-context", "context"],

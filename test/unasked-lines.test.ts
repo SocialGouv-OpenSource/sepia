@@ -1022,3 +1022,13 @@ describe("what the eighth review round proved about a shell line", () => {
 		assert.deepEqual(braceExpansions("{2147483646..2147483647}"), ["2147483646", "2147483647"]);
 	});
 });
+
+describe("what the eighth review round proved about git lines", () => {
+	it("does not take for read-only a search or a listing told to go into submodules: git opens their repositories by name", () => {
+		for (const line of ["git grep --recurse-submodules alpha HEAD", "git grep --recurse-submodules -n alpha", "git ls-files --recurse-submodules"]) {
+			assert.equal(readOnly(line), false, line);
+			assert.notEqual(action("plan", line), "allow", line);
+		}
+		assert.equal(readOnly("git grep -n alpha"), true);
+	});
+});
