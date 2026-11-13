@@ -474,7 +474,10 @@ describe("what the seventh review round proved about the repository git finds", 
 			const { folder, hostile } = behindADecoy(make);
 			// git goes on past the folder and takes the directory itself, whose configuration runs a program.
 			assert.equal(asGit(folder), realpathSync(hostile));
-			assert.equal(gitRunsOnlyItself(folder), false, JSON.stringify(discover(folder)));
+			// The directory found is git's, where one is found at all: the folder is passed over, not merely held unsafe for another reason.
+			const found = discover(folder);
+			if (typeof found === "object") assert.equal(realpathSync(found.gitDirectory), asGit(folder));
+			assert.equal(gitRunsOnlyItself(folder), false, JSON.stringify(found));
 		});
 	}
 

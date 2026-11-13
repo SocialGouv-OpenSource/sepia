@@ -1008,6 +1008,8 @@ describe("a word bash expands before the program sees it", () => {
 		}
 		// Quoted in part, a word is not what its text says once the quotes are gone: where it leads is asked about.
 		for (const command of ["cat {'.env',x}", 'cat config/{".env",x}', "cat {.env\\,x,y}"]) assert.equal(action("bypass", command), "ask", command);
+		// A dollar in quotes opens no parameter: bash makes two words of `'$'{a,b}`, where the text without its quotes shows a parameter in braces.
+		for (const command of ["cat '$'{a,b}", "cat \\${a,b}"]) assert.equal(analyzeBash(command).unlistedBraces, true, command);
 		// What it expands to is what counts: nothing else is asked about.
 		for (const command of ["mkdir -p src/{a,b}", "touch sub/{c,d}.txt", "cp data.txt{,.bak}", "echo {1..3}", "cat sub/{a,b}.txt"]) assert.equal(action("bypass", command), "allow", command);
 	});

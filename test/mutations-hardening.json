@@ -1969,7 +1969,7 @@
 		"file": "extensions/permissions/engine.ts",
 		"find": "(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) ||",
 		"replace": "(lines.some(pointsGitElsewhere) || directories.known.some(namesAProgramGitStarts) ||",
-		"expect": "may run a command a rule denies: the user is asked in every mode"
+		"expect": "is said with what in the repository is not known, in every mode"
 	},
 	{
 		"name": "a git that reads from elsewhere may run nothing a rule names",
@@ -3618,13 +3618,6 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "const MOST_BRACE_WORDS_OF_A_LINE = 64;",
 		"replace": "const MOST_BRACE_WORDS_OF_A_LINE = 5_000_000;",
-		"expect": "scans a long run of braces in linear time"
-	},
-	{
-		"name": "a range is looked for in braces of any length",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "at - open <= LONGEST_RANGE && ",
-		"replace": "",
 		"expect": "scans a long run of braces in linear time"
 	},
 	{

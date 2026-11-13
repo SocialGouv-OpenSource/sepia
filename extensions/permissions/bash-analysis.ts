@@ -444,8 +444,6 @@ export function analyzeBash(command: string): BashAnalysis {
 
 /** A word with braces longer than this is not looked into: what bash makes of it is then unknown. */
 const LONGEST_BRACE_WORD = 512;
-/** A range between braces is written in fewer characters than this: two numbers and a step. */
-const LONGEST_RANGE = 64;
 /** A line with more words that hold a brace than this has the rest taken for expansions that cannot be listed. */
 const MOST_BRACE_WORDS_OF_A_LINE = 64;
 
@@ -490,7 +488,7 @@ function expandBraces(text: string, budget: { left: number }, rangesOnly: boolea
 		let separators = 0;
 		for (let at = open + 1; at < text.length; at++) {
 			const char = text[at];
-			if (char === "}" && depth === 0 && (separators > 0 || (rangesOnly && at - open <= LONGEST_RANGE && rangeOf(text.slice(open + 1, at)) !== undefined))) {
+			if (char === "}" && depth === 0 && (separators > 0 || (rangesOnly && rangeOf(text.slice(open + 1, at)) !== undefined))) {
 				close = at;
 				break;
 			}
