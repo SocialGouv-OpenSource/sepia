@@ -1,7 +1,6 @@
 # ADR 0001: Self-contained distribution: pi from devbox, a standalone carrier binary, a GUI inside it
 
-Status: accepted for parts A and B (2026-11-14); part C is open, a study of the existing GUIs
-decides it.
+Status: accepted (2026-11-14).
 
 ## Context
 
@@ -78,11 +77,25 @@ What shapes the options:
   the answer of a name on the PATH asked beforehand.
 - **ripgrep and fd come from devbox**, pinned, and go into the payload at the same versions:
   they are the two programs pi needs at run time, and today they are another tool's copies.
-- **C is open.** Whichever GUI is chosen keeps the invariants: it listens on the loopback
-  alone, with a token for each launch sent as a header, exact Host and Origin checks and no
-  cookie; it forwards only the RPC commands of a list; it shows what a model writes as text;
-  it connects to nothing by itself; a page cannot loosen the permission mode without a
-  question.
+- **C1.** A thin web UI written here: a `node:http` server and a page (the conversation, the
+  composer, the list of threads, the dialogs), one `pi --mode rpc` child per thread, held to
+  the same proof as a subagent. It listens on the loopback alone, with a token for each launch
+  sent as a header, exact Host and Origin checks and no cookie; it forwards only the RPC
+  commands of a list; it shows what a model writes as text; it connects to nothing by itself;
+  a page cannot loosen the permission mode without a question.
+
+Why not a fork (C2). Eight existing GUIs were read in their sources
+(`.scratch/gui-study/etude-gui.md`). Two relay none of pi's extension dialogs, so that no
+question of this package would reach the user; one does not run pi's coding agent; two need
+Electron; one is a multi-agent product of 600 000 lines. The most mature and the one that
+relays the extension UI best, agegr/pi-web (Next.js, MIT, served by Node alone), is about
+117 000 lines and 854 packages against the 13 000 lines of this repository. It runs pi through
+the SDK inside its own server, where nothing shows that a session loaded this package, and as
+it ships it installs third-party packages from the page, starts subagents without the user's
+extensions, renders raw HTML, has no authentication by default, sends the keys of
+`models.json` to the page, lets the page open a terminal, and connects at start. Its way of
+relaying dialogs (a queue, a replay when the page reconnects, time limits) is the model for
+ours.
 
 Before the payload is built (part B), a throwaway spike shows:
 
@@ -108,7 +121,8 @@ repository for a manifest.
 - The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
   with a data directory that allows execution.
 - Credentials entered for the binary live in its own agent directory: one more login.
-- With C1 or C2 the repository owns a GUI and its local security surface.
+- The repository owns a GUI and its local security surface. Its first version has no file
+  pane, no terminal and no diff view.
 - Locked decision 4 keeps its meaning; its wording says that the `AGENTS.md` link targets the
   store in the standalone form.
 - A stated limit: a process of the same user, outside the checks, can alter the store between
@@ -125,4 +139,4 @@ repository for a manifest.
 3. The spike above, thrown away.
 4. The payload tree and its manifest, the carrier, the first start, then
    `task check:standalone`.
-5. The GUI, once C is decided.
+5. The GUI: the server and what it forwards, then the page, inside the payload.
