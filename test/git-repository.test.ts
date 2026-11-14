@@ -1425,6 +1425,13 @@ describe("what the tenth review round proved about a git line that does more tha
 			"git -c commit.gpgsign=true commit -m wip",
 			"git -c tag.gpgSign=true tag -a -m v v9",
 			"git -ccommit.gpgsign=1 commit -m wip",
+			// However the command is named: an alias the line defines, git's own program for the subcommand, a line git is handed to run.
+			"git -c alias.ci='commit --allow-empty -S -m wip' ci",
+			"git -c alias.ci=commit ci --allow-empty -S -m wip",
+			"git -c alias.t='tag -s -m v' t v9",
+			"/usr/lib/git-core/git-commit --allow-empty -S -m wip",
+			"git rebase --exec 'git commit --amend --no-edit -S' HEAD~1",
+			"git bisect run git commit --allow-empty -S -m x",
 		]) {
 			const decision = decideIn("bypass", line, dir, BUILT_IN);
 			assert.equal(decision.action, "ask", line);

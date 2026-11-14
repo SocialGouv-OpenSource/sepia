@@ -193,6 +193,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** The word holds a tilde bash expands, or an unquoted opening brace. */
 	let wordTilde = false;
 	let wordBrace = false;
+	/** How far an unquoted list in braces has been read in the word: 1 behind its `{`, 2 behind a `,` or `..` that follows it, 3 behind the `}` that follows that. bash expands no word that does not get to 3. */
+	let wordBraceRead = 0;
 	let words: string[] = [];
 	/** Whether the command of the segment has been read, and whether it is a builtin that declares variables. */
 	let commandRead = false;
@@ -221,13 +223,13 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** What the command being read is left with while a list of commands inside it is read. */
 	const save = () => ({
 		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-		pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, previousUnquoted, quote,
+		pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 	});
 	type Saved = ReturnType<typeof save>;
 	const restore = (saved: Saved): void => {
 		({
 			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-			pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, previousUnquoted, quote,
+			pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 		} = saved);
 	};
 	/**
@@ -354,7 +356,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// expand it where the text shows no list. Only `{}` is then taken for what it reads.
 			const tooMany = ++wordsWithBraces > MOST_BRACE_WORDS_OF_A_LINE;
 			const words = wordQuoted || tooMany ? undefined : braceExpansions(word);
-			if (wordQuoted || tooMany ? word !== "{}" : words === undefined || words.length !== 1 || words[0] !== word) {
+			if (wordQuoted || tooMany ? word !== "{}" && (tooMany || wordBraceRead === 3) : words === undefined || words.length !== 1 || words[0] !== word) {
 				opaque.add("brace expansion");
 				if (wordQuoted || tooMany) unlistedBraces = true;
 				else mark(braceWords, word);
@@ -365,6 +367,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		wordTilde = false;
 		wordBrace = false;
+		wordBraceRead = 0;
 		const pattern = wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1);
 		if (pending !== undefined) {
 			takeRedirection(pending, word, wordQuoted);
@@ -498,7 +501,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		restore({
 			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
 			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
-			wordSubstituted: false, wordTilde: false, wordBrace: false, previousUnquoted: "", quote: undefined,
+			wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
 		});
 	};
 	/** Close what was opened last, at the parenthesis that closes it when one does. Every word read inside it stays a word of a command. */
@@ -864,6 +867,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				wordBrackets = [];
 				wordTilde = false;
 				wordBrace = false;
+				wordBraceRead = 0;
 				previousUnquoted = "";
 			} else {
 				endWord();
@@ -932,11 +936,15 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// word, which may be a brace expansion: whether it is one is asked of the whole word
 			// once it ends, of the very function that expands it, so that the two cannot differ.
 			if (!hasWord && (next === undefined || next === " " || next === "\t" || next === "\n")) opaque.add("grouping");
-			else wordBrace = true;
+			else {
+				wordBrace = true;
+				if (wordBraceRead === 0) wordBraceRead = 1;
+			}
 			append(char, true);
 			continue;
 		}
-		if (char === "}" && !hasWord) {
+		// A brace alone closes a group of commands. In front of anything else it is the first character of a word (`}k`), as for bash.
+		if (char === "}" && !hasWord && (next === undefined || /[ \t\n;&|)<>]/.test(next))) {
 			opaque.add("grouping");
 			continue;
 		}
@@ -958,6 +966,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		if (char === "*" || char === "?") wordHasGlob = true;
 		if (char === "[") wordBrackets.push(word.length);
+		if (wordBraceRead === 1 && (char === "," || (char === "." && previousUnquoted === "."))) wordBraceRead = 2;
+		else if (wordBraceRead === 2 && char === "}") wordBraceRead = 3;
 		append(char, true);
 	}
 	if (quote !== undefined && quote !== "text") opaque.add("unterminated quote");
@@ -1752,12 +1762,19 @@ const UNNAMED_PROGRAM = /^\/(?:proc|dev\/fd)\//;
  * ends as theirs do is taken for one. A word that holds a blank is no name of a program.
  */
 function namesAShell(name: string): boolean {
-	return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);
+	// A name with an extension (`./scripts/release.sh`) is a script of the project: what it is given is its own.
+	return !HOLDS_A_COMMAND_LINE.test(name) && /(?:^|\/)[^./]*sh$/.test(name) && !REMOTE_SHELLS.has(name);
 }
 
 /** Whether a command is a shell under any name: one of the words where its program may stand goes by a shell's name, or is a link this cannot follow. */
 function mayBeAShell(words: readonly string[]): boolean {
-	return commandForms(words).some((form) => namesAShell(form[0])) || words.some((word) => UNNAMED_PROGRAM.test(word));
+	// The program of the command goes by a shell's name, or is a link this cannot follow.
+	const program = words.find((word) => !ASSIGNMENT.test(word));
+	if ((program !== undefined && namesAShell(program)) || words.some((word) => UNNAMED_PROGRAM.test(word))) return true;
+	// Further on, a word where a program may stand is a shell this knows by name, or one that ends as a
+	// shell's name does and is used as one: handed a line with `-c`, or left to read its input. Elsewhere
+	// such a word is an argument (`npx vsce publish -m …`, `git stash push -m …`).
+	return commandForms(words).some((form) => SHELLS.has(form[0]) || (namesAShell(form[0]) && (form.length === 1 || /^-[A-Za-z]*c$/.test(form[1]))));
 }
 
 const GIT_GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--attr-source"];
@@ -1819,17 +1836,28 @@ function braceParts(word: string): string[] | undefined {
 }
 
 /**
+ * The variables whose value a program is known to run as a command line: a command, an editor,
+ * a pager, a program that asks for a password, a remote shell, a browser. A rule on a path
+ * reads the value of these as a script. The value of any other variable is the text it is
+ * for such a rule: a message, a pattern, a document kept for a later command.
+ */
+const RUN_BY_A_PROGRAM = /^(?:[A-Za-z0-9_]*_)?(?:COMMAND|CMD|EDITOR|PAGER|ASKPASS|RSH|SSH|BROWSER)$|^(?:VISUAL|MANPAGER|LESSOPEN|LESSCLOSE|GIT_EXTERNAL_DIFF|FCEDIT|TEXEDIT)$/;
+
+/**
  * The values among the words of a command that a program may run as a command line: what a
  * variable holds (`GIT_SSH_COMMAND=…`, `PAGER=…`, `EDITOR=…`), and a setting git is given with
- * `-c` (a pager, an editor, a transport, an alias). One list for both kinds of rule: a rule on
- * a command reads each value as a line the command may run, a rule on a path as a script.
+ * `-c` (a pager, an editor, a transport, an alias). A rule on a command reads the value of any
+ * variable as a line the command may run, which is asked about; a rule on a path reads as a
+ * script only the value of a variable a program is known to run (`knownToBeRun`) or that the
+ * line itself runs (`runOnTheLine`), since what a script names is refused.
  */
-function valuesThatMayBeRun(words: readonly string[]): string[] {
+function valuesThatMayBeRun(words: readonly string[], knownToBeRun = false, runOnTheLine?: ReadonlySet<string>): string[] {
 	const values: string[] = [];
 	const git = words.findIndex(isGitWord);
+	const run = (name: string): boolean => !knownToBeRun || RUN_BY_A_PROGRAM.test(name) || runOnTheLine?.has(name) === true;
 	words.forEach((word, index) => {
 		// A `!` in front of a value is how git is told that an alias is a command line: the line is what follows it.
-		if (ASSIGNMENT.test(word)) values.push(word.slice(word.indexOf("=") + 1).replace(/^!/, ""));
+		if (ASSIGNMENT.test(word) && run(word.slice(0, word.indexOf("=")).replace(/\+$/, ""))) values.push(word.slice(word.indexOf("=") + 1).replace(/^!/, ""));
 		else if (git >= 0 && index > git && (word.startsWith("-c") || words[index - 1] === "-c")) values.push(...(/^(?:-c)?[A-Za-z][\w.-]*=!?(.+)$/s.exec(word)?.slice(1) ?? []));
 	});
 	return values;
@@ -1960,8 +1988,6 @@ function feedsAShell(analysis: BashAnalysis): boolean {
 const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "trap", "watch", "su", "runuser", "sg", "script", "flock", "parallel", "tmux", "screen", "rsync"]);
 /** The option by which env is given a whole command line in one word. */
 const SPLITS_A_STRING = /^(?:-[A-Za-z]*S|--split-string(?:=|$))/;
-/** The option by which a program is handed a command line to run: `-c`, alone or last in a cluster. */
-const RUNS_THE_NEXT_WORD = /^-[A-Za-z]*c$/;
 /** Commands that print their words and nothing else. */
 const PRINTS_ITS_WORDS = new Set(["echo", "printf"]);
 
@@ -2009,6 +2035,23 @@ function printedBy(words: readonly string[]): string[] {
 }
 
 /**
+ * The variables a line runs by their own word: `$x` where a command stands, or given whole to
+ * a shell or to a command that runs its words (`eval "$x"`, `bash -c "$x"`). What the line
+ * gives such a variable is a script of the line.
+ */
+function variablesRunOnTheLine(analysis: BashAnalysis): Set<string> {
+	const names = new Set<string>();
+	const named = (word: string | undefined): string | undefined => /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(word ?? "")?.slice(1).find((name) => name !== undefined);
+	const note = (word: string | undefined): void => {
+		const name = named(word);
+		if (name !== undefined) names.add(name);
+	};
+	// The forms a command may take hold the line a shell or `eval` is given: a variable that is the whole of one stands where a command does.
+	for (const words of analysis.segments) for (const form of commandForms(words)) note(form[0]);
+	return names;
+}
+
+/**
  * The command lines a line hands a shell for certain, as text: where a shell or `eval` is a
  * word of a segment, each word that holds a command line; the word behind `-c`, whatever the
  * program is called; a value a variable or a setting of git holds, which the program may run
@@ -2019,6 +2062,7 @@ function printedBy(words: readonly string[]): string[] {
 export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
 	// A text handed on twice is one script.
 	const scripts = new Set<string>();
+	const runOnTheLine = variablesRunOnTheLine(analysis);
 	const hand = (texts: readonly string[]): void => {
 		for (const text of texts) scripts.add(text);
 	};
@@ -2030,17 +2074,10 @@ export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
 		const lines = words.filter((word) => HOLDS_A_COMMAND_LINE.test(word));
 		// What the commands inside its substitutions print is a word of the command too: a script, when its words are.
 		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1))) || mayBeAShell(words)) hand([...lines, ...analysis.substituted[index].flatMap(printed)]);
-		// A line behind `-c` is one the program is told to run, unless the option is one of a program
-		// known to run nothing: the first word such a program starts at is looked for once.
-		let data: number | undefined;
-		for (const [at, word] of words.entries()) {
-			if (at === 0 || !HOLDS_A_COMMAND_LINE.test(word) || !RUNS_THE_NEXT_WORD.test(words[at - 1])) continue;
-			data ??= words.findIndex((_, from) => runsNothingElse(words.slice(from)));
-			if (data < 0 || data >= at) hand([word]);
-		}
 		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) hand(lines.map((word) => word.replace(/^--split-string=/, "")));
-		// A value that only names a program holds no file: one that holds a command line is a script.
-		hand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));
+		// A value that only names a program holds no file: one that holds a command line is a script,
+		// where the variable is one a program is known to run.
+		hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));
 	}
 	// What the line feeds a command that reads its input as a script.
 	for (const feeders of fedTo(analysis, (words) => !runsNothingElse(words) && readsItsInputAsAScript(words)).values()) hand(feeders.flatMap(printed));

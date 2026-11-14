@@ -32,4 +32,16 @@ describe("the credentials of an agent directory that is not the one pi runs with
 		for (const file of ["backup/agent/auth.json", "backup/agent/mcp-auth.json"]) assert.match((await read(loaded, file)) ?? "", DENIED, file);
 		assert.equal(await read(loaded, "src/auth.json"), undefined);
 	});
+
+	it("are not taken out of their names by a copy or a move of the folder that holds them", async () => {
+		const { project } = place();
+		files(project, { "backup/agent/auth.json": "{}\n", "backup/agent/notes.txt": "notes\n", "docs/guide.md": "x\n" });
+		for (const mode of ["acceptEdits", "bypass"]) {
+			const loaded = await load(project, mode);
+			for (const command of ["cp -r backup/agent copy", "mv backup/agent renamed", "cp -r backup all"]) {
+				assert.match((await call(loaded, "bash", { command })).refused ?? "", DENIED, `${mode}: ${command}`);
+			}
+			assert.equal((await call(loaded, "bash", { command: "cp -r docs docs2" })).refused, undefined, mode);
+		}
+	});
 });

@@ -237,6 +237,45 @@ function mayExist(target: string): boolean {
 }
 
 /** The path an address of a file gives, behind its scheme: what follows the host, as written and with what `%` stands for. */
+/**
+ * The file a word hands a program by a mark, as curl and others read one: `@file`,
+ * `field=@file`, `field=<file`, with what may follow the name behind a `;`. A word that names
+ * no file that way gives none.
+ */
+function fileBehindAMark(word: string): string[] {
+	const marked = /^(?:[^=@<]*=)?[@<]([^-@<=][^;]*)/.exec(word)?.[1];
+	return marked === undefined || marked === "" ? [] : [marked];
+}
+
+/**
+ * The names a download is kept under where the program names the file after the address:
+ * `wget URL` unless it is told where to write, `curl -O URL`. Each is a file the line writes,
+ * in the directory it runs in or in the folder it is told (`-P`, `--directory-prefix`,
+ * `--output-dir`).
+ */
+function namesOfDownloads(words: readonly string[]): string[] {
+	const programs = words.map((word) => word.slice(word.lastIndexOf("/") + 1));
+	const toldTheName = words.some((word) => /^-[A-Za-z]*O/.test(word) || word.startsWith("--remote-name") || word.startsWith("--output-document"));
+	// wget keeps a page under the name its address ends with unless told where; curl only when told to.
+	if (programs.includes("wget") ? toldTheName : !(programs.includes("curl") && toldTheName)) return [];
+	const names = words.flatMap((word) => {
+		const pathOf = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/.exec(word)?.[1];
+		const last = pathOf?.split("/").filter((part) => part !== "").pop();
+		if (last === undefined) return [];
+		try {
+			return [...new Set([last, decodeURIComponent(last)])];
+		} catch {
+			return [last];
+		}
+	});
+	const folders = words.flatMap((word, index) => {
+		const attached = /^(?:-P|--directory-prefix=|--output-dir=)(.+)$/.exec(word)?.[1];
+		if (attached !== undefined) return [attached];
+		return word === "-P" || word === "--directory-prefix" || word === "--output-dir" ? words.slice(index + 1, index + 2) : [];
+	});
+	return names.flatMap((name) => [name, ...folders.map((folder) => `${folder}/${name}`)]);
+}
+
 function fileOfAddress(rest: string): string[] {
 	const written = rest.replace(/^[^/]*/, "");
 	if (written === "") return [];
@@ -405,7 +444,11 @@ function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
 		if (takesTrees && source !== undefined && isDirectory(source)) {
 			const brought = entriesBelow(source);
 			if (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });
-			else targets.push(...brought.map((below) => ({ lexical: path.resolve(entry, below), physical: physicalPath(path.join(entry, below)) })));
+			else {
+				targets.push(...brought.map((below) => ({ lexical: path.resolve(entry, below), physical: physicalPath(path.join(entry, below)) })));
+				// A copy reads each file where it is, and a move takes it from there: one a rule covers by the name it has there is a file of the line.
+				targets.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));
+			}
 		}
 	});
 	return targets;
@@ -643,6 +686,21 @@ function asksGitToSign(words: readonly string[]): boolean {
 	return false;
 }
 
+/**
+ * Whether a line asks git for a signature, however it names the command: by a subcommand, by
+ * an alias the line defines, by git's own program for a subcommand (`git-commit`), or in a line
+ * git is handed to run (`rebase --exec`, `bisect run`). Read off the forms a git command may
+ * take, where the command is one of git's.
+ */
+const asksForASignature = (words: readonly string[]): boolean => {
+	if (asksGitToSign(words)) return true;
+	if (!words.some((word) => /(?:^|\/)git(?:-[a-z-]+)?$/.test(word))) return false;
+	if (possibleCommands(words).some((form) => asksGitToSign(form))) return true;
+	// An alias the line defines may stand for any subcommand: a word that asks one of them for a signature asks for one.
+	const definesAnAlias = words.some((word, index) => /^(?:-c)?alias\.[^=]+=/.test(word) && (word.startsWith("-c") || words[index - 1] === "-c"));
+	return definesAnAlias && words.some((word) => /^-[A-Za-z]*[Ssu]/.test(word) || /^--(?:gpg|sign|local-user)/.test(word));
+};
+
 /** Whether a command tells git, by a variable or an option, to read from another place than the one it would find by itself. */
 function pointsGitElsewhere(words: readonly string[]): boolean {
 	const at = words.findIndex(isGit);
@@ -786,7 +844,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const folders = new Map<string, boolean>();
 	const local = (arg: string): string[] => {
 		const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(arg)?.[1];
-		if (scheme === undefined) return [arg];
+		// A word that hands a program a file by `@` (`curl -d @file`, `-F field=@file`, `field=<file`): what follows is the file.
+		if (scheme === undefined) return [arg, ...fileBehindAMark(arg)];
 		if (scheme.toLowerCase() === "file") return [arg, ...fileOfAddress(arg.slice(scheme.length + 3))];
 		const folder = `${scheme}:`;
 		let here = folders.get(folder);
@@ -848,7 +907,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: byThen([...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : []), ...everywhere(handed, () => false), ...followed.places, ...linked]),
+			paths: byThen([...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : []), ...everywhere(handed, () => false), ...everywhere(namesOfDownloads(judged), () => false), ...followed.places, ...linked]),
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 		};
@@ -900,8 +959,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
 		foreignGit:
 			lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) &&
-			(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined) || lines.some(asksGitToSign)),
-		foreignProgram: gitLine ? (directories.known.map(programGitStarts).find((key) => key !== undefined) ?? (lines.some(asksGitToSign) ? SIGNATURE_OF_THE_LINE : undefined)) : undefined,
+			(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined) || lines.some(asksForASignature)),
+		foreignProgram: gitLine ? (directories.known.map(programGitStarts).find((key) => key !== undefined) ?? (lines.some(asksForASignature) ? SIGNATURE_OF_THE_LINE : undefined)) : undefined,
 		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines
@@ -1061,7 +1120,9 @@ export function isReadOnlyCommand(command: string, env: EngineEnv): boolean {
 	return facts.readOnly || facts.recursiveSearch;
 }
 
-export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, env: EngineEnv): Decision {
+export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Decision {
+	// One decision looks at the files once: what it finds out about them is kept under this object, and goes with it.
+	const env: EngineEnv = { ...given };
 	const command = call.toolName === "bash" ? String(call.input.command ?? "") : "";
 	const bash = call.toolName === "bash" ? bashFacts(command, env) : undefined;
 	const target = targetLocation(call, env.cwd, env.home);

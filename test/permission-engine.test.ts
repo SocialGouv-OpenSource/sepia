@@ -649,6 +649,47 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 		assert.equal(action("bypass", bash("touch greffons/new.js"), env, asking), "allow");
 	});
 
+	it("looks at the folders of a path once for all the rules: a path hundreds of folders deep is decided in a time that grows as the path does", () => {
+		const { env, workspace } = projectAt("code/app");
+		// A chain of folders that is there, then names a rule matches that are not: each rule would ask about each of them.
+		const deep = (folders: number, tail: number): string => {
+			const chain = Array.from({ length: folders }, () => "d").join("/");
+			mkdirSync(path.join(workspace, chain), { recursive: true });
+			return `${chain}/${Array.from({ length: tail }, () => ".env").join("/")}/x`;
+		};
+		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		const cost = (target: string): number => {
+			assert.equal(action("bypass", readFile(target), env, rules), "allow");
+			const started = used();
+			for (let round = 0; round < 3; round++) action("bypass", bash(`cat ${target}`), env, rules);
+			return (used() - started) / 3;
+		};
+		const small = cost(deep(150, 100));
+		const large = cost(deep(600, 400));
+		assert.ok(large < 400, `${Math.round(large)} ms for a path 600 folders deep`);
+		assert.ok(large < small * 12 + 40, `${Math.round(small)} ms for 150 folders, ${Math.round(large)} ms for 600`);
+	});
+
+	it("holds a tree that is copied or moved to the names its files have where they are: a file a rule covers by its name is one the line takes", () => {
+		const { env } = projectAt("code/app", { "conf/.secrets/token": "x\n", "pkg/kubeconfigs/prod.yaml": "x\n", "docs/guide.md": "x\n" });
+		for (const line of ["cp -r conf/.secrets out", "mv conf/.secrets conf/public", "cp -r conf backup", "mv pkg/kubeconfigs pkg/k", "cp -a pkg staging"]) {
+			for (const mode of ["acceptEdits", "bypass"] as const) assert.equal(action(mode, bash(line), env, rules), "deny", `${mode}: ${line}`);
+		}
+		for (const line of ["cp -r docs docs2", "mv src lib", "cp -r src backup-src"]) assert.equal(action("acceptEdits", bash(line), env, rules), "allow", line);
+		// A rule that names a file by the folder it is in: the copy of that folder gives the file another name, and reads it under the one it has.
+		const { env: other } = projectAt("code/app", { "store/vault/token.txt": "x\n", "store/vault/notes.txt": "x\n" });
+		const byItsFolder = ruleSet({ deny: ["read(**/vault/token.txt)"] });
+		for (const line of ["cp -r store/vault out", "mv store/vault store/open", "cp -r store all"]) {
+			for (const mode of ["acceptEdits", "bypass"] as const) assert.equal(action(mode, bash(line), other, byItsFolder), "deny", `${mode}: ${line}`);
+		}
+		assert.equal(action("acceptEdits", bash("cp -r src out"), other, byItsFolder), "allow");
+	});
+
 	it("counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it", () => {
 		const { env } = projectAt("code/app");
 		const onWriting = ruleSet({ deny: ["edit(**/secret)"] });

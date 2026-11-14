@@ -212,8 +212,8 @@
 	{
 		"name": "braces are an expansion only with a comma or a range in plain sight",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" : words === undefined || words.length !== 1 || words[0] !== word) {",
-		"replace": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" : words === undefined || (words.length !== 1 && word.indexOf(\",\") < word.indexOf(\"}\"))) {",
+		"find": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" && (tooMany || wordBraceRead === 3) : words === undefined || words.length !== 1 || words[0] !== word) {",
+		"replace": "\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" && (tooMany || wordBraceRead === 3) : words === undefined || (words.length !== 1 && word.indexOf(\",\") < word.indexOf(\"}\"))) {",
 		"expect": "is one for bash, and so for a line: what it names is what is judged"
 	},
 	{
@@ -1325,7 +1325,7 @@
 	{
 		"name": "a variable in front of a command holds no command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (ASSIGNMENT.test(word)) values.push(word.slice(word.indexOf(\"=\") + 1).replace(/^!/, \"\"));\n\t\telse if (git >= 0",
+		"find": "\t\tif (ASSIGNMENT.test(word) && run(word.slice(0, word.indexOf(\"=\")).replace(/\\+$/, \"\"))) values.push(word.slice(word.indexOf(\"=\") + 1).replace(/^!/, \"\"));\n\t\telse if (git >= 0",
 		"replace": "\t\tif (git >= 0",
 		"expect": "does not know what git runs when its configuration comes from somewhere else"
 	},
@@ -3256,14 +3256,14 @@
 	{
 		"name": "a word with a brace expansion is not told from another",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\telse wordBrace = true;\n",
-		"replace": "\t\t\telse wordBrace = false;\n",
+		"find": "\t\t\telse {\n\t\t\t\twordBrace = true;\n\t\t\t\tif (wordBraceRead === 0) wordBraceRead = 1;\n\t\t\t}\n",
+		"replace": "\t\t\telse {\n\t\t\t\twordBrace = false;\n\t\t\t\tif (wordBraceRead === 0) wordBraceRead = 1;\n\t\t\t}\n",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
 		"name": "a brace expansion quoted in part is read off its text",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tconst words = wordQuoted || tooMany ? undefined : braceExpansions(word);\n\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" :",
+		"find": "\t\t\tconst words = wordQuoted || tooMany ? undefined : braceExpansions(word);\n\t\t\tif (wordQuoted || tooMany ? word !== \"{}\" && (tooMany || wordBraceRead === 3) :",
 		"replace": "\t\t\tconst words = tooMany ? undefined : braceExpansions(word);\n\t\t\tif (tooMany ? word !== \"{}\" :",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
@@ -5126,8 +5126,8 @@
 	{
 		"name": "a tree that cannot be listed brings nothing",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });\n\t\t\telse targets.push(...brought.map(",
-		"replace": "if (brought !== undefined) targets.push(...brought.map(",
+		"find": "\t\t\tif (brought === undefined) targets.push({ lexical: target.lexical, physical: undefined });\n\t\t\telse {\n",
+		"replace": "\t\t\tif (brought !== undefined) {\n",
 		"expect": "is not known when the tree is too large to list",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -6526,8 +6526,8 @@
 	{
 		"name": "a folder above a path counts whether it is there or not",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tconst isThere = location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory;",
-		"replace": "\tconst isThere = () => true;",
+		"find": "\tconst mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;\n",
+		"replace": "\tconst mayBeMade = true;\n",
 		"expect": "takes a folder above a path for one only where a folder is",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -7266,7 +7266,7 @@
 	{
 		"name": "a signature the line asks for starts no program",
 		"file": "extensions/permissions/engine.ts",
-		"find": " || lines.some(asksGitToSign)),",
+		"find": " || lines.some(asksForASignature)),",
 		"replace": "),",
 		"expect": "asks about a line that asks for a signature by its own words",
 		"tests": [
@@ -7276,7 +7276,7 @@
 	{
 		"name": "a signature the line asks for is not said in the question",
 		"file": "extensions/permissions/engine.ts",
-		"find": " ?? (lines.some(asksGitToSign) ? SIGNATURE_OF_THE_LINE : undefined)",
+		"find": " ?? (lines.some(asksForASignature) ? SIGNATURE_OF_THE_LINE : undefined)",
 		"replace": "",
 		"expect": "asks about a line that asks for a signature by its own words",
 		"tests": [
@@ -8086,7 +8086,7 @@
 	{
 		"name": "a shell is one of a list of names",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);",
+		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /(?:^|\\/)[^./]*sh$/.test(name) && !REMOTE_SHELLS.has(name);",
 		"replace": "return SHELLS.has(name);",
 		"expect": "takes for a shell a program that goes by the name of one",
 		"tests": [
@@ -8096,8 +8096,8 @@
 	{
 		"name": "the shell of another machine is a shell here",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);",
-		"replace": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name);",
+		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /(?:^|\\/)[^./]*sh$/.test(name) && !REMOTE_SHELLS.has(name);",
+		"replace": "return !HOLDS_A_COMMAND_LINE.test(name) && /(?:^|\\/)[^./]*sh$/.test(name);",
 		"expect": "takes for a shell a program that goes by the name of one",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8106,39 +8106,9 @@
 	{
 		"name": "a link this cannot follow names no shell",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": " || words.some((word) => UNNAMED_PROGRAM.test(word));",
-		"replace": ";",
+		"find": "\tif ((program !== undefined && namesAShell(program)) || words.some((word) => UNNAMED_PROGRAM.test(word))) return true;\n",
+		"replace": "\tif (program !== undefined && namesAShell(program)) return true;\n",
 		"expect": "takes for a shell a program that goes by the name of one",
-		"tests": [
-			"test/unasked-lines.test.ts"
-		]
-	},
-	{
-		"name": "the line behind -c is a script for a shell only",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (at === 0 || !HOLDS_A_COMMAND_LINE.test(word) || !RUNS_THE_NEXT_WORD.test(words[at - 1])) continue;",
-		"replace": "if (at >= 0) continue;",
-		"expect": "takes for a shell a program that goes by the name of one",
-		"tests": [
-			"test/unasked-lines.test.ts"
-		]
-	},
-	{
-		"name": "the line behind -c is a script whatever program the option is one of",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (data < 0 || data >= at) hand([word]);",
-		"replace": "hand([word]);",
-		"expect": "takes for a shell a program that goes by the name of one",
-		"tests": [
-			"test/unasked-lines.test.ts"
-		]
-	},
-	{
-		"name": "a program known to run nothing is looked for again at each line behind -c",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "data ??= words.findIndex(",
-		"replace": "data = words.findIndex(",
-		"expect": "judges a line in a time that grows as the line does",
 		"tests": [
 			"test/unasked-lines.test.ts"
 		]
@@ -8146,7 +8116,7 @@
 	{
 		"name": "a value a variable or a setting of git holds is no script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\thand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));\n",
+		"find": "\t\thand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));\n",
 		"replace": "",
 		"expect": "reads as a script a value a variable or a setting of git may be run from",
 		"tests": [
@@ -8156,8 +8126,8 @@
 	{
 		"name": "a value that only names a program is read as a line of files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "hand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));",
-		"replace": "hand(valuesThatMayBeRun(words));",
+		"find": "hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));",
+		"replace": "hand(valuesThatMayBeRun(words, true, runOnTheLine));",
 		"expect": "reads as a script a value a variable or a setting of git may be run from",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8534,26 +8504,6 @@
 		]
 	},
 	{
-		"name": "a folder whose name is no valid text is not there",
-		"file": "extensions/permissions/rules.ts",
-		"find": "\tif (place.includes(\"\\uFFFD\")) return true;\n",
-		"replace": "",
-		"expect": "counts a folder above a path whose name is no valid text: the text is not the name on disk, and nothing says no folder is there",
-		"tests": [
-			"test/permission-engine.test.ts"
-		]
-	},
-	{
-		"name": "a folder whose name is no valid text is not there for the filter of a search",
-		"file": "extensions/permissions/rules.ts",
-		"find": "\tif (place.includes(\"\\uFFFD\")) return true;\n",
-		"replace": "",
-		"expect": "do not come back for a file below a folder a rule covers by its name, when a folder above it is named with bytes that are no valid UTF-8",
-		"tests": [
-			"test/grep-tool.test.ts"
-		]
-	},
-	{
 		"name": "what a command before this one may have made is not there",
 		"file": "extensions/permissions/engine.ts",
 		"find": "(changedSoFar ? places.map((place) => ({ ...place, makesFolders: true })) : places)",
@@ -8586,8 +8536,8 @@
 	{
 		"name": "a folder another call of the message may make is not there",
 		"file": "extensions/permissions/rules.ts",
-		"find": "location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory",
-		"replace": "location.makesFolders === true ? () => true : isDirectory",
+		"find": "\tconst mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;\n",
+		"replace": "\tconst mayBeMade = location.makesFolders === true;\n",
 		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -8781,6 +8731,253 @@
 		"expect": "holds the folder of the runs once, and nothing of a run once it is removed",
 		"tests": [
 			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a script of the project named with an extension is a shell by its name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/(?:^|\\/)[^./]*sh$/.test(name)",
+		"replace": "/sh$/.test(name)",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the value of any variable is a script for a rule on a path",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tconst run = (name: string): boolean => !knownToBeRun || RUN_BY_A_PROGRAM.test(name) || runOnTheLine?.has(name) === true;",
+		"replace": "\tconst run = (_name: string): boolean => true;",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the value of a variable a program is known to run is a text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "!knownToBeRun || RUN_BY_A_PROGRAM.test(name) || runOnTheLine?.has(name) === true;",
+		"replace": "!knownToBeRun || runOnTheLine?.has(name) === true;",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the value of a variable the line runs is a text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "!knownToBeRun || RUN_BY_A_PROGRAM.test(name) || runOnTheLine?.has(name) === true;",
+		"replace": "!knownToBeRun || RUN_BY_A_PROGRAM.test(name);",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a variable where a command stands is not one the line runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tfor (const words of analysis.segments) for (const form of commandForms(words)) note(form[0]);\n",
+		"replace": "",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word quoted in part that holds a brace is a list that cannot be read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "word !== \"{}\" && (tooMany || wordBraceRead === 3) :",
+		"replace": "word !== \"{}\" :",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word quoted in part is never a list in braces",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "word !== \"{}\" && (tooMany || wordBraceRead === 3) :",
+		"replace": "word !== \"{}\" && tooMany :",
+		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
+	},
+	{
+		"name": "a word that ends as a shell's name does is a shell wherever a program may stand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(namesAShell(form[0]) && (form.length === 1 || /^-[A-Za-z]*c$/.test(form[1])))",
+		"replace": "namesAShell(form[0])",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "behind a wrapper only a shell this knows by name is one",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || (namesAShell(form[0]) && (form.length === 1 || /^-[A-Za-z]*c$/.test(form[1]))));",
+		"replace": ");",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a signature is asked for by the words of the line as written only",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (possibleCommands(words).some((form) => asksGitToSign(form))) return true;\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "an alias the line defines asks for no signature",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn definesAnAlias && words.some((word) => /^-[A-Za-z]*[Ssu]/.test(word) || /^--(?:gpg|sign|local-user)/.test(word));\n",
+		"replace": "\treturn false;\n",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a download kept under the name its address ends with writes no file",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...everywhere(namesOfDownloads(judged), () => false)",
+		"replace": "",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "curl keeps every download under the name of its address",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (programs.includes(\"wget\") ? toldTheName : !(programs.includes(\"curl\") && toldTheName)) return [];\n",
+		"replace": "\tif (programs.includes(\"wget\") ? toldTheName : !programs.includes(\"curl\")) return [];\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "wget told where to write still writes under the name of the address",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (programs.includes(\"wget\") ? toldTheName : !(programs.includes(\"curl\") && toldTheName)) return [];\n",
+		"replace": "\tif (programs.includes(\"wget\") ? false : !(programs.includes(\"curl\") && toldTheName)) return [];\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the folder a download is told to go to is not where it is written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn names.flatMap((name) => [name, ...folders.map((folder) => `${folder}/${name}`)]);\n",
+		"replace": "\treturn names;\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name written with escapes in an address is the name as written only",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\treturn [...new Set([last, decodeURIComponent(last)])];\n",
+		"replace": "\t\t\treturn [last];\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a file handed to a program by a mark is no file of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (scheme === undefined) return [arg, ...fileBehindAMark(arg)];\n",
+		"replace": "\t\tif (scheme === undefined) return [arg];\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what follows the name of a file handed by a mark is part of the name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[@<]([^-@<=][^;]*)/.exec(word)?.[1];",
+		"replace": "[@<]([^-@<=].*)/.exec(word)?.[1];",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a folder whose name is no valid text is not there",
+		"file": "extensions/permissions/rules.ts",
+		"find": " : text === \"\" || reachOfFolders(text, context) === text.length;",
+		"replace": " : false;",
+		"expect": "counts a folder above a path whose name is no valid text: the text is not the name on disk, and nothing says no folder is there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder whose name is no valid text is not there for the filter of a search",
+		"file": "extensions/permissions/rules.ts",
+		"find": " : text === \"\" || reachOfFolders(text, context) === text.length;",
+		"replace": " : false;",
+		"expect": "do not come back for a file below a folder a rule covers by its name, when a folder above it is named with bytes that are no valid UTF-8",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a folder that is there ends the search for the folders of a path",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (isDirectory(spelling.slice(0, ends[middle]))) folder = middle;\n\t\telse none = middle;\n",
+		"replace": "\t\tif (isDirectory(spelling.slice(0, ends[middle]))) none = middle;\n\t\telse folder = middle;\n",
+		"expect": "takes a folder above a path for one only where a folder is",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what one decision found of the folders is kept for the next",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst env: EngineEnv = { ...given };\n",
+		"replace": "\tconst env: EngineEnv = given;\n",
+		"expect": "takes a folder above a path for one only where a folder is",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a tree copied or moved is judged under the names it gets only",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\ttargets.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
+		"replace": "",
+		"expect": "holds a tree that is copied or moved to the names its files have where they are",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "pi's credentials leave their name with a copy of the folder that holds them",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\ttargets.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
+		"replace": "",
+		"expect": "are not taken out of their names by a copy or a move of the folder that holds them",
+		"tests": [
+			"test/own-credentials.test.ts"
+		]
+	},
+	{
+		"name": "a closing brace at the start of a word is taken off it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (char === \"}\" && !hasWord && (next === undefined || /[ \\t\\n;&|)<>]/.test(next))) {\n",
+		"replace": "\t\tif (char === \"}\" && !hasWord) {\n",
+		"expect": "reads a closing brace in front of anything but a blank as the first character of a word, as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
 		]
 	}
 ]

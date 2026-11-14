@@ -86,6 +86,10 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 		"cp -n .env.example .env.local",
 	],
 	"hands a program this does not know a word that ends in a name a shipped rule hides: the line ssh runs on another machine is a word like any other": ["ssh server 'cat /srv/app/.env'"],
+	"keeps a download under the name its address ends with, a name a shipped rule covers (a certificate, .env.example): the line writes that file, as a redirection to it would": [
+		"curl -O https://example.com/certs/ca.pem",
+		"wget https://raw.githubusercontent.com/x/y/main/.env.example",
+	],
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
 	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [

@@ -296,14 +296,59 @@ function rootOf(spelling: string, roots: readonly string[]): string {
  * that loops, a folder that may not be entered) counts as one: nothing says it is not.
  */
 function isDirectory(place: string): boolean {
-	// A name that is no valid text reaches this code with U+FFFD in the place of its bytes: the
-	// text is not the name on disk, and nothing says no folder is there.
-	if (place.includes("\uFFFD")) return true;
 	try {
 		return statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;
 	} catch {
 		return true;
 	}
+}
+
+const MOST_REACHES_KEPT = 4096;
+/** What one look at the files found, kept under the context it was made for: a decision, or the check of one result. */
+const REACHES = new WeakMap<object, Map<string, number>>();
+
+/**
+ * How far down a path folders are: the length of its longest beginning that is a folder. A
+ * longer beginning is none and a shorter one is one, so the place is found by halving: a dozen
+ * looks for a path a thousand folders deep, where a look at each beginning for each rule held
+ * a decision for seconds. Kept for the context it is asked for and no longer: every rule of
+ * one decision asks about the same path, and the next decision looks again.
+ */
+function reachOfFolders(spelling: string, context: object): number {
+	let reaches = REACHES.get(context);
+	if (reaches === undefined || reaches.size > MOST_REACHES_KEPT) {
+		reaches = new Map();
+		REACHES.set(context, reaches);
+	}
+	const known = reaches.get(spelling);
+	if (known !== undefined) return known;
+	// Where each beginning of the path ends: in front of a `/`, and at its end.
+	const ends: number[] = [];
+	for (let index = 1; index < spelling.length; index++) if (spelling[index] === "/") ends.push(index);
+	ends.push(spelling.length);
+	let folder = -1;
+	let none = ends.length;
+	while (none - folder > 1) {
+		const middle = (folder + none) >> 1;
+		if (isDirectory(spelling.slice(0, ends[middle]))) folder = middle;
+		else none = middle;
+	}
+	const reach = folder < 0 ? 0 : ends[folder];
+	reaches.set(spelling, reach);
+	return reach;
+}
+
+/**
+ * Whether a beginning of a path is a folder that is there. A name that is no valid text
+ * reaches this code with U+FFFD in the place of its bytes: the text is not the name on disk,
+ * and from there on nothing says no folder is there.
+ */
+function isThereAlong(spelling: string, beginning: string, context: object): boolean {
+	const lost = spelling.indexOf("\uFFFD");
+	if (lost < 0) return beginning.length <= reachOfFolders(spelling, context);
+	// The part of the path that is text is looked at; a beginning that goes past it counts where that part is all folders.
+	const text = spelling.slice(0, Math.max(spelling.lastIndexOf("/", lost), 0));
+	return beginning.length <= text.length ? beginning.length <= reachOfFolders(text, context) : text === "" || reachOfFolders(text, context) === text.length;
 }
 
 /**
@@ -334,7 +379,7 @@ export function pathRuleMatches(pattern: string, location: Target, context: Path
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
 	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
 	const roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
-	const isThere = location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory;
+	const mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;
 	// What the kernel reaches below its root. A spelling that ends the same way is the same
 	// path written through a link above that root: its root is where that ending starts.
 	const below = physical?.slice(rootOf(physical, roots).length);
@@ -342,7 +387,7 @@ export function pathRuleMatches(pattern: string, location: Target, context: Path
 		const written = rootOf(spelling, roots);
 		const linked = below !== undefined && spelling.endsWith(below) ? spelling.slice(0, spelling.length - below.length) : "";
 		const root = linked.length > written.length ? linked : written;
-		return pathGlobCovers(pattern, spelling.slice(root.length), (directory) => isThere(`${root}${directory}`));
+		return pathGlobCovers(pattern, spelling.slice(root.length), (directory) => mayBeMade || isThereAlong(spelling, `${root}${directory}`, context));
 	});
 }
 
