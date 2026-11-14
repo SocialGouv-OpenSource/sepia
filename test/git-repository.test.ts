@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { decide } from "../extensions/permissions/engine.ts";
-import { discover, gitlinksIn, gitRunsOnlyItself, isInertConfig, whatGitMayRun } from "../extensions/permissions/git-repository.ts";
+import { discover, gitlinksIn, gitRunsOnlyItself, isInertConfig, reached, whatAWritingGitLineReads, whatGitMayRun } from "../extensions/permissions/git-repository.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -965,5 +965,583 @@ describe("what the ninth review round proved about the repository git reads", ()
 		}
 		const plain = project();
 		assert.equal(decideIn("bypass", "git commit --allow-empty -m wip", plain, ["bash(pi auth:*)"]).action, "allow");
+	});
+});
+
+describe("what the tenth review round proved about the repository git reads", () => {
+	type Mode = "plan" | "default" | "acceptEdits" | "bypass";
+	const env = (cwd: string, roots: string[] = [cwd]) => ({ cwd, home: os.homedir(), ruleBase: roots[0], workspaceRoots: roots, readableRoots: [], protectedPaths: [] });
+	const decideIn = (mode: Mode, command: string, cwd: string, deny: string[], roots?: string[]) =>
+		decide(mode, { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(deny) }, env(cwd, roots) as never);
+	/** The rule every session has: with it, a git line that may start a program nobody named is asked about in bypass too. */
+	const BUILT_IN = ["bash(pi auth:*)"];
+	/** A look made with this process in a directory of the caller's choosing: where the pi process is, which is not always where the session is. */
+	const withProcessIn = <T>(directory: string, look: () => T): T => {
+		const before = process.cwd();
+		process.chdir(directory);
+		try {
+			return look();
+		} finally {
+			process.chdir(before);
+		}
+	};
+	/** A folder that holds nothing: from there, a path through the directory of the process leads nowhere. */
+	const nowhere = (): string => mkdtempSync(path.join(os.tmpdir(), "pi-claw-nowhere-"));
+	/** A private key next to a project, and a path to it that only a process started at the top of the project can follow. */
+	const keyBeside = (dir: string): { through: string; folder: string } => {
+		const outside = path.join(path.dirname(dir), "outside");
+		mkdirSync(outside, { recursive: true });
+		writeFileSync(path.join(outside, "id_rsa"), "PRIVATE-KEY\n");
+		return { through: "/proc/self/cwd/sub/../../outside/id_rsa", folder: "/proc/self/cwd/sub/../../outside" };
+	};
+	/** A submodule checked out at `lib` of a project, with a folder `inner` of its own. */
+	const withSubmodule = (holder: string): string => {
+		const source = path.join(path.dirname(holder), "source");
+		mkdirSync(path.join(source, "inner"), { recursive: true });
+		git(source, "init", "-q");
+		writeFileSync(path.join(source, "inner", "l.txt"), "lib\n");
+		git(source, "add", "inner/l.txt");
+		git(source, "commit", "-qm", "lib");
+		git(holder, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "lib");
+		git(holder, "commit", "-qm", "add lib");
+		return path.join(holder, "lib");
+	};
+
+	it("takes for inert only the keys of Git LFS that name no program, no folder and no other machine", () => {
+		for (const [key, value] of [
+			["lfs.extension.x.clean", "./clean.sh %f"],
+			["lfs.extension.x.smudge", "./smudge.sh %f"],
+			["lfs.storage", "/elsewhere/store"],
+			["lfs.url", "https://example.com/lfs"],
+			["lfs.pushurl", "https://example.com/lfs"],
+			["lfs.standalonetransferagent", "x"],
+			["lfs.customtransfer.x.path", "./agent.sh"],
+			["lfs.customtransfer.x.args", "--all"],
+			["lfs.sample", "true"],
+		]) {
+			const dir = project();
+			git(dir, "config", key, value);
+			assert.match(whatGitMayRun(dir) ?? "", /^its configuration holds lfs\..*, which is not known to run nothing$/, key);
+			assert.equal(decideIn("plan", "git status", dir, []).action, "deny", key);
+			assert.equal(decideIn("bypass", "git diff", dir, BUILT_IN).action, "ask", key);
+		}
+		// What git-lfs itself writes into a repository that was added to and pushed from, and what a person sets for a fetch.
+		const ordinary = project();
+		for (const [key, value] of [
+			["lfs.repositoryformatversion", "0"],
+			["lfs.https://example.com/team/project.git/info/lfs.access", "basic"],
+			["lfs.https://example.com/team/project.git/info/lfs.locksverify", "false"],
+			["lfs.locksverify", "true"],
+			["lfs.fetchexclude", "media/**"],
+			["lfs.fetchinclude", "textures/**"],
+			["lfs.skipdownloaderrors", "true"],
+			["lfs.allowincompletepush", "true"],
+		]) {
+			git(ordinary, "config", key, value);
+		}
+		assert.equal(whatGitMayRun(ordinary), undefined);
+		for (const line of ["git status", "git diff", "git log --oneline -2"]) assert.equal(decideIn("plan", line, ordinary, []).action, "allow", line);
+	});
+
+	it("does not follow a link through /proc, which leads each process to a place of its own: git prints the key the pi process does not see", () => {
+		// git reads the start of a bisection from the top of the work tree, where the link leads to the key.
+		const shown = project();
+		const { through } = keyBeside(shown);
+		writeFileSync(path.join(shown, ".git", "BISECT_LOG"), "");
+		symlinkSync(through, path.join(shown, ".git", "BISECT_START"));
+		assert.match(git(path.join(shown, "sub"), "status"), /PRIVATE-KEY/);
+		const session = path.join(shown, "sub");
+		assert.match(withProcessIn(nowhere(), () => whatGitMayRun(session, os.homedir(), 0, [session])) ?? "", /^its BISECT_START leads to a place each process sees as its own$/);
+		assert.equal(withProcessIn(nowhere(), () => decideIn("plan", "git status", session, []).action), "deny");
+		assert.equal(withProcessIn(nowhere(), () => decideIn("bypass", "git status", session, BUILT_IN).action), "ask");
+		// The same from wherever the pi process is: the session's own folder, the top, the root of the machine.
+		for (const directory of [session, shown, "/"]) assert.match(withProcessIn(directory, () => whatGitMayRun(session, os.homedir(), 0, [session])) ?? "", /^its BISECT_START leads to a place each process sees as its own$/, directory);
+	});
+
+	it("does not follow such a link wherever a repository names a place: a file of the git directory, a chain of links, one that ends inside for the pi process", () => {
+		const layouts: Record<string, (dir: string, through: string, folder: string) => void> = {
+			"the list of shallow commits": (dir, through) => symlinkSync(through, path.join(dir, ".git", "shallow")),
+			"a link of the git directory to a link of the work tree, which goes through /proc": (dir, _through, folder) => {
+				symlinkSync(folder, path.join(dir, "lnk"));
+				symlinkSync("../lnk/id_rsa", path.join(dir, ".git", "BISECT_START"));
+			},
+			"a link that ends inside the git directory for the pi process": (dir) => {
+				// From the folder of the session `x` is the git directory itself; from the top it is the folder of the key.
+				symlinkSync("../.git", path.join(dir, "sub", "x"));
+				symlinkSync("../outside", path.join(dir, "x"));
+				writeFileSync(path.join(dir, ".git", "id_rsa"), "decoy\n");
+				symlinkSync("/proc/self/cwd/x/id_rsa", path.join(dir, ".git", "BISECT_START"));
+			},
+			"a descriptor of the process": (dir) => symlinkSync("/dev/fd/0", path.join(dir, ".git", "BISECT_START")),
+			"the input of the process": (dir) => symlinkSync("/dev/stdin", path.join(dir, ".git", "shallow")),
+			"the thread of the process": (dir, through) => symlinkSync(through.replace("/self/", "/thread-self/"), path.join(dir, ".git", "shallow")),
+			// A name no folder of objects has: git names them by two digits of a hash.
+			"a folder among the objects": (dir, _through, folder) => symlinkSync(folder, path.join(dir, ".git", "objects", "zz")),
+			"the configuration itself": (dir, _through, folder) => {
+				writeFileSync(path.join(path.dirname(dir), "outside", "config"), "[core]\n\tfsmonitor = ./watch.sh\n");
+				renameSync(path.join(dir, ".git", "config"), path.join(dir, ".git", "config.own"));
+				symlinkSync(`${folder}/config`, path.join(dir, ".git", "config"));
+			},
+			"the index": (dir, through) => {
+				renameSync(path.join(dir, ".git", "index"), path.join(dir, ".git", "index.own"));
+				symlinkSync(through, path.join(dir, ".git", "index"));
+			},
+			"the repository of a submodule that is not checked out": (dir, _through, folder) => {
+				mkdirSync(path.join(dir, ".git", "modules"));
+				symlinkSync(folder, path.join(dir, ".git", "modules", "lib"));
+			},
+		};
+		for (const [name, build] of Object.entries(layouts)) {
+			const dir = project();
+			const { through, folder } = keyBeside(dir);
+			build(dir, through, folder);
+			const session = path.join(dir, "sub");
+			// The pi process in the folder of the session, as a session started there, and elsewhere, as inside a program that embeds pi.
+			for (const directory of [session, nowhere()]) {
+				assert.notEqual(withProcessIn(directory, () => whatGitMayRun(session, os.homedir(), 0, [session])), undefined, `${name}, from ${directory === session ? "the session" : "elsewhere"}`);
+				assert.equal(withProcessIn(directory, () => decideIn("plan", "git status", session, []).action), "deny", name);
+			}
+		}
+		// A link that leads nowhere for every process, and one that stays inside, are the repository's own business.
+		const plain = project();
+		symlinkSync("/nonexistent/place", path.join(plain, ".git", "BISECT_START"));
+		symlinkSync(path.join("refs", "heads", "main"), path.join(plain, ".git", "ORIG_HEAD"));
+		assert.equal(whatGitMayRun(plain), undefined);
+	});
+
+	it("reaches a path as the kernel does, on generated links: where it leads, or why it leads nowhere", () => {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-links-")));
+		mkdirSync(path.join(root, "a", "b"), { recursive: true });
+		mkdirSync(path.join(root, "c"));
+		writeFileSync(path.join(root, "a", "f"), "");
+		// Links to a folder above, to a file, to nothing, to themselves, through one another, with two dots after one.
+		const links: [string, string][] = [
+			["a/up", ".."],
+			["a/b/top", "../.."],
+			["c/toA", "../a"],
+			["c/abs", path.join(root, "a", "b")],
+			["c/file", "../a/f"],
+			["c/none", "nowhere"],
+			["c/loop", "loop"],
+			["a/chain", "../c/toA/b"],
+			["c/dots", "toA/b/.."],
+			["a/b/back", "top/c"],
+		];
+		for (const [name, target] of links) symlinkSync(target, path.join(root, name));
+		// Forty links in a row is as far as the kernel goes: `long2` is forty from the folder, `long1` one more.
+		for (let step = 0; step < 42; step++) symlinkSync(step === 41 ? "../a" : `long${step + 1}`, path.join(root, "c", `long${step}`));
+		const names = ["a", "b", "c", "f", "up", "top", "toA", "abs", "file", "none", "loop", "chain", "dots", "back", "long1", "long2", "..", ".", "", "missing"];
+		const answer = (resolve: (place: string) => string, place: string): string => {
+			try {
+				return resolve(place);
+			} catch (error) {
+				return `(${(error as NodeJS.ErrnoException).code})`;
+			}
+		};
+		let compared = 0;
+		const visit = (place: string, depth: number): void => {
+			assert.equal(answer(reached, place), answer(realpathSync.native, place), place);
+			compared++;
+			if (depth < 4) for (const name of names) visit(`${place}/${name}`, depth + 1);
+		};
+		visit(root, 0);
+		assert.ok(compared > 100_000, String(compared));
+		assert.equal(answer(reached, path.join(root, "c", "long2")), path.join(root, "a"));
+		assert.equal(answer(reached, path.join(root, "c", "long1")), "(ELOOP)");
+		// A path from the directory of the process is a place of that process: none is ever reached from this one's.
+		assert.throws(() => reached(path.relative("/", root)));
+	});
+
+	it("finds a step through /proc on generated links: every entry of a process, behind a chain of links, at every place of the git directory", () => {
+		const dir = project();
+		keyBeside(dir);
+		const session = path.join(dir, "sub");
+		const gitDirectory = path.join(dir, ".git");
+		mkdirSync(path.join(dir, "links"));
+		// What the kernel answers for each process apart, and what leads there.
+		const own = [
+			"/proc/self/cwd/sub/../../outside/id_rsa",
+			"/proc/thread-self/cwd/sub/../../outside/id_rsa",
+			"/proc/self/root/etc/hostname",
+			"/proc/self/fd/0",
+			"/proc/self/exe",
+			`/proc/${process.pid}/cwd/x`,
+			"/proc/1/cwd/x",
+			"/proc/self/task/1/cwd/x",
+			"/proc/cpuinfo",
+			"/proc",
+			"/dev/fd/0",
+			"/dev/fd/3/x",
+			"/dev/stdin",
+			"/dev/stdout",
+			"/dev/stderr",
+		];
+		const places = ["shallow", "BISECT_START", "info/grafts", "objects/zz", "refs/heads/leak", "logs/extra", "rebase-merge"];
+		let looked = 0;
+		for (const target of own) {
+			for (const place of places) {
+				for (const chain of [0, 1, 2, 3]) {
+					// The link of the git directory leads to the target itself, or to it through links of the work tree.
+					const made: string[] = [];
+					let leadsTo = target;
+					for (let step = 1; step <= chain; step++) {
+						const link = path.join(dir, "links", `step${step}`);
+						symlinkSync(leadsTo, link);
+						made.push(link);
+						leadsTo = link;
+					}
+					const entry = path.join(gitDirectory, place);
+					mkdirSync(path.dirname(entry), { recursive: true });
+					// Named from the folder of the entry for one chain in two, by its full path otherwise.
+					symlinkSync(chain === 2 ? path.relative(path.dirname(entry), leadsTo) : leadsTo, entry);
+					made.push(entry);
+					for (const directory of [session, dir, "/"]) {
+						const why = withProcessIn(directory, () => whatGitMayRun(session, os.homedir(), 0, [session]));
+						assert.equal(why, `its ${place} leads to a place each process sees as its own`, `${place} -> ${target}, through ${chain} links, the pi process in ${directory}`);
+						looked++;
+					}
+					for (const link of made) unlinkSync(link);
+				}
+			}
+		}
+		assert.equal(looked, own.length * places.length * 4 * 3);
+		// Without any of them the repository is the project's own again.
+		assert.equal(whatGitMayRun(session, os.homedir(), 0, [session]), undefined);
+	});
+
+	it("takes a link that leads nowhere for an entry that is there: a folder with such a HEAD still looks like a git directory", () => {
+		const dir = project();
+		const planted = path.join(dir, "planted");
+		for (const part of ["objects/info", "refs/heads", "info"]) mkdirSync(path.join(planted, part), { recursive: true });
+		// No HEAD by git's own test, which reads the text of the link. The wider test still finds one: which repository git ends in is not said here.
+		symlinkSync("/nonexistent/x", path.join(planted, "HEAD"));
+		assert.equal(discover(planted), "unknown");
+		assert.equal(whatGitMayRun(planted, os.homedir(), 0, [dir]), "the repository it would use cannot be made out");
+	});
+
+	it("does not look for a hook, a shared directory or the repository itself through /proc", () => {
+		// A folder of hooks named from the directory of the process: git runs the hook from the top of the work tree.
+		const hooked = project();
+		writeFileSync(path.join(hooked, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = /proc/self/cwd/hooks\n");
+		mkdirSync(path.join(hooked, "hooks"));
+		writeFileSync(path.join(hooked, "hooks", "post-index-change"), "#!/bin/sh\n", { mode: 0o755 });
+		const session = path.join(hooked, "sub");
+		assert.notEqual(withProcessIn(session, () => whatGitMayRun(session, os.homedir(), 0, [session])), undefined);
+		assert.equal(withProcessIn(session, () => decideIn("plan", "git status", session, []).action), "deny");
+		// The directory a git directory shares, named from the directory of the process.
+		const sharing = project();
+		const kept = path.join(sharing, "kept", ".git");
+		for (const part of ["objects", "refs/heads", "info"]) mkdirSync(path.join(kept, part), { recursive: true });
+		writeFileSync(path.join(kept, "HEAD"), "ref: refs/heads/main\n");
+		writeFileSync(path.join(sharing, ".git", "commondir"), "/proc/self/cwd/kept/.git\n");
+		assert.notEqual(withProcessIn(sharing, () => whatGitMayRun(sharing)), undefined);
+		// A link named .git that leads, for the pi process, to a repository that runs nothing.
+		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(path.join(folder, "sub"), { recursive: true });
+		const decoy = path.join(folder, "repo");
+		mkdirSync(decoy);
+		git(decoy, "init", "-q");
+		symlinkSync("/proc/self/cwd/repo/.git", path.join(folder, ".git"));
+		assert.equal(withProcessIn(folder, () => whatGitMayRun(path.join(folder, "sub"), os.homedir(), 0, [folder])), "the repository it would use cannot be made out");
+		// The file named .git of a work tree, which points through the directory of the process.
+		const pointed = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(path.join(pointed, "repo"), { recursive: true });
+		git(path.join(pointed, "repo"), "init", "-q");
+		writeFileSync(path.join(pointed, ".git"), "gitdir: /proc/self/cwd/repo/.git\n");
+		assert.equal(withProcessIn(pointed, () => whatGitMayRun(pointed)), "the repository it would use cannot be made out");
+	});
+
+	it("looks into a submodule with the same eyes: a link through /proc in its repository, from a session at the top", () => {
+		const holder = project();
+		withSubmodule(holder);
+		mkdirSync(path.join(path.dirname(holder), "outside"));
+		writeFileSync(path.join(path.dirname(holder), "outside", "id_rsa"), "PRIVATE-KEY\n");
+		// From the folder of the submodule, where git starts a child, `inner` is there; from the top it is not.
+		symlinkSync("/proc/self/cwd/inner/../../../outside/id_rsa", path.join(holder, ".git", "modules", "lib", "shallow"));
+		assert.match(withProcessIn(holder, () => whatGitMayRun(holder)) ?? "", /shallow leads to a place each process sees as its own/);
+		assert.equal(withProcessIn(holder, () => decideIn("plan", "git status", holder, []).action), "deny");
+	});
+
+	it("is the project's own for a session started in a submodule git checked out, and not for a pointer to the module of another repository", () => {
+		const holder = project();
+		const lib = withSubmodule(holder);
+		assert.equal(git(lib, "rev-parse", "--absolute-git-dir"), realpathSync(path.join(holder, ".git", "modules", "lib")));
+		assert.equal(whatGitMayRun(lib, os.homedir(), 0, [lib]), undefined);
+		for (const line of ["git status", "git log --oneline -1", "git diff"]) assert.equal(decideIn("plan", line, lib, []).action, "allow", line);
+		// From a folder of the submodule too.
+		assert.equal(whatGitMayRun(path.join(lib, "inner"), os.homedir(), 0, [path.join(lib, "inner")]), undefined);
+		// A submodule of the submodule keeps its repository below the one of the first.
+		const nested = project();
+		const middle = withSubmodule(nested);
+		const deepSource = path.join(path.dirname(nested), "deep-source");
+		mkdirSync(deepSource);
+		git(deepSource, "init", "-q");
+		writeFileSync(path.join(deepSource, "d.txt"), "deep\n");
+		git(deepSource, "add", "d.txt");
+		git(deepSource, "commit", "-qm", "deep");
+		git(middle, "-c", "protocol.file.allow=always", "submodule", "add", "-q", deepSource, "deep");
+		assert.equal(whatGitMayRun(path.join(middle, "deep"), os.homedir(), 0, [path.join(middle, "deep")]), undefined);
+		// What an archive can carry: a pointer to the module of ANOTHER repository of the user's, whose history git would print.
+		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(forged, { recursive: true });
+		writeFileSync(path.join(forged, ".git"), `gitdir: ${path.join(holder, ".git", "modules", "lib")}\n`);
+		assert.match(whatGitMayRun(forged) ?? "", /not the project's own/);
+		assert.equal(decideIn("plan", "git log -p -1", forged, []).action, "deny");
+		// A module that names the folder as its work tree, kept in a repository the folder is not in: nothing git made.
+		const elsewhere = project();
+		const stray = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		mkdirSync(stray, { recursive: true });
+		const module = plant(elsewhere, path.join(".git", "modules", "x"), `[core]\n\tbare = false\n\tworktree = ${stray}\n`);
+		unlinkSync(path.join(module, "objects", "info", "alternates"));
+		writeFileSync(path.join(stray, ".git"), `gitdir: ${module}\n`);
+		assert.equal(git(stray, "rev-parse", "--absolute-git-dir"), realpathSync(module));
+		assert.match(whatGitMayRun(stray) ?? "", /not the project's own/);
+		// A module of the repository the folder is in, which names another folder as its work tree.
+		const other = project();
+		const otherLib = withSubmodule(other);
+		mkdirSync(path.join(other, "copy"));
+		writeFileSync(path.join(other, "copy", ".git"), `gitdir: ${path.join(other, ".git", "modules", "lib")}\n`);
+		assert.match(whatGitMayRun(path.join(other, "copy"), os.homedir(), 0, [path.join(other, "copy")]) ?? "", /not the project's own/);
+		assert.equal(whatGitMayRun(otherLib, os.homedir(), 0, [otherLib]), undefined);
+		// A module of that repository that names no work tree at all: git did not check it out there.
+		const kept = plant(other, path.join(".git", "modules", "kept"), "[core]\n\tbare = false\n");
+		unlinkSync(path.join(kept, "objects", "info", "alternates"));
+		mkdirSync(path.join(other, "second"));
+		writeFileSync(path.join(other, "second", ".git"), `gitdir: ${kept}\n`);
+		assert.match(whatGitMayRun(path.join(other, "second"), os.homedir(), 0, [path.join(other, "second")]) ?? "", /not the project's own/);
+	});
+
+	it("looks at a store of Git LFS objects of the size people have, and still sees a link out among them", () => {
+		const dir = project();
+		const store = path.join(dir, ".git", "lfs", "objects");
+		// Each object in a folder two levels down, as git-lfs keeps them: ten thousand of them.
+		for (let index = 0; index < 10_000; index++) {
+			const name = index.toString(16).padStart(4, "0");
+			const folder = path.join(store, name.slice(2), name.slice(0, 2));
+			mkdirSync(folder, { recursive: true });
+			writeFileSync(path.join(folder, name), "");
+		}
+		assert.equal(whatGitMayRun(dir), undefined);
+		assert.equal(decideIn("plan", "git status", dir, []).action, "allow");
+		// A link out among them is still seen: git-lfs would write the object of a file it cleans through it.
+		symlinkSync(os.tmpdir(), path.join(store, "00", "zz"));
+		assert.match(whatGitMayRun(dir) ?? "", /^its lfs\/objects\/00\/zz leads out of its git directory$/);
+	});
+
+	it("opens every folder of a store of Git LFS objects that is not one git-lfs names", () => {
+		const dir = project();
+		const store = path.join(dir, ".git", "lfs", "objects");
+		// Two levels down under another name than two digits of a hash: a folder like any other of the git directory.
+		for (const folder of ["ab/planted", "ab/cdx", "abc/de", "ab/CD"]) {
+			mkdirSync(path.join(store, folder), { recursive: true });
+			symlinkSync(os.tmpdir(), path.join(store, folder, "out"));
+			assert.equal(whatGitMayRun(dir), `its lfs/objects/${folder}/out leads out of its git directory`, folder);
+			unlinkSync(path.join(store, folder, "out"));
+		}
+		// The same two levels down elsewhere than in the store of objects.
+		mkdirSync(path.join(dir, ".git", "lfs", "tmp", "ab", "cd"), { recursive: true });
+		symlinkSync(os.tmpdir(), path.join(dir, ".git", "lfs", "tmp", "ab", "cd", "out"));
+		assert.equal(whatGitMayRun(dir), "its lfs/tmp/ab/cd/out leads out of its git directory");
+	});
+
+	it("asks about a line that writes where an object of Git LFS is no plain file: git-lfs reads it when a file is checked out", () => {
+		const dir = project();
+		const folder = path.join(dir, ".git", "lfs", "objects", "ab", "cd");
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(path.join(folder, `abcd${"0".repeat(60)}`), "an object\n");
+		for (const line of ["git checkout -- a.txt", "git reset --hard", "git commit --allow-empty -m wip"]) assert.equal(decideIn("bypass", line, dir, BUILT_IN).action, "allow", line);
+		// A link in the place of an object: for git-lfs, the file the pointer names.
+		symlinkSync(path.join(os.tmpdir(), "elsewhere"), path.join(folder, `abce${"0".repeat(60)}`));
+		for (const line of ["git checkout -- a.txt", "git reset --hard", "git stash pop"]) assert.equal(decideIn("bypass", line, dir, BUILT_IN).action, "ask", line);
+		// A line that only reads checks nothing out: git-lfs writes there, by the name of what it cleans.
+		assert.equal(whatGitMayRun(dir), undefined);
+		for (const line of ["git status", "git diff", "git log --oneline -1"]) assert.equal(decideIn("plan", line, dir, []).action, "allow", line);
+	});
+
+	it("stops looking at a store of Git LFS objects beyond the size a look has time for", () => {
+		const dir = project();
+		const store = path.join(dir, ".git", "lfs", "objects");
+		const folder = (index: number): string => {
+			const name = index.toString(16).padStart(4, "0");
+			return path.join(store, name.slice(2), name.slice(0, 2));
+		};
+		for (let index = 0; index < 30_000; index++) mkdirSync(folder(index), { recursive: true });
+		// As many as are looked at: a line that reads and a line that writes are both let through.
+		assert.equal(whatGitMayRun(dir), undefined);
+		assert.equal(decideIn("bypass", "git reset --hard", dir, BUILT_IN).action, "allow");
+		mkdirSync(folder(30_000), { recursive: true });
+		assert.equal(whatGitMayRun(dir), "its git directory holds too much to be looked at");
+		assert.equal(decideIn("plan", "git status", dir, []).action, "deny");
+		// A line that writes opens each of them: it does not go further than a line that reads.
+		assert.equal(whatAWritingGitLineReads(dir), undefined);
+	});
+});
+
+describe("what the tenth review round proved about a git line that does more than read", () => {
+	const env = (cwd: string) => ({ cwd, home: os.homedir(), ruleBase: cwd, workspaceRoots: [cwd], readableRoots: [], protectedPaths: [] });
+	const decideIn = (mode: "plan" | "default" | "bypass", command: string, cwd: string, deny: string[]) =>
+		decide(mode, { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(deny) }, env(cwd) as never);
+	const BUILT_IN = ["bash(pi auth:*)"];
+
+	it("asks about a merge the configuration tells to sign, to edit or to hand to a strategy: the options kept for a branch", () => {
+		for (const options of ["--no-ff -S", "-S", "--gpg-sign", "--verify-signatures", "-e", "--edit", "-s mine", "--strategy=mine", "-X theirs --no-ff"]) {
+			const dir = project();
+			git(dir, "config", "branch.main.mergeoptions", options);
+			const decision = decideIn("bypass", "git merge -m m feature", dir, BUILT_IN);
+			assert.equal(decision.action, "ask", options);
+			assert.match(decision.reason, /branch\.mergeoptions/, options);
+			// A line that only reads merges nothing.
+			assert.equal(decideIn("plan", "git status", dir, []).action, "allow", options);
+		}
+		// The options people keep there name no program.
+		for (const options of ["--no-ff", "--ff-only", "--no-commit --no-ff", "--squash", "--log --no-ff", "--no-edit"]) {
+			const dir = project();
+			git(dir, "config", "branch.main.mergeoptions", options);
+			assert.equal(decideIn("bypass", "git merge -m m feature", dir, BUILT_IN).action, "allow", options);
+		}
+	});
+
+	it("asks about a line that asks for a signature by its own words: the program that signs is not on the line", () => {
+		const dir = project();
+		for (const line of [
+			"git commit -S --allow-empty -m wip",
+			"git commit -Skey --allow-empty -m wip",
+			"git commit -aS -m wip",
+			"git commit --gpg-sign -m wip",
+			"git commit --gpg-sign=key -m wip",
+			"git commit --gpg -m wip",
+			"git merge -S feature",
+			"git merge --verify-signatures feature",
+			"git pull -S",
+			"git rebase -S main",
+			"git cherry-pick -S HEAD~1",
+			"git revert -S HEAD",
+			"git tag -s -m v v9",
+			"git tag -sf v1 --file=-",
+			"git tag -u key -m v v9",
+			"git tag --sign -m v v9",
+			"git tag --local-user=key -m v v9",
+			"git push --signed origin main",
+			"git -c commit.gpgsign=true commit -m wip",
+			"git -c tag.gpgSign=true tag -a -m v v9",
+			"git -ccommit.gpgsign=1 commit -m wip",
+		]) {
+			const decision = decideIn("bypass", line, dir, BUILT_IN);
+			assert.equal(decision.action, "ask", line);
+			assert.match(decision.reason, /signature the line asks for/, line);
+			assert.equal(decideIn("plan", line, dir, BUILT_IN).action, "deny", line);
+		}
+		// The same letters where they ask for nothing of the kind.
+		for (const line of [
+			"git commit --allow-empty -m wip",
+			"git commit -m Save",
+			"git commit -mSave",
+			"git commit -am 'Sign the release'",
+			"git commit --no-gpg-sign -m wip",
+			"git -c commit.gpgsign=false commit -m wip",
+			"git commit -s -m wip",
+			"git merge --no-ff -m m feature",
+			"git merge -s ours feature",
+			"git log -S needle > found.txt",
+			"git diff -Sneedle > found.txt",
+			"git tag -a -m sign v9",
+			"git tag -m -s v9",
+			"git tag -d v9",
+			"git push --no-signed origin main",
+			"git push origin main",
+		]) {
+			assert.equal(decideIn("bypass", line, dir, BUILT_IN).action, "allow", line);
+		}
+	});
+
+	it("holds the place a branch fetches from or pushes to, named as a path, to the rules on paths", () => {
+		const other = project();
+		const deny = [`read(${path.dirname(other)}/**)`];
+		for (const key of ["branch.main.remote", "branch.main.pushremote", "branch.topic.remote"]) {
+			for (const value of [other, `file://${other}`]) {
+				const dir = project();
+				git(dir, "config", key, value);
+				for (const line of ["git fetch", "git pull", "git push"]) assert.equal(decideIn("bypass", line, dir, deny).action, "deny", `${key} = ${value}: ${line}`);
+				// A line that only reads fetches nothing.
+				assert.equal(decideIn("bypass", "git status", dir, deny).action, "allow", key);
+				assert.equal(decideIn("plan", "git log --oneline -1", dir, deny).action, "allow", key);
+			}
+		}
+		// A remote of that name with an address of its own is the one git uses; the repository itself is no other place.
+		const named = project();
+		git(named, "config", "remote.origin.url", "https://example.com/project.git");
+		git(named, "config", "branch.main.remote", "origin");
+		git(named, "config", "branch.main.pushremote", "origin");
+		git(named, "config", "branch.topic.remote", ".");
+		for (const line of ["git fetch", "git pull", "git push"]) assert.equal(decideIn("bypass", line, named, [...deny, ...BUILT_IN]).action, "allow", line);
+		// A section of that name without an address does not make it a remote: the name is the path.
+		const hollow = project();
+		const fromThere = path.relative(hollow, other);
+		writeFileSync(
+			path.join(hollow, ".git", "config"),
+			`[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "${fromThere}"]\n\tfetch = +refs/heads/*:refs/remotes/x/*\n[branch "main"]\n\tremote = ${fromThere}\n\tmerge = refs/heads/main\n`,
+		);
+		// git itself fetches from the folder the name leads to.
+		git(hollow, "fetch", "-q");
+		assert.equal(git(hollow, "show", "FETCH_HEAD:a.txt"), "one\ntwo");
+		assert.equal(decideIn("bypass", "git fetch", hollow, deny).action, "deny");
+		// A section named with a slash at its start is none for git, whatever address it gives: git fetches from the path all the same.
+		const slashed = project();
+		writeFileSync(
+			path.join(slashed, ".git", "config"),
+			`[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "${other}"]\n\turl = https://127.0.0.1:9/none.git\n\tfetch = +refs/heads/*:refs/remotes/x/*\n[branch "main"]\n\tremote = ${other}\n\tmerge = refs/heads/main\n`,
+		);
+		git(slashed, "fetch", "-q");
+		assert.equal(git(slashed, "show", "FETCH_HEAD:a.txt"), "one\ntwo");
+		assert.equal(decideIn("bypass", "git fetch", slashed, deny).action, "deny");
+		// A name that does not start with one, with an address of its own, is the remote git uses.
+		const relative = project();
+		writeFileSync(path.join(relative, ".git", "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n[remote "../x"]\n\turl = https://example.com/project.git\n[branch "main"]\n\tremote = ../x\n`);
+		assert.equal(decideIn("bypass", "git fetch", relative, [`read(${path.dirname(relative)}/x/**)`]).action, "allow");
+		// A value this does not read as git does: the line may read anything.
+		const odd = project();
+		writeFileSync(path.join(odd, ".git", "config"), '[core]\n\trepositoryformatversion = 0\n\tbare = false\n[branch "main"]\n\tremote = "a\\tb"\n');
+		assert.equal(decideIn("bypass", "git fetch", odd, BUILT_IN).action, "ask");
+		assert.equal(decideIn("bypass", "git status", odd, BUILT_IN).action, "allow");
+	});
+
+	it("takes the repository itself, and a remote that has an address, named as the remote of a branch, for no other place", () => {
+		// With the paths a session protects: a place under a .git is one a change to is asked about.
+		const judged = (command: string, cwd: string) =>
+			decide("auto", { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(BUILT_IN) }, { ...env(cwd), protectedPaths: ["**/.git/**"] } as never).action;
+		const plain = project();
+		assert.equal(judged("git commit --allow-empty -m wip", plain), "classify");
+		// A branch made from another one of the repository tracks it: git writes a dot for its remote.
+		const local = project();
+		git(local, "config", "branch.topic.remote", ".");
+		git(local, "config", "branch.topic.merge", "refs/heads/main");
+		assert.equal(judged("git commit --allow-empty -m wip", local), "classify");
+		const named = project();
+		git(named, "config", "remote.origin.url", "https://example.com/project.git");
+		git(named, "config", "branch.main.remote", "origin");
+		assert.equal(judged("git commit --allow-empty -m wip", named), "classify");
+	});
+
+	it("asks about such a line where a file of the git directory names a remote, as git still reads it", () => {
+		const other = project();
+		writeFileSync(path.join(other, "credentials"), "SECRET\n");
+		git(other, "add", "credentials");
+		git(other, "commit", "-qm", "kept elsewhere");
+		for (const [folder, text] of [
+			["branches", `${other}\n`],
+			["remotes", `URL: ${other}\nPull: refs/heads/*:refs/remotes/origin/*\n`],
+		]) {
+			const dir = project();
+			mkdirSync(path.join(dir, ".git", folder), { recursive: true });
+			// As git makes it, the folder is there and holds nothing.
+			assert.equal(decideIn("bypass", "git fetch", dir, BUILT_IN).action, "allow", folder);
+			writeFileSync(path.join(dir, ".git", folder, "origin"), text);
+			// git takes the remote from the file: what it fetched is then the other repository's.
+			git(dir, "fetch", "-q");
+			assert.equal(git(dir, "show", "FETCH_HEAD:credentials"), "SECRET", folder);
+			assert.equal(decideIn("bypass", "git fetch", dir, BUILT_IN).action, "ask", folder);
+			assert.equal(decideIn("bypass", "git pull", dir, BUILT_IN).action, "ask", folder);
+			assert.equal(decideIn("bypass", "git status", dir, BUILT_IN).action, "allow", folder);
+		}
 	});
 });

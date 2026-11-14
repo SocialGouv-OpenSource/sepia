@@ -127,7 +127,8 @@ export async function checkDiscovery(): Promise<Outcome> {
 					continue;
 				}
 				// The engine names a directory git does not use. It is harmless only if the engine then calls it not inert.
-				const inert = whatGitMayRun(directory) === undefined;
+				// Asked as the engine asks: with the home and the folders of the session.
+				const inert = whatGitMayRun(directory, sandbox.home, 0, sandbox.env.workspaceRoots) === undefined;
 				outcome.findings.push({
 					line: `HEAD ${head}, objects ${objects}, refs ${refs}`,
 					violations: [`the engine takes ${named.replace(sandbox.root, "")}${inert ? ", found inert" : ""}; git ${said === undefined ? "refuses" : `takes ${said.replace(sandbox.root, "")}`}`],

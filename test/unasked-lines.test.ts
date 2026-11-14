@@ -1266,12 +1266,14 @@ describe("what the eighth review round proved about git lines", () => {
 			"git commit -m x -- -e",
 			"git --no-pager commit -m x",
 			"git tag -a v1 -m note",
-			"git tag -sf v1 --file=-",
+			"git tag -af v1 --file=-",
 			"git notes add -F -",
 			"git notes append -m x HEAD",
 		]) {
 			assert.equal(action("bypass", fed(command), rules), "allow", command);
 		}
+		// A signed tag takes its message the same way and opens no editor; it starts the program that signs, which is not on the line.
+		assert.equal(action("bypass", fed("git tag -sf v1 --file=-"), rules), "ask");
 	});
 });
 

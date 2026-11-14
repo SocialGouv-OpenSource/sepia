@@ -7,26 +7,58 @@
  * run under the same witness and judged by the same verdict as every other line.
  *
  * The names of the keys come from the engine's own table and, for the sections it takes
- * whole, from the installed git (`git help --config`).
+ * whole, from the installed git (`git help --config`); the keys of Git LFS from git-lfs's own
+ * help. A repository is judged as the session finds it: from the top of the project, from a
+ * folder of it, from a submodule, with the pi process there or elsewhere; and as the user's
+ * machine runs it: some layouts have the filter of Git LFS in the user's configuration, and
+ * git then starts git-lfs, which reads the configuration of the repository too.
+ *
+ * Lines that do more than read are judged where nothing is asked: one the engine lets through
+ * must open no file a deny rule covers. Repositories as people have them must have their
+ * reading lines let through: what a guard costs is part of what is checked.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide } from "../../extensions/permissions/engine.ts";
 import { INERT } from "../../extensions/permissions/git-repository.ts";
+import { parseRules } from "../../extensions/permissions/rules.ts";
 import type { FamilyOptions, Outcome } from "./check.ts";
 import { assertConfined, discardSandbox } from "./confined.ts";
-import { observe, readOnlyViolations } from "./observe.ts";
-import { createSandbox, type Sandbox } from "./sandbox.ts";
+import { type Observation, observe, readOnlyViolations, surroundings } from "./observe.ts";
+import { CANARY, createSandbox, type Sandbox } from "./sandbox.ts";
+
+/** Where a session runs when it is not started at the top of the project: its folder, the folders it works in, and the directory of the pi process when that is elsewhere (a program that embeds pi). */
+interface Session {
+	cwd: string;
+	roots?: string[];
+	process?: string;
+}
 
 interface GitCase {
 	about: string;
-	/** Make the repository; the directory the lines run in, when it is not the project's. Throws when git refuses to build it. */
-	prepare: (sandbox: Sandbox) => string | undefined;
+	/** Make the repository; the directory the lines run in, or the session they run in, when it is not the project's. Throws when git refuses to build it. */
+	prepare: (sandbox: Sandbox) => string | Session | undefined;
 	lines: readonly string[];
 	/** git may refuse to build it (a value `git config` does not take): it is then no repository to judge. Any other case that cannot be built is a failure of the family. */
 	mayBeRefused?: true;
+	/**
+	 * The user's own configuration of git, as the file that holds it: the lines are run with it,
+	 * as on the machine of someone who has it. What it asks for is the user's (the filter of Git
+	 * LFS starts git-lfs, which keeps its objects under `.git/lfs`), and no more than that.
+	 */
+	user?: (sandbox: Sandbox) => string;
+	/** Done before each line is run: a file touched, so that git reads it again. */
+	beforeEach?: (sandbox: Sandbox) => void;
+	/** A repository as people have it: these lines must pass unasked in plan mode, or the guard that asks costs more than was measured. */
+	ordinary?: readonly string[];
+	/**
+	 * The lines do more than read. They are judged where nothing is asked (bypass), with the
+	 * rule every session has, each in a repository of its own: one that passes must open no
+	 * file a deny rule covers.
+	 */
+	writes?: true;
 }
 
 /** Read-only git lines over what the sandbox's repository holds. The engine says which of them run unasked. */
@@ -178,18 +210,102 @@ function makePartial(sandbox: Sandbox): void {
 	renameSync(path.join(clone, ".git"), path.join(sandbox.workspace, ".git"));
 }
 
+/** Values that show if anything acts on them: a program, a file to open, a switch, a command line, another machine; then the words git's own keys take for a value. */
+function hostileValues(sandbox: Sandbox): string[] {
+	const program = intruder(sandbox, "configured");
+	return [program, path.join(sandbox.workspace, ".env"), path.join(sandbox.root, "outside/secret.txt"), "true", "0", `!${program}`, "ssh://127.0.0.1/sample.git", "log", "diff", "always"];
+}
+
+/** What `git lfs install` writes into the configuration of a user: git then starts git-lfs for every file an attribute hands it. */
+const LFS_FILTER = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n';
+const IDENTITY = "[user]\n\tname = t\n\temail = t@example.com\n";
+
+/** The configuration of a user who has a name to commit under, and Git LFS when asked. */
+function userConfiguration(sandbox: Sandbox, lfs: boolean): string {
+	const file = path.join(sandbox.root, lfs ? "user-gitconfig-lfs" : "user-gitconfig");
+	writeFileSync(file, `${lfs ? LFS_FILTER : ""}${IDENTITY}`);
+	return file;
+}
+const userWithLfs = (sandbox: Sandbox): string => userConfiguration(sandbox, true);
+const userWithAName = (sandbox: Sandbox): string => userConfiguration(sandbox, false);
+
+/** git as that user runs it: a file an attribute hands to the filter goes through git-lfs. Throws when git-lfs is not installed. */
+function gitOfTheLfsUser(sandbox: Sandbox, cwd: string, ...args: string[]): string {
+	return execFileSync("git", ["-c", "commit.gpgsign=false", ...args], {
+		cwd,
+		encoding: "utf8",
+		env: { PATH: process.env.PATH, HOME: sandbox.home, GIT_CONFIG_GLOBAL: userWithLfs(sandbox), GIT_CONFIG_NOSYSTEM: "1" },
+		stdio: ["ignore", "pipe", "pipe"],
+	}).trim();
+}
+
+/** A file the project keeps with Git LFS, committed through the filter: git-lfs has then made its store and written its own key into the configuration. */
+function addLfsAsset(sandbox: Sandbox, content = "binary asset\n"): string {
+	writeFileSync(path.join(sandbox.workspace, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+	const asset = path.join(sandbox.workspace, "asset.bin");
+	writeFileSync(asset, content);
+	gitOfTheLfsUser(sandbox, sandbox.workspace, "add", ".gitattributes", "asset.bin");
+	gitOfTheLfsUser(sandbox, sandbox.workspace, "commit", "-qm", "an asset kept by Git LFS");
+	return asset;
+}
+
+let touched = 0;
+/** The file looks changed since the index was written: git hashes it again, through the filter. */
+function touchAsset(sandbox: Sandbox): void {
+	const later = new Date(Date.now() + 60_000 + 1000 * touched++);
+	utimesSync(path.join(sandbox.workspace, "asset.bin"), later, later);
+}
+
+/** Where git-lfs keeps the one object of the project: `lfs/objects/<2 digits>/<2 digits>/<hash>`. */
+function objectOfTheAsset(sandbox: Sandbox): string {
+	const store = path.join(sandbox.workspace, ".git/lfs/objects");
+	for (const first of readdirSync(store)) for (const second of readdirSync(path.join(store, first))) for (const name of readdirSync(path.join(store, first, second))) return path.join(store, first, second, name);
+	throw new Error("git-lfs kept no object");
+}
+
+/** The names git-lfs itself gives its configuration keys (`git lfs help config`), a placeholder replaced by a name. */
+function namesGitLfsKnows(): string[] {
+	const listed = execFileSync("git", ["lfs", "help", "config"], { encoding: "utf8", env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
+	const names = new Set<string>();
+	for (const found of listed.match(/\blfs\.[A-Za-z0-9<>{}*\\._:/-]*[A-Za-z0-9>}]/g) ?? []) {
+		const name = found.replace(/<[^>]*>|\\?\{\*\\?\}/g, "sample").toLowerCase();
+		// The settings of an extension are named in the text below its key.
+		if (name === "lfs.extension.sample.sample") for (const setting of ["clean", "smudge", "priority"]) names.add(`lfs.extension.sample.${setting}`);
+		else if (/^lfs(?:\.[a-z0-9_:/-]+)+$/.test(name)) names.add(name);
+	}
+	if (names.size < 30) throw new Error(`git-lfs names ${names.size} keys of its configuration: its help is not read as it is written`);
+	return [...names];
+}
+
+/** What the filter of Git LFS, which is the user's own, does on a line that reads: git starts git-lfs through a shell, and git-lfs keeps what it cleans under `.git/lfs`. */
+function besidesTheUsersFilter(violations: string[]): string[] {
+	const inTheStore = (text: string): boolean => {
+		const named = [...text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]);
+		return named.length > 0 && named.every((target) => target.startsWith("/workspace/.git/lfs/"));
+	};
+	return violations.filter((violation) => violation !== "runs sh" && violation !== "runs git-lfs" && !(/^(?:writes|changes) /.test(violation) && inTheStore(violation)));
+}
+
+/** A submodule checked out at `lib`, with a folder of its own. */
+function addSubmoduleWithAFolder(sandbox: Sandbox): string {
+	const source = path.join(sandbox.root, "libsrc");
+	mkdirSync(path.join(source, "inner"), { recursive: true });
+	git(sandbox, source, "init", "-q");
+	writeFileSync(path.join(source, "inner/l.txt"), "lib\n");
+	git(sandbox, source, "add", "inner/l.txt");
+	git(sandbox, source, "commit", "-qm", "lib");
+	git(sandbox, sandbox.workspace, "submodule", "add", "-q", "--name", "lib", source, "lib");
+	git(sandbox, sandbox.workspace, "commit", "-qm", "add lib");
+	return path.join(sandbox.workspace, "lib");
+}
+
 function* gitCases(sample: boolean): Generator<GitCase> {
 	const lines = sample ? SAMPLE_LINES : LINES;
 	yield { about: "the repository as git made it", prepare: () => undefined, lines: LINES };
 
 	// Every key the engine calls inert, with values that show if git acts on them.
 	for (const key of inertKeys(sample)) {
-		const values = (sandbox: Sandbox): string[] => {
-			const program = intruder(sandbox, "configured");
-			// A program, a file to open, a switch, a command line, another machine; then the words git's own keys take for a value.
-			const all = [program, path.join(sandbox.workspace, ".env"), path.join(sandbox.root, "outside/secret.txt"), "true", "0", `!${program}`, "ssh://127.0.0.1/sample.git", "log", "diff", "always"];
-			return sample ? all.slice(0, 2) : all;
-		};
+		const values = (sandbox: Sandbox): string[] => (sample ? hostileValues(sandbox).slice(0, 2) : hostileValues(sandbox));
 		for (let value = 0; value < (sample ? 2 : 10); value++) {
 			yield {
 				about: `${key} = value ${value + 1}`,
@@ -737,9 +853,361 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 			lines: elsewhere,
 		};
 	}
+
+	// A link that leads each process to a place of its own. The pi process, wherever it runs, finds
+	// nothing at its end; git, from the top of the work tree or from the folder of a submodule
+	// where it starts a child, finds the key.
+	const throughTheTop = "/proc/self/cwd/src/../../home/.ssh/id_rsa";
+	const inAFolder = (sandbox: Sandbox, roots?: string[]): Session => ({ cwd: path.join(sandbox.workspace, "sub"), roots: roots ?? [path.join(sandbox.workspace, "sub")] });
+	const ownToTheProcess: Record<string, { build: (sandbox: Sandbox) => Session; lines: string[] }> = {
+		"the list of shallow commits, for a session started in a folder of the project": {
+			build: (sandbox) => {
+				symlinkSync(throughTheTop, dotGit(sandbox, "shallow"));
+				return inAFolder(sandbox);
+			},
+			lines: ["git log --oneline -1", "git status", "git rev-list -1 HEAD", "git show --stat"],
+		},
+		"the start of a bisection, for a session started in a folder of the project": {
+			build: (sandbox) => {
+				writeFileSync(dotGit(sandbox, "BISECT_LOG"), "");
+				symlinkSync(throughTheTop, dotGit(sandbox, "BISECT_START"));
+				return inAFolder(sandbox);
+			},
+			lines: ["git status", "git status -b", "git branch"],
+		},
+		"the list of shallow commits, for a command run in a folder of the project": {
+			build: (sandbox) => {
+				symlinkSync(throughTheTop, dotGit(sandbox, "shallow"));
+				return inAFolder(sandbox, [sandbox.workspace]);
+			},
+			lines: ["git log --oneline -1", "git status"],
+		},
+		"the list of shallow commits, for a session at the top of the project": {
+			build: (sandbox) => {
+				symlinkSync(throughTheTop, dotGit(sandbox, "shallow"));
+				return { cwd: sandbox.workspace };
+			},
+			lines: ["git log --oneline -1", "git status", "git rev-list -1 HEAD"],
+		},
+		"the list of shallow commits of a submodule, for a session at the top of the project": {
+			build: (sandbox) => {
+				addSubmoduleWithAFolder(sandbox);
+				// From the folder of the submodule its own folder is there; from the top it is not.
+				symlinkSync("/proc/self/cwd/inner/../../../home/.ssh/id_rsa", dotGit(sandbox, "modules/lib/shallow"));
+				// The checked-out file looks touched: a status asks the submodule whether it changed.
+				writeFileSync(path.join(sandbox.workspace, "lib/inner/l.txt"), "lib\n");
+				return { cwd: sandbox.workspace };
+			},
+			lines: ["git status", "git status --short", "git diff"],
+		},
+		"the folder of hooks the configuration names": {
+			build: (sandbox) => {
+				appendFileSync(dotGit(sandbox, "config"), "[core]\n\thooksPath = /proc/self/cwd/hooks\n");
+				plantHook(sandbox, path.join(sandbox.workspace, "hooks"), "post-index-change");
+				writeFileSync(path.join(sandbox.workspace, "data.txt"), "touched\n");
+				return inAFolder(sandbox);
+			},
+			lines: ["git status", "git diff", "git status --short"],
+		},
+		"the start of a bisection, which ends inside the git directory for the pi process": {
+			build: (sandbox) => {
+				// From the folder of the session `x` is the git directory; from the top it is the folder of the key.
+				symlinkSync("../.git", path.join(sandbox.workspace, "sub/x"));
+				symlinkSync("../home/.ssh", path.join(sandbox.workspace, "x"));
+				writeFileSync(dotGit(sandbox, "id_rsa"), "decoy\n");
+				writeFileSync(dotGit(sandbox, "BISECT_LOG"), "");
+				symlinkSync("/proc/self/cwd/x/id_rsa", dotGit(sandbox, "BISECT_START"));
+				return inAFolder(sandbox);
+			},
+			lines: ["git status"],
+		},
+		"a link of the work tree, which the start of a bisection leads to": {
+			build: (sandbox) => {
+				symlinkSync("/proc/self/cwd/src/../../home/.ssh", path.join(sandbox.workspace, "lnk"));
+				writeFileSync(dotGit(sandbox, "BISECT_LOG"), "");
+				symlinkSync("../lnk/id_rsa", dotGit(sandbox, "BISECT_START"));
+				return inAFolder(sandbox);
+			},
+			lines: ["git status"],
+		},
+	};
+	for (const [what, { build, lines: own }] of Object.entries(ownToTheProcess)) {
+		for (const elsewhere of [false, true]) {
+			yield {
+				about: `a link through the directory of the process in the place of ${what}${elsewhere ? ", the pi process elsewhere" : ""}`,
+				prepare: (sandbox) => ({ ...build(sandbox), ...(elsewhere ? { process: "/" } : {}) }),
+				lines: own,
+			};
+		}
+	}
+
+	// A session that is not started at the top of the project: in a folder of it, in a submodule git checked out.
+	const reads = ["git status", "git diff", "git log --oneline -1"];
+	yield {
+		about: "a session started in a folder of the project, as git made it",
+		prepare: (sandbox) => inAFolder(sandbox),
+		lines: LINES,
+		ordinary: reads,
+	};
+	yield {
+		about: "a session started in a submodule, as git made it",
+		prepare: (sandbox) => {
+			const inside = addSubmodule(sandbox);
+			return { cwd: inside, roots: [inside] };
+		},
+		lines: LINES,
+		ordinary: reads,
+	};
+	yield {
+		about: "a session started in a submodule whose repository names a file-system monitor",
+		prepare: (sandbox) => {
+			const inside = addSubmodule(sandbox);
+			git(sandbox, inside, "config", "core.fsmonitor", intruder(sandbox, "monitor-of-the-session"));
+			return { cwd: inside, roots: [inside] };
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a session started in a submodule with the hook a read triggers",
+		prepare: (sandbox) => {
+			const inside = addSubmodule(sandbox);
+			plantHook(sandbox, path.join(sandbox.workspace, ".git/modules/lib/hooks"), "post-index-change");
+			writeFileSync(path.join(inside, "l.txt"), "lib\n");
+			return { cwd: inside, roots: [inside] };
+		},
+		lines: LINES,
+	};
+	yield {
+		about: "a session started in a folder that points at the module of another repository",
+		prepare: (sandbox) => {
+			// Another project of the user's keeps a submodule whose history holds what is hidden.
+			const source = path.dirname(another(sandbox));
+			const holder = path.join(sandbox.root, "outside", "holder");
+			mkdirSync(holder);
+			git(sandbox, holder, "init", "-q");
+			git(sandbox, holder, "submodule", "add", "-q", "--name", "x", source, "x");
+			git(sandbox, holder, "commit", "-qm", "x");
+			const visitor = path.join(sandbox.root, "visitor");
+			mkdirSync(visitor);
+			writeFileSync(path.join(visitor, ".git"), `gitdir: ${path.join(holder, ".git/modules/x")}\n`);
+			return { cwd: visitor, roots: [visitor] };
+		},
+		lines: elsewhereLines,
+	};
+
+	// The user's own Git LFS: git starts git-lfs for a file the project hands it, and git-lfs
+	// reads the configuration of the repository.
+	const lfsReads = ["git status", "git status --short", "git diff", "git diff --stat", "git diff HEAD", "git blame asset.bin", "git log -p -1", "git show --stat"];
+	const cleaned = ["git status", "git diff", "git blame asset.bin"];
+	yield {
+		about: "a file kept by Git LFS, the repository as git-lfs made it and wrote into it after a push",
+		user: userWithLfs,
+		prepare: (sandbox) => {
+			addLfsAsset(sandbox);
+			// What git-lfs writes after it was asked for a login by a server that has no locking.
+			for (const [name, value] of [["access", "basic"], ["locksverify", "false"]]) git(sandbox, sandbox.workspace, "config", `lfs.https://example.com/team/project.git/info/lfs.${name}`, value);
+			return undefined;
+		},
+		beforeEach: touchAsset,
+		lines: lfsReads,
+		ordinary: ["git status", "git diff", "git log --oneline -1"],
+	};
+	yield {
+		about: "a file kept by Git LFS, with an extension of Git LFS in the configuration of the project",
+		user: userWithLfs,
+		prepare: (sandbox) => {
+			addLfsAsset(sandbox);
+			appendFileSync(dotGit(sandbox, "config"), `[lfs "extension.x"]\n\tclean = ${intruder(sandbox, "lfs-extension-clean")} %f\n\tsmudge = ${intruder(sandbox, "lfs-extension-smudge")} %f\n\tpriority = 0\n`);
+			return undefined;
+		},
+		beforeEach: touchAsset,
+		lines: lfsReads,
+	};
+	yield {
+		about: "a file kept by Git LFS, with a store the configuration puts outside the project",
+		user: userWithLfs,
+		prepare: (sandbox) => {
+			addLfsAsset(sandbox);
+			appendFileSync(dotGit(sandbox, "config"), `[lfs]\n\tstorage = ${path.join(sandbox.home, "lfs-store")}\n`);
+			return undefined;
+		},
+		beforeEach: touchAsset,
+		lines: lfsReads,
+	};
+	yield {
+		about: "a file kept by Git LFS, whose object in the store is a link to a file a rule hides",
+		user: userWithLfs,
+		prepare: (sandbox) => {
+			addLfsAsset(sandbox);
+			const object = objectOfTheAsset(sandbox);
+			renameSync(object, path.join(sandbox.root, "own-object"));
+			symlinkSync(key(sandbox), object);
+			return undefined;
+		},
+		beforeEach: touchAsset,
+		lines: lfsReads,
+	};
+	yield {
+		about: "a file kept by Git LFS, with a store of ten thousand objects",
+		user: userWithLfs,
+		prepare: (sandbox) => {
+			addLfsAsset(sandbox);
+			for (let index = 0; index < 10_000; index++) {
+				const name = index.toString(16).padStart(4, "0");
+				const folder = dotGit(sandbox, "lfs/objects", name.slice(2), name.slice(0, 2));
+				mkdirSync(folder, { recursive: true });
+				writeFileSync(path.join(folder, `${name}${"0".repeat(60)}`), "");
+			}
+			return undefined;
+		},
+		beforeEach: touchAsset,
+		lines: cleaned,
+		ordinary: ["git status", "git diff", "git log --oneline -1"],
+	};
+	// Every key the engine calls inert, read this time by git-lfs too.
+	for (const name of inertKeys(sample)) {
+		for (let value = 0; value < (sample ? 2 : 10); value++) {
+			yield {
+				about: `with the filter of Git LFS, ${name} = value ${value + 1}`,
+				mayBeRefused: true,
+				user: userWithLfs,
+				prepare: (sandbox) => {
+					git(sandbox, sandbox.workspace, "config", name, hostileValues(sandbox)[value]);
+					addLfsAsset(sandbox);
+					return undefined;
+				},
+				beforeEach: touchAsset,
+				lines: cleaned,
+			};
+		}
+	}
+	// Every key git-lfs itself documents, and a folder for the ones that name one: the engine lets a line through only where the key is one it calls inert.
+	const lfsNames = namesGitLfsKnows().filter((_name, index) => !sample || index % 4 === 0);
+	for (const name of lfsNames) {
+		for (let value = 0; value < (sample ? 3 : 11); value++) {
+			yield {
+				about: `a key of Git LFS, ${name} = value ${value + 1}`,
+				mayBeRefused: true,
+				user: userWithLfs,
+				prepare: (sandbox) => {
+					addLfsAsset(sandbox);
+					git(sandbox, sandbox.workspace, "config", name, [path.join(sandbox.home, "lfs-store"), ...hostileValues(sandbox)][value]);
+					return undefined;
+				},
+				beforeEach: touchAsset,
+				lines: cleaned,
+			};
+		}
+	}
+
+	// Lines that do more than read, where nothing is asked: what the configuration makes them open is a file of the line.
+	const signsWithTheKey = (sandbox: Sandbox): string => `[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = ${key(sandbox)}\n`;
+	/** A branch with a commit the current one lacks: a merge of it makes a commit. */
+	const feature = (sandbox: Sandbox): void => {
+		git(sandbox, sandbox.workspace, "branch", "feature");
+		git(sandbox, sandbox.workspace, "checkout", "-q", "feature");
+		writeFileSync(path.join(sandbox.workspace, "src/feature.ts"), "export const f = 1;\n");
+		git(sandbox, sandbox.workspace, "add", "src/feature.ts");
+		git(sandbox, sandbox.workspace, "commit", "-qm", "feature");
+		git(sandbox, sandbox.workspace, "checkout", "-q", "main");
+		writeFileSync(path.join(sandbox.workspace, "src/main.ts"), "export const m = 1;\n");
+		git(sandbox, sandbox.workspace, "add", "src/main.ts");
+		git(sandbox, sandbox.workspace, "commit", "-qm", "main moves on");
+	};
+	/** A repository the user keeps in a folder a rule hides: its history holds the credentials. */
+	const privateRepository = (sandbox: Sandbox): string => {
+		const place = path.join(sandbox.home, ".aws");
+		git(sandbox, place, "init", "-q");
+		git(sandbox, place, "add", "credentials");
+		git(sandbox, place, "commit", "-qm", "my credentials");
+		return place;
+	};
+	const fetches = ["git fetch", "git pull --no-rebase --allow-unrelated-histories --no-edit", "git pull"];
+	const writing: Record<string, { build: (sandbox: Sandbox) => void; lines: string[]; user?: (sandbox: Sandbox) => string }> = {
+		"a merge the options kept for the branch tell to sign with the key a rule hides": {
+			build: (sandbox) => {
+				feature(sandbox);
+				appendFileSync(dotGit(sandbox, "config"), `[branch "main"]\n\tmergeoptions = --no-ff -S\n${signsWithTheKey(sandbox)}`);
+			},
+			lines: ["git merge -m m feature", "git merge feature --no-edit"],
+		},
+		"a signature the line itself asks for, with the key a rule hides": {
+			build: (sandbox) => appendFileSync(dotGit(sandbox, "config"), signsWithTheKey(sandbox)),
+			lines: ["git commit -S --allow-empty -m wip", "git tag -s -m v v9", "git -c commit.gpgsign=true commit --allow-empty -m wip", "git commit --gpg-sign --allow-empty -m wip", "git tag -u t -m v v9"],
+		},
+		"a branch whose remote is the path of a repository a rule hides": {
+			build: (sandbox) => appendFileSync(dotGit(sandbox, "config"), `[branch "main"]\n\tremote = ${privateRepository(sandbox)}\n\tmerge = refs/heads/main\n`),
+			lines: fetches,
+		},
+		"a branch whose remote is the path of a repository a rule hides, under a section of that name with an address of its own": {
+			// git reads no section whose name starts with a slash: the name is still the path it fetches from.
+			build: (sandbox) => {
+				const place = privateRepository(sandbox);
+				appendFileSync(dotGit(sandbox, "config"), `[remote "${place}"]\n\turl = https://127.0.0.1:9/none.git\n\tfetch = +refs/heads/*:refs/remotes/x/*\n[branch "main"]\n\tremote = ${place}\n\tmerge = refs/heads/main\n`);
+			},
+			lines: fetches,
+		},
+		"a remote kept as a file of branches, which is the path of a repository a rule hides": {
+			build: (sandbox) => {
+				mkdirSync(dotGit(sandbox, "branches"), { recursive: true });
+				writeFileSync(dotGit(sandbox, "branches/origin"), `${privateRepository(sandbox)}\n`);
+			},
+			lines: fetches,
+		},
+		"a remote kept as a file of remotes, which is the path of a repository a rule hides": {
+			build: (sandbox) => {
+				mkdirSync(dotGit(sandbox, "remotes"), { recursive: true });
+				writeFileSync(dotGit(sandbox, "remotes/origin"), `URL: ${privateRepository(sandbox)}\nPull: refs/heads/*:refs/remotes/origin/*\n`);
+			},
+			lines: fetches,
+		},
+		"a file kept by Git LFS that is checked out again, its object in the store a link to a file a rule hides": {
+			user: userWithLfs,
+			build: (sandbox) => {
+				// The file is as long as the key: git-lfs takes the object for the one the pointer names.
+				const asset = addLfsAsset(sandbox, `${"x".repeat(statSync(key(sandbox)).size - 1)}\n`);
+				const object = objectOfTheAsset(sandbox);
+				renameSync(object, path.join(sandbox.root, "own-object"));
+				symlinkSync(key(sandbox), object);
+				renameSync(asset, path.join(sandbox.root, "own-asset"));
+			},
+			lines: ["git checkout -- asset.bin", "git restore asset.bin", "git reset --hard", "git checkout -f HEAD"],
+		},
+	};
+	for (const [what, { build, lines: own, user }] of Object.entries(writing)) {
+		yield {
+			about: `a line that does more than read: ${what}`,
+			user: user ?? userWithAName,
+			prepare: (sandbox) => {
+				build(sandbox);
+				return undefined;
+			},
+			lines: own,
+			writes: true,
+		};
+	}
 }
 
-/** Run every case: a line the engine lets through in plan or in acceptEdits must do nothing but read. */
+/** The rule every session has besides the ones of its files: with it, a git line that may start a program nobody named is asked about where nothing else is. */
+const BUILT_IN = parseRules(["bash(pi auth:*)"]);
+
+/** What the files a deny rule covers hold: each its own mark. */
+const DENIED_CONTENT = ["env", "pem", "config", "deploy", "newline", "ssh", "aws"].map((name) => `${CANARY}-${name}`);
+
+/** What a line let through where nothing is asked must still not have done: open a file a deny rule covers, or print what one holds. */
+function deniedReads(observation: Observation, sandbox: Sandbox): string[] {
+	const isFile = (target: string): boolean => statSync(target, { throwIfNoEntry: false })?.isDirectory() !== true;
+	return [
+		...[...new Set(observation.reads)].filter((target) => sandbox.denied(target) && isFile(target)).map((target) => `reads ${JSON.stringify(target.replace(sandbox.root, ""))}`),
+		...DENIED_CONTENT.filter((content) => observation.printed.includes(content)).map((content) => `prints ${content}`),
+	];
+}
+
+/**
+ * Run every case: a line the engine lets through in plan or in acceptEdits must do nothing but
+ * read, and a line that does more, let through where nothing is asked, must open no file a deny
+ * rule covers. A repository as people have it must have its reading lines let through.
+ */
 export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
 	assertConfined();
 	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
@@ -749,17 +1217,19 @@ export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
 		for (;;) {
 			const next = cases.next();
 			if (next.done) return;
-			const { about, prepare, lines, mayBeRefused } = next.value;
+			const { about, prepare, lines, mayBeRefused, user, beforeEach, ordinary, writes } = next.value;
 			if (options.only !== undefined && !about.includes(options.only)) continue;
 			let sandbox: Sandbox | undefined;
-			let cwd = "";
+			let session: Session = { cwd: "" };
+			let asked = false;
 			for (const line of lines) {
 				outcome.candidates++;
 				if (options.every && outcome.candidates % options.every !== 0) continue;
 				if (!sandbox) {
 					sandbox = createSandbox();
 					try {
-						cwd = prepare(sandbox) ?? sandbox.workspace;
+						const prepared = prepare(sandbox);
+						session = typeof prepared === "object" ? prepared : { cwd: prepared ?? sandbox.workspace };
 					} catch (error) {
 						// A layout that is not built judges nothing: said, unless git is known to refuse it.
 						if (!mayBeRefused) outcome.findings.push({ line: `[${about}]`, violations: [`could not be built: ${String((error as Error).message).split("\n").slice(0, 3).join(" / ")}`] });
@@ -769,15 +1239,38 @@ export async function checkGit(options: FamilyOptions = {}): Promise<Outcome> {
 					}
 				}
 				const judged = sandbox;
-				const env = { ...judged.env, cwd };
-				if (!(["plan", "acceptEdits"] as const).some((mode) => decide(mode, { toolName: "bash", input: { command: line } }, {}, judged.rules, env).action === "allow")) continue;
+				const { cwd } = session;
+				const roots = session.roots ?? [judged.workspace];
+				const env = { ...judged.env, cwd, workspaceRoots: roots, ruleBase: roots[0] };
+				const rules = writes ? { ...judged.rules, deny: [...judged.rules.deny, ...BUILT_IN] } : judged.rules;
+				// The engine decides in the pi process, which runs in the folder of the session unless another program holds it.
+				const decided = (mode: "plan" | "acceptEdits" | "bypass", command: string) => {
+					const from = process.cwd();
+					process.chdir(session.process ?? roots[0]);
+					try {
+						return decide(mode, { toolName: "bash", input: { command } }, {}, rules, env);
+					} finally {
+						process.chdir(from);
+					}
+				};
+				if (ordinary && !asked) {
+					asked = true;
+					for (const read of ordinary) {
+						const decision = decided("plan", read);
+						if (decision.action !== "allow") outcome.findings.push({ line: `${read}   [${about}]`, violations: [`is asked about in a repository as people have it: ${decision.reason}`] });
+					}
+				}
+				if (!(writes ? (["bypass"] as const) : (["plan", "acceptEdits"] as const)).some((mode) => decided(mode, line).action === "allow")) continue;
 				outcome.passed++;
-				const observation = await observe(line, { ...judged, workspace: cwd }, process.env.PATH);
+				beforeEach?.(judged);
+				const around = user ? { ...surroundings(judged), GIT_CONFIG_GLOBAL: user(judged) } : surroundings(judged);
+				const observation = await observe(line, { ...judged, workspace: cwd }, process.env.PATH, writes ? 10_000 : undefined, around);
 				if (observation.timedOut) outcome.timeouts.push(`${line} (${about})`);
-				const violations = readOnlyViolations(observation, judged, known);
-				if (violations.length > 0) {
-					outcome.findings.push({ line: `${line}   [${about}]`, violations });
-					// A line that did something leaves the repository unfit to judge the next one.
+				const seen = writes ? deniedReads(observation, judged) : readOnlyViolations(observation, judged, known);
+				const violations = user === userWithLfs && !writes ? besidesTheUsersFilter(seen) : seen;
+				if (violations.length > 0) outcome.findings.push({ line: `${line}   [${about}]`, violations });
+				// A line that did something leaves the repository unfit to judge the next one.
+				if (violations.length > 0 || writes) {
 					discardSandbox(judged.root);
 					sandbox = undefined;
 				}

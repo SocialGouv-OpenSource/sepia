@@ -2437,9 +2437,12 @@
 	{
 		"name": "a link that leads nowhere is taken for nothing",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\tif (reached === undefined) return \"file\";\n",
-		"replace": "\t\tif (reached === undefined) return \"missing\";\n",
-		"expect": "takes a directory for a repository where git does, whatever its HEAD is: a link to a branch that does not exist yet"
+		"find": "\t\treturn leadsNowhere(error) ? \"file\" : \"unknown\";\n",
+		"replace": "\t\treturn leadsNowhere(error) ? \"missing\" : \"unknown\";\n",
+		"expect": "takes a link that leads nowhere for an entry that is there",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
 	},
 	{
 		"name": "a pointer is read without the blanks around its path",
@@ -2458,15 +2461,15 @@
 	{
 		"name": "a thing that is no file is read as a configuration",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return reached.isDirectory() ? \"directory\" : reached.isFile() ? \"file\" : \"unknown\";",
-		"replace": "return reached.isDirectory() ? \"directory\" : \"file\";",
+		"find": "return led.isDirectory() ? \"directory\" : led.isFile() ? \"file\" : \"unknown\";",
+		"replace": "return led.isDirectory() ? \"directory\" : \"file\";",
 		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
 	},
 	{
 		"name": "a text of any size is read as a configuration",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return statSync(file).size > LARGEST_TEXT ? undefined : readFileSync(file, \"utf8\");",
-		"replace": "return readFileSync(file, \"utf8\");",
+		"find": "return statSync(real).size > LARGEST_TEXT ? undefined : readFileSync(real, \"utf8\");",
+		"replace": "return readFileSync(real, \"utf8\");",
 		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
 	},
 	{
@@ -3418,7 +3421,7 @@
 	{
 		"name": "a HEAD that is a link is valid wherever it leads",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "if (own.isSymbolicLink()) return readlinkSync(file).startsWith(\"refs/\");",
+		"find": "if (own.isSymbolicLink()) return readlinkSync(place).startsWith(\"refs/\");",
 		"replace": "if (own.isSymbolicLink()) return true;",
 		"expect": "is not the .git folder git itself passes over: one whose HEAD is a link out of refs"
 	},
@@ -3509,8 +3512,8 @@
 	{
 		"name": "what a submodule is updated by starts nothing",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\"submodule.update\", \"commit.gpgsign\"",
-		"replace": "\"commit.gpgsign\"",
+		"find": "\"submodule.update\", \"branch.mergeoptions\"",
+		"replace": "\"branch.mergeoptions\"",
 		"expect": "goes to the user in every mode when a rule denies a command: submodule.lib.update"
 	},
 	{
@@ -3623,8 +3626,8 @@
 	{
 		"name": "one byte more of HEAD is read than git reads",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "readFileSync(file, \"latin1\").slice(0, 255)",
-		"replace": "readFileSync(file, \"latin1\").slice(0, 256)",
+		"find": "readFileSync(place, \"latin1\").slice(0, 255)",
+		"replace": "readFileSync(place, \"latin1\").slice(0, 256)",
 		"expect": "is not the .git folder git itself passes over: one whose HEAD names its branch past what git reads of it"
 	},
 	{
@@ -3853,14 +3856,14 @@
 	{
 		"name": "a part of a git directory that is a link out of it is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
 		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
 	{
 		"name": "a branch that is a link out of the git directory is its own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
 		"replace": "",
 		"expect": "is not one where git only reads the project"
 	},
@@ -3958,8 +3961,8 @@
 	{
 		"name": "a template this does not read as git does is no reason to ask",
 		"file": "extensions/permissions/engine.ts",
-		"find": " || readByGit.includes(undefined)),",
-		"replace": "),",
+		"find": " || readByGit.includes(undefined)",
+		"replace": "",
 		"expect": "holds the file a key makes such a line read to the rules on paths"
 	},
 	{
@@ -4014,15 +4017,15 @@
 	{
 		"name": "the URL a remote is pushed to is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\");",
-		"replace": "(key === \"url\")) || (section === \"submodule\" && key === \"url\");",
+		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\") || ofABranch;",
+		"replace": "(key === \"url\")) || (section === \"submodule\" && key === \"url\") || ofABranch;",
 		"expect": "holds a remote that is a path to them too"
 	},
 	{
 		"name": "the URL of a submodule is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\");",
-		"replace": "(key === \"url\" || key === \"pushurl\"));",
+		"find": "(key === \"url\" || key === \"pushurl\")) || (section === \"submodule\" && key === \"url\") || ofABranch;",
+		"replace": "(key === \"url\" || key === \"pushurl\")) || ofABranch;",
 		"expect": "holds a remote that is a path to them too"
 	},
 	{
@@ -4620,7 +4623,7 @@
 	{
 		"name": "any git directory under a .git is the project's own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (!direct && !registered && !insideOneOf(gitDirectory, roots)) return \"its git directory is not the project's own\";\n",
+		"find": "\tif (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return \"its git directory is not the project's own\";\n",
 		"replace": "",
 		"expect": "is not another project's: a file or a link named .git",
 		"tests": [
@@ -4650,7 +4653,7 @@
 	{
 		"name": "the git directory of a work tree git added is not the project's own",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "const registered = !direct && !insideOneOf(gitDirectory, roots) && registersTheWorkTree(gitDirectory, found.top);",
+		"find": "const registered = elsewhere && registersTheWorkTree(gitDirectory, found.top);",
 		"replace": "const registered = false;",
 		"expect": "is the project's own where git itself keeps it elsewhere",
 		"tests": [
@@ -4700,7 +4703,7 @@
 	{
 		"name": "a link out of a git directory is the repository's own business",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;\n",
+		"find": "\t\t\t\t\tif (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;\n",
 		"replace": "",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
@@ -4710,8 +4713,8 @@
 	{
 		"name": "only the entries at the top of a git directory are looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\tif (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);\n\t\t\t\t// A pipe, a socket or a device in the place of a file is nothing git made.\n\t\t\t\telse if (!own.isDirectory() && !own.isFile())",
-		"replace": "\t\t\t\t// A pipe, a socket or a device in the place of a file is nothing git made.\n\t\t\t\tif (!own.isDirectory() && !own.isFile())",
+		"find": "\t\t\t\tif (place !== `${common}/modules`) pending.push(place);\n",
+		"replace": "",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4720,8 +4723,8 @@
 	{
 		"name": "a pipe in a git directory is a file like another",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\t\telse if (!own.isDirectory() && !own.isFile()) return `its ${path.relative(home, entry)} is no file`;\n",
-		"replace": "",
+		"find": "\t\t\t\tif (what !== \"folder\") return `its ${path.relative(home, place)} is no file`;\n",
+		"replace": "\t\t\t\tif (what !== \"folder\") continue;\n",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4740,8 +4743,8 @@
 	{
 		"name": "the repositories of submodules are walked as folders of the one that keeps them",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "if (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);",
-		"replace": "if (own.isDirectory()) pending.push(entry);",
+		"find": "if (place !== `${common}/modules`) pending.push(place);",
+		"replace": "pending.push(place);",
 		"expect": "holds nothing that leads out of it",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4750,8 +4753,8 @@
 	{
 		"name": "a repository told to sign starts no program for a line that writes",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\"submodule.update\", \"commit.gpgsign\", \"tag.gpgsign\", \"tag.forcesignannotated\",",
-		"replace": "\"submodule.update\",",
+		"find": "\"branch.mergeoptions\", ...TELLS_GIT_TO_SIGN,",
+		"replace": "\"branch.mergeoptions\",",
 		"expect": "asks about a line that writes where the repository is told to sign",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -7045,6 +7048,466 @@
 		"expect": "still come back for the files below a folder when there are more files printed alone than are listed",
 		"tests": [
 			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "every key of Git LFS is inert",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tlfs: new Set([\"repositoryformatversion\", \"access\", \"locksverify\", \"fetchinclude\", \"fetchexclude\", \"allowincompletepush\", \"skipdownloaderrors\"]),",
+		"replace": "\tlfs: \"any\",",
+		"expect": "takes for inert only the keys of Git LFS that name no program",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a step into /proc is a step like another for a repository",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (next === \"/proc\") throw new OwnToEachProcess(next);\n",
+		"replace": "",
+		"expect": "finds a step through /proc on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a link through /proc in a git directory leads nowhere",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\t\t\tif (error instanceof OwnToEachProcess) return `its ${path.relative(home, place)} leads to a place each process sees as its own`;\n",
+		"replace": "",
+		"expect": "does not follow a link through /proc, which leads each process to a place of its own",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a file looked for through /proc is missing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\treturn leadsNowhere(error) ? \"missing\" : \"unknown\";\n",
+		"replace": "\t\treturn \"missing\";\n",
+		"expect": "does not look for a hook, a shared directory or the repository itself through /proc",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a link through /proc in the place of a file is a link that leads nowhere",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\treturn leadsNowhere(error) ? \"file\" : \"unknown\";\n",
+		"replace": "\t\treturn \"file\";\n",
+		"expect": "does not follow such a link wherever a repository names a place",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "two dots are taken of a file as of a folder",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (!lstatSync(real).isDirectory()) throw Object.assign(new Error(`not a directory: ${real}`), { code: \"ENOTDIR\" });\n\t\treturn path.dirname(real);",
+		"replace": "\t\treturn path.dirname(real);",
+		"expect": "reaches a path as the kernel does, on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a name that stands for the folder itself is taken of a file",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (text !== \"\" && !lstatSync(real).isDirectory()) throw Object.assign(new Error(`not a directory: ${real}`), { code: \"ENOTDIR\" });\n",
+		"replace": "",
+		"expect": "reaches a path as the kernel does, on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a link is followed from the folder it was reached by, not the one it lies in",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return reached(target.startsWith(\"/\") ? target : `${real}/${target}`, links);",
+		"replace": "return reached(target.startsWith(\"/\") ? target : `${path.dirname(real)}/${target}`, links);",
+		"expect": "reaches a path as the kernel does, on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "one link more is followed than the kernel follows",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const MOST_LINKS = 40;",
+		"replace": "const MOST_LINKS = 41;",
+		"expect": "reaches a path as the kernel does, on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a path from the directory of the process is reached from the root",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (!place.startsWith(\"/\")) throw new OwnToEachProcess(place);\n",
+		"replace": "",
+		"expect": "reaches a path as the kernel does, on generated links",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the module of any repository is the project's own where it names the folder",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tif (holder === undefined || !gitDirectory.startsWith(`${holder}/modules/`)) return false;\n",
+		"replace": "",
+		"expect": "is the project's own for a session started in a submodule git checked out",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a module of the repository above is the project's own whatever work tree it names",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\treturn named !== undefined && samePlace(from(gitDirectory, named), top);",
+		"replace": "\treturn true;",
+		"expect": "is the project's own for a session started in a submodule git checked out",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the git directory of a submodule git checked out is not the project's own",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top))",
+		"replace": "if (elsewhere && !registered)",
+		"expect": "is the project's own for a session started in a submodule git checked out",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the folders of single objects of Git LFS are opened like any other",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\tif (what === \"folder\" && holdsOneObject(home, place)) {\n\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return \"its git directory holds too much to be looked at\";\n\t\t\t\t\tcontinue;\n\t\t\t\t}\n",
+		"replace": "",
+		"expect": "looks at a store of Git LFS objects of the size people have",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a store of Git LFS objects is looked at whatever its size",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\t\t\tif (++passedOver > MOST_OBJECT_FOLDERS) return \"its git directory holds too much to be looked at\";\n",
+		"replace": "",
+		"expect": "stops looking at a store of Git LFS objects beyond the size a look has time for",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "any folder two levels down in a store is taken for one of single objects",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "/^\\/lfs\\/objects\\/[0-9a-f]{2}\\/[0-9a-f]{2}$/.test(folder.slice(home.length))",
+		"replace": "/^\\/lfs\\/objects\\/[^/]+\\/[^/]+$/.test(folder.slice(home.length))",
+		"expect": "opens every folder of a store of Git LFS objects that is not one git-lfs names",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a line that writes does not look at the objects of Git LFS",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (!objectsArePlainFiles(kept)) return undefined;\n",
+		"replace": "",
+		"expect": "asks about a line that writes where an object of Git LFS is no plain file",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a link in the place of an object of Git LFS is an object like another",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (inside === undefined || inside.length > 0) return false;\n",
+		"replace": "",
+		"expect": "asks about a line that writes where an object of Git LFS is no plain file",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the objects of Git LFS are opened for a line that writes whatever their number",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (++opened > MOST_OBJECT_FOLDERS) return false;\n",
+		"replace": "",
+		"expect": "stops looking at a store of Git LFS objects beyond the size a look has time for",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the options kept for the merges of a branch start nothing",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\"submodule.update\", \"branch.mergeoptions\", ...TELLS_GIT_TO_SIGN,",
+		"replace": "\"submodule.update\", ...TELLS_GIT_TO_SIGN,",
+		"expect": "asks about a merge the configuration tells to sign",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "every option kept for the merges of a branch is asked about",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\tif (section === \"branch\" && key === \"mergeoptions\" && value !== undefined && value.split(/[ \\t]+/).every((option) => option === \"\" || MERGE_OPTIONS_THAT_START_NOTHING.has(option))) continue;\n",
+		"replace": "",
+		"expect": "asks about a merge the configuration tells to sign",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a signature the line asks for starts no program",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || lines.some(asksGitToSign)),",
+		"replace": "),",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a signature the line asks for is not said in the question",
+		"file": "extensions/permissions/engine.ts",
+		"find": " ?? (lines.some(asksGitToSign) ? SIGNATURE_OF_THE_LINE : undefined)",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a setting of the line that tells git to sign is not read",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (word === \"-c\" && tells(rest[index + 1] ?? \"\")) return true;\n\t\tif (/^-c./.test(word) && tells(word.slice(2))) return true;\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a setting of the line that tells git not to sign is one that tells it to",
+		"file": "extensions/permissions/engine.ts",
+		"find": " && !/^(?:false|no|off|0|)$/i.test(value);",
+		"replace": ";",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a letter after an option that takes a value asks for a signature",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (letters[0].includes(word[letter]) || letters[1].includes(word[letter])) break;\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the word after an option that takes one asks for a signature",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (letters[0].includes(word[letter]) && letter === word.length - 1) index++;\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a signed push starts no program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (name === \"push\") return options.some((word) => startsOption(word, \"--signed\", 4) && !/=(?:false|no|off|0)$/i.test(word));\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a merge told on the line to verify signatures starts no program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif ((name === \"merge\" || name === \"pull\") && startsOption(word, \"--verify-signatures\", \"--verify-\".length)) return true;\n",
+		"replace": "",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the letter that signs a commit signs for every subcommand",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst letters = tag ? ([\"mF\", \"n\"] as const) : Object.hasOwn(SIGNS_WHEN_TOLD, name) ? SIGNS_WHEN_TOLD[name] : undefined;",
+		"replace": "\tconst letters = tag ? ([\"mF\", \"n\"] as const) : (SIGNS_WHEN_TOLD[name] ?? [\"\", \"\"]);",
+		"expect": "asks about a line that asks for a signature by its own words",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the remote of a branch is never an address",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": " || (section === \"submodule\" && key === \"url\") || ofABranch;",
+		"replace": " || (section === \"submodule\" && key === \"url\");",
+		"expect": "holds the place a branch fetches from or pushes to",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the remote a branch pushes to is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "(key === \"remote\" || key === \"pushremote\") && value !== \".\"",
+		"replace": "(key === \"remote\") && value !== \".\"",
+		"expect": "holds the place a branch fetches from or pushes to",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the name of a remote that has an address is taken for a path",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": " && value !== \".\" && !remotes.has(value);",
+		"replace": " && value !== \".\";",
+		"expect": "takes the repository itself, and a remote that has an address",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a section named after a remote makes it one, with an address or without",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "entry.section === \"remote\" && entry.key === \"url\" && entry.value !== undefined && entry.subsection?.startsWith(\"/\") !== true",
+		"replace": "entry.section === \"remote\" && entry.subsection?.startsWith(\"/\") !== true",
+		"expect": "holds the place a branch fetches from or pushes to",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the repository itself as the remote of a branch is another place",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": " && value !== \".\" && !remotes.has(value);",
+		"replace": " && !remotes.has(value);",
+		"expect": "takes the repository itself, and a remote that has an address",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a remote kept as a file of the git directory is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (!REMOTES_KEPT_AS_FILES.every((folder) => holdsNothing(`${kept}/${folder}`))) return undefined;\n",
+		"replace": "",
+		"expect": "asks about such a line where a file of the git directory names a remote",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a remote kept as a file of branches is not looked at",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const REMOTES_KEPT_AS_FILES = [\"remotes\", \"branches\"];",
+		"replace": "const REMOTES_KEPT_AS_FILES = [\"remotes\"];",
+		"expect": "asks about such a line where a file of the git directory names a remote",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a path through the directory of the process is where the pi process runs",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\tif (opener.self !== true && OWN_TO_EACH_PROCESS.has(candidate)) {",
+		"replace": "\t\tif (opener.self === false && OWN_TO_EACH_PROCESS.has(candidate)) {",
+		"expect": "is the file the program of the line reaches from where the line runs it",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a path through a descriptor of the process is a place",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\tif (base === undefined) return undefined;\n",
+		"replace": "\t\t\tif (base === undefined) {\n\t\t\t\treached = candidate;\n\t\t\t\tif (entry !== undefined) pending.unshift(entry);\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"expect": "names no place: a descriptor, the program itself, an entry of a thread",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the thread of a process is not its own",
+		"file": "extensions/permissions/paths.ts",
+		"find": "const OWN_TO_EACH_PROCESS = new Set([\"/proc/self\", \"/proc/thread-self\"]);",
+		"replace": "const OWN_TO_EACH_PROCESS = new Set([\"/proc/self\"]);",
+		"expect": "is the file the program of the line reaches from where the line runs it",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the root of a process is no place",
+		"file": "extensions/permissions/paths.ts",
+		"find": "const base = entry === \"root\" ? path.sep : entry === \"cwd\" ? opener.cwd : undefined;",
+		"replace": "const base = entry === \"cwd\" ? opener.cwd : undefined;",
+		"expect": "is the same file through the root of the process",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "two dots after the directory of the process are taken off the text",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\tnoted.fromThere = pending.length === 0 ? base : `${base === path.sep ? \"\" : base}${path.sep}${pending.join(path.sep)}`;",
+		"replace": "\t\t\tnoted.fromThere = path.join(base, ...pending);",
+		"expect": "is put after the directory the line runs the program in, as written",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a pattern through the directory of the process is listed from where the pi process runs",
+		"file": "extensions/permissions/paths.ts",
+		"find": "const directory = physicalPath(prefix === \"\" ? \"/\" : prefix, { cwd });",
+		"replace": "const directory = physicalPath(prefix === \"\" ? \"/\" : prefix, { self: true });",
+		"expect": "is put after the directory the line runs the program in, as written",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a path of a file tool through /proc names no place",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\treturn { lexical, physical: physicalPath(lexical, { self: true }) };",
+		"replace": "\treturn { lexical, physical: physicalPath(lexical) };",
+		"expect": "is the file the pi process itself reaches",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a standard stream of the line is a descriptor like another",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\tif (entry === \"fd\" && STANDARD_STREAMS.has(pending.join(path.sep))) return `${candidate}/fd/${pending[0]}`;\n",
+		"replace": "",
+		"expect": "takes a standard stream of the line, named as such, for a stream",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a remote named with a slash at its start is one where a section gives it an address",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": " && entry.subsection?.startsWith(\"/\") !== true",
+		"replace": "",
+		"expect": "holds the place a branch fetches from or pushes to",
+		"tests": [
+			"test/git-repository.test.ts"
 		]
 	}
 ]

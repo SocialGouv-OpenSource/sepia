@@ -41,7 +41,7 @@ import {
 	UNKNOWN_GIT_SUBCOMMAND,
 	withItsScripts,
 } from "./bash-analysis.ts";
-import { namesAProgramGitStarts, programGitStarts, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
+import { namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
 import { expandWord, isInside, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -459,6 +459,83 @@ const GIT_ELSEWHERE = /^--(?:git-dir|work-tree|namespace|exec-path|config-env|su
 
 const isGit = (word: string): boolean => word === "git" || word.endsWith("/git");
 
+/**
+ * The git subcommands that sign what they make when the line tells them to, each with its
+ * short options that take the next word for their value, then the ones that take a value
+ * only when it is attached: what follows one of either in a word is that value.
+ */
+const SIGNS_WHEN_TOLD: Readonly<Record<string, readonly [string, string]>> = {
+	commit: ["mFCct", "u"],
+	merge: ["mFsX", ""],
+	pull: ["sXo", "rj"],
+	rebase: ["sXx", "C"],
+	"cherry-pick": ["mX", ""],
+	revert: ["mX", ""],
+	am: ["", "pC"],
+	"commit-tree": ["pmF", ""],
+};
+/** What names the program a signature starts, said in the place of a key of the repository: the configuration of the user, or git's own default. */
+const SIGNATURE_OF_THE_LINE = "gpg.program, for the signature the line asks for";
+/** Options of git itself that take the next word for their value. */
+const GIT_OPTION_WITH_A_VALUE =/^(?:-[cC]|--(?:git-dir|work-tree|namespace|super-prefix|config-env|attr-source))$/;
+/** A word that is a long option, or what git takes for one: any start of its name that no other option shares. */
+const startsOption = (word: string, option: string, least: number): boolean => {
+	const name = word.split("=")[0];
+	return name.length >= least && option.startsWith(name);
+};
+
+/**
+ * Whether a git command asks for a signature by its own words, or for one to be checked: git
+ * then starts the program that signs (gpg, gpgsm, ssh-keygen) with the key the configuration
+ * names, and no word of the line shows it. A line in a repository told to sign is one too.
+ */
+function asksGitToSign(words: readonly string[]): boolean {
+	const at = words.findIndex(isGit);
+	if (at < 0) return false;
+	const rest = words.slice(at + 1);
+	// A setting given on the line, as `-c name=value`: the keys that tell git to sign, unless they say not to.
+	const tells = (setting: string): boolean => {
+		const [name, value] = setting.includes("=") ? [setting.slice(0, setting.indexOf("=")), setting.slice(setting.indexOf("=") + 1)] : [setting, "true"];
+		const parts = name.toLowerCase().split(".");
+		return TELLS_GIT_TO_SIGN.has(`${parts[0]}.${parts[parts.length - 1]}`) && !/^(?:false|no|off|0|)$/i.test(value);
+	};
+	let subcommand = -1;
+	for (let index = 0; index < rest.length; index++) {
+		const word = rest[index];
+		if (word === "-c" && tells(rest[index + 1] ?? "")) return true;
+		if (/^-c./.test(word) && tells(word.slice(2))) return true;
+		if (GIT_OPTION_WITH_A_VALUE.test(word)) index++;
+		else if (!word.startsWith("-")) {
+			subcommand = index;
+			break;
+		}
+	}
+	if (subcommand < 0) return false;
+	const name = rest[subcommand];
+	const options = rest.slice(subcommand + 1);
+	if (name === "push") return options.some((word) => startsOption(word, "--signed", 4) && !/=(?:false|no|off|0)$/i.test(word));
+	const tag = name === "tag";
+	const letters = tag ? (["mF", "n"] as const) : Object.hasOwn(SIGNS_WHEN_TOLD, name) ? SIGNS_WHEN_TOLD[name] : undefined;
+	if (letters === undefined) return false;
+	for (let index = 0; index < options.length; index++) {
+		const word = options[index];
+		if (word === "--") return false;
+		if (word.startsWith("--")) {
+			if (tag ? startsOption(word, "--sign", 4) || startsOption(word, "--local-user", 4) : startsOption(word, "--gpg-sign", 3)) return true;
+			if ((name === "merge" || name === "pull") && startsOption(word, "--verify-signatures", "--verify-".length)) return true;
+			continue;
+		}
+		if (!word.startsWith("-")) continue;
+		for (let letter = 1; letter < word.length; letter++) {
+			if (tag ? word[letter] === "s" || word[letter] === "u" : word[letter] === "S") return true;
+			// What follows is the value of this option: the rest of the word, or the next one.
+			if (letters[0].includes(word[letter]) && letter === word.length - 1) index++;
+			if (letters[0].includes(word[letter]) || letters[1].includes(word[letter])) break;
+		}
+	}
+	return false;
+}
+
 /** Whether a command tells git, by a variable or an option, to read from another place than the one it would find by itself. */
 function pointsGitElsewhere(words: readonly string[]): boolean {
 	const at = words.findIndex(isGit);
@@ -655,8 +732,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		unknownPlace: leadsToAnUnknownPlace(analysis, env),
 		unlistedPattern,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
-		foreignGit: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && (lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined)),
-		foreignProgram: gitLine ? directories.known.map(programGitStarts).find((key) => key !== undefined) : undefined,
+		foreignGit:
+			lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) &&
+			(lines.some(pointsGitElsewhere) || !ownRepository() || directories.known.some(namesAProgramGitStarts) || readByGit.includes(undefined) || lines.some(asksGitToSign)),
+		foreignProgram: gitLine ? (directories.known.map(programGitStarts).find((key) => key !== undefined) ?? (lines.some(asksGitToSign) ? SIGNATURE_OF_THE_LINE : undefined)) : undefined,
 		foreignRepository: lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) && !ownRepository() ? foreign : undefined,
 		optionGlob: analysis.segments.some((words) => words.some((word) => globs.has(word) && startsWithGlob(word))),
 		rewritesGitConfig: lines

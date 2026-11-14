@@ -80,6 +80,16 @@ function ownAccount(): { username: string; homedir: string } | undefined {
  * entry of the directory stack.
  */
 export function shellPaths(word: string, cwd: string, home: string): string[] | undefined {
+	// A path through the directory of the process is one from the directory the program is run in.
+	return asBashWritesIt(word, cwd, home)?.map((written) => {
+		const noted: { fromThere?: string } = {};
+		follow(written, { cwd }, noted);
+		return noted.fromThere ?? written;
+	});
+}
+
+/** The paths a word may name as bash writes them, a tilde at its start replaced, before any step of them is followed. */
+function asBashWritesIt(word: string, cwd: string, home: string): string[] | undefined {
 	const written = path.isAbsolute(word) ? word : `${cwd}/${word}`;
 	const tilde = /^~([^/]*)(\/.*)?$/.exec(word);
 	if (!tilde) return [written];
@@ -103,10 +113,38 @@ export function shellPath(word: string, cwd: string, home: string): string {
  * walk with the rest appended as written. A link whose target does not exist therefore
  * resolves to that target, which is the file a write would create.
  *
- * Returns undefined when the path cannot be resolved (too long, or a loop of links): such a
- * path must never be treated as being inside anything.
+ * A step through /proc leads each process to a place of its own: its directory, its root,
+ * what it has open (`/dev/fd` and `/dev/stdin` lead there). The path is resolved as the
+ * process that opens it does: pi itself for its own file tools, or a program a shell line
+ * starts, whose directory is the one the line runs it in and whose root is the machine's.
+ *
+ * Returns undefined when the path cannot be resolved (too long, or a loop of links), and when
+ * it goes through what only its opener knows (a descriptor, the directory of a program that
+ * is run somewhere this was not told): such a path must never be treated as being inside
+ * anything.
  */
-export function physicalPath(absolute: string): string | undefined {
+export function physicalPath(absolute: string, opener: Opener = {}): string | undefined {
+	return follow(absolute, opener);
+}
+
+/** The process that opens a path: pi itself, or a program of a shell line, run in a directory that may be known. */
+export interface Opener {
+	/** pi's own file tools: the kernel answers for this very process. */
+	self?: true;
+	/** The directory a program of a shell line is run in. */
+	cwd?: string;
+}
+
+/** Where /proc keeps what belongs to the process that looks: the links the kernel answers for each process apart. */
+const OWN_TO_EACH_PROCESS = new Set(["/proc/self", "/proc/thread-self"]);
+/** The descriptors every program has: its input, its output and its errors (`/dev/stdin`, `/dev/stdout` and `/dev/stderr` lead to them). */
+const STANDARD_STREAMS = new Set(["0", "1", "2"]);
+
+/**
+ * A path followed to the place its opener reaches. When it goes through the directory or the
+ * root of that process, the same path written from there is noted: one every process resolves alike.
+ */
+function follow(absolute: string, opener: Opener, noted: { fromThere?: string } = {}): string | undefined {
 	if (Buffer.byteLength(absolute) > MAX_PATH_BYTES) return undefined;
 	let pending = absolute.split(path.sep);
 	let reached: string = path.sep;
@@ -119,6 +157,20 @@ export function physicalPath(absolute: string): string | undefined {
 			continue;
 		}
 		const candidate = path.join(reached, segment);
+		if (opener.self !== true && OWN_TO_EACH_PROCESS.has(candidate)) {
+			while (pending[0] === "" || pending[0] === ".") pending.shift();
+			const entry = pending.shift();
+			// A standard stream named as such is what the redirections of the line make it: a stream of the program, no folder and nothing of the project.
+			if (entry === "fd" && STANDARD_STREAMS.has(pending.join(path.sep))) return `${candidate}/fd/${pending[0]}`;
+			// Its root is the machine's, its directory the one it is run in; anything else of it (a descriptor, the program itself) is no place this can name.
+			const base = entry === "root" ? path.sep : entry === "cwd" ? opener.cwd : undefined;
+			if (base === undefined) return undefined;
+			// What follows is kept as written: two dots are taken after the links, by whoever resolves it.
+			noted.fromThere = pending.length === 0 ? base : `${base === path.sep ? "" : base}${path.sep}${pending.join(path.sep)}`;
+			reached = path.sep;
+			pending = [...base.split(path.sep), ...pending];
+			continue;
+		}
 		let isLink: boolean;
 		try {
 			isLink = lstatSync(candidate).isSymbolicLink();
@@ -202,7 +254,8 @@ export function expandWord(word: string, cwd: string, home: string, hidden = fal
 		const dotted = component.startsWith(".");
 		const next: string[] = [];
 		for (const prefix of prefixes) {
-			const directory = physicalPath(prefix === "" ? "/" : prefix);
+			// bash lists the folder itself, from the directory the line is in.
+			const directory = physicalPath(prefix === "" ? "/" : prefix, { cwd });
 			if (directory === undefined) return undefined;
 			let entries: Buffer[];
 			try {
@@ -238,8 +291,9 @@ export interface Location {
 	physical: string | undefined;
 }
 
+/** The location of a path pi itself opens, for its own file tools: this very process follows it. */
 export function locate(lexical: string): Location {
-	return { lexical, physical: physicalPath(lexical) };
+	return { lexical, physical: physicalPath(lexical, { self: true }) };
 }
 
 /** Whether a location is certainly inside one of the roots. An unresolvable location never is. */

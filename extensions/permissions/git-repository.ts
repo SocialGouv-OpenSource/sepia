@@ -18,18 +18,25 @@
  *   name of a submodule whether or not it is checked out: git looks into a submodule with
  *   that repository's own configuration and hooks.
  * Every path a repository names (the directory a `.git` file points to, the one a work tree
- * shares, a work tree, a folder of hooks) is reached as git reaches it: the text is handed
- * to the kernel, which takes `..` after the links, never off the text.
+ * shares, a work tree, a folder of hooks) is reached as git reaches it: links are followed
+ * and `..` is taken after them, never off the text. git is another process: a step through
+ * /proc leads each process to a place of its own (its directory, what it has open), so a path
+ * that takes one is a place this cannot name, and the repository is then asked about.
  * The configuration of the user and of the system is the user's own and is not read here.
+ * What it makes git start is the user's too: the filter of Git LFS starts git-lfs on a line
+ * that only reads, and git-lfs reads the `lfs` keys of the repository.
  */
-import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, type Stats, statSync } from "node:fs";
+import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
 /**
  * Keys that run no program, open no file of their choosing and reach no other machine, by
  * section. Names are lower case. "any" is for the sections whose every key only changes what
- * git prints, and for the ones git itself does not read (they belong to another program).
+ * git prints, or is read by a program no read-only line starts (`gui`). A section another
+ * program reads on a read-only line is a list of its own: `lfs` holds what git-lfs writes
+ * into a repository by itself and the keys it takes from a file of the project, but the ones
+ * that name another machine.
  */
 export const INERT: Readonly<Record<string, ReadonlySet<string> | "any">> = {
 	core: new Set([
@@ -81,20 +88,27 @@ export const INERT: Readonly<Record<string, ReadonlySet<string> | "any">> = {
 	color: "any",
 	column: "any",
 	advice: "any",
-	lfs: "any",
+	lfs: new Set(["repositoryformatversion", "access", "locksverify", "fetchinclude", "fetchexclude", "allowincompletepush", "skipdownloaderrors"]),
 	gui: "any",
 };
+
+/** Keys that tell git to sign what a line makes: it then starts the program that signs, with the key the configuration names. */
+export const TELLS_GIT_TO_SIGN: ReadonlySet<string> = new Set(["commit.gpgsign", "tag.gpgsign", "tag.forcesignannotated"]);
 
 /**
  * Keys of the list above that a command which does more than read honours by starting a
  * program that is not on the line: an alias, an editor, a helper, a tool, a driver of the
- * configuration's choosing, and the program that signs a commit or a tag with the key the
- * configuration names. They are inert for a line that only reads, and not for any other git line.
+ * configuration's choosing, the program that signs a commit or a tag with the key the
+ * configuration names, and the options a merge is given for a branch, which may ask for any
+ * of these. They are inert for a line that only reads, and not for any other git line.
  */
 const RUN_BY_A_COMMAND_THAT_WRITES = new Set([
 	"alias", "credential", "difftool", "mergetool", "core.editor", "core.sshcommand", "core.askpass", "sequence.editor", "diff.tool", "diff.guitool", "merge.tool", "merge.guitool", "merge.driver",
-	"submodule.update", "commit.gpgsign", "tag.gpgsign", "tag.forcesignannotated",
+	"submodule.update", "branch.mergeoptions", ...TELLS_GIT_TO_SIGN,
 ]);
+
+/** The options kept for the merges of a branch that start nothing: any other one may sign, verify a signature, open the editor or name a strategy, which is a program. */
+const MERGE_OPTIONS_THAT_START_NOTHING = new Set(["--ff", "--no-ff", "--ff-only", "--commit", "--no-commit", "--squash", "--no-squash", "--log", "--no-log", "--stat", "--no-stat", "--summary", "--no-summary", "-n", "--no-edit"]);
 
 /** The one hook that a command which only reads may trigger: git refreshes the index when it looks at the work tree. */
 const HOOK_OF_A_READ = "post-index-change";
@@ -102,8 +116,75 @@ const HOOK_OF_A_READ = "post-index-change";
 /** A configuration or a pointer larger than this is not one git was given by a person or a tool. */
 const LARGEST_TEXT = 1 << 20;
 
-/** A path as the kernel reaches it: links followed, `..` taken after them. Throws when it leads nowhere. */
-const reached = (place: string): string => realpathSync.native(place);
+/**
+ * A step of a path that the kernel answers for each process apart: /proc, where a process
+ * finds its own directory, its root and what it has open (`/dev/fd` and `/dev/stdin` lead
+ * there), and a path that starts from the directory of the process. git is not this process.
+ */
+class OwnToEachProcess extends Error {}
+
+/** As many links as the kernel follows on the way to one place. */
+const MOST_LINKS = 40;
+
+/** The paths reached during one look at a repository, so that a folder many files are looked for in is walked once. Unset outside a look. */
+let reachedInThisLook: Map<string, string> | undefined;
+
+/** One look at a repository: nothing is kept from it for the next, which may find other files. */
+function inOneLook<T>(look: () => T): T {
+	if (reachedInThisLook !== undefined) return look();
+	reachedInThisLook = new Map();
+	try {
+		return look();
+	} finally {
+		reachedInThisLook = undefined;
+	}
+}
+
+/**
+ * A path as every process reaches it: links followed, `..` taken after them, as the kernel
+ * does. Throws when it leads nowhere, and when a step of it is one the kernel answers for
+ * each process apart: where git ends up from there is not known here.
+ */
+export function reached(place: string, links = { left: MOST_LINKS }): string {
+	if (!place.startsWith("/")) throw new OwnToEachProcess(place);
+	let real = "/";
+	let text = "";
+	for (const part of place.split("/")) {
+		if (part === "" || part === ".") {
+			// A name that stands for the folder itself: the kernel takes it of a folder, and of nothing else.
+			if (text !== "" && !lstatSync(real).isDirectory()) throw Object.assign(new Error(`not a directory: ${real}`), { code: "ENOTDIR" });
+			continue;
+		}
+		text += `/${part}`;
+		const known = reachedInThisLook?.get(text);
+		real = known ?? stepFrom(real, part, links);
+		if (known === undefined) reachedInThisLook?.set(text, real);
+	}
+	return real;
+}
+
+/** One name further from a place already reached. */
+function stepFrom(real: string, part: string, links: { left: number }): string {
+	if (part === "..") {
+		// The kernel takes the two dots of a folder, and of nothing else.
+		if (!lstatSync(real).isDirectory()) throw Object.assign(new Error(`not a directory: ${real}`), { code: "ENOTDIR" });
+		return path.dirname(real);
+	}
+	const next = real === "/" ? `/${part}` : `${real}/${part}`;
+	if (next === "/proc") throw new OwnToEachProcess(next);
+	const own = lstatSync(next);
+	if (!own.isSymbolicLink()) return next;
+	if (--links.left < 0) throw Object.assign(new Error(`too many links: ${next}`), { code: "ELOOP" });
+	const target = readlinkSync(next);
+	return reached(target.startsWith("/") ? target : `${real}/${target}`, links);
+}
+
+/** Whether a path could not be reached because nothing is there, for any process. */
+function leadsNowhere(error: unknown): boolean {
+	const code = (error as NodeJS.ErrnoException).code;
+	return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /** A path a repository names from a base, as git hands it to the kernel: put after the base, never normalised. */
 const from = (base: string, named: string): string => (named.startsWith("/") ? named : `${base}/${named}`);
 
@@ -116,24 +197,36 @@ const DEEPEST_SUBMODULE = 8;
 /**
  * What stands at a path, a link counted for what it leads to. A link that leads nowhere is
  * still there, which is all git asks of HEAD. Anything that is neither a regular file nor a
- * directory (a pipe, a device), and anything that cannot be looked at, is unknown.
+ * directory (a pipe, a device), and anything that cannot be looked at, is unknown: a path
+ * that goes through /proc among them, which leads git elsewhere than this process.
  */
 function kind(file: string): "file" | "directory" | "missing" | "unknown" {
+	let place: string;
 	try {
-		const own = lstatSync(file, { throwIfNoEntry: false });
+		place = `${reached(path.dirname(file))}/${path.basename(file)}`;
+	} catch (error) {
+		return leadsNowhere(error) ? "missing" : "unknown";
+	}
+	try {
+		const own = lstatSync(place, { throwIfNoEntry: false });
 		if (own === undefined) return "missing";
-		const reached = own.isSymbolicLink() ? statSync(file, { throwIfNoEntry: false }) : own;
-		if (reached === undefined) return "file";
-		return reached.isDirectory() ? "directory" : reached.isFile() ? "file" : "unknown";
+		if (!own.isSymbolicLink()) return own.isDirectory() ? "directory" : own.isFile() ? "file" : "unknown";
 	} catch {
 		return "unknown";
+	}
+	try {
+		const led = statSync(reached(place));
+		return led.isDirectory() ? "directory" : led.isFile() ? "file" : "unknown";
+	} catch (error) {
+		return leadsNowhere(error) ? "file" : "unknown";
 	}
 }
 
 /** The text of a file `kind` found regular, undefined when it is larger than a text git is given or cannot be read. */
 function textOf(file: string): string | undefined {
 	try {
-		return statSync(file).size > LARGEST_TEXT ? undefined : readFileSync(file, "utf8");
+		const real = reached(file);
+		return statSync(real).size > LARGEST_TEXT ? undefined : readFileSync(real, "utf8");
 	} catch {
 		return undefined;
 	}
@@ -147,11 +240,12 @@ function looksLikeGitDirectory(directory: string): boolean {
 /** git's own test of HEAD: a link whose text starts with `refs/`, or a file that names a ref under `refs/` or a commit. */
 function headIsValid(file: string): boolean {
 	try {
-		const own = lstatSync(file);
-		if (own.isSymbolicLink()) return readlinkSync(file).startsWith("refs/");
+		const place = `${reached(path.dirname(file))}/${path.basename(file)}`;
+		const own = lstatSync(place);
+		if (own.isSymbolicLink()) return readlinkSync(place).startsWith("refs/");
 		if (!own.isFile()) return false;
 		// git reads 255 bytes of it, and passes over its own blanks after `ref:`.
-		const text = readFileSync(file, "latin1").slice(0, 255);
+		const text = readFileSync(place, "latin1").slice(0, 255);
 		const ref = /^ref:[ \t\n\r]*(.*)/s.exec(text);
 		return ref ? ref[1].startsWith("refs/") : /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?![0-9a-f])/.test(text);
 	} catch {
@@ -159,10 +253,14 @@ function headIsValid(file: string): boolean {
 	}
 }
 
-/** Whether the kernel lets this process enter a path, which is all git asks of the objects and the refs of a git directory. */
+/**
+ * Whether the kernel lets a process of this user enter a path, which is all git asks of the
+ * objects and the refs of a git directory. A path each process reaches apart is not one that
+ * may be: the folder is then one this cannot tell, by the wider test.
+ */
 function mayBeEntered(place: string): boolean {
 	try {
-		accessSync(place, constants.X_OK);
+		accessSync(reached(place), constants.X_OK);
 		return true;
 	} catch {
 		return false;
@@ -271,6 +369,24 @@ function registersTheWorkTree(gitDirectory: string, top: string): boolean {
 	return samePlace(path.dirname(from(gitDirectory, named)), top);
 }
 
+/**
+ * Whether a git directory outside the project is the one git keeps for a submodule it checked
+ * out at `top`: it lies under the `modules` of the repository the folder above `top` is in,
+ * and its own configuration names `top` as its work tree, which `git submodule` writes there.
+ * The module of another repository has neither answer, whatever points at it.
+ */
+function registersTheSubmodule(gitDirectory: string, top: string): boolean {
+	const above = discover(path.dirname(top));
+	const holder = typeof above === "object" ? reachedOrUndefined(above.gitDirectory) : undefined;
+	if (holder === undefined || !gitDirectory.startsWith(`${holder}/modules/`)) return false;
+	const file = `${gitDirectory}/config`;
+	const text = kind(file) === "file" ? textOf(file) : undefined;
+	const entries = text === undefined ? undefined : entriesOf(text);
+	// git takes the last value a configuration gives a key.
+	const named = entries?.filter((entry) => entry.section === "core" && entry.key === "worktree").pop()?.value;
+	return named !== undefined && samePlace(from(gitDirectory, named), top);
+}
+
 /** A path as the kernel reaches it, or undefined when it cannot be reached. */
 function reachedOrUndefined(place: string): string | undefined {
 	try {
@@ -364,12 +480,13 @@ export function gitlinksIn(indexFile: string): string[] | undefined {
 	let data: Buffer;
 	let stamp: string;
 	try {
-		const stats = statSync(indexFile);
+		const real = reached(indexFile);
+		const stats = statSync(real);
 		if (stats.size > LARGEST_INDEX) return undefined;
 		stamp = `${stats.ino}:${stats.size}:${stats.mtimeMs}`;
 		const known = parsedIndexes.get(indexFile);
 		if (known?.stamp === stamp) return known.links;
-		data = readFileSync(indexFile);
+		data = readFileSync(real);
 	} catch {
 		return undefined;
 	}
@@ -441,10 +558,15 @@ function parseGitlinks(data: Buffer): string[] | undefined {
  * its configuration nor its hooks make it start a program, and the same is true of every
  * repository checked out inside it. The repository is the project's own: a folder named
  * `.git` at or above the directory, a git directory inside the project (`roots`), or the one
- * git keeps for a work tree it added there. A file or a link named `.git` may name any other
- * repository of the user's, whose history git would then print.
+ * git keeps for a work tree it added there or for a submodule it checked out there. A file or
+ * a link named `.git` may name any other repository of the user's, whose history git would
+ * then print.
  */
 export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory]): string | undefined {
+	return inOneLook(() => whatItMayRun(directory, home, depth, roots));
+}
+
+function whatItMayRun(directory: string, home: string, depth: number, roots: readonly string[]): string | undefined {
 	const found = discover(directory);
 	if (found === "none") return undefined;
 	if (found === "unknown") return "the repository it would use cannot be made out";
@@ -454,8 +576,9 @@ export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0,
 	// a folder named `.git` there or the folder itself.
 	const top = reachedOrUndefined(found.top);
 	const direct = top !== undefined && (gitDirectory === top || gitDirectory === `${top}${path.sep}.git`);
-	const registered = !direct && !insideOneOf(gitDirectory, roots) && registersTheWorkTree(gitDirectory, found.top);
-	if (!direct && !registered && !insideOneOf(gitDirectory, roots)) return "its git directory is not the project's own";
+	const elsewhere = !direct && !insideOneOf(gitDirectory, roots);
+	const registered = elsewhere && registersTheWorkTree(gitDirectory, found.top);
+	if (elsewhere && !registered && !registersTheSubmodule(gitDirectory, found.top)) return "its git directory is not the project's own";
 	// A work tree added by git keeps its own files apart and shares the rest: the configuration is the shared one.
 	let common = gitDirectory;
 	const sharing = kind(path.join(gitDirectory, "commondir"));
@@ -525,68 +648,104 @@ function whatLeadsOut(gitDirectory: string, common: string): string | undefined 
 		if (text === undefined || text.split("\n").some((line) => line.trim() !== "" && !line.startsWith("#"))) return "it takes objects from another repository";
 	}
 	let seen = 0;
+	let passedOver = 0;
 	for (const home of common === gitDirectory ? [common] : [common, gitDirectory]) {
 		const pending = [home];
 		while (pending.length > 0) {
 			const current = pending.pop() as string;
 			const entries = whatIsNoPlainFileIn(current);
 			if (entries === undefined) return "what its git directory holds cannot be listed";
-			for (const entry of entries) {
-				if (++seen > MOST_FOLDERS_WALKED) return "its git directory holds too much to be looked at";
-				let own: Stats | undefined;
-				try {
-					own = lstatSync(entry, { throwIfNoEntry: false });
-				} catch {
-					return "what its git directory holds cannot be listed";
+			for (const { place, what } of entries) {
+				// A folder of the store of Git LFS that holds one object is listed with the others and not
+				// opened: nothing reads what it holds on a line that only reads.
+				if (what === "folder" && holdsOneObject(home, place)) {
+					if (++passedOver > MOST_OBJECT_FOLDERS) return "its git directory holds too much to be looked at";
+					continue;
 				}
-				if (own === undefined) continue;
-				if (own.isSymbolicLink()) {
+				if (++seen > MOST_FOLDERS_WALKED) return "its git directory holds too much to be looked at";
+				if (what === "link") {
 					// A link is never followed: one that stays inside leads to what is walked from its own place.
 					let real: string;
 					try {
-						real = reached(entry);
-					} catch {
+						real = reached(place);
+					} catch (error) {
+						// Through /proc it leads git where the directory of git is, not where this process finds it.
+						if (error instanceof OwnToEachProcess) return `its ${path.relative(home, place)} leads to a place each process sees as its own`;
 						// A link that leads nowhere opens nothing.
 						continue;
 					}
-					if (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, entry)} leads out of its git directory`;
+					if (real !== home && !real.startsWith(`${home}/`)) return `its ${path.relative(home, place)} leads out of its git directory`;
 					continue;
 				}
-				// The repository of a submodule is a git directory of its own, looked at as one.
-				if (own.isDirectory() && entry !== `${common}/modules`) pending.push(entry);
 				// A pipe, a socket or a device in the place of a file is nothing git made.
-				else if (!own.isDirectory() && !own.isFile()) return `its ${path.relative(home, entry)} is no file`;
+				if (what !== "folder") return `its ${path.relative(home, place)} is no file`;
+				// The repository of a submodule is a git directory of its own, looked at as one.
+				if (place !== `${common}/modules`) pending.push(place);
 			}
 		}
 	}
 	return undefined;
 }
 
-/** More folders and links than this under `modules`, or under `refs`, are not walked: what they hold is then unknown. */
+/** More folders and links than this in a git directory are not walked: what they hold is then unknown. A look at that many takes some tens of milliseconds. */
 const MOST_FOLDERS_WALKED = 4000;
 
+/** As many folders of single objects as a store of Git LFS may hold and still be looked at: each is listed, none is opened, which costs a fifth of a folder that is. */
+const MOST_OBJECT_FOLDERS = 30_000;
+
 /**
- * The entries of a folder that are not plain files: folders, links and whatever else. A
- * repository keeps its objects and its refs as plain files by the thousand, which are passed
- * over at no cost. Undefined when the folder cannot be listed, or when a name in it is no
- * text: git opens an entry by the bytes of its name, which cannot be told from another here.
+ * Whether a folder is one git-lfs keeps a single object in: `lfs/objects/<2 digits>/<2 digits>`,
+ * where the file is named by its hash. git never opens it. git-lfs reads the object when a
+ * file is checked out, which a line that only reads does not do; on such a line it writes the
+ * object of a file it cleans there, by its name.
  */
-function whatIsNoPlainFileIn(folder: string): string[] | undefined {
+const holdsOneObject = (home: string, folder: string): boolean => /^\/lfs\/objects\/[0-9a-f]{2}\/[0-9a-f]{2}$/.test(folder.slice(home.length));
+
+/**
+ * The entries of a folder that are not plain files: folders, links and whatever else, each
+ * with what the listing says it is. A repository keeps its objects and its refs as plain
+ * files by the thousand, which are passed over at no cost. Undefined when the folder cannot
+ * be listed, or when a name in it is no text: git opens an entry by the bytes of its name,
+ * which cannot be told from another here.
+ */
+function whatIsNoPlainFileIn(folder: string): { place: string; what: "folder" | "link" | "other" }[] | undefined {
 	let entries: Dirent<Buffer>[];
 	try {
 		entries = readdirSync(folder, { encoding: "buffer", withFileTypes: true });
 	} catch {
 		return undefined;
 	}
-	const found: string[] = [];
+	const found: { place: string; what: "folder" | "link" | "other" }[] = [];
 	for (const own of entries) {
 		if (own.isFile()) continue;
 		const name = own.name.toString("utf8");
 		if (!Buffer.from(name, "utf8").equals(own.name)) return undefined;
-		found.push(`${folder}/${name}`);
+		found.push({ place: `${folder}/${name}`, what: own.isSymbolicLink() ? "link" : own.isDirectory() ? "folder" : "other" });
 	}
 	return found;
 }
+
+/**
+ * Whether every object of a store of Git LFS is a plain file. git-lfs, where the user has it,
+ * reads an object when a line checks a file out, and through a link in its place it reads
+ * another file. False as well when the store is larger than one that is looked at: each of
+ * its folders is opened here, which takes a tenth of a second for the largest.
+ */
+function objectsArePlainFiles(home: string): boolean {
+	const store = `${home}/lfs/objects`;
+	if (kind(store) === "missing") return true;
+	let opened = 0;
+	for (const first of whatIsNoPlainFileIn(store) ?? []) {
+		for (const second of first.what === "folder" ? (whatIsNoPlainFileIn(first.place) ?? []) : []) {
+			if (!holdsOneObject(home, second.place)) continue;
+			if (++opened > MOST_OBJECT_FOLDERS) return false;
+			const inside = whatIsNoPlainFileIn(second.place);
+			if (inside === undefined || inside.length > 0) return false;
+		}
+	}
+	return true;
+}
+
 
 /** The git directories kept under a folder of modules, at any depth. Undefined when the folder cannot be listed in full. */
 function repositoriesUnder(folder: string): string[] | undefined {
@@ -600,7 +759,7 @@ function repositoriesUnder(folder: string): string[] | undefined {
 		const current = pending.pop() as string;
 		const entries = whatIsNoPlainFileIn(current);
 		if (entries === undefined) return undefined;
-		for (const entry of entries) {
+		for (const { place: entry } of entries) {
 			if (++seen > MOST_FOLDERS_WALKED) return undefined;
 			const what = kind(entry);
 			if (what === "unknown") return undefined;
@@ -679,6 +838,7 @@ function programOfACommandThatWrites(text: string): string | undefined {
 		// only words of its own may hand a subcommand a program.
 		if (section === "alias" && value !== undefined && /^[A-Za-z][A-Za-z0-9-]*$/.test(value)) continue;
 		if (section === "submodule" && key === "update" && value !== undefined && WAYS_OF_UPDATING.has(value)) continue;
+		if (section === "branch" && key === "mergeoptions" && value !== undefined && value.split(/[ \t]+/).every((option) => option === "" || MERGE_OPTIONS_THAT_START_NOTHING.has(option))) continue;
 		return `${section}.${key}`;
 	}
 	return undefined;
@@ -694,17 +854,26 @@ function pathOfALocalUrl(url: string): string | undefined {
 
 /**
  * The files and the repositories on disk a configuration makes a command that does more than
- * read open: the template of a commit's message, a remote that is a path, by its own URL or
- * by the one another is rewritten to. Undefined when one of them is not written as a path
- * this reads as git does.
+ * read open: the template of a commit's message, a remote that is a path, by its own URL, by
+ * the one another is rewritten to, or by the remote of a branch, which git takes for the
+ * address itself when no remote of that name has one. Undefined when one of them is not
+ * written as a path this reads as git does.
  */
-function readByACommandThatWrites(text: string, top: string, home: string): string[] | undefined {
-	const entries = entriesOf(text);
-	if (entries === undefined) return undefined;
+function readByACommandThatWrites(texts: readonly string[], top: string, home: string): string[] | undefined {
+	const entries: NonNullable<ReturnType<typeof entriesOf>> = [];
+	for (const text of texts) {
+		const read = entriesOf(text);
+		if (read === undefined) return undefined;
+		entries.push(...read);
+	}
+	// The remotes git has an address for: the name of any other one is the address. git reads no
+	// section whose name starts with a slash: such a name is the path, whatever the section gives it.
+	const remotes = new Set(entries.filter((entry) => entry.section === "remote" && entry.key === "url" && entry.value !== undefined && entry.subsection?.startsWith("/") !== true).map((entry) => entry.subsection));
 	const places: string[] = [];
 	for (const { section, subsection, key, value } of entries) {
 		const template = section === "commit" && key === "template";
-		const url = (section === "remote" && (key === "url" || key === "pushurl")) || (section === "submodule" && key === "url");
+		const ofABranch = section === "branch" && (key === "remote" || key === "pushremote") && value !== "." && !remotes.has(value);
+		const url = (section === "remote" && (key === "url" || key === "pushurl")) || (section === "submodule" && key === "url") || ofABranch;
 		const rewritten = section === "url" && (key === "insteadof" || key === "pushinsteadof");
 		const named = template ? (value ?? "") : url ? pathOfALocalUrl(value ?? "") : rewritten ? pathOfALocalUrl(subsection ?? "") : undefined;
 		if (named === undefined) continue;
@@ -723,7 +892,7 @@ function readByACommandThatWrites(text: string, top: string, home: string): stri
  * of its work tree. "none" where there is no repository, undefined when it cannot be made out
  * or read.
  */
-function configurationFrom(directory: string): { top: string; texts: string[] } | "none" | undefined {
+function configurationFrom(directory: string): { top: string; texts: string[]; homes: string[] } | "none" | undefined {
 	const found = discover(directory);
 	if (found === "none") return "none";
 	if (found === "unknown") return undefined;
@@ -744,7 +913,7 @@ function configurationFrom(directory: string): { top: string; texts: string[] } 
 		if (text === undefined) return undefined;
 		texts.push(text);
 	}
-	return { top: found.top, texts };
+	return { top: found.top, texts, homes: common === gitDirectory ? [common] : [common, gitDirectory] };
 }
 
 /**
@@ -769,16 +938,31 @@ export function namesAProgramGitStarts(directory: string): boolean {
  * makes a git command that does more than read open. Undefined when that cannot be made out.
  */
 export function whatAWritingGitLineReads(directory: string, home = os.homedir()): string[] | undefined {
-	const configuration = configurationFrom(directory);
-	if (configuration === "none") return [];
-	if (configuration === undefined) return undefined;
-	const places: string[] = [];
-	for (const text of configuration.texts) {
-		const read = readByACommandThatWrites(text, configuration.top, home);
-		if (read === undefined) return undefined;
-		places.push(...read);
+	return inOneLook(() => {
+		const configuration = configurationFrom(directory);
+		if (configuration === "none") return [];
+		if (configuration === undefined) return undefined;
+		for (const kept of configuration.homes) {
+			// A remote git still takes from a file of its directory: what the file names is not read here.
+			if (!REMOTES_KEPT_AS_FILES.every((folder) => holdsNothing(`${kept}/${folder}`))) return undefined;
+			if (!objectsArePlainFiles(kept)) return undefined;
+		}
+		return readByACommandThatWrites(configuration.texts, configuration.top, home);
+	});
+}
+
+/** The folders of a git directory where a remote is a file named after it, with its address inside: the older ways, which git still reads. */
+const REMOTES_KEPT_AS_FILES = ["remotes", "branches"];
+
+/** Whether a folder is missing or empty. */
+function holdsNothing(folder: string): boolean {
+	const present = kind(folder);
+	if (present !== "directory") return present === "missing";
+	try {
+		return readdirSync(reached(folder)).length === 0;
+	} catch {
+		return false;
 	}
-	return places;
 }
 
 /** Whether git, started in `directory`, runs nothing but itself for a command that only reads. */

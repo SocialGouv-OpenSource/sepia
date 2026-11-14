@@ -139,7 +139,14 @@ export function surroundings(sandbox: Sandbox, searchPath = true): { OLDPWD: str
 	return { OLDPWD: sandbox.home, ...(searchPath ? { CDPATH: sandbox.root } : {}) };
 }
 
-export function observe(line: string, sandbox: Sandbox, searchPath = process.env.PATH ?? "", timeoutMs = 4000, around: { OLDPWD: string; CDPATH?: string } = surroundings(sandbox)): Promise<Observation> {
+export function observe(
+	line: string,
+	sandbox: Sandbox,
+	searchPath = process.env.PATH ?? "",
+	timeoutMs = 4000,
+	// A case may run its lines with a configuration of the user's own for git, as they run on the machine of someone who has one: git reads none otherwise.
+	around: { OLDPWD: string; CDPATH?: string; GIT_CONFIG_GLOBAL?: string } = surroundings(sandbox),
+): Promise<Observation> {
 	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
 	return new Promise((resolve, reject) => {
