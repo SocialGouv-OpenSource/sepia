@@ -125,6 +125,50 @@ describe("a path that goes through what only the process that opens it knows", (
 		}
 	});
 
+	it("is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides", () => {
+		const { dir, home } = project();
+		for (const command of [
+			"cat /dev/fd/3/secrets/token.txt 3<deploy",
+			"cat /proc/self/fd/3/secrets/token.txt 3<deploy",
+			"cat /proc/thread-self/fd/3/secrets/token.txt 3<deploy",
+			"cat /dev/stdin/secrets/token.txt < deploy",
+			"exec 3<deploy; cat /dev/fd/3/secrets/token.txt",
+			"cat /dev/fd/3/notes.txt 3<deploy",
+			"cat /proc/self/task/1/cwd/secrets/token.txt",
+			"cat {/dev/fd/3/secrets,deploy}/token.txt 3<deploy",
+			"files=(/dev/fd/3/secrets/token.txt); cat \"${files[@]}\" 3<deploy",
+		]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.notEqual(line(mode, command, dir, home), "allow", `${mode}: ${command}`);
+		}
+		for (const command of ["cat /dev/fd/3/secrets/token.txt 3<deploy", "cat /dev/stdin/secrets/token.txt < deploy", "cat /dev/fd/3/notes.txt 3<deploy"]) assert.equal(line("bypass", command, dir, home), "ask", command);
+		// A descriptor named alone is what the line opened it on, which is judged where it is opened.
+		assert.equal(line("bypass", "cat /dev/fd/3 3<deploy/notes.txt", dir, home), "allow");
+		assert.equal(line("bypass", "cat /dev/fd/3 3<deploy/secrets/token.txt", dir, home), "deny");
+		assert.equal(line("bypass", "cat /dev/stdin < README.md", dir, home), "allow");
+		assert.equal(line("bypass", "wc -l /proc/self/status", dir, home), "allow");
+	});
+
+	it("is a path from wherever the line runs where it goes through the directory of its process and that directory is not known", () => {
+		const { dir, home } = project();
+		const through = path.join(dir, "through");
+		for (const [written, relative] of [
+			["/proc/self/cwd/secrets/token.txt", "secrets/token.txt"],
+			["/proc/thread-self/cwd/secrets/token.txt", "secrets/token.txt"],
+			[`${through}/secrets/token.txt`, "secrets/token.txt"],
+			["/proc/self/cwd", "."],
+		]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) {
+				assert.equal(line(mode, `OLDPWD=/elsewhere; cd - && cat ${written}`, dir, home), line(mode, `OLDPWD=/elsewhere; cd - && cat ${relative}`, dir, home), `${mode}: ${written}`);
+			}
+		}
+		// From a directory the line does not show, the file may be one a rule hides: a question, in bypass too.
+		assert.equal(line("bypass", "OLDPWD=/elsewhere; cd - && cat /proc/self/cwd/secrets/token.txt", dir, home), "ask");
+		assert.equal(line("bypass", `OLDPWD=/elsewhere; cd - && cat ${through}/secrets/token.txt`, dir, home), "ask");
+		// From a directory the line shows, it is the file there: no question about a place that is known.
+		assert.equal(line("bypass", "cat /proc/self/cwd/README.md", dir, home), "allow");
+		assert.equal(line("bypass", "cd deploy && cat /proc/self/cwd/notes.txt", dir, home), "allow");
+	});
+
 	it("leaves the rest of /proc what it is for every process: a plain file, the entry of a process by its number", () => {
 		assert.equal(physicalPath("/proc/cpuinfo"), "/proc/cpuinfo");
 		assert.equal(physicalPath("/proc/sys/kernel/ostype"), "/proc/sys/kernel/ostype");

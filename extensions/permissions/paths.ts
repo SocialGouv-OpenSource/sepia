@@ -82,10 +82,24 @@ function ownAccount(): { username: string; homedir: string } | undefined {
 export function shellPaths(word: string, cwd: string, home: string): string[] | undefined {
 	// A path through the directory of the process is one from the directory the program is run in.
 	return asBashWritesIt(word, cwd, home)?.map((written) => {
-		const noted: { fromThere?: string } = {};
+		const noted: Noted = {};
 		follow(written, { cwd }, noted);
 		return noted.fromThere ?? written;
 	});
+}
+
+/**
+ * What a path leaves to the process that opens it, where it goes through a place /proc gives
+ * each process of its own. The rest of the path, from the directory of that process, when the
+ * opener given has no directory; `"descriptor"` when it goes on below anything else of that
+ * process (a descriptor that is a folder, a thread), which nothing here can name. Undefined
+ * for a path every opener reaches alike, and for a descriptor or a file of the process named
+ * alone: what a descriptor stands for is what the line opened it on.
+ */
+export function leftToItsOpener(absolute: string, opener: Opener = {}): { directory: string } | "descriptor" | undefined {
+	const noted: Noted = {};
+	follow(absolute, opener, noted);
+	return noted.left;
 }
 
 /** The paths a word may name as bash writes them, a tilde at its start replaced, before any step of them is followed. */
@@ -140,11 +154,20 @@ const OWN_TO_EACH_PROCESS = new Set(["/proc/self", "/proc/thread-self"]);
 /** The descriptors every program has: its input, its output and its errors (`/dev/stdin`, `/dev/stdout` and `/dev/stderr` lead to them). */
 const STANDARD_STREAMS = new Set(["0", "1", "2"]);
 
+/** What following a path found out besides where it leads. */
+interface Noted {
+	/** The same path written from the directory or the root of the process it went through. */
+	fromThere?: string;
+	/** What only the opener knows of it: see `leftToItsOpener`. */
+	left?: { directory: string } | "descriptor";
+}
+
 /**
  * A path followed to the place its opener reaches. When it goes through the directory or the
- * root of that process, the same path written from there is noted: one every process resolves alike.
+ * root of that process, the same path written from there is noted: one every process resolves
+ * alike. When it goes through what only its opener knows, that is noted too.
  */
-function follow(absolute: string, opener: Opener, noted: { fromThere?: string } = {}): string | undefined {
+function follow(absolute: string, opener: Opener, noted: Noted = {}): string | undefined {
 	if (Buffer.byteLength(absolute) > MAX_PATH_BYTES) return undefined;
 	let pending = absolute.split(path.sep);
 	let reached: string = path.sep;
@@ -164,7 +187,13 @@ function follow(absolute: string, opener: Opener, noted: { fromThere?: string } 
 			if (entry === "fd" && STANDARD_STREAMS.has(pending.join(path.sep))) return `${candidate}/fd/${pending[0]}`;
 			// Its root is the machine's, its directory the one it is run in; anything else of it (a descriptor, the program itself) is no place this can name.
 			const base = entry === "root" ? path.sep : entry === "cwd" ? opener.cwd : undefined;
-			if (base === undefined) return undefined;
+			if (base === undefined) {
+				// A descriptor or a file of the process named alone is what the line made it; what goes on below one is a place of the opener's.
+				const below = pending.slice(entry === "fd" ? 1 : 0).filter((part) => part !== "" && part !== ".");
+				if (entry === "cwd") noted.left = { directory: pending.join(path.sep) };
+				else if (below.length > 0) noted.left = "descriptor";
+				return undefined;
+			}
 			// What follows is kept as written: two dots are taken after the links, by whoever resolves it.
 			noted.fromThere = pending.length === 0 ? base : `${base === path.sep ? "" : base}${path.sep}${pending.join(path.sep)}`;
 			reached = path.sep;

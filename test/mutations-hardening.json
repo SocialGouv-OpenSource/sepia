@@ -2639,8 +2639,8 @@
 	{
 		"name": "a word that leads to a place this cannot name is judged as written",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tunknownPlace: leadsToAnUnknownPlace(analysis, env),\n",
-		"replace": "\t\tunknownPlace: false,\n",
+		"find": "\t\t\tleadsToAnUnknownPlace(analysis, env) ||\n",
+		"replace": "\t\t\tfalse ||\n",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -7436,8 +7436,8 @@
 	{
 		"name": "a path through a descriptor of the process is a place",
 		"file": "extensions/permissions/paths.ts",
-		"find": "\t\t\tif (base === undefined) return undefined;\n",
-		"replace": "\t\t\tif (base === undefined) {\n\t\t\t\treached = candidate;\n\t\t\t\tif (entry !== undefined) pending.unshift(entry);\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"find": "noted.left = \"descriptor\";\n\t\t\t\treturn undefined;\n",
+		"replace": "noted.left = \"descriptor\";\n\t\t\t\treached = candidate;\n\t\t\t\tif (entry !== undefined) pending.unshift(entry);\n\t\t\t\tcontinue;\n",
 		"expect": "names no place: a descriptor, the program itself, an entry of a thread",
 		"tests": [
 			"test/paths.test.ts"
@@ -8471,6 +8471,76 @@
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a path through the directory of its process is no path from where the line runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn typeof left === \"object\" ? [left.directory === \"\" ? \".\" : left.directory] : [];",
+		"replace": "\t\treturn [];",
+		"expect": "is a path from wherever the line runs where it goes through the directory of its process and that directory is not known",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the directory of a process that was not told is left to nobody",
+		"file": "extensions/permissions/paths.ts",
+		"find": "if (entry === \"cwd\") noted.left = { directory: pending.join(path.sep) };",
+		"replace": "if (entry === \"cwd\") noted.left = undefined;",
+		"expect": "is a path from wherever the line runs where it goes through the directory of its process and that directory is not known",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a word that goes on below a descriptor leads to a place that is known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "leftToItsOpener(written, { cwd: directory }) === \"descriptor\"",
+		"replace": "false",
+		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "what goes on below a descriptor is left to nobody",
+		"file": "extensions/permissions/paths.ts",
+		"find": "else if (below.length > 0) noted.left = \"descriptor\";",
+		"replace": "",
+		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a descriptor named alone is a place only its opener knows",
+		"file": "extensions/permissions/paths.ts",
+		"find": "else if (below.length > 0) noted.left = \"descriptor\";",
+		"replace": "else noted.left = \"descriptor\";",
+		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the number of a descriptor counts as what goes on below it",
+		"file": "extensions/permissions/paths.ts",
+		"find": "const below = pending.slice(entry === \"fd\" ? 1 : 0)",
+		"replace": "const below = pending.slice(0)",
+		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the values of an array are not looked at for a path below a descriptor",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[...mentioned, ...values].some((word) =>",
+		"replace": "[...mentioned].some((word) =>",
+		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
+		"tests": [
+			"test/paths.test.ts"
 		]
 	}
 ]

@@ -44,7 +44,7 @@ import {
 	withItsScripts,
 } from "./bash-analysis.ts";
 import { namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
-import { expandWord, isInside, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
+import { expandWord, isInside, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
 	FAMILIES_ALWAYS_ALLOW_OFFERS as PREFIX_RULE_OK,
@@ -646,7 +646,12 @@ function pointsGitElsewhere(words: readonly string[]): boolean {
 function fromWhereItRuns(word: string): string[] {
 	const current = /^~(?:\+0|\+|0)(?:\/(.*))?$/s.exec(word);
 	if (current) return [current[1] === undefined || current[1] === "" ? "." : current[1]];
-	return /^[/~]/.test(word) ? [] : [word];
+	if (word.startsWith("/")) {
+		// A path through the directory of the process that opens it (`/proc/self/cwd/x`, or a link that leads there) is one from the directory its command runs in.
+		const left = leftToItsOpener(word);
+		return typeof left === "object" ? [left.directory === "" ? "." : left.directory] : [];
+	}
+	return word.startsWith("~") ? [] : [word];
 }
 
 /**
@@ -861,7 +866,12 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
-		unknownPlace: leadsToAnUnknownPlace(analysis, env),
+		// A word that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads where only that process knows.
+		unknownPlace:
+			leadsToAnUnknownPlace(analysis, env) ||
+			[...mentioned, ...values].some((word) =>
+				directories.known.some((directory) => (shellPaths(word, directory, env.home) ?? []).some((written) => leftToItsOpener(written, { cwd: directory }) === "descriptor")),
+			),
 		unlistedPattern,
 		unlistedTree,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
