@@ -2,16 +2,19 @@
 /**
  * Mutation check: prove that the tests can fail.
  *
- * For every mutation in test/mutations.mjs: plant the defect in the source, run the tests,
- * require that the named test goes red, then restore the file byte for byte. A mutation whose
- * test stays green means the guard it removes is not actually tested.
+ * For every mutation in test/mutations.mjs: plant the defect in the source, run the test the
+ * mutation expects to go red, require that it does, then restore the file byte for byte. A
+ * mutation whose test stays green means the guard it removes is not actually tested.
  *
- * A mutation runs the unit tests unless it names its own test files in `tests`, as the ones
- * that need a real pi session do. Of the files of the guarantee suite, which run real programs
- * by the thousand, a mutation runs the test it expects and no other.
+ * A mutation looks for its test among the unit tests unless it names its own test files in
+ * `tests`, as the ones that need a real pi session do. Of those files it runs the tests whose
+ * name holds its `expect` and no other: a pass is a thousand runs, and the whole unit suite
+ * is a minute. Each such test is first seen to run and pass alone, before anything is mutated.
  *
- * Usage: node scripts/mutate.mjs [filter]
- *        node scripts/mutate.mjs --names FILE    the mutations a file names, one name a line
+ * Usage: node scripts/mutate.mjs [--whole] [filter]
+ *        node scripts/mutate.mjs [--whole] --names FILE    the mutations a file names, one name a line
+ *
+ * `--whole` runs every test of the files, as a look at what else a mutant breaks.
  */
 
 import { spawnSync } from "node:child_process";
@@ -21,21 +24,20 @@ import { fileURLToPath } from "node:url";
 import { mutations } from "../test/mutations.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const given = process.argv.slice(2);
+const whole = given.includes("--whole");
+const words = given.filter((word) => word !== "--whole");
 /** The mutations of a lot, by their whole names: a name that starts another one selects itself alone. */
-const named = process.argv[2] === "--names" ? new Set(readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean)) : undefined;
-const filter = named ? undefined : process.argv[2];
+const named = words[0] === "--names" ? new Set(readFileSync(words[1], "utf8").split("\n").filter(Boolean)) : undefined;
+const filter = named ? undefined : words[0];
 const unitTests = readdirSync(path.join(root, "test"))
 	.filter((name) => name.endsWith(".test.ts"))
 	.map((name) => path.join("test", name));
 
-/** Whether a run is of the one test a mutation expects: its files are all of the guarantee suite. */
-function runsItsTestAlone(testFiles) {
-	return testFiles !== undefined && testFiles.every((file) => file.startsWith("test/guarantee/"));
-}
-
-function failedTests(testFiles = unitTests, expected = undefined) {
-	// A name is text for the mutation and a pattern for node.
-	const only = expected === undefined ? [] : [`--test-name-pattern=${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`];
+/** The tests of some files that failed and that passed: all of them, or the ones whose name holds a text. */
+function testsRun(testFiles, expected) {
+	// A name is text for the mutation and a pattern for node, which reads one that starts with a slash as written between slashes.
+	const only = expected === undefined ? [] : [`--test-name-pattern=(?:${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`];
 	// Each run of the tests goes through the script that gives it a temporary directory of its
 	// own, ends what the run left running and removes the directory: a pass is hundreds of
 	// runs, and each leaves hundreds of folders.
@@ -58,6 +60,10 @@ function failedTests(testFiles = unitTests, expected = undefined) {
 	return { failed, passed, crashed: run.status !== 0 && failed.length === 0, output: run.stdout + run.stderr };
 }
 
+/** What a mutation runs: its files, and of them the tests it expects unless every test is asked for. */
+const filesOf = (mutation) => mutation.tests ?? unitTests;
+const expectedOf = (mutation) => (whole ? undefined : mutation.expect);
+
 let survivors = 0;
 const selected = mutations.filter((mutation) => (named ? named.has(mutation.name) : !filter || mutation.name.includes(filter)));
 for (const name of named ?? []) {
@@ -67,19 +73,26 @@ for (const name of named ?? []) {
 	}
 }
 
-// Every test file a selected mutation relies on must be green before anything is mutated. A
-// test that is run alone must be seen to run: a name no test has selects nothing, and nothing
-// fails.
-const before = selected.map((mutation) => JSON.stringify(runsItsTestAlone(mutation.tests) ? [mutation.tests, mutation.expect] : [mutation.tests ?? unitTests]));
-for (const run of new Set(before)) {
-	const [files, expected] = JSON.parse(run);
-	const baseline = failedTests(files, expected);
+// What a selected mutation relies on must be green before anything is mutated: its files, or
+// the test it expects, run alone as the mutant will be. A test that is run alone must be seen
+// to run: a name no test has selects nothing, and nothing fails. Every run that is not green
+// is told before the check stops.
+const before = new Set(selected.map((mutation) => JSON.stringify([filesOf(mutation), expectedOf(mutation)])));
+let notGreen = 0;
+for (const run of before) {
+	// A run of every test has no name to look for: JSON keeps that as null.
+	const [files, name] = JSON.parse(run);
+	const expected = name ?? undefined;
+	const baseline = testsRun(files, expected);
 	const ran = expected === undefined || baseline.passed.some((name) => name.includes(expected));
 	if (baseline.failed.length > 0 || baseline.crashed || !ran) {
-		console.error(`Not green before mutating (${run}):\n${baseline.failed.join("\n") || baseline.output}`);
-		process.exit(2);
+		const what = expected === undefined ? JSON.stringify(files) : `"${expected}" of ${files.length > 3 ? `${files.length} files` : JSON.stringify(files)}`;
+		const why = baseline.failed.length > 0 ? baseline.failed.join("\n") : baseline.crashed ? baseline.output : "no test of that name ran";
+		console.error(`Not green before mutating (${what}):\n${why}`);
+		notGreen++;
 	}
 }
+if (notGreen > 0) process.exit(2);
 
 for (const mutation of selected) {
 	const file = path.join(root, mutation.file);
@@ -94,7 +107,7 @@ for (const mutation of selected) {
 	try {
 		// A function, so that `$` in the replacement is text and not a pattern of String.replace.
 		writeFileSync(file, original.replace(mutation.find, () => mutation.replace));
-		result = failedTests(mutation.tests, runsItsTestAlone(mutation.tests) ? mutation.expect : undefined);
+		result = testsRun(filesOf(mutation), expectedOf(mutation));
 	} finally {
 		writeFileSync(file, original);
 	}
@@ -107,7 +120,8 @@ for (const mutation of selected) {
 		console.error(`✖ ${mutation.name}: the mutant did not run (syntax or import error), so it proves nothing`);
 		survivors++;
 	} else if (killers.length === 0) {
-		console.error(`✖ ${mutation.name}: survived. No failing test matches "${mutation.expect}". Failed instead: ${result.failed.join(" | ") || "nothing"}`);
+		const instead = whole ? `Failed instead: ${result.failed.join(" | ") || "nothing"}` : "Run it with --whole to see what else the mutant breaks";
+		console.error(`✖ ${mutation.name}: survived. No failing test matches "${mutation.expect}". ${instead}`);
 		survivors++;
 	} else {
 		console.log(`✔ ${mutation.name}: killed by "${killers[0]}"`);
