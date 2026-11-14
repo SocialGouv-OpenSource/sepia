@@ -91,6 +91,10 @@ describe("the repository git discovers from a directory", () => {
 		mkdirSync(path.join(dir, "w"));
 		writeFileSync(path.join(dir, "w", ".git"), `gitdir: ${own}\n`);
 		assert.equal(gitRunsOnlyItself(path.join(dir, "w")), false);
+		// Where the project is the session's, the directory of the work tree is inside it and under its .git:
+		// git reads the configuration of the directory it shares, which is under no .git.
+		assert.equal(realpathSync(git(path.join(dir, "w"), "rev-parse", "--git-common-dir")), realpathSync(path.join(dir, "planted")));
+		assert.equal(whatGitMayRun(path.join(dir, "w"), os.homedir(), 0, [dir]), "the git directory it shares is not under a .git");
 	});
 
 	it("is a work tree added by git, whose files are under the project's .git", () => {
@@ -499,6 +503,14 @@ describe("what the seventh review round proved about the repository git finds", 
 			const found = discover(folder);
 			if (typeof found === "object") assert.equal(realpathSync(found.gitDirectory), asGit(folder));
 			assert.equal(gitRunsOnlyItself(folder), false, JSON.stringify(found));
+			// The same folder in the project's own repository, which runs nothing: git goes on to that repository, and
+			// a folder this cannot tell from a git directory is still not passed over on a guess.
+			const own = project();
+			mkdirSync(path.join(own, "sub", ".git"));
+			make(path.join(own, "sub", ".git"), own);
+			assert.equal(asGit(path.join(own, "sub")), realpathSync(path.join(own, ".git")));
+			assert.equal(whatGitMayRun(own), undefined);
+			assert.equal(whatGitMayRun(path.join(own, "sub"), os.homedir(), 0, [own]), "the repository it would use cannot be made out");
 		});
 	}
 
@@ -841,6 +853,16 @@ describe("what the ninth review round proved about the repository git reads", ()
 		mkdirSync(path.join(folder, "sub"), { recursive: true });
 		return { folder, other };
 	};
+	/** A repository of one commit whose git directory git keeps apart from its work tree (`git init --separate-git-dir`): gives the work tree. */
+	const keptApart = (workTree: string, gitDirectory: string): string => {
+		mkdirSync(workTree, { recursive: true });
+		mkdirSync(path.dirname(gitDirectory), { recursive: true });
+		git(workTree, "init", "-q", "--separate-git-dir", gitDirectory);
+		writeFileSync(path.join(workTree, "x.txt"), "x\n");
+		git(workTree, "add", "x.txt");
+		git(workTree, "commit", "-qm", "x");
+		return workTree;
+	};
 
 	it("is not another project's: a file or a link named .git that leads to a repository outside the project", () => {
 		// What an archive can carry: forty bytes that name a repository of the user's.
@@ -890,6 +912,22 @@ describe("what the ninth review round proved about the repository git reads", ()
 		const inLib = { ...env(holder), cwd: path.join(holder, "lib") };
 		assert.equal(decide("plan", { toolName: "bash", input: { command: "git status" } }, {}, { allow: [], ask: [], deny: [] }, inLib as never).action, "allow");
 		assert.equal(whatGitMayRun(path.join(holder, "sub"), os.homedir(), 0, [path.join(holder, "sub")]), undefined);
+		// A repository git keeps apart from its work tree, both in the project: no other repository registers it, and
+		// it is the project's own by where it is. A command of the session run in its work tree is judged with the
+		// project of the session; recorded as checked out, the repository is looked for in the work tree that records
+		// it, for a session started in a folder of that work tree too.
+		const statusIn = (cwd: string, root: string) => decide("plan", { toolName: "bash", input: { command: "git status" } }, {}, { allow: [], ask: [], deny: [] }, { ...env(root), cwd } as never).action;
+		const apart = project();
+		const app = keptApart(path.join(apart, "app"), path.join(apart, "kept", ".git"));
+		assert.equal(realpathSync(git(app, "rev-parse", "--absolute-git-dir")), realpathSync(path.join(apart, "kept", ".git")));
+		assert.equal(statusIn(app, apart), "allow");
+		git(apart, "add", "--no-warn-embedded-repo", "app");
+		assert.equal(whatGitMayRun(apart), undefined);
+		assert.equal(whatGitMayRun(path.join(apart, "sub"), os.homedir(), 0, [path.join(apart, "sub")]), undefined);
+		// The same repository in a folder that is not the project: a command that goes there does not make it the project.
+		const other = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "other");
+		keptApart(other, path.join(other, "kept", ".git"));
+		assert.equal(statusIn(other, apart), "deny");
 		// The registration of ANOTHER work tree is not this folder's: a pointer written to it is refused.
 		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
 		mkdirSync(forged, { recursive: true });
