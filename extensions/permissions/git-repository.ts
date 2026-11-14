@@ -624,7 +624,7 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 	const kept = repositoriesUnder(path.join(common, "modules"));
 	if (kept === undefined) return "the repositories of its submodules cannot be listed";
 	for (const module of kept) {
-		const within = depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatAModuleMayRun(module, depth + 1);
+		const within = whatAModuleMayRun(module);
 		if (within !== undefined) return `the repository of a submodule at ${path.relative(common, module)}: ${within}`;
 	}
 	return undefined;
@@ -776,9 +776,10 @@ function repositoriesUnder(folder: string): string[] | undefined {
 /**
  * Why the repository of a submodule, opened by git from the one that holds it, may make git
  * run something else. It is read as a git directory alone: where its work tree is does not
- * matter until it is checked out, and it is then looked into from there as well.
+ * matter until it is checked out, and it is then looked into from there as well. The
+ * repositories kept below it are not its business: the listing that found it finds them too.
  */
-function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefined {
+function whatAModuleMayRun(gitDirectory: string): string | undefined {
 	const real = underDotGit(gitDirectory);
 	if (real === undefined) return "its git directory is not under a .git";
 	const config = kind(`${real}/config`);
@@ -790,15 +791,7 @@ function whatAModuleMayRun(gitDirectory: string, depth: number): string | undefi
 		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
 	}
 	if (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== "missing") return `it has a ${HOOK_OF_A_READ} hook`;
-	const out = whatLeadsOut(real, real);
-	if (out !== undefined) return out;
-	const kept = repositoriesUnder(`${real}/modules`);
-	if (kept === undefined) return "the repositories of its submodules cannot be listed";
-	for (const module of kept) {
-		const within = depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatAModuleMayRun(module, depth + 1);
-		if (within !== undefined) return `the repository of a submodule at ${path.relative(real, module)}: ${within}`;
-	}
-	return undefined;
+	return whatLeadsOut(real, real);
 }
 
 /** The entries of a configuration: section, the part of its header between quotes, key, and the value when the line gives one as `key = value`. Undefined for a header that cannot be read. */

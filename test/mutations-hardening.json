@@ -3447,13 +3447,6 @@
 		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
 	},
 	{
-		"name": "a repository kept under the modules of a module is not looked into",
-		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tconst kept = repositoriesUnder(`${real}/modules`);\n",
-		"replace": "\tconst kept: string[] | undefined = [];\n",
-		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
-	},
-	{
 		"name": "a repository kept under modules may hold the hook a read triggers",
 		"file": "extensions/permissions/git-repository.ts",
 		"find": "\tif (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== \"missing\") return `it has a ${HOOK_OF_A_READ} hook`;\n",
@@ -3828,8 +3821,8 @@
 	{
 		"name": "what leads out of the repository of a submodule is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tconst out = whatLeadsOut(real, real);",
-		"replace": "\tconst out = undefined as string | undefined;",
+		"find": "\treturn whatLeadsOut(real, real);",
+		"replace": "\treturn undefined;",
 		"expect": "is not one where git only reads the project"
 	},
 	{

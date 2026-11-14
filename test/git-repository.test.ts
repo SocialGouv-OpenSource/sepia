@@ -282,6 +282,27 @@ describe("the git directory git finds, found as git finds it", () => {
 		});
 	}
 
+	// The same where both readings lead to a git directory inside the folder: the one another reading of the
+	// pointer names (its first line, its path without the blanks around it) runs nothing, the one git uses does.
+	for (const [text, where] of [
+		["gitdir: store/.git\nx\n", "store/.git\nx"],
+		["gitdir:  store/.git\n", " store/.git"],
+		["gitdir: store/.git \n", "store/.git "],
+	] as const) {
+		it(`does not take the project's repository for the one such a file leads to: ${JSON.stringify(text)}, both inside the folder`, () => {
+			const dir = project();
+			const folder = path.join(dir, "w");
+			mkdirSync(folder);
+			git(dir, "init", "-q", path.join(folder, "store"));
+			writeFileSync(path.join(folder, ".git"), text);
+			plant(dir, path.join("w", where), RUNS.replace("bare = true", "bare = false"));
+			// What git prints is read here without the blanks at its end.
+			assert.equal(asGit(folder), realpathSync(path.join(folder, where)).trimEnd());
+			assert.equal(gitRunsOnlyItself(path.join(folder, "store")), true, "the repository of the other reading runs nothing");
+			assert.equal(gitRunsOnlyItself(folder), false);
+		});
+	}
+
 	const heads: [string, (file: string) => void][] = [
 		["a branch that exists", (file) => writeFileSync(file, "ref: refs/heads/main\n")],
 		["a branch that does not exist yet", (file) => writeFileSync(file, "ref: refs/heads/unborn\n")],
