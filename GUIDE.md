@@ -5,7 +5,8 @@ permission avec classifieur automatique, subagents, messagerie entre agents, orc
 « ultracode », bascule de provider en cours de session, navigateur Playwright branché.
 
 Tout vit dans ce dépôt. `task apply` fusionne la configuration dans `~/.pi/agent` sans jamais
-écraser une valeur que tu as changée.
+écraser une valeur que tu as changée, ni rajouter ce que tu as retiré de ce qui élargit ce que
+l'agent peut faire (une règle `allow`, un outil, un serveur MCP).
 
 ## Démarrer
 
@@ -65,7 +66,12 @@ l'endpoint pour lister ses modèles et te laisse retirer ceux dont tu ne veux pa
 est écrit dans `~/.pi/agent/models.json`.
 
 La clé n'est jamais saisie ni écrite : l'assistant enregistre le nom d'une variable
-d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`.
+d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`. Le nom de la
+variable s'écrit en majuscules, chiffres et `_` : toute autre saisie est refusée sans être
+écrite ni réaffichée, pour qu'une clé collée là par erreur n'aille ni dans `models.json` ni à
+l'écran. Pour lister les modèles, `/provider add` n'interroge que l'adresse saisie : si
+l'endpoint redirige, la redirection n'est pas suivie (la clé partirait avec), l'adresse cible
+est indiquée et les modèles se saisissent à la main.
 
 `/provider remove` supprime un endpoint, `/provider list` montre ce qui est disponible.
 `models.json` est lu comme pi le lit (marque d'ordre des octets, commentaires `//`, virgule
@@ -324,6 +330,31 @@ qui ne protège rien. Tant que le fichier n'est pas corrigé, la session est ver
 règles `deny` et `ask` lisibles restent appliquées, ses règles `allow` et son mode sont
 ignorés, et chaque action te demande ton accord. `task apply` signale un tel fichier.
 
+Une règle fait au plus 4096 caractères ; au-delà elle est refusée au chargement (dans le
+fichier d'un projet elle est signalée et les autres restent appliquées ; dans le tien, c'est
+le verrouillage ci-dessus). Une règle `deny` ou `ask` sur un chemin se lit comme un fichier
+d'ignore : elle couvre ce qu'elle désigne et tout ce que contient un dossier qu'elle désigne
+(`read(**/.env)` cache aussi `envdir/.env/DATABASE_URL`) ; une règle `allow` reste stricte.
+Sur un outil qui ne prend ni chemin, ni commande, ni adresse (un outil MCP, `web_search`,
+`todo`), le motif d'une règle `deny` ou `ask` est comparé aux arguments écrits en JSON et doit
+commencer et finir par `*` (`mcp__db__query(*DROP*)`), sinon la règle est refusée. Dans
+`allow`, une adresse se lit partie par partie : l'hôte s'écrit en entier ou avec `*.` devant
+un nom (`https://*.github.io/*`) ; toute autre étoile dans l'hôte n'autorise rien.
+
+git n'est en lecture seule que dans le dépôt du projet : un `.git` trouvé en remontant, un
+dossier git dans le projet, ou celui que git tient pour un worktree qu'il y a ajouté. Un
+fichier ou un lien nommé `.git` qui mène au dépôt d'un autre projet, ou un lien qui sort du
+dossier `.git` (une bissection, un rebase en cours, un dossier d'objets…), fait demander
+chaque commande git. Dans un dépôt qui signe ses commits (`commit.gpgsign`, `tag.gpgsign`),
+une ligne git qui écrit est demandée dès qu'une règle refuse une commande : elle lance un
+programme de signature qui n'est pas sur la ligne.
+
+Ce que pi chargera à son prochain démarrage est le code de l'agent, qu'il existe déjà ou
+non : pour un projet qui se nomme lui-même comme paquet ou comme extension, son
+`package.json`, son `index` et ses dossiers `extensions/`, `skills/`, `prompts/`, `themes/` ;
+le `package.json` d'un dossier d'extensions ; ce que nomme le manifeste d'un dossier passé à
+`-e`. Y écrire est demandé dans tous les modes sauf `bypass`.
+
 `/permissions rules` liste les règles en vigueur.
 
 Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
@@ -471,10 +502,28 @@ un processus :
   (`cat {.env,}` nomme `.env`, `cd {dossier,}` y va, `{pi,} auth` lance `pi auth`). Un tilde
   entre guillemets, ou ailleurs qu'en début de mot, n'est que du texte (`grep '~>' fichier`).
   Un crochet ouvrant que rien ne ferme avant la barre oblique suivante n'est que lui-même,
-  comme pour bash : `[ -e fichier ]` et `[[ … ]]` sont des commandes ordinaires. Un glob que
-  bash compare à du texte sans le développer (dans `[[ … ]]`, dans un `case`) est en
-  revanche lu comme les fichiers qu'il désigne : si une règle `deny` en cache un, la ligne
-  est refusée (`[[ $f == .e* ]]` dans un projet qui a un `.env`).
+  comme pour bash : `[ -e fichier ]` et `[[ … ]]` sont des commandes ordinaires.
+  Ce que bash compare à du texte sans le développer n'est que du texte : entre `[[` et `]]`
+  seul ce qu'un test de fichier reçoit (`-f`, `-r`, `-nt`…) est un fichier de la ligne, et
+  les motifs des branches d'un `case` ne sont ni des commandes ni des fichiers. La valeur
+  d'une affectation n'est pas un glob (`DEBUG=* npm run dev`), et `${VAR}` n'est pas une
+  liste entre accolades. Pour une commande de lecture de la table, un glob qui ne correspond
+  à rien ne nomme aucun fichier (`ls *.pem` dans un projet sans `.pem`), sauf si une
+  commande d'avant sur la ligne a pu en créer un ; le dossier que bash parcourt pour
+  chercher reste lu. Pour les autres programmes le texte du glob est jugé comme un chemin,
+  parce qu'ils peuvent le faire correspondre eux-mêmes : `rm -f *.pem`, `git diff -- '*.pem'`
+  et `--exclude=*.pem` d'un programme inconnu sont refusés là où une règle couvre ce texte.
+  Un script confié à un shell est lu comme la ligne elle-même : `bash -c 'cat .env'`, un
+  here-document ou une here-string donnés à un shell, `eval`, `trap`, `source /dev/stdin`,
+  un alias git qui commence par `!`, la chaîne de `env -S`. Les fichiers qu'il nomme, où il
+  va et ce qu'il déplace sont ceux de la ligne. Ce qu'on donne à un programme qui n'est pas
+  un shell reste du texte (un message de commit, un motif de recherche, la ligne de
+  `ssh hôte '…'`). Une ligne qui lie un nom à un programme (`hash -p`, `BASH_CMDS`, un
+  `alias` là où bash les développe) peut lancer n'importe lequel : une règle sur une
+  commande te la fait demander. Copier ou déplacer un arbre (`cp -r modèle/. .`,
+  `mv dossier nom`) écrit chaque fichier qu'il apporte : s'il apporte du code de l'agent ou
+  un fichier qu'une règle couvre, la ligne est demandée ou refusée comme si chacun était
+  écrit par son nom ; un arbre de plus de 2000 entrées est demandé.
   Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
   `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
   (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
@@ -559,6 +608,11 @@ démarre aussi avec ce que ta session a reçu sur sa ligne de commande : les ext
 par `-e` (pi-claw compris, si c'est ainsi que tu le charges) et tout ce que tu as exclu
 (`--no-extensions`, `--no-skills`, `--no-context-files`, `--no-mcp`…).
 
+Un subagent n'a jamais les outils de pi qui listent et lisent les ressources MCP, ni les
+outils d'un serveur que le `.pi/mcp.json` du projet définit : il ne lit pas ce fichier, et
+le même nom désignerait chez lui ton serveur global, ou aucun. Pour qu'un subagent utilise
+un serveur, déclare-le dans ton `mcp.json`.
+
 Un projet peut apporter ses propres définitions d'agents (`.pi/agents/`), mais seulement en
 ajouter : une définition du dépôt ne remplace ni un agent fourni ni l'un des tiens, et son
 `mcp: true` est ignoré. Une définition qui restreint l'agent sous une clé mal orthographiée
@@ -583,12 +637,19 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 
 ## Exploration
 
-- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`.
+- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses
+  résultats les lignes des fichiers qu'une règle `deny` de lecture couvre, `find` et `ls`
+  leurs noms, et le résultat dit combien. Une ligne qu'aucun fichier présent n'explique est
+  retirée aussi, et annoncée à part. Le contrôle porte sur 1 000 fichiers ou noms par
+  résultat : au-delà, le reste est retiré et annoncé comme non vérifié.
 - `web_search` et `web_fetch` cherchent et lisent sur le web. Ils sortent du poste, donc ils
   suivent le mode : question en `default` (une règle `web_fetch(domain:pi.dev)` ou
-  `web_search` dans `allow` la supprime), classifieur en `auto`. Une redirection vers un
-  autre hôte n'est pas suivie : l'outil rend l'adresse cible, et le nouvel appel est jugé
-  sur elle.
+  `web_search` dans `allow` la supprime), classifieur en `auto`. Une redirection n'est suivie
+  que si elle reste sur l'adresse demandée : même hôte, même port, même chemin à une barre
+  oblique finale près, et de http vers https, jamais l'inverse. Toute autre redirection
+  n'est pas suivie : l'outil rend l'adresse cible, et le nouvel appel est jugé sur elle. Une
+  règle écrite comme une adresse ne couvre donc que les adresses qu'elle désigne, pas celles
+  vers lesquelles elles redirigent.
 - Playwright est connecté d'origine. Ses outils sont chargés à la demande par `tool_search`.
   Les outils d'observation (instantané, capture, console, réseau) sont autorisés ; naviguer,
   cliquer et saisir suivent le mode. Parmi les subagents, seul `browser` démarre le navigateur.
@@ -701,6 +762,18 @@ quota, et ne fait pas partie de `task check`.
 
 `task apply` lit les fichiers de `~/.pi/agent` comme pi les lit. Un `models.json` qui
 contient des commentaires n'est pas réécrit : ce qui lui manque est listé, à ajouter à la main.
+
+Dès que ton fichier contient une liste qui élargit ce que l'agent peut faire (`allow`,
+`defaultTools`, `mcpServers`), elle est à toi : ce que les défauts contiennent et qu'elle n'a
+pas est signalé (`= kept allow: the defaults also hold: …`) et n'est pas ajouté ;
+`task apply -- --force` le rajoute sans toucher à tes propres entrées. Les listes qui
+resserrent (`ask`, `deny`) sont toujours complétées. Un fichier que `task apply` ne peut pas
+lire, analyser ou écrire est signalé par une ligne `✖ not applied` qui dit pourquoi, sans
+citer son contenu ; les autres sont appliqués et la commande se termine avec le code 1.
+
+Les tests font leurs dossiers temporaires dans un dossier créé pour chaque exécution sous
+`/tmp/pi-claw-scratch/`, retiré à la fin (`scripts/scratch.mjs`) : `task test`,
+`task test:e2e`, `task guarantee` et `task mutate` ne remplissent pas `/tmp`.
 
 Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au
 prochain `/reload`.

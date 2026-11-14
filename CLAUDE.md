@@ -31,24 +31,26 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/real/sessions.ts` | seven sessions against a real model (`task test:real`, with a provider's credentials in the environment): not part of the gate |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
+| `test/everyday-lines.test.ts`, `test/fixtures/everyday-lines.ts` | the lines people and agents write every day, held to "allowed" in bypass with the rules a new installation has, but the ones a stated reason holds back |
+| `extensions/shared/folder-entries.ts` | the one listing of a folder by the bytes of its names |
+| `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
+| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends; every test task and the mutation runner go through it |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
-## State (2026-11-13)
+## State (2026-11-14)
 
 - pi 1.5.2, managed install: `~/.pi/agent/install`, launcher `~/.local/bin/pi`.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 967 unit tests, the 19 tests of the guarantee
+Verified here: `task check` green (types, 1113 unit tests, the 19 tests of the guarantee
 suite, which hold a sample of each family and the comparisons with the real bash, its 11
 families in full, among them git in repositories built against it, the repository found
 against the one git finds on 2432 generated states, files a deny rule covers read in bypass
-and pi's own file tools on generated calls, 152 real pi sessions of which 12 on a terminal
-under tmux); the mutations of `test/mutations.mjs` (644): those of round 7's first three
-lots run and killed; round 7's full pass was stopped at 193 of 530 (192 killed, one guard
-found dead and removed); of the 155 added or rewritten since, the 20 of the last fix were
-run and killed and the 135 others are not run yet: one full pass runs after the merge of
-round 8;
+and pi's own file tools on generated calls, 169 real pi sessions of which 12 on a terminal
+under tmux); the mutations of `test/mutations.mjs` (830): every one of round 8's and of
+round 9's was run and killed on this tree, lot by lot, none is without its line; the
+others were last run in round 7's partial pass and round 6's full one;
 seven sessions against a real model (`task test:real`, OpenCode Go, `opencode-go/glm-5.3`
 and `kimi-k3`, the classifier `opencode-go/glm-5.3-flash`): a write asked about then done,
 plan mode, auto mode where the classifier lets a routine line through and stops what a
@@ -668,6 +670,114 @@ Known and still open:
   old code, where ripgrep reaches the ignore file first: the unit test is the witness.
 - Round 7's open points stand (E5, E8, pairs of git keys, pi-gui).
 
+## Adversarial review, round 9 (2026-11-13)
+
+Five reviewers, confined as before (`.scratch/rva9/confined.sh`): four on what round 8 had
+rewritten (the shell, git, the engine with what names code, the file tools with the judge of
+auto mode), one on what no round had attacked (the web tools, `/provider`, `task apply`, the
+state of a conversation, moves and copies). 2 critical, 10 high, some fourteen medium and
+eight low findings on the product, about twenty on the tests, each replayed here before
+anything was changed, none refuted (`.scratch/rva9/<surface>/findings.txt`). Both criticals
+and eight of the highs accuse a round-8 fix. Five proposed fixes did not hold when run and
+were replaced. Five more defects were found by the tests and probes written for the fixes,
+and by an agent that fixed another lot. Three lots were fixed by agents in work trees of
+their own; each was applied here and run again (tests, mutations, families, sessions)
+before it was committed. What it taught:
+
+- A script is a line. A line handed to a shell (`bash -c`, a here-document, `eval`, a trap,
+  a sourced input, an alias of git, a string env splits) was read for the commands it runs
+  and never for the files it names: `bash -c 'cat .env'` ran in bypass. Its commands are
+  judged as if written on the line. What a program that is no shell is given stays text.
+- "Its path holds a `.git`" is not "it is the project's". A file of forty bytes named `.git`
+  made the repository of another project the one git uses, and its history was printed in
+  every mode. The repository is the project's own: found by going up, inside the project,
+  or the one git keeps for a work tree it added there. The fix the reviewer verified made
+  every git line a question in a session whose folder is such a work tree: the cost of a
+  guard is measured before it ships, on the layouts people have.
+- A list of names where a property was needed, again. Round 8 looked for links out of a
+  git directory under seven names; git opens dozens of its files by name and prints what it
+  reads. Everything the directory holds is walked.
+- Two descriptions of one thing drift, again: "the line sets a variable" was one function
+  for `HOME` and another test for `GLOBIGNORE`, and neither read a name attached to a
+  builtin's option, an element, a reference pointed at it later.
+- Whether bash expands a word is said by the analysis, never guessed from the text without
+  its quotes. An assignment, a star in quotes, a word between `[[` and `]]`, the pattern of a
+  `case` branch, the braces of `${NAME}` were each read as a pattern or a list over the
+  files of the directory: lines refused or asked about in every mode. And where bash does
+  expand, it expands the whole word: `dd if=./.e*` with a folder planted as `if=.` reads the
+  project's own `.env`, which refuted the fix "a value is never a pattern".
+- A superset that lists too much, a third time, and it shipped: every `case` with a pattern
+  in a later branch was asked about in every mode since round 8. The lines people and
+  agents write every day are now a test (`test/everyday-lines.test.ts`): each runs unasked
+  in bypass with the rules a new installation has, but the ones a stated reason holds back.
+- A rule on a command names a program by a word of the line. `hash -p`, `BASH_CMDS`, an
+  alias where bash expands aliases, a list of words quoted in part run it under another
+  word: such a line may run any program.
+- What a transfer brings is written too. A tree copied or moved onto a folder brings every
+  file it holds below the entry written: code the agent loads, a file a rule covers. Each
+  is a file of the line. The older look for links below the destination became dead by it.
+- The families catch the one who fixes. `spellings` caught a regression of this round's own
+  fix before it was committed (a pattern without a match still has bash list a folder), and
+  `denied`, given the reviewer's ways, was red on 5 212 lines of the code before the lot.
+- Names are bytes. A folder listed as text loses a name that is no valid UTF-8, and with it
+  a link below it (`cp -r` wrote outside the project) or a file (a search returned what a
+  rule hides). One helper lists a folder by bytes (`shared/folder-entries.ts`).
+- A filter is bounded per result and says what is true. The filter of a search held pi for
+  minutes on a file full of `:1: `, and called lines it could not attribute "denied". Lines
+  are attributed to entries found in the folder searched, as pi prints them; what is left
+  out is counted under its own reason. pi keeps the part of an output it cut, unfiltered,
+  and hands a result back as it was when a handler throws: both were leaks.
+- A rule that denies covers what a folder it names holds, as an ignore file is read;
+  a rule that allows stays strict.
+- Bounded time is a property to test with growth, on the real function: rules of a project
+  that is not trusted (a rule is at most 4096 characters, and the matchers read a pattern
+  in pieces), a fetched page (no pattern looks further than a run no other match shares).
+  A bound alone does not bound the work when a file holds hundreds of rules.
+- A name handed to a child means what it means for the child: a tool of a server the
+  project redefines called the user's server there. A child gets no such tool.
+- What pi loads at its next start is the agent's code whether it is there yet or not: the
+  manifest and conventional folders of a project named as a package, a folder given to `-e`.
+- A redirect is another address. `web_fetch` followed one to another path or port under a
+  rule written for an address, and `/provider add` sent the key along with one.
+- What the user removed is the user's: `task apply` added back rules that allow, tools and
+  servers. Lists that loosen are left as the file has them; lists that tighten are extended.
+- A mutation never run proves nothing, and a rewrite leaves mutations behind. Round 8's 128
+  mutations were run at last: six survived (two guards with no scenario of their own, two
+  dead guards, two names). This round's rewrites left 17, then 7, then 2 mutations without
+  their line: the check for stale ones runs after each lot, before its commit.
+- The tests filled the disk: a run of the unit suite leaves hundreds of folders under
+  `/tmp`, a mutation pass one such run per mutation, some 33 000 folders an hour with
+  agents at work. Each run has a temporary directory of its own, removed when it ends
+  (`scripts/scratch.mjs`), and only a folder it made is ever removed.
+
+Known and still open:
+
+- `rm -f *.pem`, a pattern given to git (`git diff -- '*.pem'`) and `--option=*.pem` of a
+  program this does not know are refused on the text of the pattern where a rule covers
+  it: git matches a pattern over its own files, and so may the others.
+- A command line given to a program that is no shell (`ssh host '…'`, a pager) is not read
+  for the files it names. `case` written with an opening parenthesis is not read.
+- The rule a new installation has for `.env.*` covers `.env.example`; a folder named after
+  a secret hides what it holds. Which names the shipped rules cover is the user's decision.
+- In a repository that keeps Git LFS filters, a pager, a file-system monitor or a partial
+  clone, every git line is asked about (4 of 17 shapes of repository measured); in one that
+  signs commits, every git line that writes is, once a rule denies a command.
+- A child cannot use a server the project's `.pi/mcp.json` defines or redefines.
+- An allow rule of more than 4096 characters saved by an earlier "always allow" locks the
+  user's file down at its next start. A rule deeper than 64 directories is not followed
+  through links.
+- The look at a search result costs 0.3 to 1.5 ms an entry: 1000 names hold pi up to a
+  second and a half, and the handler does not yield. A result is checked for 1000 entries.
+- The judge of auto mode: each model has its own deadline, so a list of silent models
+  takes that many; its request options and replies with inline reasoning are as before.
+- `task apply -- --force` adds what a list that loosens lacks and keeps the user's entries;
+  in `settings.json`, which pi makes first, a `defaultTools` key deleted whole is added back.
+- A redirect that changes only the query is followed. `web_search` was not run against the
+  live engine since redirects are held to the address asked.
+- Not exercised by any reviewer: `/tree`, fork, `--continue` and `--resume` with a grant or
+  an approved plan; pi-gui; the terminal; the `files` family beyond what `copyTargets` got.
+- Round 8's open points stand (hooks of a writing git line, E5, pairs of git keys).
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -762,6 +872,18 @@ Known and still open:
 - For bash a `[` that no `]` closes before the next slash is the character itself (`[`, `[[`, `[a/b]`); `[]` and `[!]` are patterns that match nothing; braces bring a `[` and a `]` together, past a slash of another alternative (`[{x/,p}]i`).
 - The generator of the tests (`seed % n`) draws few distinct words from a small alphabet: there, every word up to a length is listed instead.
 - The notification of a background gate gives the exit of the `echo` that ends it: the last line of the log is the gate's.
+- A run of the tests leaves its folders under the temporary directory, and a mutation pass is one such run per mutation: 33 000 folders an hour filled `/tmp`. A run goes through `task` or `node scripts/scratch.mjs`, never `node --test` by itself.
+- `${NAME}` without quotes reached the analysis as an opening brace, and the line as one whose list of words cannot be read: a `$` in front of a brace opens a parameter.
+- bash makes two words of `'$'{a,b}`: the dollar is in quotes, the braces are a list.
+- A mutation whose line a later lot rewrote is found by `stale.mjs`, not by the tests: one commit of round 9 left 17 behind.
+- A work tree git added keeps its git directory in the repository it came from, with a file `gitdir` that names the `.git` of the work tree.
+- A JSON syntax error of V8 quotes ten characters on each side of where it stops: a key may be among them.
+- fetch follows a redirect and sends every header but `Authorization` on to another host.
+- pi keeps the part of an output it cut in `details.truncation.content`, and passes a result on unchanged when a handler of `tool_result` throws.
+- pi's grep prints a backslash of a name as a slash.
+- A generator that takes the remainder of a multiplied state repeats after a few draws.
+- An agent that fixes a lot in a work tree of its own leaves it uncommitted: its diff is applied with `git apply --3way` but for the list of mutations, which is merged by name, and the lot is run again here before its commit.
+- `date` before writing a time in the handover: an estimate drifted by three hours.
 
 ## Working on it
 
@@ -795,3 +917,8 @@ Known and still open:
 - A change to the classifier's call, or to anything a real provider may answer otherwise than the scripted one, is run through `task test:real`; what the real one requires becomes a term of the scripted judge (`test/fixtures/fake-provider.ts`).
 - A lot that changes what a shell line is asked about runs `task test:e2e` before it is committed, and holds the lines people write to "allowed" in `test/unasked-lines.test.ts`, with the rules a new installation has.
 - Which words bash reads a pattern in is `mayHoldAPattern` of `paths.ts`, nowhere a list of characters: its test compares it with both bash on every short word.
+- A run of the tests goes through `task` or `node scripts/scratch.mjs <command>`.
+- After each lot, before its commit: `stale.mjs` reports no mutation without its line.
+- A change to what a shell line is asked about runs `test/everyday-lines.test.ts`, the families it touches in full and `task test:e2e` before its commit; a line it makes ordinary is added to `test/fixtures/everyday-lines.ts`.
+- A folder is listed by the bytes of its names (`shared/folder-entries.ts`): a name that is no text is one the answer depends on.
+- A pattern run on text someone else writes (a page, a rule, a result) is timed at several sizes: growth, not one point.
