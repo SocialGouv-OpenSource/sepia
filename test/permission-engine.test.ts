@@ -601,6 +601,54 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 		assert.equal(action("bypass", readFile("gen/secret/out.txt"), env, ruleSet({ deny: ["read(**/secret)"] })), "allow");
 	});
 
+	it("counts a folder above a path whose name is no valid text: the text is not the name on disk, and nothing says no folder is there", () => {
+		const { env, workspace } = projectAt("code/app");
+		// A folder named in Latin-1, as an old archive leaves one, with a folder a rule covers inside.
+		const odd = Buffer.concat([Buffer.from(`${workspace}/Cl`), Buffer.from([0xe9]), Buffer.from("s")]);
+		mkdirSync(Buffer.concat([odd, Buffer.from("/kubeconfigs")]), { recursive: true });
+		writeFileSync(Buffer.concat([odd, Buffer.from("/kubeconfigs/prod.yaml")]), "x\n");
+		writeFileSync(Buffer.concat([odd, Buffer.from("/notes.md")]), "notes\n");
+		const asText = "Cl\uFFFDs";
+		for (const mode of MODES) {
+			assert.equal(action(mode, readFile(`${asText}/kubeconfigs/prod.yaml`), env, rules), "deny", `${mode}: read`);
+			assert.equal(action(mode, file("grep", `${asText}/kubeconfigs/prod.yaml`), env, rules), "deny", `${mode}: grep`);
+			assert.equal(action(mode, bash("cat $'Cl\\xe9s'/kubeconfigs/prod.yaml"), env, rules), "deny", `${mode}: cat`);
+		}
+		// Beside the covered folder, a file under the same name is the project's own.
+		assert.equal(action("bypass", readFile(`${asText}/notes.md`), env, rules), "allow");
+	});
+
+	it("counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one", () => {
+		const { env } = projectAt("code/app", { "deploy/kubeconfigs/prod.yaml": "x\n", "sub/.credentials/token.json": "x\n" });
+		for (const line of [
+			"ln -s deploy d && cat d/kubeconfigs/prod.yaml",
+			"ln -s sub d2 && cat d2/.credentials/token.json",
+			"ln -s deploy d; cat d/kubeconfigs/prod.yaml",
+			"mkdir -p x && cat x/kubeconfigs/y",
+			"ln -s deploy d && cat < d/kubeconfigs/prod.yaml",
+		]) {
+			for (const mode of MODES) assert.equal(action(mode, bash(line), env, rules), "deny", `${mode}: ${line}`);
+		}
+		// Behind a command that only reads, nothing was made: the text of a script still names no folder.
+		for (const line of ["cat README.md && sed -n '/.env/p' Dockerfile", "ls; awk '/.env/ {print FILENAME}' Dockerfile"]) assert.equal(action("bypass", bash(line), env, rules), "allow", line);
+		// Another call of the same message that may change the files: the folder may be there by the time this one runs.
+		assert.equal(action("bypass", readFile("d/kubeconfigs/prod.yaml"), { ...env, foldersMayAppear: true }, rules), "deny");
+		assert.equal(action("bypass", readFile("d/kubeconfigs/prod.yaml"), env, rules), "allow");
+	});
+
+	it("is seen by a shell line where it asks, as where it denies: the files the line names are tried against it", () => {
+		const { env } = projectAt("code/app", { "greffons/plugin.js": "x\n", "notes/a.txt": "x\n", "payload.js": "x\n" });
+		const asking = ruleSet({ ask: ["edit(greffons/**)", "read(notes/**)"] });
+		for (const line of ["cp payload.js greffons/plugin.js", "touch greffons/new.js", "mkdir -p greffons/sub", "mv payload.js greffons/"]) {
+			assert.equal(action("acceptEdits", bash(line), env, asking), "ask", line);
+		}
+		assert.equal(action("default", bash("cat notes/a.txt"), env, asking), "ask");
+		assert.equal(action("acceptEdits", bash("cp payload.js lib.js"), env, asking), "allow");
+		assert.equal(action("default", bash("cat README.md"), env, asking), "allow");
+		// In bypass nothing is asked: only the rules that deny remain.
+		assert.equal(action("bypass", bash("touch greffons/new.js"), env, asking), "allow");
+	});
+
 	it("counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it", () => {
 		const { env } = projectAt("code/app");
 		const onWriting = ruleSet({ deny: ["edit(**/secret)"] });

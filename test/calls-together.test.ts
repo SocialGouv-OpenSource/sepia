@@ -66,3 +66,24 @@ describe("a call that needs an answer, behind one of the same message that was l
 		assert.equal(after.asked, true);
 	});
 });
+
+describe("a call decided with another of the same message that may change the files", () => {
+	it("is held to a rule on a name for a folder that is not there yet: the other call may have made it, or a link to it, by the time this one runs", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/*kubeconfig*)"] }) });
+		files(project, { "deploy/kubeconfigs/prod.yaml": "KUBE\n", "notes.txt": "notes\n" });
+		const loaded = await load(project, "bypass");
+		// The link is not there when both calls are decided; it is by the time the second runs.
+		const [link, read] = await together(loaded, [["bash", { command: "ln -s deploy d" }], ["read", { path: "d/kubeconfigs/prod.yaml" }]]);
+		assert.equal(link.refused, undefined);
+		assert.match(read.refused ?? "", /Denied by rule read\(\*\*\/\*kubeconfig\*\)/);
+		const [, cat] = await together(loaded, [["bash", { command: "ln -s deploy d" }], ["bash", { command: "cat d/kubeconfigs/prod.yaml" }]]);
+		assert.match(cat.refused ?? "", /Denied by rule/);
+		// Behind a call that changes nothing, and alone, a folder that is not there holds nothing to read.
+		const [, behindARead] = await together(loaded, [["read", { path: "notes.txt" }], ["read", { path: "d/kubeconfigs/prod.yaml" }]]);
+		assert.equal(behindARead.refused, undefined);
+		const [alone] = await together(loaded, [["read", { path: "d/kubeconfigs/prod.yaml" }]]);
+		assert.equal(alone.refused, undefined);
+	});
+});
+

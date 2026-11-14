@@ -188,6 +188,11 @@ export interface PathContext {
 	 * alone when they are not given.
 	 */
 	workspaceRoots?: readonly string[];
+	/**
+	 * Another call decided with this one, and not run yet, may change the files: a folder that
+	 * is not there now may be there by the time this one runs.
+	 */
+	foldersMayAppear?: boolean;
 }
 
 const SPELLINGS_TTL_MS = 2000;
@@ -291,6 +296,9 @@ function rootOf(spelling: string, roots: readonly string[]): string {
  * that loops, a folder that may not be entered) counts as one: nothing says it is not.
  */
 function isDirectory(place: string): boolean {
+	// A name that is no valid text reaches this code with U+FFFD in the place of its bytes: the
+	// text is not the name on disk, and nothing says no folder is there.
+	if (place.includes("\uFFFD")) return true;
 	try {
 		return statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;
 	} catch {
@@ -326,7 +334,7 @@ export function pathRuleMatches(pattern: string, location: Target, context: Path
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
 	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
 	const roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
-	const isThere = location.makesFolders === true ? () => true : isDirectory;
+	const isThere = location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory;
 	// What the kernel reaches below its root. A spelling that ends the same way is the same
 	// path written through a link above that root: its root is where that ending starts.
 	const below = physical?.slice(rootOf(physical, roots).length);

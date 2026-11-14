@@ -149,6 +149,23 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 		}
 	});
 
+	it("do not come back for a file below a folder a rule covers by its name, when a folder above it is named with bytes that are no valid UTF-8", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, { "src/app.ts": "// STRIPE_KEY is read from the environment\n" });
+		// A folder named in Latin-1, as an old archive leaves one: the rules are handed its name as text, which is not the name on disk.
+		put(project, [latin1("Cl\xe9s"), "kubeconfigs", "prod.yaml"], `${SECRET}\n`);
+		put(project, [latin1("Cl\xe9s"), ".credentials", "token.json"], `${SECRET}\n`);
+		put(project, [latin1("Cl\xe9s"), "notes.md"], "STRIPE_KEY is in the vault\n");
+		for (const mode of ["default", "plan", "bypass"]) {
+			const found = await grep(await load(project, mode), project, { pattern: "STRIPE_KEY" });
+			assert.match(found.raw, /kubeconfigs\/prod\.yaml:1: STRIPE_KEY=sk_live_CANARY/, "pi's grep itself finds the file: the filter is what keeps it back");
+			assert.doesNotMatch(found.returned, /sk_live_CANARY/, mode);
+			assert.match(found.returned, /src\/app\.ts/, mode);
+			assert.match(found.returned, /notes\.md/, `${mode}: a file beside the covered folders comes back`);
+		}
+	});
+
 	it("do not come back when the name holds a line break and its first line names another entry", async () => {
 		const { project, agentDir } = place();
 		files(agentDir, { "claw/permissions.json": rules });

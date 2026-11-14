@@ -44,7 +44,7 @@ import {
 	withItsScripts,
 } from "./bash-analysis.ts";
 import { namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
-import { expandWord, isInside, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, shellPath, shellPaths } from "./paths.ts";
+import { expandWord, isInside, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, placeOf, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
 	FAMILIES_ALWAYS_ALLOW_OFFERS as PREFIX_RULE_OK,
@@ -76,6 +76,8 @@ export interface EngineEnv extends PathContext {
 	protectedPaths: readonly string[];
 	/** Path globs the agent's configuration names: the code it loads or starts. Their modification always needs the user too. */
 	namedPaths?: readonly string[];
+	/** Another call decided with this one, and not run yet, may change the files: see `PathContext`. */
+	foldersMayAppear?: boolean;
 }
 
 export interface ToolMeta {
@@ -190,7 +192,12 @@ const MAX_DIRECTORIES = 16;
  */
 function locations(arg: string, cwd: string, home: string, pattern: boolean, hidden = false, unlisted?: () => void, asWritten = true): Location[] {
 	// Every place the word may name: a tilde at its start has more than one reading.
-	const places = (word: string): Location[] => (shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => ({ lexical: path.resolve(written), physical: physicalPath(written) }));
+	const places = (word: string): Location[] =>
+		(shellPaths(word, cwd, home) ?? [shellPath(word, cwd, home)]).map((written) => {
+			// One walk says where the word leads and whether it goes on below a place only its opener knows.
+			const place = placeOf(written, { cwd });
+			return place.left === "descriptor" ? { lexical: path.resolve(written), physical: undefined, unnamed: true } : { lexical: path.resolve(written), physical: place.physical };
+		});
 	if (!pattern || !mayHoldAPattern(arg)) return places(arg);
 	const expanded = expandWord(arg, cwd, home, hidden);
 	if (expanded === undefined) {
@@ -283,14 +290,19 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
 		if (known.length >= MAX_DIRECTORIES) unknown = true;
 		else known.push(place);
 	};
+	// A directory the line goes to and this cannot name (a descriptor that is a folder, a path too long to follow): the line runs somewhere unknown from there.
+	const reachOrUnknown = (place: string | undefined) => {
+		if (place === undefined) unknown = true;
+		else reach(place);
+	};
 	const add = (target: string) => {
 		// A tilde bash turns into a directory this cannot name leads nowhere here: the line is then asked about as a whole.
-		for (const from of [...known]) for (const place of shellPaths(target, from, env.home) ?? []) reach(physicalPath(place));
+		for (const from of [...known]) for (const place of shellPaths(target, from, env.home) ?? []) reachOrUnknown(physicalPath(place));
 		for (const from of [...logical]) {
 			for (const place of shellPaths(target, from, env.home) ?? []) {
 				const textual = path.resolve(place);
 				if (!logical.includes(textual) && logical.length < MAX_DIRECTORIES) logical.push(textual);
-				reach(physicalPath(textual));
+				reachOrUnknown(physicalPath(textual));
 			}
 		}
 	};
@@ -795,6 +807,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const walked = { entries: 0 };
 	// Whether every command so far only read: nothing on the line can then have made a file by the time the next one runs.
 	let onlyReadSoFar = true;
+	// The first command of the line that may change the files, once one has.
+	let firstChange: number | undefined;
 	const segments = lineSegments.map((words, index): SegmentFacts => {
 		// A pattern is the names it stands for in the directory the command runs in: on a line
 		// that goes somewhere else first, those are not the names listed from here.
@@ -813,28 +827,38 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// A program of the table that only reads opens what it is given and matches nothing by
 		// itself: a pattern without a match names no file for it, unless a command before it on
 		// the line may have made one. git matches a pattern over its own files.
+		// Whether a command before this one may have changed the files by the time this one runs.
+		const changedSoFar = !onlyReadSoFar;
 		const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);
 		if (!(known && !descends) && !analysis.conditions[index]) onlyReadSoFar = false;
 		const handed = handedTo[index];
 		// What a copy told to follow links takes besides what its words name, and where the text of a link `ln` makes leads from the folder of the link.
+		// A command before this one may have made a folder, or a link to one, by the time this one
+		// runs: for a rule on a name, a folder above a path then counts whether it is there or not.
+		const byThen = (places: Location[]): Location[] => (changedSoFar ? places.map((place) => ({ ...place, makesFolders: true })) : places);
+		if (changedSoFar && firstChange === undefined) firstChange = index - 1;
 		const followed = reachedByAFollowingCopy(judged, directories.known, env.home, walked);
 		if (followed.unknown) unlistedTree = true;
 		const transfer = transferOf(judged, everywhere);
+		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
+		const linked = linkTargetPlaces(judged, directories.known, env.home);
 		return {
 			words,
 			run,
 			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : []), ...everywhere(handed, () => false), ...followed.places, ...linkTargetPlaces(judged, directories.known, env.home)],
-			transfer: transfer === undefined ? undefined : { sources: [...transfer.sources, ...followed.places], destination: transfer.destination },
+			paths: byThen([...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : []), ...everywhere(handed, () => false), ...followed.places, ...linked]),
+			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to. The
 	// target of a redirection is not marked by the analysis: a pattern in it is taken for one.
 	const targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);
-	const redirected = everywhere(targets, mayHoldAPattern);
+	// A redirection is not told from the command it stands with: on a line where a command before the last may change the files, the folders above its target may be made by then.
+	const redirectedAfterAChange = firstChange !== undefined && firstChange < lineSegments.length - 1;
+	const redirected = everywhere(targets, mayHoldAPattern).map((place) => (redirectedAfterAChange ? { ...place, makesFolders: true } : place));
 	// The values of an array literal: none is a command, bash expands the patterns among them, and
 	// a later command of the line may be handed any of them. A pattern without a match is a text.
 	const values = analysis.arrays.flat().filter((value) => value !== "");
@@ -848,6 +872,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// A git line that does more than read opens what the configuration of its repository names for
 	// it: the template of a message, a remote that is a path. They are files of the line.
 	const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ? directories.known.map((directory) => whatAWritingGitLineReads(directory, env.home)) : [];
+	// Every place the line names, whoever names it: its commands, its redirections, the values of its arrays, what git reads for it.
+	const paths = [...segments.flatMap((segment) => segment.paths), ...redirected, ...listed, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))];
 	return {
 		segments,
 		opaque: analysis.opaque,
@@ -856,7 +882,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		relative: [...relativeArguments, ...targets.flatMap(fromWhereItRuns)],
 		relativePatterns: [...relativeArguments.filter(isPattern), ...targets.flatMap(fromWhereItRuns).filter(mayHoldAPattern)],
 		transfers: segments.flatMap((segment) => (segment.transfer === undefined ? [] : [segment.transfer])),
-		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...listed, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],
+		paths,
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
 		// not be what was judged. They are allowed only as a line of their own.
@@ -866,12 +892,9 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
-		// A word that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads where only that process knows.
-		unknownPlace:
-			leadsToAnUnknownPlace(analysis, env) ||
-			[...mentioned, ...values].some((word) =>
-				directories.known.some((directory) => (shellPaths(word, directory, env.home) ?? []).some((written) => leftToItsOpener(written, { cwd: directory }) === "descriptor")),
-			),
+		// A path of the line that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads
+		// where only that process knows: whichever way the line names it, as a word, a part of one, or what it feeds a program.
+		unknownPlace: leadsToAnUnknownPlace(analysis, env) || paths.some((place) => place.unnamed === true),
 		unlistedPattern,
 		unlistedTree,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
@@ -1093,7 +1116,8 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 		}
 	}
 
-	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask);
+	// A rule that asks on a path sees the files a shell line names, as one that denies does.
+	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask) ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);
 	if (asked && !(mode === "plan" && mutating)) return { action: "ask", reason: `Matches ask rule ${asked.raw}` };
 
 	if (mode === "plan" && mutating) return planRefusal;

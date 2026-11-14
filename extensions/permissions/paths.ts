@@ -18,8 +18,12 @@ import { fileURLToPath } from "node:url";
 /** The characters pi turns into a plain space (UNICODE_SPACES in pi's utils/paths.ts). */
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 const NARROW_NO_BREAK_SPACE = "\u202F";
-/** Longer paths are not resolved: the kernel refuses them, and walking them is slow. */
-const MAX_PATH_BYTES = 4096;
+/**
+ * Longer paths are not resolved: the kernel refuses them, and walking them is slow. The kernel
+ * measures the path a program is given, which for a relative word is the word alone: joined to
+ * its directory it may be twice as long, and is still followed.
+ */
+const MAX_PATH_BYTES = 2 * 4096;
 const MAX_LINK_HOPS = 40;
 
 /**
@@ -97,9 +101,27 @@ export function shellPaths(word: string, cwd: string, home: string): string[] | 
  * alone: what a descriptor stands for is what the line opened it on.
  */
 export function leftToItsOpener(absolute: string, opener: Opener = {}): { directory: string } | "descriptor" | undefined {
+	return placeOf(absolute, opener).left;
+}
+
+/** A path followed for its opener, in one walk: the place it reaches, and what it leaves to that opener. */
+export function placeOf(absolute: string, opener: Opener = {}): { physical: string | undefined; left: { directory: string } | "descriptor" | undefined } {
 	const noted: Noted = {};
-	follow(absolute, opener, noted);
-	return noted.left;
+	const physical = follow(absolute, opener, noted);
+	return { physical, left: noted.left };
+}
+
+/**
+ * Whether what follows an entry of a process in /proc goes on below a place only that process
+ * knows: a descriptor that is a folder (`fd/3/x`), a file it has mapped, or the directory, the
+ * root or a descriptor of one of its threads. A descriptor named alone is what the line opened
+ * it on, and the plain files of a process (`status`, `net/dev`) lead nowhere else.
+ */
+function goesOnBelowAPlaceOfItsOwn(entry: string | undefined, below: readonly string[]): boolean {
+	if (entry === "fd" || entry === "map_files") return below.length > 1;
+	if (entry !== "task") return false;
+	const of = below[1];
+	return of === "cwd" || of === "root" || ((of === "fd" || of === "map_files") && below.length > 3);
 }
 
 /** The paths a word may name as bash writes them, a tilde at its start replaced, before any step of them is followed. */
@@ -182,6 +204,12 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 		const candidate = path.join(reached, segment);
 		if (opener.self !== true && OWN_TO_EACH_PROCESS.has(candidate)) {
 			while (pending[0] === "" || pending[0] === ".") pending.shift();
+			// Two dots lead back to /proc, as from any folder: what follows is read from there.
+			if (pending[0] === "..") {
+				pending.shift();
+				reached = path.dirname(candidate);
+				continue;
+			}
 			const entry = pending.shift();
 			// A standard stream named as such is what the redirections of the line make it: a stream of the program, no folder and nothing of the project.
 			if (entry === "fd" && STANDARD_STREAMS.has(pending.join(path.sep))) return `${candidate}/fd/${pending[0]}`;
@@ -189,9 +217,9 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 			const base = entry === "root" ? path.sep : entry === "cwd" ? opener.cwd : undefined;
 			if (base === undefined) {
 				// A descriptor or a file of the process named alone is what the line made it; what goes on below one is a place of the opener's.
-				const below = pending.slice(entry === "fd" ? 1 : 0).filter((part) => part !== "" && part !== ".");
+				const below = pending.filter((part) => part !== "" && part !== ".");
 				if (entry === "cwd") noted.left = { directory: pending.join(path.sep) };
-				else if (below.length > 0) noted.left = "descriptor";
+				else if (goesOnBelowAPlaceOfItsOwn(entry, below)) noted.left = "descriptor";
 				return undefined;
 			}
 			// What follows is kept as written: two dots are taken after the links, by whoever resolves it.
@@ -318,6 +346,8 @@ export interface Location {
 	lexical: string;
 	/** Absolute path the kernel reaches, or undefined when it cannot be determined. */
 	physical: string | undefined;
+	/** The path goes on below a place only its opener knows (a descriptor that is a folder): no rule can be tried against where it leads. */
+	unnamed?: true;
 }
 
 /** The location of a path pi itself opens, for its own file tools: this very process follows it. */

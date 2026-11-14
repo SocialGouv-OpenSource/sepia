@@ -978,7 +978,9 @@ export default function (pi: ExtensionAPI) {
 		// A subagent follows its caller: if the user's session has moved to a stricter mode
 		// since this agent started, the stricter one applies.
 		const active = isSubagent() ? stricterMode(mode, followedMode()) : mode;
-		const env = engineEnv(ctx);
+		// A call decided while another that may change the files has not run yet: a folder, or a
+		// link to one, may be there by the time this one runs.
+		const env = { ...engineEnv(ctx), foldersMayAppear: [...inFlight.values()].some((other) => other.change !== "nothing") };
 		const decision = decide(active, call, meta, rules(), env);
 		if (decision.action === "deny") return { block: true, reason: decision.reason };
 

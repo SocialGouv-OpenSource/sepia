@@ -987,8 +987,8 @@
 	{
 		"name": "an ask rule is not looked for in disguise",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? mayRun(rules.ask);",
-		"replace": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\");",
+		"find": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? mayRun(rules.ask) ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
+		"replace": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
 		"expect": "is asked as its ask rule says, whatever stands in front of it"
 	},
 	{
@@ -2063,7 +2063,7 @@
 	{
 		"name": "a cd is followed as the kernel would only, not as bash reads its text",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\treach(physicalPath(textual));\n",
+		"find": "\t\t\t\treachOrUnknown(physicalPath(textual));\n",
 		"replace": "",
 		"expect": "is where bash's cd leads, which takes `..` off the text of the path, and where the kernel would"
 	},
@@ -2639,8 +2639,8 @@
 	{
 		"name": "a word that leads to a place this cannot name is judged as written",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tleadsToAnUnknownPlace(analysis, env) ||\n",
-		"replace": "\t\t\tfalse ||\n",
+		"find": "unknownPlace: leadsToAnUnknownPlace(analysis, env) ||",
+		"replace": "unknownPlace: false ||",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -3950,8 +3950,8 @@
 	{
 		"name": "what its configuration makes a git line read is no file of the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],",
-		"replace": "],",
+		"find": ", ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))];",
+		"replace": "];",
 		"expect": "holds the file a key makes such a line read to the rules on paths"
 	},
 	{
@@ -5016,8 +5016,8 @@
 	{
 		"name": "a pattern without a match is a file for a program that only opens what it is given",
 		"file": "extensions/permissions/engine.ts",
-		"find": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven),",
-		"replace": "paths: [...everywhere(named, isPattern, true),",
+		"find": "paths: byThen([...everywhere(named, isPattern, !opensOnlyWhatItIsGiven),",
+		"replace": "paths: byThen([...everywhere(named, isPattern, true),",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -6526,7 +6526,7 @@
 	{
 		"name": "a folder above a path counts whether it is there or not",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tconst isThere = location.makesFolders === true ? () => true : isDirectory;",
+		"find": "\tconst isThere = location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory;",
 		"replace": "\tconst isThere = () => true;",
 		"expect": "takes a folder above a path for one only where a folder is",
 		"tests": [
@@ -8336,8 +8336,8 @@
 	{
 		"name": "what a link of a tree leads to is no place a following copy takes from",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...followed.places, ...linkTargetPlaces(",
-		"replace": ", ...linkTargetPlaces(",
+		"find": ", ...followed.places, ...linked]),",
+		"replace": ", ...linked]),",
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8346,8 +8346,8 @@
 	{
 		"name": "what a link of a tree leads to is no source of a following copy",
 		"file": "extensions/permissions/engine.ts",
-		"find": "{ sources: [...transfer.sources, ...followed.places], destination: transfer.destination }",
-		"replace": "transfer",
+		"find": "{ sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination }",
+		"replace": "{ sources: [...transfer.sources, ...linked], destination: transfer.destination }",
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8396,8 +8396,8 @@
 	{
 		"name": "the target of a link is read from where the command runs only",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...linkTargetPlaces(judged, directories.known, env.home)]",
-		"replace": "]",
+		"find": ", ...followed.places, ...linked]),",
+		"replace": ", ...followed.places]),",
 		"expect": "reads the target of a symbolic link from the folder of the link",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8494,19 +8494,9 @@
 		]
 	},
 	{
-		"name": "a word that goes on below a descriptor leads to a place that is known",
-		"file": "extensions/permissions/engine.ts",
-		"find": "leftToItsOpener(written, { cwd: directory }) === \"descriptor\"",
-		"replace": "false",
-		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
-		"tests": [
-			"test/paths.test.ts"
-		]
-	},
-	{
 		"name": "what goes on below a descriptor is left to nobody",
 		"file": "extensions/permissions/paths.ts",
-		"find": "else if (below.length > 0) noted.left = \"descriptor\";",
+		"find": "else if (goesOnBelowAPlaceOfItsOwn(entry, below)) noted.left = \"descriptor\";",
 		"replace": "",
 		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
 		"tests": [
@@ -8516,7 +8506,7 @@
 	{
 		"name": "a descriptor named alone is a place only its opener knows",
 		"file": "extensions/permissions/paths.ts",
-		"find": "else if (below.length > 0) noted.left = \"descriptor\";",
+		"find": "else if (goesOnBelowAPlaceOfItsOwn(entry, below)) noted.left = \"descriptor\";",
 		"replace": "else noted.left = \"descriptor\";",
 		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
 		"tests": [
@@ -8526,18 +8516,8 @@
 	{
 		"name": "the number of a descriptor counts as what goes on below it",
 		"file": "extensions/permissions/paths.ts",
-		"find": "const below = pending.slice(entry === \"fd\" ? 1 : 0)",
-		"replace": "const below = pending.slice(0)",
-		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
-		"tests": [
-			"test/paths.test.ts"
-		]
-	},
-	{
-		"name": "the values of an array are not looked at for a path below a descriptor",
-		"file": "extensions/permissions/engine.ts",
-		"find": "[...mentioned, ...values].some((word) =>",
-		"replace": "[...mentioned].some((word) =>",
+		"find": "if (entry === \"fd\" || entry === \"map_files\") return below.length > 1;",
+		"replace": "if (entry === \"fd\" || entry === \"map_files\") return below.length > 0;",
 		"expect": "is asked about in every mode where it goes on below a descriptor: the folder a redirection opened may hold a file a rule hides",
 		"tests": [
 			"test/paths.test.ts"
@@ -8551,6 +8531,166 @@
 		"expect": "has process ids of its own: no process of the machine is seen from it, and what a line leaves running ends with it",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a folder whose name is no valid text is not there",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (place.includes(\"\\uFFFD\")) return true;\n",
+		"replace": "",
+		"expect": "counts a folder above a path whose name is no valid text: the text is not the name on disk, and nothing says no folder is there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder whose name is no valid text is not there for the filter of a search",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (place.includes(\"\\uFFFD\")) return true;\n",
+		"replace": "",
+		"expect": "do not come back for a file below a folder a rule covers by its name, when a folder above it is named with bytes that are no valid UTF-8",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "what a command before this one may have made is not there",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(changedSoFar ? places.map((place) => ({ ...place, makesFolders: true })) : places)",
+		"replace": "places",
+		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder counts as made by then behind a command that only reads",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst changedSoFar = !onlyReadSoFar;\n",
+		"replace": "\t\tconst changedSoFar = true;\n",
+		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the folders above the target of a redirection are the ones that are there, whatever the line made",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(redirectedAfterAChange ? { ...place, makesFolders: true } : place)",
+		"replace": "place",
+		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder another call of the message may make is not there",
+		"file": "extensions/permissions/rules.ts",
+		"find": "location.makesFolders === true || context.foldersMayAppear === true ? () => true : isDirectory",
+		"replace": "location.makesFolders === true ? () => true : isDirectory",
+		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a call behind one that may change the files is judged on the folders that are there",
+		"file": "extensions/permissions/index.ts",
+		"find": "foldersMayAppear: [...inFlight.values()].some((other) => other.change !== \"nothing\")",
+		"replace": "foldersMayAppear: false",
+		"expect": "is held to a rule on a name for a folder that is not there yet: the other call may have made it, or a link to it, by the time this one runs",
+		"tests": [
+			"test/calls-together.test.ts"
+		]
+	},
+	{
+		"name": "a place below a descriptor is a place like another, whoever names it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return place.left === \"descriptor\" ? { lexical: path.resolve(written), physical: undefined, unnamed: true } : { lexical: path.resolve(written), physical: place.physical };",
+		"replace": "return { lexical: path.resolve(written), physical: place.physical };",
+		"expect": "is asked about whichever way the line names it: as a part of a word, as an address, or as what the line feeds a program",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a place of the line that has no name leaves the line where it is known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "|| paths.some((place) => place.unnamed === true),",
+		"replace": "|| false,",
+		"expect": "is asked about whichever way the line names it: as a part of a word, as an address, or as what the line feeds a program",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a directory the line goes to and this cannot name is no directory it goes to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (place === undefined) unknown = true;\n\t\telse reach(place);\n",
+		"replace": "\t\treach(place);\n",
+		"expect": "makes the directory unknown where the line goes into a descriptor: what follows is judged as from anywhere",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "whatever stands below an entry of a process leads elsewhere",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\tif (entry !== \"task\") return false;\n",
+		"replace": "\tif (entry !== \"task\") return below.length > 0;\n",
+		"expect": "takes the plain files of a process for what they are, and two dots after /proc/self for the way back to /proc",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "the directory, the root and the descriptors of a thread lead nowhere else",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\treturn of === \"cwd\" || of === \"root\" || ((of === \"fd\" || of === \"map_files\") && below.length > 3);\n",
+		"replace": "\treturn false;\n",
+		"expect": "takes the plain files of a process for what they are, and two dots after /proc/self for the way back to /proc",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "two dots after /proc/self are an entry of the process",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\t\tif (pending[0] === \"..\") {\n\t\t\t\tpending.shift();\n\t\t\t\treached = path.dirname(candidate);\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "takes the plain files of a process for what they are, and two dots after /proc/self for the way back to /proc",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a relative word is measured with the directory it is joined to",
+		"file": "extensions/permissions/paths.ts",
+		"find": "const MAX_PATH_BYTES = 2 * 4096;",
+		"replace": "const MAX_PATH_BYTES = 4096;",
+		"expect": "is followed as the kernel follows it: padded up to what the kernel takes, a word through a link is still the file the link leads to",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "what a symbolic link is made to gets no other name by it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination }",
+		"replace": "transfer === undefined ? undefined : { sources: [...transfer.sources, ...followed.places], destination: transfer.destination }",
+		"expect": "refuses a link the line makes to a folder above the files of a rule, as it refuses to move that folder: the files would be read under another name",
+		"tests": [
+			"test/paths.test.ts"
+		]
+	},
+	{
+		"name": "a rule that asks on a path does not see a shell line",
+		"file": "extensions/permissions/engine.ts",
+		"find": " ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
+		"replace": ";",
+		"expect": "is seen by a shell line where it asks, as where it denies: the files the line names are tried against it",
+		"tests": [
+			"test/permission-engine.test.ts"
 		]
 	}
 ]

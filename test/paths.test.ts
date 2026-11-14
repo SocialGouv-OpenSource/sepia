@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { decide } from "../extensions/permissions/engine.ts";
-import { expandWord, locate, physicalPath, shellPaths } from "../extensions/permissions/paths.ts";
+import { expandWord, leftToItsOpener, locate, physicalPath, shellPaths } from "../extensions/permissions/paths.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
 
 type Mode = "plan" | "default" | "acceptEdits" | "bypass";
@@ -169,6 +169,45 @@ describe("a path that goes through what only the process that opens it knows", (
 		assert.equal(line("bypass", "cd deploy && cat /proc/self/cwd/notes.txt", dir, home), "allow");
 	});
 
+	it("is asked about whichever way the line names it: as a part of a word, as an address, or as what the line feeds a program", () => {
+		const { dir, home } = project();
+		for (const command of [
+			"dd if=/dev/fd/3/secrets/token.txt 3<deploy status=none",
+			"xargs -a/dev/fd/3/secrets/token.txt echo 3<deploy",
+			"curl -s file:///dev/fd/3/secrets/token.txt 3<deploy",
+			"xargs cat 3<deploy <<< /dev/fd/3/secrets/token.txt",
+			"printf '/dev/%s/3/secrets/token.txt' fd | xargs cat 3<deploy",
+			"exec 3<deploy; dd if=/dev/fd/3/secrets/token.txt status=none",
+		]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.notEqual(line(mode, command, dir, home), "allow", `${mode}: ${command}`);
+			assert.equal(line("bypass", command, dir, home), "ask", command);
+		}
+	});
+
+	it("makes the directory unknown where the line goes into a descriptor: what follows is judged as from anywhere", () => {
+		const { dir, home } = project();
+		for (const command of ["cd /dev/fd/3 3<deploy && cat secrets/token.txt", "cd /proc/self/fd/3 3<deploy; cat secrets/token.txt", "pushd /dev/fd/3 3<deploy && cat secrets/token.txt"]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.notEqual(line(mode, command, dir, home), "allow", `${mode}: ${command}`);
+			assert.equal(line("bypass", command, dir, home), "ask", command);
+		}
+		// A directory that is known stays known.
+		assert.equal(line("bypass", "cd deploy && cat notes.txt", dir, home), "allow");
+	});
+
+	it("takes the plain files of a process for what they are, and two dots after /proc/self for the way back to /proc", () => {
+		const { dir, home } = project();
+		for (const file of ["/proc/self/status", "/proc/self/net/dev", "/proc/self/attr/current", "/proc/self/mounts", "/proc/thread-self/stat", "/proc/self/task/1/status", "/proc/self/fd/3", "/proc/self/map_files"]) {
+			assert.equal(leftToItsOpener(file), undefined, file);
+			assert.equal(line("bypass", `cat ${file}`, dir, home), "allow", file);
+		}
+		for (const below of ["/proc/self/fd/3/x", "/proc/self/map_files/400000-401000/x", "/proc/self/task/1/cwd", "/proc/self/task/1/root/etc", "/proc/self/task/1/fd/3/x"]) assert.equal(leftToItsOpener(below), "descriptor", below);
+		// `/proc/self/..` is /proc: the path behind it is the one it writes, and a rule that hides the file still does.
+		for (const written of ["/proc/self/../self/cwd/deploy/secrets/token.txt", "/proc/thread-self/../self/cwd/deploy/secrets/token.txt", "/proc/self/./../self/cwd/deploy/secrets/token.txt"]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.equal(line(mode, `cat ${written}`, dir, home), "deny", `${mode}: ${written}`);
+		}
+		assert.equal(physicalPath("/proc/self/../cpuinfo"), "/proc/cpuinfo");
+	});
+
 	it("leaves the rest of /proc what it is for every process: a plain file, the entry of a process by its number", () => {
 		assert.equal(physicalPath("/proc/cpuinfo"), "/proc/cpuinfo");
 		assert.equal(physicalPath("/proc/sys/kernel/ostype"), "/proc/sys/kernel/ostype");
@@ -186,5 +225,27 @@ describe("a path of pi's own file tools that goes through /proc", () => {
 			assert.equal(action("bypass", { toolName: "read", input: { path: "through/deploy/secrets/token.txt" } }, dir, home), "deny");
 			assert.equal(action("plan", { toolName: "read", input: { path: "/proc/self/cwd/README.md" } }, dir, home), "allow");
 		});
+	});
+});
+
+describe("a relative word that is long, and a link the line makes", () => {
+	it("is followed as the kernel follows it: padded up to what the kernel takes, a word through a link is still the file the link leads to", () => {
+		const { dir, home } = project();
+		symlinkSync("deploy/secrets", path.join(dir, "k"));
+		// The word alone is under the kernel's 4096 bytes; joined to the directory of the line it is over them.
+		const padded = `${"./".repeat(2040)}k/token.txt`;
+		assert.ok(Buffer.byteLength(padded) < 4096 && Buffer.byteLength(path.join(dir, padded)) + 2 * 2040 > 4096);
+		assert.equal(line("bypass", "cat k/token.txt", dir, home), "deny");
+		for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.equal(line(mode, `cat ${padded}`, dir, home), "deny", mode);
+	});
+
+	it("refuses a link the line makes to a folder above the files of a rule, as it refuses to move that folder: the files would be read under another name", () => {
+		const { dir, home } = project();
+		for (const command of ["ln -s ~ h && cat h/.ssh/id_rsa", "ln -s ~ h", `ln -s ${home} h; cat h/.ssh/id_rsa`, "ln -s deploy d && cat d/secrets/token.txt", "ln -sf deploy d", "ln -s -t . ../project/deploy", "mkdir l && ln -s ../deploy l/d"]) {
+			for (const mode of ["plan", "default", "acceptEdits", "bypass"] as const) assert.equal(line(mode, command, dir, home), "deny", `${mode}: ${command}`);
+		}
+		// A link to a folder no rule lies below, and to a file, is a link like another.
+		mkdirSync(path.join(dir, "src"));
+		for (const command of ["ln -s src s", "ln -s deploy/notes.txt n", "ln -s ../project/src s2"]) assert.equal(line("bypass", command, dir, home), "allow", command);
 	});
 });
