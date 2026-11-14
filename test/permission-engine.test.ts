@@ -600,6 +600,22 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 		// A read makes nothing: next to it, the same path is no folder of the rule.
 		assert.equal(action("bypass", readFile("gen/secret/out.txt"), env, ruleSet({ deny: ["read(**/secret)"] })), "allow");
 	});
+
+	it("counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it", () => {
+		const { env } = projectAt("code/app");
+		const onWriting = ruleSet({ deny: ["edit(**/secret)"] });
+		// A program that writes where it is told makes the folders on the way.
+		for (const line of ["mkdir -p gen/secret/sub", "install -D README.md gen/secret/out.txt", "mkdir -p gen/secret/sub && cp README.md gen/secret/sub/out.txt", "mkdir -p gen/secret/sub; echo x > gen/secret/sub/out.txt"]) {
+			for (const mode of MODES) assert.equal(action(mode, bash(line), env, onWriting), "deny", `${mode}: ${line}`);
+		}
+		// Beside that folder, the same lines are the project's own.
+		for (const line of ["mkdir -p gen/public/sub", "install -D README.md gen/public/out.txt"]) assert.equal(action("bypass", bash(line), env, onWriting), "allow", line);
+		// A line that only reads makes nothing: a folder that is not there holds nothing the rule protects.
+		assert.equal(action("bypass", bash("cat gen/secret/out.txt"), env, onWriting), "allow");
+		// A rule on reading hides what is there: the folder a line would make holds nothing yet, and the text of a script names none.
+		const onReading = ruleSet({ deny: ["read(**/secret)"] });
+		for (const line of ["mkdir -p gen/secret/sub", "perl -pi -e 's/secret/public/g' Makefile"]) assert.equal(action("bypass", bash(line), env, onReading), "allow", line);
+	});
 });
 
 describe("the rules of a project that is not trusted, each as long as a rule may be and as many as its file holds", () => {

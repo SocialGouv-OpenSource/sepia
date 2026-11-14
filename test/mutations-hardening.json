@@ -6676,5 +6676,25 @@
 		"tests": [
 			"test/own-credentials.test.ts"
 		]
+	},
+	{
+		"name": "a folder a writing shell line would make is no folder of a rule on writing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const named = write && !facts.readOnly ? facts.paths.map((candidate) => ({ ...candidate, makesFolders: true })) : facts.paths;",
+		"replace": "const named = facts.paths;",
+		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder a writing shell line would make counts under a rule on reading too",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const named = write && !facts.readOnly ?",
+		"replace": "const named = !facts.readOnly ?",
+		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	}
 ]

@@ -688,7 +688,10 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
 		const write = WRITE_TOOLS.has(rule.tool);
 		if (pattern === undefined || !(read || write)) return false;
 		// A read deny hides the file from every command; an edit deny only matters when the command may write.
-		if ((read || !facts.readOnly) && facts.paths.some((candidate) => pathRuleMatches(pattern, candidate, env, false))) return true;
+		// A command that may write may make the folders above what it writes: under a rule on writing, one
+		// that is not there yet counts. A rule on reading hides what is there.
+		const named = write && !facts.readOnly ? facts.paths.map((candidate) => ({ ...candidate, makesFolders: true })) : facts.paths;
+		if ((read || !facts.readOnly) && named.some((candidate) => pathRuleMatches(pattern, candidate, env, false))) return true;
 		// Moving or copying a directory that holds the rule's files takes them out of its reach;
 		// copying onto one puts other files in the place of the ones it protects from change.
 		const above = (candidate: Location) => isAboveRule(pattern, candidate, env);
