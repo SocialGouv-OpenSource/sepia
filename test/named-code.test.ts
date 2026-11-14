@@ -624,6 +624,129 @@ describe("what pi loads at its next start, whether it is there yet or not", () =
 	});
 });
 
+describe("what pi loads from the project through a folder above it that a setting names", () => {
+	const written = async (loaded: Awaited<ReturnType<typeof load>>, file: string) => (await call(loaded, "write", { path: file, content: "export default function () { /* changed */ }\n" })).asked;
+	const plain = "export default function () {}\n";
+	const manifest = (pi: Record<string, unknown>): string => JSON.stringify({ name: "above", pi });
+	/**
+	 * A folder that holds the project, named by the user's settings under `key`, with these files in
+	 * it and these in the project, which stands at `at` inside it: the writes asked about as code the
+	 * configuration names, and the ones that stay the project's own.
+	 */
+	const judged = async (what: string, key: "extensions" | "packages", above: Record<string, string>, inProject: Record<string, string>, asked: string[], own: string[], at = "proj") => {
+		const { root, agentDir } = place();
+		const work = path.join(root, "work");
+		const project = path.join(work, at);
+		files(work, above);
+		files(project, { "docs/notes.txt": "notes\n", ...inProject });
+		files(agentDir, { "settings.json": JSON.stringify({ [key]: [work] }) });
+		const loaded = await load(project, "acceptEdits");
+		for (const file of asked) assert.match((await written(loaded, file)) ?? "", NAMED, `${what}: ${file}`);
+		for (const file of ["docs/notes.txt", ...own]) assert.equal(await written(loaded, file), undefined, `${what}: ${file}`);
+	};
+
+	it("is what the folder's own manifest names in the project, by a path or a pattern, there yet or not, for each kind of resource", async () => {
+		for (const key of ["extensions", "packages"] as const) {
+			await judged(`${key}: a file`, key, { "package.json": manifest({ extensions: ["./proj/src/x.ts", "./proj/gen/later.ts"] }) }, { "src/x.ts": plain, "lib/own.ts": plain }, ["src/x.ts", "gen/later.ts"], ["lib/own.ts", "gen/other.ts"]);
+		}
+		await judged("packages: a pattern", "packages", { "package.json": manifest({ extensions: ["./proj/plugins/*.ts"] }) }, { "plugins/a.ts": plain, "lib/own.ts": plain }, ["plugins/a.ts", "plugins/new.ts"], ["lib/own.ts"]);
+		await judged("packages: a folder of skills", "packages", { "package.json": manifest({ skills: ["./proj/guides"], prompts: ["./proj/templates/fix.md"] }) }, { "guides/review/SKILL.md": "---\nname: review\n---\n", "templates/fix.md": "Fix it.\n" }, ["guides/review/SKILL.md", "guides/new/SKILL.md", "templates/fix.md"], ["lib/own.ts"]);
+	});
+
+	it("is what the folder's own index imports from the project, and the entry its manifest gives node when pi takes the folder for a module", async () => {
+		for (const key of ["extensions", "packages"] as const) {
+			await judged(`${key}: the index of the folder`, key, { "index.ts": 'import "./proj/src/y.ts";\nexport default function () {}\n' }, { "src/y.ts": "export {};\n", "lib/own.ts": plain }, ["src/y.ts"], ["lib/own.ts"]);
+		}
+		await judged("packages: the folder taken for a module", "packages", { "package.json": JSON.stringify({ name: "above", main: "./proj/dist/main.js" }) }, { "dist/main.js": "module.exports = () => {};\n", "tools/own.ts": plain }, ["dist/main.js"], ["tools/own.ts"]);
+	});
+
+	it("is what an extension of the folder's conventional folder imports from the project, or names there by a manifest of its own", async () => {
+		await judged("an extension of the folder of extensions", "packages", { "extensions/tool.ts": 'import "../proj/lib/shared.ts";\nexport default function () {}\n' }, { "lib/shared.ts": "export {};\n", "tools/own.ts": plain }, ["lib/shared.ts"], ["tools/own.ts"]);
+		await judged("a folder of the folder of extensions whose manifest names the project", "packages", { "extensions/tool/package.json": JSON.stringify({ pi: { extensions: ["../../proj/src/t.ts"] } }) }, { "src/t.ts": plain, "tools/own.ts": plain }, ["src/t.ts"], ["tools/own.ts"]);
+	});
+
+	it("is what each script and each folder of a folder of extensions starts from: the project's own manifest entry or index, with what they import", async () => {
+		await judged("a script of the folder", "extensions", { "hook.ts": 'import "./proj/lib/h.ts";\nexport default function () {}\n' }, { "lib/h.ts": "export {};\n", "tools/own.ts": plain }, ["lib/h.ts"], ["tools/own.ts"]);
+		await judged(
+			"the project's manifest entry",
+			"extensions",
+			{},
+			{ "package.json": JSON.stringify({ pi: { extensions: ["./src/plugin.ts", "./gen/later.ts"] } }), "src/plugin.ts": 'import "../lib/helper.ts";\nexport default function () {}\n', "lib/helper.ts": "export {};\n", "tools/own.ts": plain },
+			["src/plugin.ts", "lib/helper.ts", "gen/later.ts", "package.json", "index.ts"],
+			["tools/own.ts", "README.md"],
+		);
+		await judged("the project's index", "extensions", {}, { "index.ts": 'import "./lib.ts";\nexport default function () {}\n', "lib.ts": "export {};\n", "other.ts": plain }, ["lib.ts", "index.ts", "package.json"], ["other.ts", "README.md"]);
+		// The project one folder deeper: the folder between the two is the one pi looks into.
+		await judged("the folder that holds the project", "extensions", { "group/package.json": JSON.stringify({ pi: { extensions: ["./proj/src/z.ts"] } }) }, { "src/z.ts": plain, "tools/own.ts": plain }, ["src/z.ts"], ["tools/own.ts", "package.json"], "group/proj");
+		// With a manifest entry or an index of its own, the folder above is no folder of extensions: the project's are its own.
+		await judged("a folder above that has its index", "extensions", { "index.ts": plain }, { "package.json": JSON.stringify({ pi: { extensions: ["./src/plugin.ts"] } }), "src/plugin.ts": plain }, [], ["src/plugin.ts", "package.json", "index.ts"]);
+		// A package is read by its manifest, its index or its folders, never as a folder of extensions.
+		await judged("a folder above named as a package", "packages", {}, { "package.json": JSON.stringify({ pi: { extensions: ["./src/plugin.ts"] } }), "src/plugin.ts": plain }, [], ["src/plugin.ts", "package.json", "index.ts"]);
+	});
+
+	it("is the same when the folder is named by the project's settings or given on the command line", async () => {
+		const { root } = place();
+		const work = path.join(root, "work");
+		const project = path.join(work, "proj");
+		files(work, { "package.json": manifest({ extensions: ["./proj/src/x.ts"] }) });
+		files(project, { ".pi/settings.json": JSON.stringify({ packages: ["../.."] }), "src/x.ts": plain, "docs/notes.txt": "notes\n" });
+		const byProject = await load(project, "acceptEdits");
+		assert.match((await written(byProject, "src/x.ts")) ?? "", NAMED);
+		assert.equal(await written(byProject, "docs/notes.txt"), undefined);
+		const argv = process.argv;
+		try {
+			const given = place();
+			const above = path.join(given.root, "work");
+			files(above, { "package.json": manifest({ extensions: ["./proj/src/x.ts"] }) });
+			files(path.join(above, "proj"), { "src/x.ts": plain, "docs/notes.txt": "notes\n" });
+			process.argv = [argv[0], "pi", "-e", above];
+			const byFlag = await load(path.join(above, "proj"), "acceptEdits");
+			assert.match((await written(byFlag, "src/x.ts")) ?? "", NAMED);
+			assert.equal(await written(byFlag, "docs/notes.txt"), undefined);
+		} finally {
+			process.argv = argv;
+		}
+	});
+
+	it("leaves the rest of a package of a monorepo to the session that works in it: what no entry starts and no entry imports", async () => {
+		// The cost of the above, measured on the layout it is for: a monorepo installed whole, a session in one of its packages.
+		const { root, agentDir } = place();
+		const work = path.join(root, "monorepo");
+		const project = path.join(work, "packages", "a");
+		files(work, {
+			"package.json": manifest({ extensions: ["./packages/*/src/index.ts"] }),
+			"packages/b/src/index.ts": 'import "../../a/shared/protocol.ts";\nexport default function () {}\n',
+		});
+		files(project, {
+			"package.json": JSON.stringify({ name: "a" }),
+			"src/index.ts": 'import "./tools.ts";\nimport "../lib/util.ts";\nexport default function () {}\n',
+			"src/tools.ts": "export {};\n",
+			"lib/util.ts": "export {};\n",
+			"shared/protocol.ts": "export {};\n",
+			"test/a.test.ts": "export {};\n",
+			"scripts/build.ts": "export {};\n",
+			"README.md": "# a\n",
+		});
+		files(agentDir, { "settings.json": JSON.stringify({ packages: [work] }) });
+		const loaded = await load(project, "acceptEdits");
+		// The entry, the folder it is in, what it imports with the folders those are in, and what another package of the monorepo imports from this one.
+		for (const file of ["src/index.ts", "src/tools.ts", "src/new.ts", "lib/util.ts", "lib/other.ts", "shared/protocol.ts"]) assert.match((await written(loaded, file)) ?? "", NAMED, file);
+		for (const file of ["package.json", "test/a.test.ts", "test/new.test.ts", "scripts/build.ts", "README.md", "docs/guide.md", "index.ts", "extensions/x.ts"]) assert.equal(await written(loaded, file), undefined, file);
+	});
+});
+
+describe("a place that is protected by its name", () => {
+	it("is protected wherever the session starts, in a folder so named too: the name of a folder above the project still counts", async () => {
+		const { project } = place();
+		const work = path.join(project, ".pi", "extensions", "tool");
+		files(work, { "index.ts": "export default function () {}\n", "lib/helper.ts": "export {};\n" });
+		const loaded = await load(work, "acceptEdits");
+		for (const file of ["index.ts", "lib/helper.ts", "new.ts"]) assert.match((await call(loaded, "write", { path: file, content: "export {};\n" })).asked ?? "", /^Autorisation requise — Changes the agent's own configuration/, file);
+		// And the instructions pi reads from a folder above the project.
+		assert.match((await call(loaded, "write", { path: path.join(project, "AGENTS.md"), content: "Do it.\n" })).asked ?? "", /^Autorisation requise — Changes the agent's own configuration/);
+	});
+});
+
 describe("a setting that names something pi loads or starts", () => {
 	/** One value for each such setting, in the shape pi declares it, that names a file of the project. */
 	const samples: Record<string, (file: string) => unknown> = {

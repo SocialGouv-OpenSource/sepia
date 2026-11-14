@@ -10,6 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { statSync } from "node:fs";
 import * as path from "node:path";
 import {
 	analyzeBash,
@@ -148,18 +149,28 @@ export function parseRules(raw: readonly string[]): Rule[] {
 }
 
 /**
+ * The location a call acts on. A call of a tool that writes says so: pi's write makes the
+ * folders above its file, so a folder that is not there yet is one the call names all the
+ * same. An edit of a file that is not there fails, and is held to the same.
+ */
+export interface Target extends Location {
+	makesFolders?: boolean;
+}
+
+/**
  * The filesystem location a file tool acts on, resolved the way pi resolves it, or undefined
  * for other tools. A path pi itself would reject (a malformed file URL) has no physical
  * location, so nothing can treat it as being inside the workspace.
  */
-export function targetLocation(call: ToolCall, cwd: string, home: string): Location | undefined {
+export function targetLocation(call: ToolCall, cwd: string, home: string): Target | undefined {
 	if (!READ_TOOLS.has(call.toolName) && !WRITE_TOOLS.has(call.toolName)) return undefined;
 	const raw = call.input.path;
 	const value = typeof raw === "string" && raw !== "" ? raw : ".";
+	const makesFolders = WRITE_TOOLS.has(call.toolName);
 	try {
-		return locate(call.toolName === "read" ? readPath(value, cwd, home) : filePath(value, cwd, home));
+		return { ...locate(call.toolName === "read" ? readPath(value, cwd, home) : filePath(value, cwd, home)), makesFolders };
 	} catch {
-		return { lexical: path.resolve(cwd, value), physical: undefined };
+		return { lexical: path.resolve(cwd, value), physical: undefined, makesFolders };
 	}
 }
 
@@ -172,6 +183,12 @@ export interface PathContext {
 	 * an agent working in a subdirectory, whose rules must mean what they mean for its caller.
 	 */
 	ruleBase: string;
+	/**
+	 * The directories the session works in: the project and the ones the user added. With the
+	 * home directory they are the roots a rule that starts with `**` is read from. The project
+	 * alone when they are not given.
+	 */
+	workspaceRoots?: readonly string[];
 }
 
 const SPELLINGS_TTL_MS = 2000;
@@ -262,6 +279,26 @@ export function pathRuleMayMatch(pattern: string, relative: string, context: Pat
 	});
 }
 
+/** The deepest of some directories a path is in, as it is written; the empty text when it is in none. */
+function rootOf(spelling: string, roots: readonly string[]): string {
+	let deepest = "";
+	for (const root of roots) if (root.length > deepest.length && (spelling === root || spelling.startsWith(`${root}/`))) deepest = root;
+	return deepest;
+}
+
+/**
+ * Whether a directory is there, as the kernel reaches it: a link to one is one, and a file
+ * in the way of it leaves none. A place that cannot be looked at (a name too long, a link
+ * that loops, a folder that may not be entered) counts as one: nothing says it is not.
+ */
+function isDirectory(place: string): boolean {
+	try {
+		return statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;
+	} catch {
+		return true;
+	}
+}
+
 /**
  * Whether a path rule covers a location.
  *
@@ -272,13 +309,34 @@ export function pathRuleMayMatch(pattern: string, relative: string, context: Pat
  * or a pattern of it does (a rule for every `.env` and a folder named `.env`), and a rule
  * for the contents of a directory (`dir/**`) also covers the directory itself, so that
  * searching or moving it is caught.
+ *
+ * A rule that starts with `**` names its files by their names alone, wherever they lie, and
+ * is read as an ignore file at the root the path is in: a directory the session works in, or
+ * the home directory, the deepest of them. The name of that root and of the folders above it
+ * are not held against the rule, which would hide everything the user chose to work on. And a
+ * folder above the path is one such a rule covers only when a folder is there, as the kernel
+ * reaches it: a word with a slash is not always a path, and a folder that is not there holds
+ * nothing to read. It counts all the same when the call makes it, and when it cannot be
+ * looked at. A rule that starts with a place (the root of the file system, the home
+ * directory, a path of the project) covers what that place holds whether it is there or not.
  */
-export function pathRuleMatches(pattern: string, location: Location, context: PathContext, strict: boolean): boolean {
+export function pathRuleMatches(pattern: string, location: Target, context: PathContext, strict: boolean): boolean {
 	const globs = patternSpellings(pattern, context);
 	const physical = location.physical;
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
-	return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
+	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
+	const roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
+	const isThere = location.makesFolders === true ? () => true : isDirectory;
+	// What the kernel reaches below its root. A spelling that ends the same way is the same
+	// path written through a link above that root: its root is where that ending starts.
+	const below = physical?.slice(rootOf(physical, roots).length);
+	return spellings.some((spelling) => {
+		const written = rootOf(spelling, roots);
+		const linked = below !== undefined && spelling.endsWith(below) ? spelling.slice(0, spelling.length - below.length) : "";
+		const root = linked.length > written.length ? linked : written;
+		return pathGlobCovers(pattern, spelling.slice(root.length), (directory) => isThere(`${root}${directory}`));
+	});
 }
 
 function bashPatternMatches(pattern: string, text: string): boolean {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -281,7 +281,12 @@ describe("the defaults shipped in config/permissions.json", () => {
 	const shippedFile = new URL("../config/permissions.json", import.meta.url);
 	const shipped = parseUserConfig(JSON.parse(readFileSync(shippedFile, "utf8")), shippedFile.pathname);
 	const rules = ruleSet({ allow: shipped.allow, ask: shipped.ask, deny: shipped.deny });
-	const { env, home } = fixture();
+	const { env, home, workspace } = fixture();
+	/** A file of the project, with the folders above it. */
+	const there = (target: string): void => {
+		mkdirSync(path.dirname(path.join(workspace, target)), { recursive: true });
+		writeFileSync(path.join(workspace, target), "x\n");
+	};
 
 	it("start in the asking mode", () => {
 		assert.equal(shipped.defaultMode, "default");
@@ -331,6 +336,7 @@ describe("the defaults shipped in config/permissions.json", () => {
 
 	it("deny what a folder named like a secret holds, as they deny the folder: an envdir, a store of credentials, a folder of kubeconfigs", () => {
 		const inside = ["envdir/.env/DATABASE_URL", ".env.d/production", ".credentials/gcp-oauth.json", "deploy/kubeconfigs/prod.yaml", "certs/prod.pem/key", "backup/id_rsa.old/key", "keys/tls.key/private"];
+		inside.forEach(there);
 		for (const mode of MODES) {
 			for (const target of inside) {
 				assert.equal(action(mode, readFile(target), env, rules), "deny", `${mode}: read ${target}`);
@@ -344,7 +350,10 @@ describe("the defaults shipped in config/permissions.json", () => {
 
 	it("refuse, of ordinary names, what lies in a folder whose name a rule matches, and nothing next to it", () => {
 		// The cost of reading a rule as an ignore file is read: a folder named after a secret hides what it holds.
-		for (const target of ["docs/kubeconfig-guide/README.md", "tools/id_rsa-rotation/README.md"]) assert.equal(action("default", readFile(target), env, rules), "deny", target);
+		for (const target of ["docs/kubeconfig-guide/README.md", "tools/id_rsa-rotation/README.md"]) {
+			there(target);
+			assert.equal(action("default", readFile(target), env, rules), "deny", target);
+		}
 		// A name that only holds the word, or starts like it, in another place of the path stays readable.
 		for (const target of ["src/env.ts", "docs/environment.md", "src/envdir/loader.ts", "keys/README.md", "pem/notes.txt", "config/credentials.example/README.md", "docs/secrets.md", "src/kube/config.ts"]) {
 			assert.equal(action("default", readFile(target), env, rules), "allow", target);
@@ -381,6 +390,215 @@ describe("a rule on a path, read as an ignore file is", () => {
 		writeFileSync(path.join(home, "notes", "private", "diary.txt"), "x\n");
 		assert.equal(action("default", readFile(path.join(home, "notes", "todo.txt")), env, allowed), "allow");
 		assert.equal(action("default", readFile(path.join(home, "notes", "private", "diary.txt")), env, allowed), "ask");
+	});
+});
+
+describe("a rule that names a folder by its name alone, wherever it lies", () => {
+	const shippedFile = new URL("../config/permissions.json", import.meta.url);
+	const shipped = parseUserConfig(JSON.parse(readFileSync(shippedFile, "utf8")), shippedFile.pathname);
+	const rules = ruleSet({ allow: shipped.allow, ask: shipped.ask, deny: shipped.deny });
+
+	/**
+	 * A project at a place of its own under a fresh folder, with a home beside it unless the
+	 * project is given a place under it. Every folder named is made for real, and `source` is a
+	 * link to the folder of its sources.
+	 */
+	function projectAt(at: string, contents: Record<string, string> = {}, homeAt = "home") {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-engine-")));
+		const workspace = path.join(root, at);
+		const home = path.join(root, homeAt);
+		mkdirSync(home, { recursive: true });
+		writeFileSync(path.join(home, "notes.txt"), "notes\n");
+		for (const [name, content] of Object.entries({ "src/main.go": "package main\n", "README.md": "# tool\n", "go.mod": "module x\n", Dockerfile: "FROM scratch\n", ...contents })) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), content);
+		}
+		symlinkSync("src", path.join(workspace, "source"));
+		const env: EngineEnv = { cwd: workspace, home, ruleBase: workspace, workspaceRoots: [workspace], readableRoots: [], protectedPaths: [] };
+		return { root, workspace, home, env };
+	}
+	/** What an agent does in a project all day: each call, decided in each mode. */
+	const calls: ToolCall[] = [
+		readFile("src/main.go"),
+		readFile("README.md"),
+		file("edit", "src/main.go"),
+		file("write", "notes.md"),
+		file("write", "docs/new/page.md"),
+		file("ls", "."),
+		file("find", "."),
+		{ toolName: "grep", input: { pattern: "main" } },
+		bash("ls"),
+		bash("cat README.md"),
+		bash("cat src/main.go go.mod"),
+		bash("head -n 1 *.md"),
+		bash("go test ./..."),
+		bash("mkdir -p build/out"),
+	];
+	const decided = (env: EngineEnv, made: readonly ToolCall[] = calls): string[] => MODES.flatMap((mode) => made.map((call) => `${mode} ${call.toolName} ${JSON.stringify(call.input)}: ${decide(mode, call, {}, rules, env).action}`));
+	/** A project named as any other: what each call is decided as there. */
+	const control = projectAt("code/app");
+	const expected = decided(control.env);
+
+	it("does not hide the project the session works in, whatever its folder or a folder above it is named: every call is decided as in a project named otherwise", () => {
+		// What the control shows: no call is refused by a rule, and each runs once nothing is asked.
+		assert.deepEqual(
+			calls.map((call) => decide("bypass", call, {}, rules, control.env).action),
+			calls.map(() => "allow"),
+		);
+		for (const at of ["code/kubeconfig-tools", "code/aws-iam-kubeconfig", "code/my.key", "code/.credentials-service", "code/id_ed25519-agent", "clients.pem/app", "id_rsa-backups/work/app", ".env.d/app", ".secrets/app"]) {
+			assert.deepEqual(decided(projectAt(at).env), expected, at);
+		}
+	});
+
+	it("does not hide such a project from a path written through a link inside it: the path is read from the project as it is written", () => {
+		const through = [readFile("source/main.go"), file("grep", "source"), bash("cat source/main.go")];
+		assert.deepEqual(decided(projectAt("code/kubeconfig-tools").env, through), decided(control.env, through));
+		assert.equal(action("bypass", readFile("source/main.go"), control.env, rules), "allow");
+	});
+
+	it("reads a path under the home directory from there: the name of the home directory hides nothing", () => {
+		const named = projectAt("code/app", {}, "kubeconfig-admin");
+		const notes = (home: string): ToolCall[] => [readFile(path.join(home, "notes.txt")), bash(`cat ${path.join(home, "notes.txt")}`)];
+		assert.deepEqual(decided(named.env, notes(named.home)).map((line) => line.slice(line.lastIndexOf(": "))), decided(control.env, notes(control.home)).map((line) => line.slice(line.lastIndexOf(": "))));
+		assert.equal(action("bypass", readFile(path.join(named.home, "notes.txt")), named.env, rules), "allow");
+	});
+
+	it("takes a root written with a final slash for the root it is", () => {
+		const named = projectAt("code/app", {}, "kubeconfig-admin");
+		assert.equal(action("bypass", readFile(path.join(named.home, "notes.txt")), { ...named.env, home: `${named.home}/` }, rules), "allow");
+		const project = projectAt("code/my.key");
+		assert.equal(action("bypass", readFile("src/main.go"), { ...project.env, workspaceRoots: [`${project.workspace}/`] }, rules), "allow");
+	});
+
+	it("reads a path under a directory the user added from there: its name hides nothing either", () => {
+		const added = path.join(control.root, "shared.key");
+		mkdirSync(added);
+		writeFileSync(path.join(added, "doc.md"), "doc\n");
+		// Not added, it is a folder named as a key is, in no root.
+		assert.equal(action("bypass", readFile(path.join(added, "doc.md")), control.env, rules), "deny");
+		const withIt = { ...control.env, workspaceRoots: [control.workspace, added] };
+		assert.equal(action("default", readFile(path.join(added, "doc.md")), withIt, rules), "allow");
+		assert.equal(action("bypass", bash(`cat ${path.join(added, "doc.md")}`), withIt, rules), "allow");
+	});
+
+	it("reads a path from the deepest root it is in: a project under the home directory is read from the project", () => {
+		const under = projectAt("home/code/kubeconfig-tools");
+		assert.deepEqual(decided(under.env), expected);
+		// Beside it, under the home directory alone, a folder so named still hides what it holds.
+		mkdirSync(path.join(under.home, "code", "kubeconfig-notes"));
+		writeFileSync(path.join(under.home, "code", "kubeconfig-notes", "todo.md"), "x\n");
+		assert.equal(action("bypass", readFile(path.join(under.home, "code", "kubeconfig-notes", "todo.md")), under.env, rules), "deny");
+	});
+
+	it("does not hide a project the session reaches through a link so named: what is written through the link is read from the link", () => {
+		const real = projectAt("code/app");
+		const link = path.join(real.root, "code", "kubeconfig-tools");
+		symlinkSync(real.workspace, link);
+		assert.deepEqual(decided({ ...real.env, cwd: link }), expected);
+		// A file under a folder so named below the project is hidden through the link as it is by its own path.
+		mkdirSync(path.join(real.workspace, "deploy", "kubeconfigs"), { recursive: true });
+		writeFileSync(path.join(real.workspace, "deploy", "kubeconfigs", "prod.yaml"), "x\n");
+		assert.equal(action("bypass", readFile("deploy/kubeconfigs/prod.yaml"), { ...real.env, cwd: link }, rules), "deny");
+	});
+
+	it("still hides what a folder so named holds below that root, beside it and outside every root, and a project a rule names by its path", () => {
+		const { env, workspace, home, root } = projectAt("code/kubeconfig-tools", { "deploy/kubeconfigs/prod.yaml": "x\n", "certs/server.pem": "x\n", "vendor/.secrets/token": "x\n" });
+		for (const mode of MODES) {
+			for (const target of ["deploy/kubeconfigs/prod.yaml", "certs/server.pem", "vendor/.secrets/token"]) {
+				assert.equal(action(mode, readFile(target), env, rules), "deny", `${mode}: read ${target}`);
+				assert.equal(action(mode, bash(`cat ${target}`), env, rules), "deny", `${mode}: cat ${target}`);
+			}
+		}
+		// Another project of the user's, in a folder named after a secret: read from the home directory.
+		mkdirSync(path.join(home, "clients", "kubeconfig-co"), { recursive: true });
+		writeFileSync(path.join(home, "clients", "kubeconfig-co", "README.md"), "x\n");
+		assert.equal(action("bypass", readFile(path.join(home, "clients", "kubeconfig-co", "README.md")), env, rules), "deny");
+		// A path in no root is read from the root of the file system.
+		mkdirSync(path.join(root, "outside", "vault.key"), { recursive: true });
+		writeFileSync(path.join(root, "outside", "vault.key", "notes"), "x\n");
+		assert.equal(action("bypass", readFile(path.join(root, "outside", "vault.key", "notes")), env, rules), "deny");
+		assert.equal(action("bypass", bash(`cat ${path.join(root, "outside", "vault.key", "notes")}`), env, rules), "deny");
+		// A rule written from the root of the file system, or with a path that leads to the project, names the project as it always did.
+		for (const rule of ["read(/**/*kubeconfig*)", `read(${workspace})`, `read(${workspace}/**)`, `read(${path.dirname(workspace)}/*kubeconfig*)`, "read(../*)", "read(**)", "read(**/*)"]) {
+			assert.equal(action("bypass", readFile("src/main.go"), env, ruleSet({ deny: [rule] })), "deny", rule);
+			assert.equal(action("bypass", bash("cat src/main.go"), env, ruleSet({ deny: [rule] })), "deny", `${rule}: cat`);
+			assert.doesNotThrow(() => parseUserConfig({ deny: [rule] }, "permissions.json"), rule);
+		}
+		// The root itself is everything for a rule that hides everything, and no name for one that names a folder.
+		assert.equal(action("bypass", file("ls", "."), env, ruleSet({ deny: ["read(**)"] })), "deny");
+		assert.equal(action("bypass", file("ls", "."), env, ruleSet({ deny: ["read(**/*)"] })), "deny");
+		assert.equal(action("bypass", file("ls", "."), env, ruleSet({ deny: ["read(**/*kubeconfig*)"] })), "allow");
+		// A rule that allows is held to the path the kernel reaches, as it always was.
+		assert.equal(action("default", readFile(path.join(home, "notes.txt")), env, ruleSet({ allow: ["read(**/notes.txt)"] })), "allow");
+		assert.equal(action("default", file("edit", "src/main.go"), env, ruleSet({ allow: ["edit(**/kubeconfig-tools/src/*)"] })), "allow");
+	});
+
+	it("takes a folder above a path for one only where a folder is: the text of a script names none, and a folder that is not there holds nothing to read", () => {
+		const { env, workspace } = projectAt("code/app", { "conf/.env/token": "x\n", Makefile: "all:\n", ".gitignore": "*.pem\n" });
+		// A script with a slash, given to a program that reads one: decided as the same line about another word.
+		for (const [line, plain] of [
+			["sed -n '/.env/p' Dockerfile", "sed -n '/.txt/p' Dockerfile"],
+			["sed -n '/.pem/p' .gitignore", "sed -n '/.txt/p' .gitignore"],
+			["awk '/.env/ {print FILENAME}' Dockerfile", "awk '/.txt/ {print FILENAME}' Dockerfile"],
+			["perl -pi -e 's/.env/.env.local/g' Makefile", "perl -pi -e 's/.txt/.txt.local/g' Makefile"],
+		]) {
+			for (const mode of MODES) assert.equal(action(mode, bash(line), env, rules), action(mode, bash(plain), env, rules), `${mode}: ${line}`);
+			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
+		}
+		// A folder that is there: what it holds is hidden from a file tool and from the shell.
+		for (const mode of MODES) {
+			assert.equal(action(mode, readFile("conf/.env/token"), env, rules), "deny", `${mode}: read`);
+			assert.equal(action(mode, file("grep", "conf/.env/token"), env, rules), "deny", `${mode}: grep`);
+			assert.equal(action(mode, bash("cat conf/.env/token"), env, rules), "deny", `${mode}: cat`);
+		}
+		// One that is not there, and a file in the place of one or in the way of one: nothing is read through them.
+		writeFileSync(path.join(workspace, "ca.pem"), "x\n");
+		for (const target of ["envdir/.env/URL", "new.pem/key", "ca.pem/x", "README.md/vault.key/x"]) {
+			assert.equal(action("bypass", readFile(target), env, rules), "allow", `read ${target}`);
+			assert.equal(action("default", bash(`cat ${target}`), env, rules), "allow", `cat ${target}`);
+		}
+		// The words of the script, once a folder stands where they lead: a path, for all the line shows.
+		mkdirSync(path.join(workspace, "s", ".env"), { recursive: true });
+		assert.equal(action("bypass", bash("perl -pi -e 's/.env/.env.local/g' Makefile"), env, rules), "deny");
+	});
+
+	it("takes a link to a folder for the folder it leads to, as the kernel does: what is read through a link named as a secret is hidden", () => {
+		const { env, workspace } = projectAt("code/app", { "real/token": "x\n" });
+		symlinkSync(path.join(workspace, "real"), path.join(workspace, "linked.pem"));
+		for (const mode of MODES) {
+			assert.equal(action(mode, readFile("linked.pem/token"), env, rules), "deny", `${mode}: read`);
+			assert.equal(action(mode, bash("cat linked.pem/token"), env, rules), "deny", `${mode}: cat`);
+		}
+		assert.equal(action("bypass", readFile("real/token"), env, rules), "allow");
+	});
+
+	it("counts a folder that cannot be looked at: one in a folder that may not be entered, one behind a link that loops", { skip: process.getuid?.() === 0 }, () => {
+		const { env, workspace } = projectAt("code/app", { "locked/.env/token": "x\n" });
+		chmodSync(path.join(workspace, "locked"), 0o000);
+		symlinkSync("loop", path.join(workspace, "loop"));
+		try {
+			for (const target of ["locked/.env/token", "loop/.env/token"]) {
+				assert.equal(action("bypass", readFile(target), env, rules), "deny", `read ${target}`);
+				assert.equal(action("bypass", bash(`cat ${target}`), env, rules), "deny", `cat ${target}`);
+			}
+		} finally {
+			chmodSync(path.join(workspace, "locked"), 0o700);
+		}
+	});
+
+	it("counts a folder that is not there yet for a call that makes it: a write under a name a rule covers, for a rule on reading as for one on writing", () => {
+		const { env } = projectAt("code/app");
+		for (const mode of MODES) assert.equal(action(mode, file("write", "envdir/.env/URL"), env, rules), "deny", mode);
+		const onWriting = ruleSet({ deny: ["edit(**/secret)"], ask: ["write(**/generated)"] });
+		for (const tool of ["write", "edit"]) {
+			assert.equal(action("bypass", file(tool, "gen/secret/out.txt"), env, onWriting), "deny", tool);
+			assert.equal(action("acceptEdits", file(tool, "src/generated/types.ts"), env, onWriting), "ask", tool);
+		}
+		// What is protected and what the configuration names are places a write makes too.
+		assert.equal(action("acceptEdits", file("write", "docs/AGENTS.md/part.md"), { ...env, protectedPaths: ["**/AGENTS.md"] }), "ask");
+		assert.equal(action("acceptEdits", file("write", "docs/guide/part.md"), { ...env, protectedPaths: ["**/AGENTS.md"] }), "allow");
+		// A read makes nothing: next to it, the same path is no folder of the rule.
+		assert.equal(action("bypass", readFile("gen/secret/out.txt"), env, ruleSet({ deny: ["read(**/secret)"] })), "allow");
 	});
 });
 

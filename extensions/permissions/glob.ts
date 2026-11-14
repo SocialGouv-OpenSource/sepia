@@ -134,15 +134,23 @@ export function matchesPathGlob(glob: string, path: string): boolean {
 /**
  * Whether a path glob covers a path as an ignore file would: it matches the path, or one of
  * the directories above it, each written with or without a final `/`. What a directory holds
- * goes with the directory.
+ * goes with the directory. `holds` says of a directory above the path whether it counts: it
+ * is given the directory as the path writes it, the empty text for the one the path starts
+ * at. The path itself always counts.
  */
-export function pathGlobCovers(glob: string, path: string): boolean {
+export function pathGlobCovers(glob: string, path: string, holds?: (directory: string) => boolean): boolean {
 	const text = path.endsWith("/") ? path : `${path}/`;
 	const reached = reachedInPath(glob, text);
 	if (reached === undefined) return false;
+	// The path itself ends in front of the final `/` of the text, or after it.
+	const itself = text.length - 1;
 	// A beginning of the path that ends where a name ends: in front of a `/`, or just after one.
-	for (let at = Math.max(reached.first, 1); at <= reached.last; at++) {
-		if (reached.places[at] === 1 && (text[at - 1] === "/" || text[at] === "/")) return true;
+	// The longest first: the path itself, then the directory nearest to it.
+	for (let at = reached.last; at >= Math.max(reached.first, 1); at--) {
+		if (reached.places[at] !== 1) continue;
+		const after = text[at - 1] === "/";
+		if (!after && text[at] !== "/") continue;
+		if (holds === undefined || at >= itself || holds(text.slice(0, after ? at - 1 : at))) return true;
 	}
 	return false;
 }

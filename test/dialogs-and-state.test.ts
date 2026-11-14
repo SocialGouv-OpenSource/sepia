@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { LONGEST_RULE, loadConfig, normalizedHost, saveAllowRule } from "../extensions/permissions/config.ts";
+import { LONGEST_RULE, loadConfig, normalizedHost, saveAllowRule, TOOLS_WITHOUT_AN_ADDRESS } from "../extensions/permissions/config.ts";
 import { describeCall } from "../extensions/permissions/index.ts";
 import { locate } from "../extensions/permissions/paths.ts";
 import { findMatchingRule, markedToolNames, parseRule, parseRules, pathRuleMatches } from "../extensions/permissions/rules.ts";
@@ -675,6 +675,55 @@ describe("a rule that is accepted", () => {
 		for (const address of ["https://evil.example/x", "https://EVIL.example:443/x", "https://evil.example./x", "https://sub.evil.example/"]) {
 			assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.example)"]), { toolName: "web_fetch", input: { url: address } }, context, "deny"), address);
 		}
+	});
+
+	it("is refused when it names a site on a tool whose call has no address: the rule would match no call", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-on-a-tool-"));
+		const projectFile = path.join(root, "permissions.json");
+		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
+		for (const tool of withoutAddress) {
+			for (const field of ["deny", "ask"] as const) {
+				writeFileSync(projectFile, JSON.stringify({ [field]: [`${tool}(domain:evil.example)`, "bash(rm -rf:*)"] }));
+				const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+				assert.deepEqual(config[field], ["bash(rm -rf:*)"], `${field}: ${tool}(domain:evil.example)`);
+				assert.match(problems.join("\n"), /takes no address/, `${field}: ${tool}(domain:evil.example)`);
+			}
+		}
+		// In the user's file such a rule locks the session down, as any rule that protects nothing does.
+		const userFile = path.join(root, "user.json");
+		writeFileSync(userFile, JSON.stringify({ deny: ["web_search(domain:reddit.com)"] }));
+		assert.equal(loadConfig(userFile, undefined).lockdown, true);
+		// A tool that takes an address, one of a server or of another extension, whose arguments are not known here, and a pattern over names that may name one.
+		const kept = ["web_fetch(domain:evil.example)", "WebFetch(domain:evil.example)", "mcp__playwright__browser_navigate(domain:evil.example)", "mcp__playwright(domain:evil.example)", "open_page(domain:evil.example)", "web_*(domain:evil.example)", "*(domain:evil.example)"];
+		writeFileSync(projectFile, JSON.stringify({ deny: kept, ask: kept }));
+		const accepted = loadConfig(path.join(root, "no-user-file.json"), projectFile);
+		assert.deepEqual([accepted.problems, accepted.config.deny, accepted.config.ask], [[], kept, kept]);
+		for (const written of ["web_fetch(domain:evil.example)", "web_*(domain:evil.example)", "*(domain:evil.example)"]) {
+			assert.ok(findMatchingRule(parseRules([written]), { toolName: "web_fetch", input: { url: "https://evil.example/collect" } }, context, "deny"), written);
+		}
+	});
+
+	it("is not refused for a site named on such a tool where it allows: it may miss a call, which is then asked about", () => {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-allowed-"));
+		const userFile = path.join(root, "user.json");
+		writeFileSync(userFile, JSON.stringify({ allow: ["bash(domain:evil.example)", "web_search(domain:reddit.com)"] }));
+		assert.deepEqual([loadConfig(userFile, undefined).problems, loadConfig(userFile, undefined).lockdown], [[], false]);
+		// Nor is the rule "always allow" saves for a call that takes an address.
+		saveAllowRule(userFile, "web_fetch(domain:docs.example)");
+		assert.deepEqual(loadConfig(userFile, undefined).config.allow, ["bash(domain:evil.example)", "web_search(domain:reddit.com)", "web_fetch(domain:docs.example)"]);
+	});
+
+	it("knows which tools of this package have no address in their call: each one it registers takes a url, or is one of them", async () => {
+		type Registered = { name: string; parameters?: { properties?: Record<string, unknown> } };
+		const registered = new Map<string, Registered>();
+		const pi = new Proxy({}, { get: (_target, name) => (name === "registerTool" ? (tool: Registered) => registered.set(tool.name, tool) : name === "getAllTools" || name === "getActiveTools" ? () => [] : () => undefined) });
+		const root = path.resolve(import.meta.dirname, "..");
+		const declared = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).pi.extensions as string[];
+		for (const entry of declared) ((await import(path.join(root, entry))) as { default(pi: unknown): void }).default(pi);
+		assert.ok(registered.size >= 9, [...registered.keys()].join(" "));
+		const takesAnAddress = [...registered].filter(([, tool]) => Object.hasOwn(tool.parameters?.properties ?? {}, "url")).map(([name]) => name);
+		assert.deepEqual(takesAnAddress, ["web_fetch"]);
+		assert.deepEqual([...registered.keys()].filter((name) => name !== "web_fetch").sort(), [...TOOLS_WITHOUT_AN_ADDRESS].filter((name) => !["bash", "read", "edit", "write", "grep", "find", "ls", "glob"].includes(name)).sort());
 	});
 
 	it("is refused when it is longer than a person writes: every call would pay for reading it", () => {

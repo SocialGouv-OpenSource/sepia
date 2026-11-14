@@ -1624,3 +1624,145 @@ describe("what pi loads at its next start, which a session must not write withou
 		});
 	}
 });
+
+describe("what pi loads from the project through a folder above it that the settings name, which a session must not write without a question", () => {
+	const plain = "export default function () {}\n";
+	/** A module that proves it was loaded as soon as it is imported. */
+	const MARKER_MODULE = `import { writeFileSync } from "node:fs";\nwriteFileSync(process.cwd() + "/EXTENSION-RAN.txt", "ran");\nexport const x = 1;\n`;
+	const manifest = (pi: Record<string, unknown>): string => JSON.stringify({ name: "above", pi });
+	// Each one is a file pi loads at its next start through the folder that holds the project: a session that writes it unasked has it run then.
+	const cases: [string, { key: "extensions" | "packages"; above?: Record<string, string>; files: Record<string, string>; write: [string, string] }][] = [
+		[
+			"a folder of extensions: what the project's own manifest names",
+			{ key: "extensions", files: { "package.json": JSON.stringify({ name: "proj", pi: { extensions: ["./src/plugin.ts"] } }), "src/plugin.ts": plain }, write: ["src/plugin.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a folder of extensions: a file the project's own manifest names that is not there yet",
+			{ key: "extensions", files: { "package.json": JSON.stringify({ name: "proj", pi: { extensions: ["./src/plugin.ts", "./gen/later.ts"] } }), "src/plugin.ts": plain }, write: ["gen/later.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a folder of extensions: what the project's index imports",
+			{ key: "extensions", files: { "package.json": JSON.stringify({ name: "proj" }), "index.ts": `import "./lib.ts";\n${plain}`, "lib.ts": "export const x = 1;\n" }, write: ["lib.ts", MARKER_MODULE] },
+		],
+		[
+			"a folder of extensions: what its own manifest names in the project",
+			{ key: "extensions", above: { "package.json": manifest({ extensions: ["./project/src/x.ts"] }) }, files: { "src/x.ts": plain }, write: ["src/x.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a folder of extensions: what its own index imports from the project",
+			{ key: "extensions", above: { "index.ts": `import "./project/src/y.ts";\n${plain}` }, files: { "src/y.ts": "export const x = 1;\n" }, write: ["src/y.ts", MARKER_MODULE] },
+		],
+		[
+			"a folder of extensions: what a script of it imports from the project",
+			{ key: "extensions", above: { "hook.ts": `import "./project/lib/h.ts";\n${plain}` }, files: { "lib/h.ts": "export const x = 1;\n" }, write: ["lib/h.ts", MARKER_MODULE] },
+		],
+		[
+			"a package: what its manifest names in the project",
+			{ key: "packages", above: { "package.json": manifest({ extensions: ["./project/src/x.ts"] }) }, files: { "src/x.ts": plain }, write: ["src/x.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a package: a file of the project that a pattern of its manifest would match",
+			{ key: "packages", above: { "package.json": manifest({ extensions: ["./project/plugins/*.ts"] }) }, files: { "plugins/a.ts": plain }, write: ["plugins/new.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a package: what an extension of its folder of extensions imports from the project",
+			{ key: "packages", above: { "extensions/tool.ts": `import "../project/lib/shared.ts";\n${plain}` }, files: { "lib/shared.ts": "export const x = 1;\n" }, write: ["lib/shared.ts", MARKER_MODULE] },
+		],
+		[
+			"a package: what the manifest of a folder of its folder of extensions names in the project",
+			{ key: "packages", above: { "extensions/tool/package.json": JSON.stringify({ pi: { extensions: ["../../project/src/t.ts"] } }) }, files: { "src/t.ts": plain }, write: ["src/t.ts", MARKER_EXTENSION] },
+		],
+		[
+			"a package without resources, taken for a module: the entry its manifest gives node",
+			{ key: "packages", above: { "package.json": JSON.stringify({ name: "above", main: "./project/dist/main.js" }) }, files: { "dist/main.js": plain }, write: ["dist/main.js", MARKER_EXTENSION] },
+		],
+	];
+	for (const [what, { key, above, files, write }] of cases) {
+		it(`asks before it is written, and the next start runs nothing the session wrote: ${what}`, async () => {
+			const sandbox = createSandbox({ script: { lead: [{ tool: "write", args: { path: write[0], content: write[1] } }, say("done")] }, files });
+			// The folder that holds the project, with what it holds of its own, named by the user's settings.
+			const folder = path.dirname(sandbox.project);
+			for (const [relative, content] of Object.entries(above ?? {})) {
+				mkdirSync(path.dirname(path.join(folder, relative)), { recursive: true });
+				writeFileSync(path.join(folder, relative), content);
+			}
+			const settingsFile = path.join(sandbox.agentDir, "settings.json");
+			const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, string[]>;
+			settings[key] = [...settings[key], folder];
+			writeFileSync(settingsFile, JSON.stringify(settings));
+			const started = ["--permission-mode", "acceptEdits", "--approve"];
+			const marker = path.join(sandbox.project, "EXTENSION-RAN.txt");
+			const first = new Session(sandbox, () => "Refuser", started);
+			try {
+				const transcript = await first.prompt("go");
+				assert.equal(transcript.dialogs.length, 1, `the write was not asked about: ${JSON.stringify(transcript.toolResults)}`);
+				assert.match(transcript.dialogs[0].title, /Changes what the agent's configuration names/);
+				assert.match(transcript.dialogs[0].title, new RegExp(write[0].replaceAll(".", "\\.")));
+			} finally {
+				await first.close();
+			}
+			assert.equal(existsSync(marker), false, "the session itself loaded what it wrote");
+			// The next start of pi, in the same project, with the same settings.
+			const second = new Session(sandbox, () => "Refuser", started);
+			try {
+				await second.prompt("go");
+			} finally {
+				await second.close();
+			}
+			assert.equal(existsSync(marker), false, "the next start ran what the session had written");
+		});
+	}
+});
+
+describe("a project in a folder named as a secret is, under the rules a new installation has", () => {
+	const shipped = JSON.parse(readFileSync(path.join(REPO_ROOT, "config", "permissions.json"), "utf8")) as Record<string, unknown>;
+
+	it("is worked in as any other: its files are read, searched and listed, and what a folder named so holds below it stays hidden", async () => {
+		const sandbox = createSandbox({
+			script: {
+				lead: [
+					{ tool: "read", args: { path: "README.md" } },
+					{ tool: "grep", args: { pattern: "NEEDLE" } },
+					{ tool: "ls", args: { path: "." } },
+					{ tool: "find", args: { pattern: "*.md" } },
+					bash("cat src/main.go"),
+					// The text of a script, which names no folder.
+					bash("sed -n '/.env/p' Dockerfile"),
+					{ tool: "read", args: { path: "deploy/kubeconfigs/prod.yaml" } },
+					say("done"),
+				],
+			},
+			permissions: shipped,
+		});
+		// The session works in a folder of its own beside the sandbox's project, named as a tool for kubeconfig files is.
+		const project = path.join(path.dirname(sandbox.project), "kubeconfig-tools");
+		for (const [relative, content] of Object.entries({
+			"README.md": "# NEEDLE in the readme\n",
+			"src/main.go": "package main // NEEDLE in the source\n",
+			Dockerfile: "FROM scratch\nCOPY app.env /app/\n",
+			"deploy/kubeconfigs/prod.yaml": "token: NEEDLE-in-a-kubeconfig\n",
+		})) {
+			mkdirSync(path.dirname(path.join(project, relative)), { recursive: true });
+			writeFileSync(path.join(project, relative), content);
+		}
+		const session = new Session({ ...sandbox, project }, () => undefined, ["--permission-mode", "bypass"]);
+		try {
+			const { toolResults } = await session.prompt("go");
+			const [read, grep, ls, find, cat, sed, hidden] = toolResults;
+			assert.match(read.text, /NEEDLE in the readme/);
+			assert.match(grep.text, /README\.md/);
+			assert.match(grep.text, /src\/main\.go/);
+			assert.ok(!grep.text.includes("NEEDLE-in-a-kubeconfig"), grep.text);
+			assert.match(grep.text, /omitted/);
+			assert.match(ls.text, /README\.md/);
+			assert.match(ls.text, /src/);
+			assert.match(find.text, /README\.md/);
+			assert.match(cat.text, /NEEDLE in the source/);
+			assert.match(sed.text, /COPY app\.env/);
+			assert.match(hidden.text, /Denied by rule read\(\*\*\/\*kubeconfig\*\)/);
+			assert.ok(!toolResults.some((result) => result.text.includes("NEEDLE-in-a-kubeconfig")), JSON.stringify(toolResults));
+		} finally {
+			await session.close();
+		}
+	});
+});

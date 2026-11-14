@@ -1178,8 +1178,8 @@
 	{
 		"name": "a directory named without a glob covers only itself",
 		"file": "extensions/permissions/glob.ts",
-		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
-		"replace": "if (reached.places[at] === 1 && at >= text.length - 1) return true;",
+		"find": "if (holds === undefined || at >= itself || holds(text.slice(0, after ? at - 1 : at))) return true;",
+		"replace": "if (at >= itself) return true;",
 		"expect": "cover what a directory holds when it is named without a glob"
 	},
 	{
@@ -5740,8 +5740,8 @@
 	{
 		"name": "a rule covers the path it matches and not what a folder it matches holds",
 		"file": "extensions/permissions/glob.ts",
-		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
-		"replace": "if (reached.places[at] === 1 && at >= text.length - 1) return true;",
+		"find": "if (holds === undefined || at >= itself || holds(text.slice(0, after ? at - 1 : at))) return true;",
+		"replace": "if (at >= itself) return true;",
 		"expect": "deny what a folder named like a secret holds",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -5750,8 +5750,8 @@
 	{
 		"name": "a rule covers a path by a beginning of it that ends inside a name",
 		"file": "extensions/permissions/glob.ts",
-		"find": "if (reached.places[at] === 1 && (text[at - 1] === \"/\" || text[at] === \"/\")) return true;",
-		"replace": "if (reached.places[at] === 1) return true;",
+		"find": "\t\tif (!after && text[at] !== \"/\") continue;\n",
+		"replace": "",
 		"expect": "covers a path as an ignore file would",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -6435,6 +6435,246 @@
 		"expect": "is made for the run and removed with what the run left",
 		"tests": [
 			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a path a rule names by its own name counts only where a folder stands",
+		"file": "extensions/permissions/glob.ts",
+		"find": "if (holds === undefined || at >= itself || holds(text.slice(0, after ? at - 1 : at))) return true;",
+		"replace": "if (holds === undefined || holds(text.slice(0, after ? at - 1 : at))) return true;",
+		"expect": "deny the usual secrets in every mode",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule on a name is read from the root of the file system, the folders above the project held against it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst root = linked.length > written.length ? linked : written;",
+		"replace": "\t\tconst root = \"\";",
+		"expect": "does not hide the project the session works in, whatever its folder or a folder above it is named",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a path written through a link inside the project is read from the root of the file system",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst written = rootOf(spelling, roots);",
+		"replace": "\t\tconst written = \"\";",
+		"expect": "does not hide such a project from a path written through a link inside it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a project reached through a link is read from where the link stands",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst root = linked.length > written.length ? linked : written;",
+		"replace": "\t\tconst root = written;",
+		"expect": "does not hide a project the session reaches through a link so named",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the home directory is no root a rule on a name is read from",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tconst roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map(",
+		"replace": "\tconst roots = [...(context.workspaceRoots ?? [context.ruleBase])].map(",
+		"expect": "reads a path under the home directory from there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a directory the user added is no root a rule on a name is read from",
+		"file": "extensions/permissions/rules.ts",
+		"find": "...(context.workspaceRoots ?? [context.ruleBase]), context.home]",
+		"replace": "context.ruleBase, context.home]",
+		"expect": "reads a path under a directory the user added from there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a root written with a final slash is the root of nothing",
+		"file": "extensions/permissions/rules.ts",
+		"find": ", context.home].map((root) => root.replace(/\\/+$/, \"\"));",
+		"replace": ", context.home];",
+		"expect": "takes a root written with a final slash for the root it is",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a path is read from the shallowest root it is in",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (root.length > deepest.length && (spelling === root",
+		"replace": "if ((deepest === \"\" || root.length < deepest.length) && (spelling === root",
+		"expect": "reads a path from the deepest root it is in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule that starts with a place is read from the root a path is in",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (!pattern.startsWith(\"**\")) return globs.some(",
+		"replace": "if (false) return globs.some(",
+		"expect": "still hides what a folder so named holds below that root",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder above a path counts whether it is there or not",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tconst isThere = location.makesFolders === true ? () => true : isDirectory;",
+		"replace": "\tconst isThere = () => true;",
+		"expect": "takes a folder above a path for one only where a folder is",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link to a folder is no folder a rule on a name covers",
+		"file": "extensions/permissions/rules.ts",
+		"find": "import { statSync } from \"node:fs\";",
+		"replace": "import { lstatSync as statSync } from \"node:fs\";",
+		"expect": "takes a link to a folder for the folder it leads to",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder that cannot be looked at holds nothing",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t} catch {\n\t\treturn true;\n\t}",
+		"replace": "\t} catch {\n\t\treturn false;\n\t}",
+		"expect": "counts a folder that cannot be looked at",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a call that writes is held to the folders that are there",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tconst makesFolders = WRITE_TOOLS.has(call.toolName);",
+		"replace": "\tconst makesFolders = false;",
+		"expect": "counts a folder that is not there yet for a call that makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a place protected by its name is read from the root the session is in",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t].map(anywhere),",
+		"replace": "\t\t\t],",
+		"expect": "is protected wherever the session starts, in a folder so named too",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a folder above the project that a setting names is not looked into",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst loaded = [...entriesOf(place, root), ...discoveredExtensions(at(\"extensions\"), root), ...(folderOfExtensions ? discoveredExtensions(place, root) : [])];",
+		"replace": "\t\tif (place !== root) return globs;\n\t\tconst loaded = [...entriesOf(place, root), ...discoveredExtensions(at(\"extensions\"), root), ...(folderOfExtensions ? discoveredExtensions(place, root) : [])];",
+		"expect": "is what the folder's own manifest names in the project",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "real pi runs at its next start what a session wrote through a folder above the project",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tconst loaded = [...entriesOf(place, root), ...discoveredExtensions(at(\"extensions\"), root), ...(folderOfExtensions ? discoveredExtensions(place, root) : [])];",
+		"replace": "\t\tif (place !== root) return globs;\n\t\tconst loaded = [...entriesOf(place, root), ...discoveredExtensions(at(\"extensions\"), root), ...(folderOfExtensions ? discoveredExtensions(place, root) : [])];",
+		"expect": "a package: what its manifest names in the project",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "the index of a folder above the project is not read for what it imports",
+		"file": "extensions/permissions/index.ts",
+		"find": "[...entriesOf(place, root), ...discoveredExtensions(at(\"extensions\"), root)",
+		"replace": "[...entriesOf(root, root), ...discoveredExtensions(at(\"extensions\"), root)",
+		"expect": "is what the folder's own index imports from the project",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the conventional folder of a package above the project is not looked into",
+		"file": "extensions/permissions/index.ts",
+		"find": "...discoveredExtensions(at(\"extensions\"), root), ...(folderOfExtensions",
+		"replace": "...(place === root ? discoveredExtensions(at(\"extensions\"), root) : []), ...(folderOfExtensions",
+		"expect": "is what an extension of the folder's conventional folder imports from the project",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "the scripts and the folders of a folder of extensions above the project are not looked into",
+		"file": "extensions/permissions/index.ts",
+		"find": "...(folderOfExtensions ? discoveredExtensions(place, root) : [])];",
+		"replace": "...(folderOfExtensions ? discoveredExtensions(root, root) : [])];",
+		"expect": "is what each script and each folder of a folder of extensions starts from",
+		"tests": [
+			"test/named-code.test.ts"
+		]
+	},
+	{
+		"name": "a site named on a tool that takes no address is accepted",
+		"file": "extensions/permissions/config.ts",
+		"find": "\t\tif (field !== \"allow\" && TOOLS_WITHOUT_AN_ADDRESS.has(named)) refuse(",
+		"replace": "\t\tif (false) refuse(",
+		"expect": "is refused when it names a site on a tool whose call has no address",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a rule that allows is refused for the site it names on a tool that takes no address",
+		"file": "extensions/permissions/config.ts",
+		"find": "if (field !== \"allow\" && TOOLS_WITHOUT_AN_ADDRESS.has(named))",
+		"replace": "if (TOOLS_WITHOUT_AN_ADDRESS.has(named))",
+		"expect": "is not refused for a site named on such a tool where it allows",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a tool of this package is missing from the ones known to take no address",
+		"file": "extensions/permissions/config.ts",
+		"find": "\"web_search\", \"todo\", \"ask_user\"",
+		"replace": "\"web_search\", \"ask_user\"",
+		"expect": "knows which tools of this package have no address in their call",
+		"tests": [
+			"test/dialogs-and-state.test.ts"
+		]
+	},
+	{
+		"name": "a session in a project named as a secret is refused its own files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tconst root = linked.length > written.length ? linked : written;",
+		"replace": "\t\tconst root = \"\";",
+		"expect": "is worked in as any other: its files are read, searched and listed",
+		"tests": [
+			"test/e2e/review.e2e.ts"
+		]
+	},
+	{
+		"name": "pi's credentials are named from the root a path is in, which may be the agent directory itself",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\t\t\"read(/**/agent/auth.json)\",\n\t\t\t\t\"read(/**/agent/mcp-auth.json)\",\n",
+		"replace": "\t\t\t\t\"read(**/agent/auth.json)\",\n\t\t\t\t\"read(**/agent/mcp-auth.json)\",\n",
+		"expect": "are refused by their names when that directory is the project itself, or holds it",
+		"tests": [
+			"test/own-credentials.test.ts"
 		]
 	}
 ]

@@ -89,6 +89,8 @@ function requireRule(rule: string, field: string, file: string): void {
 	if (pattern.startsWith("domain:")) {
 		// A domain is a host name: it covers its subdomains by itself, and is compared as the URL parser writes it.
 		if (normalizedHost(pattern.slice("domain:".length)) === undefined) refuse("does not name a host: write the domain itself, which covers its subdomains");
+		// A site is compared with the address of a call. A rule that refuses or asks on a tool that takes none would match no call; one that allows may miss a call, which is then asked about.
+		if (field !== "allow" && TOOLS_WITHOUT_AN_ADDRESS.has(named)) refuse("names a site, and a call of this tool takes no address, so it would match no call: write domain:host on web_fetch or on a tool that takes a url");
 		return;
 	}
 	if (tool.toLowerCase() === "bash") {
@@ -119,6 +121,13 @@ export const LONGEST_RULE = 4096;
 
 /** Tools whose rule pattern is a path: the file tools, under pi's names and Claude Code's. */
 const PATH_RULE_TOOLS = new Set(["read", "edit", "write", "grep", "find", "ls", "glob"]);
+
+/**
+ * The tools whose call is known to hold no address: a command, a path, and the tools of this
+ * package but `web_fetch`. A site named on one of them is compared with nothing. The tool of
+ * an MCP server or of another extension is not known here: it may take one.
+ */
+export const TOOLS_WITHOUT_AN_ADDRESS: ReadonlySet<string> = new Set(["bash", ...PATH_RULE_TOOLS, "web_search", "todo", "ask_user", "exit_plan_mode", "agent", "send_message", "list_agents", "stop_agent"]);
 
 /** A host as the URL parser writes it (lower case, punycode), or undefined when the text is not a plain host name. */
 export function normalizedHost(text: string): string | undefined {

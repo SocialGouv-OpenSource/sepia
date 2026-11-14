@@ -197,6 +197,14 @@ function realOrSelf(target: string): string {
 }
 
 /**
+ * A place protected by its name is one wherever it lies, in a folder above the project too:
+ * its pattern starts at the root of the file system. A pattern that starts with two stars is
+ * read from the root a path is in, as a rule is, and the names above that root are not held
+ * against it.
+ */
+const anywhere = (glob: string): string => (glob.startsWith("**/") ? `/${glob}` : glob);
+
+/**
  * The mode of the session the user talks to, as a subagent must follow it. When the team
  * directory cannot say, the answer is the strictest mode: a subagent that has lost its caller's
  * mode must not carry on with whatever it started with.
@@ -276,7 +284,7 @@ export default function (pi: ExtensionAPI) {
 				"**/.git/**",
 				...CONTEXT_FILES.map((name) => `**/${name}`),
 				...(team ? [`${realOrSelf(team)}/**`] : []),
-			],
+			].map(anywhere),
 			// What that configuration names: the code pi loads or starts next time.
 			namedPaths: referencedResources,
 		};
@@ -497,9 +505,11 @@ export default function (pi: ExtensionAPI) {
 	 * protected whether it is there yet or not: the manifest, an index, the folder pi looks
 	 * into for each kind of resource. A folder a setting names as an extension is read as a
 	 * folder of extensions for want of a manifest entry and of an index: every script in it is
-	 * loaded and every folder in it looked into, so those too, there or not. Of the project,
-	 * what pi takes now goes with it, and what that imports; a folder above the project is not
-	 * looked into.
+	 * loaded and every folder in it looked into, so those too, there or not. What pi takes from
+	 * the folder now goes with it, and what that imports. A folder above the project is looked
+	 * into as the project is: what its manifest names, its index, an extension of its
+	 * conventional folder or, read as a folder of extensions, a script or a folder in it, may
+	 * be a file of the project or import one.
 	 */
 	function loadedFromAFolderNotKeptWhole(place: string, root: string, asFolderOfExtensions: boolean): string[] {
 		const at = (...names: string[]): string => path.join(place, ...names);
@@ -510,8 +520,7 @@ export default function (pi: ExtensionAPI) {
 		const started = entries.some((entry) => typeof entry === "string" && existsSync(path.resolve(place, entry))) || isFile(at("index.ts")) || isFile(at("index.js"));
 		const folderOfExtensions = asFolderOfExtensions && !started;
 		if (folderOfExtensions) globs.push(at("*.ts"), at("*.js"), at("*", "index.ts"), at("*", "index.js"), at("*", "package.json"));
-		if (place !== root) return globs;
-		const loaded = [...entriesOf(root, root), ...discoveredExtensions(at("extensions"), root), ...(folderOfExtensions ? discoveredExtensions(root, root) : [])];
+		const loaded = [...entriesOf(place, root), ...discoveredExtensions(at("extensions"), root), ...(folderOfExtensions ? discoveredExtensions(place, root) : [])];
 		return [...globs, ...loaded.flatMap((entry) => moduleAt(entry, root))];
 	}
 
@@ -679,13 +688,14 @@ export default function (pi: ExtensionAPI) {
 			allow: parseRules(config.allow),
 			ask: parseRules(config.ask),
 			// pi's own credentials are never for the agent, whatever the configuration says: this
-			// agent directory's, and any other one's by name.
+			// agent directory's, and any other one's by name. The name is looked for from the root
+			// of the file system: the directory may be the project itself, or hold it.
 			deny: parseRules([
 				...config.deny,
 				`read(${agentDir}/auth.json)`,
 				`read(${agentDir}/mcp-auth.json)`,
-				"read(**/agent/auth.json)",
-				"read(**/agent/mcp-auth.json)",
+				"read(/**/agent/auth.json)",
+				"read(/**/agent/mcp-auth.json)",
 				"bash(pi auth:*)",
 			]),
 		};
