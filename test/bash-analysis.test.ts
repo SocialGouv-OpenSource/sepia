@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyzeBash, commandForms, directorySearch, isFileCommand, isReadOnlyInvocation, pathArguments, possibleCommands, UNKNOWN_GIT_SUBCOMMAND } from "../extensions/permissions/bash-analysis.ts";
+import { analyzeBash, commandForms, directorySearch, isFileCommand, isReadOnlyInvocation, pathArguments, possibleCommands, transferRoles, UNKNOWN_GIT_SUBCOMMAND } from "../extensions/permissions/bash-analysis.ts";
 
 const words = (command: string): string[] => {
 	const { segments } = analyzeBash(command);
@@ -237,13 +237,20 @@ describe("the tokenizer splits where bash splits, and nowhere else", () => {
 	}
 
 	it("scans a long run of braces in linear time", () => {
-		const started = performance.now();
+		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		const started = used();
 		analyzeBash(`echo ${"{".repeat(200_000)}`);
 		analyzeBash(`echo ${"{a".repeat(100_000)}`);
 		// Many words, each as long as one is looked into, and each the worst there is for finding which brace closes which.
 		analyzeBash(Array.from({ length: 2000 }, () => `${"{".repeat(250)}${"}".repeat(250)}`).join(" "));
 		analyzeBash(Array.from({ length: 2000 }, () => `${"{1..".repeat(120)}`).join(" "));
-		assert.ok(performance.now() - started < 1000, `${Math.round(performance.now() - started)} ms`);
+		const spent = used() - started;
+		assert.ok(spent < 1000, `${Math.round(spent)} ms`);
 	});
 });
 
@@ -261,8 +268,16 @@ describe("an option whose value is optional never swallows the next word", () =>
 		it(`is not read-only: ${command}`, () => assert.equal(isReadOnlyInvocation(words(command)), false));
 	}
 
-	for (const command of ["cp --preserve -tout f", "cp --reflink -tout f", "cp --update -tout f", "mv --update -tout f", "cp -RL d copy", "cp -L a b", "cp -H a b", "cp --dereference a b"]) {
+	for (const command of ["cp --preserve -Lout f", "cp --reflink -Hout f", "cp -RL d copy", "cp -L a b", "cp -H a b", "cp --dereference a b"]) {
 		it(`is not a plain file command: ${command}`, () => assert.equal(isFileCommand(words(command)), false));
+	}
+
+	// The word behind such an option is still read as what it is: the directory to write into, and `f` the one source.
+	for (const command of ["cp --preserve -tout f", "cp --reflink -tout f", "cp --update -tout f", "mv --update -tout f"]) {
+		it(`reads the directory to write into behind it: ${command}`, () => {
+			const roles = transferRoles(words(command));
+			assert.deepEqual([roles?.sources, roles?.destination], [["f"], "out"]);
+		});
 	}
 
 	for (const command of [

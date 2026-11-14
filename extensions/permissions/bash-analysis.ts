@@ -15,12 +15,27 @@
  */
 
 export interface BashAnalysis {
-	/** Simple commands in execution order, each split into words with quotes removed. */
+	/**
+	 * Simple commands, each as the words bash makes of it: quotes removed, a brace expansion
+	 * that can be listed replaced by the words it gives. The commands inside a substitution
+	 * come before the command they stand in.
+	 */
 	segments: string[][];
 	/** For each segment, whether its standard input is the output of the command before it. */
 	piped: boolean[];
 	/** For each segment, whether it stands inside `[[ … ]]`: bash expands no pattern there and runs none of its words. */
 	conditions: boolean[];
+	/**
+	 * For each segment, the segments that stand inside a substitution among its words or the
+	 * targets of its redirections (`$(…)`, backquotes, `<(…)`): what they print is a word or an
+	 * input of the segment.
+	 */
+	substituted: number[][];
+	/**
+	 * The segments that stand inside `<(…)` and `>(…)`: bash hands the line a file for each, which
+	 * any command of the line may be fed, by a redirection of a group, of a loop, of the shell itself.
+	 */
+	processes: number[];
 	/** Shell constructs that prevent static reasoning; empty for a plain command. */
 	opaque: string[];
 	/** Files a redirection writes to, or opens in a way the text does not settle. */
@@ -37,6 +52,16 @@ export interface BashAnalysis {
 	braceWords: string[];
 	/** A brace expansion stands in a word that is quoted in part: what bash makes of it cannot be read off the word. */
 	unlistedBraces: boolean;
+	/**
+	 * The words of each array literal (`name=(a b)`): values bash stores, once it has expanded
+	 * the patterns among them. None is a command the line runs; each may name a file.
+	 */
+	arrays: string[][];
+	/**
+	 * bash may read the line otherwise than this does, or refuses it: a `[[` is still open where
+	 * its command ends; the line nests deeper, or has bash look further ahead, than this follows.
+	 */
+	uncertain: boolean;
 	/** The line hands a shell a script, nested deeper than this reads: what that script names is not known. */
 	unreadScripts?: boolean;
 }
@@ -64,18 +89,98 @@ function descriptorIn(word: string): "number" | "variable" | undefined {
 	return digits.length <= 10 && Number(digits) <= LARGEST_DESCRIPTOR ? "number" : undefined;
 }
 
+/** The last item of a list; none for an empty one, which is asked for no item at a place before its first. */
+const last = <Item>(list: readonly Item[]): Item | undefined => (list.length > 0 ? list[list.length - 1] : undefined);
+
 /** Split a command line into simple commands and flag constructs that hide its effect. */
 export function analyzeBash(command: string): BashAnalysis {
+	return analyze(command, false, 0);
+}
+
+/**
+ * An arithmetic expression that runs nothing and hides no parenthesis: names, numbers,
+ * operators and parameters. No quote, no backslash, no backquote and no `$(`, which bash reads
+ * otherwise; no `#` behind a blank, where a comment may start. The statements of an
+ * arithmetic `for` are parted by `;`.
+ */
+const ARITHMETIC = /^(?:[A-Za-z0-9_ \t+\-*/%<>=!&|^~?:,.()[\]{}@]|\$(?!\()|(?<=[^ \t])#)*$/;
+const ARITHMETIC_STATEMENTS = /^(?:[A-Za-z0-9_ \t+\-*/%<>=!&|^~?:,.()[\]{}@;]|\$(?!\()|(?<=[^ \t])#)*$/;
+
+/** A quote the line is in: single, double, `$'…'`, single quotes that only pair up inside a parameter bash expands as text, the text of a here-document. */
+type Quote = "'" | '"' | "$'" | "pair" | "text" | undefined;
+
+/** What a `case` of the line is reading: its subject, the `in` behind it, the patterns of a branch, the commands of one. */
+interface Case {
+	stage: "subject" | "in" | "patterns" | "body";
+}
+
+/**
+ * What the characters behind a backslash stand for in `$'…'`, as bytes, with how many
+ * characters they are. No bytes at all for a NUL: bash ends the string there.
+ */
+function ansiEscape(text: string, at: number): { bytes: number[] | undefined; length: number } {
+	const char = text[at + 1];
+	const simple: Record<string, number> = { a: 7, b: 8, e: 27, E: 27, f: 12, n: 10, r: 13, t: 9, v: 11, "\\": 92, "'": 39, '"': 34, "?": 63 };
+	if (Object.hasOwn(simple, char)) return { bytes: [simple[char]], length: 2 };
+	const coded = (value: number, length: number): { bytes: number[] | undefined; length: number } => ({ bytes: value === 0 ? undefined : [value], length });
+	const digits = (pattern: RegExp, from: number): string => pattern.exec(text.slice(from, from + 8))?.[0] ?? "";
+	if (/[0-7]/.test(char)) {
+		const octal = digits(/^[0-7]{1,3}/, at + 1);
+		return coded(Number.parseInt(octal, 8) & 255, 1 + octal.length);
+	}
+	if (char === "x") {
+		const braced = /^\{([0-9A-Fa-f]+)\}/.exec(text.slice(at + 2, at + 20));
+		if (braced) return coded(Number.parseInt(braced[1], 16) & 255, 2 + braced[0].length);
+		const hex = digits(/^[0-9A-Fa-f]{1,2}/, at + 2);
+		if (hex !== "") return coded(Number.parseInt(hex, 16), 2 + hex.length);
+	}
+	if (char === "u" || char === "U") {
+		const hex = digits(char === "u" ? /^[0-9A-Fa-f]{1,4}/ : /^[0-9A-Fa-f]{1,8}/, at + 2);
+		const code = hex === "" ? -1 : Number.parseInt(hex, 16);
+		if (code === 0) return { bytes: undefined, length: 2 + hex.length };
+		if (code > 0 && code <= 0x10ffff) return { bytes: [...Buffer.from(String.fromCodePoint(code), "utf8")], length: 2 + hex.length };
+	}
+	if (char === "c" && text[at + 2] !== undefined) return coded(text.charCodeAt(at + 2) & 31, 3);
+	// Any other character keeps its backslash.
+	return { bytes: [92, ...Buffer.from(char, "utf8")], length: 2 };
+}
+
+/**
+ * The analysis of a line, or of the body of a here-document whose delimiter is not quoted
+ * (`document`): there bash expands the text, and only a substitution in it is a command.
+ */
+function analyze(command: string, document: boolean, depth: number): BashAnalysis {
 	const segments: string[][] = [];
 	const piped: boolean[] = [];
 	const conditions: boolean[] = [];
+	const substituted: number[][] = [];
+	const processes: number[] = [];
+	const arrays: string[][] = [];
+	let uncertain = false;
+	/** How many characters were read ahead of the place the line is read at, to find where a `((` ends. */
+	let ahead = 0;
+	let unreadScripts = false;
 	/** Between `[[` and `]]`: the words are text bash compares, or files it tests. */
 	let conditional = false;
+	/** The first segment read since the `[[` that is open. */
+	let conditionFrom = 0;
 	let segmentConditional = false;
-	/** How many `(` of the line are open: a `)` beyond them ends the patterns of a `case` branch. */
-	let open = 0;
-	/** The character before this one was a `$` outside quotes: a `{` then opens a parameter, not a list of words. */
-	let afterDollar = false;
+	/**
+	 * Where bash reads a reserved word: at the start of a command, behind a reserved word that
+	 * starts no command of its own, behind the option of `time`, behind the name `coproc` or
+	 * `function` is given. Never behind an assignment, a redirection or any other word.
+	 */
+	let reserved = true;
+	/** The word before was `time` or its option; `coproc` or `function`, which may be given a name. */
+	let timed = false;
+	let naming: "coproc" | "function" | undefined;
+	/** The segments inside the substitutions of the command being read. */
+	let inner: number[] = [];
+	/** The `case` statements open where the line is read, the innermost last. */
+	let cases: Case[] = [];
+	/** While the patterns of a `case` branch are read: where they start among the words of the command, and the marks they got. */
+	let label = 0;
+	let labelMarks: [list: string[], at: number][] = [];
 	const opaque = new Set<string>();
 	const redirections: string[] = [];
 	const inputs: string[] = [];
@@ -99,14 +204,121 @@ export function analyzeBash(command: string): BashAnalysis {
 	let wordBrackets: number[] = [];
 	/** Part of the word was quoted or escaped: it is then text, never a file descriptor number. */
 	let wordQuoted = false;
+	/** The word holds a substitution: what its commands print is a part of it that is not on the line. */
+	let wordSubstituted = false;
 	/** Last character appended to the word outside quotes, for tilde expansion after `=` or `:`. */
 	let previousUnquoted = "";
-	let quote: "'" | '"' | undefined;
+	let quote: Quote = document ? "text" : undefined;
+	/** The bytes of the `$'…'` being read, and whether a NUL ended what bash keeps of it. */
+	let ansi: number[] = [];
+	let ansiEnded = false;
 	let segmentPiped = false;
 	/** A redirection operator whose target is the next word. */
 	let pending: string | undefined;
 	/** Here-documents opened on the current line; their bodies start after its newline. */
-	const heredocs: { delimiter: string; stripTabs: boolean; literal: boolean }[] = [];
+	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean }[] = [];
+
+	/** What the command being read is left with while a list of commands inside it is read. */
+	const save = () => ({
+		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
+		pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, previousUnquoted, quote,
+	});
+	type Saved = ReturnType<typeof save>;
+	const restore = (saved: Saved): void => {
+		({
+			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
+			pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, previousUnquoted, quote,
+		} = saved);
+	};
+	/**
+	 * What each `(`, backquote and `${` still open has opened, the innermost last. A substitution
+	 * (`$(…)`, backquotes, `<(…)`) and an array literal hold a list of their own, and the command
+	 * around them is taken up again where they close; a group ends the command in front of it;
+	 * a parenthesis of a condition and the braces of a parameter open no list.
+	 */
+	type Frame = (
+		| { kind: "substitution" | "backquote" | "process" | "array"; saved: Saved; first: number; escaped?: boolean; counted?: boolean; from?: number }
+		| { kind: "group"; saved: Pick<Saved, "conditional" | "conditionFrom" | "cases" | "label" | "labelMarks">; counted?: boolean }
+		| { kind: "condition" }
+		| { kind: "parameter"; quote: Quote }
+	) & {
+		/** How bash finds the end of what is read while this frame is the innermost: see `counted`. */
+		under: "substitution" | "arithmetic" | undefined;
+	};
+	const frames: Frame[] = [];
+	/** How many of the frames open are a substitution between backquotes, a `$(…)` or a `<(…)`, a `$((`. */
+	const opened = { backquote: 0, list: 0, counted: 0 };
+	const inArray = (): boolean => last(frames)?.kind === "array";
+	/**
+	 * Where an arithmetic expression that starts behind the parenthesis at `from` ends, when it
+	 * is made of what `plain` allows: the second of the two parentheses that close it. -1 for
+	 * anything else, which is read as bash may read it: as commands.
+	 */
+	const arithmeticEnd = (from: number, plain: RegExp): number => {
+		const end = closingOf(from + 1);
+		return end >= 0 && command[end + 1] === ")" && plain.test(command.slice(from + 1, end)) ? end + 1 : -1;
+	};
+	/**
+	 * Whether bash finds the end of what is being read by counting parentheses in its text, and
+	 * for which construct: what `$((` opens, or an arithmetic command. Quotes hide a parenthesis
+	 * there; no here-document and no pattern of a `case` does. A comment hides one in what `$((`
+	 * opens, where a blank stands in front of it, and none in an arithmetic command. A
+	 * substitution inside either is read as any other: it starts a list of its own. Anything
+	 * else that opens (a group, an array, a parameter, the parenthesis of a condition) is read
+	 * as what it stands in is.
+	 */
+	const counted = (): "substitution" | "arithmetic" | undefined => last(frames)?.under;
+	const counting = (): boolean => counted() !== undefined;
+	/**
+	 * Where bash finds the parenthesis that closes one opened just before `from`, counting them
+	 * in the text: a backslash, quotes of each kind, backquotes and the braces of a parameter hide
+	 * the ones they hold. -1 when none closes it. The line is read ahead a bounded number of
+	 * times its length: beyond, where a `((` ends is not known, and the line is one bash may read
+	 * otherwise than this does.
+	 */
+	const closingOf = (from: number): number => {
+		if (ahead > MOST_READ_AHEAD * command.length) {
+			uncertain = true;
+			return -1;
+		}
+		const end = closingFrom(from, ")", 0);
+		ahead += (end < 0 ? command.length : end) - from;
+		return end;
+	};
+	const closingFrom = (from: number, close: string, nested: number): number => {
+		if (nested > MOST_NESTED) {
+			uncertain = true;
+			return -1;
+		}
+		let depth = 1;
+		for (let at = from; at < command.length; at++) {
+			const char = command[at];
+			if (char === "\\") at++;
+			else if (char === "'" || char === "`" || char === '"') {
+				// Single quotes hide everything but for `$'…'`, where a backslash hides the quote behind it; the others hide what a backslash is in front of.
+				const plain = char === "'" && command[at - 1] !== "$";
+				for (at++; at < command.length && command[at] !== char; at++) {
+					if (command[at] === "\\" && !plain) at++;
+					else if (char === '"' && command[at] === "$" && (command[at + 1] === "(" || command[at + 1] === "{")) at = closingFrom(at + 2, command[at + 1] === "(" ? ")" : "}", nested + 1);
+					if (at < 0) return -1;
+				}
+				if (at >= command.length) return -1;
+			} else if (char === "$" && command[at + 1] === "{") {
+				at = closingFrom(at + 2, "}", nested + 1);
+				if (at < 0) return -1;
+			} else if (close === ")" && char === "(") depth++;
+			else if (char === close && --depth === 0) return at;
+		}
+		return -1;
+	};
+	const inBackquotes = (): boolean => opened.backquote > 0;
+	/** Whether the patterns of a `case` branch are being read: words bash matches against a text and runs none of. */
+	const inPatterns = (): boolean => last(cases)?.stage === "patterns";
+	/** Mark a word; while the patterns of a `case` branch are read, the mark is one to take back with them. */
+	const mark = (list: string[], value: string): void => {
+		if (inPatterns()) labelMarks.push([list, list.length]);
+		list.push(value);
+	};
 
 	const takeRedirection = (operator: string, target: string, quoted: boolean) => {
 		const descriptor = !quoted && /^(?:[0-9]+|-)$/.test(target);
@@ -116,7 +328,8 @@ export function analyzeBash(command: string): BashAnalysis {
 		}
 		if (operator === "<<" || operator === "<<-") {
 			opaque.add("here-document");
-			heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted });
+			// Where bash counts parentheses in the text, the lines behind the operator are no body: they are text like the rest.
+			if (!counting()) heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted });
 			return;
 		}
 		if (operator === "<") {
@@ -130,7 +343,12 @@ export function analyzeBash(command: string): BashAnalysis {
 	};
 	const endWord = () => {
 		if (!hasWord) return;
-		if (wordTilde) tildeWords.push(word);
+		// A word that is a substitution and nothing else still stands where it stands: the command, an operand.
+		if (word === "" && wordSubstituted) word = "$";
+		wordSubstituted = false;
+		if (wordTilde) mark(tildeWords, word);
+		/** The words bash makes of the word: itself, or what a brace expansion that can be listed gives. */
+		let made = [word];
 		if (wordBrace) {
 			// Quoted in part, a word is not what its text says once the quotes are gone: bash may
 			// expand it where the text shows no list. Only `{}` is then taken for what it reads.
@@ -139,29 +357,69 @@ export function analyzeBash(command: string): BashAnalysis {
 			if (wordQuoted || tooMany ? word !== "{}" : words === undefined || words.length !== 1 || words[0] !== word) {
 				opaque.add("brace expansion");
 				if (wordQuoted || tooMany) unlistedBraces = true;
-				else braceWords.push(word);
+				else mark(braceWords, word);
+				// bash expands braces before it reads anything else of a word: the program, the builtin and
+				// the option a word names are the ones of the words it makes.
+				if (words !== undefined) made = words;
 			}
 		}
 		wordTilde = false;
 		wordBrace = false;
+		const pattern = wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1);
 		if (pending !== undefined) {
 			takeRedirection(pending, word, wordQuoted);
 			pending = undefined;
+		} else if (inArray()) {
+			// A word of an array literal is a value: `[key]=value` gives a key and a value bash expands
+			// no pattern in; any other is expanded as a word of a command is.
+			const keyed = wordQuoted ? null : /^\[[^\]]*\]\+?=(.*)$/s.exec(word);
+			if (keyed) words.push(...(keyed[1] === "" ? [] : [keyed[1]]));
+			else {
+				words.push(...made);
+				if (pattern) globWords.push(...made);
+			}
 		} else {
-			words.push(word);
 			// bash expands no pattern in an assignment: in front of the command, by itself, or given
 			// to a builtin that declares variables. A name written in quotes is no assignment.
 			const assigns = !wordQuoted && ASSIGNMENT.test(word) && (!commandRead || declares);
+			// A reserved word only where bash reads one, and only written without a quote.
+			const first = reserved && !wordQuoted && !inPatterns();
+			const keeps = first && STARTS_NO_COMMAND.has(word);
+			const names = naming === "function" || (naming === "coproc" && !(first && (keeps || word === "case" || word === "[[")));
+			timed = (keeps && word === "time") || (timed && !wordQuoted && (word === "-p" || word === "--"));
+			naming = keeps && (word === "coproc" || word === "function") ? word : undefined;
+			reserved = keeps || names || timed;
+			const branch = last(cases);
+			if (inPatterns()) {
+				// `esac` where a pattern may stand ends the case.
+				if (!wordQuoted && word === "esac" && words.length === label) cases.pop();
+			} else if (branch?.stage === "subject") {
+				branch.stage = "in";
+			} else if (branch?.stage === "in") {
+				// `case WORD in`: the patterns of the first branch follow. Anything else is no case.
+				if (!wordQuoted && word === "in") {
+					branch.stage = "patterns";
+					label = words.length + made.length;
+					labelMarks = [];
+				} else cases.pop();
+			} else if (first && word === "esac" && branch?.stage === "body") {
+				cases.pop();
+			}
+			if (first && word === "case" && !counting()) cases.push({ stage: "subject" });
+			if (first && word === "[[") {
+				conditional = true;
+				conditionFrom = segments.length;
+			}
+			words.push(...made);
 			if (!commandRead && !assigns && (wordQuoted || !RESERVED.has(word))) {
 				commandRead = true;
 				declares = !wordQuoted && DECLARES.has(word);
-				if (!wordQuoted && word === "[[") conditional = true;
 			}
 			if (conditional) segmentConditional = true;
 			// A `[` that nothing closes is the character itself: `[` and `[[` are commands. Any `]`
 			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
 			// Between `[[` and `]]` bash matches a pattern against a text and expands none.
-			if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf("]", at + 1) !== -1))) globWords.push(word);
+			if (!assigns && !conditional && pattern) for (const one of made) mark(globWords, one);
 			if (conditional && !wordQuoted && word === "]]") conditional = false;
 		}
 		word = "";
@@ -173,63 +431,58 @@ export function analyzeBash(command: string): BashAnalysis {
 	};
 	const endSegment = (nextIsPiped: boolean) => {
 		endWord();
+		// The words of an array literal are values: nothing ends a command among them.
+		if (inArray()) return;
 		if (pending !== undefined) {
 			// An operator with no target: bash rejects the line, and nothing here can be relied on.
 			opaque.add("redirection");
 			pending = undefined;
 		}
+		// Patterns of a `case` that no parenthesis ended: bash refuses the line. They stay words of the command.
+		if (inPatterns() && words.length > label) cases[cases.length - 1].stage = "body";
 		if (words.length > 0) {
 			segments.push(words);
 			piped.push(segmentPiped);
 			conditions.push(segmentConditional);
+			substituted.push(inner);
 		}
+		// A pipe feeds the command that follows it wherever that one starts: behind a line break, inside a parenthesis.
+		const stillFed = words.length === 0 && segmentPiped;
 		words = [];
+		inner = [];
 		commandRead = false;
 		declares = false;
+		reserved = true;
+		timed = false;
+		naming = undefined;
 		segmentConditional = conditional;
-		segmentPiped = nextIsPiped;
+		segmentPiped = nextIsPiped || stillFed;
+		label = 0;
+		labelMarks = [];
 	};
 	/**
-	 * A `)` that no `(` of the line opened ends the patterns of a `case` branch. bash matches
-	 * them against a text and runs none of them: they are no command, and no pattern over the
-	 * files of a directory. The alternatives of one list are joined by `|`, which reads as a
-	 * pipe: each stands in a segment of its own, back to the `in` of the case or to the branch
-	 * before.
+	 * The parenthesis that ends the patterns of a `case` branch. bash matches them against a
+	 * text and runs none of them: they are no command, and no pattern over the files of a
+	 * directory. Only the parenthesis of a list of patterns that is being read ends one: any
+	 * other one that nothing opened leaves the words in front of it words of a command.
 	 */
 	const endLabel = () => {
+		// Each mark the patterns got goes with them, the last first: the ones before keep their place.
+		for (const [list, at] of labelMarks.reverse()) list.splice(at, 1);
+		words.length = label;
+		cases[cases.length - 1].stage = "body";
+		// What stands in front of the patterns, `case WORD in`, is a command like any other.
+		endSegment(false);
+	};
+	/** A `[[` still open where its command ends: what was read as the text of a condition is words like any other. */
+	const leaveCondition = () => {
+		// The word being read may be the `]]` that closes it.
 		endWord();
-		const dropped: string[] = [];
-		let label = words;
-		let joined = segmentPiped;
-		let kept: string[] | undefined;
-		for (;;) {
-			const head = label.indexOf("case");
-			if (head !== -1 && label[head + 2] === "in") {
-				dropped.push(...label.slice(head + 3));
-				kept = label.slice(0, head + 3);
-				break;
-			}
-			dropped.push(...label);
-			if (!joined || segments.length === 0) break;
-			label = segments.pop() as string[];
-			joined = piped.pop() as boolean;
-			conditions.pop();
-		}
-		if (kept !== undefined) {
-			segments.push(kept);
-			piped.push(joined);
-			conditions.push(false);
-		}
-		for (const word of dropped) {
-			for (const marked of [globWords, tildeWords, braceWords]) {
-				const at = marked.lastIndexOf(word);
-				if (at !== -1) marked.splice(at, 1);
-			}
-		}
-		words = [];
-		commandRead = false;
-		declares = false;
-		segmentPiped = false;
+		if (!conditional) return;
+		uncertain = true;
+		conditional = false;
+		segmentConditional = false;
+		conditions.fill(false, conditionFrom);
 	};
 	const append = (char: string, unquoted: boolean) => {
 		word += char;
@@ -237,11 +490,126 @@ export function analyzeBash(command: string): BashAnalysis {
 		previousUnquoted = unquoted ? char : "";
 		if (!unquoted) wordQuoted = true;
 	};
-	/** Skip the bodies of the here-documents opened on the line that ends at `newline`. */
+	/** A list of commands inside the command being read: that one is set aside until the list closes. */
+	const open = (kind: "substitution" | "backquote" | "process" | "array", escaped = false) => {
+		frames.push({ kind, saved: save(), first: segments.length, escaped, under: kind === "array" ? counted() : undefined });
+		if (kind === "backquote") opened.backquote++;
+		if (kind === "substitution" || kind === "process") opened.list++;
+		restore({
+			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
+			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
+			wordSubstituted: false, wordTilde: false, wordBrace: false, previousUnquoted: "", quote: undefined,
+		});
+	};
+	/** Close what was opened last, at the parenthesis that closes it when one does. Every word read inside it stays a word of a command. */
+	const close = (at?: number) => {
+		const frame = frames[frames.length - 1];
+		if (frame.kind === "parameter") {
+			frames.pop();
+			quote = frame.quote;
+			return;
+		}
+		if (frame.kind === "array") {
+			// The last word of an array literal is a value like the ones before it.
+			endWord();
+			frames.pop();
+			const values = words;
+			const inside = inner;
+			restore(frame.saved);
+			arrays.push(values);
+			inner.push(...inside);
+			return;
+		}
+		// The command being read ends where the list it stands in closes, before anything around it is taken up again.
+		if (frame.kind !== "condition") leaveCondition();
+		endSegment(false);
+		frames.pop();
+		if (frame.kind === "backquote") opened.backquote--;
+		if (frame.kind === "substitution" || frame.kind === "process") opened.list--;
+		if (frame.kind !== "condition" && frame.kind !== "group" && frame.counted === true) opened.counted--;
+		if (frame.kind === "condition") return;
+		if (frame.kind === "group") {
+			({ conditional, conditionFrom, cases, label, labelMarks } = frame.saved);
+			segmentConditional = conditional;
+			return;
+		}
+		// Once bash has found where `$((` ends, it reads what stands in it as any list of commands: with
+		// its here-documents, its comments and its `case`, which were text while the parentheses were counted.
+		// Inside another `$((` that reading is the outer one's, which holds this one whole.
+		if (frame.counted === true && opened.counted === 0 && frame.from !== undefined && at !== undefined && /<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);
+		// The command around a substitution goes on with one more word, or more of the word it was at.
+		// Deeper than this follows, the commands stay commands of the line and the line is one bash may read otherwise.
+		const deep = frames.length >= MOST_NESTED;
+		if (deep) uncertain = true;
+		const inside = deep ? [] : Array.from({ length: segments.length - frame.first }, (_, made) => frame.first + made);
+		if (frame.kind === "process") for (const one of inside) processes.push(one);
+		restore(frame.saved);
+		for (const one of inside) inner.push(one);
+		// What the commands print is not on the line, and may be nothing: the word is what stands around
+		// the substitution. For `<(…)` bash hands the command the name of a descriptor.
+		hasWord = true;
+		wordQuoted = true;
+		wordSubstituted = true;
+		previousUnquoted = "";
+		// With no command in it, `<(…)` leaves no word either.
+		if (frame.kind === "process" && inside.length > 0) for (const char of "/dev/fd/N") append(char, false);
+	};
+	/** Close everything down to the innermost substitution between backquotes of one kind: bash finds the backquote that ends one before it reads what is in it. */
+	const closeBackquotes = (escaped: boolean) => {
+		while (frames.length > 0) {
+			const frame = frames[frames.length - 1];
+			quote = undefined;
+			close();
+			if (frame.kind === "backquote" && frame.escaped === escaped) return;
+		}
+	};
+	/**
+	 * A text of the line read by itself, and what it holds made the line's own: the body of a
+	 * here-document whose delimiter is not quoted (`document`), which bash expands, running the
+	 * substitutions in it; what stands in `$((`, once its end is known.
+	 */
+	const take = (text: string, document: boolean) => {
+		if (document && !/[$`]/.test(text)) return;
+		if (depth >= MAX_DEPTH) {
+			unreadScripts = true;
+			return;
+		}
+		const inside = analyze(text, document, depth + 1);
+		const offset = segments.length;
+		const add = <Item>(list: Item[], more: readonly Item[]): void => {
+			for (const one of more) list.push(one);
+		};
+		add(segments, inside.segments);
+		add(piped, inside.piped);
+		add(conditions, inside.conditions);
+		add(substituted, inside.substituted.map((those) => those.map((at) => at + offset)));
+		add(processes, inside.processes.map((at) => at + offset));
+		add(arrays, inside.arrays);
+		for (const construct of inside.opaque) opaque.add(construct);
+		add(redirections, inside.redirections);
+		add(inputs, inside.inputs);
+		add(embedded, inside.embedded);
+		add(globWords, inside.globWords);
+		add(tildeWords, inside.tildeWords);
+		add(braceWords, inside.braceWords);
+		unlistedBraces ||= inside.unlistedBraces;
+		uncertain ||= inside.uncertain;
+		unreadScripts ||= inside.unreadScripts === true;
+	};
+	/**
+	 * Skip the bodies of the here-documents opened on the line that ends at `newline`. Inside
+	 * `$(…)` bash also ends a here-document at a line that starts with its delimiter and holds
+	 * the parenthesis that closes the substitution, and reads that line as code again; between
+	 * backquotes the text of the substitution, and the here-document with it, ends at the
+	 * backquote.
+	 */
 	const skipHereDocuments = (newline: number): number => {
 		let position = newline + 1;
+		const substitution = opened.list > 0;
+		const backquoted = inBackquotes();
 		for (const { delimiter, stripTabs, literal } of heredocs) {
 			const body: string[] = [];
+			let code = false;
 			const nextLine = (): string => {
 				const end = command.indexOf("\n", position);
 				const line = command.slice(position, end === -1 ? command.length : end);
@@ -250,14 +618,26 @@ export function analyzeBash(command: string): BashAnalysis {
 			};
 			for (;;) {
 				if (position >= command.length) break;
+				const start = position;
 				let line = nextLine();
 				// Unless the delimiter was quoted, bash takes a backslash at the end of a line
 				// of the body for a continuation, and compares the joined line with the delimiter.
 				while (!literal && /(?:^|[^\\])(?:\\\\)*\\$/.test(line) && position < command.length) line = line.slice(0, -1) + nextLine();
 				if (line === delimiter) break;
+				const backquote = backquoted ? /(?:^|[^\\])(?:\\\\)*`/.exec(command.slice(start, position)) : null;
+				if (backquote || (substitution && line.startsWith(delimiter) && line.includes(")", delimiter.length))) {
+					// What stands in front of the backquote is still the body; the line of the delimiter is all code.
+					if (backquote) body.push(command.slice(start, start + backquote.index + backquote[0].length - 1));
+					position = backquote ? start + backquote.index + backquote[0].length - 1 : start;
+					code = true;
+					break;
+				}
 				body.push(line);
 			}
 			embedded.push(body.join("\n"));
+			if (!literal) take(body.join("\n"), true);
+			// What follows is code: the other here-documents of the line have no body this can tell from it.
+			if (code) break;
 		}
 		heredocs.length = 0;
 		return position - 1;
@@ -279,17 +659,45 @@ export function analyzeBash(command: string): BashAnalysis {
 	for (let index = 0; index < command.length; index++) {
 		const char = command[index];
 		const next = command[index + 1];
-		const opensParameter = afterDollar && char === "{";
-		afterDollar = false;
+		const top = last(frames);
 
+		// bash finds the backquote that ends a substitution before it reads what is in it: no quote in there hides one.
+		if (char === "`" && inBackquotes()) {
+			closeBackquotes(false);
+			continue;
+		}
 		if (quote === "'") {
 			if (char === "'") quote = undefined;
 			else append(char, false);
 			continue;
 		}
+		if (quote === "$'") {
+			// `$'…'`: a backslash and what follows it stand for a character. What a NUL cuts off is no part of the word.
+			if (char === "'") {
+				for (const decoded of Buffer.from(ansi).toString("utf8")) append(decoded, false);
+				quote = undefined;
+			} else if (char === "\\" && next !== undefined) {
+				// What an escape stands for is worked out here as bash works it out: a line that holds one is not one whose words are plainly read.
+				opaque.add("escape in a string");
+				const escape = ansiEscape(command, index);
+				if (escape.bytes === undefined) ansiEnded = true;
+				else if (!ansiEnded) ansi.push(...escape.bytes);
+				index += escape.length - 1;
+			} else if (!ansiEnded) ansi.push(...Buffer.from(char, "utf8"));
+			continue;
+		}
 		if (char === "\\") {
 			if (next === undefined) {
 				opaque.add("trailing backslash");
+				continue;
+			}
+			// Between backquotes, backslashes in front of a backquote make it the backquote of a substitution inside this one.
+			let run = 1;
+			while (command[index + run] === "\\") run++;
+			if (inBackquotes() && command[index + run] === "`") {
+				if (frames.some((frame) => frame.kind === "backquote" && frame.escaped === true)) closeBackquotes(true);
+				else open("backquote", true);
+				index += run;
 				continue;
 			}
 			if (next !== "\n") append(next, false);
@@ -299,18 +707,87 @@ export function analyzeBash(command: string): BashAnalysis {
 		}
 		if (char === "`") {
 			opaque.add("command substitution");
-			// What stands between backquotes is a command of its own, not more words of this one.
-			if (quote === undefined) endSegment(false);
+			// What stands between backquotes is a list of commands of its own, not more words of this one.
+			open("backquote");
 			continue;
 		}
 		if (char === "$") {
+			if (next === "$") {
+				// `$$`: the second dollar is the name of the parameter, and opens nothing.
+				opaque.add("variable expansion");
+				append(char, false);
+				append(next, false);
+				index++;
+				continue;
+			}
+			if (quote === undefined && next === "'") {
+				quote = "$'";
+				ansi = [];
+				ansiEnded = false;
+				hasWord = true;
+				wordQuoted = true;
+				previousUnquoted = "";
+				index++;
+				continue;
+			}
+			// `$"…"`: a string in double quotes, which bash passes without the dollar, put into the
+			// language of the session where a catalog of messages gives it another text.
+			if (quote === undefined && next === '"') {
+				opaque.add("translated string");
+				continue;
+			}
 			opaque.add(next === "(" ? "command substitution" : "variable expansion");
+			if (next === "(") {
+				// `$((expression))` made of names, numbers and operators alone: bash works a number out and runs nothing.
+				const number = command[index + 2] === "(" ? arithmeticEnd(index + 2, ARITHMETIC) : -1;
+				if (number >= 0) {
+					hasWord = true;
+					wordQuoted = true;
+					wordSubstituted = true;
+					previousUnquoted = "";
+					index = number;
+					continue;
+				}
+				// `$(…)`, in quotes or not: a list of commands, whose output is a part of the word.
+				opaque.add("grouping");
+				open("substitution");
+				// `$((`: bash finds where it ends by counting parentheses, before it reads what is in it.
+				if (command[index + 2] === "(") {
+					Object.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: "substitution" });
+					opened.counted++;
+				}
+				index++;
+				continue;
+			}
 			append(char, false);
-			afterDollar = true;
+			if (next === "{") {
+				// `${…}`: the braces of a parameter, which bash reads to the brace that closes them: no blank,
+				// operator or parenthesis in there is one of the line.
+				append(next, false);
+				frames.push({ kind: "parameter", quote, under: counted() });
+				quote = undefined;
+				index++;
+			}
 			continue;
 		}
-		if (quote === '"') {
-			if (char === '"') quote = undefined;
+		if (top?.kind === "parameter") {
+			if (quote === '"' || quote === "pair") {
+				if (char === (quote === '"' ? '"' : "'")) quote = undefined;
+				else append(char, false);
+				continue;
+			}
+			// Inside a parameter bash expands as text (in double quotes, in a here-document), single
+			// quotes only say where the braces close: a substitution between them is still run.
+			if (char === "'") quote = top.quote === undefined ? "'" : "pair";
+			else if (char === '"') quote = '"';
+			else {
+				if (char === "}") close();
+				append(char, false);
+			}
+			continue;
+		}
+		if (quote === '"' || quote === "text") {
+			if (char === '"' && quote === '"') quote = undefined;
 			else append(char, false);
 			continue;
 		}
@@ -331,7 +808,15 @@ export function analyzeBash(command: string): BashAnalysis {
 			continue;
 		}
 		if (char === ";") {
+			// bash allows no `;` between `[[` and `]]`: a condition that is still open is none it reads as this does.
+			if (!inArray()) leaveCondition();
 			endSegment(false);
+			const branch = last(cases);
+			if (branch?.stage === "body" && (next === ";" || next === "&")) {
+				// `;;`, `;&` and `;;&` end a branch of a case: the patterns of the next one follow.
+				index += next === ";" && command[index + 2] === "&" ? 2 : 1;
+				branch.stage = "patterns";
+			}
 			continue;
 		}
 		if (char === "&" && next === "&") {
@@ -340,6 +825,11 @@ export function analyzeBash(command: string): BashAnalysis {
 			continue;
 		}
 		if (char === "|") {
+			// Between the patterns of a `case` branch a bar joins two of them: it is no pipe.
+			if (inPatterns() && next !== "|") {
+				endWord();
+				continue;
+			}
 			const pipe = next !== "|";
 			endSegment(pipe);
 			if (next === "|" || next === "&") index++;
@@ -348,6 +838,14 @@ export function analyzeBash(command: string): BashAnalysis {
 		if (conditional && (char === "<" || char === ">")) {
 			// Between `[[` and `]]` these compare two texts: nothing is redirected.
 			append(char, true);
+			continue;
+		}
+		if ((char === "<" || char === ">") && next === "(") {
+			// `<(…)` and `>(…)`: a list of commands, which bash hands the command as a file. It may stand inside a word.
+			opaque.add("process substitution");
+			opaque.add("grouping");
+			open("process");
+			index++;
 			continue;
 		}
 		if (char === "<" || char === ">" || (char === "&" && next === ">")) {
@@ -372,36 +870,61 @@ export function analyzeBash(command: string): BashAnalysis {
 			}
 			if (pending !== undefined) opaque.add("redirection");
 			index += operator.length - 1;
-			if ((operator === "<" || operator === ">") && command[index + 1] === "(") {
-				opaque.add("process substitution");
-				pending = undefined;
-				continue;
-			}
+			reserved = false;
 			pending = operator;
 			continue;
 		}
 		if (char === "&") {
 			// `cmd & next`: the word after the ampersand starts another command.
 			opaque.add("background job");
+			if (!inArray()) leaveCondition();
 			endSegment(false);
 			continue;
 		}
-		if (char === "(" || char === ")") {
-			// A parenthesis starts or ends a list of commands: a subshell, a substitution, the
-			// body of a function. What follows is a command, whatever the word in front was.
+		if (char === "(") {
 			opaque.add("grouping");
-			if (char === "(") open++;
-			else if (open > 0) open--;
-			else {
-				endLabel();
+			// The parenthesis bash allows in front of the patterns of a `case` branch opens nothing.
+			if (inPatterns() && !hasWord && words.length === label) continue;
+			if (hasWord && !wordQuoted && pending === undefined && !conditional && !inPatterns() && ARRAY_NAME.test(word) && (!commandRead || declares)) {
+				// `name=(…)`: the words up to the parenthesis that closes it are the values of an
+				// assignment. None is a command; bash expands the patterns among them.
+				open("array");
 				continue;
 			}
+			if (conditional) {
+				// Between `[[` and `]]` a parenthesis groups tests, or is a part of an expression to match.
+				endSegment(false);
+				frames.push({ kind: "condition", under: counted() });
+				continue;
+			}
+			// `((` where a command may start, and behind `for`: an arithmetic command when the parenthesis
+			// that closes the second one, counted in the text, stands right in front of another. Two
+			// subshells otherwise, read as any other.
+			const second = next === "(" && !hasWord && (reserved || last(words) === "for") ? closingOf(index + 2) : -1;
+			const arithmetic = second >= 0 && command[second + 1] === ")";
+			// Made of names, numbers and operators alone, it is a number bash works out: no word of it is a command.
+			if (arithmetic && ARITHMETIC_STATEMENTS.test(command.slice(index + 2, second))) {
+				endWord();
+				index = second + 1;
+				continue;
+			}
+			// A parenthesis starts a list of commands: a subshell, the body of a function. What
+			// follows is a command, whatever the word in front was.
 			endSegment(false);
+			frames.push({ kind: "group", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? "arithmetic" : counted() });
+			conditional = false;
+			cases = [];
 			continue;
 		}
-		if (opensParameter) {
-			// `${name}`: the braces of a parameter, which bash expands as no list of words.
-			append(char, false);
+		if (char === ")") {
+			opaque.add("grouping");
+			// The word in front of it may be the `esac` that ends a case: only then is it known what the parenthesis closes.
+			endWord();
+			if (inPatterns()) endLabel();
+			// A parenthesis nothing opened: bash refuses the line, or reads it inside a construct this
+			// does not follow. The words in front of it stay words of a command, and one ends there.
+			else if (top === undefined || top.kind === "backquote") endSegment(false);
+			else close(index);
 			continue;
 		}
 		if (char === "{") {
@@ -417,7 +940,7 @@ export function analyzeBash(command: string): BashAnalysis {
 			opaque.add("grouping");
 			continue;
 		}
-		if (char === "#" && !hasWord) {
+		if (char === "#" && !hasWord && (counted() === undefined || (counted() === "substitution" && /[ \t\n]/.test(command[index - 1])))) {
 			// A comment runs to the end of the line; what follows on the next line is code again.
 			const end = command.indexOf("\n", index);
 			if (end === -1) break;
@@ -437,10 +960,21 @@ export function analyzeBash(command: string): BashAnalysis {
 		if (char === "[") wordBrackets.push(word.length);
 		append(char, true);
 	}
-	if (quote) opaque.add("unterminated quote");
-	endSegment(false);
-	return { segments, piped, conditions, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces };
+	if (quote !== undefined && quote !== "text") opaque.add("unterminated quote");
+	// What is still open where the line ends: bash refuses the line, or waits for more. Every word read stays a word.
+	while (frames.length > 0) {
+		quote = undefined;
+		close();
+	}
+	leaveCondition();
+	// The text of a here-document is no command: only what its substitutions hold is.
+	if (!document) endSegment(false);
+	return { segments, piped, conditions, substituted, processes, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, ...(unreadScripts ? { unreadScripts } : {}) };
 }
+/** How many lists of commands, one inside the other, are followed: deeper, the line is one bash may read otherwise than this does. */
+const MOST_NESTED = 256;
+/** How many times its length a line is read ahead to find where a `((` ends. */
+const MOST_READ_AHEAD = 8;
 
 /** A word with braces longer than this is not looked into: what bash makes of it is then unknown. */
 const LONGEST_BRACE_WORD = 512;
@@ -1031,18 +1565,20 @@ export function isReadOnlyInvocation(words: readonly string[]): boolean {
 }
 
 /**
- * Options of the file commands that edit modes allow inside the workspace. No -t: every target
- * is an operand. No -L or -H for cp: a link is copied as a link, never as what it points to.
+ * Options of the file commands that edit modes allow inside the workspace. `-t` names the
+ * directory mv and cp write into, and every operand is then a source (`transferRoles`). No
+ * -L or -H for cp: a link is copied as a link, never as what it points to.
  */
 const FILE_COMMANDS: Record<string, Grammar> = {
 	mkdir: { short: "pv", shortValue: "m", long: ["parents", "verbose"], longValue: ["mode"] },
 	touch: { short: "acmh", shortValue: "d", long: ["no-create", "no-dereference"], longValue: ["date", "time"] },
-	mv: { short: "fnivuT", long: ["force", "no-clobber", "interactive", "verbose", "no-target-directory"], longOptional: ["update"] },
+	mv: { short: "fnivuT", shortValue: "t", long: ["force", "no-clobber", "interactive", "verbose", "no-target-directory"], longOptional: ["update"], longValue: ["target-directory"] },
 	cp: {
 		short: "rRavpnufiPdxT",
+		shortValue: "t",
 		long: ["recursive", "archive", "verbose", "force", "no-clobber", "interactive", "no-dereference", "parents", "no-target-directory", "one-file-system"],
 		longOptional: ["preserve", "reflink", "update"],
-		longValue: ["no-preserve", "sparse"],
+		longValue: ["no-preserve", "sparse", "target-directory"],
 	},
 };
 
@@ -1055,6 +1591,72 @@ export function isFileCommand(words: readonly string[]): boolean {
 export function fileCommandOperands(words: readonly string[]): { operands: string[]; flags: ReadonlySet<string> } | undefined {
 	const [name, ...args] = words;
 	return name !== undefined && Object.hasOwn(FILE_COMMANDS, name) ? parse(FILE_COMMANDS[name], args) : undefined;
+}
+
+/**
+ * For a recognised `mv` or `cp`: what it moves or copies, and where to. `-t` and
+ * `--target-directory` name the directory written into, and every operand is then a source;
+ * without them the last operand is the destination. Undefined when the words are not of the
+ * grammar, or name no source and destination that both programs take: with two directories
+ * to write into, they refuse the line.
+ */
+export function transferRoles(words: readonly string[]): { sources: string[]; destination: string; flags: ReadonlySet<string> } | undefined {
+	const [name, ...args] = words;
+	if (name !== "mv" && name !== "cp") return undefined;
+	const parsed = parse(FILE_COMMANDS[name], args);
+	if (!parsed) return undefined;
+	const directories = parsed.values.filter(([flag]) => flag === "-t" || flag === "--target-directory").map(([, value]) => value);
+	if (directories.length === 1 && parsed.operands.length > 0) return { sources: parsed.operands, destination: directories[0], flags: parsed.flags };
+	if (directories.length > 0 || parsed.operands.length < 2) return undefined;
+	return { sources: parsed.operands.slice(0, -1), destination: parsed.operands[parsed.operands.length - 1], flags: parsed.flags };
+}
+
+/**
+ * For `ln` told to make symbolic links: the targets it is given, and the folders a link may
+ * be made in. The target of such a link is a text the kernel reads from the folder of the
+ * link, not from the directory the command runs in. Undefined for any other command, and for
+ * `ln -r`, which is given a place as any command is and works the text out by itself.
+ */
+export function linkTargets(words: readonly string[]): { targets: string[]; folders: string[] } | undefined {
+	const at = words.findIndex((word) => /(?:^|\/)ln$/.test(word));
+	if (at < 0) return undefined;
+	const operands: string[] = [];
+	let directory: string | undefined;
+	let symbolic = false;
+	let relative = false;
+	const args = words.slice(at + 1);
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index];
+		if (arg === "--") {
+			operands.push(...args.slice(index + 1));
+			break;
+		}
+		if (arg === "-" || !arg.startsWith("-")) operands.push(arg);
+		else if (arg.startsWith("--")) {
+			// GNU takes any beginning of a long option that names one alone.
+			const [option, value] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
+			if (option.length > 3 && "--symbolic".startsWith(option)) symbolic = true;
+			if (option.length > 2 && "--relative".startsWith(option)) relative = true;
+			if (option.length > 2 && "--target-directory".startsWith(option)) directory = value ?? args[++index];
+		} else {
+			// A cluster of letters: `-t` and `-S` take the rest of it, or the next word, for their value.
+			for (let letter = 1; letter < arg.length; letter++) {
+				if (arg[letter] === "s") symbolic = true;
+				if (arg[letter] === "r") relative = true;
+				if (arg[letter] !== "t" && arg[letter] !== "S") continue;
+				const value = arg.slice(letter + 1) || args[++index];
+				if (arg[letter] === "t") directory = value;
+				break;
+			}
+		}
+	}
+	if (!symbolic || relative || operands.length === 0) return undefined;
+	if (directory !== undefined) return { targets: operands, folders: [directory] };
+	if (operands.length === 1) return { targets: operands, folders: ["."] };
+	// The last operand is the link, or a folder the links are made in.
+	const last = operands[operands.length - 1];
+	const around = last.replace(/\/+$/, "");
+	return { targets: operands.slice(0, -1), folders: [last, around.includes("/") ? around.slice(0, around.lastIndexOf("/")) || "/" : "."] };
 }
 
 /** How a listed option takes its value: not at all, required, optional and attached, or only after `=`. */
@@ -1115,7 +1717,11 @@ export function directorySearch(words: readonly string[], piped: boolean): strin
 }
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+/** What stands right in front of the parenthesis of an array literal: a name and `=` or `+=`, nothing behind them. */
+const ARRAY_NAME = /^[A-Za-z_][A-Za-z0-9_]*\+?=$/;
 const RESERVED = new Set(["!", "if", "then", "elif", "else", "do", "while", "until", "{"]);
+/** The reserved words behind which bash still reads a reserved word: the ones that start no command of their own, or end one. */
+const STARTS_NO_COMMAND = new Set([...RESERVED, "}", "done", "esac", "fi", "time", "coproc", "function"]);
 /** Builtins that declare variables: bash reads a `NAME=value` given to one as an assignment. */
 const DECLARES = new Set(["export", "declare", "typeset", "local", "readonly"]);
 /** Programs that read a command line as a script. */
@@ -1126,11 +1732,33 @@ const WRAPPERS = new Set([
 	"command", "builtin", "exec", "eval", "trap", "time", "coproc", "nohup", "env", "nice", "ionice", "timeout", "stdbuf", "setsid", "sudo", "doas", "xargs",
 	"watch", "flock", "script", "npx", "bunx", "pnpx", "uvx", "node", "bun", "deno", "taskset", "chrt", "prlimit", "unshare",
 	"strace", "ltrace", "numactl", "systemd-run", "chroot", "fakeroot", "su", "runuser", "sg", "unbuffer", "parallel", "firejail", "bwrap",
+	"busybox", "toybox",
 ]);
 /** A rule names a command by its first words; a form keeps no more than this many. */
 const FORM_WORDS = 16;
 /** A word holds a command line when bash, reading it as one, would end a word inside it. */
 const HOLDS_A_COMMAND_LINE = WORD_END;
+/**
+ * Programs named as a shell is that hand the line they are given to a shell of another
+ * machine: the files that line names are not the ones a rule here covers.
+ */
+const REMOTE_SHELLS = new Set(["ssh", "rsh", "slogin", "mosh", "autossh"]);
+/** A program named by a link bash follows and this cannot: bash's own image, a descriptor it holds. */
+const UNNAMED_PROGRAM = /^\/(?:proc|dev\/fd)\//;
+
+/**
+ * Whether the name of a program is one a shell goes by. The list of shells is not closed
+ * (`rbash`, a shell built into busybox, one installed under a name of its own): a name that
+ * ends as theirs do is taken for one. A word that holds a blank is no name of a program.
+ */
+function namesAShell(name: string): boolean {
+	return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);
+}
+
+/** Whether a command is a shell under any name: one of the words where its program may stand goes by a shell's name, or is a link this cannot follow. */
+function mayBeAShell(words: readonly string[]): boolean {
+	return commandForms(words).some((form) => namesAShell(form[0])) || words.some((word) => UNNAMED_PROGRAM.test(word));
+}
 
 const GIT_GLOBAL_VALUE_OPTIONS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--attr-source"];
 /** How deep a command line inside a command line is read. Deeper, what it runs is unknown. */
@@ -1191,6 +1819,23 @@ function braceParts(word: string): string[] | undefined {
 }
 
 /**
+ * The values among the words of a command that a program may run as a command line: what a
+ * variable holds (`GIT_SSH_COMMAND=…`, `PAGER=…`, `EDITOR=…`), and a setting git is given with
+ * `-c` (a pager, an editor, a transport, an alias). One list for both kinds of rule: a rule on
+ * a command reads each value as a line the command may run, a rule on a path as a script.
+ */
+function valuesThatMayBeRun(words: readonly string[]): string[] {
+	const values: string[] = [];
+	const git = words.findIndex(isGitWord);
+	words.forEach((word, index) => {
+		// A `!` in front of a value is how git is told that an alias is a command line: the line is what follows it.
+		if (ASSIGNMENT.test(word)) values.push(word.slice(word.indexOf("=") + 1).replace(/^!/, ""));
+		else if (git >= 0 && index > git && (word.startsWith("-c") || words[index - 1] === "-c")) values.push(...(/^(?:-c)?[A-Za-z][\w.-]*=!?(.+)$/s.exec(word)?.slice(1) ?? []));
+	});
+	return values;
+}
+
+/**
  * Every word sequence of a segment that could be a command it runs: an over-approximation for
  * ask and deny rules, which must not be dodged by what is put in front of a command. Each word
  * may start one; git's subcommand may follow any number of options; an alias defined on the
@@ -1200,15 +1845,15 @@ function braceParts(word: string): string[] | undefined {
 export function possibleCommands(words: readonly string[], depth = 0): string[][] {
 	if (depth > MAX_DEPTH) return [[UNKNOWN_COMMAND]];
 	const found: string[][] = [];
-	const nestedLine = (text: string) => {
-		for (const nested of analyzeBash(text).segments) found.push(...possibleCommands(nested, depth + 1));
+	const nestedLine = (text: string, word = false) => {
+		const lines = analyzeBash(text).segments;
+		// A word bash reads as the one word it is (a parameter with a blank between its braces) holds no command line.
+		if (word && lines.length === 1 && lines[0].length === 1 && lines[0][0] === text) return;
+		for (const nested of lines) found.push(...possibleCommands(nested, depth + 1));
 	};
+	for (const value of valuesThatMayBeRun(words)) nestedLine(value);
 	for (let index = 0; index < words.length; index++) {
-		if (ASSIGNMENT.test(words[index])) {
-			// `GIT_SSH_COMMAND=…`, `PAGER=…`, `EDITOR=…`: a variable may hold a command the program runs.
-			nestedLine(words[index].slice(words[index].indexOf("=") + 1).replace(/^!/, ""));
-			continue;
-		}
+		if (ASSIGNMENT.test(words[index])) continue;
 		const form = formAt(words, index);
 		found.push(form);
 		// What an editor or another program that reads commands takes for "run this": `:!command`, `!command`.
@@ -1233,14 +1878,11 @@ export function possibleCommands(words: readonly string[], depth = 0): string[][
 				// Configuration that is not on the line (an included file, the environment, another
 				// directory of git's own programs) may define any alias and name any program.
 				if (fromEnvironment || /^(?:-c)?include(?:if)?\./i.test(word) || word.startsWith("--exec-path=")) found.push([UNKNOWN_COMMAND]);
-				// Any other setting may name a program git runs: a pager, an editor, a transport.
-				const setting = alias || fromEnvironment ? null : /^(?:-c)?[A-Za-z][\w.-]*=(.+)$/s.exec(word);
-				if (setting && (word.startsWith("-c") || words[later - 1] === "-c")) nestedLine(setting[1]);
 				if (!option && !afterOption) break;
 				afterOption = option;
 			}
 		}
-		if (HOLDS_A_COMMAND_LINE.test(words[index])) nestedLine(words[index]);
+		if (HOLDS_A_COMMAND_LINE.test(words[index])) nestedLine(words[index], true);
 		const parts = braceParts(words[index]);
 		if (parts) found.push(...possibleCommands(parts, depth + 1));
 	}
@@ -1295,40 +1937,168 @@ export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; p
 	return { certain: [], possible: editor ? [...bodies, [UNKNOWN_COMMAND]] : bodies };
 }
 
+/** Programs that read a file of rules and hand a shell the recipes it holds: fed one on their input, they run it. */
+const RUNS_RECIPES = new Set(["make", "gmake"]);
+
+/**
+ * Whether a command reads what it is fed as a script: a shell under any name among the
+ * commands it may be, the builtin that reads a file as a shell does, a program that runs the
+ * recipes it is fed.
+ */
+const readsItsInputAsAScript = (words: readonly string[]): boolean =>
+	(mayBeAShell(words) || possibleCommands(words).some((form) => SHELLS.has(form[0]) || RUNS_RECIPES.has(form[0])) || commandForms(words).some((form) => form[0] === "source" || form[0] === "."));
+
 /** Whether a shell, or the builtin that reads a file as one does, stands among the commands a line may run: what the line feeds it is then a script. */
 function feedsAShell(analysis: BashAnalysis): boolean {
-	return analysis.segments.some((words) => possibleCommands(words).some((form) => SHELLS.has(form[0])) || commandForms(words).some((form) => form[0] === "source" || form[0] === "."));
+	return analysis.segments.some(readsItsInputAsAScript);
 }
 
 /**
  * What is given a script among its own words: a shell, the builtin that runs its arguments
  * as a line, and the programs that hand the command line they are given to a shell.
  */
-const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "trap", "watch", "su", "runuser", "sg", "script", "flock", "parallel"]);
+const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "trap", "watch", "su", "runuser", "sg", "script", "flock", "parallel", "tmux", "screen", "rsync"]);
 /** The option by which env is given a whole command line in one word. */
 const SPLITS_A_STRING = /^(?:-[A-Za-z]*S|--split-string(?:=|$))/;
-/** An alias of git that starts with `!`: a line git hands a shell. */
-const SHELL_ALIAS = /^(?:-c)?alias\.[^=]+=!(.*)$/s;
+/** The option by which a program is handed a command line to run: `-c`, alone or last in a cluster. */
+const RUNS_THE_NEXT_WORD = /^-[A-Za-z]*c$/;
+/** Commands that print their words and nothing else. */
+const PRINTS_ITS_WORDS = new Set(["echo", "printf"]);
+
+/**
+ * A text with the escapes `printf` and `echo -e` read turned into what they stand for.
+ * `afterZero` reads an octal number as `echo` does, behind a zero.
+ */
+function unescaped(text: string, afterZero: boolean): string {
+	const bytes: number[] = [];
+	for (let at = 0; at < text.length; at++) {
+		if (text[at] !== "\\" || at === text.length - 1) {
+			bytes.push(...Buffer.from(text[at], "utf8"));
+			continue;
+		}
+		const octal = afterZero ? /^0([0-7]{1,3})/.exec(text.slice(at + 1, at + 5)) : null;
+		const escape = octal ? { bytes: [Number.parseInt(octal[1], 8) & 255], length: 1 + octal[0].length } : ansiEscape(text, at);
+		// A NUL ends nothing here: what follows it is printed too.
+		bytes.push(...(escape.bytes ?? []));
+		at += escape.length - 1;
+	}
+	return Buffer.from(bytes).toString("utf8");
+}
+
+/**
+ * What a command shows of the text it prints, for whatever reads that text as a script or
+ * as arguments: each of its words that holds a command line, and for a command that prints
+ * its words the text they make, as written and with its escapes read. What a command prints
+ * that is not on the line (a file, a page it fetches) is not known.
+ */
+function printedBy(words: readonly string[]): string[] {
+	const texts = words.filter((word) => HOLDS_A_COMMAND_LINE.test(word));
+	const at = words.findIndex((word) => PRINTS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)));
+	if (at < 0) return texts;
+	const given = words.slice(at + 1);
+	// `printf FORMAT WORD…` puts a word where the format has a `%`, and starts the format again for the words left.
+	const formatted = (): string => {
+		const [format = "", ...rest] = given[0] === "--" ? given.slice(1) : given;
+		let text = "";
+		do text += format.replace(/%(?:%|[-+ #0-9.*]*[A-Za-z])/g, (directive) => (directive === "%%" ? "%" : (rest.shift() ?? "")));
+		while (rest.length > 0 && /%[^%]/.test(format));
+		return text;
+	};
+	const text = words[at].endsWith("printf") ? formatted() : given.join(" ");
+	return [...texts, text, unescaped(text, false), unescaped(text, true)];
+}
 
 /**
  * The command lines a line hands a shell for certain, as text: where a shell or `eval` is a
- * word of a segment, each word that holds a command line; an alias of git that starts with
- * `!`; and what the line feeds a shell. What a program that is no shell is given stays text:
- * a message, a pattern to search for.
+ * word of a segment, each word that holds a command line; the word behind `-c`, whatever the
+ * program is called; a value a variable or a setting of git holds, which the program may run
+ * (an alias that starts with `!` among them); and what the line feeds a shell, by a pipe, a
+ * substitution, a here-document or a here-string. What a program that is no shell is given
+ * stays text: a message, a pattern to search for.
  */
 export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
-	const scripts: string[] = [];
-	for (const words of analysis.segments) {
+	// A text handed on twice is one script.
+	const scripts = new Set<string>();
+	const hand = (texts: readonly string[]): void => {
+		for (const text of texts) scripts.add(text);
+	};
+	const printed = (index: number): string[] => printedBy(analysis.segments[index]);
+	for (const [index, words] of analysis.segments.entries()) {
 		if (runsNothingElse(words)) continue;
 		const given = words.filter((word) => !ASSIGNMENT.test(word));
 		// A word that holds a command line is a script whatever it starts with: `FOO=1 cat file` is one.
 		const lines = words.filter((word) => HOLDS_A_COMMAND_LINE.test(word));
-		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)))) scripts.push(...lines);
-		if (given.some(isGitWord)) scripts.push(...given.flatMap((word) => SHELL_ALIAS.exec(word)?.[1] ?? []));
-		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) scripts.push(...lines.map((word) => word.replace(/^--split-string=/, "")));
+		// What the commands inside its substitutions print is a word of the command too: a script, when its words are.
+		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1))) || mayBeAShell(words)) hand([...lines, ...analysis.substituted[index].flatMap(printed)]);
+		// A line behind `-c` is one the program is told to run, unless the option is one of a program
+		// known to run nothing: the first word such a program starts at is looked for once.
+		let data: number | undefined;
+		for (const [at, word] of words.entries()) {
+			if (at === 0 || !HOLDS_A_COMMAND_LINE.test(word) || !RUNS_THE_NEXT_WORD.test(words[at - 1])) continue;
+			data ??= words.findIndex((_, from) => runsNothingElse(words.slice(from)));
+			if (data < 0 || data >= at) hand([word]);
+		}
+		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) hand(lines.map((word) => word.replace(/^--split-string=/, "")));
+		// A value that only names a program holds no file: one that holds a command line is a script.
+		hand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));
 	}
-	if (feedsAShell(analysis)) scripts.push(...analysis.embedded);
-	return scripts;
+	// What the line feeds a command that reads its input as a script.
+	for (const feeders of fedTo(analysis, (words) => !runsNothingElse(words) && readsItsInputAsAScript(words)).values()) hand(feeders.flatMap(printed));
+	if (feedsAShell(analysis)) hand(analysis.embedded);
+	return [...scripts];
+}
+
+/**
+ * The segments whose output may reach each segment `reads` picks: the ones inside the
+ * substitutions among its own words; every one before it on the line once a pipe stands
+ * before it, since what stands on either side of a pipe may be a group or a loop of several
+ * commands; and the ones inside every `<(…)` of the line, which a redirection of a group, of
+ * a loop or of the shell itself may feed it. The ones before a segment and the ones inside a
+ * `<(…)` are given to the first segment they may feed: what a line is fed is judged for the
+ * line.
+ */
+function fedTo(analysis: BashAnalysis, reads: (words: readonly string[]) => boolean): Map<number, number[]> {
+	const fed = new Map<number, number[]>();
+	let pipe = false;
+	let next = 0;
+	for (const [index, words] of analysis.segments.entries()) {
+		pipe ||= analysis.piped[index];
+		if (!reads(words)) continue;
+		const feeders = [...analysis.substituted[index], ...(fed.size === 0 ? analysis.processes : [])];
+		if (pipe) for (; next < index; next++) feeders.push(next);
+		fed.set(index, feeders);
+	}
+	return fed;
+}
+
+/**
+ * For each segment of a line, the words it may be handed as arguments by a program that
+ * reads them from its input (`xargs`, `parallel`): the words the commands that feed it print,
+ * and the words of a here-document or a here-string when no pipe feeds it. Each may name a
+ * file. What the here-documents of a line hold is given to the first command no pipe feeds:
+ * what a line is handed is judged for the line.
+ */
+export function argumentsFromInput(analysis: BashAnalysis): string[][] {
+	const handed: string[][] = analysis.segments.map(() => []);
+	const reads = (words: readonly string[]): boolean => !runsNothingElse(words) && words.some((word) => READS_ARGUMENTS.has(word.slice(word.lastIndexOf("/") + 1)));
+	// Only a command that prints its own words shows what it prints: the pattern of a search, the name of a folder to list are not what comes out.
+	const printed = (feeder: number): string[] => {
+		const feeding = analysis.segments[feeder];
+		const at = feeding.findIndex((word) => TEXT_ONLY_COMMANDS.has(word.slice(word.lastIndexOf("/") + 1)));
+		return at < 0 ? [] : [...feeding.slice(at + 1), ...printedBy(feeding)];
+	};
+	let text = false;
+	for (const [index, feeders] of fedTo(analysis, reads)) {
+		const fed = analysis.piped[index] || text ? [] : analysis.embedded;
+		text ||= !analysis.piped[index];
+		// A name is a word of what is printed: what stands between two blanks, or between two NUL.
+		for (const text of [...feeders.flatMap(printed), ...fed]) {
+			for (const word of [text, ...text.split(/[\s\u0000]+/)]) {
+				if (word !== "" && !word.startsWith("-")) handed[index].push(word);
+			}
+		}
+	}
+	return handed;
 }
 
 const isGitWord = (word: string): boolean => word === "git" || word.endsWith("/git");
@@ -1343,10 +2113,23 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis 
 	if (texts.length === 0) return analysis;
 	if (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };
 	const all = [analysis, ...texts.map((text) => withItsScripts(analyzeBash(text), depth + 1))];
+	// A segment is named by its place among the segments: the ones of a script stand behind the ones before it.
+	let before = 0;
+	const processes: number[] = [];
+	const substituted = all.flatMap((one) => {
+		const offset = before;
+		before += one.segments.length;
+		for (const at of one.processes) processes.push(at + offset);
+		return one.substituted.map((those) => those.map((at) => at + offset));
+	});
 	return {
 		segments: all.flatMap((one) => one.segments),
 		piped: all.flatMap((one) => one.piped),
 		conditions: all.flatMap((one) => one.conditions),
+		substituted,
+		processes,
+		arrays: all.flatMap((one) => one.arrays),
+		uncertain: all.some((one) => one.uncertain),
 		opaque: [...new Set(all.flatMap((one) => one.opaque))],
 		redirections: all.flatMap((one) => one.redirections),
 		inputs: all.flatMap((one) => one.inputs),
@@ -1399,9 +2182,13 @@ const GIT_WRITES_A_MESSAGE: Readonly<Record<string, MessageGrammar>> = {
 };
 
 /** Whether every word given to such a subcommand is of its grammar, and one of them says where the message comes from or that none is edited. */
-function givesItsMessage(grammar: MessageGrammar, args: readonly string[]): boolean {
+function givesItsMessage(grammar: MessageGrammar, args: readonly string[], texts?: Set<number>): boolean {
 	let given = false;
 	let operands = 0;
+	// The words that are the text of a message: what `-m` and `--message` are given, attached or as the next word.
+	const text = (at: number): void => {
+		texts?.add(at);
+	};
 	for (let index = 0; index < args.length; index++) {
 		const word = args[index];
 		if (word === "--") break;
@@ -1416,11 +2203,13 @@ function givesItsMessage(grammar: MessageGrammar, args: readonly string[]): bool
 			const valued = grammar.messageLong.includes(name) || grammar.valued.includes(name);
 			if (!valued && (equals !== -1 || !(grammar.long.includes(name) || grammar.noEditor.includes(name)))) return false;
 			if (grammar.messageLong.includes(name) || grammar.noEditor.includes(name)) given = true;
+			if (name === "message") text(equals === -1 ? index + 1 : index);
 			if (valued && equals === -1) index++;
 			continue;
 		}
 		for (let at = 1; at < word.length; at++) {
 			if (grammar.message.includes(word[at])) {
+				if (word[at] === "m") text(at === word.length - 1 ? index + 1 : index);
 				given = true;
 				if (at === word.length - 1) index++;
 				break;
@@ -1501,6 +2290,14 @@ function knownFiles(name: string, args: readonly string[]): string[] | undefined
 		return files;
 	}
 	if (name === "git") {
+		// A commit, a tag or a note told where its message comes from: the text of the message is no
+		// file, whatever it names. Every other word may be one, the options git takes in front too.
+		const subcommand = afterGitGlobals(args, 0);
+		const texts = new Set<number>();
+		const messages = Object.hasOwn(GIT_WRITES_A_MESSAGE, args[subcommand] ?? "") ? GIT_WRITES_A_MESSAGE[args[subcommand]] : undefined;
+		if (messages !== undefined && givesItsMessage(messages, args.slice(subcommand + 1), texts)) {
+			return possibleFiles([...args.slice(0, subcommand), ...args.slice(subcommand + 1).filter((_, at) => !texts.has(at))]);
+		}
 		const rest = args[0] === "--no-pager" ? args.slice(1) : args;
 		const spec = Object.hasOwn(GIT, rest[0] ?? "") ? GIT[rest[0]] : undefined;
 		if (typeof spec !== "object" || "subcommands" in spec) return undefined;

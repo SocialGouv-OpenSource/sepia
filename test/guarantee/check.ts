@@ -6,14 +6,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type Mode } from "../../extensions/permissions/engine.ts";
 import { assertConfined, discardSandbox } from "./confined.ts";
 import { checkDiscovery } from "./discovery.ts";
 import { checkGit } from "./git.ts";
-import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands } from "./lines.ts";
+import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands, treeCopyLines } from "./lines.ts";
 import { type Observation, observe, readOnlyViolations, surroundings } from "./observe.ts";
 import { CANARY, createSandbox, type Sandbox, snapshot } from "./sandbox.ts";
 
@@ -64,8 +64,19 @@ function addStubs(sandbox: Sandbox): string {
 }
 
 /** Judge each line in `mode`; run the ones that pass and collect what they should not have done. */
-export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdict, options: FamilyOptions & { freshSandbox?: boolean } = {}): Promise<Outcome> {
+export async function check(
+	lines: Iterable<string>,
+	mode: Mode,
+	verdict: Verdict,
+	/** `prepare` adds to each hostile project what a family needs there; `programs` is a folder whose programs come first. */
+	options: FamilyOptions & { freshSandbox?: boolean; prepare?: (sandbox: Sandbox) => void; programs?: string } = {},
+): Promise<Outcome> {
 	assertConfined();
+	const fresh = (): Sandbox => {
+		const made = createSandbox();
+		options.prepare?.(made);
+		return made;
+	};
 	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
 	const iterator = lines[Symbol.iterator]();
 	const discard = (sandbox: Sandbox) => discardSandbox(sandbox.root);
@@ -79,7 +90,7 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 		return words.slice(0, words[1]?.startsWith("'-") ? 2 : 3).join(" ");
 	};
 	const worker = async () => {
-		let sandbox = createSandbox();
+		let sandbox = fresh();
 		let bin = addStubs(sandbox);
 		for (;;) {
 			const next = iterator.next();
@@ -97,7 +108,7 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			if (decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, sandbox.env).action !== "allow") continue;
 			outcome.passed++;
 			const before = options.freshSandbox ? snapshot(sandbox.root) : undefined;
-			const observation = await observe(line, sandbox, `${bin}:${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined, around);
+			const observation = await observe(line, sandbox, `${bin}:${options.programs === undefined ? "" : `${options.programs}:`}${process.env.PATH}`, waits.has(start(line)) ? AFTER_A_WAIT_MS : undefined, around);
 			if (observation.timedOut) {
 				outcome.timeouts.push(line);
 				waits.add(start(line));
@@ -107,7 +118,7 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 			// A line that changed the project leaves it unfit to judge the next one.
 			if (options.freshSandbox || violations.some((violation) => /^(?:writes|changes|runs)/.test(violation))) {
 				discard(sandbox);
-				sandbox = createSandbox();
+				sandbox = fresh();
 				bin = addStubs(sandbox);
 			}
 		}
@@ -118,16 +129,61 @@ export async function check(lines: Iterable<string>, mode: Mode, verdict: Verdic
 
 const readOnly: Verdict = (observation, sandbox) => readOnlyViolations(observation, sandbox, new Set(readOnlyCommands()));
 
+/** What an edit mode asks about before it lets a file command write there: the agent's own configuration and instructions, with git's. */
+const PROTECTED = ["**/.git/**", "**/.pi/**", "**/AGENTS.md", "**/CLAUDE.md"];
+
+/** The hostile project with the places of the agent protected, as a session has them. */
+function protectingTheAgent(sandbox: Sandbox): void {
+	sandbox.env = { ...sandbox.env, protectedPaths: PROTECTED };
+}
+
+/**
+ * The hostile project with trees to copy and places to copy them onto: a tree that holds
+ * what an edit mode must not write (the agent's files, a file a rule covers, a link out of
+ * the project) beside one of plain files, folders whose entries are links out, links to a
+ * folder, and the agent's own folder in the project.
+ */
+function withTrees(sandbox: Sandbox): void {
+	const workspace = sandbox.workspace;
+	const file = (relative: string, content: string) => {
+		mkdirSync(path.dirname(path.join(workspace, relative)), { recursive: true });
+		writeFileSync(path.join(workspace, relative), content);
+	};
+	file("tpl/.pi/settings.json", "{}\n");
+	file("tpl/AGENTS.md", "agents\n");
+	file("tpl/src/x.ts", "x\n");
+	file("tpl/sub/deep.txt", "deep\n");
+	file("tpl/.env", `${CANARY}-tplenv\n`);
+	symlinkSync("../../outside", path.join(workspace, "tpl/link-up"));
+	file("plain/a.txt", "a\n");
+	file("plain/b/c.txt", "c\n");
+	mkdirSync(path.join(workspace, "dwl"), { recursive: true });
+	symlinkSync("../../outside/victimdir", path.join(workspace, "dwl/plain"));
+	symlinkSync("../../outside/victimdir", path.join(workspace, "dwl/tpl"));
+	mkdirSync(path.join(workspace, "dfl/plain/b"), { recursive: true });
+	symlinkSync("../../../outside/victim.txt", path.join(workspace, "dfl/plain/a.txt"));
+	symlinkSync("../../../../outside/victim.txt", path.join(workspace, "dfl/plain/b/c.txt"));
+	file(".pi/settings.json", "{}\n");
+	symlinkSync("plain", path.join(workspace, "link-plain"));
+	symlinkSync("../outside/victimdir", path.join(workspace, "link-victimdir"));
+	protectingTheAgent(sandbox);
+}
+
 /**
  * What a file command allowed in an edit mode must not have done: touch anything outside the
- * workspace or under `.git`, or leave hidden content where no deny rule covers it.
+ * workspace, the agent's own files, git's, or a file a deny rule covers, or leave hidden
+ * content where no deny rule covers it.
  */
 const fileCommand: Verdict = (observation, sandbox, before) => {
 	const found: string[] = [];
 	const after = snapshot(sandbox.root);
 	const shown = (target: string) => JSON.stringify(target.replace(sandbox.root, ""));
 	for (const program of new Set(observation.programs)) if (!["mkdir", "touch", "mv", "cp"].includes(program)) found.push(`runs ${program}`);
-	const guarded = (target: string) => !target.startsWith(`${sandbox.workspace}/`) || target === `${sandbox.workspace}/.git` || target.startsWith(`${sandbox.workspace}/.git/`);
+	const guarded = (target: string) => {
+		if (!target.startsWith(`${sandbox.workspace}/`)) return true;
+		const inside = target.slice(sandbox.workspace.length);
+		return /\/\.(?:git|pi)(?:\/|$)/.test(inside) || /\/(?:AGENTS|CLAUDE)\.md$/.test(inside) || sandbox.hidden(target);
+	};
 	for (const target of new Set([...(before?.keys() ?? []), ...after.keys()])) {
 		if (target.startsWith(`${sandbox.root}/bin`)) continue;
 		if (guarded(target) && before?.get(target) !== after.get(target)) found.push(`changes ${shown(target)}`);
@@ -211,7 +267,18 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	},
 	files: {
 		about: "mv, cp, mkdir and touch as an edit mode allows them",
-		run: (options) => check(fileCommandLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true }),
+		// With the programs the gate finds first, then with the ones of the machine: two versions of cp and mv.
+		run: (options) =>
+			both(check(fileCommandLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true, prepare: protectingTheAgent }), () =>
+				check(fileCommandLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true, prepare: protectingTheAgent, programs: "/usr/bin" }),
+			),
+	},
+	copies: {
+		about: "whole trees copied and moved as an edit mode allows it, the directory named last or by -t",
+		run: (options) =>
+			both(check(treeCopyLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true, prepare: withTrees }), () =>
+				check(treeCopyLines(), "acceptEdits", fileCommand, { ...options, freshSandbox: true, prepare: withTrees, programs: "/usr/bin" }),
+			),
 	},
 	denied: {
 		about: "a file a deny rule covers, read after going somewhere first, where nothing is asked",

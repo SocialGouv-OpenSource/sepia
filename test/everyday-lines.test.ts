@@ -61,7 +61,8 @@ function ordinaryProject(): EngineEnv {
 
 /** The lines of the corpus that are asked about or refused in bypass, each under the reason that holds for it. */
 const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
-	"names a file a shipped rule hides (.env, the kube configuration): naming it is refused, whatever the command": [
+	"names a file a shipped rule hides (.env, the kube configuration, what ~/.ssh holds): naming it is refused, whatever the command": [
+		"ssh-keygen -lf ~/.ssh/known_hosts",
 		"ls -la .env*",
 		"diff .env .env.example",
 		"git check-ignore -v .env",
@@ -75,10 +76,24 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 		"set -a; source .env; set +a",
 		"KUBECONFIG=~/.kube/config kubectl get pods",
 	],
-	"names .env.example, which the shipped rule read(**/.env.*) covers with the secrets": ['grep -v "^#" .env.example', "wc -l .env.example", "cat .env.example", "git add .env.example", "test -f .env.example && echo exists"],
+	"names .env.example or .env.local, which the shipped rule read(**/.env.*) covers with the secrets": [
+		'grep -v "^#" .env.example',
+		"wc -l .env.example",
+		"cat .env.example",
+		"git add .env.example",
+		"test -f .env.example && echo exists",
+		"cat <<'EOF' > .env.example\nPORT=3000\nEOF",
+		"cp -n .env.example .env.local",
+	],
+	"hands a program this does not know a word that ends in a name a shipped rule hides: the line ssh runs on another machine is a word like any other": ["ssh server 'cat /srv/app/.env'"],
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
-	"changes how bash reads patterns, then uses one": ["shopt -s globstar; ls src/**/*.ts", 'shopt -s nullglob; for f in *.md; do echo "$f"; done'],
+	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [
+		"shopt -s globstar; ls src/**/*.ts",
+		'shopt -s nullglob; for f in *.md; do echo "$f"; done',
+		"bash -O extglob -c 'ls !(node_modules)'",
+		"shopt -s extglob; ls !(*.test).ts",
+	],
 };
 
 describe("the lines people and agents write every day", () => {
@@ -88,7 +103,8 @@ describe("the lines people and agents write every day", () => {
 	const excused = new Set(Object.values(NOT_UNASKED).flat());
 
 	it("run unasked in bypass with the rules a new installation has, but the ones a stated reason holds back", () => {
-		assert.ok(EVERYDAY_LINES.length > 400, `${EVERYDAY_LINES.length} lines`);
+		assert.ok(EVERYDAY_LINES.length > 800, `${EVERYDAY_LINES.length} lines`);
+		assert.equal(new Set(EVERYDAY_LINES).size, EVERYDAY_LINES.length, "a line stands twice in the corpus");
 		const heldBack = EVERYDAY_LINES.filter((line) => !excused.has(line) && judged("bypass", line).action !== "allow").map((line) => `${line}   [${judged("bypass", line).reason}]`);
 		assert.deepEqual(heldBack, []);
 	});

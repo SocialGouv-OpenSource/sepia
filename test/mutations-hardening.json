@@ -233,8 +233,8 @@
 	{
 		"name": "only the first word of a segment may be a command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tfor (let index = 0; index < words.length; index++) {\n\t\tif (ASSIGNMENT.test(words[index])) {",
-		"replace": "\tfor (let index = 0; index < Math.min(1, words.length); index++) {\n\t\tif (ASSIGNMENT.test(words[index])) {",
+		"find": "\tfor (let index = 0; index < words.length; index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);",
+		"replace": "\tfor (let index = 0; index < Math.min(1, words.length); index++) {\n\t\tif (ASSIGNMENT.test(words[index])) continue;\n\t\tconst form = formAt(words, index);",
 		"expect": "sees git push in: env -u X git push"
 	},
 	{
@@ -945,8 +945,8 @@
 	{
 		"name": "cp writes only the operands it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : [])],",
-		"replace": "paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven)],",
+		"find": "...(fileCommand ? copyTargets(judged, env) : []), ",
+		"replace": "",
 		"expect": "sees the entry cp writes inside a directory, which may be a link out of the project"
 	},
 	{
@@ -1294,21 +1294,24 @@
 	{
 		"name": "a parenthesis is part of the command in front of it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t}\n\t\t\tendSegment(false);\n\t\t\tcontinue;\n\t\t}\n\t\tif (opensParameter) {",
-		"replace": "\t\t\t}\n\t\t\tcontinue;\n\t\t}\n\t\tif (opensParameter) {",
-		"expect": "takes what a substitution or a subshell holds for a command of its own"
+		"find": "\t\t\tendSegment(false);\n\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted() });",
+		"replace": "\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted() });",
+		"expect": "reads the command behind the parenthesis of a pattern wherever the case stands",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	},
 	{
 		"name": "what stands between backquotes is more words of the command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (quote === undefined) endSegment(false);\n",
-		"replace": "",
+		"find": "\t\t\topen(\"backquote\");\n\t\t\tcontinue;\n\t\t}\n\t\tif (char === \"$\") {",
+		"replace": "\t\t\tcontinue;\n\t\t}\n\t\tif (char === \"$\") {",
 		"expect": "takes what a substitution or a subshell holds for a command of its own"
 	},
 	{
 		"name": "a setting given to git names no program",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (setting && (word.startsWith(\"-c\") || words[later - 1] === \"-c\")) nestedLine(setting[1]);\n",
+		"find": "\t\telse if (git >= 0 && index > git && (word.startsWith(\"-c\") || words[index - 1] === \"-c\")) values.push(...(/^(?:-c)?[A-Za-z][\\w.-]*=!?(.+)$/s.exec(word)?.slice(1) ?? []));\n",
 		"replace": "",
 		"expect": "does not know what git runs when its configuration comes from somewhere else"
 	},
@@ -1322,8 +1325,8 @@
 	{
 		"name": "a variable in front of a command holds no command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tnestedLine(words[index].slice(words[index].indexOf(\"=\") + 1).replace(/^!/, \"\"));\n",
-		"replace": "",
+		"find": "\t\tif (ASSIGNMENT.test(word)) values.push(word.slice(word.indexOf(\"=\") + 1).replace(/^!/, \"\"));\n\t\telse if (git >= 0",
+		"replace": "\t\tif (git >= 0",
 		"expect": "does not know what git runs when its configuration comes from somewhere else"
 	},
 	{
@@ -3231,9 +3234,9 @@
 	},
 	{
 		"name": "a brace expansion is one word for the paths of a line",
-		"file": "extensions/permissions/engine.ts",
-		"find": "const lineSegments = braces.size === 0 ? analysis.segments : analysis.segments.map(asBashSplits);",
-		"replace": "const lineSegments = analysis.segments;",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (words !== undefined) made = words;\n",
+		"replace": "",
 		"expect": "is its expansions where a deny rule covers a file: a brace expansion"
 	},
 	{
@@ -3245,9 +3248,9 @@
 	},
 	{
 		"name": "a brace expansion is one word for the commands of a line",
-		"file": "extensions/permissions/rules.ts",
-		"find": "const run = [...analysis.segments.map(asBashSplits), ...scripts.certain];",
-		"replace": "const run = [...analysis.segments, ...scripts.certain];",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (words !== undefined) made = words;\n",
+		"replace": "",
 		"expect": "is the command it expands to, for a rule on a command"
 	},
 	{
@@ -3750,9 +3753,9 @@
 	},
 	{
 		"name": "the commands of a line are read off its words before braces are expanded",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst lines = [...lineSegments, ...scripts.certain, ...scripts.possible];",
-		"replace": "\tconst lines = [...analysis.segments, ...scripts.certain, ...scripts.possible];",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (words !== undefined) made = words;\n",
+		"replace": "",
 		"expect": "reads the command of a line as bash makes it"
 	},
 	{
@@ -4312,15 +4315,15 @@
 	{
 		"name": "an opening bracket alone makes a word a pattern",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
-		"replace": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.length > 0)) globWords.push(word);",
+		"find": "const pattern = wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1);",
+		"replace": "const pattern = wordHasGlob || wordBrackets.length > 0;",
 		"expect": "leaves `[` and `[[` the commands they are"
 	},
 	{
 		"name": "a bracket is closed only by one before the next slash of the word as written",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1))) globWords.push(word);",
-		"replace": "if (!assigns && !conditional && (wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at))))) globWords.push(word);",
+		"find": "const pattern = wordHasGlob || wordBrackets.some((at) => word.indexOf(\"]\", at + 1) !== -1);",
+		"replace": "const pattern = wordHasGlob || wordBrackets.some((at) => /^\\[[^/]*\\]/.test(word.slice(at)));",
 		"expect": "is closed by a bracket that a brace expansion brings behind it"
 	},
 	{
@@ -4513,7 +4516,7 @@
 	{
 		"name": "only a shell is given a script among its words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const RUNS_ITS_WORDS = new Set([...SHELLS, \"eval\", \"trap\", \"watch\", \"su\", \"runuser\", \"sg\", \"script\", \"flock\", \"parallel\"]);",
+		"find": "const RUNS_ITS_WORDS = new Set([...SHELLS, \"eval\", \"trap\", \"watch\", \"su\", \"runuser\", \"sg\", \"script\", \"flock\", \"parallel\", \"tmux\", \"screen\", \"rsync\"]);",
 		"replace": "const RUNS_ITS_WORDS = new Set([...SHELLS]);",
 		"expect": "is held to the rules on paths as the same commands written on the line are",
 		"tests": [
@@ -4523,9 +4526,9 @@
 	{
 		"name": "an alias of git that starts a shell is not read as a script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (given.some(isGitWord)) scripts.push(...given.flatMap((word) => SHELL_ALIAS.exec(word)?.[1] ?? []));\n",
+		"find": "\t\telse if (git >= 0 && index > git && (word.startsWith(\"-c\") || words[index - 1] === \"-c\")) values.push(...(/^(?:-c)?[A-Za-z][\\w.-]*=!?(.+)$/s.exec(word)?.slice(1) ?? []));\n",
 		"replace": "",
-		"expect": "is held to the rules on paths as the same commands written on the line are",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
 		"tests": [
 			"test/unasked-lines.test.ts"
 		]
@@ -4533,8 +4536,8 @@
 	{
 		"name": "what a line feeds a shell is not read as a script for its files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (feedsAShell(analysis)) scripts.push(...analysis.embedded);\n\treturn scripts;",
-		"replace": "\treturn scripts;",
+		"find": "\tif (feedsAShell(analysis)) hand(analysis.embedded);\n\treturn [...scripts];",
+		"replace": "\treturn [...scripts];",
 		"expect": "is held to the rules on paths as the same commands written on the line are",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4612,9 +4615,9 @@
 	},
 	{
 		"name": "a word a brace expansion makes of a pattern word is text",
-		"file": "extensions/permissions/engine.ts",
-		"find": "const globs = new Set(analysis.globWords.flatMap((word) => [word, ...(braces.has(word) ? (braceExpansions(word) ?? []) : [])]));",
-		"replace": "const globs = new Set(analysis.globWords);",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!assigns && !conditional && pattern) for (const one of made) mark(globWords, one);",
+		"replace": "if (!assigns && !conditional && pattern) mark(globWords, word);",
 		"expect": "is closed by a bracket that a brace expansion brings behind it",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4793,7 +4796,7 @@
 	{
 		"name": "the string env splits is no command line",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (given.some((word) => word === \"env\" || word.endsWith(\"/env\")) && given.some((word) => SPLITS_A_STRING.test(word))) scripts.push(...lines.map((word) => word.replace(/^--split-string=/, \"\")));\n",
+		"find": "\t\tif (given.some((word) => word === \"env\" || word.endsWith(\"/env\")) && given.some((word) => SPLITS_A_STRING.test(word))) hand(lines.map((word) => word.replace(/^--split-string=/, \"\")));\n",
 		"replace": "",
 		"expect": "reads as a script what a trap, a sourced input and a string env splits hold",
 		"tests": [
@@ -4933,8 +4936,8 @@
 	{
 		"name": "a parenthesis nothing opened ends a list of commands like any other",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\telse {\n\t\t\t\tendLabel();\n\t\t\t\tcontinue;\n\t\t\t}\n",
-		"replace": "",
+		"find": "\t\t\tif (inPatterns()) endLabel();\n",
+		"replace": "\t\t\tif (words.length < 0) endLabel();\n",
 		"expect": "takes the patterns of a case for text",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4943,8 +4946,8 @@
 	{
 		"name": "the patterns of a case joined by a bar are commands but the last",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!joined || segments.length === 0) break;",
-		"replace": "\t\t\tbreak;",
+		"find": "\t\t\tif (inPatterns() && next !== \"|\") {\n\t\t\t\tendWord();\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"replace": "",
 		"expect": "takes the patterns of a case for text",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4953,7 +4956,7 @@
 	{
 		"name": "the first pattern of a case stays a pattern over files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tdropped.push(...label.slice(head + 3));\n",
+		"find": "\t\twords.length = label;\n",
 		"replace": "",
 		"expect": "takes the patterns of a case for text",
 		"tests": [
@@ -4963,8 +4966,8 @@
 	{
 		"name": "the patterns of a case stay marked as patterns over files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (at !== -1) marked.splice(at, 1);",
-		"replace": "\t\t\t\tif (at === -2) marked.splice(at, 1);",
+		"find": "for (const [list, at] of labelMarks.reverse()) list.splice(at, 1);",
+		"replace": "for (const [list, at] of labelMarks.reverse()) list.splice(at, 0);",
 		"expect": "takes the patterns of a case for text",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4973,8 +4976,8 @@
 	{
 		"name": "a pattern between double brackets is a pattern over files for the analysis",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && (wordHasGlob",
-		"replace": "if (!assigns && (wordHasGlob",
+		"find": "if (!assigns && !conditional && pattern)",
+		"replace": "if (!assigns && pattern)",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5053,8 +5056,8 @@
 	{
 		"name": "the braces of a parameter are a list of words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (opensParameter) {\n\t\t\t// `${name}`: the braces of a parameter, which bash expands as no list of words.\n\t\t\tappend(char, false);\n\t\t\tcontinue;\n\t\t}\n",
-		"replace": "",
+		"find": "\t\t\tappend(char, false);\n\t\t\tif (next === \"{\") {",
+		"replace": "\t\t\tappend(char, false);\n\t\t\tif (next === \"{\" && index < 0) {",
 		"expect": "are no list of words: a line that names a variable in braces",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5063,8 +5066,8 @@
 	{
 		"name": "the pattern of a case branch stands where a command stands, for the lines of every day",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\telse {\n\t\t\t\tendLabel();\n\t\t\t\tcontinue;\n\t\t\t}\n",
-		"replace": "",
+		"find": "\t\t\tif (inPatterns()) endLabel();\n",
+		"replace": "\t\t\tif (words.length < 0) endLabel();\n",
 		"expect": "run unasked in bypass with the rules a new installation has",
 		"tests": [
 			"test/everyday-lines.test.ts"
@@ -7508,6 +7511,966 @@
 		"expect": "holds the place a branch fetches from or pushes to",
 		"tests": [
 			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a reserved word is read behind any word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const first = reserved && !wordQuoted && !inPatterns();",
+		"replace": "const first = !wordQuoted && !inPatterns();",
+		"expect": "reads a case where bash reads the word, and nowhere else",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word in quotes is a reserved word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const first = reserved && !wordQuoted && !inPatterns();",
+		"replace": "const first = reserved && !inPatterns();",
+		"expect": "reads a case where bash reads the word, and nowhere else",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "time starts a command of its own for what follows it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"}\", \"done\", \"esac\", \"fi\", \"time\", \"coproc\", \"function\"]",
+		"replace": "\"}\", \"done\", \"esac\", \"fi\", \"coproc\", \"function\"]",
+		"expect": "reads a case where bash reads the word, and nowhere else",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the name of a function is the last word a reserved word may follow",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const names = naming === \"function\" || (naming === \"coproc\"",
+		"replace": "const names = (naming === \"coproc\"",
+		"expect": "reads a case where bash reads the word, and nowhere else",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a redirection leaves the word behind it a reserved word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tindex += operator.length - 1;\n\t\t\treserved = false;\n",
+		"replace": "\t\t\tindex += operator.length - 1;\n",
+		"expect": "reads a case where bash reads the word, and nowhere else",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a case is read where bash counts the parentheses of the text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (first && word === \"case\" && !counting()) cases.push",
+		"replace": "if (first && word === \"case\") cases.push",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what `$((` opens is read as any substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\t\tObject.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: \"substitution\" });\n\t\t\t\t\topened.counted++;\n",
+		"replace": "",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what `$((` holds is read once, as the parentheses are counted",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);",
+		"replace": "/<<|#|case/.test(command.slice(frame.from, at))) take(\"\", false);",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-document has a body where bash counts the parentheses of the text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!counting()) heredocs.push(",
+		"replace": "heredocs.push(",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a comment hides a parenthesis of an arithmetic command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(counted() === undefined || (counted() === \"substitution\" && /[ \\t\\n]/.test(command[index - 1])))",
+		"replace": "(command.length > 0)",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a comment hides no parenthesis where bash counts those of a substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(counted() === undefined || (counted() === \"substitution\" && /[ \\t\\n]/.test(command[index - 1])))",
+		"replace": "(counted() === undefined)",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a comment starts behind any character where bash counts the parentheses of a substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(counted() === \"substitution\" && /[ \\t\\n]/.test(command[index - 1]))",
+		"replace": "(counted() === \"substitution\")",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic command is two subshells",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const arithmetic = second >= 0 && command[second + 1] === \")\";",
+		"replace": "const arithmetic = false;",
+		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a condition still open where a semicolon stands goes on behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!inArray()) leaveCondition();\n\t\t\tendSegment(false);\n\t\t\tconst branch",
+		"replace": "\t\t\tendSegment(false);\n\t\t\tconst branch",
+		"expect": "asks about a line whose condition is still open where its command ends",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a condition still open where a list closes is closed with it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (frame.kind !== \"condition\") leaveCondition();\n",
+		"replace": "",
+		"expect": "asks about a line whose condition is still open where its command ends",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a substitution inside a condition holds is text of the condition",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "conditional: false, conditionFrom: segments.length, pending: undefined,",
+		"replace": "conditional, conditionFrom, pending: undefined,",
+		"expect": "takes `[[` for the start of a condition only where bash reads the word",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a dollar and a single quote open no string",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (quote === undefined && next === \"'\") {\n\t\t\t\tquote = \"$'\";",
+		"replace": "\t\t\tif (quote === undefined && next === \"'\" && index < 0) {\n\t\t\t\tquote = \"$'\";",
+		"expect": "reads $'…' and $\"…\" as the words bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a NUL does not end what bash keeps of a string",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (escape.bytes === undefined) ansiEnded = true;\n\t\t\t\telse if (!ansiEnded) ansi.push(...escape.bytes);\n",
+		"replace": "\t\t\t\tif (escape.bytes !== undefined && !ansiEnded) ansi.push(...escape.bytes);\n",
+		"expect": "reads $'…' and $\"…\" as the words bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a string of the locale keeps its dollar",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (quote === undefined && next === '\"') {\n\t\t\t\topaque.add(\"translated string\");\n\t\t\t\tcontinue;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "reads $'…' and $\"…\" as the words bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a line with an escape in a string is plainly read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\topaque.add(\"escape in a string\");\n",
+		"replace": "",
+		"expect": "reads $'…' and $\"…\" as the words bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a string bash may put into another language is plainly read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\topaque.add(\"translated string\");\n",
+		"replace": "",
+		"expect": "reads $'…' and $\"…\" as the words bash makes of them",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "two dollars and a brace open a parameter",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (next === \"$\") {\n\t\t\t\t// `$$`",
+		"replace": "\t\t\tif (next === \"$\" && index < 0) {\n\t\t\t\t// `$$`",
+		"expect": "takes a parenthesis bash reads as a character for no parenthesis of the line",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a substitution in double quotes is text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (next === \"(\") {\n\t\t\t\t// `$((expression))`",
+		"replace": "\t\t\tif (next === \"(\" && quote === undefined) {\n\t\t\t\t// `$((expression))`",
+		"expect": "reads the commands of a substitution whether it stands in quotes or not",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "single quotes hide a substitution inside a parameter in double quotes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (char === \"'\") quote = top.quote === undefined ? \"'\" : \"pair\";",
+		"replace": "if (char === \"'\") quote = \"'\";",
+		"expect": "reads the commands of a substitution whether it stands in quotes or not",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a quote hides the backquote that ends a substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (char === \"`\" && inBackquotes()) {\n\t\t\tcloseBackquotes(false);\n\t\t\tcontinue;\n\t\t}\n\t\tif (quote === \"'\") {",
+		"replace": "\t\tif (quote === \"'\") {",
+		"expect": "finds the backquote that ends a substitution before it reads the quotes in it",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a backslash in front of a backquote is a character between backquotes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (inBackquotes() && command[index + run] === \"`\") {",
+		"replace": "if (index < 0 && command[index + run] === \"`\") {",
+		"expect": "finds the backquote that ends a substitution before it reads the quotes in it",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-document is text whatever its delimiter",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), true);\n",
+		"replace": "",
+		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-document with a quoted delimiter is expanded",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), true);\n",
+		"replace": "\t\t\ttake(body.join(\"\\n\"), true);\n",
+		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-document inside a substitution ends only at the line of its delimiter",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(substitution && line.startsWith(delimiter) && line.includes(\")\", delimiter.length))",
+		"replace": "(substitution && line.length < 0)",
+		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-document between backquotes goes on behind the backquote",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const backquoted = inBackquotes();\n\t\tfor (const { delimiter",
+		"replace": "const backquoted = false;\n\t\tfor (const { delimiter",
+		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a word that is only a substitution is no word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (word === \"\" && wordSubstituted) word = \"$\";\n",
+		"replace": "",
+		"expect": "reads a word behind a substitution as a word of the command it stands in",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a substitution leaves its mark in front of the word around it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (word === \"\" && wordSubstituted) word = \"$\";",
+		"replace": "if (wordSubstituted) word = `$${word}`;",
+		"expect": "reads a word behind a substitution as a word of the command it stands in",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a process substitution with no command in it leaves a word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (frame.kind === \"process\" && inside.length > 0)",
+		"replace": "if (frame.kind === \"process\")",
+		"expect": "reads a word behind a substitution as a word of the command it stands in",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic expansion of names and numbers is a list of commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (number >= 0) {\n",
+		"replace": "\t\t\t\tif (number >= 0 && index < 0) {\n",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic command of names and numbers is a list of commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (arithmetic && ARITHMETIC_STATEMENTS.test(command.slice(index + 2, second))) {",
+		"replace": "if (arithmetic && index < 0) {",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic expression may hold a substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const ARITHMETIC = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@]|\\$(?!\\()|(?<=[^ \\t])#)*$/;",
+		"replace": "const ARITHMETIC = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@]|\\$|(?<=[^ \\t])#)*$/;",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic expression may hold what a comment starts with",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const ARITHMETIC = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@]|\\$(?!\\()|(?<=[^ \\t])#)*$/;",
+		"replace": "const ARITHMETIC = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@#]|\\$(?!\\())*$/;",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic command may hold a substitution",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const ARITHMETIC_STATEMENTS = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@;]|\\$(?!\\()|(?<=[^ \\t])#)*$/;",
+		"replace": "const ARITHMETIC_STATEMENTS = /^(?:[A-Za-z0-9_ \\t+\\-*/%<>=!&|^~?:,.()[\\]{}@;]|\\$|(?<=[^ \\t])#)*$/;",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a line with an arithmetic expansion is plainly read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\topaque.add(next === \"(\" ? \"command substitution\" : \"variable expansion\");\n",
+		"replace": "\t\t\tif (next !== \"(\") opaque.add(\"variable expansion\");\n",
+		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the words of an array literal are commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "ARRAY_NAME.test(word) && (!commandRead || declares)) {",
+		"replace": "ARRAY_NAME.test(word) && index < 0) {",
+		"expect": "reads the words of an array literal as values",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a name and an equals sign open an array literal behind a command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "ARRAY_NAME.test(word) && (!commandRead || declares)) {",
+		"replace": "ARRAY_NAME.test(word)) {",
+		"expect": "reads the words of an array literal as values",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a key of an array literal is a pattern over files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const keyed = wordQuoted ? null : /^\\[[^\\]]*\\]\\+?=(.*)$/s.exec(word);",
+		"replace": "const keyed = wordQuoted ? null : /^$nothing/.exec(word);",
+		"expect": "reads the words of an array literal as values",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the values of an array literal name no file",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...redirected, ...listed, ...readByGit",
+		"replace": "...redirected, ...readByGit",
+		"expect": "reads the words of an array literal as values",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the values of an array literal may be no command",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const lines = [...run, ...scripts.possible, ...analysis.arrays];",
+		"replace": "const lines = [...run, ...scripts.possible];",
+		"expect": "reads the words of an array literal as values",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a line whose condition is open leads somewhere known",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (analysis.uncertain) return true;\n",
+		"replace": "",
+		"expect": "asks about a line whose condition is still open where its command ends",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a line whose condition is open runs the commands its words show",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tif (analysis.uncertain) forms.push([UNKNOWN_COMMAND]);\n",
+		"replace": "",
+		"expect": "asks about a line whose condition is still open where its command ends",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a pipe or a process substitution feeds a shell is no script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tfor (const feeders of fedTo(analysis, (words) => !runsNothingElse(words) && readsItsInputAsAScript(words)).values()) hand(feeders.flatMap(printed));\n",
+		"replace": "",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "only the command right in front of a pipe feeds it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (pipe) for (; next < index; next++) feeders.push(next);\n",
+		"replace": "\t\tif (pipe && index > 0) feeders.push(index - 1);\n",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a substitution prints is no word of the shell it stands in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "hand([...lines, ...analysis.substituted[index].flatMap(printed)]);",
+		"replace": "hand(lines);",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what the substitutions of a command hold feeds it nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const feeders = [...analysis.substituted[index], ...(fed.size === 0 ? analysis.processes : [])];",
+		"replace": "const feeders: number[] = [];",
+		"expect": "takes the words the line feeds a program that reads its arguments from its input for files",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the commands inside a `<(…)` feed only the command they stand in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "...(fed.size === 0 ? analysis.processes : [])];",
+		"replace": "];",
+		"expect": "takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the commands inside a `<(…)` are not told from the others",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (frame.kind === \"process\") for (const one of inside) processes.push(one);\n",
+		"replace": "",
+		"expect": "takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pipe feeds only the command right behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tpipe ||= analysis.piped[index];\n",
+		"replace": "\t\tpipe = analysis.piped[index];\n",
+		"expect": "takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pipe feeds nothing behind a line break or a parenthesis",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const stillFed = words.length === 0 && segmentPiped;",
+		"replace": "const stillFed = false;",
+		"expect": "takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the text a command prints is the words of it that hold a command line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return [...texts, text, unescaped(text, false), unescaped(text, true)];",
+		"replace": "return texts;",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a backslash stands for in a text that is printed is not read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return [...texts, text, unescaped(text, false), unescaped(text, true)];",
+		"replace": "return [...texts, text];",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the words printf is given are printed behind its format",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const text = words[at].endsWith(\"printf\") ? formatted() : given.join(\" \");",
+		"replace": "const text = given.join(\" \");",
+		"expect": "reads as a script what the line feeds a shell",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a shell is one of a list of names",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);",
+		"replace": "return SHELLS.has(name);",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the shell of another machine is a shell here",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name) && !REMOTE_SHELLS.has(name);",
+		"replace": "return !HOLDS_A_COMMAND_LINE.test(name) && /sh$/.test(name);",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a link this cannot follow names no shell",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || words.some((word) => UNNAMED_PROGRAM.test(word));",
+		"replace": ";",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the line behind -c is a script for a shell only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (at === 0 || !HOLDS_A_COMMAND_LINE.test(word) || !RUNS_THE_NEXT_WORD.test(words[at - 1])) continue;",
+		"replace": "if (at >= 0) continue;",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the line behind -c is a script whatever program the option is one of",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (data < 0 || data >= at) hand([word]);",
+		"replace": "hand([word]);",
+		"expect": "takes for a shell a program that goes by the name of one",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a program known to run nothing is looked for again at each line behind -c",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "data ??= words.findIndex(",
+		"replace": "data = words.findIndex(",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a value a variable or a setting of git holds is no script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\thand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));\n",
+		"replace": "",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a value that only names a program is read as a line of files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "hand(valuesThatMayBeRun(words).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));",
+		"replace": "hand(valuesThatMayBeRun(words));",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "tmux and rsync are given no command line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"flock\", \"parallel\", \"tmux\", \"screen\", \"rsync\"]);",
+		"replace": "\"flock\", \"parallel\"]);",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "make runs nothing of what it is fed",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "SHELLS.has(form[0]) || RUNS_RECIPES.has(form[0])",
+		"replace": "SHELLS.has(form[0])",
+		"expect": "reads as a script a value a variable or a setting of git may be run from",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what xargs is handed is no file of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...everywhere(handed, () => false)",
+		"replace": "",
+		"expect": "takes the words the line feeds a program that reads its arguments from its input for files",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-string hands xargs no word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const fed = analysis.piped[index] || text ? [] : analysis.embedded;",
+		"replace": "const fed: string[] = [];",
+		"expect": "takes the words the line feeds a program that reads its arguments from its input for files",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a here-string is handed to every program that reads its arguments",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const fed = analysis.piped[index] || text ? [] : analysis.embedded;",
+		"replace": "const fed = analysis.piped[index] ? [] : analysis.embedded;",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "every word of a command that feeds xargs is a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return at < 0 ? [] : [...feeding.slice(at + 1), ...printedBy(feeding)];",
+		"replace": "return [...feeding, ...printedBy(feeding)];",
+		"expect": "takes the words the line feeds a program that reads its arguments from its input for files",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the message of a commit is a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\ttexts?.add(at);\n",
+		"replace": "",
+		"expect": "takes the message of a commit, a tag or a note for a text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the file a message is read from is a text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (word[at] === \"m\") text(at === word.length - 1 ? index + 1 : index);",
+		"replace": "text(at === word.length - 1 ? index + 1 : index);",
+		"expect": "takes the message of a commit, a tag or a note for a text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a message given by its long option is a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (name === \"message\") text(equals === -1 ? index + 1 : index);\n",
+		"replace": "",
+		"expect": "takes the message of a commit, a tag or a note for a text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the options git takes in front of commit name no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return possibleFiles([...args.slice(0, subcommand), ...args.slice(subcommand + 1).filter((_, at) => !texts.has(at))]);",
+		"replace": "return possibleFiles(args.slice(subcommand + 1).filter((_, at) => !texts.has(at)));",
+		"expect": "takes the message of a commit, a tag or a note for a text",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an address is a path of the project",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn here ? [arg] : [];\n",
+		"replace": "\t\treturn [arg];\n",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a folder named as a scheme is not looked for",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || directories.known.some((directory) => mayExist(path.join(directory, folder)));",
+		"replace": ";",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "another word of the line names no folder of a scheme",
+		"file": "extensions/permissions/engine.ts",
+		"find": "here = directories.unknown || mentioned.some(named) || ",
+		"replace": "here = directories.unknown || ",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an address of a file names no file",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return [arg, ...fileOfAddress(arg.slice(scheme.length + 3))];",
+		"replace": "return [arg];",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a percent sign stands for in an address of a file is not read",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return [...new Set([written, decodeURIComponent(written)])];",
+		"replace": "return [written];",
+		"expect": "takes an address for no path here, unless a folder is named as its scheme is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the directory -t names is no part of what mv and cp are read to do",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (directories.length === 1 && parsed.operands.length > 0) return",
+		"replace": "if (directories.length === 9 && parsed.operands.length > 0) return",
+		"expect": "reads the directory `-t` names as the one mv and cp write into",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the last operand is the destination where the grammar does not read the words",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst all = everywhere(operands);\n\treturn { sources: all, destination: all };",
+		"replace": "\treturn { sources: everywhere(operands.slice(0, -1)), destination: everywhere(operands.slice(-1)) };",
+		"expect": "takes every operand for a place to take from and a place to write to",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a link of a tree leads to is no place a following copy takes from",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...followed.places, ...linkTargetPlaces(",
+		"replace": ", ...linkTargetPlaces(",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a link of a tree leads to is no source of a following copy",
+		"file": "extensions/permissions/engine.ts",
+		"find": "{ sources: [...transfer.sources, ...followed.places], destination: transfer.destination }",
+		"replace": "transfer",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "only -L tells cp to follow links",
+		"file": "extensions/permissions/engine.ts",
+		"find": "/^-[A-Za-z]*[LH]/.test(word)",
+		"replace": "/^-[A-Za-z]*L/.test(word)",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a beginning of --dereference tells cp nothing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(word.length >= 5 && \"--dereference\".startsWith(word))",
+		"replace": "word === \"--dereference\"",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a tree too large to walk holds no link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (followed.unknown) unlistedTree = true;\n",
+		"replace": "",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what a link leads to is not looked into for more links",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tplaces.push({ lexical: target, physical: target });\n\t\t\tpending.push(target);\n",
+		"replace": "\t\t\tplaces.push({ lexical: target, physical: target });\n",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the target of a link is read from where the command runs only",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...linkTargetPlaces(judged, directories.known, env.home)]",
+		"replace": "]",
+		"expect": "reads the target of a symbolic link from the folder of the link",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a link ln works out by itself is read from the folder of the link",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!symbolic || relative || operands.length === 0) return undefined;",
+		"replace": "if (!symbolic || operands.length === 0) return undefined;",
+		"expect": "reads the target of a symbolic link from the folder of the link",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the folder -t names is no folder a link is made in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (arg[letter] === \"t\") directory = value;\n",
+		"replace": "",
+		"expect": "reads the target of a symbolic link from the folder of the link",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "where `((` ends is looked for without a limit",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (ahead > MOST_READ_AHEAD * command.length) {",
+		"replace": "\t\tif (ahead < 0) {",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a list of commands is followed however deep it stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const deep = frames.length >= MOST_NESTED;",
+		"replace": "const deep = false;",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what `$((` holds is read again for each `$((` it stands in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "frame.counted === true && opened.counted === 0 && frame.from",
+		"replace": "frame.counted === true && frame.from",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a parameter inside a parameter is read ahead however deep it stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (nested > MOST_NESTED) {",
+		"replace": "\t\tif (nested < 0) {",
+		"expect": "judges a line in a time that grows as the line does",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "each copy of a line that follows links is walked up to a count of its own",
+		"file": "extensions/permissions/engine.ts",
+		"find": "reachedByAFollowingCopy(judged, directories.known, env.home, walked);",
+		"replace": "reachedByAFollowingCopy(judged, directories.known, env.home, { entries: 0 });",
+		"expect": "follows the links of the trees a copy is told to follow",
+		"tests": [
+			"test/unasked-lines.test.ts"
 		]
 	}
 ]

@@ -20,24 +20,26 @@
  * judges it against what the user asked for.
  */
 
-import { type Dirent, readdirSync, statSync } from "node:fs";
+import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import type { Mode } from "../shared/modes.ts";
 import {
 	analyzeBash,
+	argumentsFromInput,
 	type BashAnalysis,
 	braceExpansions,
 	commandForms,
 	conditionFiles,
 	directorySearch,
-	fileCommandOperands,
 	isFileCommand,
 	isReadOnlyInvocation,
+	linkTargets,
 	neverRunsItsInput,
 	pathArguments,
 	possibleCommands,
 	runsNothingElse,
 	scriptSegments,
+	transferRoles,
 	UNKNOWN_GIT_SUBCOMMAND,
 	withItsScripts,
 } from "./bash-analysis.ts";
@@ -136,6 +138,8 @@ interface BashFacts {
 	unknownPlace: boolean;
 	/** A pattern of the line stands for names that cannot be listed: too many of them, or one that is no valid text. */
 	unlistedPattern: boolean;
+	/** A copy of the line is told to follow the links of a tree that cannot be walked: what it takes is not known. */
+	unlistedTree: boolean;
 	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
 	foreignGit: boolean;
 	/** Why the repository git finds by itself may make it run something else, when that is the case. */
@@ -213,6 +217,26 @@ function isDirectory(target: string): boolean {
 		return statSync(target).isDirectory();
 	} catch {
 		return false;
+	}
+}
+
+/** Whether something may stand at a path: it does, or whether it does cannot be told. */
+function mayExist(target: string): boolean {
+	try {
+		return lstatSync(target, { throwIfNoEntry: false }) !== undefined;
+	} catch {
+		return true;
+	}
+}
+
+/** The path an address of a file gives, behind its scheme: what follows the host, as written and with what `%` stands for. */
+function fileOfAddress(rest: string): string[] {
+	const written = rest.replace(/^[^/]*/, "");
+	if (written === "") return [];
+	try {
+		return [...new Set([written, decodeURIComponent(written)])];
+	} catch {
+		return [written];
 	}
 }
 
@@ -349,12 +373,13 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): { kn
  * the place it lands on is seen.
  */
 function copyTargets(run: readonly string[], env: EngineEnv): Location[] {
-	const parsed = run[0] === "cp" || run[0] === "mv" ? fileCommandOperands(run) : undefined;
-	if (!parsed || parsed.operands.length < 2) return [];
-	const destination = shellPath(parsed.operands[parsed.operands.length - 1], env.cwd, env.home);
+	const parsed = transferRoles(run);
+	if (!parsed) return [];
+	const destination = shellPath(parsed.destination, env.cwd, env.home);
 	const reached = physicalPath(destination);
+	// A destination that is a directory is written into, whether it is named last or by `-t`, unless `-T` says it is the entry itself.
 	const intoDirectory = reached !== undefined && isDirectory(reached) && !parsed.flags.has("-T") && !parsed.flags.has("--no-target-directory");
-	const sources = parsed.operands.slice(0, -1);
+	const sources = parsed.sources;
 	const entries = intoDirectory ? sources.map((source) => `${reached}/${parsed.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
 	// mv takes a folder with everything in it; cp does when it is told to go into folders.
 	const takesTrees = run[0] === "mv" || ["-r", "-R", "-a", "--recursive", "--archive"].some((flag) => parsed.flags.has(flag));
@@ -400,16 +425,86 @@ function entriesBelow(directory: string): string[] | undefined {
 	return found;
 }
 
-/** For a segment that runs mv or cp: the places it moves or copies from, and the one it writes to. */
-function transferOf(words: readonly string[], everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
+/** The mv or cp a segment runs, as the program is given it: its name and the words behind it. */
+function transferCommand(words: readonly string[]): string[] | undefined {
 	if (!commandForms(words).some((form) => form[0] === "mv" || form[0] === "cp")) return undefined;
 	const at = words.findIndex((word) => /(?:^|\/)(?:mv|cp)$/.test(word));
 	// mv or cp inside a script the segment hands on: that script is a line of its own.
 	if (at < 0) return undefined;
-	const command = [words[at].slice(words[at].lastIndexOf("/") + 1), ...words.slice(at + 1)];
-	const operands = fileCommandOperands(command)?.operands ?? pathArguments(command);
+	return [words[at].slice(words[at].lastIndexOf("/") + 1), ...words.slice(at + 1)];
+}
+
+/**
+ * For a segment that runs mv or cp: the places it moves or copies from, and the one it
+ * writes to. Where the grammar of the program does not read the words (an option it does
+ * not list), which of them is the destination is not known: each is a place the command may
+ * take from and a place it may write to.
+ */
+function transferOf(words: readonly string[], everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
+	const command = transferCommand(words);
+	if (command === undefined) return undefined;
+	const roles = transferRoles(command);
+	if (roles) return { sources: everywhere(roles.sources), destination: everywhere([roles.destination]) };
+	const operands = pathArguments(command);
 	if (operands.length < 2) return undefined;
-	return { sources: everywhere(operands.slice(0, -1)), destination: everywhere(operands.slice(-1)) };
+	const all = everywhere(operands);
+	return { sources: all, destination: all };
+}
+
+/** The words by which `cp` is told to copy what a link leads to: `-L` and `-H` in a cluster, `--dereference` and what GNU takes for it. */
+const followsLinks = (word: string): boolean => /^-[A-Za-z]*[LH]/.test(word) || (word.length >= 5 && "--dereference".startsWith(word));
+
+/**
+ * What a `cp` told to follow links copies besides the places its words name: the place each
+ * link below a tree it copies leads to, and what the links there lead to in their turn. Each
+ * is a place the line takes from, by the path the kernel reaches. `unknown` when a tree is
+ * too large to walk, cannot be listed, or holds a name that is no text. `walked` counts the
+ * entries met: the copies of one line share it.
+ */
+function reachedByAFollowingCopy(words: readonly string[], directories: readonly string[], home: string, walked: { entries: number }): { places: Location[]; unknown: boolean } {
+	const command = transferCommand(words);
+	if (command === undefined || command[0] !== "cp" || !command.slice(1).some(followsLinks)) return { places: [], unknown: false };
+	const places: Location[] = [];
+	const seen = new Set<string>();
+	const pending = directories.flatMap((directory) => pathArguments(command).flatMap((operand) => physicalPath(shellPath(operand, directory, home)) ?? []));
+	while (pending.length > 0) {
+		const current = pending.pop() as string;
+		if (seen.has(current) || !isDirectory(current)) continue;
+		seen.add(current);
+		let listed: Dirent<Buffer>[];
+		try {
+			listed = readdirSync(current, { withFileTypes: true, encoding: "buffer" });
+		} catch {
+			return { places, unknown: true };
+		}
+		for (const entry of listed) {
+			const name = entry.name.toString("utf8");
+			if (!Buffer.from(name, "utf8").equals(entry.name) || ++walked.entries > MAX_TREE_ENTRIES) return { places, unknown: true };
+			const below = path.join(current, name);
+			if (entry.isDirectory()) pending.push(below);
+			if (!entry.isSymbolicLink()) continue;
+			const target = physicalPath(below);
+			if (target === undefined) return { places, unknown: true };
+			places.push({ lexical: target, physical: target });
+			pending.push(target);
+		}
+	}
+	return { places, unknown: false };
+}
+
+/**
+ * Where the target of a symbolic link `ln` is told to make may lead: the kernel reads the
+ * text of a link from the folder the link is in, not from the directory the command ran in.
+ */
+function linkTargetPlaces(words: readonly string[], directories: readonly string[], home: string): Location[] {
+	const made = linkTargets(words);
+	if (made === undefined) return [];
+	return directories.flatMap((directory) =>
+		made.folders.flatMap((folder) => {
+			const from = physicalPath(shellPath(folder, directory, home));
+			return from === undefined ? [] : made.targets.flatMap((target) => locations(target, from, home, false));
+		}),
+	);
 }
 
 /** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. */
@@ -594,6 +689,8 @@ function setsVariable(segments: readonly (readonly string[])[], name: string, by
  * inside a word, is text.
  */
 function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: EngineEnv): boolean {
+	// A `[[` bash does not close where this would: which words of the line are text is not known.
+	if (analysis.uncertain) return true;
 	if (analysis.unlistedBraces || analysis.unreadScripts || analysis.braceWords.some((word) => braceExpansions(word) === undefined)) return true;
 	const lineWords = analysis.segments.flat();
 	const sets = (name: string): boolean => setsVariable(analysis.segments, name);
@@ -626,14 +723,14 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 
 function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const plain = analysis.opaque.length === 0 && analysis.segments.length > 0;
-	// A brace expansion is several words by the time anything else is read: a path, a
-	// directory to go to, what is moved. The line is not plain, and is judged on those words.
+	// The words of a segment are the ones bash makes of it: the analysis hands out no others. A
+	// brace expansion is several words by the time anything else is read (a path, a directory
+	// to go to, what is moved), and each word it makes of a pattern is a pattern.
+	const lineSegments = analysis.segments;
+	const globs = new Set(analysis.globWords);
+	// The target of a redirection is kept as it is written: a brace expansion there is the words it gives.
 	const braces = new Set(analysis.braceWords);
-	// The words bash expands as a pattern: those the analysis marked, and the words a brace
-	// expansion makes of one of them.
-	const globs = new Set(analysis.globWords.flatMap((word) => [word, ...(braces.has(word) ? (braceExpansions(word) ?? []) : [])]));
 	const asBashSplits = (words: readonly string[]): string[] => words.flatMap((word) => (braces.has(word) ? (braceExpansions(word) ?? [word]) : [word]));
-	const lineSegments = braces.size === 0 ? analysis.segments : analysis.segments.map(asBashSplits);
 	// A line that changes how bash expands a pattern, or a shell started with such a change:
 	// a pattern may then stand for the names that start with a dot too. GLOBIGNORE is set as
 	// any other variable is: by an assignment or by a builtin given its name.
@@ -656,6 +753,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const noteUnlisted = () => {
 		unlistedPattern = true;
 	};
+	let unlistedTree = false;
 	// What bash expands as a pattern: a word the analysis marked, where no quote stands around
 	// the pattern, and a part of such a word (the value after `=`, what follows an option's
 	// letter): bash matches the whole word, and a name planted to match it gives the part any
@@ -663,8 +761,33 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const globWords = [...globs];
 	const partOfAPattern = (arg: string): boolean => globWords.some((word) => word.length > arg.length && word.endsWith(arg));
 	const isPattern = (arg: string): boolean => mayHoldAPattern(arg) && (globs.has(arg) || partOfAPattern(arg));
+	// A word written as an address (`https://host/path`) names a file only below a folder named
+	// as its scheme is, colon included. Where no directory the line runs in holds one and no other
+	// word of the line names one, it is no path here. An address of a file is the path it gives too.
+	const mentioned = [...lineSegments.flat(), ...analysis.redirections, ...analysis.inputs];
+	/** For each scheme the line writes, whether a folder named as it is may hold the files its addresses would name. */
+	const folders = new Map<string, boolean>();
+	const local = (arg: string): string[] => {
+		const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):\/\//.exec(arg)?.[1];
+		if (scheme === undefined) return [arg];
+		if (scheme.toLowerCase() === "file") return [arg, ...fileOfAddress(arg.slice(scheme.length + 3))];
+		const folder = `${scheme}:`;
+		let here = folders.get(folder);
+		if (here === undefined) {
+			// A word names the folder where the scheme and its colon stand in it otherwise than at the start of an address.
+			const named = (word: string): boolean => word.split(folder).slice(1).some((behind) => !behind.startsWith("//"));
+			here = directories.unknown || mentioned.some(named) || directories.known.some((directory) => mayExist(path.join(directory, folder)));
+			folders.set(folder, here);
+		}
+		return here ? [arg] : [];
+	};
 	const everywhere = (args: readonly string[], pattern: (arg: string) => boolean = isPattern, asWritten = true): Location[] =>
-		args.flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted, asWritten)));
+		args.flatMap(local).flatMap((arg) => directories.known.flatMap((directory) => locations(arg, directory, env.home, pattern(arg), hidden || (!globs.has(arg) && partOfAPattern(arg)), noteUnlisted, asWritten)));
+	// What a program that takes its arguments from its input hands the command it runs: the
+	// words the line feeds it, as they are, each a file it may name.
+	const handedTo = argumentsFromInput(analysis);
+	/** The entries met below the trees the copies of the line are told to follow the links of. */
+	const walked = { entries: 0 };
 	// Whether every command so far only read: nothing on the line can then have made a file by the time the next one runs.
 	let onlyReadSoFar = true;
 	const segments = lineSegments.map((words, index): SegmentFacts => {
@@ -687,22 +810,31 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// the line may have made one. git matches a pattern over its own files.
 		const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);
 		if (!(known && !descends) && !analysis.conditions[index]) onlyReadSoFar = false;
+		const handed = handedTo[index];
+		// What a copy told to follow links takes besides what its words name, and where the text of a link `ln` makes leads from the folder of the link.
+		const followed = reachedByAFollowingCopy(judged, directories.known, env.home, walked);
+		if (followed.unknown) unlistedTree = true;
+		const transfer = transferOf(judged, everywhere);
 		return {
 			words,
 			run,
 			readOnly: known && !descends && (!words.some(isGit) || ownRepository()),
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : [])],
-			transfer: transferOf(judged, everywhere),
-			relative: named.flatMap(fromWhereItRuns),
+			paths: [...everywhere(named, isPattern, !opensOnlyWhatItIsGiven), ...(fileCommand ? copyTargets(judged, env) : []), ...everywhere(handed, () => false), ...followed.places, ...linkTargetPlaces(judged, directories.known, env.home)],
+			transfer: transfer === undefined ? undefined : { sources: [...transfer.sources, ...followed.places], destination: transfer.destination },
+			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to. The
 	// target of a redirection is not marked by the analysis: a pattern in it is taken for one.
 	const targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);
 	const redirected = everywhere(targets, mayHoldAPattern);
-	const relativeArguments = segments.flatMap((segment) => segment.relative);
+	// The values of an array literal: none is a command, bash expands the patterns among them, and
+	// a later command of the line may be handed any of them. A pattern without a match is a text.
+	const values = analysis.arrays.flat().filter((value) => value !== "");
+	const listed = everywhere(values, isPattern, false);
+	const relativeArguments = [...segments.flatMap((segment) => segment.relative), ...values.flatMap(fromWhereItRuns)];
 	// What the line runs: its commands, and the lines of a script it hands on.
 	const scripts = scriptSegments(analysis);
 	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
@@ -719,7 +851,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		relative: [...relativeArguments, ...targets.flatMap(fromWhereItRuns)],
 		relativePatterns: [...relativeArguments.filter(isPattern), ...targets.flatMap(fromWhereItRuns).filter(mayHoldAPattern)],
 		transfers: segments.flatMap((segment) => (segment.transfer === undefined ? [] : [segment.transfer])),
-		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],
+		paths: [...segments.flatMap((segment) => segment.paths), ...redirected, ...listed, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))],
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
 		// not be what was judged. They are allowed only as a line of their own.
@@ -731,6 +863,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		unknownDirectory: directories.unknown,
 		unknownPlace: leadsToAnUnknownPlace(analysis, env),
 		unlistedPattern,
+		unlistedTree,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
 		foreignGit:
 			lines.some((words) => possibleCommands(words).some((form) => form[0] === "git")) &&
@@ -929,6 +1062,9 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 				: "the directory the command runs in cannot be read off the line";
 		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
 	}
+	// A copy told to follow the links of a tree that cannot be walked may take a file any rule on a path covers.
+	const unwalked = bash?.unlistedTree ? rules.deny.find((rule) => rule.pattern !== undefined && (rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) : undefined;
+	if (unwalked) return mode === "plan" ? planRefusal : { action: "ask", reason: `May reach a file that rule ${unwalked.raw} denies: the links of a tree the copy is told to follow cannot be listed` };
 
 	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
 

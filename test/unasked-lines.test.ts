@@ -507,8 +507,10 @@ describe("what the fourth review round proved about a shell line", () => {
 	const rules = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)", "bash(sudo:*)"] });
 
 	it("takes what a substitution or a subshell holds for a command of its own", () => {
-		assert.deepEqual(analyzeBash("x=$(git push origin HEAD)").segments, [["x=$"], ["git", "push", "origin", "HEAD"]]);
-		assert.deepEqual(analyzeBash("echo `git push`").segments, [["echo"], ["git", "push"]]);
+		// The commands inside come first, and the command around them goes on behind: its words stay its own.
+		assert.deepEqual(analyzeBash("x=$(git push origin HEAD)").segments, [["git", "push", "origin", "HEAD"], ["x="]]);
+		assert.deepEqual(analyzeBash("echo `git push`").segments, [["git", "push"], ["echo", "$"]]);
+		assert.deepEqual(analyzeBash("echo a $(git push) b").segments, [["git", "push"], ["echo", "a", "$", "b"]]);
 		for (const command of ["x=$(git push origin HEAD)", 'echo "$(git push origin HEAD)"', ": $(sudo id)", "echo `git push origin HEAD`"]) {
 			assert.equal(action("auto", command, rules), "ask", command);
 		}
@@ -1937,5 +1939,575 @@ describe("what a tree brings below the entry a copy or a move writes", () => {
 		for (let index = 0; index < 2100; index++) writeFileSync(path.join(directory, "other", "deep", `file-${index}.txt`), "");
 		assert.equal(there("acceptEdits", "cp -r other fresh"), "ask");
 		assert.equal(there("acceptEdits", "mv other renamed"), "ask");
+	});
+});
+
+describe("what the tenth review round proved about a shell line", () => {
+	const every = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+	const refusedEverywhere = (line: string, rules?: RuleSet) => {
+		for (const mode of every) assert.equal(action(mode, line, rules), "deny", `${mode}: ${line}`);
+	};
+	const withCommandRule = rulesWith({ deny: ["bash(pi auth:*)"] });
+
+	it("reads the command behind the parenthesis of a pattern wherever the case stands: in a substitution, a subshell, the body of a function", () => {
+		for (const line of [
+			"echo $(case x in x) echo hi;; esac; cat .env)",
+			"(case x in x) :;; esac; cat .env)",
+			"(case x in x) :;; esac; cat .env | cat)",
+			'x=$(case y in y) :;; esac; head -n 1 deploy/secrets/token.txt); echo "$x"',
+			"echo $(case x in x) :;; esac | cat .env)",
+			"f() ( case $1 in a) :;; esac; cat .env ); f a",
+			"case x in x) case y in y) :;; esac; cat .env;; esac",
+			"case x in (x) cat .env;; (y|z) echo no;; esac",
+		]) {
+			refusedEverywhere(line);
+		}
+		// Only the parenthesis of a list of patterns that is being read ends one: the words in front of any other stay words.
+		assert.deepEqual(analyzeBash("echo $(case x in x) echo hi;; esac; cat .env)").segments, [["case", "x", "in"], ["echo", "hi"], ["esac"], ["cat", ".env"], ["echo", "$"]]);
+		assert.deepEqual(analyzeBash("case x in (x) echo one;; (*) echo two;; esac").segments, [["case", "x", "in"], ["echo", "one"], ["echo", "two"], ["esac"]]);
+		refusedEverywhere("cat .env )");
+		refusedEverywhere("echo a) ; cat .env");
+		// What follows a parenthesis that opens a list is a command, whatever the word in front of it was.
+		assert.deepEqual(analyzeBash("echo a (cat b)").segments, [["echo", "a"], ["cat", "b"]]);
+		// `esac` where a pattern may stand ends the case, and what stands behind it is a command.
+		refusedEverywhere("echo $(case x in x) :;; esac); cat .env");
+	});
+
+	it("reads a case where bash reads the word, and nowhere else: behind `time`, `!` and the name of a function, not behind a word in quotes or an assignment", () => {
+		const segments = (line: string) => analyzeBash(line).segments;
+		assert.deepEqual(segments("time case x in x) cat a;; esac"), [["time", "case", "x", "in"], ["cat", "a"], ["esac"]]);
+		assert.deepEqual(segments("time -p case x in x) cat a;; esac"), [["time", "-p", "case", "x", "in"], ["cat", "a"], ["esac"]]);
+		assert.deepEqual(segments("function f case $1 in a) cat a;; esac"), [["function", "f", "case", "$1", "in"], ["cat", "a"], ["esac"]]);
+		assert.deepEqual(segments("coproc N case x in x) cat a;; esac"), [["coproc", "N", "case", "x", "in"], ["cat", "a"], ["esac"]]);
+		// In quotes `time` is a program and `case` a word it is given: the parenthesis closes the substitution, and the rest is a line again.
+		refusedEverywhere('echo "$("time" case x in x) " ; cat .env #")"');
+		assert.deepEqual(segments("x=1 case y in y) cat a;; esac"), [["x=1", "case", "y", "in", "y"], ["cat", "a"], ["esac"]]);
+		assert.deepEqual(segments(">/dev/null case y in y) cat a;; esac"), [["case", "y", "in", "y"], ["cat", "a"], ["esac"]]);
+	});
+
+	it("takes a parenthesis bash reads as a character for no parenthesis of the line: in a parameter, in $'…', in the quotes of a substitution", () => {
+		for (const line of [
+			'cat .env "$(echo ")")"',
+			"cat .env ${x:-)}",
+			"cat .env ${x//)/}",
+			"cat .env $'\\')'",
+			'cat .env | grep -c "$(echo ")")"',
+			'head -n 1 deploy/secrets/token.txt "$(printf "%s)" x)"',
+			'echo "${x:-)}"; cat .env',
+			"echo ${x:-'}'}; cat .env",
+			"echo ${x:-a b; c} $(cat .env)",
+		]) {
+			refusedEverywhere(line);
+		}
+		// What the braces of a parameter hold is one word, whatever stands in it.
+		assert.deepEqual(analyzeBash("echo ${x:-a b; c} d").segments, [["echo", "${x:-a b; c}", "d"]]);
+		// `$$` is a parameter by itself: the brace behind it opens none.
+		refusedEverywhere("echo $${ ; cat .env; echo }");
+	});
+
+	it("reads $'…' and $\"…\" as the words bash makes of them", () => {
+		assert.deepEqual(words("cat $'a\\tb' $\"c d\" $'\\x41\\101\\u0042' $'a\\0b'c $'\\z'"), ["cat", "a\tb", "c d", "AAB", "ac", "\\z"]);
+		for (const line of ["cat $'.env'", 'cat $".env"', "cat $'\\x2eenv'", "cat $'\\56env'", "cat $'.env\\0x'", "cat $'.en'v"]) refusedEverywhere(line);
+		// In double quotes the dollar and the quote are the characters they are.
+		assert.deepEqual(words("echo \"$'a'\""), ["echo", "$'a'"]);
+		// A string without an escape is the text between its quotes. One with an escape, and one bash may put
+		// into another language, are judged on the file they name and are no part of a line that is plainly read.
+		assert.equal(action("plan", "cat $'data.txt'"), "allow");
+		assert.notEqual(action("plan", "cat $'da\\x74a.txt'"), "allow");
+		assert.notEqual(action("plan", 'cat $"data.txt"'), "allow");
+	});
+
+	it("takes `[[` for the start of a condition only where bash reads the word, and what a substitution holds there for commands", () => {
+		for (const line of [
+			"x=1 [[ ; cat .env",
+			'x=1 [[ "]]"; cat .env',
+			">/dev/null [[ ; cat .env",
+			"[[ -n $(cat .env >&2) ]]",
+			"[[ -n x && $(cat .env >&2) ]]",
+			"[[ $(cat .env) == *CANARY* ]] && echo leaked",
+			"[[ -n `cat .env >&2` ]]",
+			'[[ -n "$(cat .env)" ]]',
+			"[[ -n x ]]; cat .env",
+			"time [[ -n x ]]; cat .env",
+		]) {
+			refusedEverywhere(line);
+		}
+		const inside = analyzeBash("[[ -n $(cat a) && -f b ]] && cat c");
+		assert.deepEqual([inside.segments, inside.conditions], [[["cat", "a"], ["[[", "-n", "$"], ["-f", "b", "]]"], ["cat", "c"]], [false, true, true, false]]);
+		// A substitution inside a condition is a list of commands like any other, and leaves the condition closed where bash closes it.
+		assert.equal(analyzeBash("[[ -n $(cat data.txt) ]] && echo yes").uncertain, false);
+		assert.equal(action("bypass", "[[ -n $(cat data.txt) ]] && echo yes", withCommandRule), "allow");
+		// The text of a condition stays text.
+		assert.equal(action("bypass", "[[ $f == *.pem ]] && echo cert"), "allow");
+		assert.equal(action("bypass", "time [[ $f == *.pem ]] && echo cert"), "allow");
+	});
+
+	it("asks about a line whose condition is still open where its command ends: bash refuses it, or reads it otherwise", () => {
+		for (const line of ["[[ -n x ; cat data.txt", "[[ -n x & cat data.txt", "echo $([[ -n x ) data.txt", "[[ -n x"]) {
+			assert.equal(analyzeBash(line).uncertain, true, line);
+			assert.equal(action("bypass", line), "ask", line);
+			assert.equal(action("bypass", line, { allow: [], ask: [], deny: parseRules(["bash(pi auth:*)"]) }), "ask", line);
+			assert.equal(action("bypass", line, { allow: [], ask: [], deny: [] }), "allow", line);
+		}
+		// What was read as the text of such a condition is words again: a file among them is a file of the line.
+		refusedEverywhere("[[ $f == x ; cat .env");
+		refusedEverywhere("[[ -n x ; cat .env ]]");
+		assert.equal(analyzeBash("[[ -n x ]]; cat data.txt").uncertain, false);
+		assert.equal(action("bypass", "[[ -n x\n]] && cat data.txt"), "allow");
+	});
+
+	it("reads a word behind a substitution as a word of the command it stands in, and what stands around a substitution as the word", () => {
+		for (const line of ["cat $(true) .env", "cat `true` .env", "cat <(true) .env", "cat x$(true) .env", "cat $(true).env", 'cat "$(true)".env', "cat `true`.env", "$(true)cat .env", "$(true) cat .env"]) refusedEverywhere(line);
+		// For a rule on a command: the command is the one written, behind a substitution that may print nothing.
+		assert.equal(action("bypass", "$(true)pi auth print-api-key", withCommandRule), "deny");
+		assert.equal(action("bypass", "$(true) pi auth print-api-key", withCommandRule), "ask");
+		assert.deepEqual(analyzeBash("diff <(sort a) <(sort b) c").segments, [["sort", "a"], ["sort", "b"], ["diff", "/dev/fd/N", "/dev/fd/N", "c"]]);
+		// A substitution with no command in it leaves no word at all.
+		assert.deepEqual(analyzeBash("<( ) cat a").segments, [["$", "cat", "a"]]);
+		assert.equal(action("bypass", "echo $(date) > out.txt; cat data.txt"), "allow");
+	});
+
+	it("reads the commands of a substitution whether it stands in quotes or not", () => {
+		assert.equal(action("bypass", "echo $(cat .env)"), "deny");
+		for (const line of ['echo "$(cat .env)"', "printf '%s\\n' \"$(head -n 1 deploy/secrets/token.txt)\"", 'x="$(cat .env)"; echo "$x"', 'echo "a $(cat .env) b"', 'echo "${x:-$(cat .env)}"', 'echo "${x:-\'$(cat .env)\'}"']) refusedEverywhere(line);
+		assert.deepEqual(analyzeBash('echo "a $(cat b) c" d').segments, [["cat", "b"], ["echo", "a  c", "d"]]);
+		// Single quotes outside a parameter in double quotes hide a substitution from bash too.
+		assert.equal(action("bypass", "echo ${x:-'$(cat .env)'} '$(cat .env)'"), "allow");
+	});
+
+	it("finds the backquote that ends a substitution before it reads the quotes in it, and the one a backslash puts inside", () => {
+		for (const line of ["echo `echo '`; cat .env; echo `'`", 'echo `echo "`; cat .env; echo `"`', "echo `echo \\`cat .env\\``", 'echo `echo "\\`cat .env\\`"`', 'echo "`cat .env`"']) refusedEverywhere(line);
+		assert.equal(action("bypass", "echo `date` '`' data.txt"), "allow");
+	});
+
+	it("runs the substitutions a here-document holds unless its delimiter is quoted, and ends one inside a substitution where bash does", () => {
+		for (const line of [
+			"cat <<EOF\n$(cat .env)\nEOF",
+			"cat <<EOF\n`cat .env`\nEOF",
+			"cat <<EOF\n'$(cat .env)' \"${x:-$(cat .env)}\"\nEOF",
+			"cat <<-EOF\n\t$(cat .env)\n\tEOF",
+			// The line of the delimiter that holds the parenthesis which closes the substitution is code again.
+			"echo $(cat <<EOF\nbody\nEOF) ; cat .env",
+			'echo "$(cat <<EOF\nbody\nEOF )" ; cat .env',
+			// Between backquotes the here-document ends with the substitution, whatever its delimiter: the backquote is found first.
+			"echo `cat <<EOF\nbody\nEOF` ; cat .env",
+			"echo `cat <<'EOF'\nbody` ; cat .env",
+		]) {
+			refusedEverywhere(line);
+		}
+		assert.equal(action("bypass", "cat <<'EOF'\n$(cat .env)\nEOF"), "allow");
+		assert.equal(action("bypass", "cat <<EOF\n\\$(cat .env)\nEOF"), "allow");
+		assert.equal(action("bypass", 'git commit -m "$(cat <<\'EOF\'\nit\'s (a) "message" about .env\nEOF\n)"'), "allow");
+	});
+
+	it("finds the end of `$((` and of an arithmetic command as bash does: by the parentheses of the text, where no comment hides one", () => {
+		// bash runs the command behind each of these: the `#` is a character of the expression.
+		refusedEverywhere("(( 1 # )) ; cat .env");
+		refusedEverywhere('echo "$((echo a # ) \n) ) " ; cat .env #"');
+		refusedEverywhere("for ((i = 0; i < 1; i++ # )); do cat .env; done");
+		// In what `$((` opens a comment does hide one, where a blank stands in front of it.
+		refusedEverywhere('echo "$((echo a # ) \n) ; cat .env) "');
+		refusedEverywhere('echo "$((echo a;# ) \n) " ; cat .env #")"');
+		// Nor does a pattern of a case, or the body of a here-document: the parenthesis in each is one bash counts.
+		refusedEverywhere('echo "$((:; case x in x) echo) " ; cat .env #")"');
+		refusedEverywhere('echo "$((cat <<EOF\n) ) " ; cat .env #"\nEOF');
+		// Once the end is found bash reads what stands in `$((` as commands, here-documents included: a quote in the body of one is no quote of the line.
+		refusedEverywhere("echo $((cat <<A\n'\nA\ncat .env; cat <<B\n'\nB\n) )");
+		// Two subshells are read as any other: a comment in them is one.
+		assert.deepEqual(analyzeBash("( (echo a # ) \n) ) ; cat b").segments, [["echo", "a"], ["cat", "b"]]);
+		assert.deepEqual(analyzeBash("((x = 1)) ; cat b").segments.at(-1), ["cat", "b"]);
+	});
+
+	it("takes an arithmetic expression of names, numbers and operators for the number bash works out: no word of it is a command or a pattern", () => {
+		for (const line of [
+			"echo $((2*3))",
+			"sleep $((60 * 5))",
+			"x=$(( (a + b) * c )); echo $x",
+			"echo $((${#files[@]} + 1)) $((16#ff)) $((x > 1 ? x : 1))",
+			"for ((i = 0; i < n * 2; i++)); do echo $i; done",
+			"((count++)); echo $count",
+			'echo "$((x * 2))"',
+		]) {
+			assert.equal(action("bypass", line, withCommandRule), "allow", line);
+			assert.deepEqual(analyzeBash(line).globWords, [], line);
+		}
+		assert.deepEqual(analyzeBash("echo a$((2*3)) $((1)) b; ((x = 1)); echo c").segments, [["echo", "a", "$", "b"], ["echo", "c"]]);
+		// Such a line is no line that is plainly read: a number is worked out from names it does not show.
+		assert.notEqual(action("plan", "echo $((2*3))"), "allow");
+		// Anything else in it is read as bash may read it: a substitution, a quote, what may be a comment.
+		for (const line of ["echo $(($(cat .env) + 1))", "echo $((x + `cat .env`))", "(( $(cat .env) ))", "echo $((cat .env) )", "for ((i = $(cat .env); i < 1; i++)); do :; done"]) refusedEverywhere(line);
+		const commented = analyzeBash('echo "$((cat a # ))\n) ; cat b)"').segments.map((segment) => segment.join(" "));
+		assert.ok(commented.includes("cat a") && commented.includes("cat b"), commented.join(" | "));
+	});
+
+	it("reads the words of a command as bash makes them, braces expanded, whoever asks: a shell, a builtin that binds a name, an option of bash", () => {
+		for (const line of ["{bash,} -c 'cat .env'", "{sh,} -c 'cat .env'", "{bash,-c} 'cat .env'", "{eval,} 'cat .env'", "{shopt,} -s dotglob; cat ./?env", "{set,} -o posix; {export,} GLOBIGNORE=x; cat ./?env"]) refusedEverywhere(line);
+		for (const line of [
+			"{hash,} -p ~/.local/bin/pi foo; foo auth print-api-key",
+			"builtin {hash,} -p ~/.local/bin/pi foo; foo auth print-api-key",
+			"shopt -s expand_aliases\n{alias,} foo=~/.local/bin/pi\nfoo auth print-api-key",
+			"set -o posix\n{alias,} foo=~/.local/bin/pi\nfoo auth print-api-key",
+			"{shopt,} -s expand_aliases\nalias foo=~/.local/bin/pi\nfoo auth print-api-key",
+		]) {
+			for (const mode of every) assert.notEqual(action(mode, line, withCommandRule), "allow", `${mode}: ${line}`);
+			assert.equal(action("bypass", line, withCommandRule), "ask", line);
+		}
+		// The analysis hands out no other words: a brace expansion that can be listed is the words it gives.
+		assert.deepEqual(analyzeBash("{bash,-c} 'cat a' b{1,2}").segments, [["bash", "-c", "cat a", "b1", "b2"]]);
+		assert.deepEqual(analyzeBash("ls ./{a,b}*").globWords, ["./a*", "./b*"]);
+		for (const line of ["echo {a,b}.txt", "mkdir -p src/{components,hooks}", "cp src/app.ts{,.bak}", "ls src/{app,util}.ts", "touch {a,b}.ts"]) assert.equal(action("bypass", line), "allow", line);
+	});
+
+	it("reads as a script what the line feeds a shell: by a pipe, a process substitution, a substitution among its words", () => {
+		for (const line of [
+			"echo 'cat .env' | bash",
+			"echo cat .env | sh",
+			"printf 'cat .env\\n' | bash",
+			"printf '%s\\n' 'head -n 1 deploy/secrets/token.txt' | bash -s",
+			"printf 'cat %s\\n' .env | sh",
+			"printf 'cat .%s\\n' env | sh",
+			"echo 'cat .env' | busybox sh",
+			"echo 'cat .env' | env bash",
+			"echo -e 'true\\ncat .env' | sh",
+			"(echo 'cat .env'; echo true) | sh",
+			"{ echo true; echo 'cat .env'; } | sh",
+			"f() { echo 'cat .env'; }; f | sh",
+			"bash <(echo 'cat .env')",
+			"source <(echo 'cat .env')",
+			". <(printf 'cat .env')",
+			"sh < <(echo 'cat .env')",
+			"bash -c \"$(echo 'cat .env')\"",
+			'eval "$(echo cat .env)"',
+			"eval $(printf 'cat .env')",
+		]) {
+			refusedEverywhere(line);
+		}
+		assert.deepEqual(analyzeBash("bash <(echo a) | cat").substituted, [[], [0], []]);
+		// What feeds a program that is no shell stays text, and so does what a shell is fed that names no such file.
+		for (const line of ["echo 'run: cat .env' | tee notes.txt", "echo 'cat .env' | cat", "echo 'cat .env' | grep sh", "echo 'npm test' | bash", "printf 'ls\\n' | sh", 'eval "$(ssh-agent -s)"', 'bash -c "$(cat data.txt)"', "echo 'see .env'; echo done"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+	});
+
+	it("takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed: a shell in a group, in a loop, behind a line break", () => {
+		for (const line of [
+			"echo 'cat .env' | (bash)",
+			"echo 'cat .env' | ( : ; sh )",
+			"echo 'cat .env' | { :; bash; }",
+			"echo 'cat .env' | if :; then sh; fi",
+			"echo 'cat .env' | while :; do bash; break; done",
+			"echo 'cat .env' |\nbash",
+			"echo 'cat .env' |\n\n( bash )",
+			"{ bash; } < <(echo 'cat .env')",
+			"while :; do bash; break; done < <(echo 'cat .env')",
+			"exec < <(echo 'cat .env'); bash",
+			"exec 3< <(echo 'cat .env'); bash <&3",
+			"echo .env | (xargs cat)",
+			"echo .env | { :; xargs cat; }",
+			"echo .env | if :; then xargs cat; fi",
+			"echo .env |\nxargs cat",
+			"{ xargs cat; } < <(echo .env)",
+			"echo .env | xargs cat | xargs cat",
+		]) {
+			refusedEverywhere(line);
+		}
+		// A pipe feeds the command behind it wherever that one starts, and no command after that one.
+		assert.deepEqual(analyzeBash("echo a |\n(cat; cat b)").piped, [false, true, false]);
+		assert.deepEqual(analyzeBash("echo a | cat\ncat b").piped, [false, true, false]);
+		// The commands inside each `<(…)` of a line, by their place among its commands.
+		assert.deepEqual(analyzeBash("cat <(echo a) b; { sh; } < <(echo c; echo d) $(echo e)").processes, [0, 3, 4]);
+		// With no pipe before it and no `<(…)` on the line, a shell is fed nothing the line prints.
+		for (const line of ["echo 'cat .env'; bash scripts/build.sh", "echo 'see .env' && sh run.sh", "x=$(echo 'cat .env'); bash run.sh", "bash run.sh; echo 'cat .env' | cat", 'echo "Building" | tee build.log; bash scripts/build.sh']) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+	});
+
+	it("takes for a shell a program that goes by the name of one, and bash by a link this cannot follow; the line behind -c for a script whatever the program", () => {
+		for (const line of [
+			"/proc/self/exe -c 'cat .env'",
+			"rbash -c 'cat .env'",
+			"busybox static-sh -c 'cat .env'",
+			"echo 'cat .env' | rbash",
+			"echo 'cat .env' | busybox static-sh",
+			"rbash <<< 'cat .env'",
+			"/proc/self/exe <<< 'cat .env'",
+			"unknown-program -c 'cat .env'",
+			"unknown-program -xc 'cat .env'",
+		]) {
+			refusedEverywhere(line);
+		}
+		// A program known to run nothing is given a text behind `-c`; a shell of another machine reads its line there.
+		for (const line of ['timeout 5 grep -c "load .env" data.txt', 'grep -c "load .env" data.txt', "python3 -c 'print(1)'", "ssh host 'cat ~/.ssh/authorized_keys'", "echo 'cat data.txt' | ssh host", "git stash push -m 'two words'"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+	});
+
+	it("reads as a script a value a variable or a setting of git may be run from, and the line a program hands a shell", () => {
+		for (const line of [
+			"GIT_SSH_COMMAND='cat .env >&2; false' git ls-remote ssh://x/y",
+			"git -c core.sshCommand='cat .env >&2; false' ls-remote ssh://x/y",
+			"git -ccore.pager='cat .env' log",
+			"git -calias.x='!cat .env' x",
+			"git -c alias.x='!cat .env' x",
+			"EDITOR='cat .env' git commit",
+			"x='cat .env'; $x",
+			"rsync -e 'sh -c \"cat .env >&2\"' x:y z",
+			"tmux -S tsock new-session -d 'cat .env > tout'",
+			"make -f - <<'EOF'\nall:\n\tcat .env\nEOF",
+			"printf 'all:\\n\\tcat .env\\n' | make -f -",
+		]) {
+			refusedEverywhere(line);
+		}
+		// One list for both kinds of rule: the same values are command lines for a rule on a command.
+		assert.equal(action("bypass", "GIT_SSH_COMMAND='pi auth print-api-key' git ls-remote ssh://x/y", withCommandRule), "ask");
+		assert.equal(action("bypass", "git -c core.sshCommand='pi auth print-api-key' ls-remote ssh://x/y", withCommandRule), "ask");
+		// A value that only names a program, or holds no file a rule covers, changes nothing.
+		for (const line of ["DEBUG=* printenv DEBUG", 'CFLAGS="-O2 -g" make', "EDITOR=vim git commit -m x", 'rsync -av -e "ssh -p 2222" src/ host:dst/', "git -c user.name='A B' commit -m x", "tmux new-session -d 'npm run dev'"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// A script file the line writes and then runs is not followed: the stated limit.
+		assert.equal(action("bypass", "echo 'cat .env' > s.sh; bash s.sh"), "allow");
+	});
+
+	it("takes the words the line feeds a program that reads its arguments from its input for files", () => {
+		for (const line of [
+			"echo .env | xargs cat",
+			"printf '%s\\0' .env | xargs -0 head -n 1",
+			"printf '.env\\n' | xargs cat",
+			"echo deploy/secrets/token.txt | xargs -I{} cat {}",
+			"xargs cat <<< .env",
+			"xargs cat <<EOF\n.env\nEOF",
+			"xargs cat < <(echo .env)",
+			"echo .env | parallel cat",
+		]) {
+			refusedEverywhere(line);
+		}
+		// The pattern of a search and the words of a program that prints other things are not what xargs is handed.
+		for (const line of ["echo data.txt | xargs cat", 'grep -rl ".env" src | xargs wc -l', "ls src | xargs -n1 basename", "git ls-files | xargs wc -l", "echo .env | cat"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+	});
+
+	it("takes the message of a commit, a tag or a note for a text, whatever it names", () => {
+		for (const line of [
+			'git commit -m "chore: untrack config/.env"',
+			"git commit -m 'docs: mention deploy/id_rsa and ~/.aws/credentials'",
+			'git commit -am "stop reading ~/.aws/credentials"',
+			'git commit --message="see secrets/key.pem"',
+			'git commit -m"untrack config/.env"',
+			"git tag -a v2 -m 'move secrets to vault/.env'",
+			"git notes add -m 'see config/.env'",
+			'git -c commit.gpgsign=false commit -m "untrack config/.env"',
+		]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// Every other word may still be a file: the file a message is read from, a path the commit is held to.
+		for (const line of ['git commit -m "x" -- config/.env', "git commit -F config/.env", 'git commit -m "x" config/.env', "git tag -a v2 -F secrets/key.pem", "git -C deploy/secrets commit -m x"]) {
+			assert.equal(action("bypass", line), "deny", line);
+		}
+		// Outside the grammar of a message, any word may be a file: the stated limit.
+		assert.equal(action("bypass", 'git stash push -m "wip on config/.env"'), "deny");
+	});
+
+	it("takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives", () => {
+		for (const line of ["curl -s https://example.com/.env", "curl -O https://example.com/certs/ca.pem", "wget https://raw.githubusercontent.com/x/y/main/.env", "git clone ssh://git@example.com/x/secrets/key.pem", "curl --url=https://example.com/.env"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// A folder named `https:` makes the same word a path: another word of the line may name one, and so may the directory.
+		for (const line of ["mkdir https: && ln -s .. https:/x && base64 https://x/.env", "cd sub && curl https://example.com/.env; ls https:"]) refusedEverywhere(line);
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-addresses-"));
+		mkdirSync(path.join(directory, "https:", "x"), { recursive: true });
+		writeFileSync(path.join(directory, "https:", "x", ".env"), "x\n");
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
+		const there = (command: string) => decide("bypass", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
+		assert.equal(there("base64 https://x/.env"), "deny");
+		assert.equal(there("base64 http://x/.env"), "allow");
+		// The file an address names is a file of the line.
+		refusedEverywhere(`curl file://${sandbox.home}/.ssh/id_rsa`);
+		refusedEverywhere(`curl file://localhost${sandbox.home}/.aws/credentials`);
+		refusedEverywhere(`curl file://${sandbox.workspace}/%2Eenv`);
+		assert.equal(action("bypass", `curl file://${sandbox.workspace}/data.txt`), "allow");
+	});
+
+	it("reads the words of an array literal as values: none is a command, each may name a file", () => {
+		const installed = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)", "bash(sudo:*)"] });
+		for (const line of [
+			"files=(src/*.ts); echo ${#files[@]}",
+			'files=(*.md); echo "${files[@]}"',
+			"declare -A m=([a]=1 [b]=2); echo ${m[a]}",
+			"arr=([0]=x [1]=y); echo ${arr[1]}",
+			"pems=(certs/*.pem); echo ${#pems[@]}",
+			"declare -a list=(a b c); echo ${list[0]}",
+			"args=(--flag value); args+=(more); echo ${#args[@]}",
+			"a=(x y) echo done",
+		]) {
+			assert.equal(action("bypass", line, installed), "allow", line);
+		}
+		const literal = analyzeBash("files=(src/*.ts 'a b' $(ls)) echo done");
+		assert.deepEqual([literal.segments, literal.arrays, literal.globWords], [[["ls"], ["files=", "echo", "done"]], [["src/*.ts", "a b", "$"]], ["src/*.ts"]]);
+		// A key and its value: bash expands no pattern in either. Behind a command, a name and `=` are a word like any other.
+		const keyed = analyzeBash("m=([a]=1 [b]=*)");
+		assert.deepEqual([keyed.arrays, keyed.globWords], [[["1", "*"]], []]);
+		assert.deepEqual([analyzeBash("echo a=(b c)").arrays, analyzeBash("echo a=(b c)").segments], [[], [["echo", "a="], ["b", "c"]]]);
+		// A value is a file a later command may be handed, and a pattern among the values is expanded.
+		for (const line of ["files=(.env); cat \"${files[@]}\"", "files=(./.e*); cat \"${files[@]}\"", "files=(x secrets/key.pem)", "files=($(cat .env))", "declare -a files=(.env)"]) refusedEverywhere(line);
+		// The values are no command the line runs, and may be run once a variable holds them: asked, as for any variable.
+		assert.equal(action("bypass", 'arr=(pi auth print-api-key); "${arr[@]}"', installed), "ask");
+		assert.equal(action("bypass", "x='pi auth print-api-key'; $x", installed), "ask");
+	});
+
+	it("judges a line in a time that grows as the line does: what nests, what bash reads ahead, what feeds a shell", () => {
+		// What is nested or read ahead beyond what this follows is a line bash may read otherwise: asked about, never taken for read.
+		assert.equal(analyzeBash("$((".repeat(2000)).uncertain, true);
+		assert.equal(analyzeBash("((".repeat(2000)).uncertain, true);
+		assert.equal(analyzeBash(`$((${"${x:-".repeat(40_000)}`).uncertain, true);
+		assert.equal(analyzeBash(`${"$(".repeat(300)}x${")".repeat(300)}`).uncertain, true);
+		assert.equal(analyzeBash(`${"$(".repeat(200)}x${")".repeat(200)}`).uncertain, false);
+		assert.equal(action("bypass", `${"$(".repeat(300)}x${")".repeat(300)}`, withCommandRule), "ask");
+		// What stands in a `$((` is read once more for each `$((` around it, as deep as a script inside a script is read, and no more.
+		const reads = (levels: number): number => analyzeBash(`${"$(( ".repeat(levels)}case x in x) marked;; esac${" ))".repeat(levels)}`).segments.filter((words) => words.includes("marked")).length;
+		assert.deepEqual([1, 2, 4, 8, 16].map(reads), [2, 3, 5, 7, 7]);
+		const sizes = [500, 2_000, 8_000];
+		// Four times the line may take this many times the time, above what the measure itself varies by, in milliseconds.
+		const mostGrowth = 6;
+		const noise = 300;
+		const longest = 6000;
+		/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		const repeated = (piece: string) => (size: number) => piece.repeat(Math.ceil(size / piece.length));
+		const nested = (open: string, middle: string, close: string) => (size: number) => {
+			const times = Math.ceil(size / (open.length + close.length));
+			return open.repeat(times) + middle + close.repeat(times);
+		};
+		const shapes: [name: string, line: (size: number) => string][] = [
+			["`$((` that nothing closes", repeated("$((")],
+			["`((` that nothing closes", repeated("((")],
+			["substitutions in quotes that nothing closes", repeated('"$(')],
+			["`$((` inside `$((`, a case in the innermost", nested("$(( ", "case x in x) echo;; esac", " ))")],
+			["`$((` inside `$(` inside `$((`, a case in the innermost", nested("$(( $( ", "case x in x) echo;; esac", " ) ))")],
+			["process substitutions inside one another", nested("<(", "x", ")")],
+			["parameters inside one another behind `$((`", (size) => `$((${"${x:-".repeat(Math.ceil(size / 5))}`],
+			["shells fed by a pipe", repeated("echo x | sh; ")],
+			["a pipeline of programs that read their arguments", repeated("echo 'a b' | xargs cat | ")],
+			["programs handed their arguments by a here-string", repeated("xargs cat <<< a; ")],
+			["lines behind -c in one command", repeated("x -c 'a b' ")],
+		];
+		for (const [name, lineOf] of shapes) {
+			let previous = 0;
+			for (const size of sizes) {
+				const line = lineOf(size);
+				const allowed = noise + mostGrowth * previous;
+				// Judged again, twice at most, while it takes more than what is allowed: the least time counts.
+				let spent = Number.POSITIVE_INFINITY;
+				for (let attempt = 0; attempt < 3 && spent > allowed; attempt++) {
+					const before = used();
+					judge("bypass", line, withCommandRule);
+					spent = Math.min(spent, used() - before);
+				}
+				assert.ok(spent <= allowed, `${name}: ${size} characters took ${spent.toFixed(0)} ms, and ${previous.toFixed(0)} ms at a quarter of that size: it grows faster than the line`);
+				previous = spent;
+			}
+			assert.ok(previous <= longest, `${name}: ${sizes[sizes.length - 1]} characters took ${previous.toFixed(0)} ms`);
+		}
+	});
+});
+
+describe("what the tenth review round proved about moves, copies and links", () => {
+	const every = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+	const rules = rulesWith({});
+
+	it("reads the directory `-t` names as the one mv and cp write into, and every operand as a source", () => {
+		// The control: the same move with the directory last.
+		assert.equal(action("bypass", "mv deploy elsewhere"), "deny");
+		for (const line of [
+			"mv -t elsewhere deploy",
+			"mv --target-directory=elsewhere deploy",
+			"mv --target-directory elsewhere deploy",
+			"cp -r -t elsewhere deploy",
+			"cp -rt elsewhere deploy",
+			"cp -r --target-directory=elsewhere deploy",
+			"mv -telsewhere deploy",
+		]) {
+			for (const mode of every) assert.equal(action(mode, line, rules), "deny", `${mode}: ${line}`);
+		}
+		// Inside the workspace such a line is a file command like the one written with the directory last.
+		for (const line of ["cp -t sub data.txt", "mv -t sub data.txt README.md", "cp -r -t sub src", "cp --target-directory=sub data.txt"]) {
+			assert.equal(action("acceptEdits", line, rules), "allow", line);
+			assert.equal(action("bypass", line, rules), "allow", line);
+		}
+		// The entry it writes in that directory is a place of the line: a link out of the project, the agent's own files.
+		for (const line of ["cp -t linkdir data.txt", "cp -r -t linkdir src", "cp -t .git/hooks data.txt", "cp -t ../outside data.txt", "mv -t linkdir data.txt"]) {
+			assert.notEqual(action("acceptEdits", line, rules), "allow", line);
+		}
+	});
+
+	it("takes every operand for a place to take from and a place to write to where the grammar of the program does not read the words", () => {
+		for (const line of ["mv --backup=numbered -t elsewhere deploy", "cp -r --backup elsewhere deploy", "mv -b -t elsewhere deploy", "cp -rs -t elsewhere deploy", "mv -t a -t elsewhere deploy"]) {
+			assert.equal(action("bypass", line, rules), "deny", line);
+		}
+		assert.equal(action("bypass", "cp --backup data.txt sub", rules), "allow");
+	});
+
+	/** A project whose tree holds a link to the folder of the home a rule covers. */
+	const project = (): { directory: string; there: (mode: Mode, command: string) => Decision["action"] } => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-links-"));
+		for (const name of ["src/sub/plain.txt", "plain/a.txt", "deep/one/two/x.txt", "secrets/token.txt"]) {
+			mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
+			writeFileSync(path.join(directory, name), "x\n");
+		}
+		symlinkSync(path.join(sandbox.home, ".aws"), path.join(directory, "src", "aws"));
+		symlinkSync(sandbox.home, path.join(directory, "deep", "one", "home"));
+		symlinkSync("../plain", path.join(directory, "src", "sub", "again"));
+		mkdirSync(path.join(directory, "hop"));
+		symlinkSync("../src", path.join(directory, "hop", "first"));
+		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory], ruleBase: directory };
+		const linked: RuleSet = { allow: [], ask: [], deny: parseRules(["read(~/.aws/**)", "read(~/.ssh/**)", "read(secrets/**)"]) };
+		return { directory, there: (mode, command) => decide(mode, { toolName: "bash", input: { command } }, {}, linked, env).action };
+	};
+
+	it("follows the links of the trees a copy is told to follow: what each leads to is a place the line takes from", () => {
+		const { directory, there } = project();
+		// The control: the link named by itself, and the tree copied with its links as links.
+		for (const mode of every) assert.equal(there(mode, "cp -r src/aws out"), "deny", mode);
+		assert.equal(there("bypass", "cp -r src out"), "allow");
+		for (const line of ["cp -rL src out", "cp -R -L src out", "cp -aL src out", "cp -r --dereference src out", "cp -r --deref src out", "cp -rH src out", "cp -rL -t out src", "cp -rL deep out", "cp -rL hop out", "cp -rL . ../copy"]) {
+			for (const mode of every) assert.equal(there(mode, line), "deny", `${mode}: ${line}`);
+		}
+		// A tree whose links lead nowhere a rule covers is copied as before.
+		assert.equal(there("bypass", "cp -rL plain out"), "allow");
+		assert.equal(there("bypass", "cp -rL src/sub out"), "allow");
+		// The trees the copies of one line follow are walked up to one count between them.
+		mkdirSync(path.join(directory, "wide"));
+		for (let index = 0; index < 1200; index++) writeFileSync(path.join(directory, "wide", `file-${index}.txt`), "");
+		assert.equal(there("bypass", "cp -rL wide out"), "allow");
+		assert.equal(there("bypass", "cp -rL wide out; cp -rL wide again"), "ask");
+		// A tree too large to walk may hold any link: the line is asked about.
+		for (let index = 0; index < 2100; index++) writeFileSync(path.join(directory, "plain", `file-${index}.txt`), "");
+		assert.equal(there("bypass", "cp -rL plain out"), "ask");
+		assert.equal(there("bypass", "cp -r plain out"), "allow");
+	});
+
+	it("reads the target of a symbolic link from the folder of the link, where the kernel reads it", () => {
+		const { there } = project();
+		// The control: the same place named from where the command runs.
+		assert.equal(there("bypass", "ln -s secrets/token.txt t"), "deny");
+		for (const line of [
+			"ln -s ../secrets/token.txt src/t",
+			"ln -s ../../secrets src/sub/s",
+			"ln -sf ../secrets/token.txt src/t",
+			"ln -s -t src ../secrets/token.txt",
+			"ln -st src ../secrets/token.txt",
+			"ln --symbolic --target-directory=src ../secrets/token.txt",
+			"ln -s ../secrets/token.txt ../plain/a.txt src",
+			"ln -sT ../secrets/token.txt src/t",
+		]) {
+			for (const mode of every) assert.equal(there(mode, line), "deny", `${mode}: ${line}`);
+		}
+		// A link made from the place it is in, a hard link, and a target that leads nowhere a rule covers.
+		for (const line of ["ln -s ../plain/a.txt src/a", "ln -sr plain/a.txt src/a", "ln -sr ../secrets/token.txt src/t", "ln plain/a.txt src/a", "ln -s sub/plain.txt src/p"]) assert.equal(there("bypass", line), "allow", line);
 	});
 });

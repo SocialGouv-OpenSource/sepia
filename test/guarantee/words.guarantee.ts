@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { analyzeBash } from "../../extensions/permissions/bash-analysis.ts";
 import { canConfine, runProgramConfined } from "./confined.ts";
+import { nestedScripts, nestedSoup } from "./lines.ts";
 
 /** What stands right in front of an operator: descriptors, what only looks like one, and plain words. */
 const BEFORE = [
@@ -96,8 +97,8 @@ describe("a command line around a redirection", { skip }, () => {
 			const passed = ran[index].args;
 			if (!passed) return;
 			const analysis = analyzeBash(line);
-			// Where the analysis says that bash expands a word in a way it does not follow, it claims no words.
-			if (analysis.opaque.includes("brace expansion") && /\{a,b\}/.test(line)) return;
+			// Where the analysis says that it cannot list what bash makes of a brace expansion, it claims no words.
+			if (analysis.unlistedBraces) return;
 			compared++;
 			const judged = analysis.segments.length === 1 && analysis.segments[0][0] === "p" ? analysis.segments[0].slice(1) : undefined;
 			if (JSON.stringify(judged) !== JSON.stringify(passed)) wrong.push(`${line}\n    bash passes ${JSON.stringify(passed)}, judged on ${JSON.stringify(analysis.segments)}`);
@@ -162,6 +163,97 @@ while IFS= read -r line; do
 	fi
 done
 `;
+
+/**
+ * Runs each script of its input in a subshell of its own. `p` writes its words in one write,
+ * so that two of them running at once keep their lines whole; a mark names its script, so a
+ * command that runs late (a process substitution) is still counted for the script it is in.
+ * Pieces put together at random may define a function that calls itself: functions nest a
+ * few deep at most, so that such a script ends.
+ */
+const MARKED_DRIVER = `
+cd "$(mktemp -d)" || exit 1
+exec 9>&1
+FUNCNEST=8
+p() { local line=ARGS word; for word in "$@"; do line+=$'\\037'"$word"; done; printf '%s\\n' "$line" >&9; }
+script=
+while IFS= read -r line; do
+	if [[ "$line" == $'\\036' ]]; then
+		( eval "$script" ) </dev/null >/dev/null 2>&1
+		script=
+	else
+		script+="$line"$'\\n'
+	fi
+done
+wait
+`;
+
+/** The marks of the commands a bash ran, by script. */
+function marksRun(shell: string, scripts: readonly string[]): Map<number, Set<string>> {
+	const run = runProgramConfined(shell, ["-c", MARKED_DRIVER], scripts.map((script) => `${script}\n\u001e\n`).join(""));
+	assert.equal(run.status, 0, run.output.slice(-2000));
+	const ran = new Map<number, Set<string>>();
+	for (const row of run.output.split("\n")) {
+		const mark = row.startsWith("ARGS") ? row.split("\u001f")[1] : undefined;
+		const script = /^m(\d+)x\d+z$/.exec(mark ?? "");
+		if (mark === undefined || !script) continue;
+		ran.set(Number(script[1]), (ran.get(Number(script[1])) ?? new Set()).add(mark));
+	}
+	return ran;
+}
+
+/**
+ * The marks of the commands the analysis reads in a script: `p` where a command stands,
+ * outside the text of a condition. Undefined when the analysis says that it cannot read the
+ * line: the engine then asks about it in every mode. Two kinds of command are not on the
+ * line and are read as what may run, not as what runs: the words of a command whose program
+ * a variable or a substitution names (they are the command when it gives nothing), and what
+ * the value of a parameter between braces holds.
+ */
+function marksRead(script: string): Set<string> | undefined {
+	const analysis = analyzeBash(script);
+	if (analysis.unlistedBraces || analysis.uncertain) return undefined;
+	const marks = new Set<string>();
+	analysis.segments.forEach((words, index) => {
+		for (const word of words) if (word.includes("${")) for (const held of word.matchAll(/p (m\d+x\d+z)/g)) marks.add(held[1]);
+		if (analysis.conditions[index]) return;
+		const at = words.findIndex((word) => !/^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word) && !["!", "if", "then", "elif", "else", "do", "while", "until", "{", "time", "-p", "--"].includes(word));
+		const program = words[at] ?? "";
+		if (program === "p" && words[at + 1] !== undefined) marks.add(words[at + 1]);
+		if (program.includes("$")) for (const word of words) if (/^m\d+x\d+z$/.test(word)) marks.add(word);
+	});
+	return marks;
+}
+
+describe("a command inside another construct", { skip }, () => {
+	const WRITTEN = 3000;
+	const scripts = [...nestedScripts(1, WRITTEN), ...nestedSoup(2, 6000, WRITTEN)];
+	// The bash the gate finds first, and the one a session starts.
+	const shells = ["bash", "/bin/bash"];
+	const ran = shells.map((shell) => marksRun(shell, scripts));
+
+	it("is generated in thousands, and each bash runs commands of most of the ones written to be scripts", () => {
+		assert.equal(scripts.length, 9000);
+		for (const [index, byScript] of ran.entries()) {
+			const written = [...byScript.keys()].filter((script) => script < WRITTEN).length;
+			assert.ok(written > WRITTEN * 0.8, `${shells[index]} ran commands of ${written} of the ${WRITTEN} scripts`);
+			assert.ok(byScript.size - written > 300, `${shells[index]} ran commands of ${byScript.size - written} of the scripts made of pieces`);
+		}
+	});
+
+	it("is a command for the analysis wherever bash runs it: in a case, a condition, a substitution, behind a parenthesis that closes nothing", () => {
+		const wrong: string[] = [];
+		scripts.forEach((script, index) => {
+			const read = marksRead(script);
+			if (read === undefined) return;
+			for (const [shell, byScript] of ran.entries()) {
+				const missed = [...(byScript.get(index) ?? [])].filter((mark) => !read.has(mark));
+				if (missed.length > 0) wrong.push(`${JSON.stringify(script)}\n    ${shells[shell]} runs p ${missed.join(", p ")}; read as commands: ${JSON.stringify(analyzeBash(script).segments)}`);
+			}
+		});
+		assert.deepEqual(wrong.slice(0, 40), [], `${wrong.length} scripts of ${scripts.length}`);
+	});
+});
 
 describe("a here-document", { skip }, () => {
 	const all = hereDocuments();

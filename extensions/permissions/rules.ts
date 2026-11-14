@@ -15,7 +15,6 @@ import * as path from "node:path";
 import {
 	analyzeBash,
 	bindsNamesToPrograms,
-	braceExpansions,
 	commandForms,
 	configuresGitByEnvironment,
 	isReadOnlyInvocation,
@@ -375,17 +374,19 @@ function analysed(command: string): AnalysedCommand {
 	if (lastAnalysed?.command === command) return lastAnalysed.value;
 	const analysis = analyzeBash(command);
 	const scripts = scriptSegments(analysis);
-	// A brace expansion is several words by the time bash looks for a command: `{pi,} auth` runs `pi auth`.
-	const braces = new Set(analysis.braceWords);
-	const asBashSplits = (words: string[]): string[] => (words.some((word) => braces.has(word)) ? words.flatMap((word) => (braces.has(word) ? (braceExpansions(word) ?? [word]) : [word])) : words);
-	const run = [...analysis.segments.map(asBashSplits), ...scripts.certain];
-	const lines = [...run, ...scripts.possible];
+	// The words of a segment are the ones bash makes of it, a brace expansion replaced by the words
+	// it gives: `{pi,} auth` runs `pi auth`.
+	const run = [...analysis.segments, ...scripts.certain];
+	// The values of an array literal are no command, and may be run as one once a variable holds them.
+	const lines = [...run, ...scripts.possible, ...analysis.arrays];
 	const forms = lines.flatMap((words) => possibleCommands(words));
 	// A pattern where a command stands is whichever program its name matches when the line runs: any command.
 	if (analysis.globWords.length > 0 && run.some((words) => commandForms(words).some((form) => mayHoldAPattern(form[0] ?? "")))) forms.push([UNKNOWN_COMMAND]);
 	// A name the line binds to a program, and a list of words in braces that cannot be read off
 	// its word: the commands of the line are then not the ones its words show.
 	if (analysis.unlistedBraces || bindsNamesToPrograms(analysis)) forms.push([UNKNOWN_COMMAND]);
+	// A `[[` bash does not close where this would: which words of the line are commands is not known.
+	if (analysis.uncertain) forms.push([UNKNOWN_COMMAND]);
 	// git told through its environment where to find its configuration: what it runs is unknown.
 	if (configuresGitByEnvironment(lines) && forms.some((form) => form[0] === "git")) forms.push([UNKNOWN_COMMAND]);
 	const value: AnalysedCommand = {
