@@ -1081,16 +1081,6 @@
 		]
 	},
 	{
-		"name": "in the real bash: a directory above a deny rule may be moved",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
-		"replace": "\t\treturn false;",
-		"expect": "for the file commands an edit mode allows",
-		"tests": [
-			"test/guarantee/readonly.guarantee.ts"
-		]
-	},
-	{
 		"name": "a page is counted in characters",
 		"file": "extensions/shared/visible.ts",
 		"find": "\tfor (const char of text) width += (char.codePointAt(0) as number) >= 0x1100 ? 2 : 1;",

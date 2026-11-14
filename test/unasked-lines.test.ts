@@ -247,6 +247,11 @@ describe("moving and copying", () => {
 		assert.equal(action("acceptEdits", "cp -r . d2"), "deny");
 		assert.equal(action("bypass", "mv deploy d2"), "deny");
 		assert.equal(action("acceptEdits", "mv sub d2"), "allow");
+		// Where mv and cp are read by their grammar the files such a directory brings are refused one by one.
+		// Started by another program, by a path, or with an option outside the grammar, the directory itself is.
+		for (const command of ["env mv deploy d2", "nice cp -r deploy d2", "/bin/mv deploy d2", "mv --backup=numbered deploy d2"]) {
+			assert.equal(action("bypass", command), "deny", command);
+		}
 	});
 
 	it("refuses to copy onto a directory that holds files protected from change, and only those", () => {
