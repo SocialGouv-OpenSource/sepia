@@ -1,0 +1,128 @@
+# ADR 0001: Self-contained distribution: pi from devbox, a standalone carrier binary, a GUI inside it
+
+Status: accepted for parts A and B (2026-11-14); part C is open, a study of the existing GUIs
+decides it.
+
+## Context
+
+pi-claw is a pi package loaded from a checkout. pi itself comes from three places that nothing
+ties together: a managed install on the host (what a bare `pi` finds), an npm devDependency
+pinned at 1.5.2 (what the tests start), and nothing from devbox. The release gate is mixed:
+every session runs the npm pi, the egress check runs whichever `pi` the PATH holds.
+
+Three things are asked for:
+
+1. pi provided by devbox inside the repository, so that the repository is self-contained.
+2. A standalone binary that launches the whole setup, with an embedded pi by default and the
+   locally installed pi as an alternative.
+3. The GUI inside that binary.
+
+What shapes the options:
+
+- The gate certifies the permission code on Node, with the npm pi. A pi compiled with Bun
+  runs that code on another engine, which no test has used: the bounded regular expressions,
+  `realpath`, the listing of a folder by bytes.
+- Bypass mode allows before the protected-path question. Code extracted to disk is kept from
+  the agent by a deny rule alone.
+- pi dispatches on its first word, and a subagent reads its caller's command line again. A
+  launcher's own words must not reach pi.
+- A subagent is trusted only if it registered `permissions` from a real path under the
+  package root. An extension handed to pi as an inline factory has no such path.
+- pi loads the code of an extension through jiti, whose file cache is on, and Node keeps a
+  compile cache: both live outside the package, under the temporary directory by default.
+  Read in the sources, not run yet.
+- pi's RPC mode has a `bash` command that runs a shell line for its host, outside the
+  permission checks: a GUI that forwards what a page sends must not forward that.
+- pi-gui is an Electron application that runs pi 1.4.0 in its own process and asks GitHub for
+  updates at start. Its own packaging is an AppImage: one file that mounts itself, about 283 MB
+  once unpacked.
+- Upstream's compiled pi is a directory, not one file.
+
+## Options
+
+**A. Where pi comes from in devbox**
+
+- A1. Keep the npm pin and expose it through a tracked `bin/pi` wrapper on devbox's PATH.
+- A2. pi's nix flake at the tag: a second pin, Node 22, another dependency tree, built from
+  source on each machine with a fetch from pi.dev.
+
+**B. The standalone artifact**
+
+- B1. A static carrier (Go, standard library only) that embeds Node, the npm tree of pi and
+  this package, extracts them to a read-only store named by its content, verifies the store
+  at every start and execs Node on pi.
+- B2. A single executable of Node (SEA): one language and the same engine, but files of the
+  package still on disk and pi's own handling of that form to learn. Not tried.
+- B3. Upstream's Bun binary directory behind a sh launcher, shipped as a tar.gz.
+- B4. An own Bun compile with pi in process.
+
+**C. The GUI**
+
+- C1. A thin web UI written here over pi's RPC, one `pi --mode rpc` child per thread.
+- C2. A fork of the most mature existing GUI (pi-gui or another), assimilated into this
+  repository.
+- C3. No GUI in the binary.
+
+## Decision
+
+- **A1.** One pin, one pi for the gate and for the user's shell. The tests take the pi they
+  start from one definition; no test or script starts a bare `pi`.
+- **B1.** The embedded engine is the one the gate certifies. The carrier's words are
+  `--pi=embedded|system` as its first argument and `self …`. The package is given to pi by
+  `-e`; a path into the store is never persisted. `PI_OFFLINE` is set before pi starts.
+- **The agent directory of the binary is its own**, under its data directory: nothing of
+  `~/.pi/agent` is read or changed, and `PI_CODING_AGENT_DIR` still selects another one.
+- **The system pi of another version than the tested one is refused**, both versions named;
+  `--pi=system-untested` runs it for that start and says what is not held. The version that
+  counts is the one of the pi that runs, read by the extension when the session starts, not
+  the answer of a name on the PATH asked beforehand.
+- **ripgrep and fd come from devbox**, pinned, and go into the payload at the same versions:
+  they are the two programs pi needs at run time, and today they are another tool's copies.
+- **C is open.** Whichever GUI is chosen keeps the invariants: it listens on the loopback
+  alone, with a token for each launch sent as a header, exact Host and Origin checks and no
+  cookie; it forwards only the RPC commands of a list; it shows what a model writes as text;
+  it connects to nothing by itself; a page cannot loosen the permission mode without a
+  question.
+
+Before the payload is built (part B), a throwaway spike shows:
+
+- a forged entry of jiti's cache and of Node's compile cache is ignored, with the caches
+  turned off (`JITI_FS_CACHE`, `NODE_DISABLE_COMPILE_CACHE`) or kept inside the store;
+- the environment handed to Node holds nothing that loads code before pi (`NODE_OPTIONS`,
+  `NODE_PATH`, `NODE_COMPILE_CACHE`, the variables jiti reads);
+- the manifest of the store says what a link of the npm tree is, and a start refuses an
+  entry that is extra, missing, changed or a link it does not list;
+- the deny rule on the store costs nothing on the lines of `test/everyday-lines.test.ts`;
+- the rule on pi's credentials covers every form the carrier accepts
+  (`pi-claw --pi=system auth …`).
+
+The checkout form does not guess that it is a store: `bin/pi` never takes a file beside the
+repository for a manifest.
+
+## Consequences
+
+- `task update` becomes a bump of the pin. pi no longer updates itself for this repository.
+- A second gate, `task check:standalone`, runs the suites through the carrier. The guides
+  call the binary verified only after it.
+- Go enters the repository and devbox. The mutation runner covers it.
+- The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
+  with a data directory that allows execution.
+- Credentials entered for the binary live in its own agent directory: one more login.
+- With C1 or C2 the repository owns a GUI and its local security surface.
+- Locked decision 4 keeps its meaning; its wording says that the `AGENTS.md` link targets the
+  store in the standalone form.
+- A stated limit: a process of the same user, outside the checks, can alter the store between
+  a verification and a load; the next start refuses.
+- Not covered: macOS, Windows, arm64, musl; a signature beside the checksums if the file
+  leaves this machine.
+
+## Order of work
+
+1. One definition of the pi under test; `bin/pi`, the devbox PATH, the tasks, the guide;
+   ripgrep and fd from devbox. Each behind `task check`.
+2. The class fixes a second root and a second name need (a session that finds `permissions`
+   from two roots runs nothing; `pi-claw` among the agent programs).
+3. The spike above, thrown away.
+4. The payload tree and its manifest, the carrier, the first start, then
+   `task check:standalone`.
+5. The GUI, once C is decided.
