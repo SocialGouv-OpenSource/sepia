@@ -18,7 +18,6 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mutations } from "../test/mutations.mjs";
-import { makeScratch, removeScratch } from "./scratch.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** The mutations of a lot, by their whole names: a name that starts another one selects itself alone. */
@@ -29,23 +28,20 @@ const unitTests = readdirSync(path.join(root, "test"))
 	.map((name) => path.join("test", name));
 
 function failedTests(testFiles = unitTests) {
-	// Each run of the tests has a temporary directory of its own, removed when it ends: a pass
-	// is hundreds of runs, and each leaves hundreds of folders.
-	const scratch = makeScratch();
-	let run;
-	try {
-		run = spawnSync(process.execPath, ["--test", "--test-concurrency=4", "--test-reporter=tap", ...testFiles], {
-			cwd: root,
-			encoding: "utf8",
-			// A mutant that hangs a session should fail fast rather than wait out the normal timeout.
-			env: { ...scratch.env, PI_CLAW_E2E_TIMEOUT_MS: "20000" },
-			// A test run that never exits is stopped, and counts as a mutant that did not run.
-			timeout: 20 * 60_000,
-			killSignal: "SIGKILL",
-		});
-	} finally {
-		removeScratch(scratch.folder);
-	}
+	// Each run of the tests goes through the script that gives it a temporary directory of its
+	// own, ends what the run left running and removes the directory: a pass is hundreds of
+	// runs, and each leaves hundreds of folders.
+	const run = spawnSync(process.execPath, [path.join(root, "scripts/scratch.mjs"), process.execPath, "--test", "--test-concurrency=4", "--test-reporter=tap", ...testFiles], {
+		cwd: root,
+		encoding: "utf8",
+		// A mutant that hangs a session should fail fast rather than wait out the normal timeout.
+		// A test run that never exits is ended by the script, with everything it started, and
+		// counts as a mutant that did not run.
+		env: { ...process.env, PI_CLAW_E2E_TIMEOUT_MS: "20000", PI_CLAW_SCRATCH_TIMEOUT_MS: String(20 * 60_000) },
+		// The script itself is ended should it not answer.
+		timeout: 21 * 60_000,
+		killSignal: "SIGKILL",
+	});
 	const failed = [...run.stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((match) => match[1]);
 	return { failed, crashed: run.status !== 0 && failed.length === 0, output: run.stdout + run.stderr };
 }

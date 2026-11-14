@@ -6366,5 +6366,75 @@
 		"tests": [
 			"test/web.test.ts"
 		]
+	},
+	{
+		"name": "a folder is opened through a link found in its place",
+		"file": "scripts/scratch.mjs",
+		"find": "const AS_A_FOLDER = O_PATH | constants.O_NOFOLLOW | constants.O_DIRECTORY;",
+		"replace": "const AS_A_FOLDER = O_PATH | constants.O_DIRECTORY;",
+		"expect": "changes nothing outside the run when a folder of the run becomes a link",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a folder of another user's holds the runs",
+		"file": "scripts/scratch.mjs",
+		"find": "\tif (own.uid !== process.getuid()) {",
+		"replace": "\tif (false) {",
+		"expect": "starts no run in a folder that is another user's",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "what a run left running is left running",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\tsignalTheGroup(\"SIGKILL\");\n\t\twaitForTheGroupToEnd(child.pid);\n",
+		"replace": "",
+		"expect": "ends what the command left running before it removes the folder",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "another folder under the name of the run is removed",
+		"file": "scripts/scratch.mjs",
+		"find": "\tif (there !== undefined && (there.ino !== held.ino || there.dev !== held.dev)) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: what stands there is left as it is`);\n",
+		"replace": "",
+		"expect": "leaves as it is another folder standing where the run's was made",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "any object that names a folder is a run to remove",
+		"file": "scripts/scratch.mjs",
+		"find": "\tif (known === undefined) throw new Error(\"Not a folder made for a run, left as it is\");\n",
+		"replace": "",
+		"expect": "removes only a run it made",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a command runs as long as it likes",
+		"file": "scripts/scratch.mjs",
+		"find": "const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);",
+		"replace": "const limit = 0;",
+		"expect": "ends a command that runs longer than it is given",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a folder that cannot be entered stops the removal of a run",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\t\trestoreAccess(known.fd, between);\n\t\t\t\trmSync(place, { recursive: true });",
+		"replace": "\t\t\t\tthrow error;",
+		"expect": "is made for the run and removed with what the run left",
+		"tests": [
+			"test/scratch.test.ts"
+		]
 	}
 ]
