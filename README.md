@@ -31,7 +31,9 @@ dialog, a mode per thread, subagents.
 
 ## Quick start
 
-Requirements: Linux, [devbox](https://www.jetify.com/devbox), and `pi` on the `PATH`.
+Requirements: Linux and [devbox](https://www.jetify.com/devbox). pi comes with the repository:
+`package.json` pins its version, `task setup` installs it under `node_modules`, and `bin/pi`
+starts it.
 
 ```bash
 devbox shell
@@ -58,8 +60,22 @@ packages it loads, the MCP servers and which providers have credentials.
 Then start `pi` in a project and log in with `/login`. Logging in is your step: this
 repository never handles a credential.
 
-`task` alone lists every command. `task dev` starts pi with an agent directory of its own
-under `.scratch/`, to try a change without touching `~/.pi`.
+Which pi `pi` is:
+
+| Where | What `pi` starts |
+|---|---|
+| in a devbox shell of this repository (`devbox shell`, `devbox run`) | `bin/pi`: the pi this repository pins, the one its tests run with, on devbox's node (`devbox.json` puts `bin/` first on the `PATH`) |
+| anywhere else | whichever pi the `PATH` holds: pi's own managed install (`~/.local/bin/pi`), at the version `pi update` gave it |
+
+Both read the same agent directory and load pi-claw from this checkout, so the managed install
+stays valid outside devbox; it may only be at another version than the one tested here. To
+have the pinned pi everywhere, link `bin/pi` into a folder of the `PATH`: it needs `node`
+22.19 or later there. Until `task setup` has run, `bin/pi` stops and says to run it.
+
+`task` alone lists every command. `task dev` starts the pi of the repository with an agent
+directory of its own under `.scratch/`, to try a change without touching `~/.pi`.
+`task pin -- <version>` moves the repository to another version of pi, and
+`task update:models` refreshes pi's model catalogs.
 
 ## Permission modes
 
@@ -105,8 +121,8 @@ runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end
 
 The guarantee tests run generated commands, so they run inside a namespace that can write
 nowhere but scratch space and has no network (`bwrap`); the runner refuses to start outside
-it. Besides devbox's own packages they need `bwrap`, `strace`, `tmux`, `rg`, `fd` and `git`
-from the host.
+it. `rg` and `fd` are devbox's own, pinned in `devbox.json`; `bwrap`, `strace`, `tmux` and
+`git` come from the host.
 
 Every run of the tests gets a temporary directory of its own, removed when it ends
 (`scripts/scratch.mjs`). Run the tests through `task`, never `node --test` by itself.

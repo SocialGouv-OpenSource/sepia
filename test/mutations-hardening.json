@@ -8969,5 +8969,335 @@
 		"tests": [
 			"test/unasked-lines.test.ts"
 		]
+	},
+	{
+		"name": "the launcher lets sh read the path it is started by as its options",
+		"file": "bin/pi",
+		"find": "#!/bin/sh -\n",
+		"replace": "#!/bin/sh\n",
+		"expect": "finds its repository when it is started by a path that begins with a dash",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher looks a relative path of its own up in CDPATH",
+		"file": "bin/pi",
+		"find": "\tcase $self in /*) ;; *) self=./$self ;; esac\n",
+		"replace": "",
+		"expect": "finds its repository when it is started by a relative path, whatever CDPATH holds, and by its name alone",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher takes a link to it for the file itself",
+		"file": "bin/pi",
+		"find": "\twhile [ -L \"$self\" ]; do",
+		"replace": "\twhile false; do",
+		"expect": "finds its repository through a link to it, written from the root",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher reads a link written from its folder from where pi is started",
+		"file": "bin/pi",
+		"find": "*) self=${self%/*}/$target ;; esac",
+		"replace": "*) self=./$target ;; esac",
+		"expect": "finds its repository through a link to it, written from the folder of the link",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher reads a link written from the root from the folder of the link",
+		"file": "bin/pi",
+		"find": "case $target in /*) self=$target ;; *)",
+		"replace": "case $target in *)",
+		"expect": "finds its repository through a link to it, written from the root",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher loses the line break the target of a link ends with",
+		"file": "bin/pi",
+		"find": "\t\ttarget=$(readlink \"$self\" && echo x) || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n\t\ttarget=${target%?x}\n",
+		"replace": "\t\ttarget=$(readlink \"$self\") || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n",
+		"expect": "finds its repository through a link to a link whose name ends with a line break",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher goes on when a link to it cannot be read",
+		"file": "bin/pi",
+		"find": " && echo x) || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n",
+		"replace": " && echo x)\n",
+		"expect": "says that a link to it cannot be read, and starts nothing, when the PATH holds no readlink",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher takes the folder a link stands in for the one it is in",
+		"file": "bin/pi",
+		"find": "\tcd -P \"${self%/*}/..\" || {",
+		"replace": "\tcd \"${self%/*}/..\" || {",
+		"expect": "finds its repository through a link in the place of its directory",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher takes the folder pi is started in for its repository",
+		"file": "bin/pi",
+		"find": " || {\n\t\tprintf '%s\\n' \"pi: the repository of $self cannot be entered\" >&2\n\t\treturn 1\n\t}\n",
+		"replace": "\n",
+		"expect": "takes no other folder for its repository when the one it is started from cannot be entered",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher starts node on a pi that is not installed",
+		"file": "bin/pi",
+		"find": "\t[ -f \"$entry\" ] || {\n\t\tprintf '%s\\n' \"pi: pi is not installed in this repository (no node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js): run \\`task setup\\` in $PWD\" >&2\n\t\treturn 1\n\t}\n",
+		"replace": "",
+		"expect": "says in one line to run `task setup` and ends with 127 when pi is not installed in its repository",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher starts node without an entry, on what its input holds",
+		"file": "bin/pi",
+		"find": "[ -n \"$1\" ] || exit 127\n",
+		"replace": "",
+		"expect": "says in one line to run `task setup` and ends with 127 when pi is not installed in its repository",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher splits and expands the arguments it hands on",
+		"file": "bin/pi",
+		"find": "exec node \"$@\"",
+		"replace": "exec node $@",
+		"expect": "hands pi its arguments unchanged",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher splits the path of its repository at a blank",
+		"file": "bin/pi",
+		"find": "set -- \"$(pi_entry \"$0\")\" \"$@\"",
+		"replace": "set -- $(pi_entry \"$0\") \"$@\"",
+		"expect": "finds its repository in a folder whose name holds a blank and a line break",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher looks its repository up in the shell pi is started from",
+		"file": "bin/pi",
+		"find": "set -- \"$(pi_entry \"$0\")\" \"$@\"",
+		"replace": "pi_entry \"$0\" > /dev/null\nset -- \"$entry\" \"$@\"",
+		"expect": "hands pi the environment and the working directory it was started with",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher starts a program the manifest of pi does not name",
+		"file": "bin/pi",
+		"find": "entry=$PWD/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+		"replace": "entry=$PWD/node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
+		"expect": "runs the program the manifest of the pinned pi names",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "package.json pins another pi than the one bin/pi runs",
+		"file": "package.json",
+		"find": "\"devDependencies\": {\n    \"@earendil-works/pi-coding-agent\": \"",
+		"replace": "\"devDependencies\": {\n    \"@earendil-works/pi-coding-agent\": \"9",
+		"expect": "answers the version of pi that package.json pins",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the pi under test is whichever pi the PATH holds",
+		"file": "test/pi-under-test.ts",
+		"find": "\tif (named === undefined) return { command: REPO_PI, args: [] };",
+		"replace": "\tif (named === undefined) return { command: \"pi\", args: [] };",
+		"expect": "is the pi of this repository, through bin/pi, when the environment names none",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a launcher named for the pi under test is not the one started",
+		"file": "test/pi-under-test.ts",
+		"find": "\treturn { command: named, args: [] };",
+		"replace": "\treturn { command: REPO_PI, args: [] };",
+		"expect": "is the launcher PI_CLAW_PI_UNDER_TEST names",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher of the pi under test may be a name the PATH resolves",
+		"file": "test/pi-under-test.ts",
+		"find": "\tif (!path.isAbsolute(named)) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);\n",
+		"replace": "",
+		"expect": "is never a name the PATH would resolve",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a launcher that is not there is replaced by the pi of the repository",
+		"file": "test/pi-under-test.ts",
+		"find": "\t\tthrow new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);",
+		"replace": "\t\treturn { command: REPO_PI, args: [] };",
+		"expect": "is never the repository's own pi in the place of a launcher that is not there",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a folder is taken for the launcher of the pi under test",
+		"file": "test/pi-under-test.ts",
+		"find": "\tif (!found.isFile()) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which is no file: ${inPlace}`);\n",
+		"replace": "",
+		"expect": "is never a folder",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a file that may not be run is taken for the launcher of the pi under test",
+		"file": "test/pi-under-test.ts",
+		"find": "\ttry {\n\t\taccessSync(named, constants.X_OK);\n\t} catch {\n\t\tthrow new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);\n\t}\n",
+		"replace": "",
+		"expect": "is never a file that may not be run",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the line of a shell that starts the pi under test ends at a quote of its path",
+		"file": "test/pi-under-test.ts",
+		"find": "`'${word.replace(/'/g, \"'\\\\''\")}'`",
+		"replace": "`'${word}'`",
+		"expect": "is one line of a shell that starts it, whatever its path holds",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the egress check starts whichever pi the PATH holds, bare",
+		"file": "scripts/egress.mjs",
+		"find": "await runFor(SECONDS, PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
+		"replace": "await runFor(SECONDS, \"pi\", [\"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
+		"expect": "is named in one place: every other text that names pi, alone or at the end of a path, is counted, and none is a program to start",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a headless run of the suite is started by a line of a shell that names pi",
+		"file": "test/e2e/harness.ts",
+		"find": "const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"json\", \"-p\",",
+		"replace": "const child = spawn(\"sh\", [\"-c\", 'exec pi \"$@\"', \"sh\", \"--mode\", \"json\", \"-p\",",
+		"expect": "is never handed to a function that starts a program by a text of its own: not as the program, not in a line of a shell",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a task starts whichever pi the PATH holds",
+		"file": "Taskfile.yml",
+		"find": "PI_CODING_AGENT_DIR=\"{{.ROOT_DIR}}/.scratch/agent\" \"{{.ROOT_DIR}}/bin/pi\" {{.CLI_ARGS}}",
+		"replace": "PI_CODING_AGENT_DIR=\"{{.ROOT_DIR}}/.scratch/agent\" pi {{.CLI_ARGS}}",
+		"expect": "is the pi of this repository in every task that starts one",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "devbox puts the bin folder of the repository last on the PATH",
+		"file": "devbox.json",
+		"find": "\"PATH\": \"$PWD/bin:$PATH\"",
+		"replace": "\"PATH\": \"$PATH:$PWD/bin\"",
+		"expect": "puts the bin folder of the repository first on the PATH",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "devbox takes whichever ripgrep is the latest",
+		"file": "devbox.json",
+		"find": "\"ripgrep@15.0.0\"",
+		"replace": "\"ripgrep@latest\"",
+		"expect": "pins ripgrep and fd at one version each, and its lock holds them",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the egress check starts whichever pi the PATH holds, on a terminal",
+		"file": "scripts/egress.mjs",
+		"find": "[\"-qfec\", shellLine(PI_UNDER_TEST), \"/dev/null\"]",
+		"replace": "[\"-qfec\", \"pi\", \"/dev/null\"]",
+		"expect": "is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check starts the pi of the repository bare, whatever the environment names",
+		"file": "scripts/egress.mjs",
+		"find": "await runFor(SECONDS, PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
+		"replace": "await runFor(SECONDS, `${REPO_ROOT}/bin/pi`, [\"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
+		"expect": "is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "a session of the suite is started by the pi of the repository, whatever the environment names",
+		"file": "test/e2e/harness.ts",
+		"find": "\t\t\tcommand: PI_UNDER_TEST.command,\n",
+		"replace": "\t\t\tcommand: path.join(REPO_ROOT, \"bin\", \"pi\"),\n",
+		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "a headless run of the suite is started by the pi of the repository, whatever the environment names",
+		"file": "test/e2e/harness.ts",
+		"find": "const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"json\", \"-p\",",
+		"replace": "const child = spawn(path.join(REPO_ROOT, \"bin\", \"pi\"), [\"--mode\", \"json\", \"-p\",",
+		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "a terminal of the suite starts whichever pi the PATH holds",
+		"file": "test/e2e/terminal.ts",
+		"find": "`exec ${shellLine(PI_UNDER_TEST)} --model fake/main",
+		"replace": "`exec pi --model fake/main",
+		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
 	}
 ]

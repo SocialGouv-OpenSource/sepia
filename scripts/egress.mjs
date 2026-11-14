@@ -2,12 +2,13 @@
 /**
  * Shows which hosts pi contacts on its own, before any prompt is sent.
  *
- * pi is started twice against a throwaway agent directory that holds this repository's
- * defaults: once as the interactive TUI, inside a pseudo-terminal, and once bare in RPC mode,
- * as another program would start it. Its HTTP and HTTPS traffic is pointed at a local proxy
- * that lets nothing out and writes down every connection attempt. One provider is made to
- * look configured with a dummy key, so that requests which depend on the configured providers
- * show.
+ * The pi is the one the tests start (test/pi-under-test.ts): this repository's, through
+ * bin/pi, unless PI_CLAW_PI_UNDER_TEST names another launcher. It is started twice against a
+ * throwaway agent directory that holds this repository's defaults: once as the interactive
+ * TUI, inside a pseudo-terminal, and once bare in RPC mode, as another program would start
+ * it. Its HTTP and HTTPS traffic is pointed at a local proxy that lets nothing out and writes
+ * down every connection attempt. One provider is made to look configured with a dummy key, so
+ * that requests which depend on the configured providers show.
  *
  * The interactive start must be silent. The bare RPC start is reported for information: pi
  * asks for model catalogs there before it loads any package, which nothing in a package can
@@ -24,9 +25,8 @@ import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { PI_UNDER_TEST, REPO_ROOT, shellLine } from "../test/pi-under-test.ts";
 
-const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const online = process.argv.includes("--online");
 const SECONDS = Number(process.env.PI_CLAW_EGRESS_SECONDS) || 15;
 
@@ -46,7 +46,7 @@ const proxy = `http://127.0.0.1:${sink.address().port}`;
 
 const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-agent-"));
 const project = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-project-"));
-const applied = spawnSync(process.execPath, [path.join(repoRoot, "scripts", "apply.ts")], { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, encoding: "utf8" });
+const applied = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "apply.ts")], { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, encoding: "utf8" });
 if (applied.status !== 0) {
 	console.error(`apply failed:\n${applied.stdout}${applied.stderr}`);
 	process.exit(2);
@@ -70,9 +70,9 @@ async function runFor(seconds, command, args, stdin) {
 }
 
 phase = "interactive";
-await runFor(SECONDS, "script", ["-qfec", "pi", "/dev/null"], "pipe");
+await runFor(SECONDS, "script", ["-qfec", shellLine(PI_UNDER_TEST), "/dev/null"], "pipe");
 phase = "rpc";
-await runFor(SECONDS, "pi", ["--mode", "rpc", "--no-session"], "pipe");
+await runFor(SECONDS, PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, "--mode", "rpc", "--no-session"], "pipe");
 sink.close();
 
 const seen = (name) => attempts.filter((attempt) => attempt.phase === name).map((attempt) => attempt.line);
@@ -83,7 +83,7 @@ function report(title, lines) {
 	for (const [line, count] of counts) console.log(`  ${count} x ${line}`);
 }
 
-console.log(`pi started against ${agentDir}${online ? " with the offline switch turned off" : ""}`);
+console.log(`pi (${shellLine(PI_UNDER_TEST)}) started against ${agentDir}${online ? " with the offline switch turned off" : ""}`);
 report("interactive", seen("interactive"));
 report("rpc, started bare by another program", seen("rpc"));
 if (seen("rpc").length > 0) console.log("  (decided before any package loads: PI_OFFLINE=1 in the environment, or --offline, prevents it)");

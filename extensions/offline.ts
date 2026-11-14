@@ -2,8 +2,8 @@
  * Keeps pi from contacting anyone on its own.
  *
  * At startup pi asks pi.dev whether a newer version exists and which models each configured
- * provider offers, and reports a new installation. None of it is needed to work: `task update`
- * refreshes the model catalog on request. pi has no setting for the first two, only
+ * provider offers, and reports a new installation. None of it is needed to work:
+ * `task update:models` refreshes the model catalog on request. pi has no setting for the first two, only
  * `PI_OFFLINE`, which it reads when each request is about to be made, so it is set here, as
  * the package loads. Subagents inherit it. A pi that another program starts in RPC mode
  * asks for the model catalogs before it loads any package: only `PI_OFFLINE=1` in that

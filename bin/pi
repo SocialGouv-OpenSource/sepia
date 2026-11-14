@@ -1,0 +1,46 @@
+#!/bin/sh -
+# pi, as this repository pins it: node, the one PATH gives, on the entry of pi's npm package
+# under this repository's node_modules, with the arguments given, unchanged.
+#
+# The repository is the one this file is in: a link to this file is followed to the file,
+# and a link in the place of its directory to the directory. Nothing outside the repository
+# is looked at. The `-` above ends the options of sh: the path this file is started by is
+# not read as one.
+#
+# No variable is assigned outside `pi_entry`, which runs in the subshell of a substitution:
+# a name the environment already holds would reach pi with another value, and a `cd` would
+# move pi.
+
+# Prints the path of pi's entry, or nothing, with the reason on the error output.
+pi_entry() {
+	self=$1
+	# Every path below starts with `/` or `./`: none is an option, none is looked up in CDPATH.
+	case $self in /*) ;; *) self=./$self ;; esac
+	while [ -L "$self" ]; do
+		# The target as it is written: the `x` keeps a line break it ends with.
+		target=$(readlink "$self" && echo x) || {
+			printf '%s\n' "pi: the link $self cannot be read" >&2
+			return 1
+		}
+		target=${target%?x}
+		case $target in /*) self=$target ;; *) self=${self%/*}/$target ;; esac
+	done
+	# -P: `..` is the directory that holds the one this file is in, wherever a link led from.
+	cd -P "${self%/*}/.." || {
+		printf '%s\n' "pi: the repository of $self cannot be entered" >&2
+		return 1
+	}
+	# The "bin" entry of the package's manifest.
+	entry=$PWD/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js
+	[ -f "$entry" ] || {
+		printf '%s\n' "pi: pi is not installed in this repository (no node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js): run \`task setup\` in $PWD" >&2
+		return 1
+	}
+	printf '%s\n' "$entry"
+}
+
+# The status of a substitution among the words of `set` is lost: no entry is an empty word.
+set -- "$(pi_entry "$0")" "$@"
+[ -n "$1" ] || exit 127
+# The entry is an absolute path: node takes it for the script, and what follows is the script's.
+exec node "$@"

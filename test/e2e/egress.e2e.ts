@@ -4,16 +4,31 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { createSandbox, REPO_ROOT, Session } from "./harness.ts";
+import { REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { createSandbox, Session } from "./harness.ts";
 
 const egress = (...args: string[]) =>
 	spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "egress.mjs"), ...args], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "6" } });
 
 describe("what pi contacts on its own", () => {
+	it("is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare", () => {
+		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-launcher-"));
+		const starts = path.join(place, "starts.log");
+		// In the place of pi, a program that writes down how it is started and waits to be ended.
+		const launcher = path.join(place, "launcher");
+		writeFileSync(launcher, `#!/bin/sh\nif [ -t 0 ]; then where=terminal; else where=bare; fi\nprintf '%s\\n' "$where: $*" >> ${shellLine({ command: starts, args: [] })}\nexec sleep 30\n`);
+		chmodSync(launcher, 0o755);
+		const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "egress.mjs")], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "3", PI_CLAW_PI_UNDER_TEST: launcher } });
+		assert.equal(run.status, 0, run.stdout + run.stderr);
+		assert.deepEqual(readFileSync(starts, "utf8").split("\n").filter(Boolean), ["terminal: ", "bare: --mode rpc --no-session"]);
+	});
+
 	it("is nothing at an interactive start with the shipped defaults", () => {
 		const run = egress();
 		assert.equal(run.status, 0, run.stdout + run.stderr);

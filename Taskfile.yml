@@ -10,7 +10,7 @@ tasks:
       - task --list
 
   setup:
-    desc: Install the development dependencies (pi itself, pinned, and TypeScript)
+    desc: Install the development dependencies (pi itself, pinned - what bin/pi runs - and TypeScript)
     cmds:
       - npm ci --ignore-scripts --no-fund --no-audit
 
@@ -69,32 +69,40 @@ tasks:
       - node scripts/mutate.mjs {{.CLI_ARGS}}
 
   doctor:
-    desc: Check the installed pi - version, package, MCP servers, and which providers have credentials
+    desc: Check the pi of this repository (bin/pi) - version, package, MCP servers, and which providers have credentials
     silent: true
     cmds:
-      - echo "pi $(pi --version)"
-      - pi list
-      - pi mcp list || true
+      # Stops here, with the hint of bin/pi, when `task setup` has not been run.
+      - version="$("{{.ROOT_DIR}}/bin/pi" --version)" && echo "pi $version ({{.ROOT_DIR}}/bin/pi)"
+      - '"{{.ROOT_DIR}}/bin/pi" list'
+      - '"{{.ROOT_DIR}}/bin/pi" mcp list || true'
       - |
         for provider in anthropic openai-codex opencode-go kimi-coding zai; do
-          if pi auth check --provider "$provider" >/dev/null 2>&1; then echo "auth $provider: ready"; else echo "auth $provider: not logged in  (pi auth login $provider)"; fi
+          if "{{.ROOT_DIR}}/bin/pi" auth check --provider "$provider" >/dev/null 2>&1; then echo "auth $provider: ready"; else echo "auth $provider: not logged in  (pi auth login $provider)"; fi
         done
 
   dev:
-    desc: Start pi with an isolated agent directory under .scratch/, to try changes without touching ~/.pi
+    desc: Start the pi of this repository (bin/pi) with an isolated agent directory under .scratch/, to try changes without touching ~/.pi
     cmds:
       - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" node scripts/apply.ts
-      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" pi {{.CLI_ARGS}}
+      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" "{{.ROOT_DIR}}/bin/pi" {{.CLI_ARGS}}
 
-  update:
-    desc: Update pi and the model catalog, then re-apply the defaults
+  pin:
+    desc: Pin pi at another version of its npm package (`-- 1.6.0`, or `-- latest`) - package.json, the lock and node_modules follow; run `task check` before keeping it
+    preconditions:
+      # One word, a version or a tag: nothing else is handed to npm, and no version at all would be "latest" unsaid.
+      - sh: printf '%s\n' {{shellQuote .CLI_ARGS}} | grep -Eqx '[0-9A-Za-z][0-9A-Za-z.+-]*'
+        msg: "Which version of pi? `task pin -- 1.6.0`, or `task pin -- latest`."
+    cmds:
+      - npm install --save-dev --save-exact --ignore-scripts --no-fund --no-audit @earendil-works/pi-coding-agent@{{shellQuote .CLI_ARGS}}
+
+  update:models:
+    desc: Refresh the model catalogs of pi from pi.dev, with the pi of this repository
     cmds:
       # The one place where pi is meant to reach pi.dev: offline switches of the shell are lifted.
-      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK pi update
-      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK pi update --models
-      - task: apply
+      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK "{{.ROOT_DIR}}/bin/pi" update --models
 
   egress:
-    desc: Show which hosts pi contacts on its own at startup (none expected); `-- --online` shows what the offline switch prevents
+    desc: Show which hosts the pi of this repository contacts on its own at startup (none expected); `-- --online` shows what the offline switch prevents
     cmds:
       - node scripts/egress.mjs {{.CLI_ARGS}}

@@ -1,6 +1,14 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.20.0/.schema/devbox.schema.json",
-  "packages": ["go-task@3.53.1", "nodejs@24"],
+  "packages": [
+    "go-task@3.53.1",
+    "nodejs@24",
+    "ripgrep@15.0.0",
+    "fd@10.4.2"
+  ],
+  "env": {
+    "PATH": "$PWD/bin:$PATH"
+  },
   "shell": {
     "init_hook": ["echo 'pi-claw: run `task` to list the commands'"]
   }

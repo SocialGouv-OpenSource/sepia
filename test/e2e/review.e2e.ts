@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
-import { createSandbox, PI_BINARY, REPO_ROOT, runSession, type ScriptStep, Session } from "./harness.ts";
+import { PACKAGE_ROOT, PI_UNDER_TEST, REPO_ROOT } from "../pi-under-test.ts";
+import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
 
 /**
  * Regression tests for the defects an adversarial review proved in real sessions. Each test
@@ -1192,7 +1193,7 @@ describe("the mode a session starts in", () => {
 describe("what a subagent is started with", () => {
 	it("accounts for every switch of pi's command line", () => {
 		// The pi this package is tested with, not whichever one the PATH holds.
-		const help = spawnSync(PI_BINARY, ["--help"], { encoding: "utf8", env: { ...process.env, PI_OFFLINE: "1" } });
+		const help = spawnSync(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, "--help"], { encoding: "utf8", env: { ...process.env, PI_OFFLINE: "1" } });
 		// The lines that define an option start with it; what follows two blanks is its description.
 		const definitions = `${help.stdout}${help.stderr}`.split("\n").filter((line) => /^\s+-/.test(line)).map((line) => line.trim().split(/\s{2,}/)[0]);
 		const switches = [...new Set(definitions.flatMap((definition) => definition.match(/(?<![\w-])--?[a-zA-Z][a-zA-Z0-9-]*/g) ?? []))];
@@ -1206,7 +1207,7 @@ describe("what a subagent is started with", () => {
 		// pi-claw is not in the settings: only the caller's command line names it.
 		const settings = path.join(sandbox.agentDir, "settings.json");
 		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
-		const session = new Session(sandbox, () => "Refuser", ["-e", REPO_ROOT]);
+		const session = new Session(sandbox, () => "Refuser", ["-e", PACKAGE_ROOT]);
 		try {
 			const transcript = await session.prompt("go");
 			assert.ok(transcript.dialogs.some((dialog) => dialog.title.startsWith("[general-1] ")), JSON.stringify(transcript.dialogs.map((dialog) => dialog.title)));
@@ -1228,7 +1229,7 @@ describe("what a subagent is started with", () => {
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
 		const starts = path.join(sandbox.agentDir, "mcp-starts.log");
 		sandbox.env.FAKE_MCP_STARTS = starts;
-		const session = new Session(sandbox, () => undefined, ["--approve", "-ne", "--no-mcp", "-e", REPO_ROOT, ...(current.extensions ?? []).flatMap((extension) => ["-e", extension])]);
+		const session = new Session(sandbox, () => undefined, ["--approve", "-ne", "--no-mcp", "-e", PACKAGE_ROOT, ...(current.extensions ?? []).flatMap((extension) => ["-e", extension])]);
 		try {
 			const transcript = await session.prompt("go");
 			assert.equal(transcript.toolResults[0].text, "looked");
@@ -1287,7 +1288,7 @@ describe("a subagent of a session that has pi-claw from the project's settings",
 		it(`is under the session's checks: one ${which}`, async () => {
 			const sandbox = createSandbox({
 				script: { lead: [agent({ agent: "general", task: "make the file", ...(cwd ? { cwd } : {}) }), say("done")], "general-1": [bash(make("child-made.txt")), say("tried")] },
-				files: { "sub/keep.txt": "x", ".pi/settings.json": JSON.stringify({ packages: [REPO_ROOT] }) },
+				files: { "sub/keep.txt": "x", ".pi/settings.json": JSON.stringify({ packages: [PACKAGE_ROOT] }) },
 			});
 			const settings = path.join(sandbox.agentDir, "settings.json");
 			writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
@@ -1319,9 +1320,9 @@ describe("a subagent that did not load the permission extension", () => {
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make the file" }), say("done")], "general-1": [bash(make("child-made.txt")), say("made")] } });
 		const copy = path.join(path.dirname(sandbox.project), "package");
 		mkdirSync(copy);
-		for (const entry of ["extensions", "agents", "skills", "prompts"]) cpSync(path.join(REPO_ROOT, entry), path.join(copy, entry), { recursive: true });
-		copyFileSync(path.join(REPO_ROOT, "package.json"), path.join(copy, "package.json"));
-		symlinkSync(path.join(REPO_ROOT, "node_modules"), path.join(copy, "node_modules"));
+		for (const entry of ["extensions", "agents", "skills", "prompts"]) cpSync(path.join(PACKAGE_ROOT, entry), path.join(copy, entry), { recursive: true });
+		copyFileSync(path.join(PACKAGE_ROOT, "package.json"), path.join(copy, "package.json"));
+		symlinkSync(path.join(PACKAGE_ROOT, "node_modules"), path.join(copy, "node_modules"));
 		const settings = path.join(sandbox.agentDir, "settings.json");
 		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [copy] }));
 		const session = new Session(sandbox, () => "Refuser");

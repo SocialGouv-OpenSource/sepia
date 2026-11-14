@@ -18,6 +18,9 @@ get going. The user guide is `GUIDE.md` (French).
 | `agents/` | built-in agent definitions |
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
+| `bin/pi` | pi as `package.json` pins it: node on the entry of the npm package under `node_modules`; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
+| `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`bin/pi`, or the launcher `PI_CLAW_PI_UNDER_TEST` names) and of the root this package is handed to it from; `bin/pi` held to the pinned version and to what it is started with, and the sources read for a pi started any other way |
+| `docs/adr/` | the decision records |
 | `test/*.test.ts` | unit tests of pure logic |
 | `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
 | `test/git-repository.test.ts` | real repositories made with git: which one git finds from a directory, and whether its configuration makes git run anything else |
@@ -43,7 +46,8 @@ get going. The user guide is `GUIDE.md` (French).
 
 ## State (2026-11-14)
 
-- pi 1.5.2, managed install: `~/.pi/agent/install`, launcher `~/.local/bin/pi`.
+- pi 1.5.2, pinned in `package.json` and installed by `task setup`: `bin/pi` runs it, the tests start it, and it is the `pi` of a devbox shell. Outside devbox `pi` is the machine's managed install (`~/.pi/agent/install`, launcher `~/.local/bin/pi`), which this repository no longer updates: `task pin` moves the pin, `task update:models` refreshes the catalogs.
+- ripgrep 15.0.0 and fd 10.4.2 come from devbox (`devbox.json`), no longer from the host.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
@@ -1243,3 +1247,4 @@ Known and still open:
 - The fixes of a round are reviewed before its merge, and what the round costs is measured as a whole on lines no lot wrote (`.scratch/rva10/final/cost/compare.ts` judges the same lines with two trees).
 - For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask.
 - A question asked of the disk about a path that may hold a name that is no text is asked with that in mind: the text is not the name (`isThereAlong`).
+- A test or a script starts its pi through `test/pi-under-test.ts` (`PI_UNDER_TEST`, and `PACKAGE_ROOT` for the package it is handed), never by a name the PATH resolves: `test/pi-under-test.test.ts` reads the sources for it. A program added to `devbox.json` that the engine's read-only table names is one the guarantee families must run again.

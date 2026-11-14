@@ -16,8 +16,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import * as os from "node:os";
 import * as path from "node:path";
 import { Session } from "../e2e/harness.ts";
+import { REPO_ROOT } from "../pi-under-test.ts";
 
-const REPO = path.resolve(import.meta.dirname, "..", "..");
 const MODEL = process.env.REAL_MODEL ?? "opencode-go/glm-5.3";
 /** Another model the same credentials reach, for the switch in a session. */
 const OTHER_MODEL = process.env.REAL_OTHER_MODEL ?? "opencode-go/kimi-k3";
@@ -31,7 +31,7 @@ function sandbox(files: Record<string, string> = {}) {
 	const project = path.join(root, "project");
 	mkdirSync(agentDir, { recursive: true });
 	mkdirSync(project, { recursive: true });
-	const apply = spawnSync(process.execPath, [`${REPO}/scripts/apply.ts`], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir } });
+	const apply = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "apply.ts")], { encoding: "utf8", env: { ...process.env, PI_CODING_AGENT_DIR: agentDir } });
 	if (apply.status !== 0) throw new Error(`apply failed: ${apply.stderr.slice(-800)}`);
 	for (const [relative, content] of Object.entries(files)) {
 		mkdirSync(path.dirname(path.join(project, relative)), { recursive: true });

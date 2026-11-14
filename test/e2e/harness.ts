@@ -1,6 +1,6 @@
 /**
- * End-to-end harness: runs the real pi binary with this package loaded, a scripted model
- * instead of a provider, and a throwaway agent directory and project.
+ * End-to-end harness: runs the pi under test (test/pi-under-test.ts) with this package
+ * loaded, a scripted model instead of a provider, and a throwaway agent directory and project.
  *
  * Nothing here touches ~/.pi: every run gets its own PI_CODING_AGENT_DIR under the OS temp
  * directory.
@@ -10,12 +10,10 @@ import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { AgentProcess } from "../../extensions/subagents/runner.ts";
+import { PACKAGE_ROOT, PI_UNDER_TEST, REPO_ROOT } from "../pi-under-test.ts";
 
-export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const PI_BINARY = path.join(REPO_ROOT, "node_modules", ".bin", "pi");
 const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
 const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
 
@@ -54,7 +52,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 	writeFileSync(
 		path.join(agentDir, "settings.json"),
 		JSON.stringify({
-			packages: [REPO_ROOT],
+			packages: [PACKAGE_ROOT],
 			extensions: [FAKE_PROVIDER],
 			defaultTools: ["+grep", "+find", "+ls", "+codemode"],
 			enableInstallTelemetry: false,
@@ -115,10 +113,10 @@ export class Session {
 	/** `saved` keeps the session in a file under the sandbox agent directory, so that a later process can continue it. */
 	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean } = {}) {
 		this.process = new AgentProcess({
-			command: PI_BINARY,
+			command: PI_UNDER_TEST.command,
 			cwd: sandbox.project,
 			env: sandbox.env,
-			args: ["--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs],
+			args: [...PI_UNDER_TEST.args, "--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs],
 			onMessage: () => {},
 			onRecord: (record) => {
 				if (record.type !== "message_end") return;
@@ -220,7 +218,7 @@ export async function runSession(options: SandboxOptions & { args?: string[]; an
  */
 export async function runHeadless(options: SandboxOptions & { args?: string[] }): Promise<{ toolResults: ToolResult[]; sandbox: Sandbox }> {
 	const sandbox = createSandbox(options);
-	const child = spawn(PI_BINARY, ["--mode", "json", "-p", "--no-session", "--model", "fake/main", ...(options.args ?? []), "go"], {
+	const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, "--mode", "json", "-p", "--no-session", "--model", "fake/main", ...(options.args ?? []), "go"], {
 		cwd: sandbox.project,
 		env: sandbox.env,
 		stdio: ["ignore", "pipe", "pipe"],

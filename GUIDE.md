@@ -10,8 +10,15 @@ l'agent peut faire (une règle `allow`, un outil, un serveur MCP).
 
 ## Démarrer
 
+pi vient avec le dépôt : `package.json` en épingle la version, `task setup` l'installe dans
+`node_modules`, et `bin/pi` le lance.
+
 ```bash
 devbox shell
+```
+
+```bash
+task setup
 ```
 
 ```bash
@@ -22,8 +29,24 @@ task apply
 task doctor
 ```
 
+`devbox shell` installe les outils du dépôt (node, task, ripgrep, fd ; `devbox install` fait
+la même chose sans ouvrir de shell) et met le dossier `bin/` du dépôt en tête du `PATH`.
 `task doctor` affiche la version de pi, l'état du serveur Playwright et les forfaits connectés.
 Lance ensuite `pi` dans le dossier d'un projet.
+
+Quel pi répond quand tu tapes `pi` :
+
+| Où | Ce que `pi` lance |
+|---|---|
+| dans un shell devbox du dépôt (`devbox shell`, `devbox run`) | `bin/pi` : le pi épinglé par le dépôt, celui avec lequel ses tests tournent, sur le node de devbox |
+| partout ailleurs | le pi que ton `PATH` trouve : l'installation gérée de pi (`~/.local/bin/pi`), à la version qu'elle se donne par `pi update` |
+
+Les deux lisent le même dossier d'agent (`~/.pi/agent`) et chargent pi-claw depuis ce dépôt :
+`task apply` vaut pour l'un comme pour l'autre. L'installation gérée reste donc valable hors de
+devbox ; elle peut seulement être à une autre version que celle que le dépôt a testée. Pour
+avoir le pi du dépôt partout, fais un lien vers `bin/pi` dans un dossier de ton `PATH` : il
+lui faut `node` (22.19 ou plus) dans le `PATH`. Tant que `task setup` n'a pas tourné, `bin/pi`
+s'arrête en disant de le lancer.
 
 ## Connecter les forfaits
 
@@ -891,20 +914,31 @@ Ce que pi-claw ne peut pas couper :
 - le navigateur que Playwright ouvre est ton Chrome, avec son trafic propre.
 
 Ne sortent que sur ta commande : `/share`, `/bug`, `/login`, `web_fetch` et `web_search`, et
-`task update`, qui est le seul endroit où pi va chercher sa nouvelle version et le catalogue
-de modèles. pi renvoie aussi de lui-même la dernière requête à ton provider pour garder son
-cache chaud (`cacheWarming`) : rien ne part vers un tiers, mais mets `"cacheWarming": "off"`
-dans `~/.pi/agent/settings.json` si tu ne le veux pas.
+`task update:models`, qui est le seul endroit où pi va chercher son catalogue de modèles
+(`task pin`, qui change la version de pi du dépôt, passe par npm). pi renvoie aussi de
+lui-même la dernière requête à ton provider pour garder son cache chaud (`cacheWarming`) :
+rien ne part vers un tiers, mais mets `"cacheWarming": "off"` dans
+`~/.pi/agent/settings.json` si tu ne le veux pas.
 
 Pour laisser pi se comporter comme sans pi-claw le temps d'une session : `PI_CLAW_ONLINE=1 pi`.
 
 ## Maintenance
 
 ```bash
-task update
+task update:models
 ```
 
-met à jour pi et son catalogue de modèles, puis réapplique la configuration.
+rafraîchit le catalogue de modèles de pi, avec le pi du dépôt.
+
+```bash
+task pin -- 1.6.0
+```
+
+change la version de pi que le dépôt épingle (`-- latest` pour la dernière) : `package.json`,
+son verrou et `node_modules` suivent. Le pi du dépôt ne se met plus à jour tout seul : après
+un changement de version, `task check` dit si pi-claw tient encore. Aucune des deux ne
+réapplique la configuration, c'est `task apply`. Le pi installé sur ta machine, lui, se met à
+jour par `pi update`, hors de ce dépôt.
 
 ```bash
 task check
