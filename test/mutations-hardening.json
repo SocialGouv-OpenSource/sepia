@@ -8542,5 +8542,15 @@
 		"tests": [
 			"test/paths.test.ts"
 		]
+	},
+	{
+		"name": "the namespace of the generated lines shares the process ids of the machine",
+		"file": "test/guarantee/confined.ts",
+		"find": "\"--unshare-net\", \"--unshare-pid\", \"--die-with-parent\",",
+		"replace": "\"--unshare-net\", \"--die-with-parent\",",
+		"expect": "has process ids of its own: no process of the machine is seen from it, and what a line leaves running ends with it",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
 	}
 ]

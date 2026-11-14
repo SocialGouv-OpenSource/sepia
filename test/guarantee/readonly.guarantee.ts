@@ -38,6 +38,12 @@ describe("the place where generated command lines are run", { skip }, () => {
 		assert.equal(existsSync(probe), false);
 	});
 
+	it("has process ids of its own: no process of the machine is seen from it, and what a line leaves running ends with it", () => {
+		// The first process is the namespace's own; the only other one is the program asked for.
+		const run = runConfined(["-e", "const fs = require('node:fs'); console.log(fs.readdirSync('/proc').filter((name) => /^[0-9]+$/.test(name)).length, fs.readFileSync('/proc/1/comm', 'utf8').trim())"]);
+		assert.match(run.output, /^[1-9] bwrap$/m);
+	});
+
 	it("has no network", () => {
 		const run = runConfined(["-e", "require('node:net').connect(80, '192.0.2.1').on('error', (error) => { console.log(error.code); process.exit(0); })"]);
 		assert.match(run.output, /ENETUNREACH/);

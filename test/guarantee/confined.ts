@@ -17,8 +17,13 @@ import { fileURLToPath } from "node:url";
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MARKER = "PI_CLAW_CONFINED";
 
-/** bwrap's arguments for the namespace, in front of the program to run in it. */
-const NAMESPACE = ["--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--die-with-parent", "--setenv", MARKER, "1", "--setenv", "TMPDIR", "/tmp"];
+/**
+ * bwrap's arguments for the namespace, in front of the program to run in it. The namespace
+ * has process ids of its own: a generated line sees and signals no process of the machine,
+ * and what it starts and leaves behind (a function that calls itself in forked shells) ends
+ * with the namespace.
+ */
+const NAMESPACE = ["--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "--die-with-parent", "--setenv", MARKER, "1", "--setenv", "TMPDIR", "/tmp"];
 
 function writable(target: string): boolean {
 	try {
