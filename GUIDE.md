@@ -70,8 +70,18 @@ d'environnement (`"apiKey": "$MA_VARIABLE"`), ou laisse la clé à `/login`. Le 
 variable s'écrit en majuscules, chiffres et `_` : toute autre saisie est refusée sans être
 écrite ni réaffichée, pour qu'une clé collée là par erreur n'aille ni dans `models.json` ni à
 l'écran. Pour lister les modèles, `/provider add` n'interroge que l'adresse saisie : si
-l'endpoint redirige, la redirection n'est pas suivie (la clé partirait avec), l'adresse cible
-est indiquée et les modèles se saisissent à la main.
+l'endpoint redirige, la redirection n'est pas suivie (la clé partirait avec), l'hôte et le
+chemin de la cible sont indiqués et les modèles se saisissent à la main.
+
+L'URL de base ne contient qu'un hôte et un chemin : avec des identifiants
+(`utilisateur:clé@hôte`), des paramètres (`?key=…`) ou un `#`, elle est refusée sans être
+réaffichée ni écrite. Si la découverte échoue, le message nomme l'endpoint par son adresse et
+dit le genre d'échec (code HTTP, code réseau, réponse qui n'est pas du JSON), jamais le texte
+de l'erreur, qui citerait la clé ou la réponse. Une clé coupée par un saut de ligne est
+signalée par le nom de sa variable ; un saut de ligne en fin de clé est retiré à l'envoi, sans
+message. Un endpoint dont l'adresse de base exige un paramètre ne peut donc pas être ajouté par
+la commande, et l'écrire à la main dans `models.json` ne suffit pas : les clients OpenAI et
+Anthropic de pi ajoutent leur chemin derrière le paramètre.
 
 `/provider remove` supprime un endpoint, `/provider list` montre ce qui est disponible.
 `models.json` est lu comme pi le lit (marque d'ordre des octets, commentaires `//`, virgule
@@ -181,8 +191,20 @@ pas lui parler.
   (`../src/plugins/*.ts`) pour ce qu'il désigne et désignerait. Quand un réglage nomme le
   projet lui-même comme paquet ou comme extension (`"packages": [".."]`, le cas d'un projet
   qui développe un paquet pi et se charge lui-même), ce que pi y charge est protégé : ce que
-  son `package.json` nomme, son `index`, son dossier `extensions/`. La
-  question dit alors « Changes what the agent's configuration names ». À savoir :
+  son `package.json` nomme, son `index`, son dossier `extensions/`. Un dossier qui contient le
+  projet, nommé comme paquet ou comme extension (un monorepo de paquets pi installé en entier,
+  un dossier de projets d'extensions), est lu comme pi le lit : ce que son `package.json` nomme
+  dans le projet (chemin ou motif, présent ou non), ce que son `index` importe, les extensions
+  de son dossier `extensions/` et ce qu'elles importent, et, lu comme dossier d'extensions,
+  chaque script et chaque dossier qu'il contient, donc l'entrée `pi.extensions` ou l'`index` du
+  projet lui-même. Dans un tel monorepo, les fichiers que pi charge depuis le paquet où tu
+  travailles, le dossier de chaque entrée et ce qu'elle importe sont demandés en `acceptEdits`
+  et en `auto` ; les tests, la documentation, les scripts et le `package.json` du paquet
+  suivent le mode. Si son manifeste désigne par un motif les dossiers des paquets eux-mêmes
+  (`"extensions": ["packages/*"]`), chaque paquet est pris en entier : toute écriture y est
+  demandée, tests et `package.json` compris. Les réglages `skills`, `prompts` et `themes` qui
+  nomment le projet ne sont pas suivis ainsi : ce que pi charge par eux s'écrit sans question.
+  La question dit alors « Changes what the agent's configuration names ». À savoir :
   - un dossier que la ligne d'un serveur nomme est tenu pour son code, quel que soit le
     programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
     ./serveur`). Seuls les serveurs connus pour travailler sur ce qu'on leur donne (les
@@ -298,6 +320,12 @@ Quelques précisions sur l'écriture des règles :
   `read(secrets/**)` pour une règle `deny` ou `ask` ;
 - `domain:` attend un nom d'hôte, qui couvre ses sous-domaines (`domain:exemple.fr`, pas
   `domain:*.exemple.fr`, qui est refusé) ; un nom accentué est comparé sous sa forme punycode ;
+- dans `deny` et `ask`, `domain:` n'est accepté que sur un outil qui prend une adresse :
+  `web_fetch`, l'outil d'un serveur MCP ou d'une autre extension, un motif de noms d'outils.
+  Sur `bash`, les outils de fichiers, `web_search`, `todo`, `ask_user`, `agent`,
+  `send_message`, `list_agents`, `stop_agent` et `exit_plan_mode`, la règle est refusée au
+  chargement : elle ne correspondrait à aucun appel. Dans `allow` elle est acceptée ; au pire
+  elle ne correspond pas, et l'appel t'est demandé ;
 - un motif de chemin sur `grep`, `find` ou `ls` (`Grep(**/.env)`) est une règle de lecture de
   ces fichiers, comme `read(**/.env)` ;
 - l'outil d'un serveur MCP s'écrit avec le nom du serveur tel que tu l'as déclaré :
@@ -341,6 +369,33 @@ commencer et finir par `*` (`mcp__db__query(*DROP*)`), sinon la règle est refus
 `allow`, une adresse se lit partie par partie : l'hôte s'écrit en entier ou avec `*.` devant
 un nom (`https://*.github.io/*`) ; toute autre étoile dans l'hôte n'autorise rien.
 
+Une règle `deny` ou `ask` qui commence par `**` désigne ses fichiers par leur nom seul : elle
+se lit depuis la racine où se trouve le chemin (le projet, un dossier de
+`additionalDirectories`, ton dossier personnel pour ce qui s'y trouve hors du projet, la plus
+profonde des trois ; ailleurs, la racine du disque). Le nom du projet et des dossiers au-dessus
+de lui ne lui est pas opposé : un projet rangé dans `kubeconfig-tools/` ou sous `clients.pem/`
+se travaille comme un autre, alors qu'un dossier `deploy/kubeconfigs/` à l'intérieur reste
+caché. Pour viser un nom partout, au-dessus du projet aussi, écris la règle depuis la racine du
+disque : `read(/**/*kubeconfig*)`. Une règle qui commence par un lieu (`read(~/.ssh/**)`,
+`read(deploy/secrets/**)`, un chemin absolu) est inchangée.
+
+Pour une telle règle, un dossier au-dessus d'un chemin ne compte que s'il existe (un lien vers
+un dossier compte, un dossier qu'on ne peut pas examiner aussi) : `sed -n '/.env/p' Dockerfile`
+n'est pas refusé parce que `/.env/p` ressemble à un chemin sous un dossier `.env`. Les outils
+`write` et `edit` restent tenus par la règle avant que le dossier n'existe (`write
+envdir/.env/URL` est refusé). Pour une ligne de shell, cela dépend de la règle. Sous une règle
+de lecture (`read(…)`, celles d'une installation neuve), elle est jugée sur les dossiers
+présents, et ce qu'on écrit ensuite dans un dossier qu'elle a créé est couvert. Sous une règle
+d'écriture (`edit(…)`, `write(…)`), une ligne qui peut écrire est tenue comme l'outil `write`,
+que le dossier existe ou non (`mkdir -p gen/secret/sub` est refusé sous `edit(**/secret)`), au
+prix de refuser aussi une ligne dont un mot ressemble seulement à un tel chemin (`perl -pi -e
+'s/secret/public/g' Makefile`). Et derrière une commande qui peut écrire sur la même ligne, ou
+un autre appel du même message, un dossier compte qu'il existe ou non, puisqu'il a pu être créé
+entre-temps, lui ou un lien vers lui : `ln -s deploy d && cat d/kubeconfigs/prod.yaml` est
+refusé, `npm test && sed -n '/.env/p' Dockerfile` aussi. Un dossier dont le nom n'est pas du
+texte valide compte toujours. Une règle `ask` sur un chemin vaut aussi pour les fichiers qu'une
+ligne de shell nomme (`cp charge.js greffons/x.js` sous `edit(greffons/**)`).
+
 git n'est en lecture seule que dans le dépôt du projet : un `.git` trouvé en remontant, un
 dossier git dans le projet, ou celui que git tient pour un worktree qu'il y a ajouté. Un
 fichier ou un lien nommé `.git` qui mène au dépôt d'un autre projet, ou un lien qui sort du
@@ -348,6 +403,43 @@ dossier `.git` (une bissection, un rebase en cours, un dossier d'objets…), fai
 chaque commande git. Dans un dépôt qui signe ses commits (`commit.gpgsign`, `tag.gpgsign`),
 une ligne git qui écrit est demandée dès qu'une règle refuse une commande : elle lance un
 programme de signature qui n'est pas sur la ligne.
+
+Une commande git qui demande une signature par ses propres mots (`-S`, `--gpg-sign`, `git tag
+-s` ou `-u`, `git push --signed`, `--verify-signatures`, `-c commit.gpgsign=true`) lance le
+programme de signature avec ta clé : elle est demandée dans tous les modes, `bypass` compris,
+et refusée en mode `plan`, que la commande soit nommée directement, par un alias défini sur la
+ligne, par `git-commit`, ou dans une ligne que git lance (`rebase --exec`). De même pour toute
+commande git qui écrit quand `branch.<nom>.mergeoptions` contient autre chose que `--ff`,
+`--no-ff`, `--ff-only`, `--commit`, `--no-commit`, `--squash`, `--no-squash`, `--log`,
+`--no-log`, `--stat`, `--no-stat`, `--summary`, `--no-summary`, `-n` et `--no-edit` : `--edit`
+ouvre l'éditeur, et une valeur attachée (`--log=5`) n'est pas lue. Le dépôt distant d'une
+branche écrit comme un chemin (`branch.<nom>.remote`, `pushremote`) est un fichier de la
+commande : une règle de refus sur ce chemin refuse `git fetch`, `git pull`, `git push`. Un
+dépôt distant gardé dans `.git/remotes/` ou `.git/branches/` fait demander toute commande git
+qui écrit.
+
+Avec Git LFS installé chez toi, git lance git-lfs dès un `git status`, et git-lfs lit les clés
+`lfs.*` du dépôt. Sont tenues pour inertes celles que git-lfs écrit lui-même ou accepte d'un
+fichier du projet sans nommer d'autre machine : `lfs.repositoryformatversion`,
+`lfs.<url>.access`, `lfs.<url>.locksverify`, `lfs.locksverify`, `lfs.fetchinclude`,
+`lfs.fetchexclude`, `lfs.allowincompletepush`, `lfs.skipdownloaderrors`. Toute autre clé
+`lfs.*` dans `.git/config` (`lfs.url`, `lfs.storage`, une extension, un agent de transfert)
+fait demander chaque commande git, refusée en mode `plan`.
+
+Un lien du dépôt qui passe par `/proc` (`/proc/self/cwd`, `/dev/fd`, `/dev/stdin`) mène chaque
+processus ailleurs : un tel dépôt fait demander chaque commande git. Dans une ligne de shell,
+`/proc/self/cwd/…` est lu depuis le dossier où la commande s'exécute, et comme un chemin
+relatif quand ce dossier n'est pas connu. Un chemin qui continue sous un descripteur (`cat
+/dev/fd/3/secrets/jeton 3<deploy`), où qu'il soit nommé sur la ligne (`dd if=/dev/fd/3/…`, ce
+qu'un `xargs` reçoit), ne désigne aucun endroit connu : dès qu'une règle `deny` porte sur un
+chemin, la ligne te revient dans tous les modes, `bypass` compris (en mode `plan`, celle qui
+fait plus que lire est refusée), de même qu'un `cd` dans un descripteur. Un descripteur nommé
+seul (`/dev/fd/3`, `/dev/stdin`) est ce que la ligne a ouvert : les règles `deny` le jugent là
+où elle l'ouvre, et hors `bypass` son nom te vaut la question d'une lecture hors du projet.
+
+Une session lancée dans le dossier d'un sous-module que git a extrait y lit git sans question.
+Restent demandés : un arbre de travail d'un dépôt nu, un dépôt créé avec `--separate-git-dir`,
+un dépôt dont le magasin Git LFS compte plus de 30 000 dossiers d'objets (vers 40 000 objets).
 
 Ce que pi chargera à son prochain démarrage est le code de l'agent, qu'il existe déjà ou
 non : pour un projet qui se nomme lui-même comme paquet ou comme extension, son
@@ -513,17 +605,63 @@ un processus :
   chercher reste lu. Pour les autres programmes le texte du glob est jugé comme un chemin,
   parce qu'ils peuvent le faire correspondre eux-mêmes : `rm -f *.pem`, `git diff -- '*.pem'`
   et `--exclude=*.pem` d'un programme inconnu sont refusés là où une règle couvre ce texte.
-  Un script confié à un shell est lu comme la ligne elle-même : `bash -c 'cat .env'`, un
-  here-document ou une here-string donnés à un shell, `eval`, `trap`, `source /dev/stdin`,
-  un alias git qui commence par `!`, la chaîne de `env -S`. Les fichiers qu'il nomme, où il
-  va et ce qu'il déplace sont ceux de la ligne. Ce qu'on donne à un programme qui n'est pas
-  un shell reste du texte (un message de commit, un motif de recherche, la ligne de
-  `ssh hôte '…'`). Une ligne qui lie un nom à un programme (`hash -p`, `BASH_CMDS`, un
-  `alias` là où bash les développe) peut lancer n'importe lequel : une règle sur une
-  commande te la fait demander. Copier ou déplacer un arbre (`cp -r modèle/. .`,
-  `mv dossier nom`) écrit chaque fichier qu'il apporte : s'il apporte du code de l'agent ou
-  un fichier qu'une règle couvre, la ligne est demandée ou refusée comme si chacun était
-  écrit par son nom ; un arbre de plus de 2000 entrées est demandé.
+  Un script confié à un shell est lu comme la ligne elle-même, de quelque façon qu'il lui
+  arrive : `bash -c '…'`, un here-document ou une here-string, `eval`, `trap`, `source
+  /dev/stdin`, la chaîne de `env -S` ; ce qu'un `echo` ou un `printf` de la ligne lui envoie
+  par un tube (`echo 'cat .env' | bash`, que le shell soit juste derrière le tube, dans un
+  groupe, une boucle, ou derrière un saut de ligne) ou par une substitution de processus (`bash
+  <(echo …)`, `{ bash; } < <(echo …)`) ; ce qu'une substitution de commande met parmi ses mots
+  (`bash -c "$(echo …)"`, `eval "$(…)"`) ; la valeur d'une variable ou d'un réglage de git
+  qu'un programme peut exécuter (`GIT_SSH_COMMAND='…'`, `EDITOR='…'`, `git -c
+  core.sshCommand='…'`, un alias qui commence par `!`) dès qu'elle contient une ligne de
+  commande ; la ligne que `tmux`, `screen`, `rsync -e`, `watch`, `su -c`, `flock -c` donnent à
+  un shell ; les recettes données à `make -f -` ; la valeur d'une variable que la ligne lance
+  elle-même (`cmd='…'; $cmd`, `eval "$x"`). Un programme dont le nom finit par `sh` (`rbash`,
+  `busybox sh`) ou nommé par un lien que pi-claw ne peut pas suivre (`/proc/self/exe`) est tenu
+  pour un shell ; un script du projet nommé avec une extension (`./scripts/release.sh "…"`)
+  n'en est pas un, ses arguments sont les siens, et plus loin sur la ligne un mot qui finit par
+  `sh` n'est un shell que s'il reçoit une ligne par `-c` ou lit son entrée (`timeout 5 rbash -c
+  '…'`, pas `npx vsce publish -m "…"`). Les mots qu'`echo` ou `printf` envoient à `xargs` ou
+  `parallel` sont des fichiers de la ligne (`echo .env | xargs cat`). Les commandes d'une
+  substitution sont lues qu'elle soit entre guillemets ou non (`echo "$(cat .env)"`), dans un
+  here-document dont le délimiteur n'est pas entre guillemets, entre accents graves. Les
+  fichiers qu'un script nomme, où il va et ce qu'il déplace sont ceux de la ligne.
+  Restent du texte : le message d'un commit, d'un tag ou d'une note (`git commit -m "retire
+  config/.env"`) ; une adresse (`curl https://exemple.org/.env`), sauf `file://`, qui nomme le
+  fichier, et sauf si un dossier nommé comme son schéma (`https:`) existe ou est nommé sur la
+  ligne. Ne sont pas lus comme des commandes, mais restent des mots de la ligne, dont chacun
+  peut nommer un fichier : ce qu'on donne à un programme qui n'est pas un shell, derrière `-c`
+  compris (un motif de recherche, `psql -c '…'`, `python3 -c "…"`) ; la valeur d'une variable
+  qu'aucun programme connu n'exécute et que la ligne ne lance pas (`msg="corrige .env"; git
+  commit -m "$msg"`, du JSON, un motif) ; la ligne de `ssh hôte '…'`, qui s'exécute ailleurs ;
+  les valeurs d'un tableau (`fichiers=(src/*.ts)`). Un tel mot est refusé quand, lu comme un
+  chemin, il tombe sous une règle : `psql -c 'cat config/.env'`, `ssh hôte 'cat
+  /srv/app/.env'`, `msg="corrige config/.env"`. Quand le programme garde un téléchargement sous
+  le nom de son adresse (`curl -O`, `wget` sans `-O`), ce nom est un fichier que la ligne écrit
+  (`curl -O https://exemple.org/.env` est refusé), et un fichier passé par une marque (`curl -d
+  @.env`, `-F champ=@.env`) est un fichier de la ligne. Une expression arithmétique faite de
+  noms, de nombres et d'opérateurs (`$((2*3))`, `((i++))`, `for ((i = 0; i < n; i++))`) ne
+  lance rien.
+  Une ligne qui lie un nom à un programme (`hash -p`, `BASH_CMDS`, un `alias` là où bash les
+  développe) peut lancer n'importe lequel : une règle sur une commande te la fait demander.
+  Copier ou déplacer un arbre (`cp -r modèle/. .`, `mv dossier nom`) écrit chaque fichier qu'il
+  apporte : s'il apporte du code de l'agent ou un fichier qu'une règle couvre, la ligne est
+  demandée ou refusée comme si chacun était écrit par son nom, et lu là où il est (`cp -r
+  sauvegarde/agent copie` est refusé s'il contient un fichier qu'une règle couvre par le nom
+  qu'il a là) ; un arbre de plus de 2000 entrées est demandé. Cela vaut pour `mv` et `cp`
+  écrits avec les options que pi-claw connaît. `mv -t dossier source`, `cp -t`,
+  `--target-directory` : le dossier nommé est la destination. Avec une option qu'il ne connaît
+  pas (`--backup`), ou lancés par un autre programme (`env cp -r`), chaque opérande est à la
+  fois une source et une destination, et les fichiers de l'arbre ne sont pas regardés un par un
+  : seuls comptent les opérandes, et un dossier situé au-dessus de fichiers qu'une règle ancrée
+  couvre. `cp -L`, `-H`, `--dereference` : les liens de l'arbre copié sont suivis, ce vers quoi
+  chacun mène est un fichier de la ligne, et ses autres fichiers ne sont pas regardés non plus
+  ; un arbre illisible ou de plus de 2000 entrées (pour toutes les copies de la ligne) te vaut
+  une question. En mode `bypass`, `cp -rL sauvegarde/agent copie` sort donc un fichier du nom
+  sous lequel une règle le couvre. La cible d'un `ln -s` relatif est lue depuis le dossier du
+  lien, et un lien vers un dossier situé au-dessus de fichiers qu'une règle ancrée couvre (`ln
+  -s ~ h`, `ln -s deploy d` sous `read(deploy/secrets/**)`) est refusé comme le déplacement de
+  ce dossier : ses fichiers seraient lus sous un autre nom.
   Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
   `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
   (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
@@ -539,6 +677,19 @@ un processus :
   `deny` porte sur un chemin (`cat node_modules/*` dans un gros projet). Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
   pas suivi : comme tout chemin écrit avec une variable, il échappe aux règles `deny` en
   mode `bypass` ;
+- ne sont pas suivis : un fichier de script que la ligne écrit puis lance (`echo 'cat .env' >
+  s.sh; bash s.sh`) ; ce qu'exécute l'interpréteur d'un autre langage (`python3 -c
+  "…os.system(…)"`, `perl -e`, `awk 'BEGIN{system(…)}'`) ; un programme hors de la liste qui
+  passe sa ligne à un shell (`outil -c 'cat .env'`) ; une variable que la ligne ne pose pas
+  (`bash -c "$x"`) ou que seul un autre programme exécute (`CC='…' make`) ; derrière un autre
+  programme, un shell dont le nom ne finit pas par `sh` (`env nu -c '…'`) ou qui reçoit une
+  autre option avant `-c`. Le prix de ce qui est suivi : dès qu'un tube précède un shell
+  sur une ligne, ce que les `echo` et `printf` d'avant impriment est lu comme son script (`echo
+  "voir .env" | tee journal; bash run.sh` est refusé) ; `rsync -e "ssh -i ~/.ssh/clé"` est
+  refusé comme `ssh -i ~/.ssh/clé` ; un téléchargement gardé sous un nom qu'une règle couvre
+  est refusé (`curl -O …/ca.pem`, `wget …/.env.example`, avec les règles d'origine). Une ligne
+  où un `[[` reste ouvert, imbriquée sur plus de 256 niveaux, ou dont les `((` obligent à lire
+  trop loin, te revient dans tous les modes dès qu'une règle `deny` existe ;
 - un hook du dépôt qu'une commande git qui écrit déclenche (`pre-commit`, `commit-msg`,
   `pre-push`, ceux de husky) est du code du projet, comme un `Makefile` : `git commit` le
   lance sans autre question que celle de la commande elle-même, et en mode `bypass` une
@@ -637,11 +788,18 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 
 ## Exploration
 
-- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses
-  résultats les lignes des fichiers qu'une règle `deny` de lecture couvre, `find` et `ls`
-  leurs noms, et le résultat dit combien. Une ligne qu'aucun fichier présent n'explique est
-  retirée aussi, et annoncée à part. Le contrôle porte sur 1 000 fichiers ou noms par
-  résultat : au-delà, le reste est retiré et annoncé comme non vérifié.
+- `grep`, `find`, `ls` sont activés en plus de `read` et `bash`. `grep` retire de ses résultats
+  les lignes des fichiers qu'une règle `deny` de lecture couvre, `find` et `ls` leurs noms, et
+  le résultat dit combien. Une ligne qu'aucun fichier présent n'explique est retirée aussi, et
+  annoncée à part. Le contrôle d'un résultat est borné : 1 000 fichiers ou noms, et un travail
+  fixe des règles `deny` de lecture (un tiers de seconde sur une machine au repos : de quoi
+  vérifier 1 000 noms sous les règles d'origine et une centaine d'autres qui commencent par
+  `**`, ou une trentaine écrites depuis un dossier, comme `read(deploy/secrets/**)` ; quelques
+  noms seulement sous un fichier de règles énorme). Passé une borne, ou dès qu'un dossier du
+  résultat ne peut plus être listé, plus rien n'est rendu : le reste est retiré et annoncé
+  comme non vérifié, y compris une ligne qui ressemble à celle d'un fichier libre. Une ligne
+  qui ne termine aucun nom (le morceau d'un nom écrit sur plusieurs lignes) ne revient qu'avec
+  la ligne qui termine ce nom. La note de pi sur sa propre limite reste.
 - `web_search` et `web_fetch` cherchent et lisent sur le web. Ils sortent du poste, donc ils
   suivent le mode : question en `default` (une règle `web_fetch(domain:pi.dev)` ou
   `web_search` dans `allow` la supprime), classifieur en `auto`. Une redirection n'est suivie
@@ -650,6 +808,11 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
   n'est pas suivie : l'outil rend l'adresse cible, et le nouvel appel est jugé sur elle. Une
   règle écrite comme une adresse ne couvre donc que les adresses qu'elle désigne, pas celles
   vers lesquelles elles redirigent.
+  Le texte d'une page est borné quelle que soit son adresse : les liens sont complétés avec
+  l'adresse de la page tant que cela n'ajoute pas plus de caractères que la page n'en contient,
+  ou 40 000 si elle en contient moins (ni plus que `maxChars`), et jamais si cette adresse
+  dépasse 300 caractères ; les autres restent tels que la page les écrit, et la ligne `Source:`
+  donne l'adresse à laquelle ils se rapportent.
 - Playwright est connecté d'origine. Ses outils sont chargés à la demande par `tool_search`.
   Les outils d'observation (instantané, capture, console, réseau) sont autorisés ; naviguer,
   cliquer et saisir suivent le mode. Parmi les subagents, seul `browser` démarre le navigateur.
