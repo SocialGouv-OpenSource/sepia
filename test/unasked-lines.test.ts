@@ -986,9 +986,16 @@ describe("a brace expansion", () => {
 	});
 
 	it("is not listed beyond a number of words", () => {
-		assert.equal(braceExpansions("{1..100000}"), undefined);
-		assert.equal(braceExpansions("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}"), undefined);
-		assert.equal(braceExpansions("{1..500}")?.length, 500);
+		// The count is compared, not the list: assert tells a failure by the difference of the two values, at a cost that
+		// grows with the square of a list, and one of a hundred thousand words ends the run before the test has failed.
+		assert.equal(braceExpansions("{1..100000}")?.length, undefined);
+		assert.equal(braceExpansions("{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}")?.length, undefined);
+		assert.equal(braceExpansions("{1..512}")?.length, 512);
+		assert.equal(braceExpansions("{1..513}")?.length, undefined);
+		// Where the words of a line lead is not known beyond the bound: under a rule that denies a path, the line
+		// is asked about in bypass too.
+		assert.equal(action("bypass", "echo {1..512}"), "allow");
+		assert.equal(action("bypass", "echo {1..513}"), "ask");
 	});
 });
 
@@ -1056,6 +1063,12 @@ describe("a word bash expands before the program sees it", () => {
 		}
 		for (const command of ["HOME=deploy; cat ~/secrets/token.txt", "HOME=src cd && cat app.ts"]) assert.equal(action("bypass", command), "ask", command);
 		for (const command of ["OLDPWD=deploy; cat ~-/secrets/token.txt", "OLDPWD=deploy; cd -; cat secrets/token.txt"]) assert.notEqual(action("bypass", command), "allow", command);
+		// One rule, anchored: the file is under it only from the directory the line gives as the one bash came from, so
+		// that no rule answers for the same words read from the directory of the session. Without the assignment both lines pass.
+		const anchored: RuleSet = { allow: [], ask: [], deny: parseRules(["read(deploy/secrets/**)"]) };
+		for (const command of ["cat ~-/secrets/token.txt", "cd -; cat secrets/token.txt"]) assert.equal(action("bypass", command, anchored), "allow", command);
+		assert.equal(action("bypass", "OLDPWD=deploy; cat ~-/secrets/token.txt", anchored), "ask");
+		assert.equal(action("bypass", "OLDPWD=deploy; cd -; cat secrets/token.txt", anchored), "ask");
 		// A value that is itself a place a rule covers is a file of the line: refused, as naming it anywhere is.
 		for (const command of ["HOME=deploy/secrets; cat ~/token.txt", "OLDPWD=deploy/secrets; cat ~-/token.txt", "OLDPWD=deploy/secrets; cd -; cat token.txt"]) assert.equal(action("bypass", command), "deny", command);
 		// In front of a command the value goes to the program, which may open it: a folder a rule covers is refused there.
@@ -1121,6 +1134,25 @@ describe("what git does with what it is fed", () => {
 			assert.notEqual(action("plan", line), "allow", line);
 		}
 		assert.equal(readOnly("git log -p -3"), true);
+	});
+});
+
+describe("a command an editor is told to run", () => {
+	const rules = rulesWith({ deny: ["bash(pi auth:*)"] });
+
+	it("is read without the mark the editor has for it: fed to the editor of the line, or named to git with it", () => {
+		// `:!command` for vi, `!command` for ed. Where git is fed, anything an editor may run answers for the line;
+		// here the mark is all the command can be read by.
+		for (const line of [
+			"vi notes.txt <<< ':!pi auth print-api-key'",
+			"ed -s notes.txt <<< '!pi auth print-api-key'",
+			"git -c core.editor='vi -c \":!pi auth print-api-key\"' commit",
+			"GIT_EDITOR='vi -c \":!pi auth print-api-key\"' git commit",
+		]) {
+			assert.equal(action("bypass", line, rules), "ask", line);
+		}
+		// The same editors told something the rule does not name.
+		for (const line of ["vi notes.txt <<< ':set tw=72'", "git -c core.editor='vi -c \":set tw=72\"' commit"]) assert.equal(action("bypass", line, rules), "allow", line);
 	});
 });
 
@@ -1886,10 +1918,24 @@ describe("a pattern that matches nothing", () => {
 
 describe("the braces of a parameter", () => {
 	it("are no list of words: a line that names a variable in braces is asked about no more than one that names it bare", () => {
-		for (const line of ["echo ${HOME}/x", "ls ${TMPDIR:-/tmp}", "printf '%s\\n' ${USER}", 'cd ${PROJECT_DIR} && ls', "echo ${#HOME} ${HOME%/*}"]) {
+		// A comma and two dots are what a list is made of. Between the braces of a parameter, and between two
+		// parameters, they make none: each bash passes one word.
+		const parameters = ["${name,,}", '"$out"/${name,,}', "${csv//,/-}", "${X:-a,b}", "${X:-{a,b}}", "${X:-{1..3}}", "${BASE}..${HEAD}"];
+		let compared = 0;
+		for (const shell of ["bash", "/bin/bash"]) {
+			const script = `count() { echo $#; }\n${parameters.map((word) => `count ${word}`).join("\n")}`;
+			const run = spawnSync(shell, ["--norc", "--noprofile", "-c", script], { encoding: "utf8", cwd: sandbox.tmp, env: { PATH: process.env.PATH ?? "", name: "AbC", out: "out", csv: "a,b", BASE: "main", HEAD: "topic" } });
+			if (run.error) continue;
+			compared++;
+			assert.deepEqual(run.stdout.trim().split("\n"), parameters.map(() => "1"), shell);
+		}
+		assert.ok(compared > 0, "no bash to compare with");
+		for (const line of ["echo ${HOME}/x", "ls ${TMPDIR:-/tmp}", "printf '%s\\n' ${USER}", 'cd ${PROJECT_DIR} && ls', "echo ${#HOME} ${HOME%/*}", ...parameters.map((word) => `echo ${word}`)]) {
 			assert.equal(analyzeBash(line).unlistedBraces, false, line);
 			assert.deepEqual(analyzeBash(line).braceWords, [], line);
-			assert.equal(action("bypass", line), action("bypass", line.replaceAll("${HOME}", "$HOME").replaceAll("${USER}", "$USER").replaceAll("${PROJECT_DIR}", "$PROJECT_DIR")), line);
+			// The bare spelling, for the parameters that have one.
+			const bare = line.replace(/\$\{([A-Z_]+)\}/g, "$$$1");
+			if (bare !== line) assert.equal(action("bypass", line), action("bypass", bare), line);
 			assert.equal(action("bypass", line), "allow", line);
 		}
 		// A list of words behind a parameter is still one, and so is one quoted in part.

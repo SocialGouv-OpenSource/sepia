@@ -147,6 +147,9 @@ describe("a value pi runs as a command for a key or a header", () => {
 		["a header of a model", "models.json", JSON.stringify({ providers: { local: { models: [{ id: "m", headers: { authorization: "!tools/key.sh" } }] } } })],
 		["a key in a file pi reads with its comments and its mark", "models.json", `\ufeff// the key comes from a helper\n{ "providers": { "local": { "apiKey": "!tools/key.sh" /* run at each request */ } } }`],
 		["a key written with an escape", "models.json", '{ "providers": { "local": { "apiKey": "!tools\\u002fkey.sh" } } }'],
+		// pi runs nothing of a file it cannot parse; what the file names is held all the same, for the day it is repaired.
+		// Such a file is read by its text alone: a string goes on past a quote that a backslash escapes.
+		["a key written with an escape, in a file that does not parse", "models.json", '{ "providers": { "local": { "apiKey": "!sh -c \\"exec tools\\u002fkey.sh\\"" /* run at each request */ } } }'],
 		["a stored credential", "auth.json", JSON.stringify({ local: { type: "api_key", key: "!tools/key.sh" } })],
 		// As pi takes it from the value it parses: the mark itself written as an escape, a comment that holds one between a key and its value.
 		["a key whose mark is written as an escape", "models.json", '{ "providers": { "local": { "apiKey": "\\u0021tools/key.sh" } } }'],

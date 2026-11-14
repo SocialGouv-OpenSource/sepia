@@ -621,6 +621,9 @@ describe("a rule that is accepted", () => {
 		for (const [written, why] of [
 			["web_fetch(https://evil.example/*)", /domain:host/],
 			["WebFetch(evil.example)", /domain:host/],
+			// Between stars a pattern is still held against the address as written, where a port or a final dot
+			// stands in the place of its slash: only a site is taken on web_fetch.
+			["web_fetch(*evil.example/*)", /write web_fetch\(domain:host\)/],
 			["WebSearch(evil)", /written as JSON/],
 			["web_search(evil*)", /written as JSON/],
 			["todo(secret)", /written as JSON/],

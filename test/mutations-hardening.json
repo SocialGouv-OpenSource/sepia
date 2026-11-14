@@ -3085,7 +3085,7 @@
 		"file": "extensions/permissions/index.ts",
 		"find": "(?:[^\"\\\\]|\\\\[\\s\\S])*",
 		"replace": "[^\"\\\\]*",
-		"expect": "names code: a key written with an escape"
+		"expect": "names code: a key written with an escape, in a file that does not parse"
 	},
 	{
 		"name": "a file of commands too large to be read is passed over",
@@ -3514,7 +3514,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "\t\tif (bare !== \"\" && bare !== words[index]) found.push(",
 		"replace": "\t\tif (false) found.push(",
-		"expect": "is to hand it to an editor when the line gives no message"
+		"expect": "is read without the mark the editor has for it"
 	},
 	{
 		"name": "a key is named without the part of its section between quotes",
