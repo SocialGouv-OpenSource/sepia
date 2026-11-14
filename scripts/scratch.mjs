@@ -184,10 +184,10 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
 		console.error("Usage: node scripts/scratch.mjs <command> [arguments...]");
 		process.exit(2);
 	}
-	const scratch = makeScratch();
-	// A group of its own: what the command starts and leaves running is ended with it.
-	const child = spawn(command, args, { stdio: "inherit", env: scratch.env, detached: true });
+	let child;
 	const signalTheGroup = (signal) => {
+		// A command that could not be started has no group.
+		if (child?.pid === undefined) return;
 		try {
 			process.kill(-child.pid, signal);
 		} catch (error) {
@@ -195,7 +195,12 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
 		}
 	};
 	// The command is in a group of its own: what a terminal sends reaches it only through here.
+	// The script listens before it makes the folder and starts the command: a signal that comes
+	// meanwhile waits for the command and is handed to it, instead of ending the script alone.
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => signalTheGroup(signal));
+	const scratch = makeScratch();
+	// A group of its own: what the command starts and leaves running is ended with it.
+	child = spawn(command, args, { stdio: "inherit", env: scratch.env, detached: true });
 	const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);
 	let timedOut = false;
 	const timer =
