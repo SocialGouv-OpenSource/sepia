@@ -6396,7 +6396,7 @@
 	{
 		"name": "another folder under the name of the run is removed",
 		"file": "scripts/scratch.mjs",
-		"find": "\tif (there !== undefined && (there.ino !== held.ino || there.dev !== held.dev)) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: what stands there is left as it is`);\n",
+		"find": "\t\tif (there !== undefined && (there.ino !== held.ino || there.dev !== held.dev)) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: what stands there is left as it is`);\n",
 		"replace": "",
 		"expect": "leaves as it is another folder standing where the run's was made",
 		"tests": [
@@ -6426,8 +6426,8 @@
 	{
 		"name": "a folder that cannot be entered stops the removal of a run",
 		"file": "scripts/scratch.mjs",
-		"find": "\t\t\t\trestoreAccess(known.fd, between);\n\t\t\t\trmSync(place, { recursive: true });",
-		"replace": "\t\t\t\tthrow error;",
+		"find": "\tchmodSync(through(fd), 0o700);\n\tfor (const name of readdirSync(through(fd), { encoding: \"buffer\" })) {",
+		"replace": "\tfor (const name of readdirSync(through(fd), { encoding: \"buffer\" })) {",
 		"expect": "is made for the run and removed with what the run left",
 		"tests": [
 			"test/scratch.test.ts"
@@ -8691,6 +8691,96 @@
 		"expect": "is seen by a shell line where it asks, as where it denies: the files the line names are tried against it",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what stands under the name of the run is emptied in the place of the run",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\tremoveBelow(known.fd, between);\n",
+		"replace": "\t\t\t{\n\t\t\t\tconst named = openSync(place, AS_A_FOLDER);\n\t\t\t\tremoveBelow(named, between);\n\t\t\t\tcloseSync(named);\n\t\t\t}\n",
+		"expect": "removes what the folder it holds holds, never what stands under its name: another folder put there while the run is removed keeps its files",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the name of the run is removed without another look at what stands there",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\tif (stands()) rmdirSync(place);\n",
+		"replace": "\t\t\trmdirSync(place);\n",
+		"expect": "removes what the folder it holds holds, never what stands under its name: another folder put there while the run is removed keeps its files",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "whatever stands under the name just made is the folder of a run",
+		"file": "scripts/scratch.mjs",
+		"find": "\tif (fresh.uid !== process.getuid() || (fresh.mode & 0o777) !== 0o700 || readdirSync(through(fd)).length > 0) {",
+		"replace": "\tif (false) {",
+		"expect": "starts no run in a folder that is not the one it just made: another one put under the name before it is held",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a mount point left in a run is walked into",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\tif (mounts.length > 0) throw new Error(",
+		"replace": "\t\t\tif (false) throw new Error(",
+		"expect": "leaves a run that left a mount point in its folder as it is: what is mounted there is another place",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "what a terminal sends to quit a run stops at the script",
+		"file": "scripts/scratch.mjs",
+		"find": "[\"SIGINT\", \"SIGTERM\", \"SIGHUP\", \"SIGQUIT\"]",
+		"replace": "[\"SIGINT\", \"SIGTERM\", \"SIGHUP\"]",
+		"expect": "hands the command what a terminal sends: the command is in a group of its own, and a signal reaches it through the script alone",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a signal sent to the script is not handed to the command",
+		"file": "scripts/scratch.mjs",
+		"find": "process.on(signal, () => signalTheGroup(signal))",
+		"replace": "process.on(signal, () => {})",
+		"expect": "hands the command what a terminal sends: the command is in a group of its own, and a signal reaches it through the script alone",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the folder of a command that cannot be started is left",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\tremoveScratch(scratch);\n\t\tprocess.exit(127);",
+		"replace": "\t\tprocess.exit(127);",
+		"expect": "removes the folder and says so when the command cannot be started",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a command a signal ended is a success",
+		"file": "scripts/scratch.mjs",
+		"find": "(code ?? (signal === null ? 0 : 1))",
+		"replace": "(code ?? 0)",
+		"expect": "does not call a command a signal ended a success",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the folder of the runs is opened again for each run",
+		"file": "scripts/scratch.mjs",
+		"find": "\thomes.set(folder, fd);\n",
+		"replace": "",
+		"expect": "holds the folder of the runs once, and nothing of a run once it is removed",
+		"tests": [
+			"test/scratch.test.ts"
 		]
 	}
 ]

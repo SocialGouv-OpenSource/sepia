@@ -3,8 +3,8 @@
  * for a run is ever removed, and nothing outside it is changed, whatever the run left behind.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -74,8 +74,8 @@ describe("the temporary directory of a run", () => {
 			symlinkSync(victim.folder, entry);
 			swapped.push(entry);
 		};
-		// The folders moved aside were not listed and still cannot be entered: the removal fails, closed.
-		assert.throws(() => removeScratch(scratch, turnIntoALink), /EACCES|permission denied/i);
+		// Each link is removed as the link it is. The folders moved aside were not listed: the run's folder is not empty, and the removal fails, closed.
+		assert.throws(() => removeScratch(scratch, turnIntoALink), /ENOTEMPTY|not empty/i);
 		assert.equal(swapped.length, 2);
 		assert.equal(victim.modes(), before);
 		assert.equal(existsSync(path.join(victim.folder, "keep", "deeper", "file.txt")), true);
@@ -93,6 +93,66 @@ describe("the temporary directory of a run", () => {
 		assert.throws(() => removeScratch(scratch), /no longer at/);
 		assert.equal(existsSync(path.join(scratch.folder, "kept.txt")), true);
 		assert.equal(existsSync(`${scratch.folder}.moved`), true);
+	});
+
+	it("removes what the folder it holds holds, never what stands under its name: another folder put there while the run is removed keeps its files", () => {
+		const scratch = makeScratch();
+		writeFileSync(path.join(scratch.folder, "a.txt"), "x\n");
+		mkdirSync(path.join(scratch.folder, "sub"));
+		let swapped = false;
+		// What a process the run left behind does once the removal has looked at the name of the run: it moves the run aside and puts another folder there.
+		const putAnotherFolderThere = () => {
+			if (swapped) return;
+			swapped = true;
+			renameSync(scratch.folder, `${scratch.folder}.moved`);
+			mkdirSync(path.join(scratch.folder, "theirs"), { recursive: true });
+			writeFileSync(path.join(scratch.folder, "theirs", "kept.txt"), "x\n");
+		};
+		assert.throws(() => removeScratch(scratch, putAnotherFolderThere), /no longer at/);
+		assert.equal(swapped, true);
+		assert.equal(existsSync(path.join(scratch.folder, "theirs", "kept.txt")), true);
+		// The folder that was held, moved aside, is the one that was emptied.
+		assert.deepEqual(readdirSync(`${scratch.folder}.moved`), []);
+	});
+
+	it("starts no run in a folder that is not the one it just made: another one put under the name before it is held", () => {
+		const other = outside();
+		let under = "";
+		const putAnotherFolderThere = (made: string) => {
+			under = made;
+			renameSync(made, `${made}.made`);
+			renameSync(other.folder, made);
+		};
+		assert.throws(() => makeScratch(putAnotherFolderThere), /is not the folder that was just made/);
+		assert.equal(existsSync(path.join(under, "keep", "deeper", "file.txt")), true);
+	});
+
+	it("holds the folder of the runs once, and nothing of a run once it is removed", () => {
+		const open = (): number => readdirSync("/proc/self/fd").length;
+		removeScratch(makeScratch());
+		const before = open();
+		for (let round = 0; round < 5; round++) removeScratch(makeScratch());
+		assert.equal(open(), before);
+	});
+
+	it("leaves a run that left a mount point in its folder as it is: what is mounted there is another place", { skip: spawnSync("unshare", ["-rm", "true"]).status !== 0 }, () => {
+		// In a namespace where this user may mount: a folder of memory mounted in the run, with a file in it.
+		const program = `
+			import { execFileSync } from "node:child_process";
+			import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+			import { makeScratch, removeScratch } from ${JSON.stringify(script)};
+			const scratch = makeScratch();
+			mkdirSync(scratch.folder + "/mounted");
+			execFileSync("mount", ["-t", "tmpfs", "tmpfs", scratch.folder + "/mounted"]);
+			writeFileSync(scratch.folder + "/mounted/kept.txt", "x");
+			let said = "removed";
+			try { removeScratch(scratch); } catch (error) { said = error.message; }
+			console.log(JSON.stringify({ said, kept: existsSync(scratch.folder + "/mounted/kept.txt") }));
+		`;
+		const run = spawnSync("unshare", ["-rm", process.execPath, "--input-type=module", "-e", program], { encoding: "utf8" });
+		const outcome = JSON.parse(run.stdout.trim().split("\n").pop() || "{}") as { said?: string; kept?: boolean };
+		assert.match(outcome.said ?? run.stderr, /left a mount point in its folder/);
+		assert.equal(outcome.kept, true);
 	});
 
 	it("starts no run where a link stands in the place of the folder that holds the runs", () => {
@@ -149,6 +209,40 @@ describe("the temporary directory of a run", () => {
 		} finally {
 			if (alive(pid)) process.kill(pid, "SIGKILL");
 		}
+	});
+
+	it("hands the command what a terminal sends: the command is in a group of its own, and a signal reaches it through the script alone", async () => {
+		for (const signal of ["SIGTERM", "SIGQUIT", "SIGINT", "SIGHUP"] as const) {
+			const notes = mkdtempSync(path.join(os.tmpdir(), "pi-claw-signals-"));
+			const got = path.join(notes, "got");
+			const command = `trap 'echo ${signal} > "${got}"; exit 3' ${signal.slice(3)}; echo "$TMPDIR $$"; while :; do sleep 0.05; done`;
+			const child = spawn(process.execPath, [script, "bash", "-c", command], { stdio: ["ignore", "pipe", "inherit"] });
+			const [folder, pid] = (await new Promise<string>((resolve) => child.stdout.once("data", (chunk: Buffer) => resolve(chunk.toString().trim())))).split(" ");
+			try {
+				child.kill(signal);
+				// A script that does not hand the signal on does not end, or ends alone: neither is waited for.
+				const status = await Promise.race([new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code))), new Promise<string>((resolve) => setTimeout(() => resolve("still running"), 5000).unref())]);
+				assert.equal(status, 3, `${signal}: the status of the command, which ended on the signal it was handed`);
+				assert.equal(readFileSync(got, "utf8").trim(), signal);
+				assert.equal(existsSync(folder), false, signal);
+			} finally {
+				if (alive(Number(pid))) process.kill(Number(pid), "SIGKILL");
+				child.kill("SIGKILL");
+			}
+		}
+	});
+
+	it("removes the folder and says so when the command cannot be started", () => {
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-tmp-"));
+		const run = spawnSync(process.execPath, [script, path.join(temporary, "no-such-program")], { encoding: "utf8", env: { ...process.env, TMPDIR: temporary } });
+		assert.equal(run.status, 127);
+		assert.match(run.stderr, /Could not start/);
+		assert.deepEqual(readdirSync(path.join(temporary, "pi-claw-scratch")), []);
+	});
+
+	it("does not call a command a signal ended a success", () => {
+		const run = spawnSync(process.execPath, [script, "bash", "-c", "kill -KILL $$"], { encoding: "utf8" });
+		assert.equal(run.status, 1);
 	});
 
 	it("ends a command that runs longer than it is given, with everything it started", () => {
