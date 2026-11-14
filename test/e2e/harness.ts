@@ -6,13 +6,13 @@
  * directory.
  */
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { AgentProcess } from "../../extensions/subagents/runner.ts";
-import { PACKAGE_ROOT, PI_UNDER_TEST, REPO_ROOT } from "../pi-under-test.ts";
+import { PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
 const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
 const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
@@ -112,11 +112,12 @@ export class Session {
 
 	/** `saved` keeps the session in a file under the sandbox agent directory, so that a later process can continue it. */
 	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean } = {}) {
+		const pi = piStart(["--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs]);
 		this.process = new AgentProcess({
-			command: PI_UNDER_TEST.command,
+			command: pi.program,
 			cwd: sandbox.project,
 			env: sandbox.env,
-			args: [...PI_UNDER_TEST.args, "--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs],
+			args: pi.args,
 			onMessage: () => {},
 			onRecord: (record) => {
 				if (record.type !== "message_end") return;
@@ -213,12 +214,24 @@ export async function runSession(options: SandboxOptions & { args?: string[]; an
 }
 
 /**
+ * Run pi to its end with these arguments, outside any session, in a sandbox of its own: what
+ * it printed, on both outputs. This is how the tests read what pi says of itself (`--help`).
+ */
+export function runToItsEnd(args: string[]): { status: number | null; output: string } {
+	const sandbox = createSandbox({ script: {} });
+	const pi = piStart(args);
+	const run = spawnSync(pi.program, pi.args, { cwd: sandbox.project, env: sandbox.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: SETTLE_TIMEOUT_MS, killSignal: "SIGKILL" });
+	return { status: run.status, output: `${run.stdout}${run.stderr}${run.error ? String(run.error) : ""}` };
+}
+
+/**
  * Run one scripted session in print mode, where no dialog can be shown, and return the tool
  * results. This is how pi runs in a pipeline or under `pi -p`.
  */
 export async function runHeadless(options: SandboxOptions & { args?: string[] }): Promise<{ toolResults: ToolResult[]; sandbox: Sandbox }> {
 	const sandbox = createSandbox(options);
-	const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, "--mode", "json", "-p", "--no-session", "--model", "fake/main", ...(options.args ?? []), "go"], {
+	const pi = piStart(["--mode", "json", "-p", "--no-session", "--model", "fake/main", ...(options.args ?? []), "go"]);
+	const child = spawn(pi.program, pi.args, {
 		cwd: sandbox.project,
 		env: sandbox.env,
 		stdio: ["ignore", "pipe", "pipe"],

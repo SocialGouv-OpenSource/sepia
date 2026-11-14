@@ -4,8 +4,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
-import { PACKAGE_ROOT, PI_UNDER_TEST, REPO_ROOT } from "../pi-under-test.ts";
-import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
+import { PACKAGE_ROOT, REPO_ROOT } from "../pi-under-test.ts";
+import { createSandbox, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
 
 /**
  * Regression tests for the defects an adversarial review proved in real sessions. Each test
@@ -1192,10 +1192,11 @@ describe("the mode a session starts in", () => {
 
 describe("what a subagent is started with", () => {
 	it("accounts for every switch of pi's command line", () => {
-		// The pi this package is tested with, not whichever one the PATH holds.
-		const help = spawnSync(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, "--help"], { encoding: "utf8", env: { ...process.env, PI_OFFLINE: "1" } });
+		// The pi this package is tested with, with the package loaded, in a sandbox of its own.
+		const help = runToItsEnd(["--help"]);
+		assert.equal(help.status, 0, help.output);
 		// The lines that define an option start with it; what follows two blanks is its description.
-		const definitions = `${help.stdout}${help.stderr}`.split("\n").filter((line) => /^\s+-/.test(line)).map((line) => line.trim().split(/\s{2,}/)[0]);
+		const definitions = help.output.split("\n").filter((line) => /^\s+-/.test(line)).map((line) => line.trim().split(/\s{2,}/)[0]);
 		const switches = [...new Set(definitions.flatMap((definition) => definition.match(/(?<![\w-])--?[a-zA-Z][a-zA-Z0-9-]*/g) ?? []))];
 		assert.ok(switches.length > 30, `pi --help names ${switches.length} switches`);
 		const known = new Set([...PASSED_ON, ...PASSED_ON_WITH_VALUE, ...DECIDED_FOR_THE_CHILD, ...NOT_INHERITED]);

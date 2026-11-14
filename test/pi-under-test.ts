@@ -1,10 +1,14 @@
 /**
- * The pi the tests and the scripts of this repository start, and the package that pi is
- * handed: the one definition. Whatever starts a pi takes its program from here, and whatever
- * names this package to a pi takes its root from here.
+ * The pi the tests and the scripts of this repository start: the one definition. Every start
+ * of a pi is made of what `piStart` gives: the program, its arguments, and the same as a line
+ * of a shell.
  *
  * The pi is the one this repository pins, through `bin/pi`. `PI_CLAW_PI_UNDER_TEST` names
  * another launcher by an absolute path: the same suites then run through that one.
+ *
+ * That no test and no script starts a pi otherwise is held by the runs themselves: a run of
+ * the tests finds a decoy for the name `pi` first on its PATH (scripts/scratch.mjs), and
+ * fails when the decoy was started.
  */
 import { accessSync, constants, type Stats, statSync } from "node:fs";
 import * as path from "node:path";
@@ -13,26 +17,25 @@ import { fileURLToPath } from "node:url";
 /** This checkout. */
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-/** The root this package is loaded from by the pi under test: what a settings file lists under `packages`, what `-e` is given. */
+/**
+ * The root the end-to-end tests hand this package to a pi from: what the settings file of a
+ * sandbox lists under `packages`, what `-e` is given, what a test copies. An agent directory
+ * that scripts/apply.ts makes (the egress script, the sessions against a real model) lists the
+ * checkout that script is in, whatever this says.
+ */
 export const PACKAGE_ROOT = REPO_ROOT;
 
-/** The launcher of this repository: node on the pi that package.json pins. */
-export const REPO_PI = path.join(REPO_ROOT, "bin", "pi");
-
-/** A program and the arguments that come before any other. */
-export interface PiCommand {
-	command: string;
-	args: string[];
-}
+/** The launcher of this repository: the pi that package.json pins. */
+const REPO_PI = path.join(REPO_ROOT, "bin", "pi");
 
 /**
- * The pi to start, as an environment asks for it. A launcher named there is taken as it is
- * named or not at all: a name that is no absolute path, or no file that can be run, is an
- * error, never a reason to start the repository's own pi in its place.
+ * The launcher of the pi to start, as an environment asks for it. A launcher named there is
+ * taken as it is named or not at all: a name that is no absolute path, or no file that can be
+ * run, is an error, never a reason to start the repository's own pi in its place.
  */
-export function piUnderTest(env: NodeJS.ProcessEnv = process.env): PiCommand {
+export function piUnderTest(env: NodeJS.ProcessEnv = process.env): string {
 	const named = env.PI_CLAW_PI_UNDER_TEST;
-	if (named === undefined) return { command: REPO_PI, args: [] };
+	if (named === undefined) return REPO_PI;
 	if (!path.isAbsolute(named)) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);
 	const inPlace = "no pi is started in its place";
 	let found: Stats;
@@ -47,13 +50,29 @@ export function piUnderTest(env: NodeJS.ProcessEnv = process.env): PiCommand {
 	} catch {
 		throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);
 	}
-	return { command: named, args: [] };
+	return named;
 }
 
-/** The pi the tests and the scripts start. */
-export const PI_UNDER_TEST: PiCommand = piUnderTest();
+/** The launcher the tests and the scripts of this process start. */
+const LAUNCHER = piUnderTest();
 
-/** A command as one line of a shell: each word in single quotes. */
-export function shellLine(pi: PiCommand): string {
-	return [pi.command, ...pi.args].map((word) => `'${word.replace(/'/g, "'\\''")}'`).join(" ");
+/** Words as one line of a shell: each in single quotes. */
+export function shellLine(words: readonly string[]): string {
+	return words.map((word) => `'${word.replace(/'/g, "'\\''")}'`).join(" ");
+}
+
+/** A start of pi: what `spawn` takes, and the same as one line of a shell. */
+export interface PiStart {
+	program: string;
+	args: string[];
+	line: string;
+}
+
+/**
+ * What starts the pi under test with these arguments. Every test and every script that starts
+ * a pi takes the program and its arguments from here, whole: a launcher that has words of its
+ * own gets them in this one place.
+ */
+export function piStart(args: readonly string[] = []): PiStart {
+	return { program: LAUNCHER, args: [...args], line: shellLine([LAUNCHER, ...args]) };
 }

@@ -2,6 +2,13 @@ version: "3"
 
 # `task` alone lists everything. Every command of this repository lives here, once.
 
+vars:
+  # The launcher of this repository and the agent directory of `task dev`, each as one word of
+  # a shell: the path of a checkout is data, whatever it holds. Every task that starts pi
+  # starts {{.PI}}.
+  PI: '{{shellQuote (printf "%s/bin/pi" .ROOT_DIR)}}'
+  DEV_AGENT_DIR: '{{shellQuote (printf "%s/.scratch/agent" .ROOT_DIR)}}'
+
 tasks:
   default:
     desc: List the available tasks
@@ -73,19 +80,19 @@ tasks:
     silent: true
     cmds:
       # Stops here, with the hint of bin/pi, when `task setup` has not been run.
-      - version="$("{{.ROOT_DIR}}/bin/pi" --version)" && echo "pi $version ({{.ROOT_DIR}}/bin/pi)"
-      - '"{{.ROOT_DIR}}/bin/pi" list'
-      - '"{{.ROOT_DIR}}/bin/pi" mcp list || true'
+      - version="$({{.PI}} --version)" && printf 'pi %s (%s)\n' "$version" {{.PI}}
+      - '{{.PI}} list'
+      - '{{.PI}} mcp list || true'
       - |
         for provider in anthropic openai-codex opencode-go kimi-coding zai; do
-          if "{{.ROOT_DIR}}/bin/pi" auth check --provider "$provider" >/dev/null 2>&1; then echo "auth $provider: ready"; else echo "auth $provider: not logged in  (pi auth login $provider)"; fi
+          if {{.PI}} auth check --provider "$provider" >/dev/null 2>&1; then echo "auth $provider: ready"; else echo "auth $provider: not logged in  (pi auth login $provider)"; fi
         done
 
   dev:
     desc: Start the pi of this repository (bin/pi) with an isolated agent directory under .scratch/, to try changes without touching ~/.pi
     cmds:
-      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" node scripts/apply.ts
-      - PI_CODING_AGENT_DIR="{{.ROOT_DIR}}/.scratch/agent" "{{.ROOT_DIR}}/bin/pi" {{.CLI_ARGS}}
+      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} node scripts/apply.ts
+      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} {{.PI}} {{.CLI_ARGS}}
 
   pin:
     desc: Pin pi at another version of its npm package (`-- 1.6.0`, or `-- latest`) - package.json, the lock and node_modules follow; run `task check` before keeping it
@@ -97,12 +104,12 @@ tasks:
       - npm install --save-dev --save-exact --ignore-scripts --no-fund --no-audit @earendil-works/pi-coding-agent@{{shellQuote .CLI_ARGS}}
 
   update:models:
-    desc: Refresh the model catalogs of pi from pi.dev, with the pi of this repository
+    desc: Refresh the model catalogs of the providers that have credentials, with the pi of this repository - with no provider logged in, pi contacts nobody and still answers "Model catalogs refreshed"
     cmds:
-      # The one place where pi is meant to reach pi.dev: offline switches of the shell are lifted.
-      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK "{{.ROOT_DIR}}/bin/pi" update --models
+      # The one place where pi is meant to reach out for its catalogs: offline switches of the shell are lifted.
+      - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK {{.PI}} update --models
 
   egress:
     desc: Show which hosts the pi of this repository contacts on its own at startup (none expected); `-- --online` shows what the offline switch prevents
     cmds:
-      - node scripts/egress.mjs {{.CLI_ARGS}}
+      - node scripts/scratch.mjs node scripts/egress.mjs {{.CLI_ARGS}}

@@ -1,7 +1,8 @@
 /**
  * The pi the sessions of this suite start is the one test/pi-under-test.ts gives. With another
- * launcher named in the environment, a run in print mode, a session over RPC and a terminal
- * all go through it: that is what lets a gate run the suite through another launcher.
+ * launcher named in the environment, a run to its end, a run in print mode, a session over RPC
+ * and a terminal all go through it: that is what lets a gate run the suite through another
+ * launcher. And a subagent is started as its session was: through the launcher again.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -9,15 +10,16 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { PI_UNDER_TEST, REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { createSandbox, Session } from "./harness.ts";
 
 describe("the pi a session of the suite starts", () => {
-	it("goes through the launcher the environment names: in print mode, over RPC and on a terminal", () => {
+	it("goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal", () => {
 		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-launcher-"));
 		const starts = path.join(place, "starts.log");
 		// A launcher that writes down what it is started with, then is the pi under test.
 		const launcher = path.join(place, "launcher");
-		writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellLine({ command: starts, args: [] })}\nexec ${shellLine(PI_UNDER_TEST)} "$@"\n`);
+		writeFileSync(launcher, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${shellLine([starts])}\nexec ${piStart().line} "$@"\n`);
 		chmodSync(launcher, 0o755);
 		const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "test", "fixtures", "sessions-of-the-suite.ts")], {
 			encoding: "utf8",
@@ -27,9 +29,49 @@ describe("the pi a session of the suite starts", () => {
 		});
 		assert.equal(`${run.status}: ${run.stdout.trim()}`, "0: ran", run.stderr);
 		assert.deepEqual(readFileSync(starts, "utf8").split("\n").filter(Boolean), [
+			"--help",
 			"--mode json -p --no-session --model fake/main go",
 			"--mode rpc --no-session --model fake/main",
 			"--model fake/main --no-session",
 		]);
+	});
+
+	it("starts a subagent as it was started itself: the same node on the same script, which is the launcher and not pi's own entry", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ tool: "agent", args: { agent: "explore", task: "look" } }, { text: "done" }], "explore-1": [{ text: "looked" }] } });
+		const root = path.dirname(sandbox.project);
+		// An extension that writes down how each pi of the session was started.
+		const seen = path.join(root, "processes.jsonl");
+		const probe = path.join(root, "says-how-it-was-started.ts");
+		writeFileSync(
+			probe,
+			[
+				'import { appendFileSync } from "node:fs";',
+				"export default function (pi: { on(event: string, handler: () => void): void }) {",
+				'\tpi.on("session_start", () => {',
+				`\t\tappendFileSync(${JSON.stringify(seen)}, \`\${JSON.stringify({ agent: process.env.PI_CLAW_AGENT_NAME ?? "lead", argv: process.argv, execPath: process.execPath, title: process.title, isPi: process.env.PI_CODING_AGENT })}\\n\`);`,
+				"\t});",
+				"}",
+				"",
+			].join("\n"),
+		);
+		const settings = path.join(sandbox.agentDir, "settings.json");
+		const current = JSON.parse(readFileSync(settings, "utf8")) as { extensions: string[] };
+		writeFileSync(settings, JSON.stringify({ ...current, extensions: [...current.extensions, probe] }));
+		const session = new Session(sandbox, () => undefined);
+		try {
+			const transcript = await session.prompt("go");
+			assert.equal(transcript.toolResults[0]?.text, "looked");
+		} finally {
+			await session.close();
+		}
+		const processes = readFileSync(seen, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { agent: string; argv: string[]; execPath: string; title: string; isPi: string });
+		const lead = processes.find((process) => process.agent === "lead");
+		const child = processes.find((process) => process.agent !== "lead");
+		assert.ok(lead && child, JSON.stringify(processes));
+		assert.deepEqual([child.title, child.isPi, lead.title, lead.isPi], ["pi", "true", "pi", "true"]);
+		assert.deepEqual(child.argv.slice(0, 2), [lead.execPath, lead.argv[1]], "a subagent runs the node and the script of its session");
+		assert.deepEqual(child.argv.slice(2, 5), ["--mode", "rpc", "--no-session"]);
+		// The script of a pi started through the launcher of this repository is that launcher.
+		if (process.env.PI_CLAW_PI_UNDER_TEST === undefined) assert.equal(lead.argv[1], piStart().program);
 	});
 });

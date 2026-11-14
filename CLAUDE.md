@@ -14,12 +14,12 @@ get going. The user guide is `GUIDE.md` (French).
 | `extensions/permissions/` | modes, rules, bash analysis, decision engine, classifier |
 | `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, `web_fetch`, `web_search` |
-| `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it |
+| `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it: the pi under test started on a terminal, then bare over RPC, behind a proxy that lets nothing out; a pi that did not come up ends the check with status 3 and what it wrote, never with a count |
 | `agents/` | built-in agent definitions |
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
-| `bin/pi` | pi as `package.json` pins it: node on the entry of the npm package under `node_modules`; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
-| `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`bin/pi`, or the launcher `PI_CLAW_PI_UNDER_TEST` names) and of the root this package is handed to it from; `bin/pi` held to the pinned version and to what it is started with, and the sources read for a pi started any other way |
+| `bin/pi` | pi as `package.json` pins it: a node script that finds the repository from its own real path, reads in the manifest of pi's npm package which program is `pi`, and runs it in its own process; the script of that process stays `bin/pi`, so a subagent, started as node on that script, comes through it again; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
+| `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`piStart`: `bin/pi`, or the launcher `PI_CLAW_PI_UNDER_TEST` names), and `PACKAGE_ROOT`, the root the end-to-end tests hand this package to a pi from (an agent directory that `scripts/apply.ts` makes lists the checkout that script is in); `bin/pi` held to the pinned version and to how it starts pi; the sources and the tasks read for a pi started any other way, which is an early warning: the decoy of `scripts/scratch.mjs` is what holds it |
 | `docs/adr/` | the decision records |
 | `test/*.test.ts` | unit tests of pure logic |
 | `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
@@ -29,6 +29,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/guarantee/discovery.ts` | the repository the engine finds from a directory against the one `git rev-parse` gives, on 2432 generated states of a folder named `.git` |
 | `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace |
 | `test/grep-tool.test.ts`, `test/calls-together.test.ts` | pi's own grep, then the extension's look at its result; the calls of one message, decided together |
+| `test/fixtures/pi-package.ts`, `test/fixtures/own-agent-directory.ts` | pi's own tools as the tests load them: once an agent directory of the test's own is named, so that pi's grep and find start the ripgrep and the fd of the PATH |
 | `extensions/shared/regular-file.ts`, `extensions/permissions/json-file.ts` | the one reader of a file this package opens by itself, and of a JSON file as pi reads it |
 | `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
@@ -37,8 +38,8 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/everyday-lines.test.ts`, `test/fixtures/everyday-lines.ts` | the lines people and agents write every day, held to "allowed" in bypass with the rules a new installation has, but the ones a stated reason holds back |
 | `extensions/shared/folder-entries.ts` | the one listing of a folder by the bytes of its names |
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
-| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends; every test task and the mutation runner go through it |
-| `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch |
+| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; every test task, the egress check and the mutation runner go through it |
+| `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run; the tasks read for a run of the tests that does not go through the script |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `test/own-credentials.test.ts` | pi's own credentials refused by their names, wherever the session works |
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
@@ -46,8 +47,8 @@ get going. The user guide is `GUIDE.md` (French).
 
 ## State (2026-11-14)
 
-- pi 1.5.2, pinned in `package.json` and installed by `task setup`: `bin/pi` runs it, the tests start it, and it is the `pi` of a devbox shell. Outside devbox `pi` is the machine's managed install (`~/.pi/agent/install`, launcher `~/.local/bin/pi`), which this repository no longer updates: `task pin` moves the pin, `task update:models` refreshes the catalogs.
-- ripgrep 15.0.0 and fd 10.4.2 come from devbox (`devbox.json`), no longer from the host.
+- pi 1.5.2, pinned in `package.json` and installed by `task setup`: `bin/pi` runs it, the tests start it, and it is the `pi` of a devbox shell. Outside devbox `pi` is the machine's managed install (`~/.pi/agent/install`, launcher `~/.local/bin/pi`), which this repository no longer updates: `task pin` moves the pin, `task update:models` refreshes the model catalogs of the providers that have credentials.
+- ripgrep 15.0.0 and fd 10.4.2 come from devbox (`devbox.json`), no longer from the host: they are what the PATH of a devbox shell holds. pi's own grep and find take `<agent directory>/bin/rg` and `bin/fd` before the PATH's when that folder holds them (pi downloads them there when the PATH holds none), and look there once, when pi's tools load. The tests that run those tools name an agent directory of their own before pi loads (`test/fixtures/pi-package.ts`), so they run devbox's; a session of the user's runs devbox's as long as `~/.pi/agent/bin` holds neither, which was not looked at on this machine.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
@@ -76,8 +77,10 @@ pi-claw run inside pi-gui (permission dialog, a mode per thread kept across relo
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
 connecting Playwright; one search and one fetch through the web tools on the live network;
-`task egress`: no connection attempt at an interactive start, where pi alone makes six
-(pi.dev, the npm registry).
+`task egress`, which starts the pi of the repository (`bin/pi`, pi 1.5.2) on a terminal, then
+bare over RPC: no connection attempt at the interactive start, where the same pi makes four,
+all to pi.dev, once the offline switch is turned off (`task egress -- --online`); three at
+the bare RPC start either way, to pi.dev as well, which is decided before any package loads.
 
 Not verified:
 - the classifier with another provider than OpenCode Go, and how often a real model's reply is no verdict over many calls: five runs of one scenario held;
@@ -1113,7 +1116,7 @@ Known and still open:
 - pi runs as a shell command a configuration value that starts with `!`: a header, a variable or the client secret of an MCP server.
 - pi names the tool of an MCP server with every character but letters, digits and `_` turned into `_`, cuts a name beyond 64 characters and ends it with a hash, and numbers a command two extensions register (`permissions:2`).
 - `--tools` keeps every MCP tool unless one of its entries starts with `mcp__`; `--exclude-tools` applies to MCP tools too. Entries that start with `+` or `-` change the defaults and are no list of what is allowed.
-- Under `devbox run` the programs are nix's (bash 5.3, coreutils 9.12, findutils, grep) and `/bin/bash` is the host's 5.2; a user's pi finds the host's. `rg` is whichever one the PATH holds.
+- Under `devbox run` the programs are nix's (bash 5.3, coreutils 9.12, findutils, grep) and `/bin/bash` is the host's 5.2; a user's pi finds the host's. `rg` and `fd` are devbox's there, pinned in `devbox.json`; pi's own grep and find take the ones of `<agent directory>/bin` first when that folder holds them.
 - `git remote show` asks the other machine; `git remote show -n` does not. A file named `.git` is read by git as `gitdir: ` followed by the path as it stands, line ends at the end of the file taken off.
 - A test that writes next to the folder it made writes in the temporary directory itself, where the next run finds it: a mutant wrote through a link into `/tmp/outside` and every later run of that test was red. A test file whose code makes folders in the temporary directory points `TMPDIR` at a folder of its own first.
 - A process stuck in a read runs no signal handler: a test that waits for a child that may never end ends it with SIGKILL.
@@ -1195,6 +1198,15 @@ Known and still open:
 - An argument that ends in `sh` is not a shell: `publish`, `push`, `stash`, `finish`. A program so named is still read as one (`./publish '…'`).
 - A command in a process group of its own gets from a terminal only what the script that started it hands on: SIGQUIT too.
 - A workflow's agents stop when the account's credits run out: the results of the ones that ended are in its journal, a resume replays them from there, and a finding no skeptic replayed is not refuted.
+- A shell handed a shell script by its name alone (`sh pi`, where sh is a bash that looks the name up on the PATH) gives it `pi` for `$0`: a script that finds its folder from `$0` takes the parent of the working directory. A bash named sh also obeys functions and `SHELLOPTS` of the environment. `bin/pi` is a node script for that: node knows the path of the file it runs. It knows it off the text it was given: started as `folder/link/../bin/pi`, node takes `..` off the text and runs the file that names, not the one the kernel reached.
+- node 24 runs nothing of a file without an extension that holds a syntax of ES modules alone (`import.meta`, a static `import`) in a package that says CommonJS, and ends with 0, without a word; the same file named `.js` is a syntax error. `bin/pi` uses what both kinds have: a call of `import()` inside a function.
+- Under `#!/usr/bin/env node` a relative path that begins with a dash is an option for node (`-x/bin/pi`: "bad option", status 9). The kernel hands the path as it was typed, and one line of `#!` takes one argument.
+- pi reads the script of its process (`process.argv[1]`) in two places, both of `pi update`: the folder it looks a package.json up from, and the "Location of pi executable" it prints. With `bin/pi` that script is the launcher. Read in pi's code, not run: when pi.dev names a newer version, `pi update` of the repository's pi ends with "cannot self-update this installation", unless a command of the user's is configured for it (`PI_SELF_UPDATE_COMMAND`, `selfUpdateCommand`).
+- pi decides where it looks for its own ripgrep and fd when its tools module loads (`<agent directory>/bin`): `PI_CODING_AGENT_DIR` set afterwards does not move it. A test names its agent directory before the first import that reaches pi.
+- `task` ends with status 201 whatever its command ended with: the status of `scripts/scratch.mjs` (3 for a pi started by its name alone, 124 for a run that took too long) is in the line `task: Failed to run task "…": exit status N`.
+- The mutation runner starts each run through `scripts/scratch.mjs`: a mutant that starts `pi` by its name alone meets the decoy, which fails, and the run ends with 3. The mutation is killed by the test that failed for it; when no test did, the runner says the mutant did not run.
+- A test that copies the Taskfile into a folder of its own and runs a task there runs what the Taskfile holds: a mutant of a task that starts a bare `pi` started the decoy from that test.
+- `script -qfec` ends with the status of the command it ran. A program that cannot be found is no `exit` of a child: node reports it by an `error` event, and a child without a handler for it ends the script with a stack.
 
 ## Working on it
 
@@ -1247,4 +1259,10 @@ Known and still open:
 - The fixes of a round are reviewed before its merge, and what the round costs is measured as a whole on lines no lot wrote (`.scratch/rva10/final/cost/compare.ts` judges the same lines with two trees).
 - For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask.
 - A question asked of the disk about a path that may hold a name that is no text is asked with that in mind: the text is not the name (`isThereAlong`).
-- A test or a script starts its pi through `test/pi-under-test.ts` (`PI_UNDER_TEST`, and `PACKAGE_ROOT` for the package it is handed), never by a name the PATH resolves: `test/pi-under-test.test.ts` reads the sources for it. A program added to `devbox.json` that the engine's read-only table names is one the guarantee families must run again.
+- A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. Nothing holds the second yet: the pinned pi started as node on its entry, by npm's link or by npx passes every check, and the gate of the standalone binary is to run where that pi cannot be reached. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
+- A start added to the end-to-end harness gets its line in `test/fixtures/sessions-of-the-suite.ts`, and the launcher of `test/e2e/pi-under-test.e2e.ts` must see it.
+- A test that runs pi's own grep or find imports pi through `test/fixtures/pi-package.ts`, before anything else that loads pi: the programs those tools start are then the PATH's.
+- `bin/pi` uses only what a CommonJS and an ES module both have, sets nothing, reads nothing from the environment and stays the script of the process: its tests run it both ways, through links, and as node on it, which is how a subagent is started.
+- A task names the checkout through `{{.PI}}` or another variable made with `shellQuote`: `{{.ROOT_DIR}}` written in a command line is text the shell expands.
+- A check that counts what a pi does counts for a pi that came up, and says so when it did not (`scripts/egress.mjs`: still running on its terminal with its interface drawn, an RPC command answered when bare).
+- A program added to `devbox.json` that the engine's read-only table names is one the guarantee families must run again.

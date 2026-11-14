@@ -16,11 +16,21 @@
  * that group is out of reach: it may leave files behind, and what it moves into the folder
  * while the folder is emptied goes with it.
  *
+ * The command also finds a decoy for the name `pi`: a test or a script starts the pi that
+ * test/pi-under-test.ts gives, by its path, and whatever starts `pi` by its name alone would
+ * start the pi of whichever PATH the run has. In the folder of the run, first on the PATH of
+ * the command, a program of that name writes its start down and fails; a run in which it was
+ * started ends with status 3, the starts printed. The verdict is given here, once the command
+ * and what it left running have ended: the files of a suite run side by side, none is the last.
+ * The decoy is found by what looks the name up on that PATH. A program that is given another
+ * PATH, or another `/tmp` (the namespace the guarantee tests run generated lines in), does not
+ * find it.
+ *
  * Usage: node scripts/scratch.mjs <command> [arguments...]
  * `PI_CLAW_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -165,6 +175,46 @@ export function removeScratch(scratch, between) {
 	}
 }
 
+/** The status of a run in which `pi` was started by its name alone. */
+export const STARTED_A_BARE_PI = 3;
+
+/**
+ * The decoy for the name `pi`, in a folder of a run: the environment that puts it first on
+ * the PATH, and the starts it wrote down so far, one a line. `PI_CLAW_BARE_PI_DECOY` names its
+ * folder, for a test that asks what the PATH holds behind it. A file of starts that cannot be
+ * read is a start too: the run may not take away what tells of it.
+ */
+export function decoyPi(scratch) {
+	const folder = path.join(scratch.folder, "pi-claw-bare-pi");
+	const starts = path.join(folder, "starts");
+	mkdirSync(folder);
+	writeFileSync(starts, "");
+	writeFileSync(
+		path.join(folder, "pi"),
+		[
+			"#!/bin/sh",
+			"# Stands for the name `pi` during a run of the tests: writes its start down and fails.",
+			`printf '%s\\n' "pi $* (in $PWD)" >> '${starts.replace(/'/g, "'\\''")}'`,
+			"echo 'pi: started by its name alone during a run of the tests: a test starts the pi that test/pi-under-test.ts gives' >&2",
+			"exit 99",
+			"",
+		].join("\n"),
+		{ mode: 0o755 },
+	);
+	// An empty entry of a PATH is the working directory: none is made of a PATH that is not set.
+	const behind = scratch.env.PATH ? [scratch.env.PATH] : [];
+	return {
+		env: { ...scratch.env, PATH: [folder, ...behind].join(path.delimiter), PI_CLAW_BARE_PI_DECOY: folder },
+		started: () => {
+			try {
+				return readFileSync(starts, "utf8").split("\n").filter(Boolean);
+			} catch (error) {
+				return [`(the file the decoy writes its starts in cannot be read: ${error.code})`];
+			}
+		},
+	};
+}
+
 /** Waits, for two seconds at most, until no process of a group is left. */
 function waitForTheGroupToEnd(pid) {
 	const pause = new Int32Array(new SharedArrayBuffer(4));
@@ -199,8 +249,9 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
 	// meanwhile waits for the command and is handed to it, instead of ending the script alone.
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => signalTheGroup(signal));
 	const scratch = makeScratch();
+	const decoy = decoyPi(scratch);
 	// A group of its own: what the command starts and leaves running is ended with it.
-	child = spawn(command, args, { stdio: "inherit", env: scratch.env, detached: true });
+	child = spawn(command, args, { stdio: "inherit", env: decoy.env, detached: true });
 	const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);
 	let timedOut = false;
 	const timer =
@@ -220,7 +271,10 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
 		clearTimeout(timer);
 		signalTheGroup("SIGKILL");
 		waitForTheGroupToEnd(child.pid);
+		// Read once everything the run started has ended, and before the folder goes.
+		const bare = decoy.started();
 		removeScratch(scratch);
-		process.exit(timedOut ? 124 : (code ?? (signal === null ? 0 : 1)));
+		if (bare.length > 0) console.error(`\npi was started by its name alone during this run, ${bare.length} time${bare.length === 1 ? "" : "s"}: a test or a script starts the pi test/pi-under-test.ts gives.\n${bare.map((start) => `  ${start}`).join("\n")}`);
+		process.exit(timedOut ? 124 : bare.length > 0 ? STARTED_A_BARE_PI : (code ?? (signal === null ? 0 : 1)));
 	});
 }

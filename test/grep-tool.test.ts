@@ -4,6 +4,8 @@
  * The lines of a file a deny rule covers, and the names a rule covers, must not come back,
  * whatever name pi prints for them; the lines and the names of every other file must.
  * The tools run here are pi's, and the filter the real extension's: nothing is written by hand.
+ * The ripgrep and the fd pi starts are the PATH's: pi is loaded through `fixtures/pi-package.ts`,
+ * which names an agent directory of this file's own before pi looks for its programs there.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +13,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition } from "@earendil-works/pi-coding-agent";
+import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, searchProgram } from "./fixtures/pi-package.ts";
 import { grepErrorWithoutContent, LIMITS, type Limits, MOST_BREAKS, MOST_NAMES_OF_A_LINE, namesAsPrinted, type Rules, type Standing, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "../extensions/permissions/grep-filter.ts";
 import { files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 
@@ -78,6 +80,12 @@ const ruled = (covers: (file: string) => boolean, cost: (file: string) => number
 const linesOf = (result: string): string[] => result.split("\n").filter((line) => line !== "" && !/^\[.*\]$/.test(line));
 
 const SECRET = "STRIPE_KEY=sk_live_CANARY";
+
+describe("the programs pi's grep and find start", () => {
+	it("are the ripgrep and the fd of the PATH: pi finds none in the agent directory it loaded with", () => {
+		assert.deepEqual({ rg: searchProgram("rg"), fd: searchProgram("fd") }, { rg: "rg", fd: "fd" });
+	});
+});
 
 describe("the lines pi's grep returns for a file a deny rule covers", () => {
 	const rules = JSON.stringify({ deny: ["read(**/.secrets/**)", "read(**/.env)"] });

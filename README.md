@@ -65,17 +65,25 @@ Which pi `pi` is:
 | Where | What `pi` starts |
 |---|---|
 | in a devbox shell of this repository (`devbox shell`, `devbox run`) | `bin/pi`: the pi this repository pins, the one its tests run with, on devbox's node (`devbox.json` puts `bin/` first on the `PATH`) |
-| anywhere else | whichever pi the `PATH` holds: pi's own managed install (`~/.local/bin/pi`), at the version `pi update` gave it |
+| anywhere else | whichever pi the `PATH` holds, if one is installed on the machine: for instance pi's own managed install (`~/.local/bin/pi`), at the version `pi update` gave it. Without one, there is no `pi` outside devbox |
 
-Both read the same agent directory and load pi-claw from this checkout, so the managed install
-stays valid outside devbox; it may only be at another version than the one tested here. To
-have the pinned pi everywhere, link `bin/pi` into a folder of the `PATH`: it needs `node`
-22.19 or later there. Until `task setup` has run, `bin/pi` stops and says to run it.
+Both read the same agent directory and load pi-claw from this checkout, so a pi installed on
+the machine stays valid outside devbox; it may only be at another version than the one tested
+here. `pi update` follows the same table: in a devbox shell it is the pi of the repository,
+which asks pi.dev for the latest version and does not update itself (its version is moved by
+`task pin`); outside, it updates the pi installed on the machine.
+
+To have the pinned pi everywhere, put a symbolic link to `bin/pi` in a folder of the `PATH`
+(`ln -s /path/to/pi-claw/bin/pi ~/bin/pi`). It has to be a symbolic link: `bin/pi` looks for
+pi beside the place it really lies in, so a copy or a hard link would look above the folder
+it was put in. It needs `node` 22.19 or later on the `PATH`. Until `task setup` has run,
+`bin/pi` stops and says to run it.
 
 `task` alone lists every command. `task dev` starts the pi of the repository with an agent
 directory of its own under `.scratch/`, to try a change without touching `~/.pi`.
 `task pin -- <version>` moves the repository to another version of pi, and
-`task update:models` refreshes pi's model catalogs.
+`task update:models` refreshes the model catalogs of the providers that have credentials
+(with none, pi contacts nobody and still answers that the catalogs were refreshed).
 
 ## Permission modes
 
@@ -122,7 +130,14 @@ runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end
 The guarantee tests run generated commands, so they run inside a namespace that can write
 nowhere but scratch space and has no network (`bwrap`); the runner refuses to start outside
 it. `rg` and `fd` are devbox's own, pinned in `devbox.json`; `bwrap`, `strace`, `tmux` and
-`git` come from the host.
+`git` come from the host. pi's own grep and find take a ripgrep and an fd from
+`<agent directory>/bin` before the `PATH`'s, where pi downloads them when the `PATH` holds
+none: the tests name an agent directory of their own before pi loads, so that they run
+devbox's; a session of yours runs devbox's as long as your agent directory holds neither.
+
+Every run of the tests also finds a decoy for the name `pi` first on its `PATH`, which
+writes its start down and fails: the tests start the pi that `test/pi-under-test.ts` gives,
+and a run in which `pi` was started by its name alone ends with status 3.
 
 Every run of the tests gets a temporary directory of its own, removed when it ends
 (`scripts/scratch.mjs`). Run the tests through `task`, never `node --test` by itself.

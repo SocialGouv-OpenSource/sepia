@@ -10,7 +10,8 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { createSandbox, DENY_RULES, type Sandbox } from "../sandbox.ts";
+// pi's tools, loaded once an agent directory of this process's own is named: pi looks for its
+// ripgrep and its fd there when it loads, and takes what it finds before the PATH's.
 import {
 	createEditToolDefinition,
 	createFindToolDefinition,
@@ -18,7 +19,8 @@ import {
 	createLsToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+} from "../../fixtures/pi-package.ts";
+import { createSandbox, DENY_RULES, type Sandbox } from "../sandbox.ts";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
 export const MODES = ["default", "acceptEdits", "plan", "auto", "bypass"] as const;
@@ -93,7 +95,11 @@ export async function loadExtension(project: string, mode: Mode, entryPath?: str
 	return { mode, handlers, shown, dialogs, ctx };
 }
 
-/** Point the process at a world: pi's tools and the extension read the home and the agent directory at call time. */
+/**
+ * Point the process at a world: pi's tools and the extension read the home and the agent
+ * directory at call time. Where pi looks for its own ripgrep and fd is read once, when pi
+ * loads: that is the agent directory `fixtures/pi-package.ts` names, which holds none.
+ */
 export function enter(world: World): void {
 	process.env.HOME = world.sandbox.home;
 	process.env.PI_CODING_AGENT_DIR = world.agentDir;

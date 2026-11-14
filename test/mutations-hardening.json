@@ -8964,151 +8964,11 @@
 		]
 	},
 	{
-		"name": "the launcher lets sh read the path it is started by as its options",
-		"file": "bin/pi",
-		"find": "#!/bin/sh -\n",
-		"replace": "#!/bin/sh\n",
-		"expect": "finds its repository when it is started by a path that begins with a dash",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher looks a relative path of its own up in CDPATH",
-		"file": "bin/pi",
-		"find": "\tcase $self in /*) ;; *) self=./$self ;; esac\n",
-		"replace": "",
-		"expect": "finds its repository when it is started by a relative path, whatever CDPATH holds, and by its name alone",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher takes a link to it for the file itself",
-		"file": "bin/pi",
-		"find": "\twhile [ -L \"$self\" ]; do",
-		"replace": "\twhile false; do",
-		"expect": "finds its repository through a link to it, written from the root",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher reads a link written from its folder from where pi is started",
-		"file": "bin/pi",
-		"find": "*) self=${self%/*}/$target ;; esac",
-		"replace": "*) self=./$target ;; esac",
-		"expect": "finds its repository through a link to it, written from the folder of the link",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher reads a link written from the root from the folder of the link",
-		"file": "bin/pi",
-		"find": "case $target in /*) self=$target ;; *)",
-		"replace": "case $target in *)",
-		"expect": "finds its repository through a link to it, written from the root",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher loses the line break the target of a link ends with",
-		"file": "bin/pi",
-		"find": "\t\ttarget=$(readlink \"$self\" && echo x) || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n\t\ttarget=${target%?x}\n",
-		"replace": "\t\ttarget=$(readlink \"$self\") || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n",
-		"expect": "finds its repository through a link to a link whose name ends with a line break",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher goes on when a link to it cannot be read",
-		"file": "bin/pi",
-		"find": " && echo x) || {\n\t\t\tprintf '%s\\n' \"pi: the link $self cannot be read\" >&2\n\t\t\treturn 1\n\t\t}\n",
-		"replace": " && echo x)\n",
-		"expect": "says that a link to it cannot be read, and starts nothing, when the PATH holds no readlink",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher takes the folder a link stands in for the one it is in",
-		"file": "bin/pi",
-		"find": "\tcd -P \"${self%/*}/..\" || {",
-		"replace": "\tcd \"${self%/*}/..\" || {",
-		"expect": "finds its repository through a link in the place of its directory",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
 		"name": "the launcher takes the folder pi is started in for its repository",
 		"file": "bin/pi",
-		"find": " || {\n\t\tprintf '%s\\n' \"pi: the repository of $self cannot be entered\" >&2\n\t\treturn 1\n\t}\n",
-		"replace": "\n",
-		"expect": "takes no other folder for its repository when the one it is started from cannot be entered",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher starts node on a pi that is not installed",
-		"file": "bin/pi",
-		"find": "\t[ -f \"$entry\" ] || {\n\t\tprintf '%s\\n' \"pi: pi is not installed in this repository (no node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js): run \\`task setup\\` in $PWD\" >&2\n\t\treturn 1\n\t}\n",
-		"replace": "",
-		"expect": "says in one line to run `task setup` and ends with 127 when pi is not installed in its repository",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher starts node without an entry, on what its input holds",
-		"file": "bin/pi",
-		"find": "[ -n \"$1\" ] || exit 127\n",
-		"replace": "",
-		"expect": "says in one line to run `task setup` and ends with 127 when pi is not installed in its repository",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher splits and expands the arguments it hands on",
-		"file": "bin/pi",
-		"find": "exec node \"$@\"",
-		"replace": "exec node $@",
-		"expect": "hands pi its arguments unchanged",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher splits the path of its repository at a blank",
-		"file": "bin/pi",
-		"find": "set -- \"$(pi_entry \"$0\")\" \"$@\"",
-		"replace": "set -- $(pi_entry \"$0\") \"$@\"",
-		"expect": "finds its repository in a folder whose name holds a blank and a line break",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher looks its repository up in the shell pi is started from",
-		"file": "bin/pi",
-		"find": "set -- \"$(pi_entry \"$0\")\" \"$@\"",
-		"replace": "pi_entry \"$0\" > /dev/null\nset -- \"$entry\" \"$@\"",
-		"expect": "hands pi the environment and the working directory it was started with",
-		"tests": [
-			"test/pi-under-test.test.ts"
-		]
-	},
-	{
-		"name": "the launcher starts a program the manifest of pi does not name",
-		"file": "bin/pi",
-		"find": "entry=$PWD/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
-		"replace": "entry=$PWD/node_modules/@earendil-works/pi-coding-agent/dist/cli.js",
-		"expect": "runs the program the manifest of the pinned pi names",
+		"find": "\tconst root = path.dirname(path.dirname(realpathSync(process.argv[1])));",
+		"replace": "\tconst root = process.cwd();",
+		"expect": "finds its repository when it is started by a relative path, and by its name through the PATH",
 		"tests": [
 			"test/pi-under-test.test.ts"
 		]
@@ -9126,8 +8986,8 @@
 	{
 		"name": "the pi under test is whichever pi the PATH holds",
 		"file": "test/pi-under-test.ts",
-		"find": "\tif (named === undefined) return { command: REPO_PI, args: [] };",
-		"replace": "\tif (named === undefined) return { command: \"pi\", args: [] };",
+		"find": "\tif (named === undefined) return REPO_PI;",
+		"replace": "\tif (named === undefined) return \"pi\";",
 		"expect": "is the pi of this repository, through bin/pi, when the environment names none",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -9136,8 +8996,8 @@
 	{
 		"name": "a launcher named for the pi under test is not the one started",
 		"file": "test/pi-under-test.ts",
-		"find": "\treturn { command: named, args: [] };",
-		"replace": "\treturn { command: REPO_PI, args: [] };",
+		"find": "\treturn named;\n}",
+		"replace": "\treturn REPO_PI;\n}",
 		"expect": "is the launcher PI_CLAW_PI_UNDER_TEST names",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -9157,7 +9017,7 @@
 		"name": "a launcher that is not there is replaced by the pi of the repository",
 		"file": "test/pi-under-test.ts",
 		"find": "\t\tthrow new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);",
-		"replace": "\t\treturn { command: REPO_PI, args: [] };",
+		"replace": "\t\treturn REPO_PI;",
 		"expect": "is never the repository's own pi in the place of a launcher that is not there",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -9188,7 +9048,7 @@
 		"file": "test/pi-under-test.ts",
 		"find": "`'${word.replace(/'/g, \"'\\\\''\")}'`",
 		"replace": "`'${word}'`",
-		"expect": "is one line of a shell that starts it, whatever its path holds",
+		"expect": "is one line of a shell, whatever the path of its launcher holds",
 		"tests": [
 			"test/pi-under-test.test.ts"
 		]
@@ -9196,8 +9056,8 @@
 	{
 		"name": "the egress check starts whichever pi the PATH holds, bare",
 		"file": "scripts/egress.mjs",
-		"find": "await runFor(SECONDS, PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
-		"replace": "await runFor(SECONDS, \"pi\", [\"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
+		"find": "const rpc = await runFor(SECONDS, bare.program, bare.args,",
+		"replace": "const rpc = await runFor(SECONDS, \"pi\", bare.args,",
 		"expect": "is named in one place: every other text that names pi, alone or at the end of a path, is counted, and none is a program to start",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -9206,9 +9066,9 @@
 	{
 		"name": "a headless run of the suite is started by a line of a shell that names pi",
 		"file": "test/e2e/harness.ts",
-		"find": "const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"json\", \"-p\",",
-		"replace": "const child = spawn(\"sh\", [\"-c\", 'exec pi \"$@\"', \"sh\", \"--mode\", \"json\", \"-p\",",
-		"expect": "is never handed to a function that starts a program by a text of its own: not as the program, not in a line of a shell",
+		"find": "\tconst child = spawn(pi.program, pi.args, {",
+		"replace": "\tconst child = spawn(\"sh\", [\"-c\", 'exec pi \"$@\"', \"sh\", ...pi.args], {",
+		"expect": "is never handed to a function that starts a program by a text of its own: not as the program, not at the start of a line of a shell",
 		"tests": [
 			"test/pi-under-test.test.ts"
 		]
@@ -9216,9 +9076,9 @@
 	{
 		"name": "a task starts whichever pi the PATH holds",
 		"file": "Taskfile.yml",
-		"find": "PI_CODING_AGENT_DIR=\"{{.ROOT_DIR}}/.scratch/agent\" \"{{.ROOT_DIR}}/bin/pi\" {{.CLI_ARGS}}",
-		"replace": "PI_CODING_AGENT_DIR=\"{{.ROOT_DIR}}/.scratch/agent\" pi {{.CLI_ARGS}}",
-		"expect": "is the pi of this repository in every task that starts one",
+		"find": "      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} {{.PI}} {{.CLI_ARGS}}",
+		"replace": "      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} pi {{.CLI_ARGS}}",
+		"expect": "start the pi of this repository, each one that starts a pi",
 		"tests": [
 			"test/pi-under-test.test.ts"
 		]
@@ -9246,9 +9106,9 @@
 	{
 		"name": "the egress check starts whichever pi the PATH holds, on a terminal",
 		"file": "scripts/egress.mjs",
-		"find": "[\"-qfec\", shellLine(PI_UNDER_TEST), \"/dev/null\"]",
+		"find": "[\"-qfec\", piStart().line, \"/dev/null\"]",
 		"replace": "[\"-qfec\", \"pi\", \"/dev/null\"]",
-		"expect": "is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare",
+		"expect": "is asked of the pi under test, at both starts",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
 		]
@@ -9256,9 +9116,9 @@
 	{
 		"name": "the egress check starts the pi of the repository bare, whatever the environment names",
 		"file": "scripts/egress.mjs",
-		"find": "await runFor(SECONDS, PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
-		"replace": "await runFor(SECONDS, `${REPO_ROOT}/bin/pi`, [\"--mode\", \"rpc\", \"--no-session\"], \"pipe\");",
-		"expect": "is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare",
+		"find": "const rpc = await runFor(SECONDS, bare.program, bare.args,",
+		"replace": "const rpc = await runFor(SECONDS, `${REPO_ROOT}/bin/pi`, bare.args,",
+		"expect": "is asked of the pi under test, at both starts",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
 		]
@@ -9266,9 +9126,9 @@
 	{
 		"name": "a session of the suite is started by the pi of the repository, whatever the environment names",
 		"file": "test/e2e/harness.ts",
-		"find": "\t\t\tcommand: PI_UNDER_TEST.command,\n",
+		"find": "\t\t\tcommand: pi.program,\n",
 		"replace": "\t\t\tcommand: path.join(REPO_ROOT, \"bin\", \"pi\"),\n",
-		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"expect": "goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal",
 		"tests": [
 			"test/e2e/pi-under-test.e2e.ts"
 		]
@@ -9276,9 +9136,9 @@
 	{
 		"name": "a headless run of the suite is started by the pi of the repository, whatever the environment names",
 		"file": "test/e2e/harness.ts",
-		"find": "const child = spawn(PI_UNDER_TEST.command, [...PI_UNDER_TEST.args, \"--mode\", \"json\", \"-p\",",
-		"replace": "const child = spawn(path.join(REPO_ROOT, \"bin\", \"pi\"), [\"--mode\", \"json\", \"-p\",",
-		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"find": "\tconst child = spawn(pi.program, pi.args, {",
+		"replace": "\tconst child = spawn(path.join(REPO_ROOT, \"bin\", \"pi\"), pi.args, {",
+		"expect": "goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal",
 		"tests": [
 			"test/e2e/pi-under-test.e2e.ts"
 		]
@@ -9286,9 +9146,9 @@
 	{
 		"name": "a terminal of the suite starts whichever pi the PATH holds",
 		"file": "test/e2e/terminal.ts",
-		"find": "`exec ${shellLine(PI_UNDER_TEST)} --model fake/main",
-		"replace": "`exec pi --model fake/main",
-		"expect": "goes through the launcher the environment names: in print mode, over RPC and on a terminal",
+		"find": "`exec ${piStart([\"--model\", \"fake/main\", \"--no-session\"]).line} 2>",
+		"replace": "`exec pi --model fake/main --no-session 2>",
+		"expect": "goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal",
 		"tests": [
 			"test/e2e/pi-under-test.e2e.ts"
 		]
@@ -9306,5 +9166,609 @@
 		"find": "memoryFiles.has(onDescriptor[1])",
 		"replace": "onDescriptor[1].startsWith(\"/memfd:\")",
 		"expect": "is what a program does to a file by its descriptor, and to a descriptor that is only named like a memory file"
+	},
+	{
+		"name": "the launcher takes a symbolic link to it for the file itself",
+		"file": "bin/pi",
+		"find": "realpathSync(process.argv[1])",
+		"replace": "path.resolve(process.argv[1])",
+		"expect": "finds its repository through symbolic links",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher knows the program of pi by heart",
+		"file": "bin/pi",
+		"find": "\t\tnamed = typeof bin === \"string\" ? bin : bin.pi;",
+		"replace": "\t\tnamed = \"dist/bundle/cli.js\";",
+		"expect": "runs the program the manifest of pi names for pi",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher reads the program of pi from a list alone",
+		"file": "bin/pi",
+		"find": "\t\tnamed = typeof bin === \"string\" ? bin : bin.pi;",
+		"replace": "\t\tnamed = bin.pi;",
+		"expect": "runs the program the manifest of pi names for pi",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher looks for the program of pi from the folder pi is started in",
+		"file": "bin/pi",
+		"find": "\tconst entry = path.resolve(path.dirname(manifest), named);",
+		"replace": "\tconst entry = path.resolve(named);",
+		"expect": "runs the program the manifest of pi names for pi",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher runs pi in a process it starts",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tconst { spawnSync } = await import(\"node:child_process\");\n\tprocess.exit(spawnSync(process.execPath, [entry, ...process.argv.slice(2)], { stdio: \"inherit\" }).status ?? 1);",
+		"expect": "runs pi in its own process, whose script stays the launcher",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher makes the program of pi the script of the process",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.argv[1] = entry;\n\tawait import(pathToFileURL(entry).href);",
+		"expect": "runs pi in its own process, whose script stays the launcher",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a subagent of a session started through the launcher is started on the program of pi",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.argv[1] = entry;\n\tawait import(pathToFileURL(entry).href);",
+		"expect": "starts a subagent as it was started itself",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "the launcher hands pi no empty argument",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.argv.splice(2, process.argv.length, ...process.argv.slice(2).filter(Boolean));\n\tawait import(pathToFileURL(entry).href);",
+		"expect": "hands pi its arguments unchanged",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher moves to its repository before it runs pi",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.chdir(root);\n\tawait import(pathToFileURL(entry).href);",
+		"expect": "hands pi the environment and the working directory it was started with",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher sets a variable of its own for pi",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.env.PI_CLAW_REPOSITORY = root;\n\tawait import(pathToFileURL(entry).href);",
+		"expect": "hands pi the environment and the working directory it was started with",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher hands node the program of pi as text put behind file://",
+		"file": "bin/pi",
+		"find": "\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tawait import(`file://${entry}`);",
+		"expect": "finds its repository in a folder whose name holds a blank and a line break",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher asks for a module the way a CommonJS module alone can",
+		"file": "bin/pi",
+		"find": "\tconst path = await import(\"node:path\");",
+		"replace": "\tconst path = require(\"node:path\");",
+		"expect": "runs whether node reads it as an ES module or as a CommonJS one",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher finds itself the way an ES module alone can",
+		"file": "bin/pi",
+		"find": "realpathSync(process.argv[1])",
+		"replace": "realpathSync(new URL(import.meta.url).pathname)",
+		"expect": "runs whether node reads it as an ES module or as a CommonJS one",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher has a line a shell runs before its first line of code",
+		"file": "bin/pi",
+		"find": "#!/usr/bin/env node\nvoid (async () => {\n",
+		"replace": "#!/usr/bin/env node\n// pi, as it is installed beside this file.\nvoid (async () => {\n",
+		"expect": "stops a shell that is handed it as a script at its first line of code",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher falls over without a word of its own when no pi is installed beside it",
+		"file": "bin/pi",
+		"find": "\t\tstop(`no pi is installed beside this launcher: ${shown(manifest)} cannot be read (${error.code}). ${setup}. A copy or a hard link of the launcher looks for pi where it lies: link to it with \\`ln -s\\`.`);",
+		"replace": "\t\tthrow error;",
+		"expect": "says in one line what it looked for and to run `task setup`, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher ends as a program that failed does when it finds no pi",
+		"file": "bin/pi",
+		"find": "\t\tprocess.exit(127);",
+		"replace": "\t\tprocess.exit(1);",
+		"expect": "says in one line what it looked for and to run `task setup`, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher shows a path as it is, the line breaks of a name on lines of their own",
+		"file": "bin/pi",
+		"find": "\tconst shown = (file) => JSON.stringify(file);",
+		"replace": "\tconst shown = (file) => file;",
+		"expect": "says in one line what it looked for and to run `task setup`, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher goes on with a manifest that names no program for pi",
+		"file": "bin/pi",
+		"find": "\tif (typeof named !== \"string\" || named === \"\") stop(`${shown(manifest)} names no program for pi. ${setup}.`);\n",
+		"replace": "",
+		"expect": "says what the manifest lacks, or which program it names is not there, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher falls over on a manifest that is no JSON",
+		"file": "bin/pi",
+		"find": "\t} catch {\n\t\tnamed = undefined;\n\t}\n",
+		"replace": "\t} catch (error) {\n\t\tthrow error;\n\t}\n",
+		"expect": "says what the manifest lacks, or which program it names is not there, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher hands node a program of pi that is not there",
+		"file": "bin/pi",
+		"find": "\tif (missing !== undefined) stop(`${shown(entry)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);\n",
+		"replace": "",
+		"expect": "says what the manifest lacks, or which program it names is not there, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher takes a folder for the program of pi",
+		"file": "bin/pi",
+		"find": "\t\tmissing = statSync(entry).isFile() ? undefined : \"no file\";",
+		"replace": "\t\tmissing = statSync(entry) ? undefined : \"no file\";",
+		"expect": "says what the manifest lacks, or which program it names is not there, and ends with 127",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the line of a shell that starts the pi under test leaves its arguments out",
+		"file": "test/pi-under-test.ts",
+		"find": "line: shellLine([LAUNCHER, ...args])",
+		"replace": "line: shellLine([LAUNCHER])",
+		"expect": "is started whole by what the definition gives",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a start of the pi under test leaves its arguments out",
+		"file": "test/pi-under-test.ts",
+		"find": "args: [...args], line:",
+		"replace": "args: [], line:",
+		"expect": "is started whole by what the definition gives",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a session of the suite is started by the pi the runner chooses when it is given none",
+		"file": "test/e2e/harness.ts",
+		"find": "\t\t\tcommand: pi.program,\n",
+		"replace": "",
+		"expect": "goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "a run of pi to its end is started by the pi of the repository, whatever the environment names",
+		"file": "test/e2e/harness.ts",
+		"find": "\tconst run = spawnSync(pi.program, pi.args, { cwd: sandbox.project,",
+		"replace": "\tconst run = spawnSync(path.join(REPO_ROOT, \"bin\", \"pi\"), pi.args, { cwd: sandbox.project,",
+		"expect": "goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "a run of pi to its end asks the definition for the launcher of an environment that names none",
+		"file": "test/e2e/harness.ts",
+		"find": "\tconst run = spawnSync(pi.program, pi.args, { cwd: sandbox.project,",
+		"replace": "\tconst run = spawnSync(piUnderTest({}), pi.args, { cwd: sandbox.project,",
+		"expect": "is the launcher the environment names for this file alone",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the switches of pi are read from a pi the test names by its path",
+		"file": "test/e2e/review.e2e.ts",
+		"find": "\t\tconst help = runToItsEnd([\"--help\"]);",
+		"replace": "\t\tconst asked = spawnSync(path.join(REPO_ROOT, \"bin\", \"pi\"), [\"--help\"], { encoding: \"utf8\" });\n\t\tconst help = { status: asked.status, output: asked.stdout };",
+		"expect": "is named in one place: every other text that names pi, alone or at the end of a path, is counted, and none is a program to start",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the egress check takes a pi that ended by itself for one that is still up",
+		"file": "scripts/egress.mjs",
+		"find": "\t\t\tresolve(`ended by itself after less than ${seconds} s (${signal === null ? `status ${code}` : signal})`);",
+		"replace": "\t\t\tresolve(undefined);",
+		"expect": "is not counted for a pi that ended by itself",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check goes on to the bare start when the interactive one did not come up",
+		"file": "scripts/egress.mjs",
+		"find": "if (interactive !== undefined) didNotComeUp(\"interactive\", interactive);\n",
+		"replace": "",
+		"expect": "is not counted for a pi that ended by itself",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "a pi that did not come up ends the egress check as a count does",
+		"file": "scripts/egress.mjs",
+		"find": "\tprocess.exit(DID_NOT_COME_UP);",
+		"replace": "\tprocess.exit(0);",
+		"expect": "is not counted for a pi that ended by itself",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check drops what a pi that did not come up wrote on its output",
+		"file": "scripts/egress.mjs",
+		"find": "Its output: ${tail(stdout)};",
+		"replace": "Its output: ${tail(\"\")};",
+		"expect": "is not counted for a pi that ended by itself",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check drops what a pi that did not come up wrote on its error output",
+		"file": "scripts/egress.mjs",
+		"find": "\t\tstderr += chunk;\n",
+		"replace": "",
+		"expect": "takes for the response of a bare start a record that is one",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check counts a bare start that answered nothing",
+		"file": "scripts/egress.mjs",
+		"find": "\tlet answered = answers === undefined;",
+		"replace": "\tlet answered = true;",
+		"expect": "is not counted for a bare start that leaves an RPC command without a response",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check gives a count when the bare start did not come up",
+		"file": "scripts/egress.mjs",
+		"find": "if (rpc !== undefined) didNotComeUp(\"bare RPC\", rpc);\n",
+		"replace": "",
+		"expect": "is not counted for a bare start that leaves an RPC command without a response",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check takes any record a bare start writes for the response to its command",
+		"file": "scripts/egress.mjs",
+		"find": "\treturn record.type === \"response\" && record.id === command.id && record.success === true;",
+		"replace": "\treturn true;",
+		"expect": "takes for the response of a bare start a record that is one",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check takes the response to another command for the response to its own",
+		"file": "scripts/egress.mjs",
+		"find": "\treturn record.type === \"response\" && record.id === command.id && record.success === true;",
+		"replace": "\treturn record.type === \"response\" && record.success === true;",
+		"expect": "takes for the response of a bare start a record that is one",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check takes a refusal of its command for a pi that came up",
+		"file": "scripts/egress.mjs",
+		"find": "\treturn record.type === \"response\" && record.id === command.id && record.success === true;",
+		"replace": "\treturn record.type === \"response\" && record.id === command.id;",
+		"expect": "takes for the response of a bare start a record that is one",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check takes a record that is no response for the response to its command",
+		"file": "scripts/egress.mjs",
+		"find": "\treturn record.type === \"response\" && record.id === command.id && record.success === true;",
+		"replace": "\treturn record.id === command.id && record.success === true;",
+		"expect": "takes for the response of a bare start a record that is one",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check falls over when a start cannot be made",
+		"file": "scripts/egress.mjs",
+		"find": "\t\tchild.once(\"error\", (error) => {\n\t\t\tclearTimeout(timer);\n\t\t\tresolve(`could not be started: ${error.message}`);\n\t\t});\n",
+		"replace": "",
+		"expect": "is not counted when a start cannot be made",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "a task starts whichever pi the PATH holds, with nothing behind its name",
+		"file": "Taskfile.yml",
+		"find": "      - '{{.PI}} mcp list || true'\n",
+		"replace": "      - '{{.PI}} mcp list || true'\n      - pi\n",
+		"expect": "start the pi of this repository, each one that starts a pi",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a task starts a pi named by another path",
+		"file": "Taskfile.yml",
+		"find": "      - '{{.PI}} list'",
+		"replace": "      - 'node_modules/.bin/pi list'",
+		"expect": "start the pi of this repository, each one that starts a pi",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the reading of the tasks sees a pi only when a word follows its name",
+		"file": "test/pi-under-test.test.ts",
+		"find": "\t\treturn /(?<![\\w.-])pi(?![\\w.-])/.test(rest);",
+		"replace": "\t\treturn /(?<![\\w./-])pi\\s+[-{a-z]/.test(rest);",
+		"expect": "are read for a pi named in any way a line of a shell has",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the tasks hand the path of the launcher to a shell as text it expands",
+		"file": "Taskfile.yml",
+		"find": "  PI: '{{shellQuote (printf \"%s/bin/pi\" .ROOT_DIR)}}'",
+		"replace": "  PI: '\"{{.ROOT_DIR}}/bin/pi\"'",
+		"expect": "start the launcher of a checkout whose path holds a blank, a substitution and a backquote",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "task dev hands the path of its agent directory to a shell as text it expands",
+		"file": "Taskfile.yml",
+		"find": "  DEV_AGENT_DIR: '{{shellQuote (printf \"%s/.scratch/agent\" .ROOT_DIR)}}'",
+		"replace": "  DEV_AGENT_DIR: '\"{{.ROOT_DIR}}/.scratch/agent\"'",
+		"expect": "start the launcher of a checkout whose path holds a blank, a substitution and a backquote",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a task names the checkout in a line of a shell, outside the two words made for it",
+		"file": "Taskfile.yml",
+		"find": "      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} node scripts/apply.ts",
+		"replace": "      - PI_CODING_AGENT_DIR=\"{{.ROOT_DIR}}/.scratch/agent\" node scripts/apply.ts",
+		"expect": "hand the path of the checkout to a shell as one word, never as text the shell expands",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the egress check runs outside the script of a run",
+		"file": "Taskfile.yml",
+		"find": "      - node scripts/scratch.mjs node scripts/egress.mjs {{.CLI_ARGS}}",
+		"replace": "      - node scripts/egress.mjs {{.CLI_ARGS}}",
+		"expect": "go through the script of a run, each of them",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "pi's tools are loaded for the tests with the agent directory of the environment",
+		"file": "test/fixtures/pi-package.ts",
+		"find": "import \"./own-agent-directory.ts\";\n",
+		"replace": "",
+		"expect": "has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the agent directory a test names for pi's tools is made and not named",
+		"file": "test/fixtures/own-agent-directory.ts",
+		"find": "process.env.PI_CODING_AGENT_DIR = mkdtempSync(",
+		"replace": "mkdtempSync(",
+		"expect": "has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the tools family loads pi's tools with the agent directory of the environment",
+		"file": "test/guarantee/tools/harness.ts",
+		"find": "} from \"../../fixtures/pi-package.ts\";",
+		"replace": "} from \"@earendil-works/pi-coding-agent\";",
+		"expect": "has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the tests of pi's grep load pi's tools with the agent directory of the environment",
+		"file": "test/grep-tool.test.ts",
+		"find": "import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, searchProgram } from \"./fixtures/pi-package.ts\";",
+		"replace": "import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition } from \"@earendil-works/pi-coding-agent\";\nimport { searchProgram } from \"./fixtures/pi-package.ts\";",
+		"expect": "has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a run of the tests finds no decoy for the name pi",
+		"file": "scripts/scratch.mjs",
+		"find": "\tchild = spawn(command, args, { stdio: \"inherit\", env: decoy.env, detached: true });",
+		"replace": "\tchild = spawn(command, args, { stdio: \"inherit\", env: scratch.env, detached: true });",
+		"expect": "is a decoy, in front of whatever the PATH holds",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the decoy for the name pi stands behind what the PATH of a run holds",
+		"file": "scripts/scratch.mjs",
+		"find": "PATH: [folder, ...behind].join(path.delimiter)",
+		"replace": "PATH: [...behind, folder].join(path.delimiter)",
+		"expect": "is a decoy, in front of whatever the PATH holds",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the decoy for the name pi ends as a program that worked",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\t\"exit 99\",\n",
+		"replace": "\t\t\t\"exit 0\",\n",
+		"expect": "is a decoy, in front of whatever the PATH holds",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the decoy for the name pi writes no start down",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\t`printf '%s\\\\n' \"pi $* (in $PWD)\" >> '${starts.replace(/'/g, \"'\\\\''\")}'`,\n",
+		"replace": "",
+		"expect": "is a decoy, in front of whatever the PATH holds",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the decoy for the name pi leaves an empty entry on the PATH of a run that had none",
+		"file": "scripts/scratch.mjs",
+		"find": "const behind = scratch.env.PATH ? [scratch.env.PATH] : [];",
+		"replace": "const behind = [scratch.env.PATH];",
+		"expect": "is the whole PATH of a run that had none",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a run in which pi was started by its name alone ends as its command did",
+		"file": "scripts/scratch.mjs",
+		"find": "process.exit(timedOut ? 124 : bare.length > 0 ? STARTED_A_BARE_PI : (code ?? (signal === null ? 0 : 1)));",
+		"replace": "process.exit(timedOut ? 124 : (code ?? (signal === null ? 0 : 1)));",
+		"expect": "is a decoy, in front of whatever the PATH holds",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a run that took away the file the decoy writes in started no pi",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\t\t\treturn [`(the file the decoy writes its starts in cannot be read: ${error.code})`];",
+		"replace": "\t\t\t\treturn [];",
+		"expect": "counts a run that took away what the decoy writes in as one that started it",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the starts of the decoy are read once the folder of the run is gone",
+		"file": "scripts/scratch.mjs",
+		"find": "\t\tconst bare = decoy.started();\n\t\tremoveScratch(scratch);\n",
+		"replace": "\t\tremoveScratch(scratch);\n\t\tconst bare = decoy.started();\n",
+		"expect": "leaves a run that started no pi the status of its command, and says nothing",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the launcher runs a program the manifest names outside pi's package",
+		"file": "bin/pi",
+		"find": "\tif (!entry.startsWith(`${path.dirname(manifest)}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which is no file of pi's package. ${setup}.`);\n",
+		"replace": "",
+		"expect": "runs a file of pi's package and no other"
+	},
+	{
+		"name": "the launcher reads whatever stands in the place of pi's manifest",
+		"file": "bin/pi",
+		"find": "\t\tif (!statSync(manifest).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);\n",
+		"replace": "",
+		"expect": "runs a file of pi's package and no other"
+	},
+	{
+		"name": "the egress check counts a start on a terminal that drew no interface",
+		"file": "scripts/egress.mjs",
+		"find": "const drew = draws === undefined || stdout.includes(draws);",
+		"replace": "const drew = true;",
+		"expect": "is not counted for a start on a terminal that draws no interface",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
 	}
 ]

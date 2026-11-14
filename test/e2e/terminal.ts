@@ -6,7 +6,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { PI_UNDER_TEST, shellLine } from "../pi-under-test.ts";
+import { piStart } from "../pi-under-test.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
 
 export interface Terminal {
@@ -44,7 +44,7 @@ export async function startTerminal(options: SandboxOptions & { columns: number;
 	const runner = path.join(root, "run-pi.sh");
 	writeFileSync(
 		runner,
-		["export LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color", `cd ${quoted(sandbox.project)}`, `exec ${shellLine(PI_UNDER_TEST)} --model fake/main --no-session 2>${quoted(path.join(root, "stderr.txt"))}`].join("\n"),
+		["export LANG=C.UTF-8 LC_ALL=C.UTF-8 TERM=xterm-256color", `cd ${quoted(sandbox.project)}`, `exec ${piStart(["--model", "fake/main", "--no-session"]).line} 2>${quoted(path.join(root, "stderr.txt"))}`].join("\n"),
 	);
 	const tmux = (...args: string[]): string => execFileSync("tmux", ["-S", path.join(root, "tmux.sock"), "-f", "/dev/null", ...args], { encoding: "utf8", env: sandbox.env });
 	tmux("new-session", "-d", "-s", "pi", "-x", String(options.columns), "-y", String(options.rows), `bash ${quoted(runner)}`);

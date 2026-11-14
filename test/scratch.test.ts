@@ -1,14 +1,16 @@
 /**
  * The temporary directory a run of the tests is given, and its removal: only the folder made
  * for a run is ever removed, and nothing outside it is changed, whatever the run left behind.
+ * And the decoy a run finds for the name `pi`: a run in which it was started fails, whatever
+ * its command made of it; the tasks that run the tests go through the script that gives both.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { makeScratch, removeScratch, type Scratch } from "../scripts/scratch.mjs";
+import { decoyPi, makeScratch, removeScratch, type Scratch, STARTED_A_BARE_PI } from "../scripts/scratch.mjs";
 
 const script = path.join(import.meta.dirname, "../scripts/scratch.mjs");
 /** A folder outside any run, with folders whose modes a removal must leave alone. */
@@ -251,5 +253,68 @@ describe("the temporary directory of a run", () => {
 		assert.equal(run.status, 124);
 		assert.ok(Date.now() - started < 10_000, `${Date.now() - started} ms`);
 		assert.equal(existsSync(run.stdout.trim()), false);
+	});
+});
+
+describe("the name pi during a run", () => {
+	/** A folder that holds a program of that name which answers and succeeds, as the PATH of a machine may. */
+	const withAPi = (): string => {
+		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-a-pi-on-the-path-"));
+		writeFileSync(path.join(folder, "pi"), "#!/bin/sh\necho 'the pi of the PATH answered'\n");
+		chmodSync(path.join(folder, "pi"), 0o755);
+		return folder;
+	};
+	const run = (command: string) => spawnSync(process.execPath, [script, "sh", "-c", command], { encoding: "utf8", env: { ...process.env, PATH: `${withAPi()}${path.delimiter}${process.env.PATH}` } });
+
+	it("is a decoy, in front of whatever the PATH holds: it writes its start down and fails, and the run ends with a status of its own and says each start", () => {
+		// The command does not care how its pi ended, and ends well.
+		const started = run('pi --version; echo "the first ended with $?"; cd / && pi --mode rpc "a b" >/dev/null 2>&1; true');
+		assert.equal(started.stdout, "the first ended with 99\n");
+		assert.equal(started.status, STARTED_A_BARE_PI);
+		assert.match(started.stderr, /^pi was started by its name alone during this run, 2 times: /m);
+		assert.match(started.stderr, new RegExp(`^  pi --version \\(in ${process.cwd().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\)\n  pi --mode rpc a b \\(in /\\)$`, "m"));
+	});
+
+	it("leaves a run that started no pi the status of its command, and says nothing", () => {
+		const quiet = run("exit 7");
+		assert.deepEqual([quiet.status, quiet.stdout, quiet.stderr], [7, "", ""]);
+	});
+
+	it("counts a run that took away what the decoy writes in as one that started it", () => {
+		const scratch = makeScratch();
+		try {
+			const decoy = decoyPi(scratch);
+			// The file the decoy made a moment ago, in the folder this test made for a run.
+			unlinkSync(path.join(scratch.folder, "pi-claw-bare-pi", "starts"));
+			assert.deepEqual(decoy.started(), ["(the file the decoy writes its starts in cannot be read: ENOENT)"]);
+		} finally {
+			removeScratch(scratch);
+		}
+	});
+
+	it("is the whole PATH of a run that had none: no empty entry stands behind it, which a shell reads as the working directory", () => {
+		const scratch = makeScratch();
+		try {
+			const { PATH: _none, ...without } = scratch.env;
+			const decoy = decoyPi({ ...scratch, env: without });
+			assert.equal(decoy.env.PATH, decoy.env.PI_CLAW_BARE_PI_DECOY);
+			assert.equal(decoy.env.PATH, path.join(scratch.folder, "pi-claw-bare-pi"));
+			assert.deepEqual(decoy.started(), []);
+		} finally {
+			removeScratch(scratch);
+		}
+	});
+});
+
+describe("the tasks that run the tests, or a check that starts a pi,", () => {
+	it("go through the script of a run, each of them: the run has a folder of its own and the decoy", () => {
+		const commands = readFileSync(path.join(import.meta.dirname, "../Taskfile.yml"), "utf8")
+			.split("\n")
+			.filter((line) => /^\s+- /.test(line))
+			.map((line) => line.replace(/^\s+- /, ""));
+		// What runs tests, generated lines, sessions, or pi behind a proxy.
+		const runs = commands.filter((command) => /node\b.* --test\b|test\/guarantee\/run\.ts|test\/real\/sessions\.ts|scripts\/egress\.mjs/.test(command));
+		assert.equal(runs.length, 6, `the tasks that run the tests were not found: ${JSON.stringify(runs)}`);
+		for (const command of runs) assert.ok(command.startsWith("node scripts/scratch.mjs node "), command);
 	});
 });

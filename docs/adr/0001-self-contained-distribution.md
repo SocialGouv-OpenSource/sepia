@@ -64,8 +64,12 @@ What shapes the options:
 
 ## Decision
 
-- **A1.** One pin, one pi for the gate and for the user's shell. The tests take the pi they
-  start from one definition; no test or script starts a bare `pi`.
+- **A1.** One pin, one pi for the gate and for the user's shell. `bin/pi` is a node script:
+  it reads in the manifest of pi's npm package which program is `pi` and runs it in its own
+  process, of which it stays the script. A subagent, which this package starts as node on
+  that script, passes through the launcher again, and a shell handed the file stops at its
+  first line of code. The tests take the pi they start from one definition; no test or script starts a bare
+  `pi`, which each run of the tests holds by a decoy for that name first on its PATH.
 - **B1.** The embedded engine is the one the gate certifies. The carrier's words are
   `--pi=embedded|system` as its first argument and `self …`. The package is given to pi by
   `-e`; a path into the store is never persisted. `PI_OFFLINE` is set before pi starts.
@@ -77,6 +81,10 @@ What shapes the options:
   the answer of a name on the PATH asked beforehand.
 - **ripgrep and fd come from devbox**, pinned, and go into the payload at the same versions:
   they are the two programs pi needs at run time, and today they are another tool's copies.
+  pi takes them from `<agent directory>/bin` before the PATH when that folder holds them, and
+  downloads them there when the PATH holds none: devbox's are the ones a session runs as long
+  as its agent directory holds neither. The tests name an agent directory of their own before
+  pi loads.
 - **C1.** A thin web UI written here: a `node:http` server and a page (the conversation, the
   composer, the list of threads, the dialogs), one `pi --mode rpc` child per thread, held to
   the same proof as a subagent. It listens on the loopback alone, with a token for each launch
@@ -114,9 +122,13 @@ repository for a manifest.
 
 ## Consequences
 
-- `task update` becomes a bump of the pin. pi no longer updates itself for this repository.
-- A second gate, `task check:standalone`, runs the suites through the carrier. The guides
-  call the binary verified only after it.
+- `task update` is replaced by two tasks: `task pin -- <version>` bumps the pin, and
+  `task update:models` refreshes the model catalogs of the providers that have credentials.
+  pi no longer updates itself for this repository.
+- A second gate, `task check:standalone`, runs the suites through the carrier, in a place
+  where the pi of the checkout cannot be reached: a test that starts the pinned pi by a path
+  of its own then fails, where the decoy of a run sees only the name `pi`. The guides call
+  the binary verified only after it.
 - Go enters the repository and devbox. The mutation runner covers it.
 - The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
   with a data directory that allows execution.

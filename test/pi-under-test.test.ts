@@ -1,69 +1,106 @@
 /**
  * The pi of this repository and the pi the tests start: `bin/pi` held to the version
- * package.json pins and to what it is started with, the one definition of the pi under test,
- * and the sources read for a pi started any other way.
+ * package.json pins and to how it starts pi, the one definition of the pi under test, what
+ * devbox gives for the names `pi`, `rg` and `fd`, and the sources and the tasks read for a pi
+ * started any other way.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { PI_UNDER_TEST, piUnderTest, REPO_PI, REPO_ROOT, shellLine } from "./pi-under-test.ts";
+import { searchProgram } from "./fixtures/pi-package.ts";
+import { piStart, piUnderTest, REPO_ROOT, shellLine } from "./pi-under-test.ts";
 
+/** The launcher of this repository, found by this file itself: the definition hands it to no one. */
+const REPO_PI = path.join(realpathSync(new URL("..", import.meta.url).pathname), "bin", "pi");
 /** `bin/pi`, from the root of a repository. */
 const LAUNCHER = path.relative(REPO_ROOT, REPO_PI);
 /** Where npm puts the package of pi under a root. */
 const PI_PACKAGE = path.join("node_modules", "@earendil-works", "pi-coding-agent");
-/** The program the manifest of the pinned pi names: what `bin/pi` is to start. */
-const ENTRY = (JSON.parse(readFileSync(path.join(REPO_ROOT, PI_PACKAGE, "package.json"), "utf8")) as { bin: Record<string, string> }).bin[path.basename(REPO_PI)];
+/** The program the manifest of the pinned pi names for `pi`. */
+const PINNED_ENTRY = (JSON.parse(readFileSync(path.join(REPO_ROOT, PI_PACKAGE, "package.json"), "utf8")) as { bin: Record<string, string> }).bin[path.basename(REPO_PI)];
 
 /** What the entry of a repository made for a test saw of its start. */
 interface Seen {
-	args: string[];
+	entry: string;
 	script: string;
+	args: string[];
 	cwd: string;
 	env: Record<string, string>;
+	pid: number;
 }
 
-const SAYS_WHAT_IT_SAW = "process.stdout.write(JSON.stringify({ args: process.argv.slice(2), script: process.argv[1], cwd: process.cwd(), env: process.env }));\n";
+const SAYS_WHAT_IT_SAW =
+	'import { fileURLToPath } from "node:url";\nprocess.stdout.write(JSON.stringify({ entry: fileURLToPath(import.meta.url), script: process.argv[1], args: process.argv.slice(2), cwd: process.cwd(), env: process.env, pid: process.pid }));\n';
+
+interface Made {
+	base: string;
+	root: string;
+	pi: string;
+	manifest: string;
+	entry: string;
+	elsewhere: string;
+}
 
 /**
- * A repository made for a test under a folder of its own: a copy of `bin/pi`, and in the
- * place of pi's bundle a script that says what it was started with. Another script stands
- * where the package keeps a program its manifest does not name.
+ * A repository made for a test under a folder of its own: a copy of `bin/pi`, and in the place
+ * of pi's package a manifest that names, for `pi`, a script that says what it was started
+ * with. The script lies elsewhere than the entry of the pinned pi, where another one stands
+ * for a file an older install left. `kind` is how the package.json of the repository has node
+ * read the launcher; without it nothing around the launcher says. With `installed` false there
+ * is no package of pi at all.
  */
-function repository(name: string, bundle = true): { base: string; root: string; pi: string; entry: string; elsewhere: string } {
+function repository(name: string, options: { bin?: unknown; kind?: "module" | "commonjs"; installed?: boolean } = {}): Made {
 	const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-launcher-")));
 	const root = path.join(base, name);
-	const entry = path.join(root, PI_PACKAGE, ENTRY);
+	const manifest = path.join(root, PI_PACKAGE, "package.json");
+	const entry = path.join(root, PI_PACKAGE, "main", "pi.js");
+	const left = path.join(root, PI_PACKAGE, PINNED_ENTRY);
 	const pi = path.join(root, LAUNCHER);
 	const elsewhere = path.join(base, "elsewhere");
-	for (const folder of [path.dirname(pi), path.dirname(entry), elsewhere]) mkdirSync(folder, { recursive: true });
+	for (const folder of [path.dirname(pi), elsewhere]) mkdirSync(folder, { recursive: true });
 	copyFileSync(REPO_PI, pi);
-	if (bundle) writeFileSync(entry, SAYS_WHAT_IT_SAW);
-	writeFileSync(path.join(root, PI_PACKAGE, "dist", "cli.js"), 'process.stdout.write("a program the manifest does not name");\n');
-	return { base, root, pi, entry, elsewhere };
+	if (options.kind !== undefined) writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: options.kind }));
+	if (options.installed === false) return { base, root, pi, manifest, entry, elsewhere };
+	for (const folder of [path.dirname(entry), path.dirname(left)]) mkdirSync(folder, { recursive: true });
+	writeFileSync(manifest, JSON.stringify({ type: "module", bin: options.bin === undefined ? { [path.basename(REPO_PI)]: "main/pi.js" } : options.bin }));
+	writeFileSync(entry, SAYS_WHAT_IT_SAW);
+	writeFileSync(left, 'process.stdout.write("a file an older install left");\n');
+	return { base, root, pi, manifest, entry, elsewhere };
 }
 
-function start(program: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): { status: number | null; stdout: string; stderr: string; seen: Seen | undefined } {
+interface Started {
+	status: number | null;
+	pid: number;
+	stdout: string;
+	stderr: string;
+	seen: Seen | undefined;
+}
+
+function start(program: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): Started {
 	const run = spawnSync(program, args, { cwd: options.cwd, env: options.env ?? process.env, encoding: "utf8", timeout: 30_000, killSignal: "SIGKILL" });
 	let seen: Seen | undefined;
 	try {
 		seen = JSON.parse(run.stdout) as Seen;
 	} catch {
+		// What was printed is no start of the entry: the test reads it as it is.
 		seen = undefined;
 	}
-	return { status: run.status, stdout: run.stdout, stderr: `${run.stderr}${run.error ? String(run.error) : ""}`, seen };
+	return { status: run.status, pid: run.pid, stdout: run.stdout, stderr: `${run.stderr}${run.error ? String(run.error) : ""}`, seen };
 }
 
 /** The entry a start reached, or what the start said instead. */
-function reached(run: ReturnType<typeof start>): string {
-	return run.status === 0 && run.seen ? run.seen.script : `status ${run.status}: ${run.stdout}${run.stderr}`;
+function reached(run: Started): string {
+	return run.status === 0 && run.seen ? run.seen.entry : `status ${run.status}: ${run.stdout}${run.stderr}`;
 }
 
 /** A name with a blank and a line break in it, as a folder may have. */
 const HOSTILE_NAME = "re po\nsitory";
+
+/** What the launcher says when a file it looks for is not there, for a root. */
+const setUp = (root: string): string => `If ${JSON.stringify(root)} is the pi-claw repository, run \`task setup\` in it`;
 
 describe("bin/pi, the pi of this repository,", () => {
 	it("answers the version of pi that package.json pins, and so does the pi under test", () => {
@@ -72,24 +109,39 @@ describe("bin/pi, the pi of this repository,", () => {
 		// An agent directory and a folder of the test's own: nothing of the user's is read.
 		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-version-"));
 		const env = { ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: place };
-		for (const [program, args] of new Map<string, string[]>([[REPO_PI, []], [PI_UNDER_TEST.command, PI_UNDER_TEST.args]])) {
-			const run = spawnSync(program, [...args, "--version"], { cwd: place, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000, killSignal: "SIGKILL" });
+		const underTest = piStart(["--version"]);
+		for (const [program, args] of [[REPO_PI, ["--version"]], [underTest.program, underTest.args]] as const) {
+			const run = spawnSync(program, args, { cwd: place, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000, killSignal: "SIGKILL" });
 			assert.equal(`${run.status}: ${run.stdout.trim()}${run.stderr}`, `0: ${pinned}`, `${program} --version`);
 		}
 	});
 
-	it("runs the program the manifest of the pinned pi names, whatever else the package holds", () => {
-		const made = repository("plain");
-		assert.equal(ENTRY, "dist/bundle/cli.js", "the manifest of pi names another program: bin/pi and its hint follow it");
-		assert.equal(reached(start(made.pi, [], { cwd: made.elsewhere })), made.entry);
+	it("runs the program the manifest of pi names for pi, as an entry of a list or alone, and not a file left where the pinned pi keeps its own", () => {
+		assert.notEqual(PINNED_ENTRY, "main/pi.js");
+		const listed = repository("plain");
+		assert.equal(reached(start(listed.pi, [], { cwd: listed.elsewhere })), listed.entry);
+		const alone = repository("plain", { bin: "./main/pi.js" });
+		assert.equal(reached(start(alone.pi, [], { cwd: alone.elsewhere })), alone.entry);
 	});
 
-	it("hands pi its arguments unchanged: what looks like an option of node or of sh, a blank, a pattern, a substitution, an empty word", () => {
+	it("runs pi in its own process, whose script stays the launcher: a subagent, started as node on that script, comes through the launcher again", () => {
+		const made = repository("plain");
+		const run = start(made.pi, ["one"], { cwd: made.elsewhere });
+		assert.equal(reached(run), made.entry);
+		assert.equal(run.seen?.pid, run.pid, "pi runs in a process the launcher started");
+		assert.equal(run.seen?.script, made.pi);
+		// What extensions/subagents/runner.ts starts: the runtime of the process on its script.
+		const again = start(process.execPath, [run.seen?.script as string, "--mode", "rpc"], { cwd: made.elsewhere });
+		assert.equal(reached(again), made.entry);
+		assert.deepEqual([again.seen?.script, again.seen?.args], [made.pi, ["--mode", "rpc"]]);
+	});
+
+	it("hands pi its arguments unchanged: what looks like an option of node, a blank, a line break, a pattern, a substitution, an empty word", () => {
 		const made = repository("plain");
 		writeFileSync(path.join(made.elsewhere, "a file a pattern would name"), "");
 		for (const args of [
 			["--version"],
-			["--eval", "process.exit(3)", "-e", "-p", "--", "-c", "-"],
+			["--eval", "process.exit(3)", "-e", "-p", "--", "-c", "-", "--inspect"],
 			["", "a b", "  two  blanks ", "line\nbreak", "tab\there"],
 			["*", "?", "[a-z]*", "~", "$HOME", "$(touch planted)", "`touch planted`", "'", '"', "\\", "a;b", "a|b", "a&b", "!x", "#x"],
 			[],
@@ -100,17 +152,14 @@ describe("bin/pi, the pi of this repository,", () => {
 		assert.deepEqual(readdirSync(made.elsewhere), ["a file a pattern would name"]);
 	});
 
-	it("hands pi the environment and the working directory it was started with: no name of its own is set, and it goes nowhere", () => {
+	it("hands pi the environment and the working directory it was started with: it sets nothing and goes nowhere", () => {
 		const made = repository("plain");
-		// Names the launcher's own text uses, and values a shell would change if it read them.
-		const given = { PATH: process.env.PATH ?? "", self: "kept", target: "kept", entry: "kept", pi_entry: "kept", CDPATH: path.join(made.base, "nowhere"), ENV: path.join(made.base, "no-such-profile"), VALUE: "a b\n* $HOME" };
+		// A PATH that holds node and nothing else: what a failure prints is no PATH of the machine.
+		const given = { PATH: path.dirname(process.execPath), root: "kept", entry: "kept", PI_CODING_AGENT_DIR: path.join(made.base, "an agent directory"), VALUE: "a b\n* $HOME" };
 		const run = start(made.pi, [], { cwd: made.elsewhere, env: given });
 		assert.equal(run.status, 0, run.stderr);
-		const seen = run.seen as Seen;
-		assert.deepEqual(Object.fromEntries(Object.keys(given).map((name) => [name, seen.env[name]])), given);
-		// What a shell sets by itself when it starts is the shell's, not this file's.
-		assert.deepEqual(Object.keys(seen.env).filter((name) => !(name in given) && !["PWD", "OLDPWD", "SHLVL", "_"].includes(name)), []);
-		assert.equal(seen.cwd, made.elsewhere);
+		assert.deepEqual(run.seen?.env, given);
+		assert.equal(run.seen?.cwd, made.elsewhere);
 	});
 
 	it("finds its repository in a folder whose name holds a blank and a line break", () => {
@@ -120,81 +169,111 @@ describe("bin/pi, the pi of this repository,", () => {
 		assert.deepEqual(run.seen?.args, ["a b"]);
 	});
 
-	it("finds its repository through a link to it, written from the folder of the link", () => {
+	it("finds its repository through symbolic links: written from the folder of the link, written from the root, a chain, a name that ends with a line break, a link in the place of its directory", () => {
 		const made = repository(HOSTILE_NAME);
 		// Deeper than the folder pi is started in: the same text read from there leads nowhere.
-		const link = path.join(made.base, "links", "deeper", "relative");
-		mkdirSync(path.dirname(link), { recursive: true });
-		symlinkSync(path.relative(path.dirname(link), made.pi), link);
-		assert.equal(reached(start(link, [], { cwd: made.elsewhere })), made.entry);
-	});
-
-	it("finds its repository through a link to it, written from the root", () => {
-		const made = repository(HOSTILE_NAME);
-		const link = path.join(made.base, "absolute");
-		symlinkSync(made.pi, link);
-		assert.equal(reached(start(link, [], { cwd: made.elsewhere })), made.entry);
-	});
-
-	it("finds its repository through a link to a link whose name ends with a line break", () => {
-		const made = repository("plain");
+		const relative = path.join(made.base, "links", "deeper", "relative");
+		mkdirSync(path.dirname(relative), { recursive: true });
+		symlinkSync(path.relative(path.dirname(relative), made.pi), relative);
+		const absolute = path.join(made.base, "absolute");
+		symlinkSync(made.pi, absolute);
 		const second = path.join(made.base, "second\n");
-		symlinkSync(made.pi, second);
+		symlinkSync(path.basename(absolute), second);
 		const first = path.join(made.base, "first");
 		symlinkSync(path.basename(second), first);
-		assert.equal(reached(start(first, [], { cwd: made.elsewhere })), made.entry);
-	});
-
-	it("finds its repository through a link in the place of its directory", () => {
-		const made = repository("plain");
 		const tools = path.join(made.base, "tools");
 		symlinkSync(path.dirname(made.pi), tools);
-		assert.equal(reached(start(path.join(tools, path.basename(made.pi)), [], { cwd: made.elsewhere })), made.entry);
+		for (const link of [relative, absolute, first, path.join(tools, path.basename(made.pi))]) {
+			const run = start(link, [], { cwd: made.elsewhere });
+			assert.equal(reached(run), made.entry, link);
+			// The script of the process is the link: a subagent comes through it again.
+			assert.equal(run.seen?.script, link);
+			assert.equal(reached(start(process.execPath, [link], { cwd: made.elsewhere })), made.entry, `node on ${link}`);
+		}
 	});
 
-	it("finds its repository when it is started by a relative path, whatever CDPATH holds, and by its name alone", () => {
+	it("finds its repository when it is started by a relative path, and by its name through the PATH", () => {
 		const made = repository("plain");
-		// A repository that CDPATH leads to, with a directory of the same name.
-		const decoy = repository("decoy");
-		const env = { ...process.env, CDPATH: decoy.root };
-		assert.equal(reached(start(LAUNCHER, [], { cwd: made.root, env })), made.entry);
-		assert.equal(reached(start("sh", [path.basename(made.pi)], { cwd: path.dirname(made.pi), env })), made.entry);
+		assert.equal(reached(start(LAUNCHER, [], { cwd: made.root })), made.entry);
+		assert.equal(reached(start(`./${path.basename(made.pi)}`, [], { cwd: path.dirname(made.pi) })), made.entry);
+		const byName = start(path.basename(made.pi), [], { cwd: made.elsewhere, env: { ...process.env, PATH: `${path.dirname(made.pi)}${path.delimiter}${process.env.PATH}` } });
+		assert.equal(reached(byName), made.entry);
 	});
 
-	it("finds its repository when it is started by a path that begins with a dash", () => {
-		const made = repository("-x");
-		assert.equal(reached(start(path.join(path.basename(made.root), LAUNCHER), [], { cwd: made.base })), made.entry);
+	it("runs whether node reads it as an ES module or as a CommonJS one, by the package.json around it or by none", () => {
+		for (const kind of ["module", "commonjs", undefined] as const) {
+			const made = repository("plain", { kind });
+			assert.equal(reached(start(made.pi, [], { cwd: made.elsewhere })), made.entry, String(kind));
+			assert.equal(reached(start(process.execPath, [made.pi], { cwd: made.elsewhere })), made.entry, `node on it, ${kind}`);
+		}
 	});
 
-	it("says that a link to it cannot be read, and starts nothing, when the PATH holds no readlink", () => {
+	it("stops a shell that is handed it as a script at its first line of code: no word of it is run", () => {
 		const made = repository("plain");
-		const link = path.join(made.base, "link");
-		symlinkSync(made.pi, link);
-		// A PATH that holds node and nothing else.
-		const only = path.join(made.base, "only-node");
-		mkdirSync(only);
-		symlinkSync(process.execPath, path.join(only, "node"));
-		const run = start(link, [], { cwd: made.elsewhere, env: { PATH: only } });
-		assert.equal(`${run.status}: ${run.stdout}`, "127: ", run.stderr);
-		assert.ok(run.stderr.includes(`pi: the link ${link} cannot be read\n`), run.stderr);
-		assert.equal(reached(start(made.pi, [], { cwd: made.elsewhere, env: { PATH: only } })), made.entry);
+		// Messages in one language, whatever the machine speaks.
+		const env = { ...process.env, LC_ALL: "C", LANG: "C" };
+		for (const shell of ["sh", "bash"]) {
+			// By its name alone, as a shell finds it on the PATH, and by its path.
+			for (const [name, cwd] of [[path.basename(made.pi), path.dirname(made.pi)], [made.pi, made.elsewhere]]) {
+				const run = start(shell, [name, "--version"], { cwd, env });
+				assert.equal(`${run.status}: ${run.stdout}`, "2: ", `${shell} ${name}: ${run.stderr}`);
+				assert.match(run.stderr.split("\n")[0], /:(?: line)? 2: .*syntax error/i, `${shell} ${name}`);
+			}
+		}
 	});
 
-	it("takes no other folder for its repository when the one it is started from cannot be entered: not the one pi is started in", () => {
-		// Started in a repository that holds a pi, by a path that leads nowhere.
-		const made = repository("plain");
-		const nowhere = path.join(made.base, "no such folder", LAUNCHER);
-		const run = start("sh", ["-c", readFileSync(REPO_PI, "utf8"), nowhere], { cwd: made.root });
-		assert.equal(`${run.status}: ${run.stdout}`, "127: ", run.stderr);
-		assert.ok(run.stderr.includes(`pi: the repository of ${nowhere} cannot be entered\n`), run.stderr);
-	});
-
-	it("says in one line to run `task setup` and ends with 127 when pi is not installed in its repository", () => {
-		const made = repository("plain", false);
+	it("says in one line what it looked for and to run `task setup`, and ends with 127, when no pi is installed beside it: in its repository, and beside a hard link of it", () => {
+		const expected = (root: string): string =>
+			`pi: no pi is installed beside this launcher: ${JSON.stringify(path.join(root, PI_PACKAGE, "package.json"))} cannot be read (ENOENT). ${setUp(root)}. A copy or a hard link of the launcher looks for pi where it lies: link to it with \`ln -s\`.\n`;
+		const made = repository(HOSTILE_NAME, { installed: false });
 		const run = start(made.pi, ["--version"], { cwd: made.elsewhere });
-		assert.equal(run.status, 127, run.stdout + run.stderr);
-		assert.equal(run.stdout, "");
-		assert.equal(run.stderr, `pi: pi is not installed in this repository (no ${path.join(PI_PACKAGE, ENTRY)}): run \`task setup\` in ${made.root}\n`);
+		assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", expected(made.root)]);
+		assert.equal(run.stderr.split("\n").length, 2, "one line, whatever the path holds");
+		// A hard link of the launcher of a repository where pi is installed, in another folder:
+		// a file of that folder, which looks for a pi there.
+		const full = repository("plain");
+		const other = path.join(full.base, "other", LAUNCHER);
+		mkdirSync(path.dirname(other), { recursive: true });
+		linkSync(full.pi, other);
+		const beside = start(other, ["--version"], { cwd: full.elsewhere });
+		assert.deepEqual([beside.status, beside.stdout, beside.stderr], [127, "", expected(path.join(full.base, "other"))]);
+	});
+
+	it("says what the manifest lacks, or which program it names is not there, and ends with 127", () => {
+		for (const bin of [{ other: "main/pi.js" }, undefined, 7, ""]) {
+			const made = repository("plain", { bin: bin === undefined ? null : bin });
+			const run = start(made.pi, [], { cwd: made.elsewhere });
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(made.manifest)} names no program for pi. ${setUp(made.root)}.\n`], JSON.stringify(bin));
+		}
+		const unreadable = repository("plain");
+		writeFileSync(unreadable.manifest, '{"bin":');
+		assert.deepEqual(
+			[start(unreadable.pi, [], { cwd: unreadable.elsewhere }).status, start(unreadable.pi, [], { cwd: unreadable.elsewhere }).stderr],
+			[127, `pi: ${JSON.stringify(unreadable.manifest)} names no program for pi. ${setUp(unreadable.root)}.\n`],
+		);
+		for (const [named, reason] of [["gone/pi.js", "ENOENT"], ["main", "no file"]]) {
+			const made = repository("plain", { bin: { [path.basename(REPO_PI)]: named } });
+			const run = start(made.pi, [], { cwd: made.elsewhere });
+			const entry = path.join(made.root, PI_PACKAGE, named);
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(entry)}, the program ${JSON.stringify(made.manifest)} names for pi, cannot be run (${reason}). ${setUp(made.root)}.\n`], named);
+		}
+	});
+
+	it("runs a file of pi's package and no other, and reads a file for its manifest and nothing else: a program named outside the package, a pipe in the place of the manifest, end with 127", () => {
+		// Each name leads to a script that would say it ran: in the repository, above it, by an absolute path.
+		for (const named of ["../../../outside.mjs", "../../../../above.mjs", (made: Made) => path.join(made.elsewhere, "absolute.mjs")]) {
+			const made = repository("plain");
+			const name = typeof named === "string" ? named : named(made);
+			writeFileSync(made.manifest, JSON.stringify({ type: "module", bin: { [path.basename(REPO_PI)]: name } }));
+			writeFileSync(path.resolve(path.dirname(made.manifest), name), 'process.stdout.write("a file outside the package ran");\n');
+			const run = start(made.pi, [], { cwd: made.elsewhere });
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(made.manifest)} names for pi ${JSON.stringify(name)}, which is no file of pi's package. ${setUp(made.root)}.\n`], name);
+		}
+		const piped = repository("plain");
+		unlinkSync(piped.manifest);
+		assert.equal(spawnSync("mkfifo", [piped.manifest]).status, 0);
+		const run = start(piped.pi, [], { cwd: piped.elsewhere });
+		assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(piped.manifest)} is no file. ${setUp(piped.root)}.\n`]);
 	});
 });
 
@@ -209,12 +288,12 @@ describe("the pi under test", () => {
 	};
 
 	it("is the pi of this repository, through bin/pi, when the environment names none", () => {
-		assert.deepEqual(piUnderTest({}), { command: path.join(realpathSync(new URL("..", import.meta.url).pathname), "bin", "pi"), args: [] });
+		assert.equal(piUnderTest({}), REPO_PI);
 	});
 
 	it("is the launcher PI_CLAW_PI_UNDER_TEST names", () => {
 		const named = launcher("another launcher");
-		assert.deepEqual(piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), { command: named, args: [] });
+		assert.equal(piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), named);
 	});
 
 	it("is never a name the PATH would resolve: a launcher is named by an absolute path", () => {
@@ -238,9 +317,16 @@ describe("the pi under test", () => {
 		assert.throws(() => piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), /which this user may not run: no pi is started in its place/);
 	});
 
-	it("is one line of a shell that starts it, whatever its path holds", () => {
+	it("is started whole by what the definition gives: the program, its arguments, and one line of a shell that starts the same", () => {
+		const args = ["--mode", "rpc", "a b", "c'd"];
+		const pi = piStart(args);
+		assert.deepEqual([pi.program, pi.args], [piUnderTest(), args]);
+		assert.equal(pi.line, shellLine([pi.program, ...args]));
+	});
+
+	it("is one line of a shell, whatever the path of its launcher holds", () => {
 		const named = launcher("it's a 'launcher' $HOME *");
-		const run = spawnSync("sh", ["-c", `${shellLine({ command: named, args: ["a b", "c'd"] })} last`], { encoding: "utf8", cwd: place });
+		const run = spawnSync("sh", ["-c", `${shellLine([named, "a b", "c'd"])} last`], { encoding: "utf8", cwd: place });
 		assert.equal(`${run.status}: ${run.stdout}${run.stderr}`, "0: a b\nc'd\nlast\n");
 	});
 });
@@ -265,13 +351,38 @@ describe("devbox", () => {
 
 	// What devbox makes of its configuration shows only inside it, for this very checkout.
 	const inside = process.env.DEVBOX_PROJECT_ROOT !== undefined && realpathSync(process.env.DEVBOX_PROJECT_ROOT) === REPO_ROOT;
-	it("gives the pi of this repository for the name alone, and its own ripgrep and fd at the versions pinned", { skip: inside ? false : "not started by devbox in this checkout" }, () => {
-		const found = (program: string): string => spawnSync("sh", ["-c", 'command -v "$1"', "sh", program], { encoding: "utf8" }).stdout.trim();
+	it("gives the pi of this repository for the name alone, and its own ripgrep and fd at the versions pinned, which are the ones pi's grep and find start", { skip: inside ? false : "not started by devbox in this checkout" }, () => {
+		// A run of the tests puts a decoy for the name in front (scripts/scratch.mjs): what devbox gives is behind it.
+		const behindTheDecoy = (process.env.PATH ?? "").split(path.delimiter).filter((entry) => entry !== process.env.PI_CLAW_BARE_PI_DECOY).join(path.delimiter);
+		const found = (program: string): string => spawnSync("sh", ["-c", 'command -v "$1"', "sh", program], { encoding: "utf8", env: { ...process.env, PATH: behindTheDecoy } }).stdout.trim();
 		assert.equal(found(path.basename(REPO_PI)), REPO_PI);
-		for (const [program, name] of [["rg", "ripgrep"], ["fd", "fd"]]) {
+		for (const [program, name] of [["rg", "ripgrep"], ["fd", "fd"]] as const) {
 			assert.ok(found(program).startsWith(path.join(REPO_ROOT, ".devbox") + path.sep), `${program} is ${found(program)}`);
 			assert.equal(spawnSync(program, ["--version"], { encoding: "utf8" }).stdout.split("\n")[0], `${name} ${pinned(name)}`);
+			// pi's own lookup, in this process: the name alone, which the PATH resolves.
+			assert.equal(searchProgram(program), program);
 		}
+	});
+
+	it("has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds: what runs them loads pi once an agent directory of its own is named", () => {
+		// An agent directory that holds programs of these names, as one where pi installed its own.
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-agent-with-programs-"));
+		mkdirSync(path.join(agentDir, "bin"));
+		for (const program of ["rg", "fd"]) {
+			writeFileSync(path.join(agentDir, "bin", program), "#!/bin/sh\nexit 1\n");
+			chmodSync(path.join(agentDir, "bin", program), 0o755);
+		}
+		// A run of the tests inside this one is a run of its own, not a file of this one.
+		const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, NODE_TEST_CONTEXT: undefined };
+		const programs = '{"rg":"rg","fd":"fd"}';
+		for (const loaded of ["test/fixtures/pi-package.ts", "test/guarantee/tools/harness.ts"]) {
+			const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "test", "fixtures", "search-programs.ts"), path.join(REPO_ROOT, loaded)], { encoding: "utf8", env, timeout: 60_000, killSignal: "SIGKILL" });
+			assert.equal(`${run.status}: ${run.stdout.trim()}`, `0: ${programs}`, `${loaded}: ${run.stderr}`);
+		}
+		// The file of tests that runs pi's grep and find says the same of itself.
+		const itself = spawnSync(process.execPath, ["--test", "--test-reporter=tap", "--test-name-pattern=are the ripgrep and the fd of the PATH", path.join(REPO_ROOT, "test", "grep-tool.test.ts")], { encoding: "utf8", env, timeout: 60_000, killSignal: "SIGKILL" });
+		assert.equal(itself.status, 0, itself.stdout + itself.stderr);
+		assert.match(itself.stdout, /^# pass 1$/m, itself.stdout);
 	});
 });
 
@@ -292,31 +403,50 @@ function code(file: string): string {
 		.join("\n");
 }
 
-describe("a pi that a test or a script starts", () => {
+/**
+ * An early warning, by reading: it sees a text that is `pi` or a path to a file of that name,
+ * and such a text handed to a function of node:child_process on the line of the call. It does
+ * not see a pi named in the middle of a line of a shell, a call written over several lines, a
+ * path put together from parts, npx, the runner's own default, a function imported under
+ * another name, or a shell script. What holds that no test and no script starts a bare pi is
+ * the run itself: scripts/scratch.mjs puts a decoy for the name first on the PATH of every run
+ * and fails the run in which it was started (test/scratch.test.ts). The pinned pi started by a
+ * path of its own (node on its entry, the link npm makes, npx) is seen by neither.
+ */
+describe("a pi that a test or a script starts, as far as reading the sources shows,", () => {
 	it("is named in one place: every other text that names pi, alone or at the end of a path, is counted, and none is a program to start", () => {
 		const names = /(["'`])(?:(?:(?!\1)\S)*\/)?pi\1/g;
 		const found = Object.fromEntries(sources().map((file) => [file, [...code(file).matchAll(names)].length] as const).filter(([, count]) => count > 0));
 		assert.ok(sources().length >= 60, `${sources().length} sources: the sources are not read as they should be`);
 		// One more in a file that has some is looked at as one in a file that had none: a pi is
-		// started through test/pi-under-test.ts, by the program that file gives.
+		// started through test/pi-under-test.ts, by what `piStart` gives.
 		assert.deepEqual(found, {
+			// The decoy of a run: the name it stands for, and what it says of itself.
+			"scripts/scratch.mjs": 2,
 			// A name and words handed to the analysis of a shell line.
 			"test/bash-analysis.test.ts": 2,
 			"test/unasked-lines.test.ts": 5,
 			// The facts of a process handed to `piInvocation` and `runsAsPi`, and what they answer.
 			"test/dialogs-and-state.test.ts": 4,
 			"test/embedding.test.ts": 9,
+			// The launcher of this repository, copied to a checkout where pi is not installed.
+			"test/e2e/egress.e2e.ts": 1,
+			// The title a pi gives its process.
+			"test/e2e/pi-under-test.e2e.ts": 2,
 			// The name of a tmux session.
 			"test/e2e/terminal.ts": 4,
 			// A command line put in the place of this process's own.
 			"test/named-code.test.ts": 2,
-			// The definition: `bin/pi` of this repository; and what this file holds it to.
+			// The definition: `bin/pi` of this repository; what this file holds it to, and the
+			// lines its reading of the tasks is seen to refuse.
 			"test/pi-under-test.ts": 1,
-			"test/pi-under-test.test.ts": 1,
+			"test/pi-under-test.test.ts": 4,
+			// A program of that name put on a PATH, for the decoy of a run to stand in front of.
+			"test/scratch.test.ts": 2,
 		});
 	});
 
-	it("is never handed to a function that starts a program by a text of its own: not as the program, not in a line of a shell", () => {
+	it("is never handed to a function that starts a program by a text of its own: not as the program, not at the start of a line of a shell", () => {
 		const starts = /(?<![.\w])(?:spawn|spawnSync|execFile|execFileSync|exec|execSync|fork)\s*\(/;
 		// A text that is pi, a path to a file of that name, or a line of a shell whose command is pi.
 		const namesPi = /(["'`])(?:(?:exec\s+)?pi(?:\s(?:(?!\1).)*)?|(?:(?!\1)\S)*\/pi)\1/;
@@ -341,17 +471,65 @@ describe("a pi that a test or a script starts", () => {
 		assert.deepEqual(given, [], "these start a pi of their own: start the one test/pi-under-test.ts gives");
 	});
 
-	it("is the pi of this repository in every task that starts one", () => {
-		const through = `"{{.ROOT_DIR}}/${LAUNCHER}"`;
-		const commands = readFileSync(path.join(REPO_ROOT, "Taskfile.yml"), "utf8")
-			.split("\n")
-			.filter((line) => !/^\s*(?:#|desc:|msg:)/.test(line));
-		assert.ok(commands.join("\n").split(through).length - 1 >= 4, "the tasks that start pi were not found: the Taskfile is not read as it should be");
-		// pi as the word a command starts with, once the launcher of the repository is taken out.
-		// What a user is told to type is no command of a task.
-		const told = "(pi auth login $provider)";
-		assert.ok(commands.some((line) => line.includes(told)));
-		const bare = commands.filter((line) => /(?<![\w./-])pi\s+[-{a-z]/.test(line.replaceAll(through, "").replaceAll(told, "")));
-		assert.deepEqual(bare, [], `these start whichever pi the PATH holds: use ${through}`);
+	it("is the launcher the environment names for this file alone: no other source asks the definition for a launcher by an environment of its own", () => {
+		const asking = sources().filter((file) => /\bpiUnderTest\b/.test(code(file)));
+		assert.deepEqual(asking, ["test/pi-under-test.test.ts", "test/pi-under-test.ts"]);
+	});
+});
+
+describe("the tasks", () => {
+	const taskfile = readFileSync(path.join(REPO_ROOT, "Taskfile.yml"), "utf8");
+	/** The launcher of the repository as the tasks name it: one word of a shell, whatever the path of the checkout holds. */
+	const DEFINITION = `  PI: '{{shellQuote (printf "%s/${LAUNCHER}" .ROOT_DIR)}}'`;
+	const THROUGH = "{{.PI}}";
+	/** What a task prints, and does not run. */
+	const TOLD = ["(pi auth login $provider)", "'pi %s (%s)\\n'"];
+	/** The lines a task runs: every line but the definition above, the descriptions, the messages and the comments. */
+	const commands = taskfile.split("\n").filter((line) => line !== DEFINITION && !/^\s*(?:#|desc:|msg:)/.test(line));
+
+	/** Whether a line starts a pi otherwise than by the launcher of the repository: pi as a word, alone, in quotes or at the end of any path. */
+	function startsAnotherPi(line: string): boolean {
+		const rest = TOLD.reduce((text, told) => text.replaceAll(told, ""), line.replaceAll(THROUGH, ""));
+		return /(?<![\w.-])pi(?![\w.-])/.test(rest);
+	}
+
+	it("start the pi of this repository, each one that starts a pi: none names pi otherwise, alone or by another path", () => {
+		assert.deepEqual(commands.filter(startsAnotherPi), [], `these start another pi than the one of this repository: use ${THROUGH}`);
+		// What the reading rests on is there to be read: the definition, the tasks that start pi, the texts they only print.
+		assert.equal(taskfile.split(DEFINITION).length - 1, 1, `the tasks name the launcher by ${DEFINITION}`);
+		assert.ok(commands.join("\n").split(THROUGH).length - 1 >= 7, "the tasks that start pi were not found: the Taskfile is not read as it should be");
+		for (const told of TOLD) assert.ok(commands.some((line) => line.includes(told)), told);
+	});
+
+	it("are read for a pi named in any way a line of a shell has", () => {
+		const bare = ["pi list", "pi", "pi 2>/dev/null || true", 'pi "$@"', "exec pi", '"pi" {{.CLI_ARGS}}', "node_modules/.bin/pi {{.CLI_ARGS}}", "/usr/local/bin/pi {{.CLI_ARGS}}", "npx pi", "pi; echo done", '"{{.ROOT_DIR}}/bin/pi" list', '"$(command -v pi)" list'];
+		for (const line of bare) assert.equal(startsAnotherPi(`      - PI_CODING_AGENT_DIR={{.DEV_AGENT_DIR}} ${line}`), true, line);
+		const fine = [`${THROUGH} list`, `'${THROUGH} mcp list || true'`, `env -u PI_OFFLINE ${THROUGH} update --models`, "npm install @earendil-works/pi-coding-agent@1.6.0", "ls ~/.pi/agent", "curl https://pi.dev/", `echo "not logged in  ${TOLD[0]}"`];
+		for (const line of fine) assert.equal(startsAnotherPi(`      - ${line}`), false, line);
+	});
+
+	it("hand the path of the checkout to a shell as one word, never as text the shell expands", () => {
+		const naming = taskfile.split("\n").filter((line) => line.includes("ROOT_DIR") && !/^\s*#/.test(line));
+		assert.ok(naming.length >= 2, "the lines that name the checkout were not found");
+		for (const line of naming) assert.match(line, /^ {2}[A-Z_]+: '\{\{shellQuote \(printf "%s[^"]*" \.ROOT_DIR\)\}\}'$/, line);
+	});
+
+	it("start the launcher of a checkout whose path holds a blank, a substitution and a backquote, or a line break and quotes, and run nothing of that path", { skip: spawnSync("task", ["--version"]).error ? "task is not on the PATH" : false }, () => {
+		for (const name of ["a $(touch SUBSTITUTED)b `touch BACKQUOTED` $HOME c", "line\nbreak 'single' \"double\" \\ -x *"]) {
+			const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-odd-checkout-")));
+			const checkout = path.join(base, name);
+			mkdirSync(path.join(checkout, "bin"), { recursive: true });
+			mkdirSync(path.join(checkout, "scripts"));
+			writeFileSync(path.join(checkout, "Taskfile.yml"), taskfile);
+			// In the place of the launcher and of the merge: programs that say how they were started.
+			writeFileSync(path.join(checkout, LAUNCHER), '#!/bin/sh\nprintf "%s\\n" "launcher: $0 $* with $PI_CODING_AGENT_DIR"\n');
+			chmodSync(path.join(checkout, LAUNCHER), 0o755);
+			writeFileSync(path.join(checkout, "scripts", "apply.ts"), 'console.log("merge: " + process.env.PI_CODING_AGENT_DIR);\n');
+			const run = spawnSync("task", ["dev", "--", "--version"], { cwd: checkout, encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
+			const agentDir = path.join(checkout, ".scratch", "agent");
+			assert.equal(`${run.status}: ${run.stdout}`, `0: merge: ${agentDir}\nlauncher: ${path.join(checkout, LAUNCHER)} --version with ${agentDir}\n`, run.stderr);
+			assert.deepEqual(readdirSync(checkout).sort(), ["Taskfile.yml", "bin", "scripts"]);
+			assert.deepEqual(readdirSync(base), [name]);
+		}
 	});
 });
