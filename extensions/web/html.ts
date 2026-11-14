@@ -10,6 +10,10 @@
  * (`ahead`), a tag is looked for up to the last `>` only (`replaceTags`), and an element is
  * closed from the list of the closing tags (`replaceElements`). `test/web.test.ts` lists every
  * regular expression of this folder and times each function on pages built against them.
+ *
+ * The text made of a page is bounded by the page too, in size and in memory: nothing the page
+ * does not hold is repeated in it. The one thing added to a page is the address of the page
+ * itself, in each link written whole, and `htmlToText` adds it within a bound.
  */
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -210,14 +214,37 @@ function* linksOf(text: string): Generator<Opening> {
 	}
 }
 
-/** Convert an HTML document to markdown-flavoured text: headings, links, lists and code survive. */
-export function htmlToText(html: string, baseUrl?: string): string {
+/**
+ * The longest address of a page its links are written whole against. A link is completed
+ * with the address of its page, and resolving one reads that address: a server makes it as
+ * long as a header may be (a redirect that changes only the query is followed), and the model
+ * asks for it as long as it likes. Under a longer address the links stay as the page writes
+ * them, and the result names the address they are relative to.
+ */
+const LONGEST_BASE = 300;
+
+/** What writing the links of a page whole may add to its text at least, whatever the size of the page: as many characters as web_fetch returns of itself. */
+const LEAST_ROOM = 40_000;
+
+/**
+ * Convert an HTML document to markdown-flavoured text: headings, links, lists and code survive.
+ *
+ * The text is as long as the page makes it, not as its address does: links are written whole
+ * for as long as that adds no more characters than the page holds (and no more than `most`,
+ * the characters the caller keeps of the text); the links after that stay as the page writes
+ * them.
+ */
+export function htmlToText(html: string, baseUrl?: string, most = Number.POSITIVE_INFINITY): string {
+	const base = baseUrl !== undefined && baseUrl.length <= LONGEST_BASE ? baseUrl : undefined;
+	// What the links may still add to the text by being written whole.
+	let room = Math.max(html.length, LEAST_ROOM);
+	if (most < room) room = most;
 	const absolute = (href: string): string => {
-		try {
-			return new URL(decodeEntities(href), baseUrl).toString();
-		} catch {
-			return href;
-		}
+		if (room <= 0) return href;
+		const whole = URL.parse(decodeEntities(href), base)?.toString();
+		if (whole === undefined) return href;
+		room -= Math.max(0, whole.length - href.length);
+		return whole;
 	};
 	let text = replaceElements(html, startsOf(html, /<!--/g), /-->/g, () => "");
 	text = replaceElements(text, startsOf(text, /<(script|style|noscript|svg|head|template|iframe)\b/gi), /<\/(script|style|noscript|svg|head|template|iframe)\s*>/gi, () => "");
@@ -292,7 +319,9 @@ function lastAddress(attributes: string, from: number): string | undefined {
  * Extract results from DuckDuckGo's HTML endpoint. Returns none when the page has another shape.
  * A result is a link of the class `result__a`, with the first link of the class `result__snippet`
  * that stands before the next result. The links of the page are read once, each tag on its own
- * (it stops at the next `<`), and a snippet goes to its result by its place.
+ * (it stops at the next `<`), and a snippet goes to its result by its place. A tag that meets
+ * another `<` before its `>` is therefore no link: a pattern that runs on to the next `>`
+ * reads the two tags as one, with the class of the first and the address of the second.
  */
 export function parseDuckDuckGoResults(html: string, limit: number): SearchResult[] {
 	const closings = closingsOf(html, /<\/a>/gi).get("") ?? { starts: [], ends: [] };

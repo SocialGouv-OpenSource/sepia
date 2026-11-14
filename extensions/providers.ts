@@ -14,7 +14,9 @@
  *
  * A key may still be typed where something else is asked, and models.json may hold one. So
  * nothing that is refused is repeated: a message says what is expected, never what was
- * typed, and what a parser quotes of a file is left out of it.
+ * typed, and what a parser quotes of a file is left out of it. An address that carries
+ * anything beside a host and a path is refused, and what is said of an endpoint that fails
+ * is written here: the message of the failure itself quotes the address, the key or the reply.
  */
 
 import { writeFileSync } from "node:fs";
@@ -88,11 +90,46 @@ function writeModelsFile(file: string, content: ModelsFile): void {
 }
 
 /**
+ * Whether a base address is one to keep: a whole http or https address with nothing but a
+ * host and a path. User information, a query or a fragment is where an address carries a
+ * key, and the address is written to models.json and named when the endpoint fails.
+ */
+function isPlainEndpoint(address: string): boolean {
+	if (!URL.canParse(address)) return false;
+	const url = new URL(address);
+	if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+	return url.username === "" && url.password === "" && !address.includes("?") && !address.includes("#");
+}
+
+/** An address as a message names it: where it leads and its path, without what it may carry beside them. */
+function placeOf(address: string): string {
+	const url = new URL(address);
+	return `${url.origin}${url.pathname}`;
+}
+
+/**
+ * What kind of failure an error is: the code of its cause, or its name. Its message is not
+ * said: fetch quotes there the address it was given and the value of a header it refuses, a
+ * parser the text it stopped at.
+ */
+function kindOf(error: unknown): string {
+	const code = (error as { cause?: { code?: unknown } } | undefined)?.cause?.code;
+	if (typeof code === "string" && /^[A-Z][A-Z0-9_]*$/.test(code)) return code;
+	return error instanceof Error ? error.name : "erreur";
+}
+
+/** What went wrong with asking an endpoint for its models, in words written here: they name an address by its place alone, and quote nothing of the key or of the reply. */
+interface Failure {
+	failure: string;
+}
+
+/**
  * Ask the endpoint which models it serves. The key, when one is set, only goes into the
  * request, and the request only to the address that was typed: a redirect is not followed,
- * since fetch would send the `x-api-key` header on to wherever it leads.
+ * since fetch would send the `x-api-key` header on to wherever it leads. Every way this
+ * fails is given back as a `Failure`.
  */
-async function discoverModels(baseUrl: string, api: string, keyVariable: string | undefined): Promise<string[]> {
+async function discoverModels(baseUrl: string, api: string, keyVariable: string | undefined): Promise<string[] | Failure> {
 	const base = baseUrl.replace(/\/+$/, "");
 	const key = keyVariable ? process.env[keyVariable] : undefined;
 	const headers: Record<string, string> = { accept: "application/json" };
@@ -104,16 +141,36 @@ async function discoverModels(baseUrl: string, api: string, keyVariable: string 
 	} else if (key) {
 		headers.authorization = `Bearer ${key}`;
 	}
-	const response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+	// The address asked names the endpoint in what follows: the base that was taken holds a host and a path and nothing else.
+	const endpoint = url;
+	try {
+		new Headers(headers);
+	} catch {
+		// The one value of these headers that is not written here is the key, and fetch quotes the value it refuses.
+		return { failure: `la valeur de ${keyVariable} ne peut pas être envoyée : elle contient un caractère qu'un en-tête n'accepte pas, un saut de ligne par exemple` };
+	}
+	let response: Response;
+	try {
+		response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+	} catch (error) {
+		return { failure: `${endpoint} est injoignable (${kindOf(error)})` };
+	}
 	if (response.status >= 300 && response.status < 400) {
 		await response.body?.cancel();
 		const location = response.headers.get("location");
-		const target = location !== null && URL.canParse(location, url) ? ` vers ${new URL(location, url).toString()}` : "";
-		throw new Error(`${url} redirige${target}, ce qui n'est pas suivi : corrige l'URL de base`);
+		const target = location !== null && URL.canParse(location, url) ? ` vers ${placeOf(new URL(location, url).toString())}` : "";
+		return { failure: `${endpoint} redirige${target}, ce qui n'est pas suivi : corrige l'URL de base` };
 	}
-	if (!response.ok) throw new Error(`${url} a répondu HTTP ${response.status}`);
-	const payload = (await response.json()) as { data?: { id?: unknown }[]; models?: { name?: unknown }[] };
-	const ids = [...(payload.data ?? []).map((entry) => entry.id), ...(payload.models ?? []).map((entry) => entry.name)];
+	if (!response.ok) return { failure: `${endpoint} a répondu HTTP ${response.status}` };
+	let payload: unknown;
+	try {
+		payload = await response.json();
+	} catch (error) {
+		return { failure: `${endpoint} n'a pas répondu en JSON (${kindOf(error)})` };
+	}
+	const listed = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null) : []);
+	const { data, models } = (typeof payload === "object" && payload !== null ? payload : {}) as { data?: unknown; models?: unknown };
+	const ids = [...listed(data).map((entry) => entry.id), ...listed(models).map((entry) => entry.name)];
 	return ids.filter((id): id is string => typeof id === "string" && id.length > 0).sort();
 }
 
@@ -200,12 +257,9 @@ export default function (pi: ExtensionAPI) {
 		const name = (await ui.input("Nom affiché", id))?.trim() || id;
 		const baseUrl = (await ui.input("URL de base de l'API", "https://api.example.com/v1"))?.trim();
 		if (!baseUrl) return;
-		try {
-			const parsed = new URL(baseUrl);
-			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") throw new Error("protocole non http(s)");
-		} catch {
+		if (!isPlainEndpoint(baseUrl)) {
 			// Whatever stands in the way, the address is not repeated: it may hold a key, before the host or as a parameter.
-			notify(ctx, "URL invalide : il faut une adresse complète en http ou https, par exemple https://api.example.com/v1.", "error");
+			notify(ctx, "URL invalide : il faut une adresse complète en http ou https, sans identifiants ni paramètres, par exemple https://api.example.com/v1. Une clé ne se met pas dans l'adresse. Rien n'a été écrit.", "error");
 			return;
 		}
 
@@ -227,12 +281,10 @@ export default function (pi: ExtensionAPI) {
 			}
 		}
 
-		let discovered: string[] = [];
-		try {
-			discovered = await discoverModels(baseUrl, api, keyVariable);
-		} catch (error) {
-			notify(ctx, `Découverte des modèles impossible (${error instanceof Error ? error.message : String(error)}). Saisis-les à la main.`, "warning");
-		}
+		const found = await discoverModels(baseUrl, api, keyVariable);
+		const discovered = Array.isArray(found) ? found : [];
+		// What is said of a failure is what the discovery wrote of it.
+		if (!Array.isArray(found)) notify(ctx, `Découverte des modèles impossible (${found.failure}). Saisis-les à la main.`, "warning");
 		const edited = await ui.editor(
 			"Modèles à exposer : un identifiant par ligne (supprime ceux dont tu ne veux pas)",
 			discovered.join("\n"),

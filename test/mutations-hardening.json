@@ -5200,7 +5200,7 @@
 	{
 		"name": "a line of a search is read alone, whatever the lines before it start",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "const going = [line, ...heads.map((head) => `${head}\\n${line}`)].filter((start) => names.goesOn(start));",
+		"find": "const going = asked.filter(({ on }) => on !== false).map(({ start }) => start);",
 		"replace": "const going: string[] = [];",
 		"expect": "reads a name over a line break only where the name of an entry goes on",
 		"tests": [
@@ -5230,19 +5230,9 @@
 	{
 		"name": "a piece of a name is a line of pi's own",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "if (going.length > 0 || unread) held.push(line);",
-		"replace": "if (unread) held.push(line);",
+		"find": "if (ends.length === 0) held.push({ line, untold });",
+		"replace": "if (ends.length === 0) kept.push(line);",
 		"expect": "reads a name over a line break only where the name of an entry goes on",
-		"tests": [
-			"test/grep-tool.test.ts"
-		]
-	},
-	{
-		"name": "a line within reach of a name too long to be read is a line of pi's own",
-		"file": "extensions/permissions/grep-filter.ts",
-		"find": "if (going.length > 0 || unread) held.push(line);",
-		"replace": "if (going.length > 0) held.push(line);",
-		"expect": "reads a name back over as many line breaks as it reads",
 		"tests": [
 			"test/grep-tool.test.ts"
 		]
@@ -5280,8 +5270,8 @@
 	{
 		"name": "pi's notice of a list it cut is read as a name",
 		"file": "extensions/permissions/grep-filter.ts",
-		"find": "const notice = NOTICE_OF_A_CUT.exec(text);",
-		"replace": "const notice = null as RegExpExecArray | null;",
+		"find": "\treturn noticed ? NOTICE_OF_A_CUT.exec(text) : null;",
+		"replace": "\treturn null;",
 		"expect": "all come back for what no rule covers, as pi prints them",
 		"tests": [
 			"test/grep-tool.test.ts"
@@ -5312,7 +5302,7 @@
 		"file": "extensions/permissions/grep-filter.ts",
 		"find": "bytes: entryPath(folder.bytes, own.bytes)",
 		"replace": "bytes: Buffer.from(`${folder.text}/${own.text}`)",
-		"expect": "do not come back when pi prints the name alone and a folder on the way to it is named with bytes that are no valid UTF-8",
+		"expect": "all come back, however many a file has: a file below a folder named with two dots, files whose names are no valid UTF-8",
 		"tests": [
 			"test/grep-tool.test.ts"
 		]
@@ -5460,8 +5450,8 @@
 	{
 		"name": "a link among the names of a search is judged under its own name only",
 		"file": "extensions/permissions/index.ts",
-		"find": "const spellings = location.physical === location.lexical ? { lexical: location.lexical, physical: undefined } : location;",
-		"replace": "const spellings = { lexical: location.lexical, physical: undefined };",
+		"find": "spellings: location.physical === location.lexical ? { lexical: location.lexical, physical: undefined } : location };",
+		"replace": "spellings: { lexical: location.lexical, physical: undefined } };",
 		"expect": "do not come back for what a deny rule covers, under any pattern",
 		"tests": [
 			"test/grep-tool.test.ts"
@@ -6160,7 +6150,7 @@
 	{
 		"name": "a refused address of an endpoint is repeated",
 		"file": "extensions/providers.ts",
-		"find": "notify(ctx, \"URL invalide : il faut une adresse complète en http ou https, par exemple https://api.example.com/v1.\", \"error\");",
+		"find": "notify(ctx, \"URL invalide : il faut une adresse complète en http ou https, sans identifiants ni paramètres, par exemple https://api.example.com/v1. Une clé ne se met pas dans l'adresse. Rien n'a été écrit.\", \"error\");",
 		"replace": "notify(ctx, `URL invalide « ${baseUrl} »`, \"error\");",
 		"expect": "repeats no value it refuses",
 		"tests": [
@@ -6695,6 +6685,366 @@
 		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a text of which nothing says whether it goes on is read as one that does not",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "const going = asked.filter(({ on }) => on !== false).map(({ start }) => start);",
+		"replace": "const going = asked.filter(({ on }) => on === true).map(({ start }) => start);",
+		"expect": "follows a start of which it is not told whether it goes on",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a line given to no entry behind a start nothing is told of is said to be of a file that cannot be told",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tif (verdict === \"unattributed\" && (untold || held.some((piece) => piece.untold))) verdict = \"unchecked\";\n",
+		"replace": "",
+		"expect": "follows a start of which it is not told whether it goes on",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a piece of a name nothing is told of is counted as a piece of no name",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "left[piece.untold ? \"unchecked\" : \"unattributed\"]++;",
+		"replace": "left.unattributed++;",
+		"expect": "follows a start of which it is not told whether it goes on",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "what pi says when it finds no line is read as a line of a file",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\tif (text === NO_LINE) return { text, omitted: 0, unattributed: 0, unchecked: 0 };\n",
+		"replace": "",
+		"expect": "takes for pi's own the lines pi says it wrote",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a notice is read under a result pi did not say it cut",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\treturn noticed ? NOTICE_OF_A_CUT.exec(text) : null;",
+		"replace": "\treturn NOTICE_OF_A_CUT.exec(text);",
+		"expect": "are the ones pi says it wrote",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "any details of a result say that pi cut it",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": " && SAYS_A_CUT.some((key) => (details as Record<string, unknown>)[key] !== undefined);",
+		"replace": ";",
+		"expect": "are told from the details pi gives with a result",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a name of which nothing is told counts for a free entry, in a search that spends what one result is given",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\t\t\telse if (standing === \"unknown\") verdict = \"unchecked\";\n",
+		"replace": "",
+		"expect": "do not come back for a file a deny rule covers, in any mode: 2000 names with a backslash beside it, as many lines",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a name of which nothing is told counts for a free entry, in the calls of pi's own tools",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\t\t\telse if (standing === \"unknown\") verdict = \"unchecked\";\n",
+		"replace": "",
+		"expect": "on generated calls of read, write, edit, grep, find and ls",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a name told before a bound was passed is told again after it",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tif (blind()) return \"unknown\";\n\t\t\tlet standing = standings.get(name);",
+		"replace": "\t\t\tlet standing = standings.get(name);",
+		"expect": "tells nothing more once a bound is passed",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "past a bound a text goes on over no line break",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tif (blind()) return \"unknown\";\n\t\t\tif (grep && !start.includes(\"/\")",
+		"replace": "\t\t\tif (blind()) return false;\n\t\t\tif (grep && !start.includes(\"/\")",
+		"expect": "tells nothing more once a bound is passed",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a bound passed while a start is followed leaves the answer as it is",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tif (blind()) return \"unknown\";\n\t\t\tif (on) return true;",
+		"replace": "\t\t\tif (on) return true;",
+		"expect": "tells nothing more once a folder a name leads through cannot be listed",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a name looked up past a bound names nothing",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\tif (blind()) return \"unknown\";\n\t\tif (entries.length === 0) return \"nothing\";",
+		"replace": "\t\tif (entries.length === 0) return \"nothing\";",
+		"expect": "stops at each of its bounds",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a folder that cannot be listed holds nothing",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\tunlisted = true;\n",
+		"replace": "",
+		"expect": "cannot be listed by the time its result is looked at",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a text without a slash is a piece of no name, though more files are printed by their name than are listed",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "return grep && !start.includes(\"/\") && !start.includes(\"\\n\") && printedAlone() === \"unknown\" ? \"unknown\" : false;",
+		"replace": "return false;",
+		"expect": "are not taken for all there are",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "the work of the rules over one result has no bound",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": " || work > limits.workOfTheRules",
+		"replace": "",
+		"expect": "stops at each of its bounds",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "the rules are asked about an entry before their work is counted",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "\t\t\twork += rules.cost(entry.text);\n\t\t\tif (spent()) return \"unknown\";\n\t\t\tif (rules.covers(entry.text)) return \"denied\";",
+		"replace": "\t\t\tif (rules.covers(entry.text)) return \"denied\";\n\t\t\twork += rules.cost(entry.text);\n\t\t\tif (spent()) return \"unknown\";",
+		"expect": "stops at each of its bounds",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "a rule costs the rules nothing but its marks",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "fixed += pattern.startsWith(\"**\") ? STEPS_OF_A_RULE.anywhere : STEPS_OF_A_RULE.placed;",
+		"replace": "fixed += 0;",
+		"expect": "counts the work of the rules by what their matcher does",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "the marks of a rule cost the rules nothing",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "return fixed + length * (upTo[low] + (marks.length - low) * read);",
+		"replace": "return fixed;",
+		"expect": "counts the work of the rules by what their matcher does",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "every mark of a rule is counted, however short the path",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": "if (marks[middle] <= read) low = middle + 1;",
+		"replace": "if (marks[middle] >= 0) low = middle + 1;",
+		"expect": "counts the work of the rules by what their matcher does",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "the rules cost nothing over an entry of a result",
+		"file": "extensions/permissions/index.ts",
+		"find": "return steps(spellings.lexical.length) + (spellings.physical === undefined ? 0 : steps(spellings.physical.length));",
+		"replace": "return 0;",
+		"expect": "is the time of the work the rules are given",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "pi's notice under a result it cut is read as a line of a file",
+		"file": "extensions/permissions/index.ts",
+		"find": "let noticed = saysACut(event.details);",
+		"replace": "let noticed = false;",
+		"expect": "stay under a result that lost lines",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "pi's notice is looked for under every text of a result",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tnoticed = false;\n",
+		"replace": "",
+		"expect": "are looked for under pi's own text, the first of a result",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "what pi keeps beside a result it cut is left as it is, once nothing more is told of a name",
+		"file": "extensions/permissions/index.ts",
+		"find": "const details = kept !== undefined && typeof kept.content === \"string\" ? ",
+		"replace": "const details = kept === null ? ",
+		"expect": "do not stay beside the result either",
+		"tests": [
+			"test/grep-tool.test.ts"
+		]
+	},
+	{
+		"name": "the links of a page are completed against an address of any length",
+		"file": "extensions/web/html.ts",
+		"find": "const base = baseUrl !== undefined && baseUrl.length <= LONGEST_BASE ? baseUrl : undefined;",
+		"replace": "const base = baseUrl;",
+		"expect": "gives the links of a page as the page writes them under an address longer than links are completed against",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "links are written whole however much that adds to the text",
+		"file": "extensions/web/html.ts",
+		"find": "\t\tif (room <= 0) return href;\n",
+		"replace": "",
+		"expect": "is no longer than the page makes it",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "what a link written whole adds to the text is not counted",
+		"file": "extensions/web/html.ts",
+		"find": "\t\troom -= Math.max(0, whole.length - href.length);\n",
+		"replace": "",
+		"expect": "is no longer than the page makes it",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "the links of a small page add no more than the page holds",
+		"file": "extensions/web/html.ts",
+		"find": "let room = Math.max(html.length, LEAST_ROOM);",
+		"replace": "let room = html.length;",
+		"expect": "gives the links of a page as the page writes them",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "the text of a page is made whole, whatever is kept of it",
+		"file": "extensions/web/html.ts",
+		"find": "\tif (most < room) room = most;\n",
+		"replace": "",
+		"expect": "is no longer than what is kept of it asks for",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "web_fetch makes the whole text of a page before it keeps a part",
+		"file": "extensions/web/index.ts",
+		"find": "const text = html ? htmlToText(body, finalUrl, limit) : body;",
+		"replace": "const text = html ? htmlToText(body, finalUrl) : body;",
+		"expect": "is not what the text of the page is made of",
+		"tests": [
+			"test/web.test.ts"
+		]
+	},
+	{
+		"name": "an address with user information is taken for an endpoint",
+		"file": "extensions/providers.ts",
+		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
+		"replace": "return !address.includes(\"?\") && !address.includes(\"#\");",
+		"expect": "add takes no address that carries a key",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "an address with a query is taken for an endpoint",
+		"file": "extensions/providers.ts",
+		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
+		"replace": "return url.username === \"\" && url.password === \"\" && !address.includes(\"#\");",
+		"expect": "add takes no address that carries a key",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "an address with a fragment is taken for an endpoint",
+		"file": "extensions/providers.ts",
+		"find": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\") && !address.includes(\"#\");",
+		"replace": "return url.username === \"\" && url.password === \"\" && !address.includes(\"?\");",
+		"expect": "add takes no address that carries a key",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "what a parser quotes of the reply of an endpoint is shown",
+		"file": "extensions/providers.ts",
+		"find": "n'a pas répondu en JSON (${kindOf(error)})",
+		"replace": "n'a pas répondu en JSON (${error.message})",
+		"expect": "add says what failed of the discovery",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "the address an endpoint redirects to is named with what it carries",
+		"file": "extensions/providers.ts",
+		"find": "` vers ${placeOf(new URL(location, url).toString())}`",
+		"replace": "` vers ${new URL(location, url).toString()}`",
+		"expect": "add says what failed of the discovery",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "a key no header carries is left to fetch, which quotes it",
+		"file": "extensions/providers.ts",
+		"find": "\t\tnew Headers(headers);\n",
+		"replace": "",
+		"expect": "add says what failed of the discovery",
+		"tests": [
+			"test/e2e/providers.e2e.ts"
+		]
+	},
+	{
+		"name": "several lines without a slash may be a piece of a name printed alone, as each of them may",
+		"file": "extensions/permissions/grep-filter.ts",
+		"find": " && !start.includes(\"\\n\") && printedAlone() === \"unknown\"",
+		"replace": " && printedAlone() === \"unknown\"",
+		"expect": "still come back for the files below a folder when there are more files printed alone than are listed",
+		"tests": [
+			"test/grep-tool.test.ts"
 		]
 	}
 ]

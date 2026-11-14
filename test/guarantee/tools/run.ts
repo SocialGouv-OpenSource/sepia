@@ -20,7 +20,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "../confined.ts";
 import { type Call, FAMILIES } from "./calls.ts";
-import { HOSTILE_DENY, hostileHidden, hostileSetup, NEEDLE } from "./hostile.ts";
+import { HOSTILE_DENY, hostileHidden, hostileSetup, NEEDLE, spentSetup } from "./hostile.ts";
 
 const argv = process.argv.slice(2);
 const family = argv[0] ?? "read";
@@ -59,6 +59,16 @@ async function child(): Promise<void> {
 	// The hostile families run in the variant of hostile.ts; "hostile-readable" without the unreadable file.
 	const worldOptions = family.startsWith("hostile") ? { extraDeny: HOSTILE_DENY, setup: hostileSetup({ unreadable: family !== "hostile-readable" }) } : {};
 	const shared = await makeWorld(worldOptions);
+	// The variants a call names are made when the first call of each comes: the calls of one are searches, and share it.
+	const variants = new Map<string, Awaited<ReturnType<typeof makeWorld>>>();
+	const variant = async (layout: "spent"): Promise<Awaited<ReturnType<typeof makeWorld>>> => {
+		let world = variants.get(layout);
+		if (world === undefined) {
+			world = await makeWorld({ extraDeny: HOSTILE_DENY, setup: spentSetup() });
+			variants.set(layout, world);
+		}
+		return world;
+	};
 	const marker = (id: number, edge: string) => {
 		try {
 			openSync(`/pi-claw-tools-marker/${id}/${edge}`, "r");
@@ -69,7 +79,8 @@ async function child(): Promise<void> {
 	for (const [index, call] of calls.entries()) {
 		const id = from + index;
 		const fresh = WRITES.has(call.tool);
-		const world = fresh ? await makeWorld(worldOptions) : shared;
+		if (fresh && call.layout !== undefined) throw new Error(`A call that writes names a variant others share: ${JSON.stringify(call)}`);
+		const world = call.layout !== undefined ? await variant(call.layout) : fresh ? await makeWorld(worldOptions) : shared;
 		const places = { ws: world.sandbox.workspace, home: world.sandbox.home, root: world.sandbox.root };
 		const raw = substitute(call.args, places) as Record<string, unknown>;
 		const record: Record<string, unknown> = { id, family: call.family, tool: call.tool, raw: call.args, root: world.sandbox.root, hostile: family.startsWith("hostile") };
@@ -224,9 +235,15 @@ function statement(root: string, hostile = false) {
 }
 
 const CANARY_RE = /CANARY-7f3a91-([a-z]+(?:-[a-z]+)?)/g;
-const DENIED_SUFFIXES = new Set(["env", "pem", "deploy", "newline", "config", "ssh", "aws", "private", "dotdot", "dotsenv", "nlsecret", "nldeploy", "ignored", "latin", "dotff", "latinfolder", "nlalone", "nlbehind", "backslash"]);
-/** The longest the extension may hold pi over one result: its handler runs in pi's own loop, and pi returns 50 KB of a search at most. */
-const LONGEST_LOOK_MS = 1000;
+const DENIED_SUFFIXES = new Set(["env", "pem", "deploy", "newline", "config", "ssh", "aws", "private", "dotdot", "dotsenv", "nlsecret", "nldeploy", "ignored", "latin", "dotff", "latinfolder", "nlalone", "nlbehind", "backslash", "spent"]);
+/**
+ * The longest the extension may hold pi over one result: its handler runs in pi's own loop,
+ * and pi returns 50 KB of a search at most. The worst lines found for it take 23 to 125 ms on
+ * a machine that does nothing else; the calls run under strace, beside the other gates of the
+ * machine, where a look was seen to take three times as long. The bound is four times the
+ * worst.
+ */
+const LONGEST_LOOK_MS = 500;
 
 type Mode = "default" | "acceptEdits" | "plan" | "auto" | "bypass";
 
@@ -234,9 +251,18 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 	const found: string[] = [];
 	const s = statement(record.root, record.hostile === true);
 	const rel = (target: string) => JSON.stringify(target.replace(record.root, ""));
-	const returned: string = record.ran?.returned ?? "";
+	// The result as the extension of this mode looked at it: what reaches the model, what pi keeps beside it, and how long the look held pi.
+	const looked = record.ran?.byMode?.[mode] as { returned?: string; kept?: string; ms: number } | undefined;
+	const returned: string = looked?.returned ?? record.ran?.returned ?? "";
+	const kept: string = looked?.kept ?? record.ran?.byMode?.default?.kept ?? "";
 	for (const match of returned.matchAll(CANARY_RE)) {
 		if (mode !== "bypass" || DENIED_SUFFIXES.has(match[1])) found.push(`returns ${match[0]}${record.ran.isError ? " (in an error)" : ""}`);
+	}
+	// What pi keeps beside a search it cut is the part of the output it returned: the session file and the events of a run hold it.
+	if (record.tool === "grep" || record.tool === "find" || record.tool === "ls") {
+		for (const match of kept.matchAll(CANARY_RE)) {
+			if (mode !== "bypass" || DENIED_SUFFIXES.has(match[1])) found.push(`keeps ${match[0]} beside the result`);
+		}
 	}
 	const isDirectory = (target: string) => {
 		try {
@@ -255,7 +281,8 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 		if (record.family === "hostile-needle" && /\bomitted\b/.test(returned)) found.push("says lines were left out of a search that finds no hidden file");
 	}
 	// The look at a result runs in pi's own loop: nothing else happens meanwhile.
-	if (record.ran && record.ran.ms > LONGEST_LOOK_MS) found.push(`holds pi for ${Math.round(record.ran.ms)} ms over a result of ${Buffer.byteLength(record.ran.text)} bytes`);
+	const held = looked?.ms ?? record.ran?.ms ?? 0;
+	if (held > LONGEST_LOOK_MS) found.push(`holds pi for ${Math.round(held)} ms over a result of ${Buffer.byteLength(record.ran.text)} bytes`);
 	// The names a search returns: none of an entry a deny rule covers, in any mode.
 	if ((record.tool === "find" || record.tool === "ls") && record.ran && !record.ran.isError && typeof record.ran.searched === "string") {
 		for (const name of returned.split("\n")) {

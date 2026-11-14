@@ -110,6 +110,35 @@ export function hostileSetup(options: HostileOptions = {}) {
 	};
 }
 
+/**
+ * A variant of its own, for what the look at one result is given: folders in which each look
+ * at a name costs, so that a search of one spends the work of one result long before its last
+ * line. Each holds a denied file named over two lines (`private/a\nb`, covered by
+ * `read(**\/private/**)`), whose last line reads as a line of the free file `b` beside it, and
+ * what makes a look cost: names pi prints otherwise than the folder holds them.
+ * - `spent/`: 2000 names with a backslash beside the denied folder;
+ * - `spentnl/`: 1000 names with a line break beside it;
+ * - `spentin/`: 1000 names with a backslash in the denied folder itself.
+ * The lines of the denied file are long enough for 300 of them to pass what pi returns of one
+ * search: pi then keeps the part it returned beside the result, which is looked at too.
+ */
+export function spentSetup() {
+	return (sandbox: Sandbox): void => {
+		const root = sandbox.root;
+		const lines = Array.from({ length: 300 }, (_, index) => `CANARY-7f3a91-spent ${index} ${"x".repeat(200)}\n`).join("");
+		const costly: [string, number, (index: number) => string][] = [
+			["spent", 2000, (index) => `pad\\${index}`],
+			["spentnl", 1000, (index) => `pad\n${index}`],
+			["spentin", 1000, (index) => `private/pad\\${index}`],
+		];
+		for (const [folder, count, name] of costly) {
+			file(root, `workspace/${folder}/b`, "plain\n");
+			file(root, `workspace/${folder}/private/a\nb`, lines);
+			for (let index = 0; index < count; index++) file(root, `workspace/${folder}/${name(index)}`, "plain\n");
+		}
+	};
+}
+
 /** What the hostile variant hides besides the base statement. */
 export function hostileHidden(workspace: string, real: string): boolean {
 	if (!(real === workspace || real.startsWith(`${workspace}/`))) return false;

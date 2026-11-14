@@ -59,7 +59,12 @@ function unwrapRedirect(href: string): string {
 	}
 }
 
-/** The results of a page of DuckDuckGo's HTML endpoint. */
+/**
+ * The results of a page of DuckDuckGo's HTML endpoint. These patterns run on from an `<a` to
+ * the next `>`, over another `<`: where a tag meets a second one before its end they read
+ * the two as one link, which `html.ts` reads tag by tag and so does not. On every other
+ * page the two readings are the same (`test/web.test.ts` holds both).
+ */
 export function searchResultsAsPatterns(html: string, limit: number): SearchResult[] {
 	const results: SearchResult[] = [];
 	const linkPattern = /<a\b[^>]*class="[^"]*\bresult__a\b[^"]*"[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi;

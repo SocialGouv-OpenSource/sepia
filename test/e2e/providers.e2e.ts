@@ -174,6 +174,93 @@ describe("/provider", () => {
 		}
 	});
 
+	it("add takes no address that carries a key: with user information, a query or a fragment it is refused, repeated nowhere, written nowhere and asked nothing", async () => {
+		const MARK = "sk-FAKE-IN-ADDRESS-0123456789";
+		const asked: string[] = [];
+		const endpoint = createServer((request, response) => {
+			asked.push(request.url ?? "");
+			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "small-model" }] }));
+		});
+		await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
+		const host = `127.0.0.1:${(endpoint.address() as AddressInfo).port}`;
+		// Where an address holds a key: before the host, as a parameter (the style of some APIs), behind a `#`.
+		const addresses = [`http://apikey:${MARK}@${host}/v1`, `http://${MARK}@${host}/v1`, `http://${host}/v1?key=${MARK}`, `http://${host}/v1/?api-key=${MARK}&x=1`, `http://${host}/v1#${MARK}`, `http://${host}/v1?`];
+		const answers = { id: "keyed", url: "", keySource: "Aucune clé", keep: (ids: string[]) => ids };
+		const sandbox = createSandbox({ script: { lead: [] } });
+		const session = new Session(sandbox, (request) => wizard(answers)(request));
+		try {
+			for (const url of addresses) {
+				answers.url = url;
+				const before = session.transcript.notifications.length;
+				await session.prompt("/provider add");
+				const shown = session.transcript.notifications.slice(before);
+				assert.ok(shown.some((message) => message.startsWith("URL invalide")), `${url}: ${JSON.stringify(shown)}`);
+				assert.equal(existsSync(path.join(sandbox.agentDir, "models.json")), false, `${url}: a file was written`);
+				assert.deepEqual(asked, [], `${url}: the endpoint was asked`);
+			}
+			// Neither whole nor by its start, in what is notified and in what the dialogs ask.
+			const screen = JSON.stringify([session.transcript.notifications, session.transcript.dialogs.map((dialog) => dialog.title)]);
+			assert.ok(!screen.includes(MARK.slice(0, 7)), screen);
+			// The same address without what it carried is taken, and is the one written.
+			answers.url = `http://${host}/v1`;
+			await session.prompt("/provider add");
+			assert.equal(modelsFile(sandbox.agentDir).providers.keyed.baseUrl, `http://${host}/v1`);
+			assert.deepEqual(asked, ["/v1/models"]);
+		} finally {
+			await session.close();
+			endpoint.close();
+		}
+	});
+
+	it("add says what failed of the discovery without what the failure quotes: the endpoint by its address alone, nothing of a reply that is no JSON, nothing of a key no header carries", async () => {
+		const ECHOED = "sk-FAKE-ECHOED-0123456789";
+		const BROKEN = "sk-FAKE-BROKEN-0123456789";
+		const SIGNED = "sk-FAKE-SIGNED-0123456789";
+		const endpoint = createServer((request, response) => {
+			// A gateway that answers an unknown key with a page of text that starts with it.
+			if (request.url === "/echo/models") response.writeHead(200, { "content-type": "application/json" }).end(`${(request.headers.authorization ?? "").slice(7)} is not a valid key`);
+			// One that sends on to an address it signs.
+			else if (request.url === "/moved/models") response.writeHead(307, { location: `http://127.0.0.1:9/elsewhere/models?signature=${SIGNED}#${SIGNED}` }).end();
+			else response.writeHead(404).end();
+		});
+		await new Promise<void>((resolve) => endpoint.listen(0, "127.0.0.1", resolve));
+		const origin = `http://127.0.0.1:${(endpoint.address() as AddressInfo).port}`;
+		const answers = { id: "", url: "", keySource: "", variable: "", keep: () => ["typed-model"] };
+		const sandbox = createSandbox({ script: { lead: [] } });
+		sandbox.env.ECHOED_API_KEY = ECHOED;
+		// A key copied with the end of its line: no header carries a line break.
+		sandbox.env.BROKEN_API_KEY = `${BROKEN}\nx`;
+		const session = new Session(sandbox, (request) => wizard(answers)(request));
+		const failed = async (id: string, url: string, variable: string | undefined): Promise<string> => {
+			Object.assign(answers, { id, url, keySource: variable === undefined ? "Aucune clé" : "Variable d'environnement", variable: variable ?? "" });
+			const before = session.transcript.notifications.length;
+			await session.prompt("/provider add");
+			const shown = session.transcript.notifications.slice(before);
+			const message = shown.find((text) => text.startsWith("Découverte des modèles impossible"));
+			assert.ok(message !== undefined, `${id}: ${JSON.stringify(shown)}`);
+			// The models are typed, and the endpoint is written as it was given.
+			assert.deepEqual(modelsFile(sandbox.agentDir).providers[id].models, [{ id: "typed-model", reasoning: true, input: ["text"], contextWindow: 64000 }]);
+			return message;
+		};
+		try {
+			const echoed = await failed("echo", `${origin}/echo`, "ECHOED_API_KEY");
+			assert.ok(echoed.includes(`${origin}/echo/models`), echoed);
+			const moved = await failed("moved", `${origin}/moved`, undefined);
+			assert.ok(moved.includes(`${origin}/moved/models redirige vers http://127.0.0.1:9/elsewhere/models,`), moved);
+			const missing = await failed("missing", `${origin}/missing`, undefined);
+			assert.ok(missing.includes(`${origin}/missing/models a répondu HTTP 404`), missing);
+			const broken = await failed("broken", `${origin}/v1`, "BROKEN_API_KEY");
+			assert.ok(broken.includes("BROKEN_API_KEY"), broken);
+			// No part of a key, of a reply or of what an address carries beside its path: in what is notified, in what the dialogs ask, in the file.
+			const screen = JSON.stringify([session.transcript.notifications, session.transcript.dialogs.map((dialog) => dialog.title), readFileSync(path.join(sandbox.agentDir, "models.json"), "utf8")]);
+			for (const secret of [ECHOED, BROKEN, SIGNED]) assert.ok(!screen.includes(secret.slice(0, 7)), `a part of ${secret} is shown: ${screen}`);
+			assert.ok(!screen.includes("signature") && !screen.includes("is not a valid"), screen);
+		} finally {
+			await session.close();
+			endpoint.close();
+		}
+	});
+
 	it("add sends the key to the address that was typed and nowhere else: a redirect of the endpoint is not followed", async () => {
 		// The address the endpoint redirects to: another service, which must see no request.
 		const elsewhere: string[] = [];

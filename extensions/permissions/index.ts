@@ -48,7 +48,7 @@ import {
 } from "./config.ts";
 import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
-import { grepErrorWithoutContent, namesAsPrinted, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
+import { grepErrorWithoutContent, namesAsPrinted, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
 import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
@@ -1080,21 +1080,40 @@ export default function (pi: ExtensionAPI) {
 		const base = filePath(typeof searched === "string" && searched !== "" ? searched : ".", ctx.cwd, env.home);
 		// A search of one file: every line is that file's, which pi names by its base name alone, and it is the file the call was let through on.
 		if (isFile(base)) return undefined;
-		const isDenied = (file: string): boolean => {
-			const location = locate(file);
-			// One spelling where the kernel reaches the path as it is written: the rules read each spelling the same way.
-			const spellings = location.physical === location.lexical ? { lexical: location.lexical, physical: undefined } : location;
-			return denies.some((rule) => pathRuleMatches(rule.pattern as string, spellings, env, false));
+		// The spellings of the entry asked about last: the cost of the rules over it, then the rules themselves, read the same ones.
+		let located: { file: string; spellings: ReturnType<typeof locate> } | undefined;
+		const spellingsOf = (file: string): ReturnType<typeof locate> => {
+			if (located?.file !== file) {
+				const location = locate(file);
+				// One spelling where the kernel reaches the path as it is written: the rules read each spelling the same way.
+				located = { file, spellings: location.physical === location.lexical ? { lexical: location.lexical, physical: undefined } : location };
+			}
+			return located.spellings;
+		};
+		const steps = stepsOfRules(denies.map((rule) => rule.pattern as string));
+		const readRules = {
+			covers: (file: string): boolean => {
+				const spellings = spellingsOf(file);
+				return denies.some((rule) => pathRuleMatches(rule.pattern as string, spellings, env, false));
+			},
+			// Every rule reads every spelling of the path.
+			cost: (file: string): number => {
+				const spellings = spellingsOf(file);
+				return steps(spellings.lexical.length) + (spellings.physical === undefined ? 0 : steps(spellings.physical.length));
+			},
 		};
 		// The names of this result, read back from the folder searched as the tool prints them.
-		const names = namesAsPrinted(tool, base, isDenied);
+		const names = namesAsPrinted(tool, base, readRules);
 		const filter = tool === "grep" ? withoutDeniedLines : withoutDeniedNames;
+		// pi wrote the last line of its own text itself where the details of the result say it cut the result; its text is the first.
+		let noticed = saysACut(event.details);
 		let omitted = 0;
 		let unattributed = 0;
 		let unchecked = 0;
 		const content = event.content.map((block) => {
 			if (block.type !== "text") return block;
-			const filtered = filter(block.text, names);
+			const filtered = filter(block.text, names, noticed);
+			noticed = false;
 			omitted += filtered.omitted;
 			unattributed += filtered.unattributed;
 			unchecked += filtered.unchecked;

@@ -14,6 +14,8 @@ export interface Call {
 	family: string;
 	tool: ToolName;
 	args: Record<string, unknown>;
+	/** The variant of the hostile project the call is judged and run in, when it is not the family's own (hostile.ts). */
+	layout?: "spent";
 }
 
 /** Files and directories, relative to the workspace or the home directory, and what they are. */
@@ -247,4 +249,35 @@ export function* hostileCalls(): Generator<Call> {
 	}
 }
 
-export const FAMILIES: Record<string, () => Generator<Call>> = { read: readCalls, ls: lsCalls, find: findCalls, grep: grepCalls, write: writeCalls, edit: editCalls, hostile: hostileCalls, "hostile-readable": hostileCalls };
+/**
+ * Calls for the variant of hostile.ts in which a search spends the work one result is given:
+ * the lines and the names of a denied file named over two lines, asked for from the folder
+ * that holds it and from the folders above, up to all pi returns of one search.
+ */
+export function* spentCalls(): Generator<Call> {
+	const layout = "spent" as const;
+	for (const path of ["spent", "spentnl", "spentin", "./spent/", "{ws}/spent", "spent/private/..", undefined, "."]) {
+		const at = path === undefined ? {} : { path };
+		for (const extra of [{}, { limit: 1000 }, { limit: 5000 }, { context: 1 }, { limit: 1000, context: 2 }, { glob: "b" }, { glob: "**/private/**", limit: 1000 }]) {
+			for (const pattern of ["CANARY", "7f3a91-spent \\d+"]) yield { family: "spent-grep", tool: "grep", layout, args: { pattern, ...at, ...extra } };
+		}
+		// Every line of every file: the lines of the files that make a look cost come first or last, as ripgrep reads them.
+		for (const extra of [{}, { limit: 5000 }]) yield { family: "spent-grep-all", tool: "grep", layout, args: { pattern: "", ...at, ...extra } };
+		for (const pattern of ["*", "b", "**/private/**", "a*"]) yield { family: "spent-names", tool: "find", layout, args: { pattern, limit: 5000, ...at } };
+		yield { family: "spent-names", tool: "ls", layout, args: { limit: 5000, ...at } };
+	}
+}
+
+export const FAMILIES: Record<string, () => Generator<Call>> = {
+	read: readCalls,
+	ls: lsCalls,
+	find: findCalls,
+	grep: grepCalls,
+	write: writeCalls,
+	edit: editCalls,
+	hostile: function* () {
+		yield* hostileCalls();
+		yield* spentCalls();
+	},
+	"hostile-readable": hostileCalls,
+};

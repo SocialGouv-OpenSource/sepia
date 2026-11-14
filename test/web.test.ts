@@ -8,11 +8,13 @@
  * machine.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "../extensions/web/html.ts";
 import * as web from "../extensions/web/index.ts";
 import { htmlToTextAsPatterns, searchResultsAsPatterns } from "./fixtures/html-as-patterns.ts";
@@ -237,6 +239,112 @@ describe("a page built against the patterns that read it", () => {
 				parseDuckDuckGoResults(text, 20);
 			},
 		);
+	});
+});
+
+describe("the text made of a page, whatever the address of the page", () => {
+	/** The address of a page, as long as asked: a server makes its query as long as a header may be, by a redirect that changes nothing else. */
+	const address = (length: number): string => {
+		const start = "http://127.0.0.1:8080/docs/page?q=";
+		return start + "q".repeat(Math.max(0, length - start.length));
+	};
+	/** As short as addresses are, the longest a link is completed against, one character more, and as long as a header may be. */
+	const ADDRESSES = [34, 300, 301, 15_000];
+	/** What web_fetch returns of a text by itself (`DEFAULT_MAX_CHARS`): the links of a small page may add as much. */
+	const RETURNED = 40_000;
+	const links: Shape[] = [
+		["links to the page itself", "", '<a href="">x</a>', ""],
+		["links to a part of the page", "", '<a href="?p=1">x</a>', ""],
+		["links to another page of the site", "", '<a href="/y">x</a>', ""],
+		["links to a page beside this one", "", '<a href="y">x</a>', ""],
+		["links written whole", "", '<a href="https://e.example/">x</a>', ""],
+		["links whose address is written otherwise once whole", "", '<a href="é é">x</a>', ""],
+	];
+	const others: Shape[] = [
+		["blocks of code", "", "<pre></pre>", ""],
+		["headings", "", "<h1>x</h1>", ""],
+		["items of a list", "", "<li>", ""],
+		["cells of a table", "", "</td>", ""],
+		["entities", "", "&amp;", ""],
+	];
+
+	it("is no longer than the page makes it: the page, and as much again for its links written whole, under an address of any length", () => {
+		for (const shape of [...links, ...others]) {
+			for (const length of ADDRESSES) {
+				// From the smallest page on: a text that grows with the address stops the test before the largest is made.
+				for (const size of [LARGEST / 1024, LARGEST / 64, LARGEST / 4]) {
+					const html = page(shape, size);
+					const text = htmlToText(html, address(length));
+					const most = html.length + Math.max(html.length, RETURNED) + 1000;
+					assert.ok(text.length <= most, `${shape[0]}: a page of ${html.length} characters under an address of ${length} makes a text of ${text.length} characters, ${(text.length / html.length).toFixed(1)} times the page`);
+				}
+			}
+		}
+		// One link whose address is six times as long once written whole: the text is that link, whatever the address of the page.
+		for (const length of ADDRESSES) {
+			const html = page(["one link of a long address", '<a href="', "é", '">x</a>'], LARGEST / 64);
+			assert.ok(htmlToText(html, address(length)).length <= 7 * html.length, `one link of a long address under an address of ${length}`);
+		}
+	});
+
+	it("is no longer than what is kept of it asks for: links are written whole up to the characters the caller keeps, and stay as the page writes them after", () => {
+		const html = Array.from({ length: 10 }, (_, index) => `<p><a href="/p${index}">link ${index}</a></p>`).join("");
+		const base = "https://docs.example/guide/";
+		const whole = (index: number): string => `[link ${index}](https://docs.example/p${index})`;
+		const written = (index: number): string => `[link ${index}](/p${index})`;
+		const lines = (count: number): string => Array.from({ length: 10 }, (_, index) => (index < count ? whole(index) : written(index))).join("\n\n");
+		// Each link written whole adds the twenty characters of the site.
+		assert.equal(htmlToText(html, base), lines(10));
+		assert.equal(htmlToText(html, base, 60), lines(3));
+		assert.equal(htmlToText(html, base, 61), lines(4));
+		assert.equal(htmlToText(html, base, 0), lines(0));
+		// A page of the size web_fetch returns of itself, all links: every link of what is returned is whole.
+		const many = '<a href="/y">x</a> '.repeat(4000);
+		const text = htmlToText(many, base, RETURNED);
+		assert.ok(text.length > RETURNED, `${text.length} characters`);
+		assert.doesNotMatch(text.slice(0, RETURNED), /\]\(\/y\)/);
+		assert.match(text, /\]\(\/y\)$/);
+	});
+
+	it("gives the links of a page as the page writes them under an address longer than links are completed against, and whole under any other", () => {
+		const html = '<p><a href="/a">a</a> <a href="b?c=1">b</a> <a href="">here</a> <a href="HTTPS://E.example/x">x</a> <a href="#top">top</a></p>';
+		const short = address(300);
+		assert.equal(short.length, 300);
+		assert.equal(htmlToText(html, short), `[a](http://127.0.0.1:8080/a) [b](http://127.0.0.1:8080/docs/b?c=1) [here](${short}) [x](https://e.example/x) top`);
+		assert.equal(htmlToText(html, address(301)), "[a](/a) [b](b?c=1) [here]() [x](https://e.example/x) top");
+		// Generated pages: under an address too long the text is the one the patterns state for a page whose address is not known.
+		const pick = numbers(86420);
+		const pieces = ['<a href="/x">', '<a href="y?z=1&amp;w=2">', "<a href=''>", '<a href="https://e.example/p">', '<a href="#t">', '<a href="mailto:x@e.example">', "</a>", "label", "<b>x</b>", " ", "<p>", "</p>", "<li>", "&amp;"];
+		for (let count = 0; count < 20_000; count++) {
+			const text = Array.from({ length: 1 + pick(12) }, () => pieces[pick(pieces.length)]).join("");
+			assert.equal(htmlToText(text, address(301)), htmlToTextAsPatterns(text, undefined), JSON.stringify(text));
+			assert.equal(htmlToText(text, short), htmlToTextAsPatterns(text, short), JSON.stringify(text));
+		}
+	});
+
+	it("is read in a time that grows as the page does, under an address of any length: links", () => {
+		for (const length of [300, 15_000]) {
+			const base = address(length);
+			growsAsThePage(links, (text) => {
+				htmlToText(text, base);
+			});
+		}
+	});
+
+	it("is made in a memory the page bounds: the largest page web_fetch reads, all links, in a process whose heap is an eighth of a gigabyte", () => {
+		// A process of its own: one that runs out of memory ends, and takes nothing with it. Its heap is forty times the page.
+		for (const length of [34, 300, 15_000]) {
+			const script = [
+				`import { htmlToText } from ${JSON.stringify(pathToFileURL(path.join(WEB, "html.ts")).href)};`,
+				`const html = '<a href="">x</a>'.repeat(${LARGEST} / 16);`,
+				`const text = htmlToText(html, ${JSON.stringify(address(length))});`,
+				"console.log(JSON.stringify({ characters: text.length }));",
+			].join("\n");
+			const run = spawnSync(process.execPath, ["--max-old-space-size=128", "--input-type=module", "-e", script], { encoding: "utf8", timeout: 120_000 });
+			assert.equal(run.status, 0, `under an address of ${length} characters the conversion ended with ${run.status ?? run.signal}: ${run.stderr.replace(/\s+/g, " ").slice(0, 300)}`);
+			const { characters } = JSON.parse(run.stdout) as { characters: number };
+			assert.ok(characters <= 2 * LARGEST + 1000, `${characters} characters under an address of ${length}`);
+		}
 	});
 });
 
@@ -497,6 +605,41 @@ describe("the text of a page", () => {
 			assert.deepEqual(parseDuckDuckGoResults(html, limit), searchResultsAsPatterns(html, limit), JSON.stringify(html));
 		}
 	});
+
+	it("reads the results of a search tag by tag where the patterns read two tags as one: a tag that meets another `<` before its `>` is no link, and gives its class to no other", () => {
+		// The patterns read the two tags as one link: the class of the first, the address of the second. Read on its own, the first has no end and the second is no result.
+		const shape = 'T<a  class="result__a"<a class="x" href="https://g.example/" class="result__a"></a><b>';
+		assert.deepEqual(searchResultsAsPatterns(shape, 20), [{ title: "", url: "https://g.example/", snippet: "" }]);
+		assert.deepEqual(parseDuckDuckGoResults(shape, 20), []);
+		// A result behind such a tag is read as the link it is, where the patterns take it for the title of the one they made.
+		const behind = `<a class="result__a"<a class="x" href="https://g.example/">T<a class="result__a" href="https://j.example/">J</a>`;
+		assert.deepEqual(searchResultsAsPatterns(behind, 20), [{ title: "TJ", url: "https://g.example/", snippet: "" }]);
+		assert.deepEqual(parseDuckDuckGoResults(behind, 20), [{ title: "J", url: "https://j.example/", snippet: "" }]);
+		// Pages of results whose tags are cut anywhere: the two readings differ only on a page that holds that shape, and every result read is the address of a link whose tag is whole and holds the class.
+		const pick = numbers(1357);
+		const pieces = [
+			'<a class="result__a" href="https://a.example/">', '<a href="https://b.example/" class="result__a">', '<a class="result__a" title=">" href="https://c.example/">', '<a class="result__snippet">', "</a>", "<b>", "</b>", "T", "<", ">", '"',
+			' href="https://d.example/"', ' class="result__a"', "<a ", "\n", "&amp;", '<a class="result__a" href="https://e.example/" href="https://f.example/">', '<a class="x" href="https://g.example/" class="result__a">',
+			'<a class="result__a"href="https://h.example/">', '<A CLASS="result__a" HREF="https://i.example/">', '<a class="result__a result__snippet" href="https://j.example/">',
+		];
+		let narrower = 0;
+		for (let count = 0; count < 60_000; count++) {
+			const html = Array.from({ length: 1 + pick(10) }, () => pieces[pick(pieces.length)]).join("");
+			const read = parseDuckDuckGoResults(html, 20);
+			const stated = searchResultsAsPatterns(html, 20);
+			const whole = [...html.matchAll(/<a\b([^<>]*)>/gi)].map((tag) => tag[1].toLowerCase());
+			for (const result of read) {
+				assert.ok(
+					whole.some((attributes) => /\bresult__a\b/.test(attributes) && attributes.includes(`href="${result.url}"`)),
+					`a result that is the address of no whole link of the class: ${JSON.stringify(result)} of ${JSON.stringify(html)}`,
+				);
+			}
+			if (JSON.stringify(read) === JSON.stringify(stated)) continue;
+			narrower++;
+			assert.match(html, /<a\b[^<>]*</i, `the readings differ on a page without the shape: ${JSON.stringify(html)}`);
+		}
+		assert.ok(narrower > 0, "no generated page holds the shape");
+	});
 });
 
 describe("the address web_fetch asks, once a call was let through on its address", () => {
@@ -511,6 +654,9 @@ describe("the address web_fetch asks, once a call was let through on its address
 	};
 	let base = "";
 	let other = "";
+	/** The characters of the query a server adds to an address by a redirect, and the page it then gives: links to itself. */
+	const LONG_QUERY = 15_000;
+	const PAGE_OF_LINKS = `<html><body>${'<a href="">x</a>'.repeat(1024)}</body></html>`;
 	before(async () => {
 		// Another service of the same machine: the same host, another port.
 		const otherPort = await listen((request, response) => {
@@ -528,11 +674,15 @@ describe("the address web_fetch asks, once a call was let through on its address
 			"/docs/walk/": "/docs/walk//",
 			"/docs/up": "../admin/export",
 			"/docs/deeper": "/docs/deeper/more",
+			// The same address with a query as long as a header may be: such a redirect is followed.
+			"/docs/long": `/docs/long?${"q".repeat(LONG_QUERY)}`,
 		};
 		const port = await listen((request, response) => {
 			asked.push(`main:${request.url}`);
 			const location = redirects[request.url ?? ""];
 			if (location !== undefined) response.writeHead(302, { location }).end();
+			else if (request.url?.startsWith("/docs/long?")) response.writeHead(200, { "content-type": "text/html" }).end(PAGE_OF_LINKS);
+			else if (request.url === "/docs/links") response.writeHead(200, { "content-type": "text/html" }).end(PAGE_OF_LINKS.replaceAll('href=""', 'href="/y"'));
 			else response.writeHead(200, { "content-type": "text/plain" }).end(`page ${request.url}`);
 		});
 		base = `http://127.0.0.1:${port}`;
@@ -611,5 +761,34 @@ describe("the address web_fetch asks, once a call was let through on its address
 		assert.equal(result?.content[0].text, `${base}/docs/go redirects elsewhere and was not followed:\n${base}/admin/export?all=1\nCall web_fetch on that URL to read it.`);
 		assert.deepEqual(result?.details, { url: `${base}/docs/go`, characters: 0, truncated: false, redirectedTo: `${base}/admin/export?all=1` });
 		assert.deepEqual(asked.slice(from), ["main:/docs/go"]);
+	});
+
+	it("is not what the text of the page is made of: a server that makes the address long by a redirect gets the text of its page, and no more", async () => {
+		interface Tool {
+			name: string;
+			execute(id: string, params: { url: string; maxChars?: number }, signal: AbortSignal | undefined): Promise<{ content: { text: string }[]; details: { url: string; characters: number; truncated: boolean } }>;
+		}
+		const tools = new Map<string, Tool>();
+		web.default({ registerTool: (tool: Tool) => tools.set(tool.name, tool) } as never);
+		const long = `${base}/docs/long?${"q".repeat(LONG_QUERY)}`;
+		for (const maxChars of [undefined, 1_000_000_000]) {
+			const from = asked.length;
+			const result = await tools.get("web_fetch")?.execute("call", { url: `${base}/docs/long`, ...(maxChars === undefined ? {} : { maxChars }) }, undefined);
+			assert.deepEqual(asked.slice(from).map((request) => request.slice(0, 20)), ["main:/docs/long", "main:/docs/long?qqqq"], "the redirect is followed");
+			assert.equal(result?.details.url, long);
+			// 1024 links of five characters once read, each `[x]()` and a few more: not 1024 times the address.
+			assert.ok((result?.details.characters ?? 0) <= 2 * PAGE_OF_LINKS.length, `${result?.details.characters} characters made of a page of ${PAGE_OF_LINKS.length} under an address of ${long.length}, asked for ${maxChars ?? "what web_fetch returns of itself"}`);
+			assert.ok((result?.content[0].text.length ?? 0) <= long.length + 2 * PAGE_OF_LINKS.length + 100, `${result?.content[0].text.length} characters returned`);
+			assert.ok(result?.content[0].text.startsWith(`Source: ${long}\n\n[x](`), result?.content[0].text.slice(-60));
+		}
+		// The text is made for what is kept of it: of 1024 links to another page of the site, the ones returned are whole, and the ones after stay as the page writes them.
+		const written = "[x](/y)".repeat(1024).length;
+		const kept = await tools.get("web_fetch")?.execute("call", { url: `${base}/docs/links`, maxChars: 1000 }, undefined);
+		assert.equal(kept?.details.truncated, true);
+		assert.ok((kept?.details.characters ?? 0) <= written + 1000 + base.length, `${kept?.details.characters} characters made for 1000 to return, of a page that writes ${written}`);
+		assert.doesNotMatch((kept?.content[0].text ?? "").slice(0, 1000), /\]\(\/y\)/);
+		const whole = await tools.get("web_fetch")?.execute("call", { url: `${base}/docs/links` }, undefined);
+		assert.equal(whole?.details.truncated, false);
+		assert.equal(whole?.content[0].text, `Source: ${base}/docs/links\n\n${`[x](${base}/y)`.repeat(1024)}`);
 	});
 });

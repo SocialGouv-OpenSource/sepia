@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition } from "@earendil-works/pi-coding-agent";
-import { grepErrorWithoutContent, LIMITS, type Limits, MOST_BREAKS, MOST_NAMES_OF_A_LINE, namesAsPrinted, type Standing, withoutDeniedLines } from "../extensions/permissions/grep-filter.ts";
+import { grepErrorWithoutContent, LIMITS, type Limits, MOST_BREAKS, MOST_NAMES_OF_A_LINE, namesAsPrinted, type Rules, type Standing, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "../extensions/permissions/grep-filter.ts";
 import { files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 
 // Every project of these tests is made under a folder of this file's own.
@@ -40,8 +40,8 @@ interface Searched {
 	details: unknown;
 }
 
-/** One of pi's search tools in the project, then the extension's look at its result, as pi does after a call. */
-async function search(name: keyof typeof TOOLS, loaded: Loaded, project: string, input: Record<string, unknown>): Promise<Searched> {
+/** One of pi's search tools in the project, then the extension's look at its result, as pi does after a call. `between` is what happens to the project after the search and before the look. */
+async function search(name: keyof typeof TOOLS, loaded: Loaded, project: string, input: Record<string, unknown>, between?: () => void): Promise<Searched> {
 	const tool = TOOLS[name](project) as unknown as Tool;
 	let content: Block[];
 	let details: unknown;
@@ -52,6 +52,7 @@ async function search(name: keyof typeof TOOLS, loaded: Loaded, project: string,
 		isError = true;
 		content = [{ type: "text", text: error instanceof Error ? error.message : String(error) }];
 	}
+	between?.();
 	const started = performance.now();
 	const after = (await (loaded.handlers.get("tool_result") as Handler)({ toolName: name, toolCallId: `${name}-1`, input, content, details, isError }, loaded.ctx())) as { content?: Block[]; details?: unknown } | undefined;
 	return { returned: text(after?.content ?? content), raw: text(content), isError, ms: performance.now() - started, details: after?.details ?? details };
@@ -71,6 +72,8 @@ function put(project: string, parts: Name[], content: string): void {
 
 /** The rules a session starts with. */
 const SHIPPED = readFileSync(new URL("../config/permissions.json", import.meta.url), "utf8");
+/** Rules that cover what a predicate says, at a cost for each entry they are given: none, unless said. */
+const ruled = (covers: (file: string) => boolean, cost: (file: string) => number = () => 0): Rules => ({ covers, cost });
 /** The lines of a result but the notices, pi's and the extension's. */
 const linesOf = (result: string): string[] => result.split("\n").filter((line) => line !== "" && !/^\[.*\]$/.test(line));
 
@@ -190,13 +193,16 @@ describe("the files pi's grep prints by their name alone, when there are more of
 			files(project, { [`..big/${folder}/.secrets/token-${folder}.txt`]: "x\n", [`token-${folder}.txt`]: "x\n" });
 		}
 		files(project, { "src/app.ts": "x\n" });
-		const denied = (file: string): boolean => file.includes("/.secrets/");
+		const denied = ruled((file) => file.includes("/.secrets/"));
 		const printed = ["token-a.txt", "token-z.txt", "src/app.ts"];
 		const past = namesAsPrinted("grep", project, denied, { ...LIMITS, filesPrintedByName: 20 });
 		assert.deepEqual(printed.map((name) => past.standsFor(name)), ["unknown", "unknown", "free"]);
+		// A line without a slash may be a piece of the name of a file that is not listed; one with a slash is no name printed alone, and several lines together are told no more of than each is.
+		assert.deepEqual(["token", "src/app", "token\nmore"].map((start) => past.goesOn(start)), ["unknown", false, false]);
 		// Within the bound a name alone is every file of that name, the denied one among them.
 		const within = namesAsPrinted("grep", project, denied);
 		assert.deepEqual(printed.map((name) => within.standsFor(name)), ["denied", "denied", "free"]);
+		assert.deepEqual(["token", "src/app"].map((start) => within.goesOn(start)), [false, false]);
 	});
 });
 
@@ -206,31 +212,101 @@ describe("the work over one result", () => {
 		files(project, { "src/app.ts": "x\n", "..old/app.ts": "x\n" });
 		for (const tool of ["grep", "find", "ls"] as const) {
 			const read: string[] = [];
-			const names = namesAsPrinted(tool, project, (file) => (read.push(file), false));
+			const names = namesAsPrinted(tool, project, ruled((file) => (read.push(file), false)));
 			for (let line = 0; line < 50; line++) assert.equal(names.standsFor(tool === "ls" ? "src" : "src/app.ts"), "free");
 			assert.deepEqual(read, [path.join(project, tool === "ls" ? "src" : "src/app.ts")], tool);
 		}
 	});
 
-	it("stops at each of its bounds, and tells nothing of a name past one: the entries listed, the folders looked into, the entries and the characters given to the rules", () => {
+	it("stops at each of its bounds, and tells nothing of a name past one: the entries listed, the folders looked into, the entries and the characters given to the rules, the work of the rules", () => {
 		const { project } = place();
 		const flat = Array.from({ length: 30 }, (_, index) => `d/f${index + 10}.txt`);
 		const deep = "deep/a/b/c/d/e/f/g/h.txt";
 		files(project, { ...Object.fromEntries(flat.map((name) => [name, ""])), [deep]: "" });
+		const asked: string[] = [];
 		const standings = (limits: Partial<Limits>, names: string[]): Standing[] => {
-			const read = namesAsPrinted("find", project, () => false, { ...LIMITS, ...limits });
+			asked.length = 0;
+			// Each entry costs the rules seven steps.
+			const read = namesAsPrinted("find", project, ruled((file) => (asked.push(file), false), () => 7), { ...LIMITS, ...limits });
 			return names.map((name) => read.standsFor(name));
 		};
 		const first = (count: number): Standing[] => flat.map((_, index) => (index < count ? "free" : "unknown"));
 		assert.deepEqual(standings({}, [...flat, deep]), [...first(30), "free"]);
 		assert.deepEqual(standings({ entriesJudged: 10 }, flat), first(10));
 		assert.deepEqual(standings({ charactersJudged: 5 * path.join(project, flat[0]).length }, flat), first(5));
+		// The work of the rules is counted before they are asked: the entry that passes the bound is not given to them.
+		assert.deepEqual(standings({ workOfTheRules: 4 * 7 }, flat), first(4));
+		assert.equal(asked.length, 4);
 		// The folder searched holds two entries and `d` thirty: listing `d` is past twenty, the folders on the way to the deep file are not.
 		assert.deepEqual(standings({ entriesListed: 20 }, flat), first(0));
 		assert.deepEqual(standings({ entriesListed: 20 }, [deep]), ["free"]);
 		// The deep file lies nine folders down, a file of `d` two.
 		assert.deepEqual(standings({ foldersLookedInto: 5 }, [deep]), ["unknown"]);
 		assert.deepEqual(standings({ foldersLookedInto: 5 }, [flat[0]]), ["free"]);
+	});
+
+	it("tells nothing more once a bound is passed: not whether a name goes on over a line break, not what a name it told before stands for", () => {
+		const { project } = place();
+		const flat = Array.from({ length: 30 }, (_, index) => `d/f${index + 10}.txt`);
+		files(project, { ...Object.fromEntries(flat.map((name) => [name, ""])), "d/a\nb.txt": "", "e.txt": "" });
+		const bounds: [string, Partial<Limits>][] = [
+			["the entries listed", { entriesListed: 20 }],
+			["the folders looked into", { foldersLookedInto: 8 }],
+			["the entries given to the rules", { entriesJudged: 3 }],
+			["the characters given to the rules", { charactersJudged: 3 * path.join(project, flat[0]).length }],
+			["the work of the rules", { workOfTheRules: 3 * 7 }],
+		];
+		for (const [what, limits] of bounds) {
+			const read = namesAsPrinted("grep", project, ruled(() => false, () => 7), { ...LIMITS, ...limits });
+			// Within the bound: what the folder searched holds by itself.
+			assert.equal(read.goesOn("x"), false, what);
+			assert.equal(read.standsFor("e.txt"), "free", what);
+			// The names of the folder below pass it.
+			assert.ok(flat.map((name) => read.standsFor(name)).includes("unknown"), `${what}: the bound is passed`);
+			assert.equal(read.goesOn("x"), "unknown", `${what}: a text that goes on over no line break`);
+			assert.equal(read.goesOn("d/a"), "unknown", `${what}: the start of a name that goes on over a line break`);
+			assert.equal(read.standsFor("e.txt"), "unknown", `${what}: a name told before the bound was passed`);
+		}
+		// Within every bound the same questions have their answers.
+		const within = namesAsPrinted("grep", project, ruled(() => false, () => 7));
+		assert.deepEqual([within.goesOn("x"), within.goesOn("d/a"), within.standsFor("e.txt"), ...flat.map((name) => within.standsFor(name)), within.standsFor("e.txt")], [false, true, "free", ...flat.map(() => "free"), "free"]);
+	});
+
+	it("tells nothing more once a folder a name leads through cannot be listed: what it holds may be printed under any name", () => {
+		const { project } = place();
+		files(project, { "closed/a\nb.txt": "", "closed/c.txt": "", "open/c.txt": "", "e.txt": "" });
+		chmodSync(path.join(project, "closed"), 0o000);
+		try {
+			if (spawnSync("ls", [path.join(project, "closed")]).status === 0) return; // run as a user no mode stops
+			for (const first of ["closed/c.txt", "closed/a"]) {
+				const read = namesAsPrinted("grep", project, ruled(() => false));
+				assert.deepEqual([read.standsFor("e.txt"), read.standsFor("open/c.txt"), read.goesOn("open/c")], ["free", "free", false]);
+				// The first question that leads into the folder, as a name or as the start of one.
+				assert.equal(first === "closed/a" ? read.goesOn(first) : read.standsFor(first), "unknown", first);
+				assert.deepEqual([read.standsFor("e.txt"), read.standsFor("open/c.txt"), read.goesOn("open/c"), read.goesOn("x")], ["unknown", "unknown", "unknown", "unknown"], first);
+			}
+		} finally {
+			chmodSync(path.join(project, "closed"), 0o755);
+		}
+	});
+
+	it("counts the work of the rules by what their matcher does: a fixed part for each rule, and the path once for each mark of a rule, twice as many marks as the path has characters at most", () => {
+		// A rule written from `**` is matched as it is; any other is first spelled from the project and the home.
+		assert.equal(stepsOfRules(["**/.env"])(100), 1000 + 2 * 100);
+		assert.equal(stepsOfRules(["config/.env"])(100), 6000);
+		assert.equal(stepsOfRules(["**/*secret*"])(250), 1000 + 4 * 250);
+		// More marks than are read over the path cost no more.
+		assert.equal(stepsOfRules(["?".repeat(4000)])(100), 6000 + 200 * 100);
+		assert.equal(stepsOfRules(["?".repeat(4000)])(2000), 6000 + 4000 * 2000);
+		assert.equal(stepsOfRules(["?".repeat(4000)])(5000), 6000 + 4000 * 5000);
+		// The rules of a file add up, in any order.
+		const rules = ["**/.env", "?".repeat(4000), "config/.env", "**/*secret*", "*?*"];
+		const each = (length: number): number => rules.reduce((sum, rule) => sum + stepsOfRules([rule])(length), 0);
+		for (const length of [0, 1, 2, 100, 1999, 2000, 2001, 9000]) {
+			assert.equal(stepsOfRules(rules)(length), each(length), `${length} characters`);
+			assert.equal(stepsOfRules([...rules].reverse())(length), each(length), `${length} characters, the rules in the other order`);
+		}
+		assert.equal(stepsOfRules([])(100), 0);
 	});
 });
 
@@ -445,6 +521,266 @@ describe("a result of a search that cannot be checked", () => {
 	});
 });
 
+describe("the lines pi's grep returns once one result holds more than is checked", () => {
+	/**
+	 * A denied file named over two lines, whose last line reads as a line of the free file `b`,
+	 * and beside it what makes each look at a name cost: names pi prints otherwise than the
+	 * folder holds them. `width` makes each line of the denied file longer.
+	 */
+	function spending(project: string, costly: (index: number) => Name[], count: number, lines: number, width = 0): void {
+		put(project, ["b"], "CANARY free\n");
+		put(project, [".secrets", "a\nb"], Array.from({ length: lines }, (_, index) => `CANARY secret ${index} sk_live_${index}${" x".repeat(width)}\n`).join(""));
+		for (let index = 0; index < count; index++) put(project, costly(index), "nothing here\n");
+	}
+	const layouts: [string, (index: number) => Name[], number, Record<string, unknown>][] = [
+		["2000 names with a backslash beside it, as many lines as pi returns of itself", (index) => [`pad\\${index}`], 2000, {}],
+		["2000 names with a backslash beside it, a limit of 1000", (index) => [`pad\\${index}`], 2000, { limit: 1000 }],
+		["1000 names with a line break beside it", (index) => [`pad\n${index}`], 1000, { limit: 1000 }],
+		["1000 names with a backslash in the denied folder itself", (index) => [".secrets", `pad\\${index}`], 1000, { limit: 1000 }],
+	];
+	for (const [what, costly, count, extra] of layouts) {
+		it(`do not come back for a file a deny rule covers, in any mode: ${what}`, async () => {
+			const { project, agentDir } = place();
+			files(agentDir, { "claw/permissions.json": SHIPPED });
+			spending(project, costly, count, 300);
+			for (const mode of ["default", "plan", "acceptEdits", "bypass"]) {
+				const found = await grep(await load(project, mode), project, { pattern: "CANARY", ...extra });
+				assert.match(found.raw, /^b:\d+: CANARY secret \d+ sk_live_/m, "pi's grep itself finds the file, and prints the end of its name as a name of its own");
+				assert.doesNotMatch(found.returned, /CANARY secret|sk_live_/, `${mode}: ${found.returned.split("\n").filter((line) => line.includes("sk_live_")).length} line(s) of the denied file come back`);
+				// No piece of the name either.
+				assert.ok(!found.returned.split("\n").includes(".secrets/a"), `${mode}: a piece of the name comes back`);
+				// What is left out because nothing was told of it is said so, and pi's own notice of its limit stays.
+				assert.match(found.returned, /\[\d+ line\(s\) were omitted: this result holds more files than one result is checked against the deny rules for/, mode);
+				if (extra.limit === undefined) assert.match(found.returned, /\n\n\[100 matches limit reached\. Use limit=200 for more, or refine pattern\]/, mode);
+			}
+		});
+	}
+
+	it("do not stay beside the result either: what pi keeps of an output it cut is read in a second pass, once nothing more is told of a name", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		// More than pi returns of one search: 300 lines of some 200 characters.
+		spending(project, (index) => [`pad\\${index}`], 2000, 300, 90);
+		const found = await grep(await load(project, "default"), project, { pattern: "CANARY", limit: 1000 });
+		const kept = (found.details as { truncation?: { content?: unknown } } | undefined)?.truncation?.content;
+		assert.equal(typeof kept, "string", "pi cut the output, and keeps the part it returned beside the result");
+		assert.match(found.raw, /sk_live_/);
+		assert.doesNotMatch(found.returned, /sk_live_/);
+		assert.doesNotMatch(kept as string, /sk_live_|CANARY secret/, "a line of the denied file stays in the details of the result");
+		assert.ok(!(kept as string).split("\n").includes(".secrets/a"), "a piece of the name stays in the details of the result");
+		assert.match(found.returned, /\n\n\[50\.0KB limit reached\]/, "pi's own notice of the cut stays");
+	});
+
+	it("do not come back when the folder that holds the file cannot be listed by the time its result is looked at", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, { ".secrets/a\nb": `${SECRET}\n`, b: "nothing here\n", "notes.txt": "STRIPE_KEY is documented here\n" });
+		const loaded = await load(project, "default");
+		const closed = path.join(project, ".secrets");
+		try {
+			const found = await search("grep", loaded, project, { pattern: "STRIPE_KEY" }, () => chmodSync(closed, 0o000));
+			if (spawnSync("ls", [closed]).status === 0) return; // run as a user no mode stops
+			assert.match(found.raw, /^b:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
+			assert.doesNotMatch(found.returned, /sk_live_CANARY/);
+			assert.ok(!found.returned.split("\n").includes(".secrets/a"), "a piece of the name comes back");
+		} finally {
+			chmodSync(closed, 0o755);
+		}
+	});
+
+	it("give no piece of the name of a file that is gone by the time its result is looked at: a line that ends no name comes back only with the line that ends its name", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, { ".secrets/a\nb": `${SECRET}\n`, "notes.txt": "STRIPE_KEY is documented here\n" });
+		const found = await search("grep", await load(project, "default"), project, { pattern: "STRIPE_KEY" }, () => renameSync(path.join(project, ".secrets"), path.join(project, "elsewhere")));
+		assert.match(found.raw, /^\.secrets\/a\nb:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
+		assert.deepEqual(linesOf(found.returned), ["notes.txt:1: STRIPE_KEY is documented here"]);
+	});
+
+	it("give no piece of a name pi prints alone when there are more files printed so than are listed", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, Object.fromEntries(Array.from({ length: LIMITS.filesPrintedByName + 1 }, (_, index) => [`..big/f${index}.txt`, ""])));
+		// A name printed over two lines, and one over three.
+		files(project, { "..big/.secrets/a\nb": `${SECRET}\n`, "..big/.secrets/p\nq\nr": `${SECRET}\n`, "src/app.ts": "// STRIPE_KEY is read from the environment\n" });
+		const found = await grep(await load(project, "default"), project, { pattern: "STRIPE_KEY" });
+		assert.match(found.raw, /^a\nb:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
+		assert.match(found.raw, /^p\nq\nr:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
+		assert.deepEqual(linesOf(found.returned), ["src/app.ts:1: // STRIPE_KEY is read from the environment"]);
+		assert.match(found.returned, /\[5 line\(s\) were omitted: this result holds more files than one result is checked against the deny rules for/);
+	});
+
+	it("still come back for the files below a folder when there are more files printed alone than are listed, behind any run of lines of files of the folder searched itself", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, Object.fromEntries(Array.from({ length: LIMITS.filesPrintedByName + 1 }, (_, index) => [`..big/f${index}.txt`, ""])));
+		const lines = (count: number, tag: string): string => Array.from({ length: count }, (_, index) => `NEEDLE ${tag} ${index}\n`).join("");
+		// Files of the folder searched, whose names hold no slash: nothing is told of them, and their lines are many more than a name is read back over.
+		files(project, { "README.md": lines(12, "readme"), "CHANGELOG.md": lines(11, "changelog"), "src/a.ts": lines(5, "a"), "src/deep/b.ts": lines(5, "b"), "docs/guide.md": lines(20, "guide") });
+		const loaded = await load(project, "default");
+		// ripgrep reads the files in no order: whichever the lines of the folder's own files stand before.
+		for (let run = 0; run < 4; run++) {
+			const found = await grep(loaded, project, { pattern: "NEEDLE" });
+			const below = (text: string): string[] => linesOf(text).filter((line) => /^(?:src|docs)\//.test(line));
+			assert.equal(below(found.raw).length, 30);
+			assert.deepEqual(below(found.returned), below(found.raw), `the lines printed in the order ${[...new Set(linesOf(found.raw).map((line) => line.split(":")[0]))].join(", ")}`);
+			assert.equal(linesOf(found.returned).length, 30, "the lines of the files of the folder itself are left out");
+			assert.match(found.returned, /\[23 line\(s\) were omitted: this result holds more files than one result is checked against the deny rules for/);
+			assert.doesNotMatch(found.returned, /could not be told/);
+		}
+	});
+});
+
+describe("the lines pi writes of its own under a result", () => {
+	it("are told from the details pi gives with a result: each key pi sets when it cuts one, and nothing else", () => {
+		for (const details of [{ matchLimitReached: 100 }, { resultLimitReached: 1000 }, { entryLimitReached: 500 }, { linesTruncated: true }, { truncation: { content: "" } }]) assert.equal(saysACut(details), true, JSON.stringify(details));
+		for (const details of [undefined, null, {}, "truncation", { fullOutputPath: "/tmp/x" }, { truncation: undefined }]) assert.equal(saysACut(details), false, JSON.stringify(details));
+		// The names of a list: the same last lines are pi's notice under a list it cut, and the end of a name under any other.
+		const free = { standsFor: (name: string): Standing => (name === "a.txt" ? "free" : "nothing"), goesOn: () => false };
+		const text = "a.txt\nzz\n\n[500 entries limit reached. Use limit=1000 for more]";
+		assert.deepEqual(withoutDeniedNames(text, free, true), { text: "a.txt\n\n[500 entries limit reached. Use limit=1000 for more]", omitted: 0, unattributed: 1, unchecked: 0 });
+		assert.deepEqual(withoutDeniedNames(text, free), { text: "a.txt", omitted: 0, unattributed: 3, unchecked: 0 });
+	});
+
+	it("are the ones pi says it wrote: a name whose last lines read as a notice is a name, under a list pi did not cut", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/zz*)"] }) });
+		// The last name pi's ls prints: its two last lines are an empty one and one in brackets.
+		files(project, { "a.txt": "x\n", "zz\n\n[PROD-EU-WEST limit reached]": "x\n" });
+		const loaded = await load(project, "default");
+		const listed = await search("ls", loaded, project, {});
+		assert.equal(listed.raw, "a.txt\nzz\n\n[PROD-EU-WEST limit reached]");
+		assert.doesNotMatch(listed.returned, /PROD-EU-WEST/, "the end of a denied name comes back as a notice of pi's");
+		assert.deepEqual(linesOf(listed.returned), ["a.txt"]);
+	});
+
+	it("stay under a result that lost lines, for each way pi cuts one: a limit of matches, the size of the output, a line too long", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(project, {
+			".env": "NEEDLE=secret\n",
+			"src/few.txt": Array.from({ length: 5 }, (_, index) => `NEEDLE few ${index}\n`).join(""),
+			"src/wide.txt": `NEEDLE wide ${"w".repeat(600)}\n`,
+			"big/many.txt": Array.from({ length: 900 }, (_, index) => `NEEDLE many ${index} ${"m".repeat(80)}\n`).join(""),
+		});
+		const loaded = await load(project, "default");
+		// Each search is of the files that make pi cut it one way: ripgrep reads the files in no order.
+		const cuts: [Record<string, unknown>, RegExp][] = [
+			[{ pattern: "NEEDLE", glob: "{.env,few.txt}", limit: 2 }, /\n\n\[2 matches limit reached\. Use limit=4 for more, or refine pattern\]$/],
+			[{ pattern: "NEEDLE", glob: "{.env,wide.txt}" }, /\n\n\[Some lines truncated to 500 chars\. Use read tool to see full lines\]$/],
+			[{ pattern: "NEEDLE", limit: 5000 }, /\n\n\[50\.0KB limit reached. Some lines truncated to 500 chars\. Use read tool to see full lines\]$/],
+		];
+		for (const [input, notice] of cuts) {
+			const found = await grep(loaded, project, input);
+			assert.match(found.raw, notice, `pi's own notice: ${JSON.stringify(input)}: ${found.raw.slice(-200)}`);
+			// The notice is the last thing of pi's own text, the one the extension adds comes after it.
+			assert.match(found.returned.replace(/\n\[\d+ line\(s\) [^\n]*\]$/, ""), notice, `${JSON.stringify(input)}: ${found.returned.slice(-300)}`);
+			assert.doesNotMatch(found.returned, /NEEDLE=secret/);
+			assert.doesNotMatch(found.returned, /could not be told|more files than one result/, JSON.stringify(input));
+		}
+		// What pi says when it found no line is all of its text, and stays.
+		const none = await grep(loaded, project, { pattern: "zzz-no-such-text" });
+		assert.equal(none.raw, "No matches found");
+		assert.equal(none.returned, none.raw);
+	});
+
+	it("are looked for under pi's own text, the first of a result: a text that follows it is read line by line to its end", async () => {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(project, { ".env": "TOKEN=a\nTOKEN=b\n", "src/app.ts": "const x = 1;\n" });
+		const loaded = await load(project, "default");
+		const notice = "[100 matches limit reached. Use limit=200 for more, or refine pattern]";
+		// A second text, as another extension may add one: its last lines are an empty one and a line in brackets, which is a line of the denied file.
+		const content: Block[] = [{ type: "text", text: `src/app.ts:1: const x = 1;\n\n${notice}` }, { type: "text", text: `.env:1: TOKEN=a\n\n[.env:2: TOKEN=b]` }];
+		const after = (await (loaded.handlers.get("tool_result") as Handler)({ toolName: "grep", toolCallId: "grep-1", input: { pattern: "x" }, content, details: { matchLimitReached: 100 }, isError: false }, loaded.ctx())) as { content: Block[] } | undefined;
+		const returned = text(after?.content ?? content);
+		assert.doesNotMatch(returned, /TOKEN/, returned);
+		assert.ok(returned.startsWith(`src/app.ts:1: const x = 1;\n\n${notice}\n`), returned);
+	});
+});
+
+describe("the time the extension takes over the result of a search, whatever rules a project writes", () => {
+	/** As many rules as a rule file may hold, a megabyte, each written by `rule`. */
+	const megabyte = (rule: (index: number) => string): string[] => {
+		const rules: string[] = [];
+		for (let size = 16, index = 0; ; index++) {
+			const next = rule(index);
+			if (size + next.length + 3 > (1 << 20) - 16) return rules;
+			rules.push(next);
+			size += next.length + 3;
+		}
+	};
+	/** A tree as a JavaScript project has it: 1000 files a few folders down, and the rules a session starts with beside the project's own. */
+	function monorepo(deny: string[]): string {
+		const { project, agentDir } = place();
+		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(project, { ".pi/claw/permissions.json": JSON.stringify({ deny }) });
+		for (let folder = 0; folder < 50; folder++) {
+			files(project, Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`node_modules/@scope/package-name-${folder}/dist/esm/internal/helpers/module-${index}.js`, `export const value${index} = "needle";\n`])));
+		}
+		return project;
+	}
+	/**
+	 * The most the look at one result may hold pi here, in milliseconds. The work the rules are
+	 * given takes a third of a second on a machine that does nothing else; the tests run beside
+	 * others, where it was seen to take three times that. Without the bound on that work the
+	 * same looks take from six seconds to minutes.
+	 */
+	const LONGEST_LOOK = 2500;
+	/** The least time of a look, of three at most: another process of the machine makes one long. */
+	async function look(loaded: Loaded, project: string, input: Record<string, unknown>, allowed: number): Promise<Searched> {
+		let best = await search("find", loaded, project, input);
+		for (let attempt = 1; attempt < 3 && best.ms > allowed; attempt++) {
+			const next = await search("find", loaded, project, input);
+			if (next.ms < best.ms) best = next;
+		}
+		return best;
+	}
+
+	const hostile: [string, (index: number) => string][] = [
+		["rules as long as a rule may be, each a mark the matcher follows over the whole path", (index) => `read(${"**?".repeat(1360)}Z${index})`],
+		["as many short rules as the file holds, each written from the project", (index) => `read(x${index})`],
+		["as many short rules as the file holds, each for any folder", (index) => `read(**/x${index})`],
+		["as many rules of a hundred characters as the file holds", (index) => `read(${"**?".repeat(32)}Z${index})`],
+	];
+	for (const [what, rule] of hostile) {
+		it(`is the time of the work the rules are given, whatever the result holds, under a megabyte of rules of a project that is not trusted: ${what}`, async () => {
+			const deny = megabyte(rule);
+			const project = monorepo(deny);
+			const loaded = await load(project, "default");
+			assert.deepEqual(loaded.shown, [], "the rule file of the project is one the extension takes");
+			// From the smallest result on: a look that grows with the result stops the test at the size it first takes too long.
+			const few = await look(loaded, project, { pattern: "*.js", limit: 10 }, LONGEST_LOOK);
+			assert.ok(few.ms < LONGEST_LOOK, `${Math.round(few.ms)} ms for a result of ${linesOf(few.raw).length} names under ${deny.length} rules of the project`);
+			const some = await look(loaded, project, { pattern: "*.js", limit: 100 }, LONGEST_LOOK);
+			assert.ok(some.ms < LONGEST_LOOK, `${Math.round(some.ms)} ms for a result of ${linesOf(some.raw).length} names under ${deny.length} rules of the project`);
+			// All that pi returns of one search: seven times the names, and no more time than the work the rules are given takes.
+			const allowed = 2 * Math.max(few.ms, some.ms) + 150;
+			const all = await look(loaded, project, { pattern: "*.js", limit: 1000 }, Math.min(allowed, LONGEST_LOOK));
+			const names = linesOf(all.raw).length;
+			assert.ok(names > 600, `${names} names`);
+			assert.ok(all.ms < LONGEST_LOOK, `${Math.round(all.ms)} ms for a result of ${names} names under ${deny.length} rules of the project`);
+			assert.ok(all.ms <= allowed, `${Math.round(all.ms)} ms for a result of ${names} names, ${Math.round(some.ms)} ms for one of ${linesOf(some.raw).length} and ${Math.round(few.ms)} ms for one of ${linesOf(few.raw).length}: the look grows with the result`);
+			// What the rules were not given is left out, and said to be: the rules are asked about a few dozen names at most.
+			const unchecked = Number(/\[(\d+) name\(s\) were omitted: this result holds more names than one result is checked against the deny rules for/.exec(all.returned)?.[1] ?? 0);
+			assert.ok(unchecked > names - 100, `${unchecked} of ${names} names are said to be unchecked`);
+			assert.equal(linesOf(all.returned).length, names - unchecked);
+			assert.doesNotMatch(all.returned, /covered by a deny rule/);
+		});
+	}
+
+	it("loses no name of a result under the rules people write: all that pi returns of one search, a hundred rules of a project beside the ones a session starts with", async () => {
+		const project = monorepo(Array.from({ length: 100 }, (_, index) => `read(**/private-${index}/**)`));
+		const loaded = await load(project, "default");
+		const found = await search("find", loaded, project, { pattern: "*.js", limit: 1000 });
+		assert.ok(linesOf(found.raw).length > 600, found.raw.slice(0, 200));
+		assert.equal(found.returned, found.raw);
+		const lines = await search("grep", loaded, project, { pattern: "needle", limit: 1000 });
+		assert.ok(linesOf(lines.raw).length > 400, lines.raw.slice(0, 200));
+		assert.equal(lines.returned, lines.raw);
+	});
+});
+
 describe("a search of one file", () => {
 	it("gives back every line of it: pi prints the name of the file alone, and the file is the one that was allowed", async () => {
 		const { project, agentDir } = place();
@@ -461,15 +797,54 @@ describe("a search of one file", () => {
 });
 
 describe("the reader of a grep result, given what each name stands for", () => {
-	/** Names that stand for what the table says, and for nothing otherwise; `starts` are the texts a name goes on from over a line break. */
-	const names = (table: Record<string, Standing>, starts: string[] = []) => {
+	/** Names that stand for what the table says, and for nothing otherwise; `starts` are the texts a name goes on from over a line break, `may` the ones of which that is not told. */
+	const names = (table: Record<string, Standing>, starts: string[] = [], may: string[] = []) => {
 		const asked: string[] = [];
-		return { asked, standsFor: (name: string): Standing => (asked.push(name), table[name] ?? "nothing"), goesOn: (start: string): boolean => starts.includes(start) };
+		return { asked, standsFor: (name: string): Standing => (asked.push(name), table[name] ?? "nothing"), goesOn: (start: string): boolean | "unknown" => (may.includes(start) ? "unknown" : starts.includes(start)) };
 	};
+	const NOTICE = "[100 matches limit reached. Use limit=200 for more, or refine pattern]";
 
 	it("keeps a line that ends a name of a free entry, leaves out one of a denied entry, and counts apart the one that ends no name of an entry", () => {
-		const read = withoutDeniedLines(["here.txt:1: needle", ".env:1: TOKEN", "gone.txt:1: needle", "here.txt-2- next", "[100 matches limit reached]"].join("\n"), names({ "here.txt": "free", ".env": "denied" }));
-		assert.deepEqual(read, { text: "here.txt:1: needle\nhere.txt-2- next\n[100 matches limit reached]", omitted: 1, unattributed: 1, unchecked: 0 });
+		const lines = ["here.txt:1: needle", ".env:1: TOKEN", "gone.txt:1: needle", "here.txt-2- next"];
+		const table: Record<string, Standing> = { "here.txt": "free", ".env": "denied" };
+		assert.deepEqual(withoutDeniedLines(lines.join("\n"), names(table)), { text: "here.txt:1: needle\nhere.txt-2- next", omitted: 1, unattributed: 1, unchecked: 0 });
+		// The notice pi wrote under a result it cut stays, as pi wrote it.
+		assert.deepEqual(withoutDeniedLines([...lines, "", NOTICE].join("\n"), names(table), true), { text: `here.txt:1: needle\nhere.txt-2- next\n\n${NOTICE}`, omitted: 1, unattributed: 1, unchecked: 0 });
+	});
+
+	it("takes for pi's own the lines pi says it wrote, and no other: the last lines of a result pi did not cut are pieces of a name, and so is a line no entry is found for", () => {
+		const table: Record<string, Standing> = { "here.txt": "free" };
+		// The same lines under a result pi did not cut: an empty line and one in brackets are the end of a name that never ended.
+		assert.deepEqual(withoutDeniedLines(["here.txt:1: needle", "", NOTICE].join("\n"), names(table)), { text: "here.txt:1: needle", omitted: 0, unattributed: 2, unchecked: 0 });
+		// A notice is the last line, after an empty one: no line above it is read as one.
+		assert.deepEqual(withoutDeniedLines(["", NOTICE, "here.txt:1: needle", "", NOTICE].join("\n"), names(table), true), { text: `here.txt:1: needle\n\n${NOTICE}`, omitted: 0, unattributed: 2, unchecked: 0 });
+		assert.deepEqual(withoutDeniedLines(["here.txt:1: needle", NOTICE].join("\n"), names(table), true), { text: "here.txt:1: needle", omitted: 0, unattributed: 1, unchecked: 0 });
+		// A line that ends no name and goes on to none, between two lines of a file: it comes back with neither.
+		assert.deepEqual(withoutDeniedLines(["here.txt:1: needle", ".secrets/a", "here.txt:2: needle"].join("\n"), names(table)), { text: "here.txt:1: needle\nhere.txt:2: needle", omitted: 0, unattributed: 1, unchecked: 0 });
+		// What pi says when it found nothing is the whole of its text.
+		const blind = { standsFor: (): Standing => "unknown", goesOn: (): "unknown" => "unknown" };
+		assert.deepEqual(withoutDeniedLines("No matches found", blind), { text: "No matches found", omitted: 0, unattributed: 0, unchecked: 0 });
+		assert.deepEqual(withoutDeniedLines("No matches found\nmore", blind), { text: "", omitted: 0, unattributed: 0, unchecked: 2 });
+	});
+
+	it("follows a start of which it is not told whether it goes on, and says apart what it then leaves out: nothing was told of it", () => {
+		const table: Record<string, Standing> = { "b.txt": "free", "c.txt": "free", "piece\nc.txt": "nothing" };
+		// The line that ends a name is asked about behind the start, though the name alone is a free entry's.
+		const behind = names({ ...table, "piece\nb.txt": "unknown" }, [], ["piece"]);
+		assert.deepEqual(withoutDeniedLines("piece\nb.txt:1: SECRET", behind), { text: "", omitted: 0, unattributed: 0, unchecked: 2 });
+		assert.deepEqual(behind.asked, ["b.txt", "piece\nb.txt"]);
+		assert.deepEqual(withoutDeniedLines("piece\nb.txt:1: SECRET", names({ ...table, "piece\nb.txt": "denied" }, [], ["piece"])), { text: "", omitted: 2, unattributed: 0, unchecked: 0 });
+		// A start no line ends a name behind: left out as one nothing was told of, where one that does go on is of a name that is not there.
+		assert.deepEqual(withoutDeniedLines("piece\nc.txt:1: two\npiece", names(table, [], ["piece"])), { text: "c.txt:1: two", omitted: 0, unattributed: 0, unchecked: 2 });
+		assert.deepEqual(withoutDeniedLines("piece\nc.txt:1: two\npiece", names(table, ["piece"])), { text: "c.txt:1: two", omitted: 0, unattributed: 2, unchecked: 0 });
+		// A line that ends the name of no entry, behind a start nothing is told of or itself such a start.
+		assert.deepEqual(withoutDeniedLines("piece\ngone.txt:1: x", names(table, [], ["piece"])), { text: "", omitted: 0, unattributed: 0, unchecked: 2 });
+		assert.deepEqual(withoutDeniedLines("gone.txt:1: x", names(table, [], ["gone.txt:1: x"])), { text: "", omitted: 0, unattributed: 0, unchecked: 1 });
+		assert.deepEqual(withoutDeniedLines("gone.txt:1: x", names(table)), { text: "", omitted: 0, unattributed: 1, unchecked: 0 });
+		// Once nothing is told of any name, no line comes back, and the notice pi wrote does.
+		const blind = { standsFor: (): Standing => "unknown", goesOn: (): "unknown" => "unknown" };
+		const many = Array.from({ length: 40 }, (_, index) => (index % 2 === 0 ? ".secrets/a" : `b:${index}: SECRET`));
+		assert.deepEqual(withoutDeniedLines([...many, "", NOTICE].join("\n"), blind, true), { text: `\n\n${NOTICE}`, omitted: 0, unattributed: 0, unchecked: 40 });
 	});
 
 	it("keeps a line that names a file that is there, however many lines before it named none", () => {
@@ -498,7 +873,7 @@ describe("the reader of a grep result, given what each name stands for", () => {
 		// `a` then `b.txt` is a free file, `x` then `y.pem` a denied one; `z` goes on and never ends.
 		const table: Record<string, Standing> = { "a\nb.txt": "free", "x\ny.pem": "denied", "b.txt": "nothing", "c.txt": "free" };
 		const checks = names(table, ["a", "x", "z"]);
-		const read = withoutDeniedLines(["a", "b.txt:1: one", "x", "y.pem:1: KEY", "z", "c.txt:1: two", "z", "", "[50.0KB limit reached]"].join("\n"), checks);
+		const read = withoutDeniedLines(["a", "b.txt:1: one", "x", "y.pem:1: KEY", "z", "c.txt:1: two", "z", "", "[50.0KB limit reached]"].join("\n"), checks, true);
 		assert.deepEqual(read, { text: "a\nb.txt:1: one\nc.txt:1: two\n\n[50.0KB limit reached]", omitted: 2, unattributed: 2, unchecked: 0 });
 		// A line is read alone where nothing goes on: a name is made of the lines before it only behind a start that goes on.
 		assert.deepEqual(checks.asked, ["b.txt", "a\nb.txt", "y.pem", "x\ny.pem", "c.txt", "z\nc.txt"]);

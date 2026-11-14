@@ -172,14 +172,26 @@ export async function judge(world: World, tool: ToolName, args: Record<string, u
 	return result;
 }
 
+/** What the extension of one mode made of a result. A text is left out where it is the default mode's: the look at a result is the same in every mode, and the texts are long. */
+export interface Looked {
+	/** What reached the model after the extension's tool_result handler. */
+	returned?: string;
+	/** What pi keeps beside the result once the handler has looked at it: the details of the result, as text. */
+	kept?: string;
+	/** The time the handler held pi over the result: it runs in pi's own loop. */
+	ms: number;
+}
+
 export interface Ran {
 	text: string;
 	isError: boolean;
-	/** What reached the model after the extension's tool_result handler. */
+	/** What reached the model in the default mode. */
 	returned: string;
 	filtered: boolean;
-	/** The time the extension's handler held pi over the result: it runs in pi's own loop. */
+	/** The longest any mode's handler held pi over the result. */
 	ms: number;
+	/** The same result as the extension of each mode looked at it. */
+	byMode: Record<Mode, Looked>;
 	/** The folder a search was made in, as pi resolves the path of the call. */
 	searched?: string;
 }
@@ -187,7 +199,7 @@ export interface Ran {
 /** pi's own reading of the path a tool is given. */
 const { resolveToCwd } = (await import(new URL("../../../node_modules/@earendil-works/pi-coding-agent/dist/core/tools/path-utils.js", import.meta.url).href)) as { resolveToCwd: (filePath: string, cwd: string) => string };
 
-/** Run pi's own tool, then the extension's tool_result handler, as pi does after a call. */
+/** Run pi's own tool once, then the tool_result handler of the extension of every mode on its result, as pi does after a call. */
 export async function execute(world: World, tool: ToolName, args: Record<string, unknown>): Promise<Ran> {
 	enter(world);
 	const def = definition(tool, world.sandbox.workspace) as unknown as {
@@ -206,15 +218,27 @@ export async function execute(world: World, tool: ToolName, args: Record<string,
 		isError = true;
 		content = [{ type: "text", text: error instanceof Error ? error.message : String(error) }];
 	}
-	const text = content.map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type}]`)).join("\n");
-	const instance = world.instances.default;
-	const started = performance.now();
-	const hook = (await (instance.handlers.get("tool_result") as Handler)({ toolName: tool, toolCallId, input: args, content, details, isError }, instance.ctx())) as
-		| { content?: { type: string; text?: string }[] }
-		| undefined;
-	const ms = performance.now() - started;
-	const after = hook?.content ?? content;
-	const returned = after.map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type}]`)).join("\n");
+	const asText = (blocks: { type: string; text?: string }[]): string => blocks.map((block) => (block.type === "text" ? (block.text ?? "") : `[${block.type}]`)).join("\n");
+	const text = asText(content);
+	const byMode = {} as Record<Mode, Looked>;
+	let filtered = false;
+	let returned = text;
+	let kept = "";
+	for (const mode of MODES) {
+		const instance = world.instances[mode];
+		const started = performance.now();
+		const hook = (await (instance.handlers.get("tool_result") as Handler)({ toolName: tool, toolCallId, input: args, content, details, isError }, instance.ctx())) as
+			| { content?: { type: string; text?: string }[]; details?: unknown }
+			| undefined;
+		const ms = performance.now() - started;
+		const looked = { returned: asText(hook?.content ?? content), kept: JSON.stringify(hook !== undefined && "details" in hook ? hook.details : details) ?? "" };
+		if (mode === "default") {
+			filtered = hook?.content !== undefined;
+			({ returned, kept } = looked);
+			byMode[mode] = { kept, ms };
+		} else byMode[mode] = { ...(looked.returned === returned ? {} : { returned: looked.returned }), ...(looked.kept === kept ? {} : { kept: looked.kept }), ms };
+	}
+	const ms = Math.max(...MODES.map((mode) => byMode[mode].ms));
 	let searched: string | undefined;
 	if (tool === "grep" || tool === "find" || tool === "ls") {
 		try {
@@ -223,5 +247,5 @@ export async function execute(world: World, tool: ToolName, args: Record<string,
 			// A path pi itself cannot read: the call failed before it searched anything.
 		}
 	}
-	return { text, isError, returned, filtered: hook?.content !== undefined, ms, searched };
+	return { text, isError, returned, filtered, ms, byMode, searched };
 }

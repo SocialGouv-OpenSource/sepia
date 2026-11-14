@@ -30,9 +30,14 @@ describe("web_fetch in a session", () => {
 			brackets: `<html><body>${"<".repeat(3 * 1024 * 1024 - 100)}`,
 			links: `<html><body>${"<a href=''".repeat(4500)}`,
 			hrefs: `<html><body><a${' href=""'.repeat(40_000)}>x</a>`,
+			// As large as a body may be, every link to the page itself: the server makes the address of the page as long as a header may be.
+			redirected: `<html><body>${'<a href="">x</a>'.repeat((3 * 1024 * 1024 - 100) / 16)}`,
 		};
+		const query = "q".repeat(15_000);
 		const base = await listen((request, response) => {
-			response.writeHead(200, { "content-type": "text/html" }).end(pages[(request.url ?? "").slice(1)] ?? "");
+			// A redirect that changes only the query is followed: the address the page is read under is the server's to lengthen.
+			if (request.url === "/redirected") response.writeHead(302, { location: `/redirected?${query}` }).end();
+			else response.writeHead(200, { "content-type": "text/html" }).end(pages[(request.url ?? "").slice(1).split("?")[0]] ?? "");
 		});
 		for (const name of Object.keys(pages)) {
 			const sandbox = createSandbox({
@@ -52,7 +57,9 @@ describe("web_fetch in a session", () => {
 				assert.ok(answered, `${name}: pi did not answer within ${ANSWERS_WITHIN} ms of a page of ${pages[name].length} characters`);
 				const [result] = session.transcript.toolResults;
 				assert.equal(result?.isError, false, `${name}: ${result?.text.slice(0, 200)}`);
-				assert.ok(result.text.startsWith(`Source: ${base}/${name}\n`), `${name}: ${result.text.slice(0, 200)}`);
+				assert.ok(result.text.startsWith(`Source: ${base}/${name}${name === "redirected" ? `?${query}` : ""}\n`), `${name}: ${result.text.slice(0, 200)}`);
+				// What comes back is what was asked of the text, under the address it was read at: not the page times its address.
+				assert.ok(result.text.length < base.length + query.length + 45_000, `${name}: ${result.text.length} characters came back`);
 				// The session takes the next prompt.
 				await session.prompt("again");
 				assert.equal(session.transcript.assistantTexts.at(-1), "still here");

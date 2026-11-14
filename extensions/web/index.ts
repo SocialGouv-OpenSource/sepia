@@ -148,9 +148,10 @@ export default function (pi: ExtensionAPI) {
 			}
 			const { body, contentType, finalUrl } = page;
 			const html = contentType.includes("html") || /^\s*<(!doctype|html)/i.test(body);
-			const text = html ? htmlToText(body, finalUrl) : body;
-			const title = html ? pageTitle(body) : undefined;
 			const limit = Math.max(1000, Math.floor(params.maxChars ?? DEFAULT_MAX_CHARS));
+			// The text is built for what is kept of it: its links are written whole up to the characters returned, not for the whole page.
+			const text = html ? htmlToText(body, finalUrl, limit) : body;
+			const title = html ? pageTitle(body) : undefined;
 			const clipped = text.length > limit;
 			const content = clipped ? `${text.slice(0, limit)}\n\n[Truncated: ${text.length - limit} more characters. Pass a larger maxChars to read on.]` : text;
 			return {
