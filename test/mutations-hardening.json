@@ -9292,5 +9292,19 @@
 		"tests": [
 			"test/e2e/pi-under-test.e2e.ts"
 		]
+	},
+	{
+		"name": "what a program does to a memory file it made is a change of a file",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (onDescriptor && memoryFiles.has(onDescriptor[1])) continue;\n",
+		"replace": "",
+		"expect": "is not what a program does to a memory file it made"
+	},
+	{
+		"name": "a descriptor named like a memory file is one, whoever made it",
+		"file": "test/guarantee/observe.ts",
+		"find": "memoryFiles.has(onDescriptor[1])",
+		"replace": "onDescriptor[1].startsWith(\"/memfd:\")",
+		"expect": "is what a program does to a file by its descriptor, and to a descriptor that is only named like a memory file"
 	}
 ]

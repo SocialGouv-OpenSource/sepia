@@ -34,7 +34,9 @@ const CHANGES = [
 	"fchmodat", "chown", "fchown", "lchown", "fchownat", "truncate", "ftruncate", "utime", "utimes", "utimensat", "futimesat", "mknod", "mknodat",
 	"setxattr", "lsetxattr", "fsetxattr", "removexattr", "lremovexattr", "fremovexattr", "mount",
 ];
-const TRACED = ["execve", "execveat", ...OPENS, ...CHANGES, "connect"].join(",");
+/** Makes a file that lives in memory alone. It is traced so that what a program then does to it by its descriptor is not taken for a change of a file. */
+const MAKES_A_MEMORY_FILE = "memfd_create";
+const TRACED = ["execve", "execveat", ...OPENS, ...CHANGES, MAKES_A_MEMORY_FILE, "connect"].join(",");
 
 
 /** The bytes strace printed between quotes or angle brackets, escapes resolved. */
@@ -85,12 +87,15 @@ function calls(trace: string): { name: string; text: string }[] {
 	return found;
 }
 
-function read(trace: string, sandbox: Sandbox): Pick<Observation, "programs" | "reads" | "writes" | "changes" | "connections"> {
+/** What the calls of a trace did: the programs started, the files opened, changed, and the addresses reached. */
+export function effectsOf(trace: string, sandbox: Pick<Sandbox, "root" | "tmp">): Pick<Observation, "programs" | "reads" | "writes" | "changes" | "connections"> {
 	const programs: string[] = [];
 	const reads: string[] = [];
 	const writes: string[] = [];
 	const changes: string[] = [];
 	const connections: string[] = [];
+	// The memory files the programs of the line made, as strace names their descriptors.
+	const memoryFiles = new Set<string>();
 	let first = true;
 	// A program's own scratch files, in the temporary directory it was given, are not effects.
 	const scratch = `${sandbox.tmp}/`;
@@ -111,6 +116,11 @@ function read(trace: string, sandbox: Sandbox): Pick<Observation, "programs" | "
 			continue;
 		}
 		if (failed) continue;
+		if (name === MAKES_A_MEMORY_FILE) {
+			const made = / = \d+<(.*)>\(deleted\)$/.exec(text);
+			if (made) memoryFiles.add(made[1]);
+			continue;
+		}
 		if (OPENS.includes(name)) {
 			const opened = / = \d+<(.*)>$/.exec(text);
 			if (!opened) continue;
@@ -121,6 +131,10 @@ function read(trace: string, sandbox: Sandbox): Pick<Observation, "programs" | "
 			continue;
 		}
 		if (text.includes(`"${scratch}`)) continue;
+		// A call on the descriptor of a memory file a call of the trace made touches no file: PCRE2 keeps the
+		// code it compiles in one, which it sizes and protects. A descriptor only named like one is a file.
+		const onDescriptor = /^\w+\(\d+<(.*?)>\(deleted\)[,)]/.exec(text);
+		if (onDescriptor && memoryFiles.has(onDescriptor[1])) continue;
 		changes.push(text.replaceAll(sandbox.root, "").slice(0, 300));
 	}
 	return { programs, reads, writes, changes, connections };
@@ -182,7 +196,7 @@ export function observe(
 				reject(new Error(`strace left no trace for ${JSON.stringify(line)}: ${(error as Error).message}`));
 				return;
 			}
-			resolve({ ...read(trace, sandbox), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
+			resolve({ ...effectsOf(trace, sandbox), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
 		});
 	});
 }
