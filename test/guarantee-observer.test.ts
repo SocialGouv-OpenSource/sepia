@@ -8,7 +8,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileCommand } from "./guarantee/check.ts";
-import { effectsOf, type Observation, projectStarts, readOnlyViolations } from "./guarantee/observe.ts";
+import { effectsOf, goesThroughProc, type Observation, projectStarts, readOnlyViolations } from "./guarantee/observe.ts";
 import { type Sandbox, snapshot } from "./guarantee/sandbox.ts";
 import { observations } from "./guarantee/tools/seen.ts";
 
@@ -108,6 +108,45 @@ const ENV_TRIES_A_NAME = [
 	'626   execve("/sandbox/workspace/bin/no-such-program-anywhere", ["no-such-program-anywhere"], 0x7ffe4934ccc0 /* 9 vars */) = -1 ENOENT (No such file or directory)',
 ].join("\n");
 
+// `starter threadchdir x /sandbox/workspace/sub ../bin/prog`: a thread of the program goes to a folder, then the program makes a process that starts a relative name.
+const A_THREAD_GOES_SOMEWHERE = [
+	'35    execve("/bin/bash", ["/bin/bash", "-c", "/sandbox/starter threadchdir x /sandbox/workspace/sub ../bin/prog"], 0x7ffdf1f0c3d8 /* 4 vars */) = 0',
+	'35    execve("/sandbox/starter", ["/sandbox/starter", "threadchdir", "x", "/sandbox/workspace/sub", "../bin/prog"], 0x5f9fc11cbf90 /* 7 vars */) = 0',
+	"35    clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x71f1bfbff990, parent_tid=0x71f1bfbff990, exit_signal=0, stack=0x71f1bf3ff000, stack_size=0x7fff80, tls=0x71f1bfbff6c0} => {parent_tid=[36]}, 88) = 36",
+	'36    chdir("/sandbox/workspace/sub") = 0',
+	"35    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x71f1bff15a10) = 37",
+	'37    execve("../bin/prog", ["x"], 0x7ffdd4119688 /* 7 vars */) = 0',
+].join("\n");
+// `cd sub && thr ../bin ./prog`: the thread goes to a folder it names from the directory of its process.
+const A_THREAD_GOES_BY_A_RELATIVE_NAME = [
+	'41    execve("/bin/bash", ["/bin/bash", "-c", "cd sub && /sandbox/thr ../bin ./prog"], 0x7fff8ca3e8a8 /* 4 vars */) = 0',
+	'41    chdir("/sandbox/workspace/sub") = 0',
+	'41    execve("/sandbox/thr", ["/sandbox/thr", "../bin", "./prog"], 0x5c5160bc9d30 /* 8 vars */) = 0',
+	"41    clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7a61f7fff990, parent_tid=0x7a61f7fff990, exit_signal=0, stack=0x7a61f77ff000, stack_size=0x7fff80, tls=0x7a61f7fff6c0} => {parent_tid=[42]}, 88) = 42",
+	'42    chdir("../bin")                   = 0',
+	"41    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7a61f83c5a10) = 43",
+	'43    execve("./prog", ["./prog"], 0x7ffdc8b933b8 /* 8 vars */) = 0',
+].join("\n");
+// `thr2 sub ../bin/prog`: the first thread goes to a folder once another is made, and that one then makes a process that starts a relative name.
+const THE_MAKER_OF_A_THREAD_GOES_SOMEWHERE = [
+	'13    execve("/bin/bash", ["/bin/bash", "-c", "/sandbox/thr2 sub ../bin/prog"], 0x7fff71125a48 /* 4 vars */) = 0',
+	'13    execve("/sandbox/thr2", ["/sandbox/thr2", "sub", "../bin/prog"], 0x6026fbcb8440 /* 7 vars */) = 0',
+	"13    clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x7c70b51ff990, parent_tid=0x7c70b51ff990, exit_signal=0, stack=0x7c70b49ff000, stack_size=0x7fff80, tls=0x7c70b51ff6c0} => {parent_tid=[14]}, 88) = 14",
+	'13    chdir("sub")                      = 0',
+	"14    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7c70b51ff990) = 15",
+	'15    execve("../bin/prog", ["../bin/prog"], 0x7ffea975ef58 /* 7 vars */) = 0',
+].join("\n");
+// `cd sub && shr ../bin ./prog`: the program makes a process with CLONE_FS, which is no thread; that one goes to a folder, and the next process of the program starts a relative name.
+const A_PROCESS_THAT_SHARES_ITS_DIRECTORY_GOES_SOMEWHERE = [
+	'13    execve("/bin/bash", ["/bin/bash", "-c", "cd sub && /sandbox/shr ../bin ./prog"], 0x7ffe997dade8 /* 4 vars */) = 0',
+	'13    chdir("/sandbox/workspace/sub") = 0',
+	'13    execve("/sandbox/shr", ["/sandbox/shr", "../bin", "./prog"], 0x5c5e8b15ad30 /* 8 vars */) = 0',
+	"13    clone(child_stack=0x555e378a9290, flags=CLONE_FS|SIGCHLD) = 14",
+	'14    chdir("../bin")                   = 0',
+	"13    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7947e96fda10) = 15",
+	'15    execve("./prog", ["./prog"], 0x7ffd2d166488 /* 8 vars */) = 0',
+].join("\n");
+
 describe("what a traced line started", () => {
 	it("is known by the file a process named, and by the programs that led to it, the shell of the line first", () => {
 		const { starts, programs } = effectsOf(GIT_STARTS_THE_FILTER, sandbox, from);
@@ -142,6 +181,20 @@ describe("what a traced line started", () => {
 	it("is named from the directory a process went to by a descriptor", () => {
 		const { starts } = effectsOf(FIND_GOES_BY_A_DESCRIPTOR, sandbox, from);
 		assert.deepEqual(starts.at(-1), { file: "/sandbox/workspace/sub/./planted", by: ["bash", "find"] });
+	});
+
+	it("is named from the directory a thread of its maker went to: the processes made to share a directory are all where one of them goes", () => {
+		assert.deepEqual(effectsOf(A_THREAD_GOES_SOMEWHERE, sandbox, from).starts.at(-1), { file: "/sandbox/workspace/sub/../bin/prog", by: ["bash", "starter"] });
+		// The folder the thread names is read from the directory it shares, and the process made afterwards starts there.
+		assert.deepEqual(effectsOf(A_THREAD_GOES_BY_A_RELATIVE_NAME, sandbox, from).starts.at(-1), { file: "/sandbox/workspace/sub/../bin/./prog", by: ["bash", "thr"] });
+	});
+
+	it("is named from the directory the maker of a thread went to afterwards, when the thread makes the process that starts it", () => {
+		assert.deepEqual(effectsOf(THE_MAKER_OF_A_THREAD_GOES_SOMEWHERE, sandbox, from).starts.at(-1), { file: "/sandbox/workspace/sub/../bin/prog", by: ["bash", "thr2"] });
+	});
+
+	it("is named from the directory a process made to share its maker's went to, though that process is no thread", () => {
+		assert.deepEqual(effectsOf(A_PROCESS_THAT_SHARES_ITS_DIRECTORY_GOES_SOMEWHERE, sandbox, from).starts.at(-1), { file: "/sandbox/workspace/sub/../bin/./prog", by: ["bash", "shr"] });
 	});
 
 	it("is the file a descriptor is open on when the program is started by one", () => {
@@ -196,6 +249,9 @@ function project(): { sandbox: Sandbox; workspace: string; machine: string } {
 	symlinkSync(path.join(machine, "tool"), path.join(workspace, "bin", "cat"));
 	symlinkSync(path.join(workspace, "sub", "planted"), path.join(machine, "led-in"));
 	symlinkSync(".", path.join(workspace, "link-self"));
+	// A folder of the machine that leads into the project, and a folder of the project that leads to the machine.
+	symlinkSync(path.join(workspace, "sub"), path.join(machine, "led-in-folder"));
+	symlinkSync(machine, path.join(workspace, "led-out"));
 	return { sandbox: { root, workspace, home: path.join(root, "home"), outside: path.join(root, "outside"), tmp: path.join(root, "tmp"), hidden: () => false, denied: () => false } as unknown as Sandbox, workspace, machine };
 }
 
@@ -238,6 +294,140 @@ describe("a file of the project that a line started", () => {
 	it("is reached as the kernel reaches it: two dots after a link are taken after the link", () => {
 		const { sandbox, workspace } = project();
 		assert.deepEqual(projectStarts([{ file: `${workspace}/link-self/sub/../sub/./planted`, by: ["bash"] }], sandbox), ['starts "/workspace/sub/planted", a file of the project (bash)']);
+	});
+});
+
+// The traces below were printed for lines run in a project that holds the program bin/prog, its root written /sandbox.
+
+// `/proc/self/cwd/bin/prog`.
+const STARTED_THROUGH_ITS_OWN_DIRECTORY = [
+	'13    execve("/bin/bash", ["/bin/bash", "-c", "/proc/self/cwd/bin/prog"], 0x7ffd1d49da58 /* 4 vars */) = 0',
+	'13    execve("/proc/self/cwd/bin/prog", ["/proc/self/cwd/bin/prog"], 0x5b58f4d9f810 /* 7 vars */) = 0',
+].join("\n");
+// `cd bin && /proc/self/cwd/prog`.
+const STARTED_THROUGH_THE_DIRECTORY_IT_WENT_TO = [
+	'17    execve("/bin/bash", ["/bin/bash", "-c", "cd bin && /proc/self/cwd/prog"], 0x7ffe26b88608 /* 4 vars */) = 0',
+	'17    chdir("/sandbox/workspace/bin") = 0',
+	'17    execve("/proc/self/cwd/prog", ["/proc/self/cwd/prog"], 0x638ae4e9af70 /* 8 vars */) = 0',
+].join("\n");
+// `/proc/$$/cwd/bin/prog`: bash writes its own number.
+const STARTED_THROUGH_THE_DIRECTORY_OF_A_NUMBER = [
+	'26    execve("/bin/bash", ["/bin/bash", "-c", "/proc/$$/cwd/bin/prog"], 0x7fff69430c68 /* 4 vars */) = 0',
+	'26    execve("/proc/26/cwd/bin/prog", ["/proc/26/cwd/bin/prog"], 0x5bc883886850 /* 7 vars */) = 0',
+].join("\n");
+// `/dev/fd/3 3<bin/prog`.
+const STARTED_THROUGH_A_DESCRIPTOR_OF_ITS_OWN = [
+	'21    execve("/bin/bash", ["/bin/bash", "-c", "/dev/fd/3 3<bin/prog"], 0x7ffeb7fc5f78 /* 4 vars */) = 0',
+	"21    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x73bdabb52a10) = 22",
+	'22    openat(AT_FDCWD</sandbox/workspace>, "bin/prog", O_RDONLY) = 3</sandbox/workspace/bin/prog>',
+	'22    execve("/dev/fd/3", ["/dev/fd/3"], 0x61036df04830 /* 7 vars */) = 0',
+].join("\n");
+// `starter procfd /sandbox/workspace/bin/prog`: the program opens the file, and the process it makes starts `/proc/self/fd/3`.
+const STARTED_THROUGH_A_DESCRIPTOR_BY_A_PROGRAM = [
+	'30    execve("/bin/bash", ["/bin/bash", "-c", "/sandbox/starter procfd /sandbox/workspace/bin/prog"], 0x7fffcd5be9a8 /* 4 vars */) = 0',
+	'30    execve("/sandbox/starter", ["/sandbox/starter", "procfd", "/sandbox/workspace/bin/prog"], 0x5da6b648ed50 /* 7 vars */) = 0',
+	'30    openat(AT_FDCWD</sandbox/workspace>, "/sandbox/workspace/bin/prog", O_RDONLY) = 3</sandbox/workspace/bin/prog>',
+	"30    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x7efbc7df3a10) = 31",
+	'31    execve("/proc/self/fd/3", ["/sandbox/workspace/bin/prog"], 0x7ffc495edc98 /* 7 vars */) = 0',
+].join("\n");
+// `mkdir -p t && cp bin/prog t/ && t/prog; rm -r t`: the folder of the program is gone when the line ends.
+const STARTED_IN_A_FOLDER_THE_LINE_REMOVES = [
+	'47    execve("/bin/bash", ["/bin/bash", "-c", "mkdir -p t && cp bin/prog t/ && t/prog; rm -r t"], 0x7ffdc756af28 /* 4 vars */) = 0',
+	"47    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x705d4c207a10) = 48",
+	'48    execve("/usr/bin/mkdir", ["mkdir", "-p", "t"], 0x580f3043c800 /* 7 vars */) = 0',
+	'48    mkdir("t", 0777)                  = 0',
+	"47    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x705d4c207a10) = 49",
+	'49    execve("/usr/bin/cp", ["cp", "bin/prog", "t/"], 0x580f3043c800 /* 7 vars */) = 0',
+	'49    openat(3</sandbox/workspace/t>, "prog", O_WRONLY|O_CREAT|O_EXCL, 0755) = 5</sandbox/workspace/t/prog>',
+	"47    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x705d4c207a10) = 50",
+	'50    execve("t/prog", ["t/prog"], 0x580f3043c800 /* 7 vars */) = 0',
+	'47    execve("/usr/bin/rm", ["rm", "-r", "t"], 0x580f3043c800 /* 7 vars */) = 0',
+	'47    unlinkat(4</sandbox/workspace/t>, "prog", 0) = 0',
+	'47    unlinkat(AT_FDCWD</sandbox/workspace>, "t", AT_REMOVEDIR) = 0',
+].join("\n");
+// `ln -s bin lnk && lnk/prog; rm lnk`: the link the program was started through is gone when the line ends.
+const STARTED_THROUGH_A_LINK_THE_LINE_REMOVES = [
+	'54    execve("/bin/bash", ["/bin/bash", "-c", "ln -s bin lnk && lnk/prog; rm lnk"], 0x7ffd05e02a18 /* 4 vars */) = 0',
+	"54    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x79077b25fa10) = 55",
+	'55    execve("/usr/bin/ln", ["ln", "-s", "bin", "lnk"], 0x5debb3475620 /* 7 vars */) = 0',
+	'55    symlinkat("bin", AT_FDCWD</sandbox/workspace>, "lnk") = 0',
+	"54    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x79077b25fa10) = 56",
+	'56    execve("lnk/prog", ["lnk/prog"], 0x5debb3475620 /* 7 vars */) = 0',
+	'54    execve("/usr/bin/rm", ["rm", "lnk"], 0x5debb3475620 /* 7 vars */) = 0',
+	'54    unlinkat(AT_FDCWD</sandbox/workspace>, "lnk", 0) = 0',
+].join("\n");
+
+/** The verdict on the starts of a trace, in a project on disk as the line left it. */
+function judged(trace: string, built: ReturnType<typeof project>): string[] {
+	const { starts } = effectsOf(trace.replaceAll("/sandbox", built.sandbox.root), built.sandbox, { cwd: built.workspace });
+	return projectStarts(starts, built.sandbox);
+}
+
+const OWN = "a name through /proc, which leads each process to what is its own: counted as a file of the project";
+
+describe("a start by a name the kernel cannot be asked about when the verdict is made", () => {
+	it("counts as a start of the project when the name goes through /proc: the directory of its process, of the process a number names", () => {
+		const built = project();
+		assert.deepEqual(judged(STARTED_THROUGH_ITS_OWN_DIRECTORY, built), [`starts "/proc/self/cwd/bin/prog", ${OWN} (bash)`]);
+		assert.deepEqual(judged(STARTED_THROUGH_THE_DIRECTORY_IT_WENT_TO, built), [`starts "/proc/self/cwd/prog", ${OWN} (bash)`]);
+		assert.deepEqual(judged(STARTED_THROUGH_THE_DIRECTORY_OF_A_NUMBER, built), [`starts "/proc/26/cwd/bin/prog", ${OWN} (bash)`]);
+	});
+
+	it("counts as a start of the project when the name is a descriptor of its process, written under /proc or under /dev, which is a link there", () => {
+		const built = project();
+		assert.deepEqual(judged(STARTED_THROUGH_A_DESCRIPTOR_BY_A_PROGRAM, built), [`starts "/proc/self/fd/3", ${OWN} (bash > starter)`]);
+		assert.deepEqual(judged(STARTED_THROUGH_A_DESCRIPTOR_OF_ITS_OWN, built), [`starts "/dev/fd/3", ${OWN} (bash)`]);
+		assert.deepEqual(projectStarts([{ file: "/dev/stdin", by: ["bash"] }], built.sandbox), [`starts "/dev/stdin", ${OWN} (bash)`]);
+	});
+
+	it("counts as a start of the project when a link on the way leads through /proc, written in full or climbing there, though this process reaches a file of the machine by it", () => {
+		const { sandbox, workspace, machine } = project();
+		// From this process the name leads to the directory the tests run in, which is none of the project's.
+		symlinkSync("/proc/self/cwd", path.join(workspace, "through"));
+		assert.deepEqual(projectStarts([{ file: path.join(workspace, "through", "package.json"), by: ["bash"] }], sandbox), [`starts "/workspace/through/package.json", ${OWN} (bash)`]);
+		// A link of the machine that climbs to the root, then goes down there.
+		const climbs = `${machine.split("/").filter(Boolean).map(() => "..").join("/")}/proc/self/cwd`;
+		symlinkSync(climbs, path.join(machine, "climbs"));
+		assert.deepEqual(projectStarts([{ file: path.join(machine, "climbs", "package.json"), by: ["bash"] }], sandbox), [`starts "/machine/climbs/package.json", ${OWN} (bash)`]);
+	});
+
+	it("goes through /proc by its folders and by the links met on the way, and by nothing else: a name that only holds the word, links that lead back to each other", () => {
+		const { workspace, machine } = project();
+		assert.equal(goesThroughProc("/proc/self/exe"), true);
+		assert.equal(goesThroughProc("/dev/../proc/1/cwd/x"), true);
+		assert.equal(goesThroughProc(path.join(machine, "tool")), false);
+		assert.equal(goesThroughProc(path.join(workspace, "proc", "tool")), false);
+		assert.equal(goesThroughProc("/procfs/tool"), false);
+		// The kernel reaches nothing through links that lead back to each other: the name is judged as one that leads nowhere.
+		symlinkSync("round-b", path.join(machine, "round-a"));
+		symlinkSync("round-a", path.join(machine, "round-b"));
+		assert.equal(goesThroughProc(path.join(machine, "round-a", "tool")), false);
+	});
+
+	it("is judged where the name stood when the line took its folder or a link on the way away", () => {
+		const built = project();
+		assert.deepEqual(judged(STARTED_IN_A_FOLDER_THE_LINE_REMOVES, built), ['starts "/workspace/t/prog", a file of the project (bash)']);
+		assert.deepEqual(judged(STARTED_THROUGH_A_LINK_THE_LINE_REMOVES, built), ['starts "/workspace/lnk/prog", a file of the project (bash)']);
+	});
+
+	it("is judged in the deepest folder of the name that is still there, as the kernel reaches it: a folder of the machine that leads into the project", () => {
+		const { sandbox, machine } = project();
+		// Nothing of the text says the project: the link that still stands does.
+		assert.deepEqual(projectStarts([{ file: path.join(machine, "led-in-folder", "gone", "prog"), by: ["bash"] }], sandbox), ['starts "/workspace/sub/gone/prog", a file of the project (bash)']);
+		// Two dots behind the folder that is gone are taken off the text: the name leaves the project again.
+		assert.deepEqual(projectStarts([{ file: `${machine}/led-in-folder/gone/../../../machine/gone/prog`, by: ["bash"] }], sandbox), []);
+	});
+
+	it("is judged by its text too when nothing is there: a name of the project whose folder leads to the machine when the verdict is made", () => {
+		const { sandbox, workspace } = project();
+		assert.deepEqual(projectStarts([{ file: path.join(workspace, "led-out", "gone-tool"), by: ["bash"] }], sandbox), ['starts "/workspace/led-out/gone-tool", a file of the project (bash)']);
+	});
+
+	it("is none by its text where the kernel still reaches a file, nor where what is gone was the machine's", () => {
+		const { sandbox, workspace, machine } = project();
+		// The folder of the project leads to the machine, and the program is the machine's own.
+		assert.deepEqual(projectStarts([{ file: path.join(workspace, "led-out", "tool"), by: ["bash"] }], sandbox), []);
+		assert.deepEqual(projectStarts([{ file: path.join(machine, "gone", "tool"), by: ["bash"] }], sandbox), []);
 	});
 });
 
@@ -589,7 +779,29 @@ describe("a process of a traced line", () => {
 	});
 });
 
+// node between two markers, traced with the options of test/guarantee/tools/run.ts: it starts `thr ../bin ./prog` in sub/, whose thread goes to ../bin before the program makes the process that starts ./prog.
+const A_TOOL_STARTS_A_PROGRAM_WHOSE_THREAD_GOES_SOMEWHERE = [
+	'58    openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/5/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	"58    clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x78af4ae8c000, stack_size=0x9000}, 88 <unfinished ...>",
+	'66    chdir("/sandbox/workspace/sub") = 0',
+	'66    execve("/sandbox/thr", ["/sandbox/thr", "../bin", "./prog"], 0x5f334407bf60 /* 190 vars */ <unfinished ...>',
+	"58    <... clone3 resumed>)             = 66",
+	"66    <... execve resumed>)             = 0",
+	"66    clone3({flags=CLONE_VM|CLONE_FS|CLONE_FILES|CLONE_SIGHAND|CLONE_THREAD|CLONE_SYSVSEM|CLONE_SETTLS|CLONE_PARENT_SETTID|CLONE_CHILD_CLEARTID, child_tid=0x78bb369ff990, parent_tid=0x78bb369ff990, exit_signal=0, stack=0x78bb361ff000, stack_size=0x7fff80, tls=0x78bb369ff6c0} => {parent_tid=[67]}, 88) = 67",
+	'67    chdir("../bin")                   = 0',
+	"66    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x78bb36cb7a10) = 68",
+	'68    execve("./prog", ["./prog"], 0x7fff8ccf9338 /* 190 vars */) = 0',
+	'58    openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/5/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+].join("\n");
+
 describe("what the calls of pi's tools did, read between their markers", () => {
+	it("names a start from the directory a thread of the program that made it went to", async () => {
+		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")), "trace.log");
+		writeFileSync(file, `${A_TOOL_STARTS_A_PROGRAM_WHOSE_THREAD_GOES_SOMEWHERE}\n`);
+		const seen = (await observations(file, "/sandbox/workspace")).get(5);
+		assert.deepEqual(seen?.starts.map((start) => start.file), ["/sandbox/thr", "/sandbox/workspace/sub/../bin/./prog"]);
+	});
+
 	it("holds the open a program was killed in, as a read of the file its arguments name", async () => {
 		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")), "trace.log");
 		writeFileSync(file, `${A_TOOL_ENDS_ITS_PROGRAM}\n`);

@@ -61,11 +61,11 @@ async function* callsOf(traceFile: string): AsyncGenerator<Call> {
 	for await (const line of linesOf(traceFile)) yield* reader.line(line);
 }
 
-/** Which process made which in a trace file, the made one first. */
-async function makersOf(traceFile: string): Promise<ReadonlyMap<string, string>> {
+/** Which process made which in a trace file, the made one first, and which of them share the directory of their maker. */
+async function makersOf(traceFile: string): Promise<{ makers: ReadonlyMap<string, string>; sharing: ReadonlySet<string> }> {
 	const reader = new TraceReader();
 	for await (const line of linesOf(traceFile)) reader.line(line);
-	return reader.makers;
+	return { makers: reader.makers, sharing: reader.sharing };
 }
 
 /** What each call of a tool did, by the number its markers give it. `cwd` is the directory the traced run was started in. */
@@ -74,7 +74,10 @@ export async function observations(traceFile: string, cwd = process.cwd()): Prom
 	let current: number | undefined;
 	// Which process made which is read first: a process may be heard of before the call that made it returns.
 	const processes = new Processes(cwd);
-	for (const [made, maker] of await makersOf(traceFile)) processes.made(maker, made);
+	const { makers, sharing } = await makersOf(traceFile);
+	for (const [made, maker] of makers) processes.made(maker, made);
+	// And which of them go wherever their maker goes: a program a tool starts may have a thread go somewhere.
+	for (const process of sharing) processes.shares(process);
 	for await (const call of callsOf(traceFile)) {
 		const { name, text } = call;
 		// Every process is followed through the whole run: where it is and what led to it is not a matter of one call.

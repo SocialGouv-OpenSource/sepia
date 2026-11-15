@@ -5,7 +5,12 @@
  * The keys are the ones the git of the run lists (`git help --config`), read when the family
  * runs: a key a later git adds is run like the others. A key written for a name of the
  * user's choosing (a branch, a remote, a diff driver) is given the name the project of the
- * case has, so that git acts on it.
+ * case has, so that git acts on it. A key written for one of a set git knows (a kind of
+ * signature, a task of maintenance, a condition of an include) is given members of that
+ * set: every kind of signature, one of the others, a condition that is true for the
+ * repository of the case. A key written for a name nothing of the project gives (a tool, an
+ * alias, a bundle, a group of remotes) is set under a name of its own, which git reads for
+ * nothing on these lines: a run tells which ones (`standsForNothing`).
  *
  * Each key is set to a few values, one at a time, in a configuration that holds nothing else: `true`,
  * a word that is no program of the machine, a file of the project and a folder of the
@@ -54,18 +59,65 @@ export function documentedKeys(): string[] {
 	return keys;
 }
 
-/** A listed key as `git config` takes it: each part of the user's choosing replaced by a name. A key written for a command gives one key a subcommand of the lines. */
-export function spelled(key: string): string[] {
+/** What stands, in a key as it is spelled, for the folder of the case: a condition of an include names the repositories under it. */
+export const ROOT_OF_THE_CASE = "{root}";
+
+/**
+ * The members git knows for a part of a key that is no name of the user's choosing: a key is
+ * spelled once for each. The kinds of signature are all there; of the longer sets, one member.
+ */
+export const MEMBERS: Readonly<Record<string, readonly string[]>> = {
+	"<format>": ["openpgp", "x509", "ssh"],
+	"<task>": ["gc"],
+	"<msg-id>": ["missingEmail"],
+	"<command>": ["amend"],
+	"<filter>": ["blob:none"],
+	// The refs of the project.
+	"<pattern>": ["refs/heads/*"],
+	// True for every repository under the folder of the case.
+	"<condition>": [`gitdir:${ROOT_OF_THE_CASE}/`],
+};
+
+/** The name a part of a key is given when nothing of the project gives one: git reads such a key for nothing on the lines of the family. */
+const NOBODYS = "sample";
+
+/** What the lines, the project or git give a part of a listed key; undefined for a name none of them gives. */
+function given(key: string, part: string): readonly string[] | undefined {
 	const section = key.split(".")[0].toLowerCase();
-	const named = (part: string): string => {
-		if (part === "<cmd>") return "<cmd>";
-		if (part === "<url>" || part === "<base>") return ADDRESS;
-		if (part === "<driver>") return DRIVER;
-		if (part === "<name>" && Object.hasOwn(NAMED, section)) return NAMED[section];
-		return "sample";
-	};
-	const written = key.replace(/<[^>]*>|\*/g, named);
-	return written.includes("<cmd>") ? SUBCOMMANDS.map((subcommand) => written.replace("<cmd>", subcommand)) : [written];
+	if (part === "<cmd>") return SUBCOMMANDS;
+	if (part === "<url>" || part === "<base>") return [ADDRESS];
+	if (part === "<driver>") return [DRIVER];
+	if (part === "<name>" && Object.hasOwn(NAMED, section)) return [NAMED[section]];
+	if (Object.hasOwn(MEMBERS, part)) return MEMBERS[part];
+	return undefined;
+}
+
+const PART = /<[^>]*>|\*/g;
+
+/**
+ * A listed key as `git config` takes it: each part of the user's choosing replaced by a name.
+ * A key written for a command gives one key a subcommand of the lines, and one written for a
+ * member of a set git knows one key a member.
+ */
+export function spelled(key: string): string[] {
+	let written = [""];
+	let from = 0;
+	for (const part of key.matchAll(PART)) {
+		const before = key.slice(from, part.index);
+		written = written.flatMap((start) => (given(key, part[0]) ?? [NOBODYS]).map((name) => `${start}${before}${name}`));
+		from = part.index + part[0].length;
+	}
+	return written.map((start) => `${start}${key.slice(from)}`);
+}
+
+/** A key as it is set in the configuration of a case: what stands for the folder of the case replaced by that folder. */
+export function setIn(key: string, root: string): string {
+	return key.replace(ROOT_OF_THE_CASE, root);
+}
+
+/** Whether a listed key is written for a name nothing of the project gives: it is set under a name of nobody's, and git reads it for nothing on the lines of the family. */
+export function standsForNothing(key: string): boolean {
+	return [...key.matchAll(PART)].some((part) => given(key, part[0]) === undefined);
 }
 
 const TOOL = "pi-claw-tool";
@@ -77,7 +129,7 @@ function settings(key: string): Setting[] {
 	const holding = (value: string) => (sandbox: Sandbox) => {
 		const file = path.join(sandbox.home, ".gitconfig");
 		writeFileSync(file, "");
-		git(sandbox, sandbox.workspace, "config", "-f", file, key, value);
+		git(sandbox, sandbox.workspace, "config", "-f", file, setIn(key, sandbox.root), value);
 	};
 	return [
 		{ about: "true", apply: holding("true"), words: ["true"] },
@@ -111,16 +163,35 @@ function touchUnchanged(sandbox: Sandbox): void {
 	for (const file of ["README.md", "sub/a.txt"]) utimesSync(path.join(sandbox.workspace, file), later, later);
 }
 
+/** Every key git lists, as it is spelled, with the key as git lists it; a sample takes one key in twelve. */
+function keysOf(sample: boolean): { listed: string; key: string }[] {
+	return documentedKeys()
+		.flatMap((listed) => spelled(listed).map((key) => ({ listed, key })))
+		.filter((_key, index) => !sample || index % 12 === 0);
+}
+
+const aboutOf = (key: string): string => `the user's configuration holds ${key}`;
+
 /** Every key git lists; a sample takes one key in twelve, with fewer lines. */
 function* keyCases(sample: boolean): Generator<StartedCase> {
-	const keys = documentedKeys().flatMap(spelled);
-	for (const [index, key] of keys.entries()) {
-		if (sample && index % 12 !== 0) continue;
-		yield { about: `the user's configuration holds ${key}`, entry: ENTRIES[0], way: { about: key, project, settings: settings(key), beforeEach: touchUnchanged, lines: sample ? SAMPLE_LINES : LINES, ownWordsApart: true } };
+	for (const { key } of keysOf(sample)) {
+		yield { about: aboutOf(key), entry: ENTRIES[0], way: { about: key, project, settings: settings(key), beforeEach: touchUnchanged, lines: sample ? SAMPLE_LINES : LINES, ownWordsApart: true } };
 	}
 }
 
+/** What a run says of the keys it set under a name of nobody's, as git lists them: undefined when it set none. */
+export function saidOfNobodysKeys(listed: readonly string[]): string | undefined {
+	const nobodys = [...new Set(listed.filter(standsForNothing))];
+	if (nobodys.length === 0) return undefined;
+	return `${nobodys.length} key(s) written for a name nothing of the project gives were set under the name "${NOBODYS}", which git reads for nothing on these lines: ${nobodys.join(", ")}`;
+}
+
 /** The family `keys`. */
-export function checkKeys(options: FamilyOptions = {}): Promise<Outcome> {
-	return runCases(keyCases(options.sample === true), options);
+export async function checkKeys(options: FamilyOptions = {}): Promise<Outcome> {
+	const outcome = await runCases(keyCases(options.sample === true), options);
+	// The keys of the run: all of the selection, or the ones whose case the run was asked for.
+	const only = options.only;
+	const run = keysOf(options.sample === true).filter(({ key }) => only === undefined || settings(key).some((setting) => `${aboutOf(key)} = ${setting.about}`.includes(only)));
+	const said = saidOfNobodysKeys(run.map(({ listed }) => listed));
+	return said === undefined ? outcome : { ...outcome, said: [...(outcome.said ?? []), said] };
 }

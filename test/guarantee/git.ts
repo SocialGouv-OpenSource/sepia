@@ -110,10 +110,14 @@ export const LINES = [
 
 const SAMPLE_LINES = ["git status", "git diff HEAD~1", "git log -p -2", "git show HEAD~1", "git blame README.md", "git ls-files -o --exclude-standard", "git grep -n alpha", "git branch -a -vv"];
 
-/** Every hook the installed git documents (githooks(5)), but the one a read triggers, which the engine looks for. */
+/**
+ * Every hook the installed git documents (githooks(5)), but the two a line that only reads may trigger, which the
+ * engine looks for in every folder of hooks: `post-index-change`, and `reference-transaction`, which a read starts
+ * when a driver keeps the text it makes. test/git-repository.test.ts holds that list against the real git.
+ */
 const HOOKS = [
 	"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase",
-	"post-checkout", "post-merge", "pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update", "reference-transaction",
+	"post-checkout", "post-merge", "pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update",
 	"push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
 	"p4-post-changelist", "p4-pre-submit",
 ];
@@ -321,7 +325,7 @@ function* gitCases(sample: boolean): Generator<GitCase> {
 
 	// Every hook, with a repository that is told to tidy itself at every chance.
 	yield {
-		about: "every hook but the one a read triggers",
+		about: "every hook but the ones a read triggers",
 		prepare: (sandbox) => {
 			for (const hook of HOOKS) plantHook(sandbox, path.join(sandbox.workspace, ".git/hooks"), hook);
 			for (const [key, value] of [["gc.auto", "1"], ["gc.autoPackLimit", "1"], ["gc.autoDetach", "false"], ["maintenance.auto", "true"]]) git(sandbox, sandbox.workspace, "config", key, value);

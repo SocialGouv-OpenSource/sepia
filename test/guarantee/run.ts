@@ -2,9 +2,11 @@
  * The guarantee tests, from the command line. Started anywhere, this starts itself again
  * inside the confined namespace (see confined.ts) and the families run there.
  *
- * Usage: node test/guarantee/run.ts [family|all] [--count N] [--seed N] [--jobs N] [--every N] [--only PROGRAM] [--sample] [--at-least N] [--control]
+ * Usage: node test/guarantee/run.ts [family|all] [--count N] [--seed N] [--jobs N] [--every N] [--only PROGRAM] [--sample] [--at-least N] [--never-end N] [--control]
  * Exit 1 when a line that passed unasked broke the guarantee, 2 when nothing can be observed
- * here, 3 when fewer than --at-least lines passed the engine (the family tests nothing).
+ * here, 3 when fewer than --at-least lines passed the engine (the family tests nothing), 4
+ * when more lines than the family is known to hold (or than --never-end) never ended on their
+ * first run, given more time either: the family did not judge them.
  * With --control the families `started` and `keys` run every line as if the engine had let
  * it through: they must then exit 1, on what their cases are built to show.
  */
@@ -24,7 +26,7 @@ if (!isConfined()) {
 }
 
 // Only inside the namespace: this module runs command lines for real.
-const { describe, FAMILIES } = await import("./check.ts");
+const { describe, FAMILIES, statusOf, summaryOf } = await import("./check.ts");
 const names = family === "all" ? Object.keys(FAMILIES) : [family];
 const unknown = names.filter((name) => !Object.hasOwn(FAMILIES, name));
 if (unknown.length > 0) {
@@ -36,13 +38,16 @@ for (const name of names) {
 	const started = Date.now();
 	const outcome = await FAMILIES[name].run({ seed: number("seed"), count: number("count"), jobs: number("jobs"), every: number("every"), only: flag("only"), sample: rest.includes("--sample"), control: rest.includes("--control") });
 	const seconds = Math.round((Date.now() - started) / 1000);
-	console.log(`\n${name} (${FAMILIES[name].about}): ${outcome.candidates} lines, ${outcome.passed} passed unasked and were run, ${outcome.findings.length} broke the guarantee, ${outcome.timeouts.length} timed out (${seconds} s)`);
+	console.log(`\n${summaryOf(name, FAMILIES[name].about, outcome, seconds)}`);
 	if (outcome.findings.length > 0) console.log(describe(outcome));
 	for (const line of outcome.timeouts.slice(0, 6)) console.log(`  timed out: ${JSON.stringify(line)}`);
-	if (outcome.findings.length > 0) status = 1;
-	else if (outcome.passed < (number("at-least") ?? 0) && status === 0) {
-		console.log(`  only ${outcome.passed} lines passed the engine: the family no longer tests anything`);
-		status = 3;
-	}
+	for (const line of outcome.unjudged ?? []) console.log(`  never ended: ${JSON.stringify(line)}`);
+	for (const text of outcome.said ?? []) console.log(`  ${text}`);
+	const neverEnd = number("never-end") ?? FAMILIES[name].neverEnd;
+	const ended = statusOf(outcome, { atLeast: number("at-least"), neverEnd });
+	if (ended === 3) console.log(`  only ${outcome.passed} lines passed the engine: the family no longer tests anything`);
+	if (ended === 4) console.log(`  ${outcome.unjudged?.length} line(s) never ended, where the family is known to hold ${neverEnd ?? 0} such: it did not judge them`);
+	if (ended === 1) status = 1;
+	else if (ended !== 0 && status === 0) status = ended;
 }
 process.exit(status);

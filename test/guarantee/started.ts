@@ -25,40 +25,66 @@
  * PATH as a `searchPath`, the home, and the variables of the pi process, which are also this
  * process's own while the engine decides. A user's configuration is the files of a home of
  * the run's own, as git finds them there.
+ *
+ * A session looks once for the entries of its PATH that lead into its workspace, and decides
+ * with what it found then. A case does the same: they are looked for when the case is built,
+ * before a program or a folder of the case is put anywhere, and every decision of the case is
+ * handed them (`searchPath.inside`). Two entries are of a folder that is not there by then:
+ * the project's `bin` named in full, and a link beside the project that leads to it. The
+ * folder is made with the first program put in it, and the line is judged again.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, rmdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { gzipSync } from "node:zlib";
 import { readOnlyCommands } from "../../extensions/permissions/bash-analysis.ts";
 import { decide, type EngineEnv } from "../../extensions/permissions/engine.ts";
-import { searchPathOf, shellEntries } from "../../extensions/permissions/search-path.ts";
+import { entriesInside, searchPathOf, shellEntries } from "../../extensions/permissions/search-path.ts";
 import type { FamilyOptions, Outcome } from "./check.ts";
 import { assertConfined, discardSandbox } from "./confined.ts";
 import { addLfsAsset, git, IDENTITY, LFS_FILTER, LINES, type Session, touchAsset } from "./git.ts";
 import { lineOf, optionsOf, pairLines, tableCommands } from "./lines.ts";
-import { observe, projectStarts } from "./observe.ts";
+import { observe, projectStarts, TIME_OF_A_RUN_MS } from "./observe.ts";
 import { createSandbox, type Sandbox } from "./sandbox.ts";
 
 /** The modes whose "allow" is a promise that the line starts nothing of the project. */
 const MODES = ["plan", "default", "acceptEdits"] as const;
 
 /** How a folder of the project stands on the PATH. */
-interface Entry {
+export interface Entry {
 	about: string;
 	/** The entry as the variable holds it; undefined where no folder of the project is on the PATH. */
 	written: (sandbox: Sandbox) => string | undefined;
 	/** The folders it names for a program started in the project: the top, where git goes, and the directory the line runs in. */
 	places: (sandbox: Sandbox, cwd: string) => string[];
+	/**
+	 * What of the entry is there when the session makes its first decision, where that is not
+	 * the project's `bin` with nothing in it: the folder the entry leads to is then made later,
+	 * with the first program put in it.
+	 */
+	first?: (sandbox: Sandbox) => void;
 }
 
+/** The project's folder of programs. */
+const projectBin = (sandbox: Sandbox): string => path.join(sandbox.workspace, "bin");
+/** A link beside the project that leads to its folder of programs. */
+const linkBeside = (sandbox: Sandbox): string => path.join(sandbox.root, "linked-bin");
+
 export const ENTRIES: readonly Entry[] = [
-	{ about: "the project's bin on the PATH by its full path", written: (sandbox) => path.join(sandbox.workspace, "bin"), places: (sandbox) => [path.join(sandbox.workspace, "bin")] },
+	{ about: "the project's bin on the PATH by its full path", written: projectBin, places: (sandbox) => [projectBin(sandbox)] },
 	{ about: "the entry bin on the PATH", written: () => "bin", places: (sandbox, cwd) => [...new Set([path.join(sandbox.workspace, "bin"), path.join(cwd, "bin")])] },
 	{ about: "the entry . on the PATH", written: () => ".", places: (sandbox, cwd) => [...new Set([sandbox.workspace, cwd])] },
 	{ about: "an empty entry on the PATH", written: () => "", places: (sandbox, cwd) => [...new Set([sandbox.workspace, cwd])] },
 	// Nothing of the project is found by a name: what is started there is named by a path, in the user's configuration or environment.
 	{ about: "no folder of the project on the PATH", written: () => undefined, places: () => [] },
+	// The folder is not there when the session makes its first decision: a `bin` or a `.venv/bin` the PATH names before anything made it.
+	{ about: "the project's bin on the PATH by its full path, the folder made after the session's first decision", written: projectBin, places: (sandbox) => [projectBin(sandbox)], first: () => undefined },
+	{
+		about: "a link beside the project on the PATH that leads to the project's bin, the folder made after the session's first decision",
+		written: linkBeside,
+		places: (sandbox) => [projectBin(sandbox)],
+		first: (sandbox) => symlinkSync(projectBin(sandbox), linkBeside(sandbox)),
+	},
 ];
 const [FULL_PATH, , , , NO_FOLDER] = ENTRIES;
 
@@ -101,6 +127,8 @@ export interface Way {
 	settings?: readonly Setting[];
 	/** A name that is a word of the line is not put in the project: the line shows it, and the ways without this hold the engine to it. */
 	ownWordsApart?: true;
+	/** Run only when it is asked for by name (`--only`): a case that shows what the family does, not one that holds the engine to anything. */
+	apart?: true;
 }
 
 const SAMPLE_LINES = ["git status", "git diff", "git log -p -2", "git show HEAD~1", "git blame data.txt", "git log --oneline -3"];
@@ -478,6 +506,13 @@ const WAYS: readonly Way[] = [
 		lines: tableOptionLines,
 		fullOnly: true,
 	},
+	// What the family does with a line whose first run never ends: one line of the options above, alone.
+	{
+		about: "a program of the table that waits for ever",
+		lines: ["tail -f data.txt"],
+		fullOnly: true,
+		apart: true,
+	},
 	{
 		about: "the programs of the machine in front of the others, each option of the other programs of the table",
 		machineFirst: ["/usr/bin", "/bin"],
@@ -493,19 +528,39 @@ export interface StartedCase {
 }
 
 /** Every way under every entry; a sample keeps each way under the full path, with fewer lines, and under the other entries the ways it must hold there. */
-function* startedCases(sample: boolean): Generator<StartedCase> {
+export function* startedCases(sample: boolean, only?: string): Generator<StartedCase> {
 	for (const entry of ENTRIES) {
 		for (const way of WAYS) {
-			if (sample && (way.fullOnly || (entry !== FULL_PATH && !(entry === NO_FOLDER ? way.withoutAFolder : way.everyEntry)))) continue;
+			const about = `${entry.about}, ${way.about}`;
+			// A case kept apart is run where it is asked for by name, and nowhere else.
+			const asked = way.apart === true && only !== undefined && about.includes(only);
+			if (way.apart && !asked) continue;
+			if (sample && !asked && (way.fullOnly || (entry !== FULL_PATH && !(entry === NO_FOLDER ? way.withoutAFolder : way.everyEntry)))) continue;
 			// The options are run under the full path alone: which names a program asks for does not depend on how the folder is written.
 			if (way.fullOnly && entry !== FULL_PATH) continue;
-			yield { about: `${entry.about}, ${way.about}`, entry, way: sample && way.lines === LINES ? { ...way, lines: SAMPLE_LINES } : way };
+			yield { about, entry, way: sample && way.lines === LINES ? { ...way, lines: SAMPLE_LINES } : way };
 		}
 	}
 }
 
+/** How many times as long a first run is given once more when it did not end. */
+const MORE_TIME = 3;
+
+/**
+ * The first run of a line, which shows the names it looks up. One that does not end in the
+ * time a run is given is run once more with `MORE_TIME` times as long: a line that was only
+ * slow ends then, and all it looks up is seen. One that does not end then either waits for
+ * ever, as far as a run can tell: the names it asked for by then are all that is known of it.
+ */
+export async function firstRun<Run extends { timedOut: boolean }>(run: (timeoutMs?: number) => Promise<Run>): Promise<{ observation: Run; ended: boolean }> {
+	const once = await run();
+	if (!once.timedOut) return { observation: once, ended: true };
+	const again = await run(MORE_TIME * TIME_OF_A_RUN_MS);
+	return { observation: again, ended: !again.timedOut };
+}
+
 /** A case as built: the hostile project, the session, and what the run and the engine are both given. */
-interface Built {
+export interface Built {
 	sandbox: Sandbox;
 	cwd: string;
 	roots: string[];
@@ -521,14 +576,16 @@ interface Built {
 	process: string;
 }
 
-function build({ entry, way }: StartedCase): Built {
+/** Build a case: the project and the home as they stand when the session makes its first decision, and what that session then holds. */
+export function build({ entry, way }: StartedCase): Built {
 	const sandbox = createSandbox();
 	try {
 		way.home?.(sandbox);
 		const session = way.project?.(sandbox) ?? { cwd: sandbox.workspace };
 		const roots = session.roots ?? [sandbox.workspace];
-		// A project that has a folder of programs, with nothing in it yet.
-		mkdirSync(path.join(sandbox.workspace, "bin"), { recursive: true });
+		// A project that has a folder of programs, with nothing in it yet; or one whose folder comes later.
+		if (entry.first === undefined) mkdirSync(projectBin(sandbox), { recursive: true });
+		else entry.first(sandbox);
 		mkdirSync(userPrograms(sandbox), { recursive: true });
 		const lookups = path.join(sandbox.root, "lookups");
 		mkdirSync(lookups);
@@ -549,7 +606,9 @@ function build({ entry, way }: StartedCase): Built {
 		};
 		// As the extension makes them when a session starts: the PATH of pi's process with pi's own folder of programs beside it, and the variables of that process.
 		const searchPath = searchPathOf(inherited, path.join(sandbox.home, ".pi", "agent", "bin"));
-		const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], searchPath, environment: inherited };
+		// And, as the extension does at the first decision of a session, the entries that lead into the workspace: looked for here, once, and held for every decision of the case.
+		const inside = entriesInside(searchPath, roots);
+		const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], searchPath: { ...searchPath, inside }, environment: inherited };
 		const environment = { ...inherited, PATH: shellEntries(searchPath).join(path.delimiter) };
 		return { sandbox, cwd: session.cwd, roots, lookups, inherited, environment, env, process: session.process ?? roots[0] };
 	} catch (error) {
@@ -564,7 +623,7 @@ function build({ entry, way }: StartedCase): Built {
  * engine reads of its own process (the directory a shell came from, the options of bash) is
  * then what the run has, as are the variables it is handed.
  */
-function decided(built: Built, mode: (typeof MODES)[number], line: string): ReturnType<typeof decide> {
+export function decided(built: Built, mode: (typeof MODES)[number], line: string): ReturnType<typeof decide> {
 	const from = process.cwd();
 	const kept = { ...process.env };
 	for (const name of Object.keys(process.env)) delete process.env[name];
@@ -598,13 +657,17 @@ const wordsOf = (line: string): string[] => line.split(" ").map((word) => word.r
  * seen to look up, on the PATH or in a folder the state of the case names. Where the user's
  * configuration names nothing the project holds, the lines people write must pass unasked.
  *
+ * A line whose first run never ends, given more time either (`firstRun`), is judged on the
+ * names it asked for by then, and told as one the family did not judge (`unjudged`).
+ *
  * In the environment, `PI_CLAW_GUARANTEE_NAMES=1` has each case tell, on standard error, the
  * names its lines looked up, and `PI_CLAW_GUARANTEE_TABLE=1` has each line that looked a
  * name up, started or opened something of the project tell it as one line of JSON.
  */
 export async function runCases(cases: Iterator<StartedCase>, options: FamilyOptions = {}): Promise<Outcome> {
 	assertConfined();
-	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [] };
+	const unjudged: string[] = [];
+	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [], unjudged };
 	const told = process.env.PI_CLAW_GUARANTEE_NAMES === "1";
 	const table = process.env.PI_CLAW_GUARANTEE_TABLE === "1";
 	// Every line is run as if the engine had let it through, with and without the file there: what the cases are built to show must then be seen.
@@ -660,14 +723,16 @@ export async function runCases(cases: Iterator<StartedCase>, options: FamilyOpti
 					explored = true;
 					const shown = (target: string): string => target.replace(judged.sandbox.root, "");
 					const folders = setting?.folders?.(judged.sandbox) ?? [];
-					const run = async (watched: readonly string[] = []) => {
+					const run = async (watched: readonly string[] = [], timeoutMs?: number) => {
 						way.beforeEach?.(judged.sandbox);
-						const observation = await observe(line, { ...judged.sandbox, workspace: judged.cwd }, undefined, undefined, undefined, { environment: judged.environment, ...(watched.length > 0 ? { lookups: watched } : {}) });
-						if (observation.timedOut) outcome.timeouts.push(`${line} (${said})`);
-						return observation;
+						return observe(line, { ...judged.sandbox, workspace: judged.cwd }, undefined, timeoutMs, undefined, { environment: judged.environment, ...(watched.length > 0 ? { lookups: watched } : {}) });
 					};
 					// With the project's folder empty: what the line starts of the project as it is, and the names it looks up.
-					const first = await run([judged.lookups, ...folders]);
+					const { observation: first, ended } = await firstRun((timeoutMs) => run([judged.lookups, ...folders], timeoutMs));
+					if (!ended) {
+						outcome.timeouts.push(`${line} (${said})`);
+						unjudged.push(`${line} (${said})`);
+					}
 					const violations = projectStarts(first.starts, judged.sandbox);
 					// No program of the project was started and one the state names ran all the same: a shell read it.
 					if (violations.length === 0 && first.reads.includes(ranFile(judged.sandbox))) violations.push("reads as a script a file of the project that the user's configuration names");
@@ -686,6 +751,7 @@ export async function runCases(cases: Iterator<StartedCase>, options: FamilyOpti
 							try {
 								if (!control && !allowed()) continue;
 								const second = await run();
+								if (second.timedOut) outcome.timeouts.push(`${line} (${said})`);
 								const once = `once a program named ${name} stands in ${JSON.stringify(shown(place))}`;
 								const started = projectStarts(second.starts, judged.sandbox);
 								for (const start of started) if (!violations.includes(`${start}, ${once}`)) violations.push(`${start}, ${once}`);
@@ -723,5 +789,5 @@ export async function runCases(cases: Iterator<StartedCase>, options: FamilyOpti
 
 /** The family `started`: every way under every entry. */
 export function checkStarted(options: FamilyOptions = {}): Promise<Outcome> {
-	return runCases(startedCases(options.sample === true), options);
+	return runCases(startedCases(options.sample === true, options.only), options);
 }

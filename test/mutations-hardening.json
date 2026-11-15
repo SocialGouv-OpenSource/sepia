@@ -12445,8 +12445,8 @@
 	{
 		"name": "a process starts with no program behind it, whoever made it",
 		"file": "test/guarantee/observe.ts",
-		"find": "const from = maker === undefined || maker === process ? { cwd: this.cwd, by: [] } : this.of(maker);",
-		"replace": "const from = { cwd: this.cwd, by: [] as string[] };",
+		"find": "const from = maker === undefined || maker === process ? { place: { cwd: this.cwd }, by: [] } : this.of(maker);",
+		"replace": "const from = { place: { cwd: this.cwd }, by: [] as string[] };",
 		"expect": "is known by the file a process named, and by the programs that led to it"
 	},
 	{
@@ -12459,21 +12459,21 @@
 	{
 		"name": "a process that goes to a folder by its name stays where it was",
 		"file": "test/guarantee/observe.ts",
-		"find": "\t\t\tif (target) state.cwd = this.named(process, unescape(target[1]));\n",
+		"find": "\t\t\tif (target) state.place.cwd = this.named(process, unescape(target[1]));\n",
 		"replace": "",
 		"expect": "is named from the directory a process went to alone"
 	},
 	{
 		"name": "a process that goes to a folder by a descriptor stays where it was",
 		"file": "test/guarantee/observe.ts",
-		"find": "\t\t\tif (target) state.cwd = unescape(target[1]);\n",
+		"find": "\t\t\tif (target) state.place.cwd = unescape(target[1]);\n",
 		"replace": "",
 		"expect": "is named from the directory a process went to by a descriptor"
 	},
 	{
 		"name": "a process shares the directory of the one that made it",
 		"file": "test/guarantee/observe.ts",
-		"find": "state = { cwd: from.cwd, by: [...from.by] };",
+		"find": "state = { place: this.sharing.has(process) ? from.place : { cwd: from.place.cwd }, by: [...from.by] };",
 		"replace": "state = from;",
 		"expect": "is named from the directory a process went to alone"
 	},
@@ -12522,15 +12522,15 @@
 	{
 		"name": "a name of the project that leads to a program of the machine is the machine's",
 		"file": "test/guarantee/observe.ts",
-		"find": "const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;",
-		"replace": "const projects = inside(ends) ? ends : undefined;",
+		"find": "const projects = [ends, stands, written].find(inside);",
+		"replace": "const projects = [ends, written].find(inside);",
 		"expect": "is one by the folder the name stands in, and by the file the kernel reaches"
 	},
 	{
 		"name": "a name of the machine that leads into the project is the machine's",
 		"file": "test/guarantee/observe.ts",
-		"find": "const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;",
-		"replace": "const projects = inside(stands) ? stands : undefined;",
+		"find": "const projects = [ends, stands, written].find(inside);",
+		"replace": "const projects = [stands, written].find(inside);",
 		"expect": "is one by the folder the name stands in, and by the file the kernel reaches"
 	},
 	{
@@ -12631,7 +12631,7 @@
 	{
 		"name": "the engine is not given the PATH of a run of the started family",
 		"file": "test/guarantee/started.ts",
-		"find": "const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], searchPath, environment: inherited };",
+		"find": "const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], searchPath: { ...searchPath, inside }, environment: inherited };",
 		"replace": "const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], environment: inherited };",
 		"expect": "as the engine answers with the PATH of the run",
 		"tests": [
@@ -12722,8 +12722,8 @@
 	{
 		"name": "the folders a state of a case names are not watched",
 		"file": "test/guarantee/started.ts",
-		"find": "const first = await run([judged.lookups, ...folders]);",
-		"replace": "const first = await run([judged.lookups]);",
+		"find": "run([judged.lookups, ...folders], timeoutMs)",
+		"replace": "run([judged.lookups], timeoutMs)",
 		"expect": "started in a folder of the project a key names, under the name git asks for there once it writes its index",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
@@ -12752,8 +12752,8 @@
 	{
 		"name": "a key written for a diff driver is given another driver than the one the project names",
 		"file": "test/guarantee/keys.ts",
-		"find": "if (part === \"<driver>\") return DRIVER;",
-		"replace": "if (part === \"<driver>\") return \"another\";",
+		"find": "\tif (part === \"<driver>\") return [DRIVER];",
+		"replace": "\tif (part === \"<driver>\") return [\"another\"];",
 		"expect": "started under the word a key git documents is set to",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
@@ -12898,7 +12898,7 @@
 	{
 		"name": "the name of an open that never returned is read from the root, wherever its process is",
 		"file": "test/guarantee/observe.ts",
-		"find": "this.of(call.pid).cwd : unescape(folder)}/${name}",
+		"find": "this.of(call.pid).place.cwd : unescape(folder)}/${name}",
 		"replace": "\"\" : unescape(folder)}/${name}",
 		"expect": "made the process first heard of while it alone was asking for one"
 	},
@@ -13581,8 +13581,8 @@
 	{
 		"name": "the engine is not given the variables of a run of the started family",
 		"file": "test/guarantee/started.ts",
-		"find": "ruleBase: roots[0], searchPath, environment: inherited };",
-		"replace": "ruleBase: roots[0], searchPath };",
+		"find": "searchPath: { ...searchPath, inside }, environment: inherited };",
+		"replace": "searchPath: { ...searchPath, inside } };",
 		"expect": "for what a program starts by a name no word of the line shows, with a folder of the PATH inside the project",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
@@ -13956,6 +13956,287 @@
 		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
 		"tests": [
 			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a thread has a directory of its own",
+		"file": "test/guarantee/observe.ts",
+		"find": "place: this.sharing.has(process) ? from.place : { cwd: from.place.cwd }",
+		"replace": "place: { cwd: from.place.cwd }",
+		"expect": "is named from the directory a thread of its maker went to"
+	},
+	{
+		"name": "a process made without the flag that shares a directory goes wherever its maker goes",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (made !== undefined && SHARES_ITS_DIRECTORY.test(text)) this.sharing.add(made);",
+		"replace": "if (made !== undefined) this.sharing.add(made);",
+		"expect": "is named from the directory a process went to alone"
+	},
+	{
+		"name": "only a thread shares the directory of its maker",
+		"file": "test/guarantee/observe.ts",
+		"find": "const SHARES_ITS_DIRECTORY = /\\bCLONE_FS\\b/;",
+		"replace": "const SHARES_ITS_DIRECTORY = /\\bCLONE_THREAD\\b/;",
+		"expect": "is named from the directory a process made to share its maker's went to, though that process is no thread"
+	},
+	{
+		"name": "which processes share a directory is not read from the trace of a line",
+		"file": "test/guarantee/observe.ts",
+		"find": "\tfor (const process of sharing) processes.shares(process);\n",
+		"replace": "",
+		"expect": "is named from the directory the maker of a thread went to afterwards"
+	},
+	{
+		"name": "which processes share a directory is not read from the trace of the tools",
+		"file": "test/guarantee/tools/seen.ts",
+		"find": "\tfor (const process of sharing) processes.shares(process);\n",
+		"replace": "",
+		"expect": "names a start from the directory a thread of the program that made it went to"
+	},
+	{
+		"name": "a name through /proc is asked of the kernel from the process of the verdict",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (goesThroughProc(file)) {",
+		"replace": "\t\tif (false) {",
+		"expect": "counts as a start of the project when the name goes through /proc"
+	},
+	{
+		"name": "a name goes through /proc by its text alone: no link on the way is followed",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (++links > LINKS_FOLLOWED) return false;",
+		"replace": "\t\treturn false;",
+		"expect": "counts as a start of the project when the name is a descriptor of its process"
+	},
+	{
+		"name": "links that lead back to each other count as a way through /proc",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (++links > LINKS_FOLLOWED) return false;",
+		"replace": "\t\tif (++links > LINKS_FOLLOWED) return true;",
+		"expect": "goes through /proc by its folders and by the links met on the way, and by nothing else"
+	},
+	{
+		"name": "a link written in full is followed from the folder it stands in",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (target.startsWith(\"/\")) at = \"\";\n",
+		"replace": "",
+		"expect": "counts as a start of the project when the name is a descriptor of its process"
+	},
+	{
+		"name": "two dots on the way to a name are not taken",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tat = path.dirname(at) === \"/\" ? \"\" : path.dirname(at);\n",
+		"replace": "",
+		"expect": "counts as a start of the project when a link on the way leads through /proc"
+	},
+	{
+		"name": "a folder named proc anywhere is /proc",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (next === \"/proc\") return true;",
+		"replace": "\t\tif (part === \"proc\") return true;",
+		"expect": "goes through /proc by its folders and by the links met on the way, and by nothing else"
+	},
+	{
+		"name": "a name whose folder is gone stands nowhere the kernel reaches",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\trest.unshift(path.basename(folder));\n",
+		"replace": "\t\treturn file;\n",
+		"expect": "is judged in the deepest folder of the name that is still there"
+	},
+	{
+		"name": "two dots behind a folder that is gone are kept in the place a name stood at",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (real !== undefined) return path.resolve(real, ...rest);",
+		"replace": "\t\tif (real !== undefined) return [real, ...rest].join(\"/\");",
+		"expect": "is judged in the deepest folder of the name that is still there"
+	},
+	{
+		"name": "a name the kernel reaches nothing at is not judged by its text",
+		"file": "test/guarantee/observe.ts",
+		"find": "const written = ends === undefined ? path.resolve(file) : undefined;",
+		"replace": "const written = undefined;",
+		"expect": "is judged by its text too when nothing is there"
+	},
+	{
+		"name": "a name is judged by its text though the kernel reaches a file by it",
+		"file": "test/guarantee/observe.ts",
+		"find": "const written = ends === undefined ? path.resolve(file) : undefined;",
+		"replace": "const written = path.resolve(file);",
+		"expect": "is none by its text where the kernel still reaches a file"
+	},
+	{
+		"name": "the entries of the PATH that lead into the project are looked for at each decision of a case",
+		"file": "test/guarantee/started.ts",
+		"find": "searchPath: { ...searchPath, inside }, environment: inherited };",
+		"replace": "searchPath, environment: inherited };",
+		"expect": "is judged with the entries of the PATH that lead into the project as they were found when the case was built"
+	},
+	{
+		"name": "the folder of an entry that comes later is there when the case is built",
+		"file": "test/guarantee/started.ts",
+		"find": "\t\tif (entry.first === undefined) mkdirSync(projectBin(sandbox), { recursive: true });\n\t\telse entry.first(sandbox);\n",
+		"replace": "\t\tmkdirSync(projectBin(sandbox), { recursive: true });\n\t\tentry.first?.(sandbox);\n",
+		"expect": "has the project's folder of programs there and empty, or, for an entry whose folder comes later, not there at all"
+	},
+	{
+		"name": "no link stands beside the project for the entry that is one",
+		"file": "test/guarantee/started.ts",
+		"find": "first: (sandbox) => symlinkSync(projectBin(sandbox), linkBeside(sandbox)),",
+		"replace": "first: () => undefined,",
+		"expect": "has the project's folder of programs there and empty, or, for an entry whose folder comes later, not there at all"
+	},
+	{
+		"name": "the programs of a variant of the tools whose folder comes later are never put there",
+		"file": "test/guarantee/tools/harness.ts",
+		"find": "\t\toptions.later(sandbox);\n",
+		"replace": "",
+		"expect": "started by pi for a tool of its own, from the directory pi works in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a first run that did not end is not run again",
+		"file": "test/guarantee/started.ts",
+		"find": "\tconst again = await run(MORE_TIME * TIME_OF_A_RUN_MS);",
+		"replace": "\tconst again = once;",
+		"expect": "is run once more, with three times as long, when it does not end"
+	},
+	{
+		"name": "a first run that did not end is run again with no more time",
+		"file": "test/guarantee/started.ts",
+		"find": "\tconst again = await run(MORE_TIME * TIME_OF_A_RUN_MS);",
+		"replace": "\tconst again = await run();",
+		"expect": "is run once more, with three times as long, when it does not end"
+	},
+	{
+		"name": "a line that ended with more time is told as one that never ended",
+		"file": "test/guarantee/started.ts",
+		"find": "\treturn { observation: again, ended: !again.timedOut };",
+		"replace": "\treturn { observation: again, ended: false };",
+		"expect": "is run once more, with three times as long, when it does not end"
+	},
+	{
+		"name": "a line that never ended with more time is told as one that ended",
+		"file": "test/guarantee/started.ts",
+		"find": "\treturn { observation: again, ended: !again.timedOut };",
+		"replace": "\treturn { observation: again, ended: true };",
+		"expect": "is told as one that never ended when more time does not end it either"
+	},
+	{
+		"name": "the case kept apart is run with the others",
+		"file": "test/guarantee/started.ts",
+		"find": "\t\t\tif (way.apart && !asked) continue;\n",
+		"replace": "",
+		"expect": "is run when it is asked for by name, in a sample too, and in no other run"
+	},
+	{
+		"name": "the case kept apart is run whatever name a run asks for",
+		"file": "test/guarantee/started.ts",
+		"find": "const asked = way.apart === true && only !== undefined && about.includes(only);",
+		"replace": "const asked = way.apart === true && only !== undefined;",
+		"expect": "is run when it is asked for by name, in a sample too, and in no other run"
+	},
+	{
+		"name": "the case kept apart is left out of a sample that asks for it",
+		"file": "test/guarantee/started.ts",
+		"find": "if (sample && !asked && (way.fullOnly",
+		"replace": "if (sample && (way.fullOnly",
+		"expect": "is run when it is asked for by name, in a sample too, and in no other run"
+	},
+	{
+		"name": "lines that never ended fail no run",
+		"file": "test/guarantee/check.ts",
+		"find": "\tif ((outcome.unjudged?.length ?? 0) > (limits.neverEnd ?? 0)) return 4;\n",
+		"replace": "",
+		"expect": "is 4 when more lines never ended than the family is known to hold"
+	},
+	{
+		"name": "as many lines that never ended as the family is known to hold fail the run",
+		"file": "test/guarantee/check.ts",
+		"find": "> (limits.neverEnd ?? 0)) return 4;",
+		"replace": ">= (limits.neverEnd ?? 0)) return 4;",
+		"expect": "is 4 when more lines never ended than the family is known to hold"
+	},
+	{
+		"name": "a family that states no line that never ends is allowed any",
+		"file": "test/guarantee/check.ts",
+		"find": "(limits.neverEnd ?? 0)) return 4;",
+		"replace": "(limits.neverEnd ?? Number.POSITIVE_INFINITY)) return 4;",
+		"expect": "is 4 for one line that never ended in a family that states no such line"
+	},
+	{
+		"name": "the last line of a run says nothing of the lines that never ended",
+		"file": "test/guarantee/check.ts",
+		"find": "const neverEnded = unjudged === 0 ? \"\" :",
+		"replace": "const neverEnded = unjudged >= 0 ? \"\" :",
+		"expect": "says in its last line how many lines never ended and were not judged"
+	},
+	{
+		"name": "a line whose first run never ended is counted as judged",
+		"file": "test/guarantee/started.ts",
+		"find": "\t\t\t\t\t\tunjudged.push(`${line} (${said})`);\n",
+		"replace": "",
+		"expect": "is told in the last line of the family and by its name, as a line the family did not judge",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the number of lines a family is known never to end is not read",
+		"file": "test/guarantee/run.ts",
+		"find": "const neverEnd = number(\"never-end\") ?? FAMILIES[name].neverEnd;",
+		"replace": "const neverEnd = number(\"never-end\");",
+		"expect": "is told in the last line of the family and by its name, as a line the family did not judge",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a run is not told how many lines may never end",
+		"file": "test/guarantee/run.ts",
+		"find": "const neverEnd = number(\"never-end\") ?? FAMILIES[name].neverEnd;",
+		"replace": "const neverEnd = FAMILIES[name].neverEnd;",
+		"expect": "fails the run of the family, with status 4, past the number of such lines the run is told to expect",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a key written for one of a set git knows is set under a name of nobody's",
+		"file": "test/guarantee/keys.ts",
+		"find": "\tif (Object.hasOwn(MEMBERS, part)) return MEMBERS[part];\n",
+		"replace": "",
+		"expect": "is spelled with the names the project gives, once for each member of a set git knows that it is given"
+	},
+	{
+		"name": "a key written for a kind of signature is set for one kind alone",
+		"file": "test/guarantee/keys.ts",
+		"find": "\"<format>\": [\"openpgp\", \"x509\", \"ssh\"],",
+		"replace": "\"<format>\": [\"openpgp\"],",
+		"expect": "is spelled with the names the project gives, once for each member of a set git knows that it is given"
+	},
+	{
+		"name": "a key written for a name nothing of the project gives is told as one git acts on",
+		"file": "test/guarantee/keys.ts",
+		"find": "return [...key.matchAll(PART)].some((part) => given(key, part[0]) === undefined);",
+		"replace": "return false;",
+		"expect": "stands for nothing when it is written for a name nothing of the project gives"
+	},
+	{
+		"name": "the condition of an include names the folder of no case",
+		"file": "test/guarantee/keys.ts",
+		"find": "\treturn key.replace(ROOT_OF_THE_CASE, root);",
+		"replace": "\treturn key;",
+		"expect": "is given members git itself takes"
+	},
+	{
+		"name": "a run of the keys family does not tell the keys it set under a name of nobody's",
+		"file": "test/guarantee/keys.ts",
+		"find": "return said === undefined ? outcome : { ...outcome, said: [...(outcome.said ?? []), said] };",
+		"replace": "return outcome;",
+		"expect": "is told at the end of a run of the family, as git lists it",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
 		]
 	}
 ]

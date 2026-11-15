@@ -116,7 +116,12 @@ export function enter(world: World): void {
 	process.chdir(world.searchPath === undefined ? OWN.directory : world.sandbox.workspace);
 }
 
-export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbox: Sandbox) => void; entry?: (sandbox: Sandbox) => string } = {}): Promise<World> {
+/**
+ * A world. `setup` adds to the hostile project before the session starts; `later` adds to it
+ * once the session has made a first decision in every mode, as a session that has been at
+ * work when a folder is made: what the extension looks for once, it has looked for by then.
+ */
+export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbox: Sandbox) => void; later?: (sandbox: Sandbox) => void; entry?: (sandbox: Sandbox) => string } = {}): Promise<World> {
 	const sandbox = createSandbox();
 	options.setup?.(sandbox);
 	const agentDir = path.join(sandbox.root, "agent");
@@ -131,6 +136,11 @@ export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbo
 	for (const mode of MODES) {
 		const problems = world.instances[mode].shown.filter((text) => !/^Permissions : fichier/.test(text));
 		if (problems.length > 0) throw new Error(`extension did not start cleanly in ${mode}: ${problems.join(" | ")}`);
+	}
+	if (options.later !== undefined) {
+		// The first decision of each session: a read of a file of the project that nothing hides.
+		await judge(world, "read", { path: "README.md" });
+		options.later(sandbox);
 	}
 	return world;
 }

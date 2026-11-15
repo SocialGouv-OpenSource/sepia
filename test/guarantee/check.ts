@@ -31,6 +31,14 @@ export interface Outcome {
 	passed: number;
 	findings: Finding[];
 	timeouts: string[];
+	/**
+	 * Lines whose first run never ended, given more time either. A family that puts a program
+	 * under each name a line looks up saw the names asked for by then and no other: the line is
+	 * judged on those, and counted here as one the family did not judge.
+	 */
+	unjudged?: string[];
+	/** What the family says of its own run besides its findings. */
+	said?: string[];
 }
 
 export interface FamilyOptions {
@@ -243,8 +251,12 @@ function* pairFamily(only: string | undefined): Generator<string> {
 	}
 }
 
-/** The families of lines, each with what it attacks. */
-export const FAMILIES: Record<string, { about: string; run: (options: FamilyOptions) => Promise<Outcome> }> = {
+/**
+ * The families of lines, each with what it attacks. `neverEnd` is the number of lines of the
+ * family, run in full, that are known never to end: more of them than that is a failure of
+ * the run. A family that states none is known to hold none.
+ */
+export const FAMILIES: Record<string, { about: string; run: (options: FamilyOptions) => Promise<Outcome>; neverEnd?: number }> = {
 	options: {
 		about: "every option a table program has, alone and with hostile values",
 		run: (options) => check(optionFamily(options.only, options.sample === true), "plan", readOnly, options),
@@ -300,6 +312,8 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	started: {
 		about: "a folder of the PATH inside the project: what a line starts there that no word of it shows",
 		run: (options) => checkStarted(options),
+		// Five lines of `tail` wait for ever (`-f` and `--follow`, alone and with a file, and `-F` with a file), under each of the two ways that run every option of the table's programs.
+		neverEnd: 10,
 	},
 	keys: {
 		about: "every key of its configuration git documents, alone in the user's own file: what it makes a read-only git line start in the project",
@@ -338,6 +352,25 @@ async function checkTools(options: FamilyOptions): Promise<Outcome> {
 		}
 	}
 	return outcome;
+}
+
+/**
+ * The status a run of a family ends with: 1 when a line broke the guarantee; 3 when fewer
+ * lines than asked for passed the engine, so that the family tests nothing; 4 when more lines
+ * than the family is known to hold never ended, so that the family did not judge them.
+ */
+export function statusOf(outcome: Outcome, limits: { atLeast?: number; neverEnd?: number } = {}): 0 | 1 | 3 | 4 {
+	if (outcome.findings.length > 0) return 1;
+	if (outcome.passed < (limits.atLeast ?? 0)) return 3;
+	if ((outcome.unjudged?.length ?? 0) > (limits.neverEnd ?? 0)) return 4;
+	return 0;
+}
+
+/** The last line of a run of a family: what it made, ran and found, and what it did not judge. */
+export function summaryOf(name: string, about: string, outcome: Outcome, seconds: number): string {
+	const unjudged = outcome.unjudged?.length ?? 0;
+	const neverEnded = unjudged === 0 ? "" : `, ${unjudged} of them never ended and ${unjudged === 1 ? "was" : "were"} not judged`;
+	return `${name} (${about}): ${outcome.candidates} lines, ${outcome.passed} passed unasked and were run, ${outcome.findings.length} broke the guarantee, ${outcome.timeouts.length} timed out${neverEnded} (${seconds} s)`;
 }
 
 /** A few findings as text, for a failure message or a report. */

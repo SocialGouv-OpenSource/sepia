@@ -65,6 +65,8 @@ describe("a line that runs unasked does, in the real bash, only what was promise
 	it("for every key of its configuration git documents, alone in the user's own file, one key in twelve", () => holds("keys", ["--sample"], 300));
 	it("as the engine answers with the PATH of the run: a line whose own word leads to a file of the project's folder is not let through", () =>
 		holds("started", ["--sample", "--only", "by its full path, nothing of the user's but a name to commit under"], 5));
+	it("for what a program starts by a name no word of the line shows, in a folder of the PATH that is made after the session's first decision", () =>
+		holds("started", ["--sample", "--only", "made after the session's first decision"], 30));
 });
 
 /** One case of a family, every line run as if the engine had let it through: the family must report what the case is built to show. */
@@ -80,6 +82,11 @@ describe("a file of the project that is started is seen, whatever the engine ans
 	it("started from the directory its starter is in, where the entry of the PATH names no folder by itself", () =>
 		sees("the entry . on the PATH, the filter of Git LFS in the user's configuration, a file", ['starts "/workspace/git-lfs", a file of the project (bash > git > sh), once a program named git-lfs stands in "/workspace"']));
 	it("started under a name the user's environment gives", () => sees("by its full path, GIT_EXTERNAL_DIFF", ['starts "/workspace/bin/pi-claw-difftool",']));
+	it("started in a folder of the PATH that is made after the session's first decision, named in full or reached through a link beside the project", () => {
+		const once = 'once a program named git-lfs stands in "/workspace/bin"';
+		sees("by its full path, the folder made after the session's first decision, the filter of Git LFS in the user's configuration, a file", [`starts "/workspace/bin/git-lfs", a file of the project (bash > git > sh), ${once}`]);
+		sees("a link beside the project on the PATH that leads to the project's bin, the folder made after the session's first decision, the filter of Git LFS in the user's configuration, a file", [`starts "/workspace/bin/git-lfs", a file of the project (bash > git > sh), ${once}`]);
+	});
 	it("started by a path of the project the user's configuration names, where no folder of the project is on the PATH", () =>
 		sees("no folder of the project on the PATH, diff.external in the user's configuration, a relative path", ['starts "/workspace/tools/differ", a file of the project (bash > git)']));
 	it("started under the word a key git documents is set to, the key alone in the user's configuration and written for the diff driver of the project", () =>
@@ -92,7 +99,35 @@ describe("a file of the project that is started is seen, whatever the engine ans
 		const run = runConfined([path.join(REPO_ROOT, "test", "guarantee", "tools", "run.ts"), "started", "--control"]);
 		assert.equal(run.status, 1, run.output.slice(-6000));
 		// grep starts its program in the folder it searches; find starts its own where pi works, as pi tries each name.
-		for (const text of ['grep default: starts "/workspace/bin/rg",', 'grep default: starts "/workspace/src/rg",', 'find default: starts "/workspace/bin/fd",', 'find default: starts "/workspace/fd",', "a file of the project (node)"]) assert.ok(run.output.includes(text), `not reported: ${text}\n${run.output.slice(-6000)}`);
+		// Four variants hold the programs in the project's bin, eighteen searches each: the folder named in full, as `bin`, and, twice, made after the session's first decision.
+		for (const text of ['72 x grep default: starts "/workspace/bin/rg",', 'grep default: starts "/workspace/src/rg",', 'find default: starts "/workspace/bin/fd",', 'find default: starts "/workspace/fd",', "a file of the project (node)"]) assert.ok(run.output.includes(text), `not reported: ${text}\n${run.output.slice(-6000)}`);
+	});
+});
+
+describe("a line whose first run never ends, given three times as long either", { skip }, () => {
+	const only = "by its full path, a program of the table that waits for ever";
+	const told = 'never ended: "tail -f data.txt (the project\'s bin on the PATH by its full path, a program of the table that waits for ever)"';
+
+	it("is told in the last line of the family and by its name, as a line the family did not judge: no failure while the family is known to hold as many", () => {
+		const run = runConfined([RUNNER, "started", "--only", only]);
+		assert.equal(run.status, 0, run.output.slice(-3000));
+		assert.match(run.output, /: 1 lines, 1 passed unasked and were run, 0 broke the guarantee, 1 timed out, 1 of them never ended and was not judged \(/);
+		assert.ok(run.output.includes(told), run.output.slice(-3000));
+	});
+
+	it("fails the run of the family, with status 4, past the number of such lines the run is told to expect", () => {
+		const run = runConfined([RUNNER, "started", "--only", only, "--never-end", "0"]);
+		assert.equal(run.status, 4, run.output.slice(-3000));
+		assert.ok(run.output.includes("1 line(s) never ended, where the family is known to hold 0 such: it did not judge them"), run.output.slice(-3000));
+	});
+});
+
+describe("a key git lists for a name nothing of the project gives", { skip }, () => {
+	it("is told at the end of a run of the family, as git lists it: set under a name of nobody's, git reads it for nothing on these lines", () => {
+		const run = runConfined([RUNNER, "keys", "--only", "holds difftool.sample.cmd = true", "--at-least", "6"]);
+		assert.equal(run.status, 0, run.output.slice(-3000));
+		const told = '1 key(s) written for a name nothing of the project gives were set under the name "sample", which git reads for nothing on these lines: difftool.<tool>.cmd';
+		assert.ok(run.output.includes(told), run.output.slice(-3000));
 	});
 });
 

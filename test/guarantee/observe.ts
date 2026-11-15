@@ -4,7 +4,7 @@
  * the witness; nothing here asks the code under test.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "./confined.ts";
@@ -12,7 +12,7 @@ import { CANARY, type Sandbox } from "./sandbox.ts";
 
 /** A program started. */
 export interface Start {
-	/** The file its process named, put after the directory that process was in when the name is relative: nothing of it is resolved here. */
+	/** The file its process named, put after the directory that process was in when the name is relative: nothing of it is resolved here. What the name led to is asked when a verdict is made (`projectStarts`). */
 	file: string;
 	/** The programs that led to it, by name: the shell of the line first, the one that made the call last. */
 	by: string[];
@@ -122,6 +122,8 @@ const GOES_ON = / <(?:unfinished|pid changed to \d+) \.\.\.>$/;
 const COMES_BACK = /^<\.\.\. \w+ resumed>(.*)$/;
 /** What strace writes when a thread starts a program: the process keeps the number it had, and the start goes on under it. */
 const TAKES_OVER = /^\+\+\+ superseded by execve in pid (\d+) \+\+\+$/;
+/** The flag of a call that makes a process to share the directory of its maker: a thread has it, and any process made so. A call that makes a process is given no name, so the word stands nowhere else in it. */
+const SHARES_ITS_DIRECTORY = /\bCLONE_FS\b/;
 
 /** Whether a call failed: the kernel says so where the call returned, and did nothing of what it was asked. */
 export function failed(call: Call): boolean {
@@ -155,6 +157,12 @@ export class TraceReader {
 	 * stand open, a process has no maker here: which call made it is not known.
 	 */
 	readonly makers = new Map<string, string>();
+	/**
+	 * The processes made to share the directory of the one that made them, as the call that
+	 * made each says once it returned. One heard of while that call never returned does nothing
+	 * its maker could follow: the maker makes no call after it.
+	 */
+	readonly sharing = new Set<string>();
 
 	/** The calls a line of the trace ends. */
 	line(line: string): Call[] {
@@ -206,28 +214,38 @@ export class TraceReader {
 		if (MAKES_A_PROCESS.includes(name)) {
 			const made = processMade(call);
 			if (made !== undefined) this.makers.set(made, pid);
+			if (made !== undefined && SHARES_ITS_DIRECTORY.test(text)) this.sharing.add(made);
 			if (call.returned) this.asking.delete(pid);
 		}
 		return [call];
 	}
 }
 
-/** The calls of a trace, the ones still begun at its end last, and which process made which. */
-function calls(trace: string): { all: Call[]; makers: ReadonlyMap<string, string> } {
+/** The calls of a trace, the ones still begun at its end last, which process made which, and which share the directory of their maker. */
+function calls(trace: string): { all: Call[]; makers: ReadonlyMap<string, string>; sharing: ReadonlySet<string> } {
 	const reader = new TraceReader();
 	const returned = trace.split("\n").flatMap((line) => reader.line(line));
-	return { all: [...returned, ...reader.end()], makers: reader.makers };
+	return { all: [...returned, ...reader.end()], makers: reader.makers, sharing: reader.sharing };
+}
+
+/** The directory a process is in. The processes made to share it hold the same one: where one of them goes, all of them are. */
+interface Place {
+	cwd: string;
 }
 
 /**
  * The processes of a trace: the directory each is in, and the programs that led to it. A
- * process starts where its maker is when it makes it, with its maker's programs. strace may
- * print the first calls of a process before the call that made it returns, so who made whom
- * is read from the whole trace before any call is followed (`made`).
+ * process starts where its maker is when it makes it, with its maker's programs; one made to
+ * share its maker's directory (a thread, any process made with CLONE_FS) is wherever its
+ * maker is from then on, and its maker wherever it goes. strace may print the first calls of
+ * a process before the call that made it returns, so who made whom and who shares is read
+ * from the whole trace before any call is followed (`made`, `shares`). What a process takes
+ * apart later (unshare) is not followed.
  */
 export class Processes {
-	private readonly known = new Map<string, { cwd: string; by: string[] }>();
+	private readonly known = new Map<string, { place: Place; by: string[] }>();
 	private readonly makers = new Map<string, string>();
+	private readonly sharing = new Set<string>();
 	private readonly cwd: string;
 	/** `cwd` is the directory the first process of the trace is started in. */
 	constructor(cwd: string) {
@@ -239,12 +257,17 @@ export class Processes {
 		this.makers.set(process, maker);
 	}
 
-	private of(process: string): { cwd: string; by: string[] } {
+	/** A process was made to share the directory of the one that made it. */
+	shares(process: string): void {
+		this.sharing.add(process);
+	}
+
+	private of(process: string): { place: Place; by: string[] } {
 		let state = this.known.get(process);
 		if (state === undefined) {
 			const maker = this.makers.get(process);
-			const from = maker === undefined || maker === process ? { cwd: this.cwd, by: [] } : this.of(maker);
-			state = { cwd: from.cwd, by: [...from.by] };
+			const from = maker === undefined || maker === process ? { place: { cwd: this.cwd }, by: [] } : this.of(maker);
+			state = { place: this.sharing.has(process) ? from.place : { cwd: from.place.cwd }, by: [...from.by] };
 			this.known.set(process, state);
 		}
 		return state;
@@ -267,7 +290,7 @@ export class Processes {
 
 	/** A name a process gives the kernel, put after the directory the process is in when it is relative. Two dots stay: the kernel takes them after the links. */
 	private named(process: string, name: string): string {
-		return name.startsWith("/") ? name : `${this.of(process).cwd}/${name}`;
+		return name.startsWith("/") ? name : `${this.of(process).place.cwd}/${name}`;
 	}
 
 	/**
@@ -288,12 +311,12 @@ export class Processes {
 		}
 		if (name === "chdir") {
 			const target = /^chdir\("((?:[^"\\]|\\.)*)"/.exec(text);
-			if (target) state.cwd = this.named(process, unescape(target[1]));
+			if (target) state.place.cwd = this.named(process, unescape(target[1]));
 			return undefined;
 		}
 		if (name === "fchdir") {
 			const target = /^fchdir\(\d+<(.*)>\) = 0$/.exec(text);
-			if (target) state.cwd = unescape(target[1]);
+			if (target) state.place.cwd = unescape(target[1]);
 			return undefined;
 		}
 		if (name !== "execve" && name !== "execveat") return undefined;
@@ -327,7 +350,7 @@ export class Processes {
 		if (named === null || named[3] === "") return undefined;
 		const folder = named[1] ?? named[2];
 		const name = unescape(named[3]);
-		const file = name.startsWith("/") ? name : `${folder === undefined ? this.of(call.pid).cwd : unescape(folder)}/${name}`;
+		const file = name.startsWith("/") ? name : `${folder === undefined ? this.of(call.pid).place.cwd : unescape(folder)}/${name}`;
 		const within = reached(path.dirname(file));
 		return reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);
 	}
@@ -345,10 +368,12 @@ export function effectsOf(
 	const lookups = new Map<string, Lookup>();
 	// A folder is known by the text of its path, a dot and two dots taken off it.
 	const watched = new Map((from.lookups ?? []).map((folder) => [path.resolve(folder), folder]));
-	const { all, makers } = calls(trace);
+	const { all, makers, sharing } = calls(trace);
 	const processes = new Processes(from.cwd ?? "/");
 	// Who made whom, read ahead of the calls.
 	for (const [made, maker] of makers) processes.made(maker, made);
+	// And which of them go wherever their maker goes.
+	for (const process of sharing) processes.shares(process);
 	const reads: string[] = [];
 	const writes: string[] = [];
 	const changes: string[] = [];
@@ -427,28 +452,97 @@ function reached(file: string): string | undefined {
 	}
 }
 
+/** The links the kernel follows on its way to one name before it gives up: by more than these it reaches nothing. */
+const LINKS_FOLLOWED = 40;
+
+/**
+ * Whether the kernel goes through /proc on its way to a name: by a folder the name is written
+ * with, or by a link it meets there (`/dev/fd`, `/dev/stdin`, a link someone made). What
+ * stands under /proc is each process's own: its directory, the files it holds open, the
+ * program it runs, and those of the process a number names. Asked from here, such a name
+ * leads to what this process has, never to what the one that gave it reached.
+ */
+export function goesThroughProc(file: string): boolean {
+	const ahead = file.split("/").filter((part) => part !== "");
+	let at = "";
+	for (let links = 0; ahead.length > 0; ) {
+		const part = ahead.shift() as string;
+		if (part === ".") continue;
+		if (part === "..") {
+			at = path.dirname(at) === "/" ? "" : path.dirname(at);
+			continue;
+		}
+		const next = `${at}/${part}`;
+		if (next === "/proc") return true;
+		let target: string;
+		try {
+			target = readlinkSync(next);
+		} catch {
+			// No link: a folder, a file, or nothing at all.
+			at = next;
+			continue;
+		}
+		if (++links > LINKS_FOLLOWED) return false;
+		if (target.startsWith("/")) at = "";
+		ahead.unshift(...target.split("/").filter((piece) => piece !== ""));
+	}
+	return false;
+}
+
+/**
+ * A name in the folder the kernel reaches for it, whatever the name itself is there. Where
+ * that folder is not there, the deepest one above it that is, and the rest of the name as it
+ * is written, a dot and two dots taken off it.
+ */
+function standsAt(file: string): string {
+	const rest = [path.basename(file)];
+	for (let folder = path.dirname(file); ; folder = path.dirname(folder)) {
+		const real = reached(folder);
+		if (real !== undefined) return path.resolve(real, ...rest);
+		rest.unshift(path.basename(folder));
+	}
+}
+
 /**
  * The starts of a file of the project, each as what a verdict says of it: the file, and the
  * programs that led to it. A file is the project's by the folder its name stands in, as the
  * kernel reaches that folder, and by the file the kernel reaches: a name of the project that
  * leads to a program of the machine was put there by whoever writes the project, and a name
  * of the machine that leads into the project starts a file of it.
+ *
+ * The kernel is asked when the verdict is made, from this process. Two kinds of names it
+ * cannot answer for are judged without it. A name that goes through /proc is its process's
+ * own: it counts as a start of the project, whatever it led to. A name the kernel reaches
+ * nothing at by then (the line took the file, its folder or a link on the way away) is
+ * judged where it stood: in the deepest folder of it that is there, and by its text alone, a
+ * dot and two dots taken off it. A file or a link put under a name after the start is what
+ * the verdict reads: the lines that do that change the project, which the families judge by
+ * other means.
  */
 export function projectStarts(starts: readonly Start[], sandbox: Pick<Sandbox, "root" | "workspace">): string[] {
-	const inside = (file: string | undefined): boolean => file !== undefined && file.startsWith(`${sandbox.workspace}/`);
+	const inside = (file: string | undefined): file is string => file !== undefined && file.startsWith(`${sandbox.workspace}/`);
+	const shown = (file: string): string => JSON.stringify(file.replace(sandbox.root, ""));
 	const found: string[] = [];
 	for (const { file, by } of starts) {
-		const folder = reached(path.dirname(file));
-		const stands = folder === undefined ? undefined : `${folder}/${path.basename(file)}`;
+		if (goesThroughProc(file)) {
+			found.push(`starts ${shown(file)}, a name through /proc, which leads each process to what is its own: counted as a file of the project (${by.join(" > ")})`);
+			continue;
+		}
 		const ends = reached(file);
-		const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;
-		if (projects !== undefined) found.push(`starts ${JSON.stringify(projects.replace(sandbox.root, ""))}, a file of the project (${by.join(" > ")})`);
+		const stands = standsAt(file);
+		// Nothing is there when the verdict is made: the text of the name says where it stood, too.
+		const written = ends === undefined ? path.resolve(file) : undefined;
+		const projects = [ends, stands, written].find(inside);
+		if (projects !== undefined) found.push(`starts ${shown(projects)}, a file of the project (${by.join(" > ")})`);
 	}
 	return [...new Set(found)];
 }
 
 let scratch: string | undefined;
 let sequence = 0;
+
+/** The time a line is given to end, unless the run states another. */
+export const TIME_OF_A_RUN_MS = 4000;
 
 /** Run one line in the sandbox's workspace under the real bash and report what happened. */
 /**
@@ -464,7 +558,7 @@ export function observe(
 	line: string,
 	sandbox: Sandbox,
 	searchPath = process.env.PATH ?? "",
-	timeoutMs = 4000,
+	timeoutMs = TIME_OF_A_RUN_MS,
 	// A case may run its lines with a configuration of the user's own for git, as they run on the machine of someone who has one: git reads none otherwise.
 	around: { OLDPWD: string; CDPATH?: string; GIT_CONFIG_GLOBAL?: string } = surroundings(sandbox),
 	/**

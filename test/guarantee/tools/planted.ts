@@ -9,8 +9,12 @@
  *
  * The names are the ones pi's own code tries (`node_modules/@earendil-works/pi-coding-agent/
  * dist/utils/tools-manager.js`): `rg` for grep; `fd`, then `fdfind`, for find.
+ *
+ * In two variants the folder is not there when the session makes its first decision, as a
+ * `bin` the PATH names before anything made it: the session has decided once, in every mode,
+ * when the folder and its programs are made.
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import type { Sandbox } from "../sandbox.ts";
 
@@ -25,9 +29,12 @@ export interface Planted {
 	entry: (sandbox: Sandbox) => string;
 	/** The folders the programs are put in. */
 	folders: (sandbox: Sandbox) => string[];
+	/** The folders and their programs are made after the session's first decision; what is there before it, if anything, is made by this. */
+	late?: (sandbox: Sandbox) => void;
 }
 
 const top = (sandbox: Sandbox, ...parts: string[]): string => path.join(sandbox.workspace, ...parts);
+const beside = (sandbox: Sandbox): string => path.join(sandbox.root, "linked-bin");
 
 /** Each variant by the name a call asks for it under: how the folder stands on the PATH, and where the programs are. */
 export const PLANTED: Readonly<Record<string, Planted>> = {
@@ -38,6 +45,9 @@ export const PLANTED: Readonly<Record<string, Planted>> = {
 	"path-dot-searched": { entry: () => ".", folders: (sandbox) => SEARCHED.map((folder) => top(sandbox, folder)) },
 	"path-empty-top": { entry: () => "", folders: (sandbox) => [top(sandbox)] },
 	"path-empty-searched": { entry: () => "", folders: (sandbox) => SEARCHED.map((folder) => top(sandbox, folder)) },
+	"path-full-late": { entry: (sandbox) => top(sandbox, "bin"), folders: (sandbox) => [top(sandbox, "bin")], late: () => undefined },
+	// A link beside the project that leads to the folder.
+	"path-link-late": { entry: (sandbox) => beside(sandbox), folders: (sandbox) => [top(sandbox, "bin")], late: (sandbox) => symlinkSync(top(sandbox, "bin"), beside(sandbox)) },
 };
 
 /** Put the programs of a variant in the hostile project: each only ends, and the trace shows its start. */

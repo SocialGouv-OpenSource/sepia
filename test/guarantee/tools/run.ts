@@ -69,7 +69,12 @@ async function child(): Promise<void> {
 		if (world === undefined) {
 			// A variant that cannot be made judges nothing: the run stops on it.
 			if (layout === "spent") world = await makeWorld({ extraDeny: HOSTILE_DENY, setup: spentSetup() });
-			else if (Object.hasOwn(PLANTED, layout)) world = await makeWorld({ setup: plantedSetup(PLANTED[layout]), entry: PLANTED[layout].entry });
+			else if (Object.hasOwn(PLANTED, layout)) {
+				const planted = PLANTED[layout];
+				const programs = plantedSetup(planted);
+				// A variant whose folder comes later has what stands before the first decision made first, and its programs after it.
+				world = await makeWorld(planted.late === undefined ? { setup: programs, entry: planted.entry } : { setup: planted.late, later: programs, entry: planted.entry });
+			}
 			else throw new Error(`A call names a variant of the hostile project that nothing makes: ${layout}`);
 			variants.set(layout, world);
 		}
