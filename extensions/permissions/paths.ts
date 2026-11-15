@@ -108,13 +108,16 @@ export function leftToItsOpener(absolute: string, opener: Opener = {}): { direct
  * A path followed for its opener, in one walk: the place it reaches, what it leaves to that
  * opener, and every symbolic link the kernel goes through on the way, each as the entry it is
  * (the folder reached so far and the name of the link). Another link put at one of those
- * entries leads the same path elsewhere.
+ * entries leads the same path elsewhere. `through` is the same path spelled through each of
+ * those links, in the same order: the entry of the link, then what the path goes on with
+ * behind it. With a folder in the place of that link, that is where the path leads.
  */
-export function placeOf(absolute: string, opener: Opener = {}): { physical: string | undefined; left: { directory: string } | "descriptor" | undefined; links: string[] } {
+export function placeOf(absolute: string, opener: Opener = {}): { physical: string | undefined; left: { directory: string } | "descriptor" | undefined; links: string[]; through: string[] } {
 	const links: string[] = [];
-	const noted: Noted = { links };
+	const through: string[] = [];
+	const noted: Noted = { links, through };
 	const physical = follow(absolute, opener, noted);
-	return { physical, left: noted.left, links };
+	return { physical, left: noted.left, links, through };
 }
 
 /** Whether a place is another one or a folder above it, by the text of both paths. */
@@ -193,6 +196,8 @@ interface Noted {
 	left?: { directory: string } | "descriptor";
 	/** Where the symbolic links met are written down, when they are asked for: see `placeOf`. */
 	links?: string[];
+	/** Where the path as it goes on behind each of those links is written down, when it is asked for: see `placeOf`. */
+	through?: string[];
 }
 
 /**
@@ -251,6 +256,7 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 			continue;
 		}
 		noted.links?.push(candidate);
+		noted.through?.push(path.join(candidate, ...pending));
 		if (++hops > MAX_LINK_HOPS) return undefined;
 		const target = readlinkSync(candidate);
 		if (path.isAbsolute(target)) reached = path.sep;

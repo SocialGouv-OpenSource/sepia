@@ -74,8 +74,8 @@ import {
 	WRITE_TOOLS,
 } from "./rules.ts";
 import {
-	entriesInside,
 	isRelativeEntry,
+	leadingInside,
 	mayBeRun,
 	type ProgramFolders,
 	programFolders,
@@ -108,6 +108,15 @@ export interface EngineEnv extends PathContext {
 	/** The symbolic links the kernel goes through on its way to those places. Another link, or anything else, put at one of them leads the same path elsewhere: that needs the user too. What is written below one by its name lands where it leads. */
 	agentLinks?: readonly string[];
 	/**
+	 * The files that tell a program the session starts what to start by itself, and are no part
+	 * of the agent's configuration: the configuration git reads besides a repository's, the
+	 * options ripgrep reads, the file bash reads before each line it runs. What they name is
+	 * taken for the user's choice, so changing one always needs the user too, wherever it
+	 * lies; so does putting something else at such a file, at a folder above it or at a
+	 * symbolic link on the way to it.
+	 */
+	programConfigurations?: readonly ProgramConfiguration[];
+	/**
 	 * The PATH the session starts programs by name with. A folder of it inside the workspace is
 	 * not changed without the user, and a name it resolves to a file of the workspace is no
 	 * program a table describes. Not given: no name is looked up, and no folder is one of the PATH.
@@ -122,6 +131,16 @@ export interface EngineEnv extends PathContext {
 	environment?: Readonly<Record<string, string | undefined>>;
 	/** Another call decided with this one, and not run yet, may change the files: see `PathContext`. */
 	foldersMayAppear?: boolean;
+}
+
+/** A kind of file a program the session starts reads for what to start by itself: see `EngineEnv.programConfigurations`. */
+export interface ProgramConfiguration {
+	/** What the files are, as it is said to the user: "the configuration git reads". */
+	what: string;
+	/** Each file by the path it is named by and by the path the kernel reaches, whether or not a file stands there. */
+	places: readonly string[];
+	/** The symbolic links the kernel goes through on its way to those files. */
+	links: readonly string[];
 }
 
 export interface ToolMeta {
@@ -655,11 +674,16 @@ function usersOwnFolders(env: EngineEnv): readonly string[] {
 	return started.own;
 }
 
-/** The entries of the session's PATH that may lead a name to a file of the workspace at all: the ones the session found when it started, or looked for once in a decision. */
+/**
+ * The entries of the session's PATH that lead a name to a file of the workspace as the files
+ * stand, looked for once in a decision: among the ones the session kept when it started,
+ * where it handed them, among every entry otherwise. An entry the session found nothing at
+ * is one of them once its folder is there.
+ */
 function entriesInsideOf(env: EngineEnv): readonly string[] {
 	if (env.searchPath === undefined) return [];
 	const started = startedUnder(env);
-	started.inside ??= env.searchPath.inside ?? entriesInside(env.searchPath, env.workspaceRoots);
+	started.inside ??= leadingInside(env.searchPath.inside ?? shellEntries(env.searchPath), env.workspaceRoots);
 	return started.inside;
 }
 
@@ -1818,6 +1842,13 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `${changes} the pi this session runs, or what starts it (${own})` };
 		}
+		// What a program the session starts reads for what to start by itself: git's configuration besides the repository's, ripgrep's options.
+		const configurations = env.programConfigurations ?? [];
+		const configured = configurations.flatMap(({ what, places: files }) => written.filter((candidate) => files.some((file) => atOrBelow(candidate, file))).map((candidate) => ({ what, at: candidate.lexical })))[0];
+		if (configured) {
+			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
+			return { action: "ask", reason: `${changes} ${configured.what}, where it is told what to start by itself (${configured.at})` };
+		}
 		// A folder of the PATH inside the workspace: what is written there runs under a name the session starts.
 		const kept = programFoldersOf(env);
 		const program = written.find((candidate) => kept.folders.some((folder) => atOrBelow(candidate, folder)))?.lexical;
@@ -1832,6 +1863,13 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 		if (swapped) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs (${swapped})` };
+		}
+		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target.
+		// The file itself is judged above, on what the line writes: a link made elsewhere to it names it, and changes nothing of it.
+		const moved = configurations.flatMap(({ what, places: files, links }) => (bash?.replaces ?? []).filter((place) => [...files.map((file) => path.dirname(file)), ...links].some((one) => atOrAbove(place, one))).map((place) => ({ what, at: place.lexical })))[0];
+		if (moved) {
+			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
+			return { action: "ask", reason: `May put something else in the place of ${moved.what}, or of a folder or a link on the way to it (${moved.at})` };
 		}
 	}
 

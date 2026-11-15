@@ -14,7 +14,8 @@
  *   sourcedOnPath   the file a shell reads as a script for a name (the dot command of sh)
  *   programsOfLine  the files a command word of a shell line may start (bash, in and out of its POSIX mode)
  *   programsOfTool  the rg or the fd pi starts for a tool (pi's `getToolPath`, which runs each name it tries, then the spawn of the tool)
- *   entriesInside   the entries of a PATH that may lead a name into a workspace at all
+ *   entriesInside   the entries of a PATH that may lead a name into a workspace while a session lasts
+ *   leadingInside   those of them that lead there as the files stand
  */
 
 import { accessSync, constants, existsSync, realpathSync, statSync } from "node:fs";
@@ -28,9 +29,10 @@ export interface SearchPath {
 	/** pi's own folder of programs, `<agent directory>/bin`: pi looks there before the PATH for rg and fd, and puts it in front of the PATH of a shell line. */
 	agentBin?: string;
 	/**
-	 * The entries that may lead a name to a file of the workspace at all (`entriesInside`), as
-	 * whoever built this found them: a session looks for them once, when it starts, as it reads
-	 * its PATH. Not given: they are looked for at each decision.
+	 * The entries that may lead a name to a file of the workspace while the session lasts
+	 * (`entriesInside`), as whoever built this found them: a session looks for them once, when
+	 * it starts, as it reads its PATH, and each decision looks only at these for the ones that
+	 * lead there as the files stand. Not given: every entry is looked at, at each decision.
 	 */
 	inside?: readonly string[];
 }
@@ -211,26 +213,51 @@ export function programsOfTool(tool: string, searchPath: SearchPath, cwd: string
 }
 
 /**
- * The entries of the PATH of a line that may lead a name to a file of a workspace at all:
- * one that is read from the directory a program is started in, and one the kernel reaches
- * at a root or inside one. An entry the kernel reaches nowhere holds no program. With none
- * of these, no name the PATH resolves stands in a folder of a workspace.
+ * Where the kernel reaches an entry of the PATH that names its folder in full: at a root of a
+ * workspace or inside one, outside every one, or nowhere. Nowhere whatever the reason:
+ * nothing stands there, a link on the way leads to nothing, a folder on the way may not be
+ * entered, the links loop. Such an entry holds no program, and may hold one later.
+ */
+function reachedBy(entry: string, roots: readonly string[]): "inside" | "outside" | "nowhere" {
+	let place: string;
+	try {
+		// Nothing there is the usual answer for an entry that leads nowhere, and a stat gives it without an error to make, which is most of what following such a path costs.
+		if (statSync(entry, { throwIfNoEntry: false }) === undefined) return "nowhere";
+		place = realpathSync.native(entry);
+	} catch {
+		return "nowhere";
+	}
+	return roots.some((root) => place === root || place.startsWith(`${root}/`)) ? "inside" : "outside";
+}
+
+/**
+ * The entries of the PATH of a line that may lead a name to a file of a workspace while a
+ * session lasts: one that is read from the directory a program is started in, one the kernel
+ * reaches at a root or inside one, and one it reaches nowhere, which is where a folder made
+ * later, or the target of a link made later, may be. An entry the kernel reaches outside
+ * every root is left out, and stays out for whoever keeps this list: a link put in its
+ * place later is not followed. Which of these lead there as the files stand is
+ * `leadingInside`.
  */
 export function entriesInside(searchPath: SearchPath, roots: readonly string[]): string[] {
-	const within = (place: string): boolean => roots.some((root) => place === root || place.startsWith(`${root}/`));
-	return shellEntries(searchPath).filter((entry) => {
-		if (isRelativeEntry(entry)) return true;
-		try {
-			return within(realpathSync.native(entry));
-		} catch {
-			return false;
-		}
-	});
+	return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== "outside");
+}
+
+/**
+ * Those of some entries of a PATH that lead a name to a file of a workspace as the files
+ * stand: one that is read from the directory a program is started in, and one the kernel
+ * reaches at a root or inside one. An entry the kernel reaches nowhere holds no program.
+ * With none of these, no name the PATH resolves stands in a folder of a workspace. Asked at
+ * each decision of the entries a session kept (`entriesInside`): the ones that led nowhere
+ * when it looked are looked at again, one failing call each.
+ */
+export function leadingInside(entries: readonly string[], roots: readonly string[]): string[] {
+	return entries.filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === "inside");
 }
 
 /** The folders of a PATH a session keeps: see `programFolders`. */
 export interface ProgramFolders {
-	/** The folders inside a workspace root, each as written and as the kernel reaches it. */
+	/** The folders inside a workspace root, each as written, as the kernel reaches it, and as it is spelled through each symbolic link on the way to it. */
 	folders: string[];
 	/** Those of them an entry names in full: the same folder wherever a program is started. */
 	fixed: string[];
@@ -258,7 +285,12 @@ export interface ProgramFolders {
  * written with the user's word. One such an entry stands for under the directory of an agent
  * alone is kept by that agent, and written unasked by its caller. `links` are the symbolic
  * links below a root met on the way to the folder of any entry, wherever that folder lies:
- * one replaced leads the entry elsewhere.
+ * one replaced leads the entry elsewhere. The folder is one of `folders` by the name of each
+ * of those links too (`default-2-link/bin` for an entry `default/bin` where `default` leads
+ * to `default-2-link`), whether the kernel reaches it inside a root, outside every one or
+ * nowhere: what is written by that name lands in the folder, and with the link taken away
+ * and a folder made in its place, that name is where the entry leads. Such a spelling is in
+ * neither `fixed` nor `shared`, which say what an entry names.
  */
 export function programFolders(searchPath: SearchPath, cwd: string, roots: readonly string[], home: string): ProgramFolders {
 	const folders = new Set<string>();
@@ -286,6 +318,8 @@ export function programFolders(searchPath: SearchPath, cwd: string, roots: reado
 				if (byAll) shared.add(spelling);
 			}
 			for (const link of followed.links) if (below(link)) links.add(link);
+			// By the name of a link on the way, the folder is written where the link leads, and is the folder itself once a folder stands in the place of the link.
+			for (const spelling of followed.through) if (below(spelling)) folders.add(spelling);
 		}
 	}
 	return { folders: [...folders], fixed: [...fixed], shared: [...shared], links: [...links] };

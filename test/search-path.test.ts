@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -14,6 +14,7 @@ import { readOnlyCommands, STARTED_BY_A_SCRIPT_OF_THE_TABLES, tableOptions, tabl
 import {
 	BASH_BUILTINS,
 	BASH_RESERVED_WORDS,
+	entriesInside,
 	programFolders,
 	programOnPath,
 	programsOfLine,
@@ -428,8 +429,94 @@ describe("the folders of a PATH inside the workspace", () => {
 		assert.deepEqual(links([path.join(outside, "alias/bin"), path.join(outside, "store/bin"), path.join(root, "releases/v2/bin"), "/usr/bin"]), []);
 		// A relative entry is followed from the directory worked in and from the root.
 		assert.deepEqual(links(["live/bin"], path.join(root, "releases")), [path.join(root, "current"), path.join(root, "live")]);
-		// A link on the way is no folder of the PATH.
-		assert.deepEqual(programFolders({ entries: [path.join(root, "live/bin")] }, root, [root], path.join(ROOT, "home")).folders.sort(), [path.join(root, "live/bin"), path.join(root, "releases/v2/bin")]);
+		// A link on the way is no folder of the PATH: the folder is, by each name that leads to it.
+		assert.deepEqual(programFolders({ entries: [path.join(root, "live/bin")] }, root, [root], path.join(ROOT, "home")).folders.sort(), [path.join(root, "current/bin"), path.join(root, "live/bin"), path.join(root, "releases/v2/bin")]);
+	});
+
+	it("are each given as it is spelled through every symbolic link below a root on the way to it too: with a folder in the place of that link, that is where the entry leads", () => {
+		const root = path.join(ROOT, "through-workspace");
+		const outside = path.join(ROOT, "through-outside");
+		for (const folder of [path.join(root, "profile"), path.join(root, "b"), path.join(root, "sub"), path.join(outside, "store/bin")]) mkdirSync(folder, { recursive: true });
+		// default -> default-2-link -> a store outside; a -> b/next -> the same store, the second link in another folder than the first; gone -> gone-2 -> nothing.
+		symlinkSync(path.join(outside, "store"), path.join(root, "profile/default-2-link"));
+		symlinkSync("default-2-link", path.join(root, "profile/default"));
+		symlinkSync(path.join(outside, "store"), path.join(root, "b/next"));
+		symlinkSync("b/next", path.join(root, "a"));
+		symlinkSync(path.join(outside, "not-there"), path.join(root, "profile/gone-2"));
+		symlinkSync("gone-2", path.join(root, "profile/gone"));
+		symlinkSync(path.join(outside, "store"), path.join(outside, "alias"));
+		const kept = (entries: string[], cwd = root) => programFolders({ entries }, cwd, [root], path.join(ROOT, "home"));
+		const folders = (entries: string[], cwd = root) => kept(entries, cwd).folders.sort();
+		assert.deepEqual(folders([path.join(root, "profile/default/bin")]), [path.join(root, "profile/default-2-link/bin"), path.join(root, "profile/default/bin")]);
+		assert.deepEqual(folders([path.join(root, "a/bin")]), [path.join(root, "a/bin"), path.join(root, "b/next/bin")]);
+		// A link that leads nowhere is one a folder may be made in the place of all the same.
+		assert.deepEqual(folders([path.join(root, "profile/gone/bin")]), [path.join(root, "profile/gone-2/bin"), path.join(root, "profile/gone/bin")]);
+		// An entry read from the directory a program is started in, from each place it is read from.
+		assert.deepEqual(folders(["profile/default/bin"], path.join(root, "sub")), [path.join(root, "profile/default-2-link/bin"), path.join(root, "profile/default/bin"), path.join(root, "sub/profile/default/bin")]);
+		// What follows a link is taken as the kernel takes it behind a folder: two dots lead out of it.
+		assert.deepEqual(folders([`${root}/profile/default/x/../bin`]), [path.join(root, "profile/default-2-link/bin"), path.join(root, "profile/default/bin")]);
+		assert.deepEqual(folders([`${root}/profile/default/../tools`]), [path.join(root, "profile/tools")]);
+		// An entry that is a link itself: each link on the way is the folder by another name. A link outside every root gives none.
+		assert.deepEqual(folders([path.join(root, "profile/default")]), [path.join(root, "profile/default"), path.join(root, "profile/default-2-link")]);
+		assert.deepEqual(folders([path.join(outside, "alias/bin"), path.join(outside, "store/bin")]), []);
+		// Such a spelling is a place the folder is written by: the folders an entry names in full, and the ones every agent keeps, are the ones the entry names.
+		assert.deepEqual(kept([path.join(root, "profile/default/bin")]).fixed, [path.join(root, "profile/default/bin")]);
+		assert.deepEqual(kept([path.join(root, "profile/default/bin"), "a/bin"]).shared.sort(), [path.join(root, "a/bin"), path.join(root, "profile/default/bin")]);
+		// What the kernel does: by the name of the link, a program is written into the folder the entry leads to; and with a folder in
+		// the place of that link, the program made under the same name is the one the entry leads to, two dots behind the link included.
+		const entries = [path.join(root, "profile/default/bin"), `${root}/profile/default/x/../bin`, path.join(root, "a/bin")];
+		program(path.join(root, "profile/default-2-link/bin/tool"), "written through the link");
+		assert.equal(realpathSync(path.join(outside, "store/bin/tool")), path.join(outside, "store/bin/tool"));
+		for (const entry of entries.slice(0, 1)) assert.equal(markOf(programOnPath("tool", [entry], root)), "written through the link");
+		for (const link of ["profile/default-2-link", "b/next"]) {
+			unlinkSync(path.join(root, link));
+			mkdirSync(path.join(root, link, "x"), { recursive: true });
+			program(path.join(root, link, "bin/tool"), `in the place of ${link}`);
+		}
+		assert.equal(markOf(programOnPath("tool", [entries[0]], root)), "in the place of profile/default-2-link");
+		assert.equal(markOf(programOnPath("tool", [entries[1]], root)), "in the place of profile/default-2-link");
+		assert.equal(markOf(programOnPath("tool", [entries[2]], root)), "in the place of b/next");
+		for (const [entry, spelling] of [[entries[0], "profile/default-2-link/bin"], [entries[1], "profile/default-2-link/bin"], [entries[2], "b/next/bin"]]) assert.equal(realpathSync.native(`${entry}/tool`), path.join(root, spelling, "tool"));
+	});
+});
+
+describe("the entries of a PATH that may lead a name into the workspace", () => {
+	it("are, for a session, the ones read from the directory a program is started in, the ones the kernel reaches at a root or inside one, and the ones it reaches nowhere, whatever the reason: the folder of such an entry may be made, or reached, later", () => {
+		const root = path.join(ROOT, "inside-workspace");
+		const added = path.join(ROOT, "inside-added");
+		const outside = path.join(ROOT, "inside-outside");
+		for (const folder of [path.join(root, "bin"), path.join(added, "bin"), path.join(outside, "bin"), path.join(outside, "closed/bin")]) mkdirSync(folder, { recursive: true });
+		// Reached inside from outside, reached outside from inside, a link whose target is not there, a loop of links.
+		symlinkSync(path.join(root, "bin"), path.join(outside, "alias"));
+		symlinkSync(path.join(outside, "bin"), path.join(root, "leaves"));
+		symlinkSync(path.join(root, "tools"), path.join(outside, "dangling"));
+		symlinkSync(path.join(outside, "loop"), path.join(outside, "loop"));
+		const inside = (entries: string[], roots = [root]) => entriesInside({ entries }, roots);
+		const reached = [path.join(root, "bin"), path.join(outside, "alias"), root];
+		const relative = ["", ".", "bin", "./node_modules/.bin", "~/bin"];
+		// Nothing there yet, inside a root or outside every one; a link that leads to nothing yet; a loop.
+		const nowhere = [path.join(root, "later"), path.join(root, ".venv/bin"), path.join(outside, "later"), path.join(outside, "dangling"), path.join(outside, "loop"), path.join(outside, "dangling/bin")];
+		const elsewhere = [path.join(root, "leaves"), path.join(outside, "bin"), "/usr/bin", "/", ROOT];
+		assert.deepEqual(inside([...elsewhere, ...reached, ...relative, ...nowhere]), [...reached, ...relative, ...nowhere]);
+		// Under every root.
+		assert.deepEqual(inside([path.join(added, "bin"), path.join(root, "bin"), path.join(outside, "bin")], [root, added]), [path.join(added, "bin"), path.join(root, "bin")]);
+		// pi's own folder of programs is an entry of the PATH of a line.
+		assert.deepEqual(entriesInside({ entries: ["/usr/bin"], agentBin: path.join(root, "agent/bin") }, [root]), [path.join(root, "agent/bin")]);
+		// A folder that may not be entered: the kernel reaches nothing through it for this user.
+		chmodSync(path.join(outside, "closed"), 0o000);
+		try {
+			const entered = (() => {
+				try {
+					return statSync(path.join(outside, "closed/bin")).isDirectory();
+				} catch {
+					return false;
+				}
+			})();
+			// A user the kernel lets through every folder reaches it, outside every root.
+			assert.deepEqual(inside([path.join(outside, "closed/bin")]), entered ? [] : [path.join(outside, "closed/bin")]);
+		} finally {
+			chmodSync(path.join(outside, "closed"), 0o755);
+		}
 	});
 });
 

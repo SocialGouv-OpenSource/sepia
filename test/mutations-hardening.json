@@ -1915,7 +1915,7 @@
 	{
 		"name": "a hook that a status runs is not looked for",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (hookFolders.some((folder) => hookOfARead(folder) !== undefined)) return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"find": "\tif (started !== undefined) return hasAHookOfARead(started);\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a hook that a status runs"
 	},
@@ -3428,8 +3428,8 @@
 	{
 		"name": "a folder of hooks is looked into after its dots were taken off the text",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "(kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\" ? undefined",
-		"replace": "(kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\" ? undefined",
+		"find": "HOOKS_OF_A_READ.map((hook) => `${folder}/${hook}`)",
+		"replace": "HOOKS_OF_A_READ.map((hook) => path.join(folder, hook))",
 		"expect": "is reached as the kernel reaches it: two dots after a link, in the folder of hooks a configuration names"
 	},
 	{
@@ -3449,7 +3449,7 @@
 	{
 		"name": "a repository kept under modules may hold the hook a read triggers",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (hookOfARead(`${real}/hooks`) !== undefined) return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"find": "\tif (own !== undefined) return hasAHookOfARead(own);\n",
 		"replace": "",
 		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
 	},
@@ -11161,22 +11161,22 @@
 	{
 		"name": "an entry of the PATH read from the directory a command runs in leads no name into the workspace",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "\t\tif (isRelativeEntry(entry)) return true;\n\t\ttry {\n\t\t\treturn within(",
-		"replace": "\t\tif (isRelativeEntry(entry)) return false;\n\t\ttry {\n\t\t\treturn within(",
+		"find": "return entries.filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\");",
+		"replace": "return entries.filter((entry) => !isRelativeEntry(entry) && reachedBy(entry, roots) === \"inside\");",
 		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "an entry of the PATH leads into the workspace by the path as written only",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "return within(realpathSync.native(entry));",
-		"replace": "return within(path.resolve(entry));",
+		"find": "place = realpathSync.native(entry);",
+		"replace": "place = path.resolve(entry);",
 		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "an entry of the PATH that is a root of the workspace leads no name into it",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "roots.some((root) => place === root || place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
-		"replace": "roots.some((root) => place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
+		"find": "return roots.some((root) => place === root || place.startsWith(`${root}/`)) ? \"inside\" : \"outside\";",
+		"replace": "return roots.some((root) => place.startsWith(`${root}/`)) ? \"inside\" : \"outside\";",
 		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
@@ -11427,8 +11427,8 @@
 	{
 		"name": "the engine looks for the entries of the PATH that lead into the workspace though it is given them",
 		"file": "extensions/permissions/engine.ts",
-		"find": "started.inside ??= env.searchPath.inside ?? entriesInside(env.searchPath, env.workspaceRoots);",
-		"replace": "started.inside ??= entriesInside(env.searchPath, env.workspaceRoots);",
+		"find": "started.inside ??= leadingInside(env.searchPath.inside ?? shellEntries(env.searchPath), env.workspaceRoots);",
+		"replace": "started.inside ??= leadingInside(shellEntries(env.searchPath), env.workspaceRoots);",
 		"expect": "is one of the entries of the PATH that lead into the project, looked for when the session starts and once for a project"
 	},
 	{
@@ -13586,6 +13586,376 @@
 		"expect": "for what a program starts by a name no word of the line shows, with a folder of the PATH inside the project",
 		"tests": [
 			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH is not kept by the name of a link on the way to it",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\tfor (const spelling of followed.through) if (below(spelling)) folders.add(spelling);\n",
+		"replace": "",
+		"expect": "takes what is written below a symbolic link on the way to a folder of the PATH, by the name of that link",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link on the way to a folder of the PATH is taken for that folder",
+		"file": "extensions/permissions/paths.ts",
+		"find": "noted.through?.push(path.join(candidate, ...pending));",
+		"replace": "noted.through?.push(candidate);",
+		"expect": "takes what is written below a symbolic link on the way to a folder of the PATH, by the name of that link",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH is kept by the name of a link that lies outside the workspace",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const spelling of followed.through) if (below(spelling)) folders.add(spelling);",
+		"replace": "for (const spelling of followed.through) folders.add(spelling);",
+		"expect": "are each given as it is spelled through every symbolic link below a root on the way to it too",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH by the name of a link on the way is one its entry names in full and every agent keeps",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const spelling of followed.through) if (below(spelling)) folders.add(spelling);",
+		"replace": "for (const spelling of followed.through) if (below(spelling)) for (const one of [folders, fixed, shared]) one.add(spelling);",
+		"expect": "are each given as it is spelled through every symbolic link below a root on the way to it too",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH the kernel reaches nowhere is left out for the session",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== \"outside\");",
+		"replace": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\");",
+		"expect": "are, for a session, the ones read from the directory a program is started in, the ones the kernel reaches at a root or inside one, and the ones it reaches nowhere",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH made after the first decision of a session is never looked in",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== \"outside\");",
+		"replace": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\");",
+		"expect": "is looked at again at each call where the session found nothing at its entry of the PATH",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH made after the first decision of a real session is never looked in",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== \"outside\");",
+		"replace": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\");",
+		"expect": "holds no program git starts by itself without a question when it is made after the session's first decision",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH the kernel reaches nowhere is kept only where its own name lies in the workspace",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== \"outside\");",
+		"replace": "return shellEntries(searchPath).filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\" || (reachedBy(entry, roots) === \"nowhere\" && roots.some((root) => path.resolve(entry).startsWith(`${root}/`))));",
+		"expect": "is looked at again at each call where the session found nothing at its entry of the PATH",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the engine takes every entry of the PATH a session kept for one that leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "started.inside ??= leadingInside(env.searchPath.inside ?? shellEntries(env.searchPath), env.workspaceRoots);",
+		"replace": "started.inside ??= env.searchPath.inside ?? leadingInside(shellEntries(env.searchPath), env.workspaceRoots);",
+		"expect": "looks again, at each decision, at the entries of the PATH the kernel reached nowhere",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH the kernel reaches nowhere leads into the workspace as the files stand",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return entries.filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) === \"inside\");",
+		"replace": "return entries.filter((entry) => isRelativeEntry(entry) || reachedBy(entry, roots) !== \"outside\");",
+		"expect": "looks again, at each decision, at the entries of the PATH the kernel reached nowhere",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a line that only reads is taken to start the hook of the index alone",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\", \"reference-transaction\"];",
+		"replace": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\"];",
+		"expect": "are the ones the real git is seen to start with every hook it documents in the folder of hooks",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a hook of a commit is taken for one a line that only reads starts",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\", \"reference-transaction\"];",
+		"replace": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\", \"reference-transaction\", \"pre-commit\"];",
+		"expect": "are the ones the real git is seen to start with every hook it documents in the folder of hooks",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the hook a read starts when it writes a ref is not looked for in the folders a configuration names",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\", \"reference-transaction\"];",
+		"replace": "const HOOKS_OF_A_READ: readonly string[] = [\"post-index-change\"];",
+		"expect": "are looked for in every folder of hooks, whatever a configuration says of a driver",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a hook a read starts is said by the name of the hook of the index, whichever stands there",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "`it has a ${hook.slice(hook.lastIndexOf(\"/\") + 1)} hook`",
+		"replace": "`it has a ${HOOKS_OF_A_READ[0]} hook`",
+		"expect": "are looked for in every folder of hooks, whatever a configuration says of a driver",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the configuration git reads besides a repository's is written unasked",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tprogramConfigurations,\n",
+		"replace": "",
+		"expect": "is not changed without a question where the user's file is a link into the project",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the configuration git reads besides a repository's is written unasked in a real session",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tprogramConfigurations,\n",
+		"replace": "",
+		"expect": "does not change the user's configuration of git without a question where that file is one of the project",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "a configuration a program reads is kept by the path it is named by only",
+		"file": "extensions/permissions/index.ts",
+		"find": "[file, physical ?? file]",
+		"replace": "[file]",
+		"expect": "is not changed without a question where the user's file is a link into the project",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a configuration a program reads is kept by the path the kernel reaches only",
+		"file": "extensions/permissions/index.ts",
+		"find": "[file, physical ?? file]",
+		"replace": "[physical ?? file]",
+		"expect": "is not changed without a question where the user's file is a link into the project",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the links on the way to a configuration a program reads are none the session keeps",
+		"file": "extensions/permissions/index.ts",
+		"find": "links: [...new Set(followed.flatMap(({ links }) => links))] }",
+		"replace": "links: [] }",
+		"expect": "is not changed without a question where the user's file is a link into the project",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the configurations programs read are looked for once for a process, not when a session starts again",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tprogramConfigurations = configurationsOfPrograms(ctx);\n",
+		"replace": "\t\tif (programConfigurations.every((kept) => kept.places.length === 0)) programConfigurations = configurationsOfPrograms(ctx);\n",
+		"expect": "is looked for when the session starts: a file the user's configuration comes to include later is kept from the next start on",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a configuration of git is a candidate only where a file stands",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "listed.add(candidate);\n\t\t\tgit.add(candidate);\n\t\t\tconst there = readRegularFile(candidate, LARGEST_TEXT);",
+		"replace": "listed.add(candidate);\n\t\t\tconst there = readRegularFile(candidate, LARGEST_TEXT);\n\t\t\tif (\"text\" in there) git.add(candidate);",
+		"expect": "is not changed without a question where the user's file includes a file of the project, there or not",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a file a configuration of git includes by a relative path is looked for from the directory of the session",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "includedFile(asGitReads(joined.value), candidate, home)",
+		"replace": "includedFile(asGitReads(joined.value), path.join(directory, \"here\"), home)",
+		"expect": "is not changed without a question where the user's file includes a file of the project, there or not",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the options of ripgrep are a candidate only where a file stands",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (options !== undefined && options !== \"\") ripgrep.add(",
+		"replace": "if (options !== undefined && options !== \"\" && \"text\" in readRegularFile(path.resolve(directory, options), LARGEST_TEXT)) ripgrep.add(",
+		"expect": "is, for ripgrep, the file of options its environment names, there or not",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a configuration of git named by a relative path is no candidate",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": ".map((named) => ({ candidate: path.resolve(directory, named), level: 0 }))",
+		"replace": ".filter((named) => path.isAbsolute(named)).map((named) => ({ candidate: path.resolve(directory, named), level: 0 }))",
+		"expect": "is not changed without a question in a session that works from the home directory",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a configuration a program reads is judged on every place a shell line names, read or written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "written.filter((candidate) => files.some((file) => atOrBelow(candidate, file)))",
+		"replace": "candidates.filter((candidate) => files.some((file) => atOrBelow(candidate, file)))",
+		"expect": "judges each place the agent depends on by what a shell line may change there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a change of the configuration a program reads is said to change the agent's own",
+		"file": "extensions/permissions/engine.ts",
+		"find": "`${changes} ${configured.what}, where it is told what to start by itself (${configured.at})`",
+		"replace": "`${changes} the agent's own configuration (${configured.at})`",
+		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder above a configuration a program reads is given another in its place unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (moved) {",
+		"replace": "if (false) {",
+		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link on the way to a configuration a program reads is given another target unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[...files.map((file) => path.dirname(file)), ...links]",
+		"replace": "[...files.map((file) => path.dirname(file))]",
+		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link made elsewhere to a configuration a program reads is taken to put something in its place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[...files.map((file) => path.dirname(file)), ...links]",
+		"replace": "[...files, ...links]",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH that is not there yet is none the session keeps",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "if (spelling === undefined || !below(spelling)) continue;",
+		"replace": "if (spelling === undefined || !below(spelling) || !existsSync(spelling)) continue;",
+		"expect": "is looked at again at each call where the session found nothing at its entry of the PATH",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a file that tells a program the session starts what to start by itself is written unasked, whatever the session keeps",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (configured) {",
+		"replace": "if (false) {",
+		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH whose links loop is left out for the session as one the kernel reaches outside the workspace",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\treturn \"nowhere\";\n\t}\n",
+		"replace": "\t\treturn \"outside\";\n\t}\n",
+		"expect": "are, for a session, the ones read from the directory a program is started in, the ones the kernel reaches at a root or inside one, and the ones it reaches nowhere",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "the file bash reads before each line of a session is written unasked",
+		"file": "extensions/permissions/index.ts",
+		"find": ", kept(\"the file bash reads before each line it runs\", candidates.bash)]",
+		"replace": "]",
+		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the file bash reads before each line of a session is written unasked in a real session",
+		"file": "extensions/permissions/index.ts",
+		"find": ", kept(\"the file bash reads before each line it runs\", candidates.bash)]",
+		"replace": "]",
+		"expect": "does not change the file bash reads before each line without a question where the environment of pi names one of the project",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "a value of BASH_ENV that bash expands is listed by its text",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": " && !/[$`\\\\]/.test(script)",
+		"replace": "",
+		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the file BASH_ENV names by a path that is not written in full is no candidate",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "bash.add(path.resolve(directory, script));",
+		"replace": "if (path.isAbsolute(script)) bash.add(script);",
+		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the file BASH_ENV names is a candidate only where a file stands",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "bash.add(path.resolve(directory, script));",
+		"replace": "if (\"text\" in readRegularFile(path.resolve(directory, script), LARGEST_TEXT)) bash.add(path.resolve(directory, script));",
+		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
+		"tests": [
+			"test/started-programs.test.ts"
 		]
 	}
 ]

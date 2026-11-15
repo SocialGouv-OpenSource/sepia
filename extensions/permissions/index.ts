@@ -47,7 +47,7 @@ import {
 	saveAllowRule,
 	userConfigPath,
 } from "./config.ts";
-import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ToolMeta } from "./engine.ts";
+import { type Change, changeOf, type Decision, decide, type EngineEnv, isMode, type Mode, MODES, type ProgramConfiguration, type ToolMeta } from "./engine.ts";
 import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_THAT_NAME_CODE, SERVERS_THAT_WORK_ON_THEIR_ARGUMENTS, SETTINGS_THAT_NAME_CODE } from "./configuration-keys.ts";
 import { grepErrorWithoutContent, namesAsPrinted, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
@@ -55,7 +55,8 @@ import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, isOrHolds, locate, physicalPath, placeOf } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
-import { entriesInside, type SearchPath, searchPathOf } from "./search-path.ts";
+import { entriesInside, programOnPath, type SearchPath, searchPathOf, shellEntries } from "./search-path.ts";
+import { configurationCandidates } from "./started-by-itself.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -234,10 +235,12 @@ export default function (pi: ExtensionAPI) {
 	let searchPath: SearchPath = { entries: [] };
 	/** The variables a program this process starts inherits, as they stand when the session starts. */
 	let inherited: Readonly<Record<string, string | undefined>> = {};
-	/** The entries of that PATH that may lead a name into a workspace, with the roots they were looked for with: looked for once for a workspace, as the PATH is read once. */
+	/** The entries of that PATH that may lead a name into a workspace while the session lasts, with the roots they were looked for with: looked for once for a workspace, as the PATH is read once. The ones the kernel reached nowhere are among them, and each decision looks at those kept again. */
 	let leadingInside: { roots: string; entries: readonly string[] } | undefined;
 	/** The pi that runs this session and what starts it, as files and folders, with the symbolic links on the way to them. */
 	let runningPi: { places: string[]; links: string[] } = { places: [], links: [] };
+	/** The files that tell git, ripgrep and bash what to start by themselves, as they are named when the session starts: see `configurationsOfPrograms`. */
+	let programConfigurations: ProgramConfiguration[] = [];
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
 	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
@@ -272,7 +275,7 @@ export default function (pi: ExtensionAPI) {
 		const extra = config.additionalDirectories.map((entry) => realOrSelf(filePath(entry, root, home)));
 		const team = teamDirectory();
 		const workspaceRoots = [root, ...extra];
-		// Following every entry of the PATH costs more than most decisions: done once for a workspace.
+		// Following every entry of the PATH costs more than most decisions: done once for a workspace. A decision follows the ones kept here, where a folder may have been made since.
 		const roots = workspaceRoots.join("\n");
 		if (leadingInside?.roots !== roots) leadingInside = { roots, entries: entriesInside(searchPath, workspaceRoots) };
 		return {
@@ -303,6 +306,7 @@ export default function (pi: ExtensionAPI) {
 			namedPaths: referencedResources,
 			agentPlaces: runningPi.places,
 			agentLinks: runningPi.links,
+			programConfigurations,
 			searchPath: { ...searchPath, inside: leadingInside.entries },
 			environment: inherited,
 		};
@@ -339,6 +343,34 @@ export default function (pi: ExtensionAPI) {
 			places: [...new Set(followed.flatMap(({ place, physical }) => [place, physical ?? place]))].filter(kept),
 			links: [...new Set(followed.flatMap(({ links }) => links))],
 		};
+	}
+
+	/**
+	 * The files that tell git, ripgrep and bash what to start by themselves, as the environment
+	 * this process has when the session starts names them: every file git looks for besides a
+	 * repository's with every file one of them includes, the file of options of ripgrep, and
+	 * the file bash reads before each line it is handed (`BASH_ENV`), whether or not a file
+	 * stands there. What they name is taken for the user's choice on every line of git and of
+	 * ripgrep, and bash runs its file before every line of the session, so each is kept as the
+	 * pi that runs the session is: by the path it is named by and by the path the kernel
+	 * reaches, with the symbolic links on the way. A path that is not written in full is read
+	 * from the directory the session works in and from the root of its project. A file the
+	 * user's configuration comes to include while the session lasts is not one of them until
+	 * the session starts again.
+	 */
+	function configurationsOfPrograms(ctx: ExtensionContext): ProgramConfiguration[] {
+		const entries = shellEntries(searchPath);
+		// The system's configuration is the one of the git the PATH resolves, as the engine reads it.
+		const gitIn = (directory: string): string | undefined => {
+			const git = programOnPath("git", entries, directory);
+			return git === undefined ? undefined : physicalPath(git);
+		};
+		const candidates = configurationCandidates(inherited, inherited.HOME ?? os.homedir(), [...new Set([ctx.cwd, projectRoot(ctx)])], gitIn);
+		const kept = (what: string, files: readonly string[]): ProgramConfiguration => {
+			const followed = files.map((file) => ({ file, ...placeOf(file) }));
+			return { what, places: [...new Set(followed.flatMap(({ file, physical }) => [file, physical ?? file]))], links: [...new Set(followed.flatMap(({ links }) => links))] };
+		};
+		return [kept("the configuration git reads", candidates.git), kept("the options ripgrep reads", candidates.ripgrep), kept("the file bash reads before each line it runs", candidates.bash)];
 	}
 
 	/**
@@ -851,6 +883,7 @@ export default function (pi: ExtensionAPI) {
 		searchPath = searchPathOf(inherited, path.join(getAgentDir(), "bin"));
 		leadingInside = undefined;
 		runningPi = placesOfTheRunningPi(projectRoot(ctx));
+		programConfigurations = configurationsOfPrograms(ctx);
 		// "For this session" grants last as long as the session: a reload keeps them, a new or
 		// resumed session starts without. A subagent starts with the grants of its caller.
 		sessionAllow.length = 0;

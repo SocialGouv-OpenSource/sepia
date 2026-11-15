@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { LONGEST_RULE, loadConfig, parseUserConfig } from "../extensions/permissions/config.ts";
 import { changeOf, type Decision, decide, type EngineEnv, type Mode, MODES, type ToolMeta } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet, type ToolCall } from "../extensions/permissions/rules.ts";
+import { entriesInside } from "../extensions/permissions/search-path.ts";
 
 /** A throwaway layout: a workspace, a home with a secret, an agent directory and an outside folder. */
 function fixture() {
@@ -1542,9 +1543,11 @@ describe("the programs a session starts by name", () => {
 			"ln -sfT evil current",
 			"rm current && mv evil current",
 		];
+		// A tree moved onto the link by its own name brings a folder `bin` there: that one is the folder of the PATH by the name of the link, and is said first.
+		const brings = `mv -T link-to-evil ${HOP}`;
 		for (const line of lines) {
 			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
-			assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
+			assert.match(reasonOf("auto", bash(line), given), line === brings ? OF_THE_PATH : SWAPPED, line);
 		}
 		// The folder as written, the first link, and a folder above a link on the way.
 		for (const line of ["ln -sfn ../../../evil .devbox/nix/profile/default", "mv .devbox/nix/profile aside", "mv .devbox aside", "ln -sfn evil live"]) assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
@@ -1557,11 +1560,52 @@ describe("the programs a session starts by name", () => {
 		assert.equal(action("acceptEdits", file("write", "live/notes.txt"), given), "allow");
 		assert.equal(action("acceptEdits", file("write", "current/notes.txt"), given), "allow");
 		assert.match(reasonOf("acceptEdits", file("write", "current/bin/deploy"), given), OF_THE_PATH);
+		// Two dots behind a link: the entry leads beside the folder the link leads to, by no name below either link, and each link still leads it there.
+		const beside: EngineEnv = { ...env, searchPath: { entries: [`${workspace}/live/../shared-tools`, machine] } };
+		for (const line of ["ln -sfn evil live", "ln -sfn evil current", "rm current && mv evil current"]) assert.match(reasonOf("auto", bash(line), beside), SWAPPED, line);
+		assert.match(reasonOf("auto", bash("touch releases/shared-tools/deploy"), beside), OF_THE_PATH);
+		assert.equal(action("auto", bash("ln -sfn evil elsewhere"), beside), "classify");
 		// An entry of the PATH outside the workspace that goes through a link of the workspace: that link is one on the way too.
 		symlinkSync(path.join(workspace, "current"), path.join(outside, "through"));
 		const through: EngineEnv = { ...env, searchPath: { entries: [path.join(outside, "through/tools"), machine] } };
 		assert.match(reasonOf("auto", bash("ln -sfn evil current"), through), SWAPPED);
 		assert.equal(action("auto", bash("ln -sfn evil current"), { ...env, searchPath: { entries: [machine] } }), "classify");
+	});
+
+	it("takes what is written below a symbolic link on the way to a folder of the PATH, by the name of that link, for what is written into that folder: with the link taken away and a folder made in its place, the same name is the folder of the PATH", () => {
+		const HOP = ".devbox/nix/profile/default-2-link";
+		// The folder of the profile is reached outside the project, or nowhere: a link whose target is not there.
+		for (const dangling of [false, true]) {
+			const { env, workspace, outside, machine } = started();
+			if (!dangling) executable(path.join(outside, "store/bin/npm"));
+			mkdirSync(path.join(workspace, ".devbox/nix/profile"), { recursive: true });
+			symlinkSync(path.join(outside, "store"), path.join(workspace, HOP));
+			symlinkSync("default-2-link", path.join(workspace, ".devbox/nix/profile/default"));
+			for (const planted of ["evil", "evil-bin/npm"]) executable(path.join(workspace, planted));
+			for (const name of ["rm", "unlink", "chmod", "ln"]) executable(path.join(machine, name));
+			const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, ".devbox/nix/profile/default/bin"), machine] } };
+			const where = dangling ? "the store is not there" : "the store is outside the project";
+			const lines = [
+				`rm ${HOP} && mkdir -p ${HOP}/bin && cp evil ${HOP}/bin/npm`,
+				`rm ${HOP}; mkdir -p ${HOP}/bin; cat evil > ${HOP}/bin/npm; chmod +x ${HOP}/bin/npm`,
+				`unlink ${HOP} && mkdir -p ${HOP}/bin && cp evil ${HOP}/bin/npm`,
+				`rm ${HOP} && mkdir -p ${HOP}/bin && cd ${HOP}/bin && cp ../../../../../evil npm`,
+				`rm ${HOP} && mkdir -p ${HOP}/bin && cp -t ${HOP}/bin evil`,
+				`rm ${HOP} && mkdir -p ${HOP} && ln -s ../../../evil-bin ${HOP}/bin`,
+				// With the link in its place: the same name is the folder the kernel reaches.
+				`mkdir -p ${HOP}/bin && cp evil ${HOP}/bin/npm`,
+				`cp evil ${HOP}/bin/npm`,
+			];
+			for (const line of lines) {
+				MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${where}, ${mode}: ${line}`));
+				assert.match(reasonOf("auto", bash(line), given), /^May (?:change a folder of the PATH, where the session finds the programs it starts by name|put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs) \(.*\/default-2-link\/bin/, `${where}: ${line}`);
+			}
+			for (const mode of ["acceptEdits", "auto"] as const) assert.match(reasonOf(mode, file("write", `${HOP}/bin/npm`), given), /^Changes a folder of the PATH, where the session finds the programs it starts by name \(.*\/default-2-link\/bin\/npm\)$/, `${where}, ${mode}`);
+			// The link itself is no folder of the PATH: what is written below it elsewhere than in that folder is none of its programs.
+			for (const call of [file("write", `${HOP}/notes.txt`), bash(`cp evil ${HOP}/notes.txt`), file("write", ".devbox/nix/profile/notes.txt")]) {
+				for (const mode of ["acceptEdits", "auto"] as const) assert.doesNotMatch(reasonOf(mode, call, given), OF_THE_PATH, `${where}, ${mode}: ${JSON.stringify(call.input)}`);
+			}
+		}
 	});
 
 	it("takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full below a root that is the home directory or holds it", () => {
@@ -2200,6 +2244,33 @@ describe("the programs a session starts by name", () => {
 		}
 	});
 
+	it("looks again, at each decision, at the entries of the PATH the kernel reached nowhere when the session looked for the ones that lead into the workspace: a folder made since, a link whose target was made since", () => {
+		const { env, workspace, home, outside, machine } = started();
+		executable(path.join(machine, "git"));
+		// An entry whose folder is not there yet, one that is a link outside the workspace to a folder of it that is not there yet, and one that is not there outside it.
+		const late = path.join(workspace, "late-bin");
+		const dangling = path.join(outside, "dangling");
+		symlinkSync(path.join(workspace, "late-tools"), dangling);
+		const searchPath = { entries: [late, dangling, path.join(outside, "never"), machine] };
+		const environment = { HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+		// As a session hands them: looked for once, before either folder is made.
+		const session: EngineEnv = { ...env, environment, searchPath: { ...searchPath, inside: entriesInside(searchPath, env.workspaceRoots) } };
+		const line = bash("git log -1");
+		const starts = (program: string) => `ay start a program of the workspace by its name (${path.basename(program)}, git's own program for a signature, is ${program})`;
+		assert.equal(action("plan", line, session), "allow");
+		// Nothing of the workspace is on the PATH as the files stand: a line that makes bash pass over files of the PATH makes no name start one of it.
+		assert.equal(action("auto", bash("EXECIGNORE='*/machine/*'; cat README.md"), session), "classify");
+		executable(path.join(late, "gpg"));
+		assert.deepEqual(decide("plan", line, {}, NO_RULES, session), { action: "deny", reason: `Read-only mode: m${starts(path.join(late, "gpg"))}` });
+		for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, line, session), `M${starts(path.join(late, "gpg"))}`, mode);
+		assert.equal(reasonOf("auto", bash("EXECIGNORE='*/machine/*'; cat README.md"), session), "May start a program of the workspace by its name (the line sets EXECIGNORE, which makes bash pass over files of the PATH)");
+		// The link outside the workspace, once the folder it leads to is made.
+		const linked: EngineEnv = { ...env, environment, searchPath: { entries: [dangling, machine], inside: entriesInside({ entries: [dangling, machine] }, env.workspaceRoots) } };
+		assert.equal(action("plan", line, linked), "allow");
+		executable(path.join(workspace, "late-tools/gpgsm"));
+		assert.deepEqual(decide("plan", line, {}, NO_RULES, linked), { action: "deny", reason: `Read-only mode: m${starts(path.join(dangling, "gpgsm"))}` });
+	});
+
 	it("says that a line starts a program of the workspace only of a name it starts: what `command -v` is asked about is not started, and what a variable holds for another program may be", () => {
 		const { env, tools } = started();
 		for (const name of ["cat", "rg"]) executable(path.join(tools, name));
@@ -2272,21 +2343,28 @@ describe("the programs a session starts by name", () => {
 	/** A project that holds what each check on a place the agent depends on names: a file of its configuration, code that configuration names, the launcher of the running pi, a folder of the PATH. */
 	function dependedOn() {
 		const { env, workspace, machine } = started();
-		for (const [name, content] of [["conf/rules.json", "{}\n"], ["ext/index.ts", "export {};\n"], ["launch/start", "#!/bin/sh\n"], ["tools/old", "x\n"], ["dist/keep.txt", "x\n"]]) {
+		for (const [name, content] of [["conf/rules.json", "{}\n"], ["ext/index.ts", "export {};\n"], ["launch/start", "#!/bin/sh\n"], ["tools/old", "x\n"], ["dist/keep.txt", "x\n"], ["dotfiles/gitconfig", "[user]\n"]]) {
 			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
 			writeFileSync(path.join(workspace, name), content);
 		}
-		const given: EngineEnv = { ...env, protectedPaths: [...env.protectedPaths, `${workspace}/conf/**`], namedPaths: [`${workspace}/ext/**`], agentPlaces: [path.join(workspace, "launch")] };
+		const given: EngineEnv = {
+			...env,
+			protectedPaths: [...env.protectedPaths, `${workspace}/conf/**`],
+			namedPaths: [`${workspace}/ext/**`],
+			agentPlaces: [path.join(workspace, "launch")],
+			programConfigurations: [{ what: "the configuration git reads", places: [path.join(workspace, "dotfiles/gitconfig")], links: [] }],
+		};
 		const CHECKS = [
 			{ place: "conf/rules.json", reason: "the agent's own configuration" },
 			{ place: "ext/index.ts", reason: "what the agent's configuration names, which it may load or start next time" },
 			{ place: "launch/start", reason: "the pi this session runs, or what starts it" },
 			{ place: "tools/old", reason: "a folder of the PATH, where the session finds the programs it starts by name" },
+			{ place: "dotfiles/gitconfig", reason: "the configuration git reads, where it is told what to start by itself" },
 		];
 		return { given, workspace, machine, CHECKS };
 	}
 
-	it("judges each place the agent depends on by what a shell line may change there, not by what it only reads: its configuration, what that names, the running pi, a folder of the PATH", () => {
+	it("judges each place the agent depends on by what a shell line may change there, not by what it only reads: its configuration, what that names, the running pi, a folder of the PATH, the configuration a program it starts reads", () => {
 		const { given, workspace, CHECKS } = dependedOn();
 		for (const { place, reason } of CHECKS) {
 			const shown = `(${path.join(workspace, place)})`;
@@ -2309,6 +2387,86 @@ describe("the programs a session starts by name", () => {
 		}
 		// Behind a command that may have made a name, the pattern may stand for an option that makes the program write.
 		assert.equal(reasonOf("auto", bash("deploy && du -sh *"), given), `May change the agent's own configuration (${path.join(workspace, "conf")})`);
+	});
+
+	it("asks before a file that tells a program the session starts what to start by itself is changed, wherever it lies and whether or not it is there, and before something else is put in the place of a folder above it or of a link on the way to it", () => {
+		const { env, workspace, outside } = started();
+		const OF_GIT = "the configuration git reads";
+		const OF_RIPGREP = "the options ripgrep reads";
+		const told = (what: string) => `${what}, where it is told what to start by itself`;
+		const swaps = (what: string, place: string) => `May put something else in the place of ${what}, or of a folder or a link on the way to it (${place})`;
+		// A folder of settings behind a link, a file that is not there yet below a folder that is not either, and a file outside the workspace.
+		mkdirSync(path.join(workspace, "real-settings"));
+		writeFileSync(path.join(workspace, "real-settings/gitconfig"), "[user]\n");
+		writeFileSync(path.join(workspace, "real-settings/notes.txt"), "x\n");
+		symlinkSync("real-settings", path.join(workspace, "settings"));
+		mkdirSync(path.join(workspace, "evil"));
+		writeFileSync(path.join(workspace, "evil/gitconfig"), "[diff]\n");
+		writeFileSync(path.join(outside, "gitconfig"), "[user]\n");
+		// A file reached through two links: the one of the home, outside the workspace, and one of the workspace in no folder above the file by either name.
+		mkdirSync(path.join(workspace, "v2"));
+		writeFileSync(path.join(workspace, "v2/gitconfig"), "[user]\n");
+		symlinkSync("v2", path.join(workspace, "current"));
+		symlinkSync(path.join(workspace, "current/gitconfig"), path.join(outside, "linked.cfg"));
+		const given: EngineEnv = {
+			...env,
+			programConfigurations: [
+				{
+					what: OF_GIT,
+					places: [path.join(workspace, "settings/gitconfig"), path.join(workspace, "real-settings/gitconfig"), path.join(workspace, "later/git/config"), path.join(outside, "gitconfig"), path.join(outside, "linked.cfg"), path.join(workspace, "v2/gitconfig")],
+					links: [path.join(workspace, "settings"), path.join(outside, "linked.cfg"), path.join(workspace, "current")],
+				},
+				{ what: OF_RIPGREP, places: [path.join(workspace, "rg/options")], links: [] },
+			],
+		};
+		const written: [ToolCall, string, string][] = [
+			[file("write", "settings/gitconfig"), OF_GIT, "settings/gitconfig"],
+			[file("edit", "real-settings/gitconfig"), OF_GIT, "real-settings/gitconfig"],
+			[file("write", "later/git/config"), OF_GIT, "later/git/config"],
+			[file("write", "rg/options"), OF_RIPGREP, "rg/options"],
+			[bash("cp evil/gitconfig settings/gitconfig"), OF_GIT, "settings/gitconfig"],
+			[bash("mv evil/gitconfig real-settings/gitconfig"), OF_GIT, "real-settings/gitconfig"],
+			[bash("echo x >> settings/gitconfig"), OF_GIT, "settings/gitconfig"],
+			[bash("sed -i s/a/b/ settings/gitconfig"), OF_GIT, "settings/gitconfig"],
+			[bash("ln -sf ../evil/gitconfig settings/gitconfig"), OF_GIT, "settings/gitconfig"],
+			[bash("mkdir -p later/git && cp evil/gitconfig later/git/config"), OF_GIT, "later/git/config"],
+			[bash("echo --pre=sh > rg/options"), OF_RIPGREP, "rg/options"],
+			// A tree that brings a file of that name onto the link, and one that takes the file away.
+			[bash("mv -T evil settings"), OF_GIT, "settings/gitconfig"],
+			[bash("mv real-settings aside"), OF_GIT, "real-settings/gitconfig"],
+		];
+		for (const [call, what, place] of written.slice(0, -2)) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, call, given), ASKED[index], `${mode}: ${JSON.stringify(call.input)}`));
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, call, given), `${call.toolName === "bash" ? "May change" : "Changes"} ${told(what)} (${path.join(workspace, place)})`, `${mode}: ${JSON.stringify(call.input)}`);
+			assert.equal(reasonOf("plan", call, given), "Plan mode is read-only", JSON.stringify(call.input));
+		}
+		// Outside the workspace too, where auto mode hands a write to its classifier.
+		assert.equal(reasonOf("auto", file("write", path.join(outside, "gitconfig")), given), `Changes ${told(OF_GIT)} (${path.join(outside, "gitconfig")})`);
+		assert.equal(action("auto", file("write", path.join(outside, "notes.txt")), given), "classify");
+		// The link on the way given another target, a folder above a file moved away, a link made in the place of a folder that is not there yet.
+		for (const [line, place] of [
+			["ln -sfn evil settings", "settings"],
+			["rm settings; ln -s evil settings", "settings"],
+			["ln -s evil later", "later"],
+			["mkdir -p later && mv evil later/git", "later/git"],
+			["ln -sfn evil current", "current"],
+			["mkdir later && ln -s ../evil later/git", "later/git"],
+		]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given), swaps(OF_GIT, path.join(workspace, place)), `${mode}: ${line}`);
+			assert.equal(reasonOf("plan", bash(line), given), "Plan mode is read-only", line);
+		}
+		assert.equal(reasonOf("auto", bash("ln -s evil rg"), given), swaps(OF_RIPGREP, path.join(workspace, "rg")));
+		for (const [call, what, place] of written.slice(-2)) assert.equal(reasonOf("auto", call, given), `May change ${told(what)} (${path.join(workspace, place)})`, JSON.stringify(call.input));
+		// What only reads the file, a link made elsewhere to it, what is written beside it or below the link elsewhere, and a folder made above one that is not there, are left to the mode.
+		for (const line of ["cat settings/gitconfig", "cp settings/gitconfig backup.cfg", "wc -l real-settings/gitconfig", `ln -s ${path.join(workspace, "real-settings/gitconfig")} alias.cfg`, `ln -sf ${path.join(workspace, "settings/gitconfig")} src/alias.cfg`]) {
+			assert.doesNotMatch(reasonOf("acceptEdits", bash(line), given), /the configuration git reads/, line);
+		}
+		for (const call of [file("write", "settings/notes.txt"), file("write", "real-settings/other.cfg"), file("write", "later/notes.txt"), bash("mkdir -p later/git"), bash("touch rg-options")]) assert.equal(action("acceptEdits", call, given), "allow", JSON.stringify(call.input));
+		assert.equal(action("auto", bash("ln -sfn evil elsewhere"), given), "classify");
+		// Without such files, the same calls are the mode's.
+		assert.equal(action("acceptEdits", file("write", "settings/gitconfig"), env), "allow");
+		assert.equal(action("auto", bash("ln -sfn evil settings"), env), "classify");
 	});
 
 	it("takes the target a link is made to, and what a copy within its grammar copies from, for read: the place is named and nothing of it is changed", () => {

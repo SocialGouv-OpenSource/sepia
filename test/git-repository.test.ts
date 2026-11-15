@@ -5,12 +5,12 @@
  * the directory it is started in.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { decide } from "../extensions/permissions/engine.ts";
+import { decide, isReadOnlyCommand } from "../extensions/permissions/engine.ts";
 import { discover, gitlinksIn, gitRunsOnlyItself, isInertConfig, reached, whatAWritingGitLineReads, whatGitMayRun } from "../extensions/permissions/git-repository.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
 
@@ -1663,6 +1663,113 @@ describe("what the tenth review round proved about a git line that does more tha
 			assert.equal(decideIn("bypass", "git fetch", dir, BUILT_IN).action, "ask", folder);
 			assert.equal(decideIn("bypass", "git pull", dir, BUILT_IN).action, "ask", folder);
 			assert.equal(decideIn("bypass", "git status", dir, BUILT_IN).action, "allow", folder);
+		}
+	});
+});
+
+describe("the hooks a git line that only reads may start", () => {
+	/** Every hook githooks(5) documents. Which of them a line that only reads starts is read off the runs below, not written here. */
+	const DOCUMENTED = [
+		"applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-rebase",
+		"post-checkout", "post-merge", "pre-push", "pre-receive", "update", "proc-receive", "post-receive", "post-update", "reference-transaction",
+		"push-to-checkout", "pre-auto-gc", "post-rewrite", "sendemail-validate", "fsmonitor-watchman", "p4-changelist", "p4-prepare-changelist",
+		"p4-post-changelist", "p4-pre-submit", "post-index-change",
+	];
+	/** Lines of git over a repository of three commits and a file changed since: the engine says which of them only read. */
+	const LINES = [
+		"git status", "git status --short", "git status --ignored", "git diff", "git diff --stat", "git diff --cached", "git diff HEAD~1", "git diff HEAD~1 HEAD", "git diff --word-diff HEAD~1", "git diff --stat HEAD~1",
+		"git log -p", "git log -p -2", "git log -p --all -3", "git log --oneline -3", "git log --stat", "git log -S two", "git log -G two", "git log --follow -p a.txt", "git log -p --no-textconv",
+		"git whatchanged -p", "git show", "git show HEAD~1", "git show --stat HEAD", "git show HEAD:a.txt", "git blame a.txt", "git blame -L 1,1 a.txt", "git ls-files", "git ls-files -o --exclude-standard",
+		"git grep -n two", "git grep -n two HEAD", "git cat-file -p HEAD", "git cat-file -p HEAD:a.txt", "git branch -a -vv", "git tag -l", "git remote -v", "git describe --always", "git rev-parse HEAD",
+		"git stash list", "git worktree list", "git shortlog -sn HEAD", "git ls-tree -r HEAD", "git for-each-ref", "git reflog -3", "git rev-list --count HEAD", "git name-rev HEAD", "git count-objects -v",
+		"git merge-base HEAD HEAD~1",
+	];
+	const IDENTITY = "[user]\n\tname = t\n\temail = t@example.com\n";
+	/** A driver that turns a file into text, and keeps what it made: git writes that under a ref of its own. */
+	const KEEPS_ITS_TEXT = '[diff "x"]\n\ttextconv = cat\n\tcachetextconv = true\n';
+
+	/** A repository whose files a driver named `x` is asked for, with a change that is not committed, and a home of its own. */
+	function template(): { root: string; repository: string; home: string } {
+		const repository = project();
+		const root = path.dirname(repository);
+		const home = path.join(root, "home");
+		mkdirSync(home);
+		writeFileSync(path.join(repository, ".gitattributes"), "*.txt diff=x\n");
+		git(repository, "add", ".gitattributes");
+		git(repository, "commit", "-qm", "three");
+		writeFileSync(path.join(repository, "a.txt"), "one\ntwo\nthree\n");
+		return { root, repository, home };
+	}
+
+	/** The hooks a line starts in a copy of the repository that holds every documented hook: the copy makes each entry of the index look touched. */
+	function startedBy(line: string, from: { root: string; repository: string; home: string }, at: number): string[] {
+		const copy = path.join(from.root, `copy-${at}`);
+		const log = path.join(from.root, `started-${at}.log`);
+		cpSync(from.repository, copy, { recursive: true });
+		for (const hook of DOCUMENTED) writeFileSync(path.join(copy, ".git/hooks", hook), `#!/bin/sh\necho ${hook} >> '${log}'\ncat > /dev/null\n`, { mode: 0o755 });
+		// No input, as pi starts a line.
+		const ran = spawnSync("bash", ["-c", line], { cwd: copy, encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH, HOME: from.home, GIT_CONFIG_NOSYSTEM: "1", GIT_TERMINAL_PROMPT: "0" } });
+		assert.equal(ran.error, undefined, `${line}: ${String(ran.error)}`);
+		return existsSync(log) ? [...new Set(readFileSync(log, "utf8").split("\n").filter((name) => name !== ""))] : [];
+	}
+
+	it("are the ones the real git is seen to start with every hook it documents in the folder of hooks, on each line the engine takes for one that only reads, with and without a driver that keeps the text it makes: a folder of hooks that holds one of them, and no other, is why git is not read-only there", (t) => {
+		const made = template();
+		const env = { cwd: made.repository, home: made.home, ruleBase: made.repository, workspaceRoots: [made.repository], readableRoots: [], protectedPaths: ["**/.git/**"] };
+		const reads = LINES.filter((line) => isReadOnlyCommand(line, env));
+		// The lines a status, a diff, a log, a show and a blame are written as are among them.
+		for (const line of ["git status", "git diff", "git diff HEAD~1", "git log -p", "git log -S two", "git log -G two", "git diff --word-diff HEAD~1", "git log --follow -p a.txt", "git whatchanged -p", "git show", "git blame a.txt"]) assert.equal(reads.includes(line), true, line);
+		const seen = new Map<string, string>();
+		let at = 0;
+		for (const user of [IDENTITY, `${IDENTITY}${KEEPS_ITS_TEXT}`]) {
+			writeFileSync(path.join(made.home, ".gitconfig"), user);
+			for (const line of reads) for (const hook of startedBy(line, made, at++)) if (!seen.has(hook)) seen.set(hook, `${line}${user === IDENTITY ? "" : ", with a driver that keeps its text"}`);
+		}
+		t.diagnostic(`${reads.length} of ${LINES.length} lines only read, each run twice in a repository of its own; hooks seen to start: ${JSON.stringify([...seen])}`);
+		assert.deepEqual([...seen.keys()].sort(), ["post-index-change", "reference-transaction"], JSON.stringify([...seen]));
+		// The engine's answer for a repository that holds one hook, each in its turn: the ones seen to start, and no other.
+		for (const hook of DOCUMENTED) {
+			const file = path.join(made.repository, ".git/hooks", hook);
+			writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
+			assert.equal(whatGitMayRun(made.repository), seen.has(hook) ? `it has a ${hook} hook` : undefined, `${hook}${seen.has(hook) ? `, which "${seen.get(hook)}" starts` : ""}`);
+			unlinkSync(file);
+		}
+		assert.equal(whatGitMayRun(made.repository), undefined);
+	});
+
+	it("are looked for in every folder of hooks, whatever a configuration says of a driver: the one the repository's own configuration names, the one of a repository kept for a submodule, the one the user's configuration names", () => {
+		const WRITES_A_REF = "reference-transaction";
+		// As husky lays it out: the configuration of the repository names a folder of the project.
+		const husky = project();
+		git(husky, "config", "core.hooksPath", ".husky/_");
+		mkdirSync(path.join(husky, ".husky/_"), { recursive: true });
+		writeFileSync(path.join(husky, ".husky/_/pre-commit"), "#!/bin/sh\n", { mode: 0o755 });
+		assert.equal(gitRunsOnlyItself(husky), true);
+		writeFileSync(path.join(husky, ".husky/_", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
+		assert.equal(whatGitMayRun(husky), `it has a ${WRITES_A_REF} hook`);
+		// The repository git keeps for a submodule, checked out or not.
+		const holder = project();
+		mkdirSync(path.join(holder, ".git/modules/lib/hooks"), { recursive: true });
+		for (const part of ["objects", "refs"]) mkdirSync(path.join(holder, ".git/modules/lib", part));
+		writeFileSync(path.join(holder, ".git/modules/lib/HEAD"), "ref: refs/heads/main\n");
+		assert.equal(whatGitMayRun(holder), undefined);
+		writeFileSync(path.join(holder, ".git/modules/lib/hooks", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
+		assert.match(whatGitMayRun(holder) ?? "", new RegExp(`modules/lib: it has a ${WRITES_A_REF} hook$`));
+		// The folder the user's own configuration names, read from the top of the work tree: no key of a driver stands in that configuration.
+		const dir = project();
+		const home = path.join(path.dirname(dir), "home");
+		mkdirSync(home);
+		writeFileSync(path.join(home, ".gitconfig"), "[core]\n\thooksPath = .githooks\n");
+		const env = { cwd: dir, home, ruleBase: dir, workspaceRoots: [dir], readableRoots: [], protectedPaths: ["**/.git/**"], searchPath: { entries: [] }, environment: { HOME: home, GIT_CONFIG_NOSYSTEM: "1" } };
+		const judged = (mode: "plan" | "auto", line: string) => decide(mode, { toolName: "bash", input: { command: line } }, {}, { allow: [], ask: [], deny: [] }, env);
+		mkdirSync(path.join(dir, ".githooks"));
+		writeFileSync(path.join(dir, ".githooks/pre-commit"), "#!/bin/sh\n", { mode: 0o755 });
+		for (const line of ["git show", "git log -p", "git status"]) assert.deepEqual(judged("plan", line), { action: "allow", reason: "read-only command" }, line);
+		writeFileSync(path.join(dir, ".githooks", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
+		const why = `ay start a program of the workspace by its name (${WRITES_A_REF}, the hook git starts in .githooks, which core.hookspath of ${home}/.gitconfig names for git, is ${dir}/.githooks/${WRITES_A_REF})`;
+		for (const line of ["git show", "git log -p", "git log -S two", "git diff HEAD~1", "git blame a.txt", "git status"]) {
+			assert.deepEqual(judged("plan", line), { action: "deny", reason: `Read-only mode: m${why}` }, line);
+			assert.equal(judged("auto", line).reason, `M${why}`, line);
 		}
 	});
 });

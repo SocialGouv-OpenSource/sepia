@@ -505,3 +505,47 @@ export function namedForRipgrep(environment: Environment, directory: string): St
 	named.push(...DECOMPRESSION_PROGRAMS.map((word) => ({ word, by: `which rg starts for a compressed file, where ${file} tells it to search them` })));
 	return { named };
 }
+
+/**
+ * The files that tell git, ripgrep and bash what to start by themselves, each as a path,
+ * whether or not a file stands there: for git, every file it looks for besides a
+ * repository's (`configurationFilesOfGit`) and every file one of them that is there
+ * includes, whatever the condition of its section, as deep and as many as
+ * `readConfigurationOfGit` follows them; for ripgrep, the file of options its environment
+ * names; for bash, the file its environment tells it to read before a line or a script
+ * (`BASH_ENV`). A file that is not there is one of them: once it is made, the program reads
+ * it. What a relative path names is read from each of `directories`, which is where a
+ * program may be started; `gitIn` gives the git the PATH resolves in one of them, as the
+ * kernel reaches it.
+ */
+export function configurationCandidates(environment: Environment, home: string, directories: readonly string[], gitIn: (directory: string) => string | undefined): { git: string[]; ripgrep: string[]; bash: string[] } {
+	const git = new Set<string>();
+	const ripgrep = new Set<string>();
+	const bash = new Set<string>();
+	for (const directory of directories) {
+		const queue = configurationFilesOfGit(environment, home, gitIn(directory)).map((named) => ({ candidate: path.resolve(directory, named), level: 0 }));
+		const listed = new Set<string>();
+		let opened = 0;
+		for (let at = 0; at < queue.length; at++) {
+			const { candidate, level } = queue[at];
+			// By the name of the empty device git is told to read no file.
+			if (candidate === "/dev/null" || listed.has(candidate)) continue;
+			listed.add(candidate);
+			git.add(candidate);
+			const there = readRegularFile(candidate, LARGEST_TEXT);
+			// Past as many files as are read, what the rest names is unknown to the reader too, which then says so of every line.
+			if (!("text" in there) || level >= DEEPEST_INCLUDE || ++opened > MOST_FILES) continue;
+			for (const line of settingsOf(there.text)) {
+				const joined = line.restOf === undefined ? line : { ...line.restOf, value: `${line.restOf.value.replace(/\\$/, "")}${line.value}` };
+				const included = includesAFile(joined) ? includedFile(asGitReads(joined.value), candidate, home) : undefined;
+				if (included !== undefined) queue.push({ candidate: included, level: level + 1 });
+			}
+		}
+		const options = environment.RIPGREP_CONFIG_PATH;
+		if (options !== undefined && options !== "") ripgrep.add(path.resolve(directory, options));
+		// bash expands the value before it takes it for the name of a file: a parameter, a command between backquotes, a backslash in front of one. What such a value names is not worked out, and nothing is listed for it.
+		const script = environment.BASH_ENV;
+		if (script !== undefined && script !== "" && !/[$`\\]/.test(script)) bash.add(path.resolve(directory, script));
+	}
+	return { git: [...git], ripgrep: [...ripgrep], bash: [...bash] };
+}

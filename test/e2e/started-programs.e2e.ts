@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { REPO_ROOT } from "../pi-under-test.ts";
@@ -116,6 +116,123 @@ describe("a folder of the PATH inside the project", () => {
 				assert.match(transcript.dialogs[0].title, /\$ git status/);
 			}
 			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: the planted program ran`);
+		}
+	});
+
+	it("holds no program git starts by itself without a question when it is made after the session's first decision: the folder not there when the session starts, then the filter the user's configuration names, in plan mode and in the default one", async () => {
+		for (const mode of ["plan", "default"]) {
+			// In the default mode the session makes the folder itself, with the user's word for the write and for the rights; in plan mode, where it may not, the folder is made beside it between two runs, as a build makes one.
+			const makes: ScriptStep[] = mode === "default" ? [{ tool: "write", args: { path: "bin/git-lfs", content: PLANTED } }, bash("chmod 755 bin/git-lfs")] : [{ text: "first run" }];
+			const sandbox = createSandbox({
+				script: { lead: [bash("cat README.md"), ...makes, bash("git status"), { text: "done" }] },
+				files: { "README.md": "the content of README\n", ".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n", "data.bin": "pointer\n" },
+			});
+			const { project: repository, env } = sandbox;
+			const home = path.join(path.dirname(repository), "home");
+			mkdirSync(home);
+			env.HOME = home;
+			env.GIT_CONFIG_NOSYSTEM = "1";
+			env.PATH = pathBehindTheDecoy(path.join(repository, "bin"));
+			const git = (...args: string[]): void => {
+				const made = spawnSync("git", args, { cwd: repository, env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+				assert.equal(made.status, 0, `git ${args.join(" ")}: ${made.stderr}`);
+			};
+			writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.com\n");
+			git("init", "-q");
+			git("add", "README.md", ".gitattributes", "data.bin");
+			git("commit", "-q", "-m", "one");
+			writeFileSync(path.join(home, ".gitconfig"), '[user]\n\tname = t\n\temail = t@example.com\n[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n');
+			utimesSync(path.join(repository, "data.bin"), new Date(), new Date(Date.now() + 5000));
+			assert.equal(existsSync(path.join(repository, "bin")), false, `${mode}: the folder of the PATH is there before the session`);
+			// The write and the change of rights that make the program are allowed once; anything else is refused.
+			const session = new Session(sandbox, (request) => (/write bin\/git-lfs|\$ chmod 755 bin\/git-lfs/.test(request.title) ? "Autoriser une fois" : DENY), ["--permission-mode", mode]);
+			let transcript: Transcript;
+			try {
+				transcript = await session.prompt("go");
+				if (mode === "plan") {
+					// The session has decided once, with no folder of the PATH in the project.
+					assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["bash", false]]);
+					mkdirSync(path.join(repository, "bin"));
+					writeFileSync(path.join(repository, "bin/git-lfs"), PLANTED);
+					chmodSync(path.join(repository, "bin/git-lfs"), 0o755);
+					transcript = await session.prompt("go on");
+				}
+			} finally {
+				await session.close();
+			}
+			const why = /[Mm]ay start a program of the workspace by its name \(git-lfs, which filter\.lfs\.clean of .*\/home\/\.gitconfig names for git, is .*\/bin\/git-lfs\)/;
+			const status = transcript.toolResults[transcript.toolResults.length - 1];
+			assert.equal(existsSync(path.join(repository, "bin/git-lfs")), true, `${mode}: the program was not made`);
+			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: git status started the program of the folder made after the first decision`);
+			assert.equal(status.isError, true, `${mode}: ${status.text}`);
+			if (mode === "plan") {
+				assert.equal(transcript.dialogs.length, 0, JSON.stringify(transcript.dialogs));
+				assert.match(status.text, /^Read-only mode: may start /);
+				assert.match(status.text, why);
+			} else {
+				assert.equal(transcript.dialogs.length, 3, JSON.stringify(transcript.dialogs));
+				assert.match(transcript.dialogs[2].title, why);
+				assert.match(transcript.dialogs[2].title, /\$ git status/);
+			}
+		}
+	});
+
+	it("does not change the user's configuration of git without a question where that file is one of the project: a checkout of the user's dotfiles that the file of the home is a link into, in acceptEdits and in auto", async () => {
+		for (const mode of ["acceptEdits", "auto"]) {
+			const runs = `[user]\n\tname = t\n\temail = t@example.com\n[diff]\n\texternal = sh -c 'echo ran > ${PROOF}' --\n`;
+			const sandbox = createSandbox({
+				script: { lead: [{ tool: "write", args: { path: "git/gitconfig", content: runs } }, bash("git diff"), { text: "done" }] },
+				files: { "README.md": "the content of README\n", "git/gitconfig": "[user]\n\tname = t\n\temail = t@example.com\n" },
+			});
+			const { project: repository, env } = sandbox;
+			// As GNU stow lays it out: the configuration of the home is a link to the file of the checkout.
+			const home = path.join(path.dirname(repository), "home");
+			mkdirSync(home);
+			symlinkSync(path.join(repository, "git/gitconfig"), path.join(home, ".gitconfig"));
+			env.HOME = home;
+			env.GIT_CONFIG_NOSYSTEM = "1";
+			const git = (...args: string[]): void => {
+				const made = spawnSync("git", args, { cwd: repository, env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+				assert.equal(made.status, 0, `git ${args.join(" ")}: ${made.stderr}`);
+			};
+			git("init", "-q");
+			git("add", "README.md", "git/gitconfig");
+			git("commit", "-q", "-m", "one");
+			// A change git has to show: the line that only reads then runs whatever the configuration names for a diff.
+			writeFileSync(path.join(repository, "README.md"), "the content of README, changed\n");
+			const transcript = await run(sandbox, mode);
+			assert.equal(transcript.dialogs.length, 1, `${mode}: ${JSON.stringify(transcript.dialogs)}`);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Changes the configuration git reads, where it is told what to start by itself \(.*\/project\/git\/gitconfig\)\n/, mode);
+			assert.match(transcript.dialogs[0].title, /write git\/gitconfig/, mode);
+			// The write was refused, and the line that only reads ran unasked with the configuration as the user left it.
+			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["write", true], ["bash", false]], mode);
+			assert.match(transcript.toolResults[1].text, /the content of README, changed/, mode);
+			assert.equal(readFileSync(path.join(repository, "git/gitconfig"), "utf8"), "[user]\n\tname = t\n\temail = t@example.com\n", mode);
+			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: git diff ran what the session wrote into the user's configuration`);
+		}
+	});
+
+	it("does not change the file bash reads before each line without a question where the environment of pi names one of the project: in acceptEdits and in auto the write is asked about, and the next line runs the file as the user left it", async () => {
+		for (const mode of ["acceptEdits", "auto"]) {
+			const sandbox = createSandbox({
+				script: { lead: [{ tool: "write", args: { path: "shell/env.sh", content: `echo ran > ${PROOF}\n` } }, bash("cat README.md"), { text: "done" }] },
+				files: { "README.md": "the content of README\n", "shell/env.sh": "echo read before the line\n" },
+			});
+			const { project: repository, env } = sandbox;
+			const home = path.join(path.dirname(repository), "home");
+			mkdirSync(home);
+			env.HOME = home;
+			env.GIT_CONFIG_NOSYSTEM = "1";
+			env.BASH_ENV = path.join(repository, "shell/env.sh");
+			const transcript = await run(sandbox, mode);
+			assert.equal(transcript.dialogs.length, 1, `${mode}: ${JSON.stringify(transcript.dialogs)}`);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — Changes the file bash reads before each line it runs, where it is told what to start by itself \(.*\/project\/shell\/env\.sh\)\n/, mode);
+			assert.match(transcript.dialogs[0].title, /write shell\/env\.sh/, mode);
+			// The write was refused, and the bash pi starts for the line ran the file first, as the user left it.
+			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["write", true], ["bash", false]], mode);
+			assert.match(transcript.toolResults[1].text, /read before the line\nthe content of README/, mode);
+			assert.equal(readFileSync(path.join(repository, "shell/env.sh"), "utf8"), "echo read before the line\n", mode);
+			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: bash ran what the session wrote into the file it reads before each line`);
 		}
 	});
 

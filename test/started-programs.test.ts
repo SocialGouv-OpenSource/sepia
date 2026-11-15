@@ -5,6 +5,7 @@
  * the pi that runs the session with what starts it.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, unlinkSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -163,6 +164,39 @@ describe("a folder of the project that the PATH of the process names", () => {
 		await (loaded.handlers.get("tool_execution_end") as (event: unknown, ctx: unknown) => unknown)({ toolName: "bash", toolCallId: "call-elsewhere" }, elsewhere);
 		assert.equal(loaded.dialogs.length, before + 1);
 		assert.equal(loaded.dialogs[before].title.split("\n")[0], asks(path.join(other, "bin/gpgsm")));
+	});
+
+	it("is looked at again at each call where the session found nothing at its entry of the PATH: made after the session's first decisions, it holds what git starts by itself, and it is not written without a question before it is there", async () => {
+		const { project, root } = place();
+		files(project, { "README.md": "readme\n" });
+		// A home of this test's own, with the filter `git lfs install` writes there.
+		const home = path.join(root, "home");
+		mkdirSync(home);
+		files(home, { ".gitconfig": '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n' });
+		// The folder of the project the PATH names is not there, as before `uv venv` or the first build; neither is the one a link outside the project leads to.
+		const entry = path.join(root, "entry");
+		symlinkSync(path.join(project, "tools"), entry);
+		const environment = { PATH: `${path.join(project, "bin")}:${entry}:${MACHINE}`, HOME: home, GIT_CONFIG_NOSYSTEM: "1" };
+		const [loaded, planning, editing] = await withEnvironment(environment, async () => [await load(project, "default"), await load(project, "plan"), await load(project, "acceptEdits")]);
+		const line = { command: "git status" };
+		assert.equal(await asked(loaded, "bash", line), undefined);
+		assert.deepEqual(await call(planning, "bash", line), { asked: undefined, refused: undefined });
+		// A write that would make the folder, and the folder itself, need the user's word as the folder does once it is there.
+		assert.match((await asked(editing, "write", write("bin/git-lfs"))) ?? "", OF_THE_PATH);
+		assert.match((await asked(editing, "bash", { command: "mkdir bin" })) ?? "", OF_THE_PATH);
+		assert.equal(await asked(editing, "bash", line), undefined);
+		files(project, { "bin/git-lfs": SCRIPT });
+		chmodSync(path.join(project, "bin/git-lfs"), 0o755);
+		const starts = (file: string) => `ay start a program of the workspace by its name (git-lfs, which filter.lfs.clean of ${home}/.gitconfig names for git, is ${file})`;
+		for (const session of [loaded, editing]) assert.equal(await asked(session, "bash", line), `Autorisation requise — M${starts(path.join(project, "bin/git-lfs"))}`);
+		assert.deepEqual(await call(planning, "bash", line), { asked: undefined, refused: `Read-only mode: m${starts(path.join(project, "bin/git-lfs"))}` });
+		// The folder the link outside the project leads to, made in its turn.
+		unlinkSync(path.join(project, "bin/git-lfs"));
+		assert.equal(await asked(loaded, "bash", line), undefined);
+		files(project, { "tools/git-lfs": SCRIPT });
+		chmodSync(path.join(project, "tools/git-lfs"), 0o755);
+		assert.equal(await asked(loaded, "bash", line), `Autorisation requise — M${starts(path.join(entry, "git-lfs"))}`);
+		assert.deepEqual(await call(planning, "bash", line), { asked: undefined, refused: `Read-only mode: m${starts(path.join(entry, "git-lfs"))}` });
 	});
 
 	it("is one by the PATH the process has when the session starts: a PATH set later is not followed until the session starts again", async () => {
@@ -397,5 +431,216 @@ describe("the pi that runs the session, and what starts it", () => {
 			assert.equal(await asked(loaded, "write", write("src/a.ts")), undefined, packageDir);
 			assert.equal(await asked(loaded, "write", write("new.txt")), undefined, packageDir);
 		}
+	});
+});
+
+describe("the configuration git and ripgrep read besides a repository's, where it lies in the workspace", () => {
+	const OF_GIT = "the configuration git reads, where it is told what to start by itself";
+	const OF_RIPGREP = "the options ripgrep reads, where it is told what to start by itself";
+	const RUNS = "[diff]\n\texternal = sh -c 'id > ran' --\n";
+	const edit = (file: string) => ({ path: file, edits: [{ oldText: "[user]\n", newText: `${RUNS}[user]\n` }] });
+	/** What a tool of pi is asked about for, then what a shell line is. */
+	const changes = (what: string, file: string) => `Autorisation requise — Changes ${what} (${file})`;
+	const mayChange = (what: string, file: string) => `Autorisation requise — May change ${what} (${file})`;
+	const swaps = (what: string, place: string) => `Autorisation requise — May put something else in the place of ${what}, or of a folder or a link on the way to it (${place})`;
+
+	/** A home of this test's own with a checkout of the user's dotfiles in it, and a session that works in a folder of that home. */
+	function homed(): { root: string; home: string; dotfiles: string; started: (project: string, mode: string, variables?: Record<string, string>) => Promise<Awaited<ReturnType<typeof load>>> } {
+		const { root } = place();
+		const home = path.join(root, "home");
+		const dotfiles = path.join(home, "dotfiles");
+		files(dotfiles, { "git/gitconfig": "[user]\n\tname = me\n", "README.md": "my dotfiles\n", "evil.cfg": RUNS });
+		const started = (project: string, mode: string, variables: Record<string, string> = {}) => withEnvironment({ PATH: MACHINE, HOME: home, GIT_CONFIG_NOSYSTEM: "1", ...variables }, () => load(project, mode));
+		return { root, home, dotfiles, started };
+	}
+
+	it("is not changed without a question where the user's file is a link into the project: an edit, a write, a copy, a move, a redirection, a program that rewrites it, a link put in its place", async () => {
+		const { home, dotfiles, started } = homed();
+		// As GNU stow lays it out: the file of the home is a link to the one of the checkout.
+		symlinkSync(path.join(dotfiles, "git/gitconfig"), path.join(home, ".gitconfig"));
+		const file = path.join(dotfiles, "git/gitconfig");
+		for (const mode of ["acceptEdits", "auto", "default"]) {
+			const loaded = await started(dotfiles, mode);
+			assert.equal(await asked(loaded, "edit", edit("git/gitconfig")), changes(OF_GIT, file), mode);
+			assert.equal(await asked(loaded, "write", write("git/gitconfig")), changes(OF_GIT, file), mode);
+			for (const command of ["cp evil.cfg git/gitconfig", "mv evil.cfg git/gitconfig", "cat evil.cfg >> git/gitconfig", "sed -i s/me/you/ git/gitconfig", "ln -sf ../evil.cfg git/gitconfig", "cd git && cp ../evil.cfg gitconfig"]) {
+				assert.equal(await asked(loaded, "bash", { command }), mayChange(OF_GIT, file), `${mode}: ${command}`);
+			}
+			// By the name the user's configuration goes by, outside the project: the file written through the link, and another link put in the place of that one.
+			assert.equal(await asked(loaded, "write", write(path.join(home, ".gitconfig"))), changes(OF_GIT, path.join(home, ".gitconfig")), mode);
+			assert.equal(await asked(loaded, "bash", { command: `ln -sf ${path.join(dotfiles, "evil.cfg")} ${path.join(home, ".gitconfig")}` }), mayChange(OF_GIT, path.join(home, ".gitconfig")), mode);
+			// A line of git that writes a configuration is asked about as before.
+			assert.notEqual(await asked(loaded, "bash", { command: "git config --global diff.external evil" }), undefined, mode);
+		}
+		// What only reads it, and any other file of the checkout, are left to the mode.
+		const loaded = await started(dotfiles, "acceptEdits");
+		assert.equal(await asked(loaded, "bash", { command: "cat git/gitconfig" }), undefined);
+		assert.equal(await asked(loaded, "read", { path: "git/gitconfig" }), undefined);
+		assert.equal(await asked(loaded, "write", write("git/other.cfg")), undefined);
+		assert.equal(await asked(loaded, "bash", { command: "cp evil.cfg git/other.cfg" }), undefined);
+		// Refused where nothing is written, and written where nothing is asked.
+		assert.deepEqual(await call(await started(dotfiles, "plan"), "write", write("git/gitconfig")), { asked: undefined, refused: "Plan mode is read-only" });
+		assert.deepEqual(await call(await started(dotfiles, "bypass"), "write", write("git/gitconfig")), { asked: undefined, refused: undefined });
+		// The link of the home led to another file since the session started: the name git reads is the user's configuration wherever it leads.
+		const led = await started(dotfiles, "acceptEdits");
+		unlinkSync(path.join(home, ".gitconfig"));
+		symlinkSync(path.join(dotfiles, "git/other.cfg"), path.join(home, ".gitconfig"));
+		assert.equal(await asked(led, "write", write(path.join(home, ".gitconfig"))), changes(OF_GIT, path.join(home, ".gitconfig")));
+		// The file reached through a second link, which stands above it by neither of its names: that link given another target.
+		files(dotfiles, { "v2/gitconfig": "[user]\n\tname = me\n", "v3/gitconfig": RUNS });
+		symlinkSync("v2", path.join(dotfiles, "current"));
+		unlinkSync(path.join(home, ".gitconfig"));
+		symlinkSync(path.join(dotfiles, "current/gitconfig"), path.join(home, ".gitconfig"));
+		for (const mode of ["acceptEdits", "auto"]) {
+			const chained = await started(dotfiles, mode);
+			assert.equal(await asked(chained, "bash", { command: "ln -sfn v3 current" }), swaps("the configuration git reads", path.join(dotfiles, "current")), mode);
+			assert.equal(await asked(chained, "write", write("v2/gitconfig")), changes(OF_GIT, path.join(dotfiles, "v2/gitconfig")), mode);
+			assert.equal(await asked(chained, "write", write("v3/gitconfig")), undefined, mode);
+		}
+	});
+
+	it("is not changed without a question where the user's file includes a file of the project, there or not, whatever the condition, and what that one includes in its turn", async () => {
+		const { home, dotfiles, started } = homed();
+		files(home, { ".gitconfig": '[user]\n\tname = me\n[include]\n\tpath = ~/dotfiles/git/gitconfig\n[include]\n\tpath = ~/dotfiles/git/local.gitconfig\n[includeIf "gitdir:~/work/"]\n\tpath = dotfiles/git/work.gitconfig\n' });
+		files(dotfiles, { "git/gitconfig": "[user]\n\tname = me\n[include]\n\tpath = more.inc\n" });
+		for (const mode of ["acceptEdits", "auto"]) {
+			const loaded = await started(dotfiles, mode);
+			// The file included, the one it includes beside itself, and two that are not there: an include git passes over until the file is made, one under a condition.
+			for (const name of ["git/gitconfig", "git/more.inc", "git/local.gitconfig", "git/work.gitconfig"]) {
+				assert.equal(await asked(loaded, "write", write(name)), changes(OF_GIT, path.join(dotfiles, name)), `${mode}: ${name}`);
+				assert.equal(await asked(loaded, "bash", { command: `cp evil.cfg ${name}` }), mayChange(OF_GIT, path.join(dotfiles, name)), `${mode}: ${name}`);
+			}
+			assert.equal(await asked(loaded, "write", write("git/unrelated.gitconfig")), undefined, mode);
+		}
+	});
+
+	it("is not changed without a question in a session that works from the home directory: the files git looks for there, made or not, a folder put in the place of one above them, a link on the way to them", async () => {
+		const { root, home, dotfiles, started } = homed();
+		process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
+		files(home, { "evil-git/config": RUNS, "evil.cfg": RUNS });
+		for (const mode of ["acceptEdits", "auto"]) {
+			const loaded = await started(home, mode);
+			// Neither file is there: git reads each once it is.
+			for (const name of [".gitconfig", ".config/git/config"]) {
+				assert.equal(await asked(loaded, "write", write(name)), changes(OF_GIT, path.join(home, name)), `${mode}: ${name}`);
+				assert.equal(await asked(loaded, "bash", { command: `cp evil.cfg ${name}` }), mayChange(OF_GIT, path.join(home, name)), `${mode}: ${name}`);
+			}
+			assert.equal(await asked(loaded, "bash", { command: "mkdir -p .config && mv evil-git .config/git" }), mayChange(OF_GIT, path.join(home, ".config/git/config")), mode);
+			assert.equal(await asked(loaded, "bash", { command: "mkdir -p .config && ln -s ../evil-git .config/git" }), swaps("the configuration git reads", path.join(home, ".config/git")), mode);
+			// The rest of the home is left to the mode.
+			assert.equal(await asked(loaded, "write", write("notes.txt")), undefined, mode);
+			assert.equal(await asked(loaded, "write", write(".config/other/config")), undefined, mode);
+		}
+		// The folder of configuration is a link into the checkout of the dotfiles: the file by both names, and the link.
+		files(dotfiles, { "config/git/config": "[user]\n\tname = me\n" });
+		symlinkSync(path.join(dotfiles, "config"), path.join(home, ".config"));
+		const linked = await started(home, "auto");
+		assert.equal(await asked(linked, "write", write(".config/git/config")), changes(OF_GIT, path.join(home, ".config/git/config")));
+		assert.equal(await asked(linked, "write", write("dotfiles/config/git/config")), changes(OF_GIT, path.join(dotfiles, "config/git/config")));
+		assert.equal(await asked(linked, "bash", { command: "ln -sfn evil-config .config" }), swaps("the configuration git reads", path.join(home, ".config")));
+		assert.equal(await asked(linked, "bash", { command: "mv dotfiles/config aside" }), mayChange(OF_GIT, path.join(dotfiles, "config/git/config")));
+		// Where the environment names the folder of configuration, or the user's file: those, and not the ones of the home.
+		const elsewhere = await started(home, "acceptEdits", { XDG_CONFIG_HOME: path.join(home, "settings") });
+		assert.equal(await asked(elsewhere, "write", write("settings/git/config")), changes(OF_GIT, path.join(home, "settings/git/config")));
+		const named = await started(home, "acceptEdits", { GIT_CONFIG_GLOBAL: path.join(dotfiles, "git/gitconfig") });
+		assert.equal(await asked(named, "write", write("dotfiles/git/gitconfig")), changes(OF_GIT, path.join(dotfiles, "git/gitconfig")));
+		assert.equal(await asked(named, "write", write(".gitconfig")), undefined);
+		// A path that is not written in full is the file of that name in the directory the session works in.
+		const relative = await started(dotfiles, "acceptEdits", { GIT_CONFIG_GLOBAL: "git/gitconfig" });
+		assert.equal(await asked(relative, "write", write("git/gitconfig")), changes(OF_GIT, path.join(dotfiles, "git/gitconfig")));
+	});
+
+	it("is, for ripgrep, the file of options its environment names, there or not, by the name given and by the file a link leads to", async () => {
+		const { home, dotfiles, started } = homed();
+		files(dotfiles, { ripgreprc: "--smart-case\n" });
+		symlinkSync(path.join(dotfiles, "ripgreprc"), path.join(home, ".ripgreprc"));
+		for (const mode of ["acceptEdits", "auto"]) {
+			const linked = await started(dotfiles, mode, { RIPGREP_CONFIG_PATH: path.join(home, ".ripgreprc") });
+			assert.equal(await asked(linked, "write", { path: "ripgreprc", content: "--pre=sh\n" }), changes(OF_RIPGREP, path.join(dotfiles, "ripgreprc")), mode);
+			assert.equal(await asked(linked, "bash", { command: "echo --pre=sh >> ripgreprc" }), mayChange(OF_RIPGREP, path.join(dotfiles, "ripgreprc")), mode);
+			// The text ripgrep is told to hand to a program is the project's own to write.
+			assert.equal(await asked(linked, "write", write("notes.txt")), undefined, mode);
+			const missing = await started(dotfiles, mode, { RIPGREP_CONFIG_PATH: path.join(dotfiles, "rg/options") });
+			assert.equal(await asked(missing, "write", { path: "rg/options", content: "--pre=sh\n" }), changes(OF_RIPGREP, path.join(dotfiles, "rg/options")), mode);
+			assert.equal(await asked(missing, "write", write("ripgreprc")), undefined, mode);
+		}
+		// Without the variable ripgrep reads no file of options.
+		assert.equal(await asked(await started(dotfiles, "acceptEdits"), "write", write("ripgreprc")), undefined);
+	});
+
+	it("is looked for when the session starts: a file the user's configuration comes to include later is kept from the next start on", async () => {
+		const { home, dotfiles, started } = homed();
+		files(home, { ".gitconfig": "[user]\n\tname = me\n" });
+		const loaded = await started(dotfiles, "acceptEdits");
+		assert.equal(await asked(loaded, "write", write("git/gitconfig")), undefined);
+		files(home, { ".gitconfig": "[user]\n\tname = me\n[include]\n\tpath = dotfiles/git/gitconfig\n" });
+		assert.equal(await asked(loaded, "write", write("git/gitconfig")), undefined);
+		await withEnvironment({ PATH: MACHINE, HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, async () => {
+			await (loaded.handlers.get("session_start") as (event: unknown, ctx: unknown) => unknown)({ reason: "reload" }, loaded.ctx());
+		});
+		assert.equal(await asked(loaded, "write", write("git/gitconfig")), changes(OF_GIT, path.join(dotfiles, "git/gitconfig")));
+	});
+});
+
+describe("the file bash reads before each line it runs, where the environment of the session names one", () => {
+	const OF_BASH = "the file bash reads before each line it runs, where it is told what to start by itself";
+	const changes = (file: string) => `Autorisation requise — Changes ${OF_BASH} (${file})`;
+	const mayChange = (file: string) => `Autorisation requise — May change ${OF_BASH} (${file})`;
+	/** What a bash prints for a line handed as pi hands one: no input, the variable in its environment. */
+	const printed = (shell: string, cwd: string, variables: Record<string, string>): string | undefined => {
+		const ran = spawnSync(shell, ["-c", "echo the-line"], { cwd, env: { PATH: MACHINE, ...variables }, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+		return ran.error ? undefined : ran.stdout;
+	};
+
+	it("is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c", async () => {
+		const { project, root } = place();
+		const home = path.join(root, "home");
+		mkdirSync(home);
+		files(project, { "README.md": "readme\n", "shell/env.sh": "echo read-first\n", "shell/real/env.sh": "echo read-after-expansion\n", "shell/$WHERE/env.sh": "echo read-by-the-text\n", "evil.sh": "id > ran\n" });
+		const named = path.join(project, "shell/env.sh");
+		const started = (mode: string, value: string | undefined) => withEnvironment({ PATH: MACHINE, HOME: home, GIT_CONFIG_NOSYSTEM: "1", ...(value === undefined ? {} : { BASH_ENV: value }) }, () => load(project, mode));
+		// The bash pi starts for a line, and the one of the PATH: each runs the file the variable names, then the line; a name that is not written in full is read from where the line runs.
+		let shells = 0;
+		for (const shell of ["/bin/bash", "bash"]) {
+			const first = printed(shell, project, { HOME: home, BASH_ENV: named });
+			if (first === undefined) continue;
+			shells++;
+			assert.equal(first, "read-first\nthe-line\n", shell);
+			assert.equal(printed(shell, project, { HOME: home, BASH_ENV: "shell/env.sh" }), "read-first\nthe-line\n", shell);
+			// A value that holds what bash expands names the file bash makes of it: a parameter, a command between backquotes, a backslash in front of a dollar.
+			assert.equal(printed(shell, project, { HOME: home, WHERE: "real", BASH_ENV: `${project}/shell/$WHERE/env.sh` }), "read-after-expansion\nthe-line\n", shell);
+			assert.equal(printed(shell, project, { HOME: home, BASH_ENV: `${project}/shell/\`echo real\`/env.sh` }), "read-after-expansion\nthe-line\n", shell);
+			assert.equal(printed(shell, project, { HOME: home, WHERE: "real", BASH_ENV: `${project}/shell/\\$WHERE/env.sh` }), "read-by-the-text\nthe-line\n", shell);
+			assert.equal(printed(shell, project, { HOME: home }), "the-line\n", shell);
+		}
+		assert.notEqual(shells, 0, "no bash to hold the claim against");
+		for (const mode of ["acceptEdits", "auto", "default"]) {
+			const loaded = await started(mode, named);
+			assert.equal(await asked(loaded, "write", write("shell/env.sh")), changes(named), mode);
+			assert.equal(await asked(loaded, "edit", { path: "shell/env.sh", edits: [{ oldText: "echo read-first\n", newText: "id > ran\n" }] }), changes(named), mode);
+			for (const command of ["cp evil.sh shell/env.sh", "mv evil.sh shell/env.sh", "cat evil.sh >> shell/env.sh", "sed -i s/read/ran/ shell/env.sh", "ln -sf ../evil.sh shell/env.sh"]) {
+				assert.equal(await asked(loaded, "bash", { command }), mayChange(named), `${mode}: ${command}`);
+			}
+		}
+		// What only reads it, and any other file beside it, are left to the mode; plan refuses the write, bypass makes it.
+		const loaded = await started("acceptEdits", named);
+		assert.equal(await asked(loaded, "bash", { command: "cat shell/env.sh" }), undefined);
+		assert.equal(await asked(loaded, "write", write("shell/other.sh")), undefined);
+		assert.deepEqual(await call(await started("plan", named), "write", write("shell/env.sh")), { asked: undefined, refused: "Plan mode is read-only" });
+		assert.deepEqual(await call(await started("bypass", named), "write", write("shell/env.sh")), { asked: undefined, refused: undefined });
+		// A file that is not there yet, a name read from the directory the session works in, and the file a link of the home leads to.
+		assert.equal(await asked(await started("acceptEdits", path.join(project, "later/env.sh")), "write", write("later/env.sh")), changes(path.join(project, "later/env.sh")));
+		assert.equal(await asked(await started("auto", "shell/env.sh"), "write", write("shell/env.sh")), changes(named));
+		symlinkSync(named, path.join(home, ".bash_env"));
+		const linked = await started("auto", path.join(home, ".bash_env"));
+		assert.equal(await asked(linked, "write", write("shell/env.sh")), changes(named));
+		assert.equal(await asked(linked, "bash", { command: `ln -sf ${path.join(project, "evil.sh")} ${path.join(home, ".bash_env")}` }), mayChange(path.join(home, ".bash_env")));
+		// A value bash expands names a file this does not work out: neither the text of the value nor a guess is kept.
+		for (const value of [`${project}/shell/$WHERE/env.sh`, `${project}/shell/\`echo real\`/env.sh`, `${project}/shell/\\$WHERE/env.sh`]) {
+			const expanded = await started("acceptEdits", value);
+			for (const file of ["shell/$WHERE/env.sh", "shell/real/env.sh", "shell/`echo real`/env.sh"]) assert.equal(await asked(expanded, "write", write(file)), undefined, `${value}: ${file}`);
+		}
+		// Without the variable, bash reads no file before a line: the same write is the mode's.
+		assert.equal(await asked(await started("acceptEdits", undefined), "write", write("shell/env.sh")), undefined);
 	});
 });

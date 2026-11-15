@@ -115,17 +115,27 @@ const RUN_BY_A_COMMAND_THAT_WRITES = new Set([
 /** The options kept for the merges of a branch that start nothing: any other one may sign, verify a signature, open the editor or name a strategy, which is a program. */
 const MERGE_OPTIONS_THAT_START_NOTHING = new Set(["--ff", "--no-ff", "--ff-only", "--commit", "--no-commit", "--squash", "--no-squash", "--log", "--no-log", "--stat", "--no-stat", "--summary", "--no-summary", "-n", "--no-edit"]);
 
-/** The one hook that a command which only reads may trigger: git refreshes the index when it looks at the work tree. */
-const HOOK_OF_A_READ = "post-index-change";
+/**
+ * The hooks a command which only reads may trigger. git refreshes the index when it looks at
+ * the work tree (`post-index-change`), and writes a ref when a driver that turns a file into
+ * text keeps what it made (`reference-transaction`: a diff, a log, a show or a blame then
+ * commits under `refs/notes/textconv`). The names are the ones the real git is seen to
+ * start with every hook it documents in its folder of hooks (`test/git-repository.test.ts`).
+ * Each counts whatever the configuration says of such a driver: no key is read for it.
+ */
+const HOOKS_OF_A_READ: readonly string[] = ["post-index-change", "reference-transaction"];
 
 /**
- * The hook of a folder of hooks that a command which only reads triggers, where something
+ * A hook of a folder of hooks that a command which only reads triggers, where something
  * stands under its name: the file git would start. A file that may not be run counts too:
  * git starts it once it may, and a line that changes the rights of a file names no hook.
  * Every folder of hooks is asked through here: the one of a repository, the one its
  * configuration names, and the one the configuration git reads besides it names.
  */
-const hookOfARead = (folder: string): string | undefined => (kind(`${folder}/${HOOK_OF_A_READ}`) === "missing" ? undefined : `${folder}/${HOOK_OF_A_READ}`);
+const hookOfARead = (folder: string): string | undefined => HOOKS_OF_A_READ.map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== "missing");
+
+/** Why git is not read-only where a folder of hooks holds such a hook, said by the name of the hook. */
+const hasAHookOfARead = (hook: string): string => `it has a ${hook.slice(hook.lastIndexOf("/") + 1)} hook`;
 
 /** A configuration or a pointer larger than this is not one git was given by a person or a tool. */
 const LARGEST_TEXT = 1 << 20;
@@ -598,7 +608,7 @@ function parseGitlinks(data: Buffer): string[] | undefined {
 const folderOfHooks = (named: string, base: string, home: string): string => from(base, inTheHome(named, home));
 
 /**
- * The hook a command that only reads triggers in the folder of hooks a configuration besides
+ * A hook a command that only reads triggers in the folder of hooks a configuration besides
  * a repository's names, for a place git works from: the file git would start. The
  * repository's own configuration is asked the same way (`whatGitMayRun`).
  */
@@ -686,7 +696,8 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
 		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
 	}
-	if (hookFolders.some((folder) => hookOfARead(folder) !== undefined)) return `it has a ${HOOK_OF_A_READ} hook`;
+	const started = hookFolders.map(hookOfARead).find((file) => file !== undefined);
+	if (started !== undefined) return hasAHookOfARead(started);
 	const out = whatLeadsOut(gitDirectory, common);
 	if (out !== undefined) return out;
 	// A status or a diff looks into every submodule that is checked out, with that repository's own configuration and hooks.
@@ -869,7 +880,8 @@ function whatAModuleMayRun(gitDirectory: string): string | undefined {
 		if (typeof places === "string") return `its configuration holds ${places}`;
 		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
 	}
-	if (hookOfARead(`${real}/hooks`) !== undefined) return `it has a ${HOOK_OF_A_READ} hook`;
+	const own = hookOfARead(`${real}/hooks`);
+	if (own !== undefined) return hasAHookOfARead(own);
 	return whatLeadsOut(real, real);
 }
 
