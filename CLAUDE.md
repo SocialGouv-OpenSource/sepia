@@ -47,28 +47,36 @@ get going. The user guide is `GUIDE.md` (French).
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
-## State (2026-11-14)
+## State (2026-11-15)
 
 - pi 1.5.2, pinned in `package.json` and installed by `task setup`: `bin/pi` runs it, the tests start it, and it is the `pi` of a devbox shell. Outside devbox `pi` is the machine's managed install (`~/.pi/agent/install`, launcher `~/.local/bin/pi`), which this repository no longer updates: `task pin` moves the pin, `task update:models` refreshes the model catalogs of the providers that have credentials.
 - ripgrep 15.0.0 and fd 10.4.2 come from devbox (`devbox.json`), no longer from the host: they are what the PATH of a devbox shell holds. pi's own grep and find take `<agent directory>/bin/rg` and `bin/fd` before the PATH's when that folder holds them (pi downloads them there when the PATH holds none), and look there once, when pi's tools load. The tests that run those tools name an agent directory of their own before pi loads (`test/fixtures/pi-package.ts`), so they run devbox's; a session of the user's runs devbox's as long as `~/.pi/agent/bin` holds neither, which was not looked at on this machine.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
-Verified here: `task check` green (types, 1251 unit tests, the 23 tests of the guarantee
-suite, which hold a sample of each family and the comparisons with the real bash, its 12
-families in full, among them git in repositories built against it, the repository found
-against the one git finds on 2432 generated states, files a deny rule covers read in bypass,
-whole trees copied and moved, and pi's own file tools on generated calls, 183 real pi
-sessions of which 12 on a terminal under tmux); the mutations of `test/mutations.mjs`
-(1090): every one of round 10's was run and killed on this tree, lot by lot, none is
-without its line; so were the ones that name a file of the guarantee suite and the ones of
-the functions that judge a move, a copy and a link (33 older ones); round 8's and round 9's
-were otherwise last run in round 9, the others in round 7's partial pass and round 6's full
-one;
-the gate ran on `a6b0ae6`, before the last changes to the tests' own tools (the mutation
-runner, a unit test's lines, the order in which `scripts/scratch.mjs` listens and starts) and
-before these docs: after them, types, the unit tests three times, the 183 sessions and the
-mutations of that script were run again, not the guarantee families;
+Verified here: `task check` green on `268e8c0`, part A of the self-contained distribution,
+with nothing else on the machine, in 1 h 22 min (types, 1353 unit tests, the 23 tests of the
+guarantee suite, which hold a sample of each family and the comparisons with the real bash,
+its 12 families in full, among them git in repositories built against it, the repository
+found against the one git finds on 2432 generated states, files a deny rule covers read in
+bypass, whole trees copied and moved, and pi's own file tools on generated calls, 192 real
+pi sessions of which 12 on a terminal under tmux); no line of a family broke the guarantee,
+and each family made as many lines and let as many through as in the gate of round 10
+(`a6b0ae6`); 150 lines of the options family and 30 of pairs timed out, as they did then,
+and 18 of the git family, where that gate had 8: the ones the log names run `tail -f` and
+git with the filter of Git LFS, and each is judged on what it did;
+the mutations of `test/mutations.mjs` (1257), none without its line: the 934 of round 10's
+tree that a unit test answers for were run in one pass on that tree, before part A (923
+killed; the 11 that survived were guards a wider one answered for in their own test, none
+of them dead: each got the scenario only it answers); the 66 of the launcher lot were run
+on `1cafee3`, the 25 of `scripts/scratch.mjs` inside the confinement on a copy of that
+tree, the 91 of the engine lot on `268e8c0`; not run on this tree: the mutations of the
+rounds before that a session answers for (123 when they were counted) and the ones that
+name a file of the guarantee suite (16), nor the unit ones of the rounds before since part
+A changed the engine;
+these docs were written after the gate; what follows was last run before part A, in the
+round that names it, but `task egress`, run again on this tree after the gate without
+`--online` (its figures with the switch off are the launcher lot's):
 seven sessions against a real model (`task test:real`, OpenCode Go, `opencode-go/glm-5.3`
 and `kimi-k3`, the classifier `opencode-go/glm-5.3-flash`): a write asked about then done,
 plan mode, auto mode where the classifier lets a routine line through and stops what a
