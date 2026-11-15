@@ -53,9 +53,9 @@ import { grepErrorWithoutContent, namesAsPrinted, saysACut, stepsOfRules, withou
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
 import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
-import { filePath, locate, physicalPath } from "./paths.ts";
+import { filePath, isOrHolds, locate, physicalPath, placeOf } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
-import { type SearchPath, searchPathOf } from "./search-path.ts";
+import { entriesInside, type SearchPath, searchPathOf } from "./search-path.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -232,8 +232,12 @@ export default function (pi: ExtensionAPI) {
 	let referencedResources: string[] = [];
 	/** The PATH this process starts programs by name with, as it stands when the session starts. */
 	let searchPath: SearchPath = { entries: [] };
-	/** The pi that runs this session and what starts it, as files and folders. */
-	let runningPi: string[] = [];
+	/** The variables a program this process starts inherits, as they stand when the session starts. */
+	let inherited: Readonly<Record<string, string | undefined>> = {};
+	/** The entries of that PATH that may lead a name into a workspace, with the roots they were looked for with: looked for once for a workspace, as the PATH is read once. */
+	let leadingInside: { roots: string; entries: readonly string[] } | undefined;
+	/** The pi that runs this session and what starts it, as files and folders, with the symbolic links on the way to them. */
+	let runningPi: { places: string[]; links: string[] } = { places: [], links: [] };
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
 	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
@@ -267,11 +271,15 @@ export default function (pi: ExtensionAPI) {
 		const root = projectRoot(ctx);
 		const extra = config.additionalDirectories.map((entry) => realOrSelf(filePath(entry, root, home)));
 		const team = teamDirectory();
+		const workspaceRoots = [root, ...extra];
+		// Following every entry of the PATH costs more than most decisions: done once for a workspace.
+		const roots = workspaceRoots.join("\n");
+		if (leadingInside?.roots !== roots) leadingInside = { roots, entries: entriesInside(searchPath, workspaceRoots) };
 		return {
 			cwd: ctx.cwd,
 			home,
 			ruleBase: root,
-			workspaceRoots: [root, ...extra],
+			workspaceRoots,
 			// What a session may read without a question outside its project: its own skills,
 			// prompts, agent definitions and pi's documentation.
 			readableRoots: [
@@ -293,8 +301,10 @@ export default function (pi: ExtensionAPI) {
 			].map(anywhere),
 			// What that configuration names: the code pi loads or starts next time.
 			namedPaths: referencedResources,
-			agentPlaces: runningPi,
-			searchPath,
+			agentPlaces: runningPi.places,
+			agentLinks: runningPi.links,
+			searchPath: { ...searchPath, inside: leadingInside.entries },
+			environment: inherited,
 		};
 	}
 
@@ -305,17 +315,30 @@ export default function (pi: ExtensionAPI) {
 	 * under its `node_modules`, whose `bin/pi` starts that pi. That repository is looked for
 	 * from the package as pi's code sees it and from the script as it was given: where its
 	 * `node_modules` is a link, node keeps the link in the path of the script and follows it
-	 * for the code. The launchers of this package are protected with the rest of it. A place
-	 * that is the project or the home directory, or holds one, is left out: everything else
-	 * lives there.
+	 * for the code. The package is kept by the path a launcher that is the script opens it by
+	 * too: `bin/pi` looks for pi under the `node_modules` of the folder that holds its own
+	 * folder, as the kernel reaches it, and what stands at that path is the pi the next start
+	 * runs, whether or not a package stands there. The launchers of this package are protected
+	 * with the rest of it. With them come the symbolic links the kernel goes through on its way
+	 * to each place: one given another target leads the same path elsewhere. A place that is
+	 * the project or the home directory, or holds one, is left out: everything else lives there.
+	 * A link is none of these: what stands below it by its name is no place of the running pi.
 	 */
-	function placesOfTheRunningPi(root: string): string[] {
+	function placesOfTheRunningPi(root: string): { places: string[]; links: string[] } {
 		const script = typeof process.argv[1] === "string" && process.argv[1] !== "" ? path.resolve(process.argv[1]) : undefined;
 		const packageDir = path.resolve(getPackageDir());
 		const repositories = [/^(.*)\/node_modules\/(?:@[^/]+\/)?[^/]+$/.exec(packageDir)?.[1], script === undefined ? undefined : /^(.*?)\/node_modules\//.exec(script)?.[1]];
 		const launchers = [...new Set(repositories)].flatMap((repository) => (repository !== undefined && isFile(path.join(repository, "bin", "pi")) ? [path.join(repository, "bin")] : []));
-		const places = [...(script === undefined ? [] : [script]), packageDir, ...launchers];
-		return [...new Set(places.flatMap((place) => [place, realOrSelf(place)]))].filter((place) => !holdsTheProjectOrTheHome(place, root));
+		// The name pi's package goes by under a `node_modules`, which is where a launcher looks for it.
+		const packaged = /\/node_modules\/((?:@[^/]+\/)?[^/]+)$/.exec(packageDir)?.[1];
+		const opened = script === undefined || packaged === undefined ? [] : [path.join(path.dirname(path.dirname(realOrSelf(script))), "node_modules", packaged)];
+		const given = [...(script === undefined ? [] : [script]), packageDir, ...launchers, ...opened];
+		const kept = (place: string): boolean => !holdsTheProjectOrTheHome(place, root);
+		const followed = given.map((place) => ({ place, ...placeOf(place) }));
+		return {
+			places: [...new Set(followed.flatMap(({ place, physical }) => [place, physical ?? place]))].filter(kept),
+			links: [...new Set(followed.flatMap(({ links }) => links))],
+		};
 	}
 
 	/**
@@ -332,7 +355,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	/** Whether a place is the project or the home directory, or above them: it cannot be kept from the agent whole. */
-	const holdsTheProjectOrTheHome = (place: string, root: string): boolean => [root, os.homedir()].some((holder) => holder === place || holder.startsWith(place === "/" ? "/" : `${place}/`));
+	const holdsTheProjectOrTheHome = (place: string, root: string): boolean => [root, os.homedir()].some((held) => isOrHolds(place, held));
 
 	/**
 	 * A JSON file as an object, or undefined when there is none or pi itself could not read
@@ -823,8 +846,10 @@ export default function (pi: ExtensionAPI) {
 
 	function start(event: { reason: string }, ctx: ExtensionContext): void {
 		reloadConfig(ctx);
-		// The PATH is the one of pi's own process, read here once: a shell line that sets another one sets it for itself.
-		searchPath = searchPathOf(process.env, path.join(getAgentDir(), "bin"));
+		// The PATH is the one of pi's own process, read here once with the rest of its environment: a shell line that sets another one sets it for itself.
+		inherited = { ...process.env };
+		searchPath = searchPathOf(inherited, path.join(getAgentDir(), "bin"));
+		leadingInside = undefined;
 		runningPi = placesOfTheRunningPi(projectRoot(ctx));
 		// "For this session" grants last as long as the session: a reload keeps them, a new or
 		// resumed session starts without. A subagent starts with the grants of its caller.
@@ -888,15 +913,16 @@ export default function (pi: ExtensionAPI) {
 	 * the last page once the user has gone through the others: only that one may offer to
 	 * approve, so nothing is approved that was not on screen.
 	 */
-	function askUser(ctx: ExtensionContext, call: ToolCall, reason: string, suggestedRule: string | undefined): Promise<ToolCallEventResult | undefined> {
+	function askUser(ctx: ExtensionContext, call: ToolCall, reason: string, suggestedRule: string | undefined, sessionOnly = false): Promise<ToolCallEventResult | undefined> {
 		if (!ctx.hasUI) {
 			return Promise.resolve({ block: true, reason: `${reason}. This needs the user's approval and no interactive session is attached.` });
 		}
 		// One question at a time: a dialog that opens over another takes the keys meant for it.
-		return ask(ctx, (ui) => question(ctx, ui, call, reason, suggestedRule));
+		return ask(ctx, (ui) => question(ctx, ui, call, reason, suggestedRule, sessionOnly));
 	}
 
-	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: string, suggestedRule: string | undefined): Promise<ToolCallEventResult | undefined> {
+	/** One question about a call. `sessionOnly`: the rule it offers is one for this session, and is not offered to be saved in the user's file, which answers in every project. */
+	async function question(ctx: ExtensionContext, ui: Dialogs, call: ToolCall, reason: string, suggestedRule: string | undefined, sessionOnly: boolean): Promise<ToolCallEventResult | undefined> {
 		// Nothing is offered to save while the rule file is refused: its allow rules are not read.
 		const rule = suggestedRule && !lockdown ? visible(suggestedRule) : undefined;
 		// A rule too wide for a choice is shown with the call, and the choices refer to it.
@@ -911,7 +937,8 @@ export default function (pi: ExtensionAPI) {
 		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
 		if (rule !== undefined) {
 			const named = wide ? PROPOSED_RULE : rule;
-			options.push({ label: alwaysForSession(named), action: "session" }, { label: alwaysSaved(named), action: "save" });
+			options.push({ label: alwaysForSession(named), action: "session" });
+			if (!sessionOnly) options.push({ label: alwaysSaved(named), action: "save" });
 		}
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
 		// A refusal ends the question from any page of it; only the last page offers to allow.
@@ -1049,7 +1076,7 @@ export default function (pi: ExtensionAPI) {
 		if (lockdown && !meta.internal && decision.action !== "ask") {
 			outcome = await askUser(ctx, call, `${decision.reason}; the permission file is invalid, so every action is confirmed`, undefined);
 		} else if (decision.action === "ask") {
-			outcome = await askUser(ctx, call, decision.reason, decision.suggestedRule);
+			outcome = await askUser(ctx, call, decision.reason, decision.suggestedRule, decision.sessionOnly === true);
 		} else if (decision.action === "classify") {
 			outcome = await classify(ctx, call, decision, event.toolCallId);
 		}

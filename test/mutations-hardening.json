@@ -945,7 +945,7 @@
 	{
 		"name": "cp writes only the operands it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "...(fileCommand ? copyTargets(judged, env) : []), ",
+		"find": "...copied.written, ",
 		"replace": "",
 		"expect": "sees the entry cp writes inside a directory, which may be a link out of the project"
 	},
@@ -1284,8 +1284,8 @@
 	{
 		"name": "a parenthesis is part of the command in front of it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tendSegment(false);\n\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted() });",
-		"replace": "\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted() });",
+		"find": "\t\t\tendSegment(false);\n\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted(), number: arithmetic || inANumber() });",
+		"replace": "\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted(), number: arithmetic || inANumber() });",
 		"expect": "reads the command behind the parenthesis of a pattern wherever the case stands",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -2088,8 +2088,8 @@
 	{
 		"name": "a cd to a variable makes the directory unknown",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tif (/[$`]/.test(target)) return;\n",
-		"replace": "\t\tif (/[$`]/.test(target)) {\n\t\t\tunknown = true;\n\t\t\treturn;\n\t\t}\n",
+		"find": "\t\t\thidden = true;\n",
+		"replace": "\t\t\thidden = true;\n\t\t\tunknown = true;\n",
 		"expect": "is left to what the line does not show when a variable names it, as for any path in bypass"
 	},
 	{
@@ -2440,14 +2440,14 @@
 	{
 		"name": "a pointer is read without the blanks around its path",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "text.slice(POINTER.length).replace(/[\\r\\n]+$/, \"\")",
+		"find": "withoutClosingLineEnds(text.slice(POINTER.length))",
 		"replace": "text.slice(POINTER.length).trim()",
 		"expect": "does not take the project's repository for the one such a file leads to"
 	},
 	{
 		"name": "a pointer is read to the end of its first line",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "text.slice(POINTER.length).replace(/[\\r\\n]+$/, \"\")",
+		"find": "withoutClosingLineEnds(text.slice(POINTER.length))",
 		"replace": "text.slice(POINTER.length).split(\"\\n\")[0]",
 		"expect": "does not take the project's repository for the one such a file leads to"
 	},
@@ -3633,8 +3633,8 @@
 	{
 		"name": "a blank of any kind ends a line of a configuration",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "line.replace(/^[ \\t\\r]+|[ \\t\\r]+$/g, \"\")",
-		"replace": "line.trim()",
+		"find": "\tlet start = 0;\n\tlet end = line.length;\n\twhile (start < end && isGitBlank(line[start])) start++;\n\twhile (end > start && isGitBlank(line[end - 1])) end--;\n\treturn line.slice(start, end);",
+		"replace": "\treturn line.trim();",
 		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
 	},
 	{
@@ -3647,7 +3647,7 @@
 	{
 		"name": "the directory a work tree shares is read without the blanks at its ends",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return text?.replace(/[\\r\\n]+$/, \"\");",
+		"find": "return text === undefined ? undefined : withoutClosingLineEnds(text);",
 		"replace": "return text?.trim();",
 		"expect": "reads the text of a path as git reads it: a blank git keeps is part of the name"
 	},
@@ -3694,7 +3694,7 @@
 	},
 	{
 		"name": "a variable is set by an assignment only, not by a builtin given its name",
-		"file": "extensions/permissions/engine.ts",
+		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "\treturn segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words) || refers(words));",
 		"replace": "\treturn segments.some((words) => !byNameOnly && words.some(assigned));",
 		"expect": "does not know where a line goes once it has set what cd or a tilde reads"
@@ -4519,8 +4519,8 @@
 	{
 		"name": "what a line feeds a shell is not read as a script for its files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (feedsAShell(analysis)) hand(analysis.embedded);\n\treturn [...scripts];",
-		"replace": "\treturn [...scripts];",
+		"find": "\tif (feedsAShell(analysis)) hand(analysis.embedded);\n\treturn scripts;",
+		"replace": "\treturn scripts;",
 		"expect": "is held to the rules on paths as the same commands written on the line are",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4599,8 +4599,8 @@
 	{
 		"name": "a word a brace expansion makes of a pattern word is text",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && pattern) for (const one of made) mark(globWords, one);",
-		"replace": "if (!assigns && !conditional && pattern) mark(globWords, word);",
+		"find": "if (!assigns && !conditional && !inANumber() && pattern) for (const one of made) mark(globWords, one);",
+		"replace": "if (!assigns && !conditional && !inANumber() && pattern) mark(globWords, word);",
 		"expect": "is closed by a bracket that a brace expansion brings behind it",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4808,7 +4808,7 @@
 	},
 	{
 		"name": "a name attached to the option of a builtin is not the variable it sets",
-		"file": "extensions/permissions/engine.ts",
+		"file": "extensions/permissions/bash-analysis.ts",
 		"find": " || (word.startsWith(\"-\") && bare.endsWith(name));",
 		"replace": ";",
 		"expect": "takes a variable for set however a builtin is given its name",
@@ -4818,7 +4818,7 @@
 	},
 	{
 		"name": "an element of a variable is not the variable for a builtin given its name",
-		"file": "extensions/permissions/engine.ts",
+		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "const bare = word.replace(/\\[.*$/s, \"\");",
 		"replace": "const bare = word;",
 		"expect": "takes a variable for set however a builtin is given its name",
@@ -4828,7 +4828,7 @@
 	},
 	{
 		"name": "a name declared as a reference stands for no other variable",
-		"file": "extensions/permissions/engine.ts",
+		"file": "extensions/permissions/bash-analysis.ts",
 		"find": " || refers(words));",
 		"replace": ");",
 		"expect": "takes a variable for set however a builtin is given its name",
@@ -4959,8 +4959,8 @@
 	{
 		"name": "a pattern between double brackets is a pattern over files for the analysis",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!assigns && !conditional && pattern)",
-		"replace": "if (!assigns && pattern)",
+		"find": "if (!assigns && !conditional && !inANumber() && pattern)",
+		"replace": "if (!assigns && !inANumber() && pattern)",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -4999,8 +4999,8 @@
 	{
 		"name": "a pattern without a match is a file for a program that only opens what it is given",
 		"file": "extensions/permissions/engine.ts",
-		"find": "paths: byThen([...everywhere(named, isPattern, !opensOnlyWhatItIsGiven),",
-		"replace": "paths: byThen([...everywhere(named, isPattern, true),",
+		"find": "const namedPlaces = everywhere(named, isPattern, !opensOnlyWhatItIsGiven);",
+		"replace": "const namedPlaces = everywhere(named, isPattern, true);",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5009,8 +5009,8 @@
 	{
 		"name": "git only opens what it is given",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);",
-		"replace": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words);",
+		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words);",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5019,7 +5019,7 @@
 	{
 		"name": "a pattern without a match names no file whatever ran before it on the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const opensOnlyWhatItIsGiven = onlyReadSoFar && isReadOnlyInvocation(words) && !words.some(isGit);",
+		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);",
 		"replace": "const opensOnlyWhatItIsGiven = isReadOnlyInvocation(words) && !words.some(isGit);",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
@@ -5029,8 +5029,8 @@
 	{
 		"name": "a test between double brackets may have made a file",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (!(known && !descends) && !analysis.conditions[index]) onlyReadSoFar = false;",
-		"replace": "if (!(known && !descends)) onlyReadSoFar = false;",
+		"find": "changes: !(known && !descends) && !analysis.conditions[index] };",
+		"replace": "changes: !(known && !descends) };",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -7559,7 +7559,7 @@
 	{
 		"name": "what `$((` opens is read as any substitution",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\t\tObject.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: \"substitution\" });\n\t\t\t\t\topened.counted++;\n",
+		"find": "\t\t\t\t\tObject.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: \"substitution\", number });\n\t\t\t\t\topened.counted++;\n",
 		"replace": "",
 		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
 		"tests": [
@@ -7719,8 +7719,8 @@
 	{
 		"name": "a substitution in double quotes is text",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (next === \"(\") {\n\t\t\t\t// `$((expression))`",
-		"replace": "\t\t\tif (next === \"(\" && quote === undefined) {\n\t\t\t\t// `$((expression))`",
+		"find": "\t\t\tif (next === \"(\") {\n\t\t\t\t// `$((`: bash finds where it ends",
+		"replace": "\t\t\tif (next === \"(\" && quote === undefined) {\n\t\t\t\t// `$((`: bash finds where it ends",
 		"expect": "reads the commands of a substitution whether it stands in quotes or not",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -7829,8 +7829,8 @@
 	{
 		"name": "an arithmetic expansion of names and numbers is a list of commands",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (number >= 0) {\n",
-		"replace": "\t\t\t\tif (number >= 0 && index < 0) {\n",
+		"find": "\t\t\t\tif (number && ARITHMETIC.test(command.slice(index + 3, closing))) {\n",
+		"replace": "\t\t\t\tif (number && index < 0 && ARITHMETIC.test(command.slice(index + 3, closing))) {\n",
 		"expect": "takes an arithmetic expression of names, numbers and operators for the number bash works out",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8099,7 +8099,7 @@
 	{
 		"name": "a value a variable or a setting of git holds is no script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\thand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));\n",
+		"find": "\t\thand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)), false);\n",
 		"replace": "",
 		"expect": "reads as a script a value a variable or a setting of git may be run from",
 		"tests": [
@@ -8109,8 +8109,8 @@
 	{
 		"name": "a value that only names a program is read as a line of files",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));",
-		"replace": "hand(valuesThatMayBeRun(words, true, runOnTheLine));",
+		"find": "hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)), false);",
+		"replace": "hand(valuesThatMayBeRun(words, true, runOnTheLine), false);",
 		"expect": "reads as a script a value a variable or a setting of git may be run from",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8289,8 +8289,8 @@
 	{
 		"name": "what a link of a tree leads to is no place a following copy takes from",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...followed.places, ...linked]),",
-		"replace": ", ...linked]),",
+		"find": ", ...followed.places, ...linked, ...linkOfOneOperand(",
+		"replace": ", ...linked, ...linkOfOneOperand(",
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8349,8 +8349,8 @@
 	{
 		"name": "the target of a link is read from where the command runs only",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...followed.places, ...linked]),",
-		"replace": ", ...followed.places]),",
+		"find": ", ...followed.places, ...linked, ...linkOfOneOperand(",
+		"replace": ", ...followed.places, ...linkOfOneOperand(",
 		"expect": "reads the target of a symbolic link from the folder of the link",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8399,8 +8399,8 @@
 	{
 		"name": "what `$((` holds is read again for each `$((` it stands in",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "frame.counted === true && opened.counted === 0 && frame.from",
-		"replace": "frame.counted === true && frame.from",
+		"find": "frame.counted === true && !frame.number && opened.counted === 0 && frame.from",
+		"replace": "frame.counted === true && !frame.number && frame.from",
 		"expect": "judges a line in a time that grows as the line does",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8489,7 +8489,7 @@
 	{
 		"name": "what a command before this one may have made is not there",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(changedSoFar ? places.map((place) => ({ ...place, makesFolders: true })) : places)",
+		"find": "(behind ? places.map((place) => ({ ...place, makesFolders: true })) : places)",
 		"replace": "places",
 		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
 		"tests": [
@@ -8499,8 +8499,8 @@
 	{
 		"name": "a folder counts as made by then behind a command that only reads",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tconst changedSoFar = !onlyReadSoFar;\n",
-		"replace": "\t\tconst changedSoFar = true;\n",
+		"find": "\t\tconst behind = behindAChange(index);\n",
+		"replace": "\t\tconst behind = true;\n",
 		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -8509,7 +8509,7 @@
 	{
 		"name": "the folders above the target of a redirection are the ones that are there, whatever the line made",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(redirectedAfterAChange ? { ...place, makesFolders: true } : place)",
+		"find": "(redirectedBehindAChange ? { ...place, makesFolders: true } : place)",
 		"replace": "place",
 		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
 		"tests": [
@@ -8936,7 +8936,7 @@
 	{
 		"name": "a tree copied or moved is judged under the names it gets only",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\ttargets.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
+		"find": "\t\t\t\ttaken.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
 		"replace": "",
 		"expect": "holds a tree that is copied or moved to the names its files have where they are",
 		"tests": [
@@ -8946,7 +8946,7 @@
 	{
 		"name": "pi's credentials leave their name with a copy of the folder that holds them",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\ttargets.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
+		"find": "\t\t\t\ttaken.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
 		"replace": "",
 		"expect": "are not taken out of their names by a copy or a move of the folder that holds them",
 		"tests": [
@@ -9785,14 +9785,14 @@
 	{
 		"name": "a folder above one of the PATH is moved away unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...(transfer !== undefined && transferCommand(judged)?.[0] === \"mv\" ? transfer.sources : []),\n",
+		"find": "\t\t\t\t...(transfer !== undefined && transferCommand(judged)?.[0] === \"mv\" ? [...transfer.sources, ...entries.sources] : []),\n",
 		"replace": "",
 		"expect": "asks before a folder above one of the PATH is moved away"
 	},
 	{
 		"name": "a link is made in the place of a folder above one of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...linkPlaces(judged, directories.known, env.home, changedSoFar),\n",
+		"find": "\t\t\t\t...linkPlaces(judged, directories.known, env.home, behind),\n",
 		"replace": "",
 		"expect": "asks before a link is made in the place of such a folder, or of one above it"
 	},
@@ -9834,8 +9834,8 @@
 	{
 		"name": "a move or a copy outside the grammar of the file commands writes above a folder of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(!fileCommand || changedSoFar) ? transfer.destination",
-		"replace": "changedSoFar ? transfer.destination",
+		"find": "(transfer !== undefined && (!fileCommand || behind) ? (",
+		"replace": "(transfer !== undefined && behind ? (",
 		"expect": "asks before a move or a copy outside the grammar of the file commands may write where a folder above one of the PATH is"
 	},
 	{
@@ -9855,8 +9855,8 @@
 	{
 		"name": "a line that starts a program of the workspace by a name of the tables is handed to the classifier",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (bash?.workspaceProgram !== undefined || bash?.possibleWorkspaceProgram !== undefined) {",
-		"replace": "\tif ((bash?.workspaceProgram !== undefined || bash?.possibleWorkspaceProgram !== undefined) && mode !== \"auto\") {",
+		"find": "\tif (started !== undefined) {\n\t\tconst approved",
+		"replace": "\tif (started !== undefined && mode !== \"auto\") {\n\t\tconst approved",
 		"expect": "lets neither a rule for a family of commands nor the classifier answer for such a name"
 	},
 	{
@@ -9883,8 +9883,8 @@
 	{
 		"name": "a name the tables do not describe is asked about as one they do",
 		"file": "extensions/permissions/engine.ts",
-		"find": "namesATableProgram(word) ? leadsIntoTheWorkspace(word, directories, searchPath, env) : leadsToAnOpenPlace(word, directories, searchPath, env)",
-		"replace": "leadsIntoTheWorkspace(word, directories, searchPath, env)",
+		"find": "namesATableProgram(word) ? leadsIntoTheWorkspace(word, directories, searchPath, env, [], byAProgram !== true) : leadsToAnOpenPlace(word, directories, searchPath, env, byAProgram !== true)",
+		"replace": "leadsIntoTheWorkspace(word, directories, searchPath, env, [], byAProgram !== true)",
 		"expect": "leaves a name the tables do not describe to the mode"
 	},
 	{
@@ -9897,15 +9897,15 @@
 	{
 		"name": "a name looked up from a directory that cannot be read off the line is the machine's",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return started.relative && directories.unknown ? ",
-		"replace": "return started.relative && directories.unknown && false ? ",
+		"find": "if (started.relative && directories.unknown) return",
+		"replace": "if (started.relative && directories.unknown && false) return",
 		"expect": "reads a relative entry of the PATH from each directory a command of the line may run in"
 	},
 	{
 		"name": "a directory that cannot be read off the line makes every name of the tables a question",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return started.relative && directories.unknown ? ",
-		"replace": "return directories.unknown ? ",
+		"find": "if (started.relative && directories.unknown) return",
+		"replace": "if (directories.unknown) return",
 		"expect": "reads a relative entry of the PATH from each directory a command of the line may run in"
 	},
 	{
@@ -9953,22 +9953,22 @@
 	{
 		"name": "a name behind a program that runs another is not looked up",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\n\t\tfound.push({ word: words[index], byBash: false });",
+		"find": "\n\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
 		"replace": "",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
 		"name": "a builtin of bash behind a program that runs another is taken for bash's own",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\n\t\tfound.push({ word: words[index], byBash: false });",
-		"replace": "\n\t\tfound.push({ word: words[index], byBash: true });",
+		"find": "\n\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
+		"replace": "\n\t\tfound.push({ word: words[index], byBash: true, byAProgram });",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
 		"name": "the name of a command is looked for in front of what is set for it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tconst found = [{ word: words[start], byBash: true }];",
-		"replace": "\tconst found = [{ word: words[0], byBash: true }];",
+		"find": "\tconst found: StartedWord[] = [{ word: words[start], byBash: true }];",
+		"replace": "\tconst found: StartedWord[] = [{ word: words[0], byBash: true }];",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
@@ -9988,28 +9988,28 @@
 	{
 		"name": "pi's grep and find start a program of the workspace unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (searcher !== undefined && isOfTheWorkspace(searcher, env)) {",
-		"replace": "\tif (searcher !== undefined && isOfTheWorkspace(searcher, env) && false) {",
+		"find": "const searcher = searchers.find((file) => isOfTheWorkspace(file, env));",
+		"replace": "const searcher = searchers.find((file) => isOfTheWorkspace(file, env) && false);",
 		"expect": "asks before pi's own grep and find start a program of the workspace, in every mode but bypass"
 	},
 	{
 		"name": "the rg of pi's grep is looked for from the directory of the session, whatever folder it searches",
 		"file": "extensions/permissions/engine.ts",
-		"find": "programOfTool(call.toolName, env.searchPath, env.cwd, searched)",
-		"replace": "programOfTool(call.toolName, env.searchPath, env.cwd)",
+		"find": "programsOfTool(call.toolName, env.searchPath, env.cwd, searched)",
+		"replace": "programsOfTool(call.toolName, env.searchPath, env.cwd)",
 		"expect": "looks for the rg of pi's grep where grep starts it"
 	},
 	{
 		"name": "a folder under the name of a program is taken for the program",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "if (statSync(candidate, { throwIfNoEntry: false })?.isFile() !== true) continue;",
-		"replace": "if (statSync(candidate, { throwIfNoEntry: false }) === undefined) continue;",
+		"find": "if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return false;",
+		"replace": "if (statSync(file, { throwIfNoEntry: false }) === undefined) return false;",
 		"expect": "is the one execvp and bash start, on every layout of three entries"
 	},
 	{
 		"name": "a file that may not be run is taken for the program a name starts",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "\t\t\taccessSync(candidate, constants.X_OK);\n",
+		"find": "\t\taccessSync(file, constants.X_OK);\n",
 		"replace": "",
 		"expect": "is the one execvp and bash start, on every layout of three entries"
 	},
@@ -10044,7 +10044,7 @@
 	{
 		"name": "pi's own folder of programs is not looked into for rg and fd",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "\tif (local !== undefined && existsSync(local)) return local;\n",
+		"find": "\tif (local !== undefined && existsSync(local)) return [local];\n",
 		"replace": "",
 		"expect": "is the one pi's own lookup gives, on every layout of pi's folder of programs and two entries of the PATH"
 	},
@@ -10060,7 +10060,7 @@
 		"file": "extensions/permissions/search-path.ts",
 		"find": "programOnPath(name, searchPath.entries, startedIn)",
 		"replace": "programOnPath(name, searchPath.entries, cwd)",
-		"expect": "is the folder searched for grep, and the one pi works in for find and for a file searched"
+		"expect": "are the ones pi's own tools are seen to start, on every layout of a program at the root and in a folder searched"
 	},
 	{
 		"name": "a tilde at the start of an entry of the PATH is a folder of that name for bash too",
@@ -10079,29 +10079,29 @@
 	{
 		"name": "a folder of the PATH is taken by the path as written only",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "for (const spelling of [path.resolve(written), physicalPath(written)]) {",
-		"replace": "for (const spelling of [path.resolve(written)]) {",
+		"find": "for (const spelling of [path.resolve(folder), followed.physical]) {",
+		"replace": "for (const spelling of [path.resolve(folder)]) {",
 		"expect": "are each given as written and as the kernel reaches it, but a root and what holds one"
 	},
 	{
 		"name": "a root of the workspace is a folder of the PATH",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "roots.some((root) => spelling.startsWith(`${root}/`))",
-		"replace": "roots.some((root) => spelling === root || spelling.startsWith(`${root}/`))",
+		"find": "roots.some((root) => place.startsWith(`${root}/`))",
+		"replace": "roots.some((root) => place === root || place.startsWith(`${root}/`))",
 		"expect": "does not take a root of the workspace for such a folder"
 	},
 	{
 		"name": "an entry of the PATH that starts with a tilde is no folder of the home directory",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "new Set([folderOf(entry, cwd), folderOf(entry, cwd, home)])",
-		"replace": "new Set([folderOf(entry, cwd)])",
+		"find": "for (const [folder, named] of [[folderOf(entry, from), inFull], [folderOf(entry, from, home), inFull || underAHome]] as const) {",
+		"replace": "for (const [folder, named] of [[folderOf(entry, from), inFull]] as const) {",
 		"expect": "reads an entry of the PATH that starts with a tilde as bash and as execvp read it"
 	},
 	{
 		"name": "an entry of the PATH that starts with a tilde is no folder of that name",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "new Set([folderOf(entry, cwd), folderOf(entry, cwd, home)])",
-		"replace": "new Set([folderOf(entry, cwd, home)])",
+		"find": "for (const [folder, named] of [[folderOf(entry, from), inFull], [folderOf(entry, from, home), inFull || underAHome]] as const) {",
+		"replace": "for (const [folder, named] of [[folderOf(entry, from, home), inFull || underAHome]] as const) {",
 		"expect": "reads an entry of the PATH that starts with a tilde as bash and as execvp read it"
 	},
 	{
@@ -10114,14 +10114,14 @@
 	{
 		"name": "the session is not given the PATH of the process",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tsearchPath = searchPathOf(process.env, path.join(getAgentDir(), \"bin\"));\n",
+		"find": "\t\tsearchPath = searchPathOf(inherited, path.join(getAgentDir(), \"bin\"));\n",
 		"replace": "",
 		"expect": "is not written without a question in acceptEdits, and a program that stands there is not started by the name of a reader"
 	},
 	{
 		"name": "a session of pi is not given the PATH of its process",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tsearchPath = searchPathOf(process.env, path.join(getAgentDir(), \"bin\"));\n",
+		"find": "\t\tsearchPath = searchPathOf(inherited, path.join(getAgentDir(), \"bin\"));\n",
 		"replace": "",
 		"expect": "is not written without a question in acceptEdits, and a program planted there is not started by a name the session takes for a reader",
 		"tests": [
@@ -10131,37 +10131,37 @@
 	{
 		"name": "the PATH is read again at each call",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tsearchPath,\n",
+		"find": "\t\t\tsearchPath: { ...searchPath, inside: leadingInside.entries },\n",
 		"replace": "\t\t\tsearchPath: searchPathOf(process.env, path.join(getAgentDir(), \"bin\")),\n",
 		"expect": "is one by the PATH the process has when the session starts"
 	},
 	{
 		"name": "the engine is not told of pi's own folder of programs",
 		"file": "extensions/permissions/index.ts",
-		"find": "searchPathOf(process.env, path.join(getAgentDir(), \"bin\"))",
-		"replace": "searchPathOf(process.env)",
+		"find": "searchPathOf(inherited, path.join(getAgentDir(), \"bin\"))",
+		"replace": "searchPathOf(inherited)",
 		"expect": "are asked about in every mode when they are programs of the project, and not when pi's own folder of programs holds them"
 	},
 	{
 		"name": "the script the process was started with is not among what starts the agent",
 		"file": "extensions/permissions/index.ts",
-		"find": "[...(script === undefined ? [] : [script]), packageDir, ...launchers]",
-		"replace": "[packageDir, ...launchers]",
+		"find": "[...(script === undefined ? [] : [script]), packageDir, ...launchers, ...opened]",
+		"replace": "[packageDir, ...launchers, ...opened]",
 		"expect": "are asked about before the script the process was started with is changed"
 	},
 	{
 		"name": "what starts the agent is known by the path as given only",
 		"file": "extensions/permissions/index.ts",
-		"find": "places.flatMap((place) => [place, realOrSelf(place)])",
-		"replace": "places.flatMap((place) => [place])",
+		"find": "followed.flatMap(({ place, physical }) => [place, physical ?? place])",
+		"replace": "followed.flatMap(({ place }) => [place])",
 		"expect": "are asked about before the script the process was started with is changed"
 	},
 	{
 		"name": "the package pi's own code is in is not among what starts the agent",
 		"file": "extensions/permissions/index.ts",
-		"find": ", packageDir, ...launchers];",
-		"replace": ", ...launchers];",
-		"expect": "are asked about before the package pi's own code is in is changed"
+		"find": ", packageDir, ...launchers, ...opened];",
+		"replace": ", ...launchers, ...opened];",
+		"expect": "are asked about outside the project too, where auto mode hands a write to its classifier"
 	},
 	{
 		"name": "the launchers of the repository that holds pi are not among what starts the agent",
@@ -10180,8 +10180,8 @@
 	{
 		"name": "a place of the running pi that holds the project is kept from the agent whole",
 		"file": "extensions/permissions/index.ts",
-		"find": "[...new Set(places.flatMap((place) => [place, realOrSelf(place)]))].filter((place) => !holdsTheProjectOrTheHome(place, root));",
-		"replace": "[...new Set(places.flatMap((place) => [place, realOrSelf(place)]))];",
+		"find": "places: [...new Set(followed.flatMap(({ place, physical }) => [place, physical ?? place]))].filter(kept),",
+		"replace": "places: [...new Set(followed.flatMap(({ place, physical }) => [place, physical ?? place]))],",
 		"expect": "are not the project itself, nor what holds it, when pi's package is said to be there"
 	},
 	{
@@ -10201,14 +10201,14 @@
 	{
 		"name": "a session at work in a folder of the PATH writes there unasked",
 		"file": "extensions/permissions/search-path.ts",
-		"find": "if (spelling !== undefined && roots.some((root) => spelling.startsWith(`${root}/`))) folders.add(spelling);",
-		"replace": "if (spelling !== undefined && spelling !== path.resolve(cwd) && spelling !== physicalPath(cwd) && roots.some((root) => spelling.startsWith(`${root}/`))) folders.add(spelling);",
+		"find": "if (spelling === undefined || !below(spelling)) continue;",
+		"replace": "if (spelling === undefined || !below(spelling) || spelling === path.resolve(cwd) || spelling === placeOf(cwd).physical) continue;",
 		"expect": "takes a folder of the PATH for one whoever works in it"
 	},
 	{
 		"name": "a link in a folder of the project to a program of the machine is that program",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (folder === undefined || isInside({ lexical: folder, physical: folder }, env.workspaceRoots)) return true;\n",
+		"find": "\tif (isInside({ lexical: folder, physical: folder }, env.workspaceRoots)) return !usersOwnFolders(env).includes(folder);\n",
 		"replace": "",
 		"expect": "judges a name by the folder it stands in, then by the file the kernel reaches"
 	},
@@ -10243,15 +10243,15 @@
 	{
 		"name": "a word of a line of programs this does not know is never the command one of them runs",
 		"file": "extensions/permissions/engine.ts",
-		"find": "possibleWorkspaceProgram: tablesOnly ? undefined : mayStartInTheWorkspace(",
-		"replace": "possibleWorkspaceProgram: true ? undefined : mayStartInTheWorkspace(",
+		"find": "(tablesOnly ? undefined : mayStartInTheWorkspace(",
+		"replace": "(true ? undefined : mayStartInTheWorkspace(",
 		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told"
 	},
 	{
 		"name": "a word of a line of programs of the tables is taken for a command it may run",
 		"file": "extensions/permissions/engine.ts",
-		"find": "possibleWorkspaceProgram: tablesOnly ? undefined : mayStartInTheWorkspace(",
-		"replace": "possibleWorkspaceProgram: false ? undefined : mayStartInTheWorkspace(",
+		"find": "(tablesOnly ? undefined : mayStartInTheWorkspace(",
+		"replace": "(false ? undefined : mayStartInTheWorkspace(",
 		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told"
 	},
 	{
@@ -10278,8 +10278,8 @@
 	{
 		"name": "a folder a command of the line may have taken away is still one for the move or the copy made behind it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(!fileCommand || changedSoFar) ? transfer.destination",
-		"replace": "!fileCommand ? transfer.destination",
+		"find": "(transfer !== undefined && (!fileCommand || behind) ? (",
+		"replace": "(transfer !== undefined && !fileCommand ? (",
 		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away"
 	},
 	{
@@ -10292,15 +10292,15 @@
 	{
 		"name": "a pattern stands for the same names whatever ran before it on the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(changedSoFar || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
+		"find": "(behind || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
 		"replace": "(env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
 		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there"
 	},
 	{
 		"name": "a pattern stands for the same names whatever is decided with the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(changedSoFar || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
-		"replace": "(changedSoFar);\n\t\tconst opensWhatItNames",
+		"find": "(behind || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
+		"replace": "(behind);\n\t\tconst opensWhatItNames",
 		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there"
 	},
 	{
@@ -10320,8 +10320,8 @@
 	{
 		"name": "a shell line is said to change the folder of the PATH it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "${target ? \"Changes\" : \"May change\"} a folder of the PATH",
-		"replace": "${\"Changes\"} a folder of the PATH",
+		"find": "const changes = target ? \"Changes\" : \"May change\";",
+		"replace": "const changes = \"Changes\";",
 		"expect": "asks before a folder of the PATH inside the workspace is written into, in every mode but bypass"
 	},
 	{
@@ -10334,15 +10334,15 @@
 	{
 		"name": "a name the tables do not describe is never looked up",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return started.open ? leadsIntoTheWorkspace(word, directories, searchPath, env, programFoldersOf(env)) : undefined;",
-		"replace": "return undefined;",
+		"find": "return started.open ? leadsIntoTheWorkspace(word, directories, searchPath, env, programFoldersOf(env).shared, asBash) : {};",
+		"replace": "return {};",
 		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe"
 	},
 	{
 		"name": "a name the tables do not describe is asked about in a folder of the PATH the user's word keeps",
 		"file": "extensions/permissions/engine.ts",
-		"find": "leadsIntoTheWorkspace(word, directories, searchPath, env, programFoldersOf(env))",
-		"replace": "leadsIntoTheWorkspace(word, directories, searchPath, env)",
+		"find": "leadsIntoTheWorkspace(word, directories, searchPath, env, programFoldersOf(env).shared, asBash)",
+		"replace": "leadsIntoTheWorkspace(word, directories, searchPath, env, [], asBash)",
 		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe"
 	},
 	{
@@ -10362,8 +10362,8 @@
 	{
 		"name": "a word behind another program that is a path is looked up by its name",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (word === \"\" || word.includes(\"/\") || (byBash && runsWithoutThePath(word))) continue;",
-		"replace": "if (word === \"\" || (byBash && runsWithoutThePath(word))) continue;",
+		"find": "if (word.includes(\"/\") || (byBash && runsWithoutThePath(word))) continue;",
+		"replace": "if (byBash && runsWithoutThePath(word)) continue;",
 		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe"
 	},
 	{
@@ -10830,5 +10830,1623 @@
 		"find": "if (run.status !== 0 && run.failed.length === 0) return { didNotRun:",
 		"replace": "if (run.status !== 0 && run.failed.length === 0 && !run.passed.some((name) => name.includes(expect))) return { didNotRun:",
 		"expect": "says of a mutant whose run ended badly with no test that failed that it did not run"
+	},
+	{
+		"name": "pi's grep is judged on the program it starts in the folder it searches alone, not on the one pi runs to find it",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return [...new Set([asked, ...(started === undefined ? [] : [started])])];",
+		"replace": "return started === undefined ? [] : [started];",
+		"expect": "asks before pi's grep runs a program of the workspace to learn that it is there"
+	},
+	{
+		"name": "pi's lookup of the program of a tool says nothing of the name pi runs with --version",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return [...new Set([asked, ...(started === undefined ? [] : [started])])];",
+		"replace": "return started === undefined ? [] : [started];",
+		"expect": "are the ones pi's own tools are seen to start, on every layout of a program at the root and in a folder searched"
+	},
+	{
+		"name": "a session of pi runs the rg at the root of the project for its grep unasked",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return [...new Set([asked, ...(started === undefined ? [] : [started])])];",
+		"replace": "return started === undefined ? [] : [started];",
+		"expect": "holds no program pi runs for its own grep without a question",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "the second name pi tries for a tool is taken for started where the first is found",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\tif (asked === undefined) continue;\n\t\tconst started = programOnPath(name, searchPath.entries, startedIn);\n\t\treturn",
+		"replace": "\t\tif (asked === undefined) continue;\n\t\tconst started = programOnPath(name, searchPath.entries, startedIn);\n\t\tif (name !== named[named.length - 1]) continue;\n\t\treturn",
+		"expect": "are the ones pi's own tools are seen to start, on every layout of a program at the root and in a folder searched"
+	},
+	{
+		"name": "the name of the user pi runs as, at the start of an entry of the PATH, names no folder",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return own !== undefined && name === own.username ? `${own.homedir}${rest}` : undefined;",
+		"replace": "return undefined;",
+		"expect": "reads an entry of the PATH written with the name of the user pi runs as from the user database"
+	},
+	{
+		"name": "an entry of the PATH written with the name of the user pi runs as is read from HOME",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return own !== undefined && name === own.username ? `${own.homedir}${rest}` : undefined;",
+		"replace": "return own !== undefined && name === own.username ? `${home}${rest}` : undefined;",
+		"expect": "is, under an entry written with the name of the user pi runs as, the one each bash starts"
+	},
+	{
+		"name": "an entry of the PATH this cannot name is passed over in silence",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "if (folder === undefined) unnamed ??= entry;",
+		"replace": "if (folder === undefined) continue;",
+		"expect": "is left unknown, and the entry said, where bash goes past an entry it reads as a folder this cannot name"
+	},
+	{
+		"name": "an entry of the PATH this cannot name leaves unknown a name a folder before it holds",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\tlet unnamed: string | undefined;\n\tfor (const entry of entries) {\n\t\tconst folder = folderOf(entry, cwd, home);",
+		"replace": "\tlet unnamed: string | undefined = entries.find((entry) => folderOf(entry, cwd, home) === undefined);\n\tfor (const entry of entries) {\n\t\tconst folder = folderOf(entry, cwd, home);",
+		"expect": "is left unknown, and the entry said, where bash goes past an entry it reads as a folder this cannot name"
+	},
+	{
+		"name": "a name bash looks up past an entry of the PATH this cannot name is the machine's",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (unnamed !== undefined && asBash) {",
+		"replace": "if (unnamed !== undefined && asBash && false) {",
+		"expect": "asks about a name whose lookup goes past an entry of the PATH that bash reads as a folder this cannot name"
+	},
+	{
+		"name": "a name a program looks up is unknown past an entry of the PATH only bash expands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (unnamed !== undefined && asBash) {",
+		"replace": "if (unnamed !== undefined) {",
+		"expect": "asks about a name whose lookup goes past an entry of the PATH that bash reads as a folder this cannot name"
+	},
+	{
+		"name": "a word behind a program that runs another is looked up as bash looks one up",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);",
+		"replace": "const byAProgram = false;",
+		"expect": "asks about a name whose lookup goes past an entry of the PATH that bash reads as a folder this cannot name"
+	},
+	{
+		"name": "a word behind a word of bash's own is looked up as a program looks one up",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);",
+		"replace": "const byAProgram = true;",
+		"expect": "asks about a name whose lookup goes past an entry of the PATH that bash reads as a folder this cannot name"
+	},
+	{
+		"name": "a directory a variable names is not said for the lookup of a name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\thidden = true;\n",
+		"replace": "",
+		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names"
+	},
+	{
+		"name": "a directory a variable names makes every name a question, whatever the PATH holds",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (started.relative && directories.hidden) return",
+		"replace": "if (directories.hidden) return",
+		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names"
+	},
+	{
+		"name": "a directory a variable names is unknown for the rules on paths too",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\thidden = true;\n",
+		"replace": "\t\t\thidden = true;\n\t\t\tunknown = true;\n",
+		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names"
+	},
+	{
+		"name": "a line that sets EXECIGNORE binds no name to another program for a rule on a command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (setsVariable(analysis.segments, PASSES_OVER_PROGRAMS)) return true;\n",
+		"replace": "",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "a line that sets EXECIGNORE is asked about for no name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (setsVariable(segments, PASSES_OVER_PROGRAMS) && entriesInsideOf(env).length > 0) return",
+		"replace": "if (false) return",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "a line that sets EXECIGNORE is asked about where no entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (setsVariable(segments, PASSES_OVER_PROGRAMS) && entriesInsideOf(env).length > 0) return",
+		"replace": "if (setsVariable(segments, PASSES_OVER_PROGRAMS)) return",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "a line that sets HOME is asked about for no name under an entry of the PATH read from the home",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return homed !== undefined && setsVariable(segments, \"HOME\") ?",
+		"replace": "return false ?",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "a line that sets HOME is asked about whatever the PATH holds",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return homed !== undefined && setsVariable(segments, \"HOME\") ?",
+		"replace": "return setsVariable(segments, \"HOME\") ?",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "every entry of the PATH that starts with a tilde is read from the home directory",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const homed = shellEntries(searchPath).find((entry) => /^~(?:\\/|$)/.test(entry));",
+		"replace": "const homed = shellEntries(searchPath).find((entry) => /^~/.test(entry));",
+		"expect": "asks about a line that sets what the lookup of a name reads"
+	},
+	{
+		"name": "the names bash's command is asked about with -v are started",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (onlySaysWhatANameIs(words)) return found;\n",
+		"replace": "",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "bash's command told to run a name with -p starts nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (/^-[A-Za-z]*[vV]/.test(word)) return true;",
+		"replace": "if (/^-[A-Za-z]*[pvV]/.test(word)) return true;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "the names bash's command is asked about with -v may be commands the line runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (onlySaysWhatANameIs(words)) return [];\n\tlet start = 0;",
+		"replace": "\tlet start = 0;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "a command a variable holds for another program is one the line runs for certain",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "read.segments.map((_, index) => !certain || read.mayNotRun?.[index] === true)",
+		"replace": "read.segments.map(() => false)",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "a value a program may run is handed to a shell for certain",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": ".filter((value) => HOLDS_A_COMMAND_LINE.test(value)), false);",
+		"replace": ".filter((value) => HOLDS_A_COMMAND_LINE.test(value)), true);",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "a name of a text another program may run is said to be started",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (led.starts !== undefined && !mayNotRun) return",
+		"replace": "if (led.starts !== undefined) return",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "plan mode refuses a line that starts a program of the workspace without saying so",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const refused: Decision = started === undefined ? planRefusal : ",
+		"replace": "const refused: Decision = true ? planRefusal : ",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "a name looked up where the line runs cannot be read is said to be started",
+		"file": "extensions/permissions/engine.ts",
+		"find": "`${MAY_START} (${word} is looked up in the directory the command runs in, which cannot be read off the line)`",
+		"replace": "`${STARTS} (${word} is looked up in the directory the command runs in, which cannot be read off the line)`",
+		"expect": "reads a relative entry of the PATH from each directory a command of the line may run in"
+	},
+	{
+		"name": "the rule of a line that starts a program of the project is one to save for every project",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return { action: \"ask\", reason: started, suggestedRule: exactLineRule(command), sessionOnly: true };",
+		"replace": "return { action: \"ask\", reason: started, suggestedRule: exactLineRule(command) };",
+		"expect": "is answered for with a rule for the session, never with one saved for every project"
+	},
+	{
+		"name": "the dialog offers to save a rule that is one for the session",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (!sessionOnly) options.push(",
+		"replace": "options.push(",
+		"expect": "is answered for with a rule for the session, never with one saved for every project"
+	},
+	{
+		"name": "the question is not told that its rule is one for the session",
+		"file": "extensions/permissions/index.ts",
+		"find": "decision.sessionOnly === true);",
+		"replace": "false);",
+		"expect": "is answered for with a rule for the session, never with one saved for every project"
+	},
+	{
+		"name": "a session offers to save the rule of a line that starts a program of the project",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (!sessionOnly) options.push(",
+		"replace": "options.push(",
+		"expect": "offers, for a line that starts a program of the project by its name, a rule for the session and none to save",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "pi's terminal offers to save the rule of a line that starts a program of the project",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (!sessionOnly) options.push(",
+		"replace": "options.push(",
+		"expect": "offers a rule for the session and none to save where the line starts a program of the project by its name",
+		"tests": [
+			"test/e2e/terminal.e2e.ts"
+		]
+	},
+	{
+		"name": "the names git starts by itself are not looked up",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program)) return undefined;",
+		"replace": "if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program) || program === \"git\") return undefined;",
+		"expect": "is asked about on every git line, refused in plan and never handed to the classifier"
+	},
+	{
+		"name": "a session runs the program git starts by itself on a line that only reads",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program)) return undefined;",
+		"replace": "if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program) || program === \"git\") return undefined;",
+		"expect": "holds no program git starts by itself on a line that only reads without a question",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "the names ripgrep starts by itself are not looked up",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\trg: (env, directory) => namedForRipgrep(env.environment ?? {}, directory),\n",
+		"replace": "",
+		"expect": "is asked about where a file of options the environment names tells rg to hand each file to it"
+	},
+	{
+		"name": "the configuration of git is read where no entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (inside.length === 0) return undefined;\n\tconst started = startedUnder(env);\n\tif (started.byItself.has(program))",
+		"replace": "\tconst started = startedUnder(env);\n\tif (started.byItself.has(program))",
+		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+	},
+	{
+		"name": "a name git starts by itself is asked about wherever the PATH leads it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;",
+		"replace": "if (file !== undefined) return `${MAY_START} (${word}, ${by}, is ${file})`;",
+		"expect": "is not asked about where the name leads to a program of the machine in front of the folder of the workspace"
+	},
+	{
+		"name": "a name git starts by itself is looked for in no entry of the PATH",
+		"file": "extensions/permissions/engine.ts",
+		"find": "standsIn(word, inside, from) ? programOnPath(word, entries, from) : undefined",
+		"replace": "undefined",
+		"expect": "is asked about on every git line, refused in plan and never handed to the classifier"
+	},
+	{
+		"name": "a path a value of the configuration names is a program whatever stands there",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn mayBeRun(file) ? file : undefined;\n",
+		"replace": "\treturn file;\n",
+		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
+	},
+	{
+		"name": "a relative path a value of the configuration names is read from where the session works",
+		"file": "extensions/permissions/engine.ts",
+		"find": ": started.relative) ? directory : env.cwd;",
+		"replace": ": started.relative) ? env.cwd : env.cwd;",
+		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
+	},
+	{
+		"name": "a path under the home that a value of the configuration names is read from the directory",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const file = word.startsWith(\"~/\") ? path.join(home, word.slice(2)) : path.isAbsolute(word)",
+		"replace": "const file = path.isAbsolute(word)",
+		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
+	},
+	{
+		"name": "the system's configuration of git is looked for without the git of the PATH",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory);",
+		"replace": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), undefined, directory);",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the engine reads no variable of the environment of the session",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return namedForGit(env.environment ?? {}, homeOfPrograms(env),",
+		"replace": "return namedForGit({}, homeOfPrograms(env),",
+		"expect": "is asked about for a name a variable of the environment holds for a program another one runs"
+	},
+	{
+		"name": "the session hands the engine no environment",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tenvironment: inherited,\n",
+		"replace": "",
+		"expect": "holds the programs git starts by itself, which the environment the process has when the session starts names"
+	},
+	{
+		"name": "an entry of the PATH read from the directory a command runs in leads no name into the workspace",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\tif (isRelativeEntry(entry)) return true;\n\t\ttry {\n\t\t\treturn within(",
+		"replace": "\t\tif (isRelativeEntry(entry)) return false;\n\t\ttry {\n\t\t\treturn within(",
+		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+	},
+	{
+		"name": "an entry of the PATH leads into the workspace by the path as written only",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "return within(realpathSync.native(entry));",
+		"replace": "return within(path.resolve(entry));",
+		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+	},
+	{
+		"name": "an entry of the PATH that is a root of the workspace leads no name into it",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "roots.some((root) => place === root || place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
+		"replace": "roots.some((root) => place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
+		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+	},
+	{
+		"name": "the programs git starts for a signature are no names it starts",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const named: Named[] = SIGNATURE_PROGRAMS.map((word) => ({ word, by: \"git's own program for a signature\" }));",
+		"replace": "const named: Named[] = [];",
+		"expect": "is asked about for the programs git starts for a signature, which no key names"
+	},
+	{
+		"name": "no variable of the environment names a program git starts",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (value === undefined || value === \"\" || !namesWhatAProgramRuns(variable)) continue;",
+		"replace": "if (value === undefined || value === \"\" || true) continue;",
+		"expect": "is asked about for a name a variable of the environment holds for a program another one runs"
+	},
+	{
+		"name": "every variable of the environment names a program git starts",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (value === undefined || value === \"\" || !namesWhatAProgramRuns(variable)) continue;",
+		"replace": "if (value === undefined || value === \"\") continue;",
+		"expect": "leaves out the values of the keys that run nothing on a line that only reads"
+	},
+	{
+		"name": "the settings the environment gives git name no program",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tfor (const word of wordsAsBashCuts(value)) named.push({ word, by: `which ${variable} of the environment names for git` });\n",
+		"replace": "",
+		"expect": "is asked about for a name a variable of the environment holds for a program another one runs"
+	},
+	{
+		"name": "a key that is inert names a program when the environment gives it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tif (isInert(section, name)) continue;\n",
+		"replace": "",
+		"expect": "is asked about for a name a variable of the environment holds for a program another one runs"
+	},
+	{
+		"name": "the value of a key that is inert names a program git starts",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tif (isInert(setting.section, setting.key)) continue;\n",
+		"replace": "",
+		"expect": "leaves out the values of the keys that run nothing on a line that only reads"
+	},
+	{
+		"name": "a file the configuration of git includes is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\t\tpending.push({ file: included, depth: depth + 1 });\n",
+		"replace": "",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a file the configuration of git includes under a condition is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "(setting.section === \"include\" || setting.section === \"includeif\") && setting.key === \"path\"",
+		"replace": "setting.section === \"include\" && setting.key === \"path\"",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a file the configuration of git includes is looked for from the directory, not beside the file that includes it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "return from === undefined ? undefined : path.join(path.dirname(from), named);",
+		"replace": "return from === undefined ? undefined : named;",
+		"expect": "is read as git reads it, on generated configurations"
+	},
+	{
+		"name": "a file the environment tells git to include is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const included = includesAFile(keyOf(key)) ? [value] : ",
+		"replace": "const included = false ? [value] : ",
+		"expect": "is read as git reads it, on generated configurations"
+	},
+	{
+		"name": "a line behind one that ends with a backslash is read as a setting of its own",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const continued = goesOn;",
+		"replace": "const continued = false;",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a key under a header that cannot be read is one of the section before",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tif (!header) {\n\t\t\t\tsection = undefined;\n\t\t\t\tsubsection = undefined;\n",
+		"replace": "\t\t\tif (!header) {\n",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a header behind a line that ends with a backslash leaves the section before it standing",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tif (line.startsWith(\"[\")) section = undefined;\n",
+		"replace": "",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a value of the configuration of git is cut into words as it is written, not as git reads it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "for (const word of wordsAsBashCuts(asGitReads(setting.value))) named.push({ word, by });",
+		"replace": "for (const word of wordsAsBashCuts(setting.value)) named.push({ word, by });",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the system's configuration of git is read though the environment says to read none",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (!saysYes(environment.GIT_CONFIG_NOSYSTEM)) {",
+		"replace": "if (true) {",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a variable git reads as no is one it reads as yes",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "value !== undefined && !/^(?:|0+|false|no|off)$/i.test(value);",
+		"replace": "value !== undefined;",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the system's configuration of git is read beside the file the environment names for it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (environment.GIT_CONFIG_SYSTEM !== undefined) files.push(environment.GIT_CONFIG_SYSTEM);\n\t\telse files.push(",
+		"replace": "if (environment.GIT_CONFIG_SYSTEM !== undefined) files.push(environment.GIT_CONFIG_SYSTEM);\n\t\tfiles.push(",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the system's configuration of git is not looked for where the git of the PATH is installed",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "...(git === undefined ? [] : [path.join(path.dirname(path.dirname(git)), \"etc/gitconfig\")])",
+		"replace": "...[]",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the user's configuration of git is read beside the file the environment names for it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (environment.GIT_CONFIG_GLOBAL !== undefined) files.push(environment.GIT_CONFIG_GLOBAL);\n\telse {",
+		"replace": "if (environment.GIT_CONFIG_GLOBAL !== undefined) files.push(environment.GIT_CONFIG_GLOBAL);\n\t{",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "the folder of configuration is the one of the home whatever the environment names",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const folder = environment.XDG_CONFIG_HOME === undefined || environment.XDG_CONFIG_HOME === \"\" ? path.join(home, \".config\") : environment.XDG_CONFIG_HOME;",
+		"replace": "const folder = path.join(home, \".config\");",
+		"expect": "is found where git finds it"
+	},
+	{
+		"name": "an empty name for the folder of configuration is taken for a folder",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "environment.XDG_CONFIG_HOME === undefined || environment.XDG_CONFIG_HOME === \"\" ?",
+		"replace": "environment.XDG_CONFIG_HOME === undefined ?",
+		"expect": "is found where git finds it"
+	},
+	{
+		"name": "the empty device is a configuration of git that cannot be read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (seen.has(file) || file === \"/dev/null\") continue;",
+		"replace": "if (seen.has(file)) continue;",
+		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
+	},
+	{
+		"name": "a configuration of git that cannot be read names nothing",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tif (\"problem\" in found) return { unread: `${file}, a configuration git reads, cannot be read: ${found.detail}` };\n",
+		"replace": "\t\tif (\"problem\" in found) continue;\n",
+		"expect": "is said to be unread where a file of it cannot be read as a text"
+	},
+	{
+		"name": "a file the configuration of git includes that this cannot find names nothing",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\t\tif (included === undefined) return { unread: `${file} includes ${whole.value}, a configuration this cannot find` };\n\t\t\t\tpending.push",
+		"replace": "\t\t\t\tif (included === undefined) continue;\n\t\t\t\tpending.push",
+		"expect": "is said to be unread where a file of it cannot be read as a text"
+	},
+	{
+		"name": "the programs ripgrep starts for a compressed file are no names it starts",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tnamed.push(...DECOMPRESSION_PROGRAMS.map(",
+		"replace": "\tif (false) named.push(...DECOMPRESSION_PROGRAMS.map(",
+		"expect": "is asked about where a file of options the environment names tells rg to hand each file to it"
+	},
+	{
+		"name": "the file of options of ripgrep is looked for from where pi works, not from where rg runs",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const file = path.resolve(directory, given);",
+		"replace": "const file = path.resolve(given);",
+		"expect": "is asked about where a file of options the environment names tells rg to hand each file to it"
+	},
+	{
+		"name": "a comment of the file of options of ripgrep names a program",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (line.trim() === \"\" || line.trim().startsWith(\"#\")) continue;",
+		"replace": "if (line.trim() === \"\") continue;",
+		"expect": "is asked about where a file of options the environment names tells rg to hand each file to it"
+	},
+	{
+		"name": "a part of a value between quotes is cut at its blanks",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (quote === undefined && /[ \\t\\n|&;()<>]/.test(character)) {",
+		"replace": "if (/[ \\t\\n|&;()<>]/.test(character)) {",
+		"expect": "hold every word each bash makes of a text, on every text of up to four pieces"
+	},
+	{
+		"name": "a backslash of a value takes nothing as it is",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "(quote === undefined || (quote === '\"' && /[$`\"\\\\\\n]/.test(text[index + 1])))) word += text[++index];",
+		"replace": "(quote === undefined || (quote === '\"' && /[$`\"\\\\\\n]/.test(text[index + 1]))) && false) word += text[++index];",
+		"expect": "hold every word each bash makes of a text, on every text of up to four pieces"
+	},
+	{
+		"name": "a backslash between double quotes takes any character as it is",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "(quote === undefined || (quote === '\"' && /[$`\"\\\\\\n]/.test(text[index + 1])))) word += text[++index];",
+		"replace": "(quote === undefined || quote === '\"')) word += text[++index];",
+		"expect": "hold every word each bash makes of a text, on every text of up to four pieces"
+	},
+	{
+		"name": "a word of a value is not cut at what bash gives a meaning to",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tfor (const piece of word.split(/[\\s$`(){}=,;|&<>!'\"]+/)) if (piece !== \"\") words.add(piece);\n",
+		"replace": "",
+		"expect": "are a name behind what bash gives a meaning to"
+	},
+	{
+		"name": "the session reads the environment of the process at each call, not when it starts",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\tenvironment: inherited,\n",
+		"replace": "\t\t\tenvironment: process.env,\n",
+		"expect": "holds the programs git starts by itself, which the environment the process has when the session starts names"
+	},
+	{
+		"name": "the entries of the PATH that lead into the project are looked for at each call of a session",
+		"file": "extensions/permissions/index.ts",
+		"find": "searchPath: { ...searchPath, inside: leadingInside.entries },",
+		"replace": "searchPath,",
+		"expect": "is one of the entries of the PATH that lead into the project, looked for when the session starts and once for a project"
+	},
+	{
+		"name": "the entries of the PATH that lead into a project are kept for another one",
+		"file": "extensions/permissions/index.ts",
+		"find": "if (leadingInside?.roots !== roots) leadingInside =",
+		"replace": "if (leadingInside === undefined) leadingInside =",
+		"expect": "is one of the entries of the PATH that lead into the project, looked for when the session starts and once for a project"
+	},
+	{
+		"name": "the entries of the PATH that lead into the project are kept from one start of a session to the next",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\tleadingInside = undefined;\n",
+		"replace": "",
+		"expect": "is one of the entries of the PATH that lead into the project, looked for when the session starts and once for a project"
+	},
+	{
+		"name": "the engine looks for the entries of the PATH that lead into the workspace though it is given them",
+		"file": "extensions/permissions/engine.ts",
+		"find": "started.inside ??= env.searchPath.inside ?? entriesInside(env.searchPath, env.workspaceRoots);",
+		"replace": "started.inside ??= entriesInside(env.searchPath, env.workspaceRoots);",
+		"expect": "is one of the entries of the PATH that lead into the project, looked for when the session starts and once for a project"
+	},
+	{
+		"name": "the blanks at the ends of a line of a configuration are looked for from every place of the line",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tlet start = 0;\n\tlet end = line.length;\n\twhile (start < end && isGitBlank(line[start])) start++;\n\twhile (end > start && isGitBlank(line[end - 1])) end--;\n\treturn line.slice(start, end);",
+		"replace": "\treturn line.replace(/^[ \\t\\r]+|[ \\t\\r]+$/g, \"\");",
+		"expect": "reads a line of blanks in a time that grows as the line does"
+	},
+	{
+		"name": "the blanks at the end of a value of a configuration are looked for from every place of the value",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tlet end = value.length;\n\twhile (end > 0 && (value[end - 1] === \" \" || value[end - 1] === \"\\t\")) end--;\n\treturn value.slice(0, end);",
+		"replace": "\treturn value.replace(/[ \\t]+$/, \"\");",
+		"expect": "is read in a time that grows as it does: lines of blanks, a value of quotes"
+	},
+	{
+		"name": "the line ends that close a path a repository names are looked for from every place of the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\tlet end = text.length;\n\twhile (end > 0 && (text[end - 1] === \"\\n\" || text[end - 1] === \"\\r\")) end--;\n\treturn text.slice(0, end);",
+		"replace": "\treturn text.replace(/[\\r\\n]+$/, \"\");",
+		"expect": "reads the line ends that close a path a repository names in a time that grows as they do"
+	},
+	{
+		"name": "the line ends that close the path of a file named .git are looked for from every place of the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "withoutClosingLineEnds(text.slice(POINTER.length))",
+		"replace": "text.slice(POINTER.length).replace(/[\\r\\n]+$/, \"\")",
+		"expect": "reads the line ends that close a path a repository names in a time that grows as they do"
+	},
+	{
+		"name": "the line ends that close the work tree a git directory names are looked for from every place of the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const named = sharedDirectoryIn(textOf(file));",
+		"replace": "const named = textOf(file)?.replace(/[\\r\\n]+$/, \"\");",
+		"expect": "reads the line ends that close a path a repository names in a time that grows as they do"
+	},
+	{
+		"name": "the line ends that close the directory a work tree shares are looked for from every place of the text",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "return text === undefined ? undefined : withoutClosingLineEnds(text);",
+		"replace": "return text?.replace(/[\\r\\n]+$/, \"\");",
+		"expect": "reads the line ends that close a path a repository names in a time that grows as they do"
+	},
+	{
+		"name": "the configuration of git is looked for in the home of the session, whatever home its environment names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.home;",
+		"replace": "const homeOfPrograms = (env: EngineEnv): string => env.home;",
+		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
+	},
+	{
+		"name": "a session looks for the configuration of git in the home of its process at each call",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.home;",
+		"replace": "const homeOfPrograms = (env: EngineEnv): string => env.home;",
+		"expect": "holds the programs git starts by itself, which the environment the process has when the session starts names"
+	},
+	{
+		"name": "the configuration of git is looked for nowhere when the environment names no home",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.home;",
+		"replace": "const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? \"/nowhere\";",
+		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
+	},
+	{
+		"name": "the name bash's command finds in the standard PATH is looked up in the PATH of the session",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (ASSIGNMENT.test(words[index]) || index === standard) continue;",
+		"replace": "if (ASSIGNMENT.test(words[index])) continue;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "what a program bash's command finds in the standard PATH starts in its turn is not looked up",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (ASSIGNMENT.test(words[index]) || index === standard) continue;",
+		"replace": "if (ASSIGNMENT.test(words[index]) || (standard !== undefined && index >= standard)) continue;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "the name behind the two dashes of bash's command is not the one found in the standard PATH",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (word === \"--\") return standard ? index + 1 : undefined;",
+		"replace": "if (word === \"--\") return standard ? index : undefined;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "the name bash's command finds in the standard PATH may be a command the line runs through the PATH of the session",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return standard === undefined ? words : words.filter((_, index) => index !== standard);",
+		"replace": "return words;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts"
+	},
+	{
+		"name": "the agent's own configuration is judged on every place a shell line names, read or written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const protectedHit = touches(written, env.protectedPaths, env);",
+		"replace": "const protectedHit = touches(candidates, env.protectedPaths, env);",
+		"expect": "judges each place the agent depends on by what a shell line may change there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what the agent's configuration names is judged on every place a shell line names, read or written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const named = touches(written, env.namedPaths ?? [], env);",
+		"replace": "const named = touches(candidates, env.namedPaths ?? [], env);",
+		"expect": "judges each place the agent depends on by what a shell line may change there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the running pi is judged on every place a shell line names, read or written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const own = written.find((candidate) => places.some(",
+		"replace": "const own = candidates.find((candidate) => places.some(",
+		"expect": "judges each place the agent depends on by what a shell line may change there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH is judged on every place a shell line names, read or written",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const program = written.find((candidate) => kept.folders.some(",
+		"replace": "const program = candidates.find((candidate) => kept.folders.some(",
+		"expect": "judges each place the agent depends on by what a shell line may change there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the launchers of this repository are said to be changed by a pattern that lists them",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const own = written.find((candidate) => places.some(",
+		"replace": "const own = candidates.find((candidate) => places.some(",
+		"expect": "are judged as before in this repository's layout",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "the launcher of this repository is said to be changed by a line that reads it, in a session of the real extension",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const own = written.find((candidate) => places.some(",
+		"replace": "const own = candidates.find((candidate) => places.some(",
+		"expect": "are not said to be changed by a line that only reads them: in this repository's layout",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "what a copy is taken from may be changed by the copy",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const writtenByACopy = itself && judged[0] === \"cp\" ? copyDestination(listedNow) : undefined;",
+		"replace": "const writtenByACopy = undefined as string | undefined;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a cp started by another program is the cp of the tables",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const writtenByACopy = itself && judged[0] === \"cp\" ? copyDestination(listedNow) : undefined;",
+		"replace": "const writtenByACopy = itself && listedNow.includes(\"cp\") ? copyDestination(listedNow.slice(listedNow.indexOf(\"cp\"))) : undefined;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the text a link is made to hold may be changed by the link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const madeByALink = itself && judged[0] === \"ln\" ? linkTargets(listedNow)?.folders[0] : undefined;",
+		"replace": "const madeByALink = undefined as string | undefined;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy and a link read the place they write to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return namedPlaces.filter((place) => !written.some((other) => other.lexical === place.lexical && other.physical === place.physical));",
+		"replace": "return namedPlaces;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy behind a command that may have made a name reads every name its pattern stands for now",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const itself = local === undefined && asNamed && listedNow !== undefined && !namesMayChange;",
+		"replace": "const itself = local === undefined && asNamed && listedNow !== undefined;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a cp that is a program of the project reads what it is handed",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const itself = local === undefined && asNamed && listedNow !== undefined && !namesMayChange;",
+		"replace": "const itself = asNamed && listedNow !== undefined && !namesMayChange;",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the files of a tree a copy takes may be changed where they are",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...(writtenByACopy === undefined ? [] : [...copied.taken, ...followed.places]),",
+		"replace": "...(writtenByACopy === undefined ? [] : [...followed.places]),",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "where the links of a tree lead may be changed by the copy told to follow them",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...(writtenByACopy === undefined ? [] : [...copied.taken, ...followed.places]),",
+		"replace": "...(writtenByACopy === undefined ? [] : [...copied.taken]),",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "where the text of a link leads from the folder of the link may be changed by the link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...(madeByALink === undefined ? [] : linked),",
+		"replace": "...(madeByALink === undefined ? [] : []),",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy told to follow links may put a folder in the place of what it copies from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
+		"replace": "[...transfer.destination, ...entries.destination]",
+		"expect": "does not take a copy told to follow links for one that puts a folder in the place of what it copies from",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy told to follow links by -H is outside the grammar of cp",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "short: `${FILE_COMMANDS.cp.short}LH`",
+		"replace": "short: `${FILE_COMMANDS.cp.short}L`",
+		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a copy told to follow links by its long option is outside the grammar of cp",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "long: [...(FILE_COMMANDS.cp.long ?? []), \"dereference\"] };",
+		"replace": "long: [...(FILE_COMMANDS.cp.long ?? [])] };",
+		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "an option of cp that takes a value is one of its flags",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "short: `${FILE_COMMANDS.cp.short}LH`",
+		"replace": "short: `${FILE_COMMANDS.cp.short}LHS`",
+		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what a move is taken from is read, as what a copy is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return name === \"cp\" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;",
+		"replace": "return name === \"cp\" || name === \"mv\" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;",
+		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a command of a line that defines a function is the program of the tables it is named after",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);",
+		"replace": "const asNamed = !bindsNamesToPrograms(analysis);",
+		"expect": "does not take a command for the program of the tables it is named after where the line defines a function or binds a name to another program",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a command of a line that binds a name to another program is the program of the tables it is named after",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);",
+		"replace": "const asNamed = !analysis.definesFunction;",
+		"expect": "does not take a command for the program of the tables it is named after where the line defines a function or binds a name to another program",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a program of the tables on a line that defines a function reads what it is handed",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const opensWhatItNames = local === undefined && asNamed && !words.some(isGit)",
+		"replace": "const opensWhatItNames = local === undefined && !words.some(isGit)",
+		"expect": "does not take a command for the program of the tables it is named after where the line defines a function or binds a name to another program",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link made by one operand is no entry of the directory the command runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...linked, ...linkOfOneOperand(judged, directories.known, env.home)]),",
+		"replace": ", ...linked]),",
+		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link told where to be made is an entry of the directory the command runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (read === undefined || read.directory !== undefined || read.operands.length !== 1) return [];",
+		"replace": "if (read === undefined || read.operands.length !== 1) return [];",
+		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link made of several operands is an entry of the directory the command runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (read === undefined || read.directory !== undefined || read.operands.length !== 1) return [];",
+		"replace": "if (read === undefined || read.directory !== undefined || read.operands.length === 0) return [];",
+		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the option of ln that names a directory is an operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (arg[letter] === \"t\") directory = value;",
+		"replace": "if (arg[letter] === \"t\") operands.push(value);",
+		"expect": "reads the operands of an ln, the directory it is told to make its links in, and what kind of link it makes",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop runs its commands once each, in the order they are written in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (first && LOOPS.has(word)) unordered = true;\n",
+		"replace": "",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop is one by a word bash reads no reserved word in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (first && LOOPS.has(word)) unordered = true;",
+		"replace": "if (LOOPS.has(word)) unordered = true;",
+		"expect": "is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a coprocess and a function named by the reserved word run where they are written",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (naming !== undefined) unordered = true;\n",
+		"replace": "",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the reserved word function defines none",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (naming === \"function\") definesFunction = true;\n",
+		"replace": "",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a coprocess defines a function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (naming === \"function\") definesFunction = true;",
+		"replace": "if (naming !== undefined) definesFunction = true;",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a process substitution ends before the command it stands in starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\topaque.add(\"process substitution\");\n\t\t\topaque.add(\"grouping\");\n\t\t\tunordered = true;\n",
+		"replace": "\t\t\topaque.add(\"process substitution\");\n\t\t\topaque.add(\"grouping\");\n",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a job in the background ends before the command behind it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\topaque.add(\"background job\");\n\t\t\tunordered = true;\n",
+		"replace": "\t\t\topaque.add(\"background job\");\n",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a name followed by parentheses defines no function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;\n\t\t\t\tdefinesFunction = true;\n\t\t\t}\n",
+		"replace": "",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a name right in front of a parenthesis defines no function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
+		"replace": "\t\t\tif (!reserved) {\n\t\t\t\tunordered = true;",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a name and a blank in front of a parenthesis define no function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
+		"replace": "\t\t\tif (hasWord) {\n\t\t\t\tunordered = true;",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a subshell where a command may start defines a function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
+		"replace": "\t\t\tif (hasWord || !reserved || reserved) {\n\t\t\t\tunordered = true;",
+		"expect": "is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a function is defined by a parenthesis that makes the line run out of order alone",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tunordered = true;\n\t\t\t\tdefinesFunction = true;\n\t\t\t}\n",
+		"replace": "\t\t\t\tunordered = true;\n\t\t\t}\n",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop inside a here-document or a substitution is kept from the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tunordered ||= inside.unordered;\n",
+		"replace": "",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a function defined inside a here-document is kept from the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tdefinesFunction ||= inside.definesFunction;\n",
+		"replace": "",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop in a script the line hands a shell is kept from the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "unordered: all.some((one) => one.unordered),",
+		"replace": "unordered: analysis.unordered,",
+		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a function defined in a script the line hands a shell is kept from the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "definesFunction: all.some((one) => one.definesFunction),",
+		"replace": "definesFunction: analysis.definesFunction,",
+		"expect": "says of a line whether it defines a function",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a link is made before the command written behind it takes the folder away, whatever the line holds",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "takes a link for one made behind every command of the line that may take a folder away",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder a loop makes is not there for the read written in front of it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "counts such a folder for every command of a line whose commands do not run in the order they are written in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern without a match names no file in front of the job that makes one",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "takes a pattern without a match for the name it is written as where a command of the line may have made a file of that name",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a line that changes nothing has every command of a loop or a job behind a change",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => analysis.unordered || (firstChange >= 0 && firstChange < index);",
+		"expect": "counts such a folder for every command of a line whose commands do not run in the order they are written in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a star in what bash works a number out of is a pattern",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!assigns && !conditional && !inANumber() && pattern)",
+		"replace": "if (!assigns && !conditional && pattern)",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a star of an arithmetic expansion lists the folders of the project",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!assigns && !conditional && !inANumber() && pattern)",
+		"replace": "if (!assigns && !conditional && pattern)",
+		"expect": "does not take the star of what bash works a number out of for a pattern that lists the folders of the project",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what `$((` opens is a number wherever its parentheses close",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const number = closing >= 0 && command[closing + 1] === \")\";",
+		"replace": "const number = closing >= 0;",
+		"expect": "is what each bash expands no pattern in, on every line that holds a star among four pieces",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "an arithmetic command is no number bash works out",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "number: arithmetic || inANumber() });",
+		"replace": "number: inANumber() });",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a parenthesis inside a number is a list of commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "number: arithmetic || inANumber() });",
+		"replace": "number: arithmetic });",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the values of an array inside a number are patterns",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "number: kind === \"array\" && inANumber() });",
+		"replace": "number: false });",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a value of an array is a pattern wherever the array stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pattern && !inANumber()) globWords.push(...made);",
+		"replace": "if (pattern) globWords.push(...made);",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what bash works a number out of is read a second time as commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "frame.counted === true && !frame.number && opened.counted === 0 && frame.from",
+		"replace": "frame.counted === true && opened.counted === 0 && frame.from",
+		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a relative entry of the PATH is read from the directory worked in alone",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const from of new Set([cwd, ...roots])) {",
+		"replace": "for (const from of new Set([cwd])) {",
+		"expect": "reads a relative entry of the PATH from every root of the workspace as from the directory the session or the agent works in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a relative entry of the PATH is read from the roots alone",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const from of new Set([cwd, ...roots])) {",
+		"replace": "for (const from of new Set([...roots])) {",
+		"expect": "reads a relative entry of the PATH from every root of the workspace as from the directory the session or the agent works in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an agent given another directory writes the folder its caller finds its programs in, in a session",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const from of new Set([cwd, ...roots])) {",
+		"replace": "for (const from of new Set([cwd])) {",
+		"expect": "is one a relative entry of the PATH names, for an agent given another directory of the project as for the session",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "the folder of a relative entry under the directory of an agent alone is one every agent keeps",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "written.set(folder, { named, byAll: roots.includes(from) });",
+		"replace": "written.set(folder, { named, byAll: true });",
+		"expect": "are told apart by whether every agent of the session keeps them",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "the folder of a relative entry under a root is kept by no agent but the one at work there",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "written.set(folder, { named, byAll: roots.includes(from) });",
+		"replace": "written.set(folder, { named, byAll: named });",
+		"expect": "are told apart by whether every agent of the session keeps them",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a program in a folder an agent alone keeps is the project's own to start",
+		"file": "extensions/permissions/engine.ts",
+		"find": "programFoldersOf(env).shared, asBash) : {};",
+		"replace": "programFoldersOf(env).folders, asBash) : {};",
+		"expect": "takes a program for the project's own to start only where it stands in a folder every agent of the session keeps",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an agent starts under a rule for its family what its caller put in the folder it alone keeps, in a session",
+		"file": "extensions/permissions/engine.ts",
+		"find": "programFoldersOf(env).shared, asBash) : {};",
+		"replace": "programFoldersOf(env).folders, asBash) : {};",
+		"expect": "is one a relative entry of the PATH names, for an agent given another directory of the project as for the session",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "a program of the root's own packages is asked about when it is started by its name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "programFoldersOf(env).shared, asBash) : {};",
+		"replace": "[], asBash) : {};",
+		"expect": "are judged as before with the relative entry of the programs of the packages at the root of a monorepo",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "the follower of a path keeps no link it goes through",
+		"file": "extensions/permissions/paths.ts",
+		"find": "\t\tnoted.links?.push(candidate);\n",
+		"replace": "",
+		"expect": "come with every symbolic link below a root that the kernel goes through on its way to the folder of an entry",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a link on the way to a folder of the PATH is none the session keeps",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\tfor (const link of followed.links) if (below(link)) links.add(link);\n",
+		"replace": "",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link outside the workspace on the way to a folder of the PATH is one the session keeps",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "for (const link of followed.links) if (below(link)) links.add(link);",
+		"replace": "for (const link of followed.links) links.add(link);",
+		"expect": "come with every symbolic link below a root that the kernel goes through on its way to the folder of an entry",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a link on the way to a folder of the PATH is given another target unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const led = [...kept.folders, ...kept.links, ...places, ...(env.agentLinks ?? [])];",
+		"replace": "const led = [...kept.folders, ...places, ...(env.agentLinks ?? [])];",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link on the way to the running pi is given another target unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const led = [...kept.folders, ...kept.links, ...places, ...(env.agentLinks ?? [])];",
+		"replace": "const led = [...kept.folders, ...kept.links, ...places];",
+		"expect": "asks before a symbolic link on the way to the running pi is given another target",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what is written below a link on the way to a folder of the PATH is written into that folder",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const program = written.find((candidate) => kept.folders.some(",
+		"replace": "const program = written.find((candidate) => [...kept.folders, ...kept.links].some(",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what is written below a link on the way to the running pi changes that pi",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const places = env.agentPlaces ?? [];",
+		"replace": "const places = [...(env.agentPlaces ?? []), ...(env.agentLinks ?? [])];",
+		"expect": "asks before a symbolic link on the way to the running pi is given another target",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link moved away under another name of its folder is what it leads to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "? [...transfer.sources, ...entries.sources] : []),",
+		"replace": "? [...transfer.sources] : []),",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link a move writes over under another name of its folder is what it leads to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
+		"replace": "(writtenByACopy === undefined ? [...transfer.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link a copy writes over under another name of its folder is what it leads to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
+		"replace": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false)])",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the package of pi is kept where pi's code sees it, not where a launcher that is the script opens it",
+		"file": "extensions/permissions/index.ts",
+		"find": ", packageDir, ...launchers, ...opened];",
+		"replace": ", packageDir, ...launchers];",
+		"expect": "are asked about by the path the launcher of a work tree opens pi's package by",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the launcher looks for pi beside the script as it was given, not as the kernel reaches it",
+		"file": "extensions/permissions/index.ts",
+		"find": "path.join(path.dirname(path.dirname(realOrSelf(script))), \"node_modules\", packaged)",
+		"replace": "path.join(path.dirname(path.dirname(script)), \"node_modules\", packaged)",
+		"expect": "are asked about by the path the launcher of a work tree opens pi's package by",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the links on the way to the running pi are none the session keeps",
+		"file": "extensions/permissions/index.ts",
+		"find": "links: [...new Set(followed.flatMap(({ links }) => links))],",
+		"replace": "links: [],",
+		"expect": "are asked about by the path the launcher of a work tree opens pi's package by",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a program of the user's own folder of the PATH is a program of the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return !usersOwnFolders(env).includes(folder);",
+		"replace": "return true;",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the rg and the fd of the user are asked about in a session that works from the home directory, with the real extension",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return !usersOwnFolders(env).includes(folder);",
+		"replace": "return true;",
+		"expect": "takes what stands in the user's own folders of the PATH for the user's programs",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the lines of every day are asked about in a session that works from the home directory",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return !usersOwnFolders(env).includes(folder);",
+		"replace": "return true;",
+		"expect": "are judged as before in a session that works from the home directory",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "a folder an entry names in full is one by the path as written alone",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "if (named) fixed.add(spelling);",
+		"replace": "if (named && spelling === path.resolve(folder)) fixed.add(spelling);",
+		"expect": "are told apart by whether the entry names its folder in full",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "the folder an entry outside the home directory leads to there holds no program of the user's own",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "if (named) fixed.add(spelling);",
+		"replace": "if (named && spelling === path.resolve(folder)) fixed.add(spelling);",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder a relative entry stands for holds the user's own programs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "started.own = holders.length === 0 ? [] : programFoldersOf(env).fixed.filter((folder) => holders.some((root) => folder.startsWith(`${root}/`)));",
+		"replace": "started.own = holders.length === 0 ? [] : programFoldersOf(env).folders.filter((folder) => holders.some((root) => folder.startsWith(`${root}/`)));",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH in a project holds the user's own programs once a root holds the home directory",
+		"file": "extensions/permissions/engine.ts",
+		"find": "started.own = holders.length === 0 ? [] : programFoldersOf(env).fixed.filter((folder) => holders.some((root) => folder.startsWith(`${root}/`)));",
+		"replace": "started.own = holders.length === 0 ? [] : programFoldersOf(env).fixed;",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder of the PATH below the root of a project holds the user's own programs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const holders = env.workspaceRoots.filter((root) => homes.some((home) => isOrHolds(root, home)));",
+		"replace": "const holders = env.workspaceRoots;",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the home directory is a root by the path it is given by alone",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const homes = [env.home, physicalPath(env.home)].filter((home) => home !== undefined);",
+		"replace": "const homes = [env.home];",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a root that is the home directory holds it not",
+		"file": "extensions/permissions/paths.ts",
+		"find": "other === place || other.startsWith(",
+		"replace": "other.startsWith(",
+		"expect": "takes a program for the user's own, and for no program of the workspace, where it stands in a folder the PATH names in full",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH under the home of the user names no folder in full",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "[folderOf(entry, from, home), inFull || underAHome]] as const) {",
+		"replace": "[folderOf(entry, from, home), inFull]] as const) {",
+		"expect": "are told apart by whether the entry names its folder in full",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "an entry of the PATH read from the directory a command runs in by a tilde names its folder in full",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "const underAHome = entry.startsWith(\"~\") && !/^~\\+(?:\\/|$)/.test(entry);",
+		"replace": "const underAHome = entry.startsWith(\"~\");",
+		"expect": "are told apart by whether the entry names its folder in full",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a relative entry of the PATH names its folder in full",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "[[folderOf(entry, from), inFull], [",
+		"replace": "[[folderOf(entry, from), true], [",
+		"expect": "are told apart by whether the entry names its folder in full",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a move and a copy are made before the job written behind them takes the folder away",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "takes a move and a copy for ones made behind every command of the line that may take a folder away",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern stands for the names of the moment it is judged, whatever job of the line makes one",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "takes a pattern for the names it may stand for once any command of the line has run",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a redirection reads before the job written behind it makes the folder",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
+		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"expect": "counts such a folder above what a redirection reads, for a line whose commands do not run in the order they are written in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	}
 ]

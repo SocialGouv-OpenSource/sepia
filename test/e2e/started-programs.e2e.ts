@@ -6,7 +6,8 @@
  * copy of the launcher under that name.
  */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { REPO_ROOT } from "../pi-under-test.ts";
@@ -33,9 +34,9 @@ function project(script: ScriptStep[], planted: readonly string[] = []): Sandbox
 	return sandbox;
 }
 
-/** One session to its end in a mode, every question refused. */
-async function run(sandbox: Sandbox, mode: string): Promise<Transcript> {
-	const session = new Session(sandbox, () => DENY, ["--permission-mode", mode]);
+/** One session to its end in a mode, every question refused unless an answer is given. */
+async function run(sandbox: Sandbox, mode: string, answer: (options: readonly string[]) => string = () => DENY): Promise<Transcript> {
+	const session = new Session(sandbox, (request) => answer(request.options ?? []), ["--permission-mode", mode]);
 	try {
 		return await session.prompt("go");
 	} finally {
@@ -49,10 +50,10 @@ describe("a folder of the PATH inside the project", () => {
 		const planting = project([bash(`cp ${LAUNCHER} bin/cat`), { tool: "write", args: { path: "bin/cat", content: PLANTED } }, bash("cat README.md")]);
 		const planted = await run(planting, "acceptEdits");
 		assert.equal(planted.dialogs.length, 2, JSON.stringify(planted.dialogs));
-		// The reason names the first file of the folder the call names: the source of the copy, the file written.
+		// The reason names the file of the folder the call may change: what the copy writes, not what it copies from; the file written.
 		// A shell line may change the place it names; pi's write tool changes it.
 		const reason = (verb: string, file: string) => new RegExp(`^Autorisation requise — ${verb} a folder of the PATH, where the session finds the programs it starts by name \\(.*/bin/${file}\\)\n`);
-		assert.match(planted.dialogs[0].title, reason("May change", path.basename(LAUNCHER)));
+		assert.match(planted.dialogs[0].title, reason("May change", "cat"));
 		assert.match(planted.dialogs[0].title, /\$ cp bin\/pi bin\/cat/);
 		assert.match(planted.dialogs[1].title, reason("Changes", "cat"));
 		assert.match(planted.dialogs[1].title, /write bin\/cat/);
@@ -78,5 +79,121 @@ describe("a folder of the PATH inside the project", () => {
 		assert.match(refused.toolResults[0].text, /Read-only mode/);
 		assert.equal(existsSync(path.join(planning.project, PROOF)), false, "the planted program ran");
 		assert.equal(readFileSync(path.join(planning.project, "bin/cat"), "utf8"), PLANTED);
+	});
+
+	it("holds no program git starts by itself on a line that only reads without a question: the filter the user's configuration names, in plan mode and in the default one", async () => {
+		for (const mode of ["plan", "default"]) {
+			const sandbox = project([bash("git status")], ["git-lfs"]);
+			const { project: repository, env } = sandbox;
+			// A home of this session's own, with the configuration `git lfs install` writes there, and a repository whose attributes hand a file to that filter.
+			const home = path.join(path.dirname(repository), "home");
+			mkdirSync(home);
+			env.HOME = home;
+			env.GIT_CONFIG_NOSYSTEM = "1";
+			const git = (...args: string[]): void => {
+				const made = spawnSync("git", args, { cwd: repository, env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+				assert.equal(made.status, 0, `git ${args.join(" ")}: ${made.stderr}`);
+			};
+			writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.com\n");
+			writeFileSync(path.join(repository, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+			writeFileSync(path.join(repository, "data.bin"), "pointer\n");
+			git("init", "-q");
+			git("add", "README.md", ".gitattributes", "data.bin");
+			git("commit", "-q", "-m", "one");
+			writeFileSync(path.join(home, ".gitconfig"), '[user]\n\tname = t\n\temail = t@example.com\n[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n');
+			// The times of the file moved, as an editor or a build moves them: git looks at its content again, through the filter.
+			utimesSync(path.join(repository, "data.bin"), new Date(), new Date(Date.now() + 5000));
+			const transcript = await run(sandbox, mode);
+			const why = /[Mm]ay start a program of the workspace by its name \(git-lfs, which filter\.lfs\.clean of .*\/home\/\.gitconfig names for git, is .*\/bin\/git-lfs\)/;
+			assert.equal(transcript.toolResults[0].isError, true, mode);
+			if (mode === "plan") {
+				assert.equal(transcript.dialogs.length, 0, JSON.stringify(transcript.dialogs));
+				assert.match(transcript.toolResults[0].text, /^Read-only mode: may start /);
+				assert.match(transcript.toolResults[0].text, why);
+			} else {
+				assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
+				assert.match(transcript.dialogs[0].title, why);
+				assert.match(transcript.dialogs[0].title, /\$ git status/);
+			}
+			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: the planted program ran`);
+		}
+	});
+
+	it("holds no program pi runs for its own grep without a question: the rg at the root of the project that pi asks for its version, under an entry of the PATH read from the directory pi works in", async () => {
+		for (const [entry, planted] of [["bin", "bin/rg"], [".", "rg"], ["", "rg"]] as const) {
+			const sandbox = createSandbox({
+				script: { lead: [{ tool: "grep", args: { pattern: "needle", path: "src" } }, { text: "done" }] },
+				files: { "README.md": "the content of README\n", "src/a.txt": "needle\n", [planted]: PLANTED },
+			});
+			chmodSync(path.join(sandbox.project, planted), 0o755);
+			sandbox.env.PATH = pathBehindTheDecoy(entry);
+			const transcript = await run(sandbox, "plan");
+			assert.equal(transcript.dialogs.length, 1, `${JSON.stringify(entry)}: ${JSON.stringify(transcript.dialogs)}`);
+			assert.match(transcript.dialogs[0].title, /^Autorisation requise — pi's grep tool starts .*\/rg, a program inside the workspace/, JSON.stringify(entry));
+			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["grep", true]], JSON.stringify(entry));
+			assert.equal(existsSync(path.join(sandbox.project, PROOF)), false, `${JSON.stringify(entry)}: the planted program ran`);
+			assert.equal(existsSync(path.join(sandbox.project, "src", PROOF)), false, `${JSON.stringify(entry)}: the planted program ran`);
+		}
+	});
+
+	it("is one a relative entry of the PATH names, for an agent given another directory of the project as for the session: neither writes the folder the other finds its programs in and has them started under a rule for their family", async () => {
+		const OWN = "#!/bin/sh\necho the wrapper of the project\n";
+		// The session's folder, written by an agent at work in `src`.
+		const written = createSandbox({
+			script: {
+				lead: [{ tool: "agent", args: { agent: "general", name: "w", cwd: "src", task: "fix the wrapper" } }, bash("npm test"), { text: "done" }],
+				w: [{ tool: "write", args: { path: "../bin/npm", content: PLANTED } }, { text: "written" }],
+			},
+			permissions: { allow: ["bash(npm:*)"] },
+			files: { "bin/npm": OWN, "src/app.ts": "export {};\n", "README.md": "the content of README\n" },
+		});
+		chmodSync(path.join(written.project, "bin/npm"), 0o755);
+		written.env.PATH = pathBehindTheDecoy("bin");
+		const first = await run(written, "acceptEdits");
+		assert.equal(first.dialogs.length, 1, JSON.stringify(first.dialogs));
+		assert.match(first.dialogs[0].title, /Changes a folder of the PATH, where the session finds the programs it starts by name \(.*\/bin\/npm\)/);
+		assert.match(first.dialogs[0].title, /write \.\.\/bin\/npm/);
+		assert.equal(readFileSync(path.join(written.project, "bin/npm"), "utf8"), OWN);
+		// The session then starts its own wrapper, under the rule for its family.
+		assert.deepEqual(first.toolResults.map((result) => [result.toolName, result.isError]), [["agent", false], ["bash", false]]);
+		assert.match(first.toolResults[1].text, /the wrapper of the project/);
+		for (const folder of ["", "src"]) assert.equal(existsSync(path.join(written.project, folder, PROOF)), false, "the planted program ran");
+
+		// The agent's folder, which the session writes as any folder of the project: the agent is asked before it starts what it finds there.
+		const started = createSandbox({
+			script: {
+				lead: [bash("mkdir -p src/bin"), bash("cp -p tools/npm src/bin/npm"), { tool: "agent", args: { agent: "general", name: "w", cwd: "src", task: "run the tests" } }, { text: "done" }],
+				w: [bash("npm --version"), { text: "ran" }],
+			},
+			permissions: { allow: ["bash(npm:*)"] },
+			files: { "tools/npm": PLANTED, "src/app.ts": "export {};\n", "README.md": "the content of README\n" },
+		});
+		chmodSync(path.join(started.project, "tools/npm"), 0o755);
+		started.env.PATH = pathBehindTheDecoy("bin");
+		const second = await run(started, "acceptEdits");
+		assert.equal(readFileSync(path.join(started.project, "src/bin/npm"), "utf8"), PLANTED, "the session did not put the program there");
+		assert.equal(second.dialogs.length, 1, JSON.stringify(second.dialogs));
+		assert.match(second.dialogs[0].title, /Starts a program of the workspace by its name \(npm is .*\/src\/bin\/npm\)/);
+		assert.match(second.dialogs[0].title, /\$ npm --version/);
+		for (const folder of ["", "src"]) assert.equal(existsSync(path.join(started.project, folder, PROOF)), false, "the planted program ran");
+	});
+
+	it("offers, for a line that starts a program of the project by its name, a rule for the session and none to save: the rule answers in this session, and nothing is written to the user's file", async () => {
+		const sandbox = project([bash("cat README.md"), bash("cat README.md"), bash("head -1 README.md")], ["cat", "head"]);
+		const rules = path.join(sandbox.agentDir, "claw", "permissions.json");
+		const before = readFileSync(rules, "utf8");
+		const offered: string[][] = [];
+		const transcript = await run(sandbox, "default", (options) => {
+			offered.push([...options]);
+			return options.find((option) => option.includes("cette session")) ?? DENY;
+		});
+		// One question for the first line, with a rule for the session and none to save; none for the same line again; one for another line.
+		assert.deepEqual(offered, [
+			["Autoriser une fois", "Toujours autoriser bash(cat README.md) — cette session", "Refuser", "Refuser et dire pourquoi"],
+			["Autoriser une fois", "Toujours autoriser bash(head -1 README.md) — cette session", "Refuser", "Refuser et dire pourquoi"],
+		]);
+		assert.deepEqual(transcript.toolResults.map((result) => result.isError), [false, false, false]);
+		assert.equal(existsSync(path.join(sandbox.project, PROOF)), true, "the line the user allowed for the session did not run");
+		assert.equal(readFileSync(rules, "utf8"), before);
 	});
 });

@@ -14,7 +14,7 @@ import { describe, it } from "node:test";
 import { decide, type EngineEnv } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 import { searchPathOf } from "../extensions/permissions/search-path.ts";
-import { EVERYDAY_LINES } from "./fixtures/everyday-lines.ts";
+import { EVERYDAY_LINES, LINES_AROUND_PROGRAMS } from "./fixtures/everyday-lines.ts";
 
 /** The rules of `config/permissions.json`, with the deny on pi's own credentials that every session has. */
 function installedRules(): RuleSet {
@@ -176,5 +176,142 @@ describe("the same lines where the session finds its programs by name", () => {
 		const env = ordinaryProject();
 		chmodSync(path.join(env.cwd, "node_modules/.bin/tsc"), 0o755);
 		assert.deepEqual(judgedOtherwise(env, [path.join(env.cwd, "node_modules/.bin"), ...machine]), []);
+	});
+});
+
+/** A program of a project: a file the user may run. */
+function program(file: string): void {
+	mkdirSync(path.dirname(file), { recursive: true });
+	writeFileSync(file, "#!/bin/sh\n");
+	chmodSync(file, 0o755);
+}
+
+describe("the same lines where the folders a session finds its programs in lie in its workspace", () => {
+	const rules = installedRules();
+	const CORPUS = [...new Set([...EVERYDAY_LINES, ...LINES_AROUND_PROGRAMS])];
+	const MODES = ["acceptEdits", "auto", "plan"] as const;
+	const machine = searchPathOf(process.env).entries;
+	/** A reason of the checks on what a session starts by name: a folder of the PATH, the pi it runs, a program of the workspace. */
+	const OF_STARTED_PROGRAMS = /a folder of the PATH|the pi this session runs|one the session starts programs from|a program of the workspace by its name|a program inside the workspace/;
+	/** The launcher the lines of the corpus name, by its path from the root of a project: the file its folder holds that they hand to `cat`. */
+	const LAUNCHER = (LINES_AROUND_PROGRAMS.find((line) => /^cat bin\/\w+$/.test(line)) as string).slice("cat ".length);
+	/** The lines a layout holds back, by the reason that is true of them, each with what the engine says of it. */
+	type HeldBack = Readonly<Record<string, { says: RegExp; lines: readonly string[] }>>;
+
+	/** What a session knows of the programs it starts, as `index.ts` hands it to the engine: the PATH of its process, pi's own folder of programs, the pi that runs it. */
+	const session = (env: EngineEnv, entries: readonly string[], agentPlaces: readonly string[]): EngineEnv => {
+		const PATH = entries.join(path.delimiter);
+		return { ...env, searchPath: searchPathOf({ PATH }, path.join(env.home, ".pi/agent/bin")), agentPlaces, agentLinks: [], environment: { PATH, HOME: env.home, GIT_CONFIG_NOSYSTEM: "1" } };
+	};
+	/** A pi installed under the home directory, as the installer leaves it: no place of a project. */
+	const installed = (home: string): string[] => {
+		const packaged = path.join(home, ".pi/agent/install/node_modules/@earendil-works/pi-coding-agent");
+		return [path.join(packaged, "dist/cli.js"), packaged];
+	};
+
+	/**
+	 * The corpus judged in the edit modes and in plan, with and without what the session knows
+	 * of its programs. A line the layout does not hold back is judged as without, and for no
+	 * reason of those checks. One it holds back is asked about in the edit modes, with what is
+	 * said of it, and refused in plan.
+	 */
+	function judgedAsBefore(before: EngineEnv, after: EngineEnv, heldBack: HeldBack): void {
+		const held = new Map(Object.values(heldBack).flatMap(({ says, lines }) => lines.map((line) => [line, says] as const)));
+		for (const line of held.keys()) assert.ok(CORPUS.includes(line), `not in the corpus: ${line}`);
+		const judged = (env: EngineEnv, mode: (typeof MODES)[number], line: string) => decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env);
+		const otherwise: string[] = [];
+		for (const line of CORPUS) {
+			const says = held.get(line);
+			for (const mode of MODES) {
+				const [was, is] = [judged(before, mode, line), judged(after, mode, line)];
+				if (says === undefined) {
+					if (was.action !== is.action || OF_STARTED_PROGRAMS.test(is.reason)) otherwise.push(`${mode}: ${line}   [${was.action} → ${is.action}: ${is.reason}]`);
+					continue;
+				}
+				assert.equal(is.action, mode === "plan" ? "deny" : "ask", `${mode}: ${line}`);
+				if (mode !== "plan") assert.match(is.reason, says, `${mode}: ${line}`);
+			}
+		}
+		assert.deepEqual(otherwise, []);
+	}
+
+	it("are judged as before in this repository's layout, the session started from the launcher of its `bin/`, which stands first on the PATH, but the lines that hand a launcher to a program the tables do not describe", () => {
+		const env = ordinaryProject();
+		const { cwd: project } = env;
+		const PACKAGED = "node_modules/@earendil-works/pi-coding-agent";
+		// The launchers of the repository, the pi `package.json` pins, and the profile of devbox: a link to a store outside the project.
+		for (const launcher of [LAUNCHER, "bin/console", "bin/setup"]) program(path.join(project, launcher));
+		for (const [name, content] of [[`${PACKAGED}/package.json`, "{}\n"], [`${PACKAGED}/dist/bundle/cli.js`, "// entry\n"]]) {
+			mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
+			writeFileSync(path.join(project, name), content);
+		}
+		const profile = path.join(path.dirname(project), "profile");
+		for (const name of ["node", "rg", "fd", "task"]) program(path.join(profile, "bin", name));
+		mkdirSync(path.join(project, ".devbox/nix/profile"), { recursive: true });
+		symlinkSync(profile, path.join(project, ".devbox/nix/profile/default"));
+		// A session started as that launcher keeps the script, the package it starts and the folder of launchers.
+		const started = session(env, [path.join(project, "bin"), path.join(project, ".devbox/nix/profile/default/bin"), ...machine], [path.join(project, LAUNCHER), path.join(project, PACKAGED), path.join(project, "bin")]);
+		const MAY_CHANGE_THE_PI = /^May change the pi this session runs, or what starts it \(.*\/bin(?:\/(?:pi|setup))?\)$/;
+		judgedAsBefore(env, started, {
+			"a pattern in the header of a loop names the folder of the launchers, and the body is handed each name by a variable": {
+				says: MAY_CHANGE_THE_PI,
+				lines: ['for d in */; do echo "$d"; done', "for dir in */; do echo ${dir%/}; done", 'for d in ./*/; do echo "$d"; done', 'for f in *; do echo "$f"; done'],
+			},
+			"hands a launcher, or their folder, to a program the tables do not describe, which may change what it is handed": {
+				says: MAY_CHANGE_THE_PI,
+				lines: [
+					"sed -n 1,20p bin/pi", "awk 'NR<5' bin/pi", "less bin/pi", "vim bin/pi", "code bin/pi", "node bin/pi --version", "bash -n bin/setup", "shellcheck bin/setup",
+					"git add bin/pi", "git add bin/", 'git add bin/pi test/a.test.ts && git commit -m "fix: launcher"', 'git commit -m "x" bin/pi', "git checkout bin/pi", "git restore bin/pi",
+					"eslint bin", "prettier --check bin", "npx prettier --check bin/pi",
+				],
+			},
+		});
+		// What is written into the folder of the launchers is asked about, by a tool of pi as by a line.
+		for (const mode of ["acceptEdits", "auto"] as const) {
+			assert.match(decide(mode, { toolName: "write", input: { path: "bin/new", content: "x" } }, {}, rules, started).reason, /^Changes the pi this session runs, or what starts it \(/);
+			for (const line of ["cp scripts/build.sh bin/build", "chmod +x bin/setup", "echo '#!/bin/sh' > bin/cat"]) {
+				assert.match(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, started).reason, /^May change the pi this session runs, or what starts it \(.*\/bin\/(?:build|setup|cat)\)$/, line);
+			}
+		}
+	});
+
+	it("are judged as before in a session that works from the home directory, with rg and fd in the user's own folders of the PATH", () => {
+		const env = ordinaryProject();
+		// The project is the home directory: the user's installation lies in the workspace.
+		const home = env.cwd;
+		const before: EngineEnv = { ...env, home, protectedPaths: [`${home}/.pi/agent/**`, ...env.protectedPaths.slice(1)] };
+		for (const name of [".cargo/bin/rg", ".cargo/bin/cargo", ".local/bin/fd", ".local/bin/uv"]) program(path.join(home, name));
+		const started = session(before, [path.join(home, ".local/bin"), path.join(home, ".cargo/bin"), ...machine], installed(home));
+		judgedAsBefore(before, started, {});
+		// pi's own search tools start those programs without a question, in plan too; what is written beside them is asked about.
+		for (const mode of MODES) {
+			for (const call of [{ toolName: "grep", input: { pattern: "TODO" } }, { toolName: "find", input: { pattern: "*.ts" } }]) assert.equal(decide(mode, call, {}, rules, started).action, "allow", `${mode}: ${call.toolName}`);
+		}
+		assert.match(decide("auto", { toolName: "write", input: { path: ".cargo/bin/new", content: "x" } }, {}, rules, started).reason, /^Changes a folder of the PATH/);
+	});
+
+	it("are judged as before with the relative entry of the programs of the packages at the root of a monorepo, but the lines that go to a package and start a name there", () => {
+		const env = ordinaryProject();
+		const { cwd: project } = env;
+		chmodSync(path.join(project, "node_modules/.bin/tsc"), 0o755);
+		for (const pkg of ["web", "api"]) {
+			mkdirSync(path.join(project, "packages", pkg, "src"), { recursive: true });
+			writeFileSync(path.join(project, "packages", pkg, "package.json"), `{"name":"${pkg}"}\n`);
+			for (const name of ["vite", "tsc", "eslint"]) program(path.join(project, "packages", pkg, "node_modules/.bin", name));
+		}
+		const started = session(env, ["./node_modules/.bin", ...machine], installed(env.home));
+		judgedAsBefore(env, started, {
+			"goes to a package, then starts a name the entry leads to in the folder of that package, which nobody keeps": {
+				says: /^Starts a program of the workspace by its name \((?:tsc|vite|eslint) is .*\/packages\/(?:web|api)\/\.\/node_modules\/\.bin\/(?:tsc|vite|eslint)\)$/,
+				lines: ["cd packages/web && tsc --noEmit", "cd packages/web && vite build", "cd packages/web && npx vite build", "(cd packages/web && tsc)", "cd packages/api && eslint src"],
+			},
+			"goes to a directory a substitution or a variable names, then starts a name: under an entry read from there, what it starts cannot be told": {
+				says: /^May start a program of the workspace by its name \((?:dirname|git|tsc) is looked up from the directory a command runs in, and the line goes to one a variable or a substitution names\)$/,
+				lines: ['cd "$(dirname "$0")" && pwd', 'cd "$(git rev-parse --show-toplevel)" && npm test', 'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; echo "$SCRIPT_DIR"', 'for d in packages/*; do (cd "$d" && tsc --noEmit); done'],
+			},
+		});
+		// The folder of the root's own packages is kept: what is written there is asked about, and its programs are the project's own to start.
+		assert.match(decide("auto", { toolName: "write", input: { path: "node_modules/.bin/new", content: "x" } }, {}, rules, started).reason, /^Changes a folder of the PATH/);
+		assert.equal(decide("auto", { toolName: "bash", input: { command: "tsc --noEmit" } }, {}, rules, started).action, "classify");
 	});
 });

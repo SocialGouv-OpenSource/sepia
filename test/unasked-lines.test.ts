@@ -442,7 +442,7 @@ describe("git's own configuration", () => {
 		for (const command of ["git config core.fsmonitor x", "git -c alias.c=config c core.fsmonitor x", "/usr/lib/git-core/git-config core.hooksPath hooks-x"]) {
 			const decision = judge("auto", command);
 			assert.equal(decision.action, "ask", command);
-			assert.match(decision.reason, /Changes the agent's own configuration/);
+			assert.match(decision.reason, /^May change the agent's own configuration \(.*\/\.git\/config\)$/);
 		}
 		assert.doesNotMatch(judge("auto", "git add config").reason, /own configuration/);
 	});

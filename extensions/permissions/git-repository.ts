@@ -22,9 +22,12 @@
  * and `..` is taken after them, never off the text. git is another process: a step through
  * /proc leads each process to a place of its own (its directory, what it has open), so a path
  * that takes one is a place this cannot name, and the repository is then asked about.
- * The configuration of the user and of the system is the user's own and is not read here.
- * What it makes git start is the user's too: the filter of Git LFS starts git-lfs on a line
- * that only reads, and git-lfs reads the `lfs` keys of the repository.
+ * The configuration of the user and of the system is the user's own and is not read here:
+ * what it names for git to start is the user's choice. The filter of Git LFS starts git-lfs
+ * on a line that only reads, and git-lfs reads the `lfs` keys of the repository. Where such a
+ * name leads is not the user's choice: git finds it through the PATH it inherits, where a
+ * folder of the workspace may stand. `started-by-itself.ts` reads the words of that
+ * configuration, and the engine looks each up as git does.
  */
 import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import * as os from "node:os";
@@ -267,9 +270,20 @@ function mayBeEntered(place: string): boolean {
 	}
 }
 
+/**
+ * A text without the line ends that close it, which is how git takes the path a file of a
+ * repository holds. Each character is looked at once: such a file may be a megabyte of line
+ * ends in front of a word.
+ */
+function withoutClosingLineEnds(text: string): string {
+	let end = text.length;
+	while (end > 0 && (text[end - 1] === "\n" || text[end - 1] === "\r")) end--;
+	return text.slice(0, end);
+}
+
 /** The path a `commondir` file holds, as git takes it: the text but for the line ends that close the file. A blank is part of the name. */
 function sharedDirectoryIn(text: string | undefined): string | undefined {
-	return text?.replace(/[\r\n]+$/, "");
+	return text === undefined ? undefined : withoutClosingLineEnds(text);
 }
 
 /** git's own test of a git directory: a valid HEAD, and directories of objects and of refs under the directory it shares. */
@@ -315,7 +329,7 @@ export function discover(directory: string): { gitDirectory: string; top: string
 			// git takes for the path everything after the prefix but the line ends that close the file.
 			const text = textOf(dot);
 			if (text === undefined || !text.startsWith(POINTER)) return "unknown";
-			const pointer = text.slice(POINTER.length).replace(/[\r\n]+$/, "");
+			const pointer = withoutClosingLineEnds(text.slice(POINTER.length));
 			if (pointer === "" || pointer.includes("\ufffd")) return "unknown";
 			// The path goes to the kernel as it stands: `..` after a link leads where the link does.
 			try {
@@ -364,7 +378,7 @@ function insideOneOf(place: string, folders: readonly string[]): boolean {
 function registersTheWorkTree(gitDirectory: string, top: string): boolean {
 	const file = `${gitDirectory}/gitdir`;
 	if (kind(file) !== "file") return false;
-	const named = textOf(file)?.replace(/[\r\n]+$/, "");
+	const named = sharedDirectoryIn(textOf(file));
 	if (named === undefined || named === "" || path.basename(named) !== ".git") return false;
 	return samePlace(path.dirname(from(gitDirectory, named)), top);
 }
@@ -416,8 +430,21 @@ export function isInertConfig(text: string): boolean {
 	return typeof places !== "string" && places.workTree === undefined;
 }
 
-/** A line of a configuration without the blanks git takes off its ends: a space, a tab, a carriage return. Any other blank is a character of the line. */
-const withoutGitBlanks = (line: string): string => line.replace(/^[ \t\r]+|[ \t\r]+$/g, "");
+/** Whether a character is one of the blanks git takes off the ends of a line of a configuration: a space, a tab, a carriage return. */
+const isGitBlank = (character: string): boolean => character === " " || character === "\t" || character === "\r";
+
+/**
+ * A line of a configuration without the blanks git takes off its ends. Any other blank is a
+ * character of the line. Each character is looked at once: a line may be a megabyte of blanks
+ * between two words.
+ */
+export function withoutGitBlanks(line: string): string {
+	let start = 0;
+	let end = line.length;
+	while (start < end && isGitBlank(line[start])) start++;
+	while (end > start && isGitBlank(line[end - 1])) end--;
+	return line.slice(start, end);
+}
 
 /** A path whose tilde git replaces by the home: `~` alone and `~/…`. Any other path is as written. */
 const inTheHome = (named: string, home: string): string => (named === "~" ? home : named.startsWith("~/") ? path.join(home, named.slice(2)) : named);

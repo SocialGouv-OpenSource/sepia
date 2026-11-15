@@ -4,9 +4,10 @@
  * its choices under what it asks to approve, is only seen on a screen.
  */
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { pathBehindTheDecoy } from "./harness.ts";
 import { type DialogOnScreen, dialogOn, startTerminal, type Terminal } from "./terminal.ts";
 
 const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
@@ -46,6 +47,29 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 			assert.deepEqual(shown[0].choices.slice(0, 1), ["Autoriser une fois"]);
 			assert.deepEqual(shown[0].choices.slice(-2), ["Refuser", "Refuser et dire pourquoi"]);
 			assert.ok(await created(terminal, "short.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("offers a rule for the session and none to save where the line starts a program of the project by its name", async () => {
+		const terminal = await startTerminal({
+			script: { lead: [{ tool: "bash", args: { command: "cat README.md" } }, { text: "done" }] },
+			files: { "README.md": "readme\n", "bin/cat": "#!/bin/sh\necho started > started-by-its-name.txt\n" },
+			// The folder of the project stands in front of the machine's on the PATH of the session, and holds a program under the name of one of them.
+			prepare: (sandbox) => {
+				chmodSync(path.join(sandbox.project, "bin/cat"), 0o755);
+				sandbox.env.PATH = pathBehindTheDecoy(path.join(sandbox.project, "bin"));
+			},
+			columns: 80,
+			rows: 24,
+		});
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.match(shown[0].title, /^Autorisation requise — Starts a program of the workspace by its name/);
+			assert.deepEqual(shown[shown.length - 1].choices, ["Autoriser une fois", "Toujours autoriser bash(cat README.md) — cette session", "Refuser", "Refuser et dire pourquoi"]);
+			// Allowed once, the line runs: the program of the project under that name.
+			assert.ok(await created(terminal, "started-by-its-name.txt"));
 		} finally {
 			terminal.close();
 		}
@@ -92,7 +116,7 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 			assert.ok(shown.length > 1, `${shown.length} page(s)`);
 			const text = packed(shown.flatMap((dialog) => dialog.text).join(""));
 			assert.ok(text.includes(packed(make("tall-reason.txt"))), JSON.stringify(shown, undefined, 1));
-			assert.ok(text.includes("Changestheagent'sownconfiguration"), JSON.stringify(shown, undefined, 1));
+			assert.ok(text.includes("Maychangetheagent'sownconfiguration"), JSON.stringify(shown, undefined, 1));
 			assert.ok(await created(terminal, "tall-reason.txt"));
 		} finally {
 			terminal.close();

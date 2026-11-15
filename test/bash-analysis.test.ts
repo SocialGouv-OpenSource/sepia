@@ -1,6 +1,23 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
-import { analyzeBash, commandForms, directorySearch, isFileCommand, isReadOnlyInvocation, pathArguments, possibleCommands, transferRoles, UNKNOWN_GIT_SUBCOMMAND } from "../extensions/permissions/bash-analysis.ts";
+import {
+	analyzeBash,
+	commandForms,
+	copyDestination,
+	directorySearch,
+	isFileCommand,
+	isReadOnlyInvocation,
+	linkOperands,
+	pathArguments,
+	possibleCommands,
+	transferRoles,
+	UNKNOWN_GIT_SUBCOMMAND,
+	withItsScripts,
+} from "../extensions/permissions/bash-analysis.ts";
 
 const words = (command: string): string[] => {
 	const { segments } = analyzeBash(command);
@@ -50,6 +67,189 @@ describe("analyzeBash", () => {
 
 	it("does not expand inside single quotes", () => {
 		assert.deepEqual(analyzeBash("echo '$HOME `x` $(y)'").opaque, []);
+	});
+});
+
+describe("the order a line runs its commands in", () => {
+	const IN_ORDER = [
+		"rm -rf later && ln -s stash later",
+		"a; b | c || d",
+		"if a; then b; elif c; then d; else e; fi",
+		"case $x in a) b;; c|d) e;; esac",
+		"( a; b ); c",
+		"{ a; b; }; c",
+		"echo $(a; b) `c`",
+		"a 2>&1 | b",
+		"a &> log; a >& log; a 2>&1; a >&2; a <&0",
+		"a && b || c",
+		"x=1 a",
+		"echo for while until select function coproc",
+		"echo 'f() { a; }' '&' \\& \"<(a)\"",
+		"[[ a && b ]] && c",
+		"time ( a )",
+		"! ( a )",
+		"if ( a ); then ( b ); fi",
+		"a=(b c); d",
+		"echo $((1 + 2)) $(( $(a) * 2 ))",
+		"cat <<EOF\nfor a & b\nEOF",
+		"bash -c 'a; b'",
+	];
+	const NOT_IN_ORDER = [
+		"for i in 1 2; do a; done",
+		"for i; do a; done",
+		"for ((i = 0; i < 3; i++)); do a; done",
+		"select x in a b; do c; done",
+		"while a; do b; done",
+		"until a; do b; done",
+		"if a; then while b; do c; done; fi",
+		"{ until a; do b; done; }",
+		"echo $(for i in 1; do a; done)",
+		"a && while b; do c; done",
+		"! while a; do b; done",
+		"f() { a; }; f",
+		"f () { a; }",
+		"function f { a; }",
+		"function f() { a; }",
+		"a & b",
+		"a &",
+		"a &\nb",
+		"coproc a",
+		"coproc NAME { a; }",
+		"a > >(b)",
+		"cat <(a)",
+		"cat <<EOF\n$(while a; do b; done)\nEOF",
+		"bash -c 'while a; do b; done'",
+		"sh <<'EOF'\na & b\nEOF",
+	];
+
+	it("is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch", () => {
+		for (const line of IN_ORDER) assert.equal(withItsScripts(analyzeBash(line)).unordered, false, line);
+	});
+
+	it("is not that order for a loop, a function, a job in the background, a coprocess and a process substitution, on the line or in a script it hands a shell", () => {
+		for (const line of NOT_IN_ORDER) assert.equal(withItsScripts(analyzeBash(line)).unordered, true, line);
+	});
+
+	it("says of a line whether it defines a function: a name followed by parentheses, or the reserved word", () => {
+		for (const line of ["f() { a; }; f", "f () { a; }", "cat() { tee \"$1\"; }; cat x", "function f { a; }", "function f() { a; }", "a; g() ( b )", "bash -c 'f() { a; }; f'", "cat <<EOF\n$(f() { a; }; f)\nEOF"]) {
+			assert.equal(withItsScripts(analyzeBash(line)).definesFunction, true, line);
+		}
+		for (const line of [...IN_ORDER, "for i in 1 2; do ( a ); done", "while ( a ); do b; done", "a & ( b )", "coproc ( a )", "cat <(a) >(b)", "echo function"]) {
+			assert.equal(withItsScripts(analyzeBash(line)).definesFunction, false, line);
+		}
+		// A parenthesis behind a word of a command is read as one of a definition whatever it is: an extended pattern too, and a line bash refuses.
+		for (const line of ["shopt -s extglob; ls !(*.test).ts", "ls *.@(ts|js)", "echo (a)"]) assert.equal(analyzeBash(line).definesFunction, true, line);
+	});
+});
+
+describe("what bash works a number out of", () => {
+	it("holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies, whatever else stands there", () => {
+		for (const line of [
+			"n=$(( $(ls | wc -l) * 2 )); echo $n",
+			'echo "$(( $(nproc) * 2 ))"',
+			"echo $(( `nproc` * 2 ))",
+			'echo $(( "$(nproc)" * 2 ))',
+			"(( $(ls | wc -l) * 2 > 5 )) && echo big",
+			"echo $(( ( $(nproc) + 1 ) * 2 ))",
+			"echo $(( ( $(nproc) * 2 ) + 1 ))",
+			"echo $(( x=($(nproc) * 2) ))",
+			"echo $(( ${#files[@]} * $(nproc) ))",
+			"echo $((echo *))",
+			"for (( i = $(nproc) * 2; i > 0; i-- )); do :; done",
+		]) {
+			assert.deepEqual(analyzeBash(line).globWords, [], line);
+		}
+		// A substitution inside it is a list of commands, whose words bash expands as anywhere.
+		assert.deepEqual(analyzeBash("echo $(( $(ls *.c | wc -l) * 2 ))").globWords, ["*.c"]);
+		assert.deepEqual(analyzeBash("(( $(cat *.count) * 2 > 5 ))").globWords, ["*.count"]);
+		// Where the two parentheses that close it do not follow each other, bash runs what stands there as commands.
+		for (const line of ["echo $((echo *) ; (echo x))", "echo $( (echo *) )", "((echo *) ; (echo x))", "( (echo *) )", "echo $((echo *) )"]) assert.deepEqual(analyzeBash(line).globWords, ["*"], line);
+	});
+
+	it("is what each bash expands no pattern in, on every line that holds a star among four pieces behind `$((`: a word bash expands is one the analysis lists", () => {
+		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-arithmetic-"));
+		// The one file a star stands for there: bash prints its name where it expands one.
+		writeFileSync(path.join(directory, "EXPANDED"), "");
+		// A quoted number is one for bash, and makes the expression one the analysis reads word by word.
+		const PIECES = ["*", " ", "2", '"2"', "(", ")", ";", "echo "];
+		const contents: string[] = [];
+		const extend = (prefix: string, left: number): void => {
+			contents.push(prefix);
+			if (left > 0) for (const piece of PIECES) extend(prefix + piece, left - 1);
+		};
+		extend("", 4);
+		const lines = contents.filter((content) => content.includes("*")).flatMap((content) => [`echo $((${content}))`, `echo $((${content}) )`]);
+		const quoted = (line: string): string => `'${line.replaceAll("'", "'\\''")}'`;
+		// Each line is read by an `eval` of its own: one bash refuses stops no other. The mark behind it says where its output ends.
+		const script = lines.map((line) => `eval ${quoted(line)} 2>/dev/null </dev/null; echo "<end>"`).join("\n");
+		let compared = 0;
+		let expandedSomewhere = 0;
+		for (const shell of ["bash", "/bin/bash"]) {
+			const run = spawnSync(shell, ["--norc", "--noprofile"], { input: script, encoding: "utf8", cwd: directory, env: { PATH: process.env.PATH ?? "", LC_ALL: "C" }, maxBuffer: 64 * 1024 * 1024 });
+			if (run.error) continue;
+			const outputs = run.stdout.split("<end>\n");
+			assert.equal(outputs.length, lines.length + 1, `${shell} did not run every line`);
+			lines.forEach((line, index) => {
+				compared++;
+				if (!outputs[index].includes("EXPANDED")) return;
+				expandedSomewhere++;
+				assert.ok(analyzeBash(line).globWords.some((word) => word.includes("*")), `${shell} expands the star in: ${line}`);
+			});
+		}
+		assert.ok(compared >= lines.length, "no bash to compare with");
+		assert.ok(expandedSomewhere > 50, `bash expanded the star on ${expandedSomewhere} lines only: the comparison holds nothing`);
+		// And the lines bash works a number out of are ones the analysis marks no pattern in.
+		const unmarked = lines.filter((line) => analyzeBash(line).globWords.length === 0);
+		for (const line of ["echo $((2 *2))", 'echo $(("2"*2))', 'echo $(("2" *"2"))', 'echo $((("2")*))', "echo $((echo *))"]) assert.ok(unmarked.includes(line), `a multiplication is marked as a pattern: ${line}`);
+	});
+});
+
+describe("the operands of a copy and of a link, as the program reads them", () => {
+	it("names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar", () => {
+		const cases: [string, string | undefined][] = [
+			["cp a b", "b"],
+			["cp a b c", "c"],
+			["cp -r a b", "b"],
+			["cp -t dir a b", "dir"],
+			["cp --target-directory=dir a", "dir"],
+			["cp -L a b", "b"],
+			["cp -RL a b", "b"],
+			["cp -rH a b c", "c"],
+			["cp --dereference a b", "b"],
+			["cp -Lt dir a", "dir"],
+			["cp -- -a b", "b"],
+			["cp a", undefined],
+			["cp -t d1 -t d2 a", undefined],
+			["cp --backup a b", undefined],
+			["cp -b a b", undefined],
+			["cp --deref a b", undefined],
+			["cp -S .bak a b", undefined],
+			["mv a b", undefined],
+			["env cp a b", undefined],
+			["/bin/cp a b", undefined],
+		];
+		for (const [line, destination] of cases) assert.equal(copyDestination(line.split(" ")), destination, line);
+		// The grammar of the file commands itself holds no option that follows a link.
+		assert.equal(transferRoles(["cp", "-L", "a", "b"]), undefined);
+		assert.equal(isFileCommand(["cp", "-L", "a", "b"]), false);
+	});
+
+	it("reads the operands of an ln, the directory it is told to make its links in, and what kind of link it makes", () => {
+		const cases: [string, ReturnType<typeof linkOperands>][] = [
+			["ln -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
+			["ln a", { operands: ["a"], directory: undefined, symbolic: false, relative: false }],
+			["ln -sf a", { operands: ["a"], directory: undefined, symbolic: true, relative: false }],
+			["ln -sfn a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
+			["ln -st dir a b", { operands: ["a", "b"], directory: "dir", symbolic: true, relative: false }],
+			["ln -s a -t dir", { operands: ["a"], directory: "dir", symbolic: true, relative: false }],
+			["ln --symbolic --target-directory=dir a", { operands: ["a"], directory: "dir", symbolic: true, relative: false }],
+			["ln -sr a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: true }],
+			["ln -S .bak -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
+			["ln -s -- -a b", { operands: ["-a", "b"], directory: undefined, symbolic: true, relative: false }],
+			["sudo ln -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
+			["cp -s a b", undefined],
+		];
+		for (const [line, read] of cases) assert.deepEqual(linkOperands(line.split(" ")), read, line);
 	});
 });
 

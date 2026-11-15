@@ -184,6 +184,56 @@ describe("a repository whose own configuration makes git run a program", () => {
 		assert.ok(compared > 100, `${compared} configurations compared with git`);
 	});
 
+	it("reads a line of blanks in a time that grows as the line does: a configuration is a megabyte at most, and a line of it may be all of that", () => {
+		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		const cost = (blanks: number): number => {
+			// Blanks between two words of a value, in front of a key, and behind a header: none is at an end of its line.
+			const text = `[core]${" ".repeat(blanks)}; a comment\n\tbare = a${" \t".repeat(blanks / 2)}b\n[user]\n\tname = x${"\t".repeat(blanks)}y\n`;
+			const started = used();
+			assert.equal(isInertConfig(text), true);
+			return used() - started;
+		};
+		const small = cost(20_000);
+		const large = cost(80_000);
+		assert.ok(large < 200, `${Math.round(large)} ms for lines of 80 000 blanks`);
+		assert.ok(large < small * 12 + 40, `${Math.round(small)} ms for 20 000 blanks, ${Math.round(large)} ms for 80 000`);
+	});
+
+	it("reads the line ends that close a path a repository names in a time that grows as they do: a file named .git, the directory a work tree shares, the work tree a git directory names", () => {
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		// A work tree git added: its `.git` is a file that points to a folder of the repository, which names the directory it shares and the work tree.
+		const dir = project();
+		const tree = path.join(dir, "..", "tree");
+		git(dir, "worktree", "add", "-q", tree, "-b", "tree");
+		const kept = path.join(dir, ".git/worktrees/tree");
+		const files: [string, string][] = [[path.join(tree, ".git"), `gitdir: ${kept}`], [path.join(kept, "commondir"), "../.."], [path.join(kept, "gitdir"), path.join(tree, ".git")]];
+		assert.equal(whatGitMayRun(tree), undefined);
+		for (const [file, text] of files) {
+			const cost = (ends: number): number => {
+				// Line ends by the thousand, and a word behind them: none of them closes the file.
+				writeFileSync(file, `${text}${"\n".repeat(ends)}x\n`);
+				const started = used();
+				assert.notEqual(whatGitMayRun(tree), undefined, file);
+				return used() - started;
+			};
+			const small = cost(20_000);
+			const large = cost(80_000);
+			assert.ok(large < 300, `${file}: ${Math.round(large)} ms for 80 000 line ends`);
+			assert.ok(large < small * 12 + 40, `${file}: ${Math.round(small)} ms for 20 000 line ends, ${Math.round(large)} ms for 80 000`);
+			writeFileSync(file, `${text}\n`);
+			assert.equal(whatGitMayRun(tree), undefined, file);
+		}
+	});
+
 	it("leaves an ordinary configuration alone", () => {
 		const ordinary = [
 			"[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n\tignorecase = true\n\tprecomposeunicode = true",

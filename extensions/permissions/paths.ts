@@ -65,7 +65,7 @@ export function readPath(value: string, cwd: string, home: string): string {
 }
 
 /** The account pi runs under, whose home `~name` names when the name is its own. */
-function ownAccount(): { username: string; homedir: string } | undefined {
+export function ownAccount(): { username: string; homedir: string } | undefined {
 	try {
 		return os.userInfo();
 	} catch {
@@ -104,12 +104,21 @@ export function leftToItsOpener(absolute: string, opener: Opener = {}): { direct
 	return placeOf(absolute, opener).left;
 }
 
-/** A path followed for its opener, in one walk: the place it reaches, and what it leaves to that opener. */
-export function placeOf(absolute: string, opener: Opener = {}): { physical: string | undefined; left: { directory: string } | "descriptor" | undefined } {
-	const noted: Noted = {};
+/**
+ * A path followed for its opener, in one walk: the place it reaches, what it leaves to that
+ * opener, and every symbolic link the kernel goes through on the way, each as the entry it is
+ * (the folder reached so far and the name of the link). Another link put at one of those
+ * entries leads the same path elsewhere.
+ */
+export function placeOf(absolute: string, opener: Opener = {}): { physical: string | undefined; left: { directory: string } | "descriptor" | undefined; links: string[] } {
+	const links: string[] = [];
+	const noted: Noted = { links };
 	const physical = follow(absolute, opener, noted);
-	return { physical, left: noted.left };
+	return { physical, left: noted.left, links };
 }
+
+/** Whether a place is another one or a folder above it, by the text of both paths. */
+export const isOrHolds = (place: string, other: string): boolean => other === place || other.startsWith(place === path.sep ? path.sep : `${place}${path.sep}`);
 
 /**
  * Whether what follows an entry of a process in /proc goes on below a place only that process
@@ -182,6 +191,8 @@ interface Noted {
 	fromThere?: string;
 	/** What only the opener knows of it: see `leftToItsOpener`. */
 	left?: { directory: string } | "descriptor";
+	/** Where the symbolic links met are written down, when they are asked for: see `placeOf`. */
+	links?: string[];
 }
 
 /**
@@ -239,6 +250,7 @@ function follow(absolute: string, opener: Opener, noted: Noted = {}): string | u
 			reached = candidate;
 			continue;
 		}
+		noted.links?.push(candidate);
 		if (++hops > MAX_LINK_HOPS) return undefined;
 		const target = readlinkSync(candidate);
 		if (path.isAbsolute(target)) reached = path.sep;

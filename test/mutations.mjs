@@ -59,8 +59,8 @@ export const mutations = [
 	{
 		name: "plan mode lets allow rules through",
 		file: engine,
-		find: `	if (mode === "plan" && mutating) return planRefusal;`,
-		replace: `	if (mode === "plan" && mutating && !findMatchingRule(rules.allow, call, env, "allow")) return planRefusal;`,
+		find: `	if (mode === "plan" && (mutating || started !== undefined)) return refused;`,
+		replace: `	if (mode === "plan" && (mutating || started !== undefined) && !findMatchingRule(rules.allow, call, env, "allow")) return refused;`,
 		expect: "do not override plan mode",
 	},
 	{

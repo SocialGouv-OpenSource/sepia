@@ -34,10 +34,15 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const quoted = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`;
 
-/** Start pi on a terminal of this size, in a sandbox of its own, and wait for its prompt. */
-export async function startTerminal(options: SandboxOptions & { columns: number; rows: number }): Promise<Terminal> {
+/**
+ * Start pi on a terminal of this size, in a sandbox of its own, and wait for its prompt.
+ * `prepare` is given the sandbox before pi starts in it: the files of the project and the
+ * environment of the session are then the test's to change.
+ */
+export async function startTerminal(options: SandboxOptions & { columns: number; rows: number; prepare?: (sandbox: Sandbox) => void }): Promise<Terminal> {
 	if (spawnSync("tmux", ["-V"], { stdio: "ignore" }).status !== 0) throw new Error("tmux is needed to read what pi's terminal shows, and it is not installed.");
 	const sandbox = createSandbox(options);
+	options.prepare?.(sandbox);
 	const root = path.dirname(sandbox.project);
 	// Without a file of key bindings pi warns on screen about the one pi-claw moves.
 	writeFileSync(path.join(sandbox.agentDir, "keybindings.json"), "{}");

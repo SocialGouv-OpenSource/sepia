@@ -62,8 +62,23 @@ export interface BashAnalysis {
 	 * its command ends; the line nests deeper, or has bash look further ahead, than this follows.
 	 */
 	uncertain: boolean;
+	/**
+	 * The commands of the line do not run once each, in the order they are written in: it holds
+	 * a loop (`for`, `select`, `while`, `until`), defines a function, or runs commands at the same
+	 * time as others (a job in the background, a coprocess, a process substitution). Any of its
+	 * commands may then run behind any other, itself included.
+	 */
+	unordered: boolean;
+	/** The line defines a function: a command of the line may be that function, whatever program goes by its name. */
+	definesFunction: boolean;
 	/** The line hands a shell a script, nested deeper than this reads: what that script names is not known. */
 	unreadScripts?: boolean;
+	/**
+	 * For each segment, whether it is a command of a text some program may run and no shell is
+	 * handed for certain: the value of a variable such a program reads, a setting git is given.
+	 * Not set for a line read without its scripts: every segment is then a command of the line.
+	 */
+	mayNotRun?: boolean[];
 }
 
 /** Where bash ends a word. Only these: a no-break space or a carriage return is part of the word. */
@@ -157,6 +172,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	const processes: number[] = [];
 	const arrays: string[][] = [];
 	let uncertain = false;
+	let unordered = false;
+	let definesFunction = false;
 	/** How many characters were read ahead of the place the line is read at, to find where a `((` ends. */
 	let ahead = 0;
 	let unreadScripts = false;
@@ -246,20 +263,18 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	) & {
 		/** How bash finds the end of what is read while this frame is the innermost: see `counted`. */
 		under: "substitution" | "arithmetic" | undefined;
+		/**
+		 * bash works a number out of what is read while this frame is the innermost: an arithmetic
+		 * command, or what `$((` opens where the second of the two parentheses that close it follows
+		 * the first. It expands the parameters and runs the substitutions there, and no word of it
+		 * as a pattern: a star multiplies. Said of the frames a word may end in.
+		 */
+		number?: boolean;
 	};
 	const frames: Frame[] = [];
 	/** How many of the frames open are a substitution between backquotes, a `$(…)` or a `<(…)`, a `$((`. */
 	const opened = { backquote: 0, list: 0, counted: 0 };
 	const inArray = (): boolean => last(frames)?.kind === "array";
-	/**
-	 * Where an arithmetic expression that starts behind the parenthesis at `from` ends, when it
-	 * is made of what `plain` allows: the second of the two parentheses that close it. -1 for
-	 * anything else, which is read as bash may read it: as commands.
-	 */
-	const arithmeticEnd = (from: number, plain: RegExp): number => {
-		const end = closingOf(from + 1);
-		return end >= 0 && command[end + 1] === ")" && plain.test(command.slice(from + 1, end)) ? end + 1 : -1;
-	};
 	/**
 	 * Whether bash finds the end of what is being read by counting parentheses in its text, and
 	 * for which construct: what `$((` opens, or an arithmetic command. Quotes hide a parenthesis
@@ -271,6 +286,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 */
 	const counted = (): "substitution" | "arithmetic" | undefined => last(frames)?.under;
 	const counting = (): boolean => counted() !== undefined;
+	/** Whether what is being read is text bash works a number out of: see `Frame.number`. */
+	const inANumber = (): boolean => last(frames)?.number === true;
 	/**
 	 * Where bash finds the parenthesis that closes one opened just before `from`, counting them
 	 * in the text: a backslash, quotes of each kind, backquotes and the braces of a parameter hide
@@ -379,7 +396,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			if (keyed) words.push(...(keyed[1] === "" ? [] : [keyed[1]]));
 			else {
 				words.push(...made);
-				if (pattern) globWords.push(...made);
+				if (pattern && !inANumber()) globWords.push(...made);
 			}
 		} else {
 			// bash expands no pattern in an assignment: in front of the command, by itself, or given
@@ -391,6 +408,10 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			const names = naming === "function" || (naming === "coproc" && !(first && (keeps || word === "case" || word === "[[")));
 			timed = (keeps && word === "time") || (timed && !wordQuoted && (word === "-p" || word === "--"));
 			naming = keeps && (word === "coproc" || word === "function") ? word : undefined;
+			// A loop runs its commands again, a coprocess runs beside the rest of the line, and the body of a function runs where it is called.
+			if (first && LOOPS.has(word)) unordered = true;
+			if (naming !== undefined) unordered = true;
+			if (naming === "function") definesFunction = true;
 			reserved = keeps || names || timed;
 			const branch = last(cases);
 			if (inPatterns()) {
@@ -421,8 +442,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			if (conditional) segmentConditional = true;
 			// A `[` that nothing closes is the character itself: `[` and `[[` are commands. Any `]`
 			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
-			// Between `[[` and `]]` bash matches a pattern against a text and expands none.
-			if (!assigns && !conditional && pattern) for (const one of made) mark(globWords, one);
+			// Between `[[` and `]]` bash matches a pattern against a text and expands none; nor does it in what it works a number out of.
+			if (!assigns && !conditional && !inANumber() && pattern) for (const one of made) mark(globWords, one);
 			if (conditional && !wordQuoted && word === "]]") conditional = false;
 		}
 		word = "";
@@ -495,7 +516,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	};
 	/** A list of commands inside the command being read: that one is set aside until the list closes. */
 	const open = (kind: "substitution" | "backquote" | "process" | "array", escaped = false) => {
-		frames.push({ kind, saved: save(), first: segments.length, escaped, under: kind === "array" ? counted() : undefined });
+		frames.push({ kind, saved: save(), first: segments.length, escaped, under: kind === "array" ? counted() : undefined, number: kind === "array" && inANumber() });
 		if (kind === "backquote") opened.backquote++;
 		if (kind === "substitution" || kind === "process") opened.list++;
 		restore({
@@ -538,8 +559,9 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		// Once bash has found where `$((` ends, it reads what stands in it as any list of commands: with
 		// its here-documents, its comments and its `case`, which were text while the parentheses were counted.
-		// Inside another `$((` that reading is the outer one's, which holds this one whole.
-		if (frame.counted === true && opened.counted === 0 && frame.from !== undefined && at !== undefined && /<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);
+		// Inside another `$((` that reading is the outer one's, which holds this one whole. What it works a
+		// number out of is read no second time.
+		if (frame.counted === true && !frame.number && opened.counted === 0 && frame.from !== undefined && at !== undefined && /<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);
 		// The command around a substitution goes on with one more word, or more of the word it was at.
 		// Deeper than this follows, the commands stay commands of the line and the line is one bash may read otherwise.
 		const deep = frames.length >= MOST_NESTED;
@@ -597,6 +619,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		add(braceWords, inside.braceWords);
 		unlistedBraces ||= inside.unlistedBraces;
 		uncertain ||= inside.uncertain;
+		unordered ||= inside.unordered;
+		definesFunction ||= inside.definesFunction;
 		unreadScripts ||= inside.unreadScripts === true;
 	};
 	/**
@@ -741,22 +765,25 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			}
 			opaque.add(next === "(" ? "command substitution" : "variable expansion");
 			if (next === "(") {
-				// `$((expression))` made of names, numbers and operators alone: bash works a number out and runs nothing.
-				const number = command[index + 2] === "(" ? arithmeticEnd(index + 2, ARITHMETIC) : -1;
-				if (number >= 0) {
+				// `$((`: bash finds where it ends by counting parentheses, before it reads what is in it. Where the
+				// parenthesis that closes the second one stands right in front of another, it works a number out of
+				// what stands between them; anything else it runs as commands.
+				const closing = command[index + 2] === "(" ? closingOf(index + 3) : -1;
+				const number = closing >= 0 && command[closing + 1] === ")";
+				// Made of names, numbers and operators alone, the expression runs nothing: no word of it is one of the line.
+				if (number && ARITHMETIC.test(command.slice(index + 3, closing))) {
 					hasWord = true;
 					wordQuoted = true;
 					wordSubstituted = true;
 					previousUnquoted = "";
-					index = number;
+					index = closing + 1;
 					continue;
 				}
 				// `$(…)`, in quotes or not: a list of commands, whose output is a part of the word.
 				opaque.add("grouping");
 				open("substitution");
-				// `$((`: bash finds where it ends by counting parentheses, before it reads what is in it.
 				if (command[index + 2] === "(") {
-					Object.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: "substitution" });
+					Object.assign(frames[frames.length - 1], { counted: true, from: index + 2, under: "substitution", number });
 					opened.counted++;
 				}
 				index++;
@@ -845,8 +872,10 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		if ((char === "<" || char === ">") && next === "(") {
 			// `<(…)` and `>(…)`: a list of commands, which bash hands the command as a file. It may stand inside a word.
+			// bash runs that list beside the command, and waits for neither.
 			opaque.add("process substitution");
 			opaque.add("grouping");
+			unordered = true;
 			open("process");
 			index++;
 			continue;
@@ -879,8 +908,9 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			continue;
 		}
 		if (char === "&") {
-			// `cmd & next`: the word after the ampersand starts another command.
+			// `cmd & next`: the word after the ampersand starts another command, which runs while the one before it still does.
 			opaque.add("background job");
+			unordered = true;
 			if (!inArray()) leaveCondition();
 			endSegment(false);
 			continue;
@@ -913,9 +943,16 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				continue;
 			}
 			// A parenthesis starts a list of commands: a subshell, the body of a function. What
-			// follows is a command, whatever the word in front was.
+			// follows is a command, whatever the word in front was. Behind a word of a command it is
+			// the parenthesis of a function definition, of an extended pattern where bash is told to
+			// read one (`!(a|b)`), or one bash refuses the line for: a subshell stands where a command
+			// may start. Each of the three is read as a line that defines a function.
+			if (hasWord || !reserved) {
+				unordered = true;
+				definesFunction = true;
+			}
 			endSegment(false);
-			frames.push({ kind: "group", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? "arithmetic" : counted() });
+			frames.push({ kind: "group", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? "arithmetic" : counted(), number: arithmetic || inANumber() });
 			conditional = false;
 			cases = [];
 			continue;
@@ -979,7 +1016,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	leaveCondition();
 	// The text of a here-document is no command: only what its substitutions hold is.
 	if (!document) endSegment(false);
-	return { segments, piped, conditions, substituted, processes, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, ...(unreadScripts ? { unreadScripts } : {}) };
+	return { segments, piped, conditions, substituted, processes, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, unordered, definesFunction, ...(unreadScripts ? { unreadScripts } : {}) };
 }
 /** How many lists of commands, one inside the other, are followed: deeper, the line is one bash may read otherwise than this does. */
 const MOST_NESTED = 256;
@@ -1613,12 +1650,31 @@ export function fileCommandOperands(words: readonly string[]): { operands: strin
 export function transferRoles(words: readonly string[]): { sources: string[]; destination: string; flags: ReadonlySet<string> } | undefined {
 	const [name, ...args] = words;
 	if (name !== "mv" && name !== "cp") return undefined;
-	const parsed = parse(FILE_COMMANDS[name], args);
+	return rolesUnder(FILE_COMMANDS[name], args);
+}
+
+/** The sources and the destination the operands of a `mv` or a `cp` are, read by a grammar of the program. */
+function rolesUnder(grammar: Grammar, args: readonly string[]): { sources: string[]; destination: string; flags: ReadonlySet<string> } | undefined {
+	const parsed = parse(grammar, args);
 	if (!parsed) return undefined;
 	const directories = parsed.values.filter(([flag]) => flag === "-t" || flag === "--target-directory").map(([, value]) => value);
 	if (directories.length === 1 && parsed.operands.length > 0) return { sources: parsed.operands, destination: directories[0], flags: parsed.flags };
 	if (directories.length > 0 || parsed.operands.length < 2) return undefined;
 	return { sources: parsed.operands.slice(0, -1), destination: parsed.operands[parsed.operands.length - 1], flags: parsed.flags };
+}
+
+/** The grammar of `cp` among the file commands, with the options that make it copy what a link leads to: they change what is read, never which operand is written. */
+const CP_FOLLOWING_LINKS: Grammar = { ...FILE_COMMANDS.cp, short: `${FILE_COMMANDS.cp.short}LH`, long: [...(FILE_COMMANDS.cp.long ?? []), "dereference"] };
+
+/**
+ * For a `cp`: the one operand it writes to, when its words are of the grammar of the file
+ * commands, told or not to follow links (`-L`, `-H`, `--dereference`). Every other place it
+ * names is one it copies from, and reads. Undefined for any other command and for words
+ * outside that grammar, where which operand is written is not known.
+ */
+export function copyDestination(words: readonly string[]): string | undefined {
+	const [name, ...args] = words;
+	return name === "cp" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;
 }
 
 /**
@@ -1628,6 +1684,24 @@ export function transferRoles(words: readonly string[]): { sources: string[]; de
  * `ln -r`, which is given a place as any command is and works the text out by itself.
  */
 export function linkTargets(words: readonly string[]): { targets: string[]; folders: string[] } | undefined {
+	const read = linkOperands(words);
+	if (read === undefined) return undefined;
+	const { operands, directory, symbolic, relative } = read;
+	if (!symbolic || relative || operands.length === 0) return undefined;
+	if (directory !== undefined) return { targets: operands, folders: [directory] };
+	if (operands.length === 1) return { targets: operands, folders: ["."] };
+	// The last operand is the link, or a folder the links are made in.
+	const last = operands[operands.length - 1];
+	const around = last.replace(/\/+$/, "");
+	return { targets: operands.slice(0, -1), folders: [last, around.includes("/") ? around.slice(0, around.lastIndexOf("/")) || "/" : "."] };
+}
+
+/**
+ * The words of an `ln` as the program reads them: its operands, the directory it is told to
+ * make its links in, and whether the links are symbolic, with a text it works out by itself
+ * (`-r`). Undefined for any other command.
+ */
+export function linkOperands(words: readonly string[]): { operands: string[]; directory: string | undefined; symbolic: boolean; relative: boolean } | undefined {
 	const at = words.findIndex((word) => /(?:^|\/)ln$/.test(word));
 	if (at < 0) return undefined;
 	const operands: string[] = [];
@@ -1660,13 +1734,7 @@ export function linkTargets(words: readonly string[]): { targets: string[]; fold
 			}
 		}
 	}
-	if (!symbolic || relative || operands.length === 0) return undefined;
-	if (directory !== undefined) return { targets: operands, folders: [directory] };
-	if (operands.length === 1) return { targets: operands, folders: ["."] };
-	// The last operand is the link, or a folder the links are made in.
-	const last = operands[operands.length - 1];
-	const around = last.replace(/\/+$/, "");
-	return { targets: operands.slice(0, -1), folders: [last, around.includes("/") ? around.slice(0, around.lastIndexOf("/")) || "/" : "."] };
+	return { operands, directory, symbolic, relative };
 }
 
 /** How a listed option takes its value: not at all, required, optional and attached, or only after `=`. */
@@ -1732,6 +1800,8 @@ const ARRAY_NAME = /^[A-Za-z_][A-Za-z0-9_]*\+?=$/;
 const RESERVED = new Set(["!", "if", "then", "elif", "else", "do", "while", "until", "{"]);
 /** The reserved words behind which bash still reads a reserved word: the ones that start no command of their own, or end one. */
 const STARTS_NO_COMMAND = new Set([...RESERVED, "}", "done", "esac", "fi", "time", "coproc", "function"]);
+/** The reserved words that open a loop: its commands run as many times as the loop goes round. */
+const LOOPS = new Set(["for", "select", "while", "until"]);
 /** Builtins that declare variables: bash reads a `NAME=value` given to one as an assignment. */
 const DECLARES = new Set(["export", "declare", "typeset", "local", "readonly"]);
 /** Programs that read a command line as a script. */
@@ -1843,9 +1913,11 @@ export const STARTED_BY_A_SCRIPT_OF_THE_TABLES: Readonly<Record<string, readonly
  * to run. `byBash` says that bash itself reads the word as a command: a builtin of bash under
  * that name is then no program. Behind a wrapper the word is taken for a program whatever the
  * wrapper is: `env` and `xargs` start the file the PATH holds under a name bash has a builtin for.
- * A name some machines hold as a script comes with the names that script starts.
+ * `byAProgram` says that a program other than bash looks the word up, which reads an entry of
+ * the PATH as execvp does: what a program that is no shell and no word of bash's own is given
+ * to run. A name some machines hold as a script comes with the names that script starts.
  */
-export function startedWords(words: readonly string[], depth = 0): { word: string; byBash: boolean }[] {
+export function startedWords(words: readonly string[], depth = 0): StartedWord[] {
 	return namedToStart(words, depth).flatMap((started) => {
 		// Named by a path, the script is the same one: what it starts is still looked up by name.
 		const name = started.word.slice(started.word.lastIndexOf("/") + 1);
@@ -1853,20 +1925,81 @@ export function startedWords(words: readonly string[], depth = 0): { word: strin
 	});
 }
 
+/** A word of a segment that names a program it starts: see `startedWords`. */
+export interface StartedWord {
+	word: string;
+	byBash: boolean;
+	byAProgram?: boolean;
+}
+
+/** The words of bash's own behind which bash itself looks up the command they are given. */
+const BASH_LOOKS_UP = new Set(["command", "builtin", "exec", "eval", "trap", "time", "coproc"]);
+
+/**
+ * Whether a segment is bash's `command` told to say what a name is (`-v`, `-V`, alone or in a
+ * cluster of its options): it then starts nothing, whatever names follow. Told to run a name,
+ * it starts it.
+ */
+export function onlySaysWhatANameIs(words: readonly string[]): boolean {
+	let start = 0;
+	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
+	if (words[start] !== "command") return false;
+	for (const word of words.slice(start + 1)) {
+		if (word === "--" || word === "-" || !word.startsWith("-")) return false;
+		if (/^-[A-Za-z]*[vV]/.test(word)) return true;
+	}
+	return false;
+}
+
+/**
+ * For bash's `command` told to look its command up in the standard PATH (`-p`): the place of
+ * that command among the words. bash finds it in the folders of the machine's standard
+ * utilities, whatever the PATH of the session holds; what that command starts in its turn is
+ * looked up in the PATH it inherits. Undefined for any other segment.
+ */
+function lookedUpInTheStandardPath(words: readonly string[], start: number): number | undefined {
+	if (words[start] !== "command") return undefined;
+	let standard = false;
+	for (let index = start + 1; index < words.length; index++) {
+		const word = words[index];
+		if (word === "--") return standard ? index + 1 : undefined;
+		if (word === "-" || !word.startsWith("-")) return standard ? index : undefined;
+		if (/^-[A-Za-z]*p/.test(word)) standard = true;
+	}
+	return undefined;
+}
+
+/**
+ * The words of a segment that may be a command it runs through the PATH of the session, where
+ * which of them is cannot be told: all of them, but none for bash's `command` told to say what
+ * a name is, and not the one it is told to find in the standard PATH.
+ */
+export function wordsThatMayBeStarted(words: readonly string[]): readonly string[] {
+	if (onlySaysWhatANameIs(words)) return [];
+	let start = 0;
+	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
+	const standard = lookedUpInTheStandardPath(words, start);
+	return standard === undefined ? words : words.filter((_, index) => index !== standard);
+}
+
 /** The words of a segment that name a program it starts, without what such a program starts in its turn. */
-function namedToStart(words: readonly string[], depth: number): { word: string; byBash: boolean }[] {
+function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	let start = 0;
 	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
 	if (start >= words.length) return [];
-	const found = [{ word: words[start], byBash: true }];
+	const found: StartedWord[] = [{ word: words[start], byBash: true }];
+	if (onlySaysWhatANameIs(words)) return found;
 	const name = formAt(words, start)[0];
 	if (name === "find") {
 		for (let index = start + 2; index < words.length; index++) if (FIND_RUNS.has(words[index - 1])) found.push({ word: words[index], byBash: false });
 	}
 	if (!WRAPPERS.has(name)) return found;
+	// A shell, and a word of bash's own, look the command up as bash does; any other program as execvp does.
+	const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);
+	const standard = lookedUpInTheStandardPath(words, start);
 	for (let index = start + 1; index < words.length; index++) {
-		if (ASSIGNMENT.test(words[index])) continue;
-		found.push({ word: words[index], byBash: false });
+		if (ASSIGNMENT.test(words[index]) || index === standard) continue;
+		found.push({ word: words[index], byBash: false, byAProgram });
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
 			for (const nested of analyzeBash(words[index]).segments) found.push(...namedToStart(nested, depth + 1));
 		}
@@ -1918,6 +2051,11 @@ function braceParts(word: string): string[] | undefined {
  * for such a rule: a message, a pattern, a document kept for a later command.
  */
 const RUN_BY_A_PROGRAM = /^(?:[A-Za-z0-9_]*_)?(?:COMMAND|CMD|EDITOR|PAGER|ASKPASS|RSH|SSH|BROWSER)$|^(?:VISUAL|MANPAGER|LESSOPEN|LESSCLOSE|GIT_EXTERNAL_DIFF|FCEDIT|TEXEDIT)$/;
+
+/** Whether a variable is one whose value a program is known to run as a command line. */
+export function namesWhatAProgramRuns(variable: string): boolean {
+	return RUN_BY_A_PROGRAM.test(variable);
+}
 
 /**
  * The values among the words of a command that a program may run as a command line: what a
@@ -2136,11 +2274,20 @@ function variablesRunOnTheLine(analysis: BashAnalysis): Set<string> {
  * stays text: a message, a pattern to search for.
  */
 export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
-	// A text handed on twice is one script.
-	const scripts = new Set<string>();
+	return [...scriptsOf(analysis).keys()];
+}
+
+/**
+ * Those command lines, each with whether a shell is handed it for certain. The value of a
+ * variable or of a setting of git is one a program may run: handed on by no other way, it is
+ * not certain to run.
+ */
+function scriptsOf(analysis: BashAnalysis): Map<string, boolean> {
+	// A text handed on twice is one script, certain to run when one of the ways is.
+	const scripts = new Map<string, boolean>();
 	const runOnTheLine = variablesRunOnTheLine(analysis);
-	const hand = (texts: readonly string[]): void => {
-		for (const text of texts) scripts.add(text);
+	const hand = (texts: readonly string[], certain = true): void => {
+		for (const text of texts) scripts.set(text, certain || scripts.get(text) === true);
 	};
 	const printed = (index: number): string[] => printedBy(analysis.segments[index]);
 	for (const [index, words] of analysis.segments.entries()) {
@@ -2153,12 +2300,12 @@ export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
 		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) hand(lines.map((word) => word.replace(/^--split-string=/, "")));
 		// A value that only names a program holds no file: one that holds a command line is a script,
 		// where the variable is one a program is known to run.
-		hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)));
+		hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)), false);
 	}
 	// What the line feeds a command that reads its input as a script.
 	for (const feeders of fedTo(analysis, (words) => !runsNothingElse(words) && readsItsInputAsAScript(words)).values()) hand(feeders.flatMap(printed));
 	if (feedsAShell(analysis)) hand(analysis.embedded);
-	return [...scripts];
+	return scripts;
 }
 
 /**
@@ -2222,10 +2369,11 @@ const isGitWord = (word: string): boolean => word === "git" || word.endsWith("/g
  * inside a command line is read, the scripts are said to be unread.
  */
 export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis {
-	const texts = scriptsHandedToAShell(analysis);
-	if (texts.length === 0) return analysis;
+	const texts = scriptsOf(analysis);
+	if (texts.size === 0) return analysis;
 	if (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };
-	const all = [analysis, ...texts.map((text) => withItsScripts(analyzeBash(text), depth + 1))];
+	const scripts = [...texts].map(([text, certain]) => ({ certain, read: withItsScripts(analyzeBash(text), depth + 1) }));
+	const all = [analysis, ...scripts.map((script) => script.read)];
 	// A segment is named by its place among the segments: the ones of a script stand behind the ones before it.
 	let before = 0;
 	const processes: number[] = [];
@@ -2243,6 +2391,8 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis 
 		processes,
 		arrays: all.flatMap((one) => one.arrays),
 		uncertain: all.some((one) => one.uncertain),
+		unordered: all.some((one) => one.unordered),
+		definesFunction: all.some((one) => one.definesFunction),
 		opaque: [...new Set(all.flatMap((one) => one.opaque))],
 		redirections: all.flatMap((one) => one.redirections),
 		inputs: all.flatMap((one) => one.inputs),
@@ -2252,6 +2402,8 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis 
 		braceWords: all.flatMap((one) => one.braceWords),
 		unlistedBraces: all.some((one) => one.unlistedBraces),
 		unreadScripts: all.some((one) => one.unreadScripts === true),
+		// The commands of the line are its own; those of a script a program may run are not certain to run, nor is what such a script hands on in its turn.
+		mayNotRun: [...analysis.segments.map(() => false), ...scripts.flatMap(({ certain, read }) => read.segments.map((_, index) => !certain || read.mayNotRun?.[index] === true))],
 	};
 }
 
@@ -2443,9 +2595,38 @@ export function conditionFiles(words: readonly string[]): string[] {
 	return files.filter((file) => file !== "" && file !== "]]" && file !== "[[");
 }
 
+/** Builtins that declare a name as a reference to another variable, with `-n`. */
+const REFERS = new Set(["declare", "typeset", "local"]);
+
+/** Builtins that give a variable a value by its name: `read NAME`, `printf -v NAME`, `for NAME in`, a reference declared to it. */
+const SETS_BY_NAME = new Set(["read", "printf", "mapfile", "readarray", "for", "select", "declare", "typeset", "local", "export", "readonly", "unset", "getopts"]);
+
+/**
+ * Whether a line gives a variable a value: by an assignment, wherever it stands, or by a
+ * builtin that is given the name. `byNameOnly` leaves the assignments out, whose value is on
+ * the line.
+ */
+export function setsVariable(segments: readonly (readonly string[])[], name: string, byNameOnly = false): boolean {
+	const assigned = (word: string): boolean => word.startsWith(`${name}=`) || word.startsWith(`${name}+=`) || word.startsWith(`${name}[`);
+	// The name as a builtin may be given it: a word of its own, the value attached to an option
+	// (`-vNAME`, `-raNAME`), the target of a reference (`r=NAME`), each with an element behind it.
+	const names = (word: string): boolean => {
+		const bare = word.replace(/\[.*$/s, "");
+		return bare === name || bare.endsWith(`=${name}`) || (word.startsWith("-") && bare.endsWith(name));
+	};
+	const named = (words: readonly string[]): boolean => words.some((word) => SETS_BY_NAME.has(word)) && words.some(names);
+	// A name declared as a reference stands for whatever variable it is pointed at later on the line.
+	const refers = (words: readonly string[]): boolean => words.some((word) => REFERS.has(word)) && words.some((word) => /^-[A-Za-z]*n/.test(word));
+	return segments.some((words) => (!byNameOnly && words.some(assigned)) || named(words) || refers(words));
+}
+
+/** The variable by which bash is told which files of the PATH to pass over when it looks a name up. */
+export const PASSES_OVER_PROGRAMS = "EXECIGNORE";
+
 /**
  * Whether a line gives a name a program to run that its words do not show: bash's table of
- * commands written into (`hash -p`, `BASH_CMDS`), or an alias defined where bash expands
+ * commands written into (`hash -p`, `BASH_CMDS`), the files of the PATH it is told to pass
+ * over (`EXECIGNORE`, set in a command of its own), or an alias defined where bash expands
  * aliases (the option of that name, or the mode of the standard). A rule on a command names
  * a program by a word of the line: such a line may run any.
  */
@@ -2454,6 +2635,7 @@ export function bindsNamesToPrograms(analysis: BashAnalysis): boolean {
 	const commands = analysis.segments.flatMap((segment) => commandForms(segment));
 	if (commands.some((form) => form[0] === "hash" && form.slice(1).some((word) => /^-[A-Za-z]*p/.test(word)))) return true;
 	if (words.some((word) => /^BASH_CMDS(?:\[|\+?=)/.test(word))) return true;
+	if (setsVariable(analysis.segments, PASSES_OVER_PROGRAMS)) return true;
 	const defines = commands.some((form) => form[0] === "alias" && form.slice(1).some((word) => word.includes("="))) || words.some((word) => /^BASH_ALIASES(?:\[|\+?=)/.test(word));
 	const expands =
 		process.env.POSIXLY_CORRECT !== undefined ||

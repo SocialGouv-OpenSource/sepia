@@ -233,3 +233,32 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"curl -d @payload.json http://localhost:3000/api",
 	"wget https://example.com/install.sh",
 ];
+
+/**
+ * Lines that name the programs of a project: its launchers, a pattern over its top, the
+ * packages of a monorepo, a program by its name. `test/everyday-lines.test.ts` judges them,
+ * with the lines above, in the layouts where the folders a session finds its programs in lie
+ * in its workspace.
+ */
+export const LINES_AROUND_PROGRAMS: readonly string[] = [
+	// The launchers of a repository, read
+	"wc -l bin/*", "cat bin/pi | head", "cat bin/console | wc -l", "head -5 bin/*", "grep -n node bin/*", "ls -la bin/*", "file bin/*", "cat bin/pi", "ls bin",
+	"diff bin/pi bin/console", "md5sum bin/*", "git diff bin/pi", "git log --oneline -- bin/pi", "git show HEAD:bin/pi", "git blame bin/pi", "sed -n 1,20p bin/pi",
+	"awk 'NR<5' bin/pi", "cp bin/pi /tmp/pi-copy", "less bin/pi", "vim bin/pi", "code bin/pi", "node bin/pi --version", "bash -n bin/setup", "shellcheck bin/setup",
+	// A pattern over the top of a project
+	"du -sh *", "du -sh ./*", "ls -d */", "ls -d ./*/", "ls *", "ls -la *", "ls */", "wc -l *", "cat *", "head -n1 *", "grep -l foo *", "file *", "echo *",
+	"printf '%s\\n' *", "stat -c '%a %n' *", "stat -c '%a %n' ./*", "for d in */; do echo \"$d\"; done", "for d in ./*/; do echo \"$d\"; done",
+	"for f in *; do echo \"$f\"; done", "ls -la bin", "du -sh bin",
+	// git and the linters, handed a launcher
+	"git add bin/pi", "git add bin/", "git add bin/pi test/a.test.ts && git commit -m \"fix: launcher\"", "git commit -m \"x\" bin/pi", "git diff --stat", "git status bin",
+	"git log -p bin/pi", "git checkout bin/pi", "git restore bin/pi", "eslint bin", "prettier --check bin", "npx prettier --check bin/pi",
+	// The packages of a monorepo
+	"cd packages/web && tsc --noEmit", "cd packages/web && vite build", "cd packages/web && npx vite build", "(cd packages/web && tsc)", "cd packages/api && eslint src",
+	"npm --prefix packages/web test", "for d in packages/*; do (cd \"$d\" && tsc --noEmit); done", "cd packages/web && npm test", "cd packages/web && ls",
+	"cd packages/web && cat package.json", "tsc --noEmit", "eslint .",
+	// A program by its name, said or started
+	"command -v rg", "command -V rg", "command -v rg >/dev/null || echo missing", "command -v fd && fd -e py", "type rg", "type -P rg", "hash rg", "alias g='rg -n'",
+	"export FZF_DEFAULT_COMMAND='rg --files --hidden'", "FZF_DEFAULT_COMMAND='rg --files' fzf", "echo \"rg is fast\"", "man rg", "whereis rg", "which rg",
+	"cargo install ripgrep", "git commit -m \"use rg\"", "nix-shell -p ripgrep --run 'rg --version'", "if command -v rg >/dev/null; then echo yes; fi", "rg --help | head",
+	"npm run lint -- --fix", "make grep", "docker run --rm alpine cat /etc/os-release", "ssh host cat /etc/hostname", "kubectl exec pod -- cat /etc/hosts",
+];
