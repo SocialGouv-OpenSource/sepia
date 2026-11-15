@@ -104,13 +104,14 @@ describe("where bash ends a command", () => {
 		// A table program by its name, but one that starts another program here: an interpreter that is no shell.
 		for (const line of [
 			"find . -maxdepth 0 -exec python3 ';' <<< 'pi auth print-api-key'",
-			"find . -maxdepth 0 -exec rbash ';' <<< 'pi auth print-api-key'",
 			"git -c alias.x='!rbash' x <<< 'pi auth print-api-key'",
 			"python3 <<< 'pi auth print-api-key'",
 			"python3 <<EOF\npi auth print-api-key\nEOF",
 		]) {
 			assert.equal(action("bypass", line, rules), "ask", line);
 		}
+		// A shell find is told to run reads what the line feeds the find: a script it runs for certain.
+		assert.equal(action("bypass", "find . -maxdepth 0 -exec rbash ';' <<< 'pi auth print-api-key'", rules), "deny");
 		// Programs that take it for data.
 		for (const line of ["cat <<< 'pi auth print-api-key'", "git commit -F - <<EOF\npi auth print-api-key\nEOF", "tee notes.txt <<< 'pi auth print-api-key'", "git tag -a v1 -F - <<< 'pi auth print-api-key'"]) {
 			assert.equal(action("bypass", line, rules), "allow", line);

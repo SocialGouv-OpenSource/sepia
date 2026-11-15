@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import {
 	analyzeBash,
+	behindOneOf,
 	commandForms,
 	directorySearch,
 	isFileCommand,
@@ -15,6 +16,7 @@ import {
 	onlyReadsWhatItCopies,
 	pathArguments,
 	possibleCommands,
+	runByFind,
 	transferRead,
 	UNKNOWN_GIT_SUBCOMMAND,
 	withItsScripts,
@@ -95,40 +97,333 @@ describe("the order a line runs its commands in", () => {
 		"cat <<EOF\nfor a & b\nEOF",
 		"bash -c 'a; b'",
 	];
-	const NOT_IN_ORDER = [
-		"for i in 1 2; do a; done",
-		"for i; do a; done",
-		"for ((i = 0; i < 3; i++)); do a; done",
-		"select x in a b; do c; done",
-		"while a; do b; done",
-		"until a; do b; done",
-		"if a; then while b; do c; done; fi",
-		"{ until a; do b; done; }",
-		"echo $(for i in 1; do a; done)",
-		"a && while b; do c; done",
-		"! while a; do b; done",
-		"f() { a; }; f",
-		"f () { a; }",
-		"function f { a; }",
-		"function f() { a; }",
-		"a & b",
-		"a &",
-		"a &\nb",
-		"coproc a",
-		"coproc NAME { a; }",
-		"a > >(b)",
-		"cat <(a)",
-		"cat <<EOF\n$(while a; do b; done)\nEOF",
-		"bash -c 'while a; do b; done'",
-		"sh <<'EOF'\na & b\nEOF",
-	];
+	/** The commands of a line that hold a word, among its segments with the scripts it hands a shell. */
+	const holding = (line: string, word: string): boolean[] => withItsScripts(analyzeBash(line)).segments.map((words) => words.includes(word));
+	/** Whether, on a line, a command that holds one word may start before a command that holds another has ended. */
+	const mayStartBefore = (line: string, first: string, second: string): boolean => {
+		const behind = behindOneOf(withItsScripts(analyzeBash(line)), holding(line, first));
+		return holding(line, second).some((holds, index) => holds && behind[index]);
+	};
+	const segmentsOf = (line: string): string => JSON.stringify(analyzeBash(line).segments);
 
 	it("is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch", () => {
-		for (const line of IN_ORDER) assert.equal(withItsScripts(analyzeBash(line)).unordered, false, line);
+		for (const line of IN_ORDER) {
+			const analysis = withItsScripts(analyzeBash(line));
+			// Each segment runs once, where it stands: what is written before it may run before it, and nothing else.
+			analysis.segments.forEach((_, index) => assert.deepEqual([analysis.order.until[index], analysis.order.beside[index]], [index, Number.POSITIVE_INFINITY], line));
+			analysis.segments.forEach((_, marked) => {
+				const behind = behindOneOf(analysis, analysis.segments.map((_words, index) => index === marked));
+				assert.deepEqual(behind, analysis.segments.map((_words, index) => index > marked), line);
+			});
+		}
 	});
 
-	it("is not that order for a loop, a function, a job in the background, a coprocess and a process substitution, on the line or in a script it hands a shell", () => {
-		for (const line of NOT_IN_ORDER) assert.equal(withItsScripts(analyzeBash(line)).unordered, true, line);
+	it("runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop", () => {
+		for (const line of [
+			"x; for i in 1 2; do a; b; done; c",
+			"x; for i; do a; b; done; c",
+			"x; for ((i = 0; i < 3; i++)); do a; b; done; c",
+			"x; select i in 1 2; do a; b; done; c",
+			"x; while a; do b; done; c",
+			"x; until a; do b; done; c",
+			"x; if y; then while a; do b; done; fi; c",
+			"x; { until a; do b; done; }; c",
+			"x; ! while a; do b; done; c",
+			"x; y && while a; do b; done; c",
+			"x; while a\ndo b\ndone\nc",
+			"x; for i in 1 2; do while a; do b; done; done; c",
+			"x; for i in 1; do a; b; done | c",
+			"x; for i in 1; do a; b; done > out; c",
+		]) {
+			assert.equal(mayStartBefore(line, "b", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "a"), true, line);
+			assert.equal(mayStartBefore(line, "b", "b"), true, line);
+			assert.equal(mayStartBefore(line, "c", "a"), false, line);
+			assert.equal(mayStartBefore(line, "c", "b"), false, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "x", "x"), false, line);
+			assert.equal(mayStartBefore(line, "x", "b"), true, line);
+		}
+		// A loop inside a loop runs again with it, and what is written behind the inner one in the outer one may start before it.
+		assert.equal(mayStartBefore("x; for i in 1 2; do while a; do b; done; d; done; c", "d", "b"), true);
+		assert.equal(mayStartBefore("x; for i in 1 2; do while a; do b; done; d; done; c", "c", "d"), false);
+		assert.equal(mayStartBefore("x; while y; do z; while a; do b; done; d; done; c", "d", "b"), true);
+		assert.equal(mayStartBefore("x; while y; do z; while a; do b; done; d; done; c", "c", "d"), false);
+		// A text bash reads a second time once it has found where `$((` ends: its commands are read twice, and stand among each other the same way both times.
+		const twice = analyzeBash("echo $(( while a; do b; done ) # c\n)");
+		const read = twice.segments.flatMap((words, index) => (words.includes("b") ? [twice.order.until[index] > index] : []));
+		assert.deepEqual(read, [true, true]);
+		// In a substitution, and in a script the line hands a shell.
+		for (const line of ["echo $(for i in 1; do a; done)", "bash -c 'while a; do b; done'", "cat <<EOF\n$(while a; do b; done)\nEOF", "eval 'for i in 1 2; do a; done'; c"]) assert.equal(mayStartBefore(line, "a", "a"), true, line);
+		assert.equal(mayStartBefore("bash -c 'a; b'", "b", "a"), false);
+	});
+
+	it("expands the words of a for and of a select once, before what the loop runs again", () => {
+		for (const line of ["for i in $(h); do a; done", "select i in $(h); do a; done", "for i in `h`; do a; done"]) {
+			assert.equal(mayStartBefore(line, "a", "h"), false, line);
+			assert.equal(mayStartBefore(line, "h", "h"), false, line);
+			assert.equal(mayStartBefore(line, "h", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "a"), true, line);
+		}
+		// The commands of the condition of a while run again with it.
+		assert.equal(mayStartBefore("while x $(h); do a; done", "a", "h"), true);
+		assert.equal(mayStartBefore("while x $(h); do a; done", "h", "h"), true);
+	});
+
+	it("takes a loop no word ends for one that runs to the end of the list it stands in", () => {
+		for (const line of ["while a; do b; c", "for i in 1 2; { a; b; }; c", "echo $(while a; do b; c) d", "( while a; do b; c ); d"]) {
+			assert.equal(mayStartBefore(line, "c", "b"), true, line);
+			assert.equal(mayStartBefore(line, "b", "b"), true, line);
+		}
+		// It ends with the substitution or the subshell it stands in.
+		assert.equal(mayStartBefore("echo $(while a; do b; c) d; e", "e", "b"), false);
+		assert.equal(mayStartBefore("( while a; do b; c ); d", "d", "b"), false);
+		// A word that ends a loop where bash reads no reserved word ends none.
+		assert.equal(mayStartBefore("while a; do b; echo done; c; done", "c", "b"), true);
+		assert.equal(mayStartBefore("for i in done; do b; c; done", "c", "b"), true);
+	});
+
+	it("takes what & puts in the background for a job: what is written behind it may start before it has ended, and it is not behind itself", () => {
+		for (const line of [
+			"x; a & c",
+			"x; a &\nc",
+			"x; y && a & c",
+			"x; a | y & c",
+			"x; { a; y; } & c",
+			"x; ( a; y ) & c",
+			"x; if y; then a; fi & c",
+			"x; while y; do a; break; done & c",
+			"x; { a & }; c",
+			"x; ( a & ); c",
+			"x; if y; then a & fi; c",
+		]) {
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "c"), true, line);
+			assert.equal(mayStartBefore(line, "x", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "c"), false, line);
+		}
+		// The whole list in front of the & is the job, and its commands keep their order.
+		for (const line of ["y && a & c", "{ y; a; } & c", "( y; a ) & c", "y | a & c"]) {
+			assert.equal(mayStartBefore(line, "c", "y"), true, line);
+			assert.equal(mayStartBefore(line, "a", "y"), false, line);
+			assert.equal(mayStartBefore(line, "y", "y"), false, line);
+		}
+		// A list written before the one the & ends is no part of the job.
+		for (const line of ["y; a & c", "y\na & c", "{ y; }; a & c", "if y; then z; fi; a & c", "case v in y) z;; esac; a & c"]) assert.equal(mayStartBefore(line, "c", "y"), false, line);
+		// A brace where bash reads no reserved word ends no group, and a list starts behind the pattern of a branch, inside a substitution and inside a subshell.
+		assert.equal(mayStartBefore("{ a; echo }; y; } & c", "c", "a"), true);
+		assert.equal(mayStartBefore("case v in v) a & c;; esac", "c", "case"), false);
+		assert.equal(mayStartBefore("y $(z) $(a & c)", "c", "z"), false);
+		assert.equal(mayStartBefore("z && ( a & c )", "c", "z"), false);
+		// The words of an array are no list of their own: a substitution among them runs in the job of the command.
+		assert.equal(mayStartBefore("x=(\n$(a)\n) y & c", "c", "a"), true);
+		assert.equal(mayStartBefore("x=($(a) ; z) y & c", "c", "a"), true);
+		// Of two jobs one inside the other, what is written behind the inner one may start before it has ended.
+		assert.equal(mayStartBefore("{ a & y; } & c", "y", "a"), true);
+		// A job alone is behind nothing, and two jobs may each start before the other has ended.
+		assert.equal(mayStartBefore("a &", "a", "a"), false);
+		assert.equal(mayStartBefore("a & c &", "c", "a"), true);
+		assert.equal(mayStartBefore("a & c &", "a", "c"), true);
+		// In a script the line hands a shell.
+		assert.equal(mayStartBefore("sh <<'EOF'\na & c\nEOF", "c", "a"), true);
+		// `&` in a redirection, in a condition and in what bash works a number out of starts no job.
+		for (const line of ["a &> log; c", "a >& log; c", "a 2>&1; c", "[[ a && b ]]; c", "a $((1 & 2)); c", "a |& b; c"]) assert.equal(mayStartBefore(line, "c", "a"), false, line);
+	});
+
+	it("takes a coprocess and what stands in a process substitution for a job", () => {
+		for (const line of ["x; coproc a; c", "x; coproc { a; }; c", "x; coproc NAME { a; }; c", "x; coproc ( a ); c", "x; coproc if y; then a; fi; c", "x; c <(a)", "x; y <(a); c", "x; y > >(a); c", "x; y < <(a); c", "x; cat a<(a)b; c"]) {
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "a"), false, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+		}
+		// The command a process substitution stands in is no part of the job.
+		assert.equal(mayStartBefore("y <(a); c", "c", "y"), false);
+		// A coprocess is the command behind the word, and no more; the commands of a group it runs keep their order.
+		assert.equal(mayStartBefore("coproc a; y; c", "c", "y"), false);
+		assert.equal(mayStartBefore("coproc { a; }; y; c", "c", "y"), false);
+		assert.equal(mayStartBefore("coproc { a; y; }; c", "y", "a"), false);
+		assert.equal(mayStartBefore("echo coproc; a; c", "c", "a"), false);
+	});
+
+	it("takes the body of a function for one that runs again, from where it is defined until the line ends", () => {
+		for (const line of [
+			"x; f() { a; b; }; f; c",
+			"x; f () { a; b; }; c; f",
+			"x; f()\n{\na\nb\n}\nc",
+			"x; function f { a; b; }; f; c",
+			"x; function f() { a; b; }; c",
+			"x; function f\n{ a; b; }; c",
+			"x; f() ( a; b ); c",
+			"x; f() if y; then a; b; fi; c",
+			"x; f() for i in 1; do a; b; done; c",
+			"x; f() while y; do a; b; done; c",
+			"x; f() case v in v) a; b;; esac; c",
+			"x; f() { g() { a; b; }; g; }; c",
+		]) {
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "b", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "c"), true, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "c"), false, line);
+		}
+		// A condition for a body: every command from there on is read as the body.
+		assert.equal(mayStartBefore("x; f() [[ -n $(a) ]]; c", "c", "a"), true);
+		assert.equal(mayStartBefore("x; f() [[ -n $(a) ]]; c", "a", "x"), false);
+		// In a script the line hands a shell, and in a substitution.
+		assert.equal(mayStartBefore("bash -c 'f() { a; }; f; c'", "c", "a"), true);
+		assert.equal(mayStartBefore("echo $(f() { a; }; f; c)", "c", "a"), true);
+		// A parenthesis that holds something defines no function bash reads, and what follows it is no body.
+		for (const line of ["ls !(y); a; c", "echo (y); a; c", "x=(y); a; c", "(y); { a; }; c", "echo (y) { a; }; c"]) assert.equal(mayStartBefore(line, "c", "a"), false, line);
+		// One compound command is the body: the next one is a command of the line.
+		assert.equal(mayStartBefore("f() { a; }; { y; }; c", "c", "y"), false);
+		assert.equal(mayStartBefore("f() ( a ); { y; }; c", "c", "y"), false);
+		// A compound command behind a command that follows the name is no body either.
+		assert.equal(mayStartBefore("function f; y; { a; }; c", "c", "a"), false);
+		assert.equal(mayStartBefore("f() y; { a; }; c", "c", "a"), false);
+	});
+
+	it("puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words", () => {
+		for (const [line, segments] of [
+			["a <<EOF\n$(h)\nEOF", [["h"], ["a"]]],
+			["a <<EOF\n`h`\nEOF", [["h"], ["a"]]],
+			["a <<-EOF\n\t$(h)\n\tEOF", [["h"], ["a"]]],
+			["a <<EOF\n${x:-$(h)}\nEOF", [["h"], ["a"]]],
+			["a <<EOF b\n$(h)\nEOF", [["h"], ["a", "b"]]],
+			["<<EOF a\n$(h)\nEOF", [["h"], ["a"]]],
+			["a $(w) <<EOF $(v)\n$(h)\nEOF", [["w"], ["v"], ["h"], ["a", "$", "$"]]],
+			["x; a <<EOF; y\n$(h)\nEOF\nz", [["x"], ["h"], ["a"], ["y"], ["z"]]],
+			["a <<E <<F\n$(h)\nE\n$(k)\nF", [["h"], ["k"], ["a"]]],
+			["a <<E; b <<F\n$(h)\nE\n$(k)\nF", [["h"], ["a"], ["k"], ["b"]]],
+			["x && a <<EOF\n$(h)\nEOF", [["x"], ["h"], ["a"]]],
+			["x | a <<EOF\n$(h)\nEOF", [["x"], ["h"], ["a"]]],
+			["a <<EOF\n$(h; k)\nEOF", [["h"], ["k"], ["a"]]],
+			["a <<EOF\n$(h <<F\n$(k)\nF\n)\nEOF", [["k"], ["h"], ["a"]]],
+			["echo \"$(a <<EOF\n$(h)\nEOF\n)\"", [["h"], ["a"], ["echo", "$"]]],
+			// The document of a compound command is expanded before its first command runs.
+			["{ a; b; } <<EOF\n$(h)\nEOF", [["h"], ["{", "a"], ["b"]]],
+			["x; { a; b; } <<EOF\n$(h)\nEOF", [["x"], ["h"], ["{", "a"], ["b"]]],
+			["( a; b ) <<EOF\n$(h)\nEOF", [["h"], ["a"], ["b"]]],
+			["x; ( a $(w); b ) <<EOF\n$(h)\nEOF", [["x"], ["h"], ["w"], ["a", "$"], ["b"]]],
+			["if a; then b; fi <<EOF\n$(h)\nEOF", [["h"], ["if", "a"], ["then", "b"], ["fi"]]],
+			["case v in v) a;; esac <<EOF\n$(h)\nEOF", [["h"], ["case", "v", "in"], ["a"], ["esac"]]],
+			["while a; do b; done <<EOF\n$(h)\nEOF", [["h"], ["while", "a"], ["do", "b"], ["done"]]],
+			["{ a; } <<EOF; b\n$(h)\nEOF", [["h"], ["{", "a"], ["b"]]],
+			["case v in v) a; esac <<EOF\n$(h)\nEOF", [["h"], ["case", "v", "in"], ["a"], ["esac"]]],
+			// The document of a command written behind a compound command is that command's.
+			["{ a; }; b <<EOF\n$(h)\nEOF", [["{", "a"], ["h"], ["b"]]],
+			["( a ); b <<EOF\n$(h)\nEOF", [["a"], ["h"], ["b"]]],
+			["while a; do c; done; b <<EOF\n$(h)\nEOF", [["while", "a"], ["do", "c"], ["done"], ["h"], ["b"]]],
+			// The one of a compound command first, then the one of its first command.
+			["{ a <<E; b; } <<F\n$(h)\nE\n$(k)\nF", [["k"], ["h"], ["{", "a"], ["b"]]],
+			["{ { a; } <<E; } <<F\n$(h)\nE\n$(k)\nF", [["k"], ["h"], ["{", "{", "a"]]],
+			// A delimiter in quotes: the body is text.
+			["a <<'EOF'\n$(h)\nEOF", [["a"]]],
+			["a <<EOF\nno command\nEOF", [["a"]]],
+		] as [string, string[][]][]) {
+			assert.deepEqual(analyzeBash(line).segments, segments, line);
+		}
+		// The segments a command is handed keep naming the ones inside its substitutions, and a process substitution its own.
+		const read = analyzeBash("x; cat $(w) <(p) <<EOF\n$(h)\nEOF");
+		assert.deepEqual(read.segments, [["x"], ["w"], ["p"], ["h"], ["cat", "$", "/dev/fd/N"]]);
+		assert.deepEqual(read.substituted, [[], [], [], [], [1, 2]]);
+		assert.deepEqual(read.processes, [2]);
+		const nested = analyzeBash("y; a <<EOF\n$(k $(h) <(p))\nEOF");
+		assert.deepEqual(nested.segments, [["y"], ["h"], ["p"], ["k", "$", "/dev/fd/N"], ["a"]]);
+		assert.deepEqual(nested.substituted, [[], [], [], [1, 2], []]);
+		assert.deepEqual(nested.processes, [2]);
+		// A body put in front of an earlier command moves the segments behind it: each is still named by its own place.
+		const moved = analyzeBash("z <<A; cat $(w) <(p)\n$(h)\nA");
+		assert.deepEqual(moved.segments, [["h"], ["z"], ["w"], ["p"], ["cat", "$", "/dev/fd/N"]]);
+		assert.deepEqual(moved.substituted, [[], [], [], [], [2, 3]]);
+		assert.deepEqual(moved.processes, [3]);
+	});
+
+	it("takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job", () => {
+		// The document of a command of a loop is expanded each time the command runs; the one of the loop once.
+		assert.equal(mayStartBefore("for i in 1 2; do a <<EOF\n$(h)\nEOF\nb; done", "b", "h"), true);
+		assert.equal(mayStartBefore("for i in 1 2; do a <<EOF\n$(h)\nEOF\nb; done", "h", "h"), true);
+		assert.equal(mayStartBefore("while a <<EOF\n$(h)\nEOF\ndo b; done", "b", "h"), true);
+		assert.equal(mayStartBefore("x; for i in 1 2; do b; done; a <<EOF\n$(h)\nEOF", "h", "h"), false);
+		assert.equal(mayStartBefore("x; for i in 1 2; do b; done; a <<EOF\n$(h)\nEOF", "h", "b"), false);
+		// The one of a job is expanded in the job.
+		assert.equal(mayStartBefore("a <<EOF &\n$(h)\nEOF\nc", "c", "h"), true);
+		assert.equal(mayStartBefore("a & b <<EOF\n$(h)\nEOF\nc", "c", "h"), false);
+		// The one of a function is expanded each time the function is called.
+		assert.equal(mayStartBefore("f() { a; } <<EOF\n$(h)\nEOF\nc", "c", "h"), true);
+		assert.equal(mayStartBefore("f() { a; }; b <<EOF\n$(h)\nEOF\nc", "c", "h"), false);
+		// Where bash counts parentheses to find the end of `$((`, a document is read where it is written: its commands and the ones around it may each start before the other.
+		assert.equal(mayStartBefore("m $(( $(( a ) <<E\n$(h)\nE\necho 1) + 1 )); c", "h", "a"), true);
+		assert.equal(mayStartBefore("m $(( $(( a ) <<E\n$(h)\nE\necho 1) + 1 )); c", "c", "a"), false);
+		// Its commands keep how they stand among each other.
+		assert.equal(mayStartBefore("a <<EOF\n$(for i in 1 2; do h; done; k)\nEOF", "h", "h"), true);
+		assert.equal(mayStartBefore("a <<EOF\n$(for i in 1 2; do h; done; k)\nEOF", "k", "h"), false);
+		assert.equal(mayStartBefore("a <<EOF\n$(h & k)\nEOF\nc", "k", "h"), true);
+		assert.equal(mayStartBefore("a <<EOF\n$(h & k)\nEOF\nc", "c", "h"), true);
+		assert.equal(mayStartBefore("a <<EOF\n$(h; k)\nEOF\nc", "c", "h"), false);
+	});
+
+	it("takes a program that runs the command it is given more than once for behind itself, and leaves the rest of the line in its order", () => {
+		for (const program of [
+			"watch -n 1 a", "xargs a", "env watch a", "stdbuf -o0 watch -x a", "nice xargs -n 1 a", "/usr/bin/watch a", "busybox xargs a", "xargs cat a", "watch cat a",
+			"find . -exec a \\;", "find . -name y -execdir a {} +", "find . -ok a \\;", "find . -okdir a \\;", "env find . -exec a \\;", "find . -exec cat y \\; -exec a \\;", "find . -exec env cat a \\;",
+		]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "a", "a"), true, line);
+			assert.equal(mayStartBefore(line, "c", "a"), false, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "c"), false, line);
+			assert.equal(mayStartBefore(line, "x", "x"), false, line);
+		}
+		// `parallel` runs its command again, and may leave it in the background: a command written behind it may start before it has ended.
+		for (const program of ["parallel a ::: 1 2", "parallel --semaphore a", "env parallel -j 2 a"]) {
+			const line = `x; ${program}; c`;
+			assert.deepEqual([mayStartBefore(line, "a", "a"), mayStartBefore(line, "c", "a"), mayStartBefore(line, "a", "x")], [true, true, false], line);
+		}
+		// A find that runs nothing, or programs of the tables alone in invocations that only read; a word of a program that is no wrapper.
+		for (const line of ["find . -name a; c", "find a -exec cat {} \\;; c", "find a -exec grep -l x {} + -exec wc -l {} \\;; c", "echo watch a; c", "grep xargs a; c", "git log -exec a; c", "env a; c", "timeout 4 a; c"]) {
+			assert.equal(mayStartBefore(line, "a", "a"), false, line);
+		}
+		// Behind a wrapper the first find reads every command told behind it, the ones of a second find too.
+		assert.equal(mayStartBefore("env find a -exec cat {} \\; find y -exec a \\;", "a", "a"), true);
+		// A program of the tables in an invocation the tables do not read may write.
+		assert.equal(mayStartBefore("find a -exec sort -o y {} \\;", "a", "a"), true);
+	});
+
+	it("takes a program that may return before the command it started has ended for a job, by what its words say", () => {
+		for (const program of [
+			"setsid a", "setsid -f a", "setsid --fork a", "setsid --fo a", "setsid -cf a", "setsid -c a", "env setsid -f a", "timeout 9 setsid -f a", "/usr/bin/setsid -f a", "setsid a -w", "setsid -- a -w", "setsid -- -w a", "setsid -w setsid a", "env setsid -w nice setsid a",
+			"sudo -b a", "sudo -nb a", "sudo -bn a", "sudo --background a", "sudo --back a", "sudo -u root -b a", "env sudo -b a", "sudo -n sudo -b a",
+			"systemd-run a", "systemd-run --user a", "systemd-run -u name --wait a", "systemd-run a --wait", "systemd-run --w a",
+		]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "a"), false, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+		}
+		for (const program of ["setsid -w a", "setsid --wait a", "setsid --wa a", "setsid --w a", "setsid -fw a", "setsid -f --wait a", "sudo a", "sudo -n a", "sudo -u b a", "sudo --bell a", "sudo --b a", "systemd-run --wait a", "systemd-run --user --wait a", "systemd-run --wai a", "systemd-run --scope a", "systemd-run --sco a", "nohup a", "env a", "echo setsid a"]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), false, line);
+		}
+	});
+
+	it("takes a timeout over a program that runs another for a job: what that program started may run on once the time is out", () => {
+		for (const program of ["timeout 9 env a", "timeout 4 watch -x a", "timeout --foreground 9 nice a", "timeout -k 1 9 flock lock a", "env timeout 9 strace a", "/usr/bin/timeout 9 /usr/bin/env a", "timeout 9 find . -exec a \\;", "timeout 9 find . -name b -execdir a {} +"]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+			assert.equal(mayStartBefore(line, "a", "x"), false, line);
+			assert.equal(mayStartBefore(line, "c", "x"), false, line);
+		}
+		// A program that starts no other is ended by the time the timeout returns; `find` starts one only where it is told to.
+		for (const program of ["timeout 9 a", "timeout --foreground 9 a", "timeout -k 1 -s KILL 9 a b", "timeout 9 find a -name b", "echo timeout env a", "nice a"]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), false, line);
+		}
 	});
 
 	it("says of a line whether it defines a function: a name followed by parentheses, or the reserved word", () => {
@@ -761,6 +1056,77 @@ describe("the files a command names", () => {
 
 	it("takes every attached short-option value of an unknown command for a possible file", () => {
 		assert.deepEqual(pathArguments(words("tool -fserver.pem -t/out --key=id_rsa data")), ["server.pem", "/out", "id_rsa", "data"]);
+	});
+});
+
+describe("what find is told to run", () => {
+	it("is a command of the segment for each -exec, -execdir, -ok and -okdir: its words up to the ; or the + that ends it, the starting points of the find where {} stands", () => {
+		for (const [line, runs] of [
+			["find . -maxdepth 0 -exec cp -r stash/bin later ;", [["cp", "-r", "stash/bin", "later"]]],
+			["find . -maxdepth 0 -exec rm -rf later ; -exec ln -sT stash later ;", [["rm", "-rf", "later"], ["ln", "-sT", "stash", "later"]]],
+			["find later -maxdepth 0 -exec mv {} old ;", [["mv", "later", "old"]]],
+			["find a b -name x -exec mv {} {}.bak ;", [["mv", "a", "b", "a.bak", "b.bak"]]],
+			["find a b -type f -exec grep -l x {} +", [["grep", "-l", "x", "a", "b"]]],
+			["find -name x -execdir cat {} ;", [["cat", "."]]],
+			["find -H -O3 -D tree a -ok rm {} ;", [["rm", "a"]]],
+			["find a ( -name x -o -name y ) -okdir rm {} ;", [["rm", "a"]]],
+			["find a ! -name x -exec echo + {} ;", [["echo", "+", "a"]]],
+			["find a -exec {} ;", [["a"]]],
+			["find a -exec echo {} + -name y -exec cat x ;", [["echo", "a"], ["cat", "x"]]],
+			// A command with no end is one find refuses: its words are kept.
+			["find a -exec cat x", [["cat", "x"]]],
+			["find a -name x", []],
+			["find a -exec ;", []],
+		] as [string, string[][]][]) {
+			assert.deepEqual(runByFind(line.split(" "), 0), runs, line);
+		}
+		assert.deepEqual(runByFind(["env", "find", "a", "-exec", "cat", "{}", ";"], 1), [["cat", "a"]]);
+	});
+
+	it("is what the real find hands the program it runs, at each of its starting points", () => {
+		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-find-"));
+		for (const name of ["a", "b"]) writeFileSync(path.join(folder, name), "");
+		for (const line of [
+			"find a b -maxdepth 0 -exec echo x {} y ;",
+			"find a b -maxdepth 0 -exec echo x {} +",
+			"find a -maxdepth 0 -exec echo {}.bak {} ;",
+			"find -maxdepth 0 -exec echo {} ;",
+			"find a -maxdepth 0 -exec echo 1 ; -exec echo 2 {} ;",
+			"find -H a -maxdepth 0 -exec echo {} ;",
+			"find a -maxdepth 0 -exec echo + {} ;",
+			"find a -maxdepth 0 -exec echo {} + -name b",
+			// A test of the expression may keep a starting point from the program: what find hands is among the words read.
+			"find a b -maxdepth 0 ( -name a -exec echo in {} ; )",
+			"find a b -maxdepth 0 -name b -exec echo {} ;",
+		]) {
+			const words = line.split(" ");
+			const ran = spawnSync(words[0], words.slice(1), { cwd: folder, encoding: "utf8" });
+			assert.equal(ran.status, 0, `${line}: ${ran.stderr}`);
+			const handed = ran.stdout.split(/\s+/).filter(Boolean);
+			const read = runByFind(words, 0);
+			assert.ok(read.length > 0 && read.every((run) => run[0] === "echo"), line);
+			// Every word find hands the program is a word of a command read; where no test keeps a starting point from it, every word read is handed.
+			const given = read.flatMap((run) => run.slice(1));
+			assert.deepEqual(handed.filter((word) => !given.includes(word)), [], line);
+			if (!line.includes("-name")) assert.deepEqual([...new Set(handed)].sort(), [...new Set(given)].sort(), line);
+		}
+		// Below a starting point, what find hands starts with it.
+		const deep = spawnSync("find", [".", "-exec", "echo", "{}", ";"], { cwd: folder, encoding: "utf8" });
+		assert.deepEqual(deep.stdout.split("\n").filter(Boolean).sort(), [".", "./a", "./b"]);
+	});
+
+	it("is read by the forms of the segment, alone and behind a wrapper, with the forms of a wrapper find is told to run", () => {
+		const forms = (line: string): string[] => analyzeBash(line).segments.flatMap((segment) => commandForms(segment)).map((form) => form.join(" "));
+		assert.deepEqual(forms("find . -maxdepth 0 -exec cp -r stash/bin later \\;"), ["find . -maxdepth 0 -exec cp -r stash/bin later ;", "cp -r stash/bin later"]);
+		assert.deepEqual(forms("find later -maxdepth 0 -exec mv {} old \\; -exec ln -sT stash {} \\;").slice(1), ["mv later old", "ln -sT stash later"]);
+		assert.ok(forms("env find a -exec rm {} \\;").includes("rm a"));
+		assert.ok(forms("timeout 9 find a -exec rm {} \\;").includes("rm a"));
+		assert.ok(forms("find a -exec env rm {} \\;").includes("rm a"));
+		assert.ok(forms("find a -exec sh -c 'git push' \\;").includes("git push"));
+		// A find that is told to run nothing has the one form it had.
+		assert.deepEqual(forms("find src -name '*.ts' -newer x"), ["find src -name *.ts -newer x"]);
+		// A word of a program that is no find is no command.
+		assert.deepEqual(forms("grep -exec rm x"), ["grep -exec rm x"]);
 	});
 });
 

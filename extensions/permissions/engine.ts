@@ -27,6 +27,7 @@ import {
 	analyzeBash,
 	argumentsFromInput,
 	type BashAnalysis,
+	behindOneOf,
 	type BuiltinsOff,
 	bindsNamesToPrograms,
 	builtinsTurnedOff,
@@ -1702,17 +1703,16 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// Where nothing of the line can write as the files stand, and no other call may write while it runs, the files stand as
 	// they are when each command runs: a pattern is the names it stands for now, and no command of the line changes a file.
 	if (env.foldersMayAppear !== true && commands.every((command) => !command.changes || command.byAPatternAlone)) for (const command of commands) command.changes = false;
-	// The first command of the line that may change the files, when one may.
-	const firstChange = commands.findIndex((command) => command.changes);
 	/**
 	 * Whether a command may run behind one that changes the files: by the time it runs, a folder
 	 * may have been made, taken away or given another in its place, and a pattern may stand for
-	 * other names. On a line of commands one after the other, that is a command written before
-	 * it. Where the commands of a line do not run in the order they are written in
-	 * (`BashAnalysis.unordered`), any command that may change the files is one, the command
-	 * itself included. Every reader of the order of a line asks this, and nothing else.
+	 * other names. That is a command that may change the files among the ones that may start
+	 * before this one has ended, as the analysis orders the line (`BashAnalysis.order`): one
+	 * written before it, one of a body it runs again in, itself included, one written behind
+	 * the job it is in. Every reader of the order of a line asks this, and nothing else.
 	 */
-	const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);
+	const behindChanges = behindOneOf(analysis, commands.map((command) => command.changes));
+	const behindAChange = (index: number): boolean => behindChanges[index] === true;
 	// Each command of the line is the program its word names: the line defines no function, which a
 	// command may be instead, and binds no name to another program.
 	const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);
@@ -1807,8 +1807,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// Every file the line names in clear text: arguments, and what it redirects from or to. The
 	// target of a redirection is not marked by the analysis: a pattern in it is taken for one.
 	const targets = asBashSplits([...analysis.redirections, ...analysis.inputs]);
-	// A redirection is not told from the command it stands with: it is taken for one of the last command, and the folders above its target may be made by the time that one runs.
-	const redirectedBehindAChange = behindAChange(lineSegments.length - 1);
+	// A redirection is not told from the command it stands with: it is taken for one of any command of the line, and the folders above its target may be made by the time one of them runs.
+	const redirectedBehindAChange = behindChanges.includes(true);
 	const redirected = everywhere(targets, mayHoldAPattern).map((place) => (redirectedBehindAChange ? { ...place, makesFolders: true } : place));
 	// The values of an array literal: none is a command, bash expands the patterns among them, and
 	// a later command of the line may be handed any of them. A pattern without a match is a text.

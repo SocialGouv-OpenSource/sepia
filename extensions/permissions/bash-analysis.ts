@@ -63,13 +63,8 @@ export interface BashAnalysis {
 	 * its command ends; the line nests deeper, or has bash look further ahead, than this follows.
 	 */
 	uncertain: boolean;
-	/**
-	 * The commands of the line do not run once each, in the order they are written in: it holds
-	 * a loop (`for`, `select`, `while`, `until`), defines a function, or runs commands at the same
-	 * time as others (a job in the background, a coprocess, a process substitution). Any of its
-	 * commands may then run behind any other, itself included.
-	 */
-	unordered: boolean;
+	/** When each segment may run among the others: see `Order`. Every reader of the order of a line asks `behindOneOf`. */
+	order: Order;
 	/** The line defines a function: a command of the line may be that function, whatever program goes by its name. */
 	definesFunction: boolean;
 	/** The line hands a shell a script, nested deeper than this reads: what that script names is not known. */
@@ -80,6 +75,27 @@ export interface BashAnalysis {
 	 * Not set for a line read without its scripts: every segment is then a command of the line.
 	 */
 	mayNotRun?: boolean[];
+}
+
+/**
+ * When each segment of a line may run among the others. The segments stand in the order bash
+ * starts them in where each runs once: the commands inside a substitution before the command
+ * they stand in, the ones in the body of a here-document before the command it feeds. A
+ * segment `other` may start before the segment `index` has ended when `other < until[index]`,
+ * or when `other >= beside[index]`.
+ *
+ * A command that runs once, where it is written, has its own place for `until`: what is
+ * written before it may run before it, and nothing else. The commands of a body that runs
+ * again run until the place behind the last of them: each is behind every one of them, itself
+ * included. A loop is such a body, and so is a program that runs the command it is given more
+ * than once. The body of a function runs where it is called, which no word of the line needs
+ * to show: until the line ends. A job (`&`, a coprocess, a process substitution, a program that
+ * returns before the command it started has ended) has for `beside` the place behind its last
+ * segment: every segment from there on may start before it has ended. Any other segment has none.
+ */
+export interface Order {
+	until: number[];
+	beside: number[];
 }
 
 /** Where bash ends a word. Only these: a no-break space or a carriage return is part of the word. */
@@ -161,6 +177,37 @@ function ansiEscape(text: string, at: number): { bytes: number[] | undefined; le
 	return { bytes: [92, ...Buffer.from(char, "utf8")], length: 2 };
 }
 
+/** Segments one after the other: its first, and the place behind its last. */
+type Run = [first: number, behind: number];
+
+/**
+ * A compound command open where a line is read: its first segment, the first segment of the
+ * list it stands in, and for a loop the first segment of what it runs again, which for `for`
+ * and `select` (`header`) starts at `do`. It may be the command of a `coproc` (`job`: the
+ * first segment of that job) or the body of a function.
+ */
+interface Compound {
+	kind: "loop" | "if" | "case" | "brace";
+	start: number;
+	list: number;
+	header: boolean;
+	again?: number;
+	job: number | undefined;
+	body: boolean;
+}
+
+/**
+ * The commands inside the body of a here-document bash expands, with the segment they run in
+ * front of: bash expands the body right before it runs the command the document feeds, or
+ * the first command of the compound command it feeds. Of two bodies in front of one segment,
+ * the one with the lower rank runs first.
+ */
+interface Block {
+	inside: BashAnalysis;
+	before: number;
+	rank: number;
+}
+
 /**
  * The analysis of a line, or of the body of a here-document whose delimiter is not quoted
  * (`document`): there bash expands the text, and only a substitution in it is a command.
@@ -173,8 +220,33 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	const processes: number[] = [];
 	const arrays: string[][] = [];
 	let uncertain = false;
-	let unordered = false;
 	let definesFunction = false;
+	/**
+	 * How each segment stands among the ones around it, by how many places: how far behind its
+	 * own place it may still run, and how far behind it the commands that run beside it start.
+	 * See `Order`.
+	 */
+	const later: number[] = [];
+	const aside: number[] = [];
+	/** The runs of segments that run again, the ones that are a job, and the bodies of functions. */
+	const again: Run[] = [];
+	const jobs: Run[] = [];
+	const bodies: Run[] = [];
+	/** The runs that end with the segment being read. */
+	let ending: Run[] = [];
+	const blocks: Block[] = [];
+	/** The compound commands open where the line is read, the innermost last. */
+	let compounds: Compound[] = [];
+	/** The first segment of the list of commands being read: what `&` puts in the background starts there. */
+	let listStart = 0;
+	/** The first segment of the compound command that ended right before the place the line is read at: a redirection there is its own. */
+	let closed: number | undefined;
+	/** The first segment of the command a `coproc` read in front of it runs as a job. */
+	let coproc: number | undefined;
+	/** A function is being defined: its name is to come, or its body. */
+	let defining: "name" | "body" | undefined;
+	/** A here-document was read where bash counts parentheses: its body is read as the commands it holds, where they are written. */
+	let unplaced = false;
 	/** How many characters were read ahead of the place the line is read at, to find where a `((` ends. */
 	let ahead = 0;
 	let unreadScripts = false;
@@ -236,18 +308,20 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** A redirection operator whose target is the next word. */
 	let pending: string | undefined;
 	/** Here-documents opened on the current line; their bodies start after its newline. */
-	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean }[] = [];
+	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean; before: number | undefined; compound: boolean }[] = [];
 
 	/** What the command being read is left with while a list of commands inside it is read. */
 	const save = () => ({
 		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
 		pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+		compounds, listStart, closed, coproc, defining, ending,
 	});
 	type Saved = ReturnType<typeof save>;
 	const restore = (saved: Saved): void => {
 		({
 			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
 			pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+			compounds, listStart, closed, coproc, defining, ending,
 		} = saved);
 	};
 	/**
@@ -258,7 +332,16 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 */
 	type Frame = (
 		| { kind: "substitution" | "backquote" | "process" | "array"; saved: Saved; first: number; escaped?: boolean; counted?: boolean; from?: number }
-		| { kind: "group"; saved: Pick<Saved, "conditional" | "conditionFrom" | "cases" | "label" | "labelMarks">; counted?: boolean }
+		| {
+				kind: "group";
+				saved: Pick<Saved, "conditional" | "conditionFrom" | "cases" | "label" | "labelMarks" | "compounds" | "listStart">;
+				counted?: boolean;
+				/** Its first segment; whether it stands behind a word, as the parentheses of a function definition do; the job or the body of a function it is. */
+				first: number;
+				named: boolean;
+				job: number | undefined;
+				body: boolean;
+		  }
 		| { kind: "condition" }
 		| { kind: "parameter"; quote: Quote }
 	) & {
@@ -340,6 +423,37 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		list.push(value);
 	};
 
+	/** The runs that end with the segment that was read last end behind it. */
+	const settle = (): void => {
+		for (const run of ending) run[1] = segments.length;
+		ending = [];
+	};
+	/** A compound command ends: what it runs again, the job or the body of a function it is end with the segment being read. */
+	const finish = (one: Compound): void => {
+		const run = (runs: Run[], first: number): void => {
+			const made: Run = [first, first];
+			runs.push(made);
+			ending.push(made);
+		};
+		if (one.kind === "loop") run(again, one.again ?? one.start);
+		if (one.job !== undefined) run(jobs, one.job);
+		if (one.body) run(bodies, one.start);
+		// The list the compound command stands in goes on, and a redirection behind the word that ends it is its own.
+		listStart = one.list;
+		closed = one.start;
+	};
+	/** The word that ends a compound command of a kind ends the innermost one of that kind, with what is still open inside it. */
+	const endCompound = (kind: Compound["kind"]): void => {
+		const at = compounds.findLastIndex((one) => one.kind === kind);
+		if (at < 0) return;
+		for (const one of compounds.splice(at).reverse()) finish(one);
+	};
+	/** Where a list of commands ends, every compound command still open in it ends: bash refuses such a line, or reads its end elsewhere. */
+	const leaveCompounds = (): void => {
+		for (const one of compounds.splice(0).reverse()) finish(one);
+		settle();
+	};
+
 	const takeRedirection = (operator: string, target: string, quoted: boolean) => {
 		const descriptor = !quoted && /^(?:[0-9]+|-)$/.test(target);
 		if (operator === "<<<") {
@@ -349,7 +463,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (operator === "<<" || operator === "<<-") {
 			opaque.add("here-document");
 			// Where bash counts parentheses in the text, the lines behind the operator are no body: they are text like the rest.
-			if (!counting()) heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted });
+			if (!counting()) heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted, before: closed, compound: closed !== undefined });
+			else unplaced = true;
 			return;
 		}
 		if (operator === "<") {
@@ -409,15 +524,38 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			const names = naming === "function" || (naming === "coproc" && !(first && (keeps || word === "case" || word === "[[")));
 			timed = (keeps && word === "time") || (timed && !wordQuoted && (word === "-p" || word === "--"));
 			naming = keeps && (word === "coproc" || word === "function") ? word : undefined;
-			// A loop runs its commands again, a coprocess runs beside the rest of the line, and the body of a function runs where it is called.
-			if (first && LOOPS.has(word)) unordered = true;
-			if (naming !== undefined) unordered = true;
 			if (naming === "function") definesFunction = true;
+			// The compound command the word opens, where bash reads a reserved word.
+			const opens = !first ? undefined : LOOPS.has(word) ? "loop" : word === "if" ? "if" : word === "{" ? "brace" : word === "case" && !counting() ? "case" : undefined;
+			// A coprocess is the command behind the word, and the body of a function the compound command behind its name.
+			if (naming === "coproc") coproc = segments.length;
+			else if (naming === "function") defining = "name";
+			else if (defining === "name") defining = "body";
+			else if (defining === "body" && opens === undefined) {
+				// A condition for a body: where it ends is not followed, and every segment from here on is read as the body.
+				if (first && word === "[[") bodies.push([segments.length, Number.POSITIVE_INFINITY]);
+				defining = undefined;
+			}
+			// What follows the word that opens a compound command stands inside it: the next word is no body of its own.
+			if (opens !== undefined) {
+				compounds.push({ kind: opens, start: segments.length, list: listStart, header: word === "for" || word === "select", job: coproc, body: defining === "body" });
+				coproc = undefined;
+			}
+			if (first && word === "do") {
+				// `for` and `select` expand their words once: what runs again starts here.
+				const loop = last(compounds);
+				if (loop?.header) loop.again = segments.length;
+			}
+			if (first && word === "done") endCompound("loop");
+			if (first && word === "fi") endCompound("if");
 			reserved = keeps || names || timed;
 			const branch = last(cases);
 			if (inPatterns()) {
 				// `esac` where a pattern may stand ends the case.
-				if (!wordQuoted && word === "esac" && words.length === label) cases.pop();
+				if (!wordQuoted && word === "esac" && words.length === label) {
+					cases.pop();
+					endCompound("case");
+				}
 			} else if (branch?.stage === "subject") {
 				branch.stage = "in";
 			} else if (branch?.stage === "in") {
@@ -429,6 +567,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				} else cases.pop();
 			} else if (first && word === "esac" && branch?.stage === "body") {
 				cases.pop();
+				endCompound("case");
 			}
 			if (first && word === "case" && !counting()) cases.push({ stage: "subject" });
 			if (first && word === "[[") {
@@ -465,12 +604,22 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		// Patterns of a `case` that no parenthesis ended: bash refuses the line. They stay words of the command.
 		if (inPatterns() && words.length > label) cases[cases.length - 1].stage = "body";
+		// A here-document read with a command is expanded right before that command runs: behind the substitutions among its words.
+		for (const one of heredocs) one.before ??= segments.length;
 		if (words.length > 0) {
+			const runs = whenItRuns(words);
 			segments.push(words);
 			piped.push(segmentPiped);
 			conditions.push(segmentConditional);
 			substituted.push(inner);
+			later.push(runs.again ? 1 : 0);
+			aside.push(runs.beside ? 1 : Number.POSITIVE_INFINITY);
 		}
+		// The simple command behind `coproc` is a job.
+		if (coproc !== undefined) jobs.push([coproc, segments.length]);
+		coproc = undefined;
+		settle();
+		closed = undefined;
 		// A pipe feeds the command that follows it wherever that one starts: behind a line break, inside a parenthesis.
 		const stillFed = words.length === 0 && segmentPiped;
 		words = [];
@@ -498,6 +647,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		cases[cases.length - 1].stage = "body";
 		// What stands in front of the patterns, `case WORD in`, is a command like any other.
 		endSegment(false);
+		listStart = segments.length;
 	};
 	/** A `[[` still open where its command ends: what was read as the text of a condition is words like any other. */
 	const leaveCondition = () => {
@@ -524,6 +674,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
 			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
 			wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
+			compounds: [], listStart: segments.length, closed: undefined, coproc: undefined, defining: undefined, ending: [],
 		});
 	};
 	/** Close what was opened last, at the parenthesis that closes it when one does. Every word read inside it stays a word of a command. */
@@ -554,15 +705,28 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (frame.kind !== "condition" && frame.kind !== "group" && frame.counted === true) opened.counted--;
 		if (frame.kind === "condition") return;
 		if (frame.kind === "group") {
-			({ conditional, conditionFrom, cases, label, labelMarks } = frame.saved);
+			leaveCompounds();
+			const empty = segments.length === frame.first;
+			({ conditional, conditionFrom, cases, label, labelMarks, compounds, listStart } = frame.saved);
 			segmentConditional = conditional;
+			// The subshell is a command that has ended: a redirection behind it is its own.
+			closed = frame.first;
+			if (frame.job !== undefined) jobs.push([frame.job, segments.length]);
+			if (frame.body) bodies.push([frame.first, segments.length]);
+			// `name()`: the compound command behind it is the body of a function.
+			if (frame.named && empty) defining = "body";
 			return;
 		}
 		// Once bash has found where `$((` ends, it reads what stands in it as any list of commands: with
 		// its here-documents, its comments and its `case`, which were text while the parentheses were counted.
 		// Inside another `$((` that reading is the outer one's, which holds this one whole. What it works a
 		// number out of is read no second time.
-		if (frame.counted === true && !frame.number && opened.counted === 0 && frame.from !== undefined && at !== undefined && /<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);
+		if (frame.counted === true && !frame.number && opened.counted === 0 && frame.from !== undefined && at !== undefined && /<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at));
+		leaveCompounds();
+		// A here-document whose body was read where it is written: which of the commands around it runs first is not followed, and each may run before any other.
+		if (unplaced && frame.counted === true) again.push([frame.first, segments.length]);
+		// bash runs what stands in `<(…)` and `>(…)` beside the command, and waits for neither.
+		if (frame.kind === "process") jobs.push([frame.first, segments.length]);
 		// The command around a substitution goes on with one more word, or more of the word it was at.
 		// Deeper than this follows, the commands stay commands of the line and the line is one bash may read otherwise.
 		const deep = frames.length >= MOST_NESTED;
@@ -594,22 +758,16 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * here-document whose delimiter is not quoted (`document`), which bash expands, running the
 	 * substitutions in it; what stands in `$((`, once its end is known.
 	 */
-	const take = (text: string, document: boolean) => {
-		if (document && !/[$`]/.test(text)) return;
+	const take = (text: string, document?: { before: number; compound: boolean }) => {
+		if (document !== undefined && !/[$`]/.test(text)) return;
 		if (depth >= MAX_DEPTH) {
 			unreadScripts = true;
 			return;
 		}
-		const inside = analyze(text, document, depth + 1);
-		const offset = segments.length;
+		const inside = analyze(text, document !== undefined, depth + 1);
 		const add = <Item>(list: Item[], more: readonly Item[]): void => {
 			for (const one of more) list.push(one);
 		};
-		add(segments, inside.segments);
-		add(piped, inside.piped);
-		add(conditions, inside.conditions);
-		add(substituted, inside.substituted.map((those) => those.map((at) => at + offset)));
-		add(processes, inside.processes.map((at) => at + offset));
 		add(arrays, inside.arrays);
 		for (const construct of inside.opaque) opaque.add(construct);
 		add(redirections, inside.redirections);
@@ -620,9 +778,25 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		add(braceWords, inside.braceWords);
 		unlistedBraces ||= inside.unlistedBraces;
 		uncertain ||= inside.uncertain;
-		unordered ||= inside.unordered;
 		definesFunction ||= inside.definesFunction;
 		unreadScripts ||= inside.unreadScripts === true;
+		if (document !== undefined) {
+			// The commands of a body are put in front of the command it feeds once the line is read: of two bodies in front of
+			// one segment, the one of a compound command comes first, the outermost first, then the ones of the command in the order they are written in.
+			if (inside.segments.length > 0) blocks.push({ inside, before: document.before, rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });
+			return;
+		}
+		const offset = segments.length;
+		add(segments, inside.segments);
+		add(piped, inside.piped);
+		add(conditions, inside.conditions);
+		add(substituted, inside.substituted.map((those) => those.map((at) => at + offset)));
+		add(processes, inside.processes.map((at) => at + offset));
+		// The segments keep how they stand among each other.
+		inside.segments.forEach((_, at) => {
+			later.push(inside.order.until[at] - at);
+			aside.push(inside.order.beside[at] - at);
+		});
 	};
 	/**
 	 * Skip the bodies of the here-documents opened on the line that ends at `newline`. Inside
@@ -635,7 +809,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		let position = newline + 1;
 		const substitution = opened.list > 0;
 		const backquoted = inBackquotes();
-		for (const { delimiter, stripTabs, literal } of heredocs) {
+		for (const { delimiter, stripTabs, literal, before, compound } of heredocs) {
 			const body: string[] = [];
 			let code = false;
 			const nextLine = (): string => {
@@ -663,7 +837,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				body.push(line);
 			}
 			embedded.push(body.join("\n"));
-			if (!literal) take(body.join("\n"), true);
+			if (!literal) take(body.join("\n"), { before: before ?? segments.length, compound });
 			// What follows is code: the other here-documents of the line have no body this can tell from it.
 			if (code) break;
 		}
@@ -835,6 +1009,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		if (char === "\n") {
 			endSegment(false);
+			listStart = segments.length;
 			if (heredocs.length > 0) index = skipHereDocuments(index);
 			continue;
 		}
@@ -842,6 +1017,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// bash allows no `;` between `[[` and `]]`: a condition that is still open is none it reads as this does.
 			if (!inArray()) leaveCondition();
 			endSegment(false);
+			listStart = segments.length;
 			const branch = last(cases);
 			if (branch?.stage === "body" && (next === ";" || next === "&")) {
 				// `;;`, `;&` and `;;&` end a branch of a case: the patterns of the next one follow.
@@ -873,10 +1049,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		if ((char === "<" || char === ">") && next === "(") {
 			// `<(…)` and `>(…)`: a list of commands, which bash hands the command as a file. It may stand inside a word.
-			// bash runs that list beside the command, and waits for neither.
 			opaque.add("process substitution");
 			opaque.add("grouping");
-			unordered = true;
 			open("process");
 			index++;
 			continue;
@@ -909,11 +1083,11 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			continue;
 		}
 		if (char === "&") {
-			// `cmd & next`: the word after the ampersand starts another command, which runs while the one before it still does.
+			// `cmd & next`: the word after the ampersand starts another command, which runs while the list before it still does.
 			opaque.add("background job");
-			unordered = true;
 			if (!inArray()) leaveCondition();
 			endSegment(false);
+			jobs.push([listStart, segments.length]);
 			continue;
 		}
 		if (char === "(") {
@@ -948,14 +1122,25 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// the parenthesis of a function definition, of an extended pattern where bash is told to
 			// read one (`!(a|b)`), or one bash refuses the line for: a subshell stands where a command
 			// may start. Each of the three is read as a line that defines a function.
-			if (hasWord || !reserved) {
-				unordered = true;
-				definesFunction = true;
-			}
+			const named = hasWord || !reserved;
+			if (named) definesFunction = true;
+			// A parenthesis where a command may start opens the command of the `coproc` in front of it, or the body of the function named in front of it.
+			const runs = { job: coproc, body: !named && defining === "body" };
 			endSegment(false);
-			frames.push({ kind: "group", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? "arithmetic" : counted(), number: arithmetic || inANumber() });
+			frames.push({
+				kind: "group",
+				saved: { conditional, conditionFrom, cases, label, labelMarks, compounds, listStart },
+				counted: arithmetic,
+				under: arithmetic ? "arithmetic" : counted(),
+				number: arithmetic || inANumber(),
+				first: segments.length,
+				named,
+				...runs,
+			});
 			conditional = false;
 			cases = [];
+			compounds = [];
+			listStart = segments.length;
 			continue;
 		}
 		if (char === ")") {
@@ -984,6 +1169,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		// A brace alone closes a group of commands. In front of anything else it is the first character of a word (`}k`), as for bash.
 		if (char === "}" && !hasWord && (next === undefined || /[ \t\n;&|)<>]/.test(next))) {
 			opaque.add("grouping");
+			// Where bash reads a reserved word, it ends the group the innermost `{` opened.
+			if (reserved && !inPatterns()) endCompound("brace");
 			continue;
 		}
 		if (char === "#" && !hasWord && (counted() === undefined || (counted() === "substitution" && /[ \t\n]/.test(command[index - 1])))) {
@@ -1017,7 +1204,101 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	leaveCondition();
 	// The text of a here-document is no command: only what its substitutions hold is.
 	if (!document) endSegment(false);
-	return { segments, piped, conditions, substituted, processes, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, unordered, definesFunction, ...(unreadScripts ? { unreadScripts } : {}) };
+	leaveCompounds();
+	const placed = inOrder({ segments, piped, conditions, substituted, processes, later, aside }, blocks, { again, jobs, bodies });
+	return { ...placed, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, definesFunction, ...(unreadScripts ? { unreadScripts } : {}) };
+}
+
+/** Calls `each` for every place one of the runs covers, with the place behind the last of the runs that cover it, joined together where they meet. */
+function covered(runs: readonly Run[], size: number, each: (index: number, behind: number) => void): void {
+	const sorted = [...runs].sort((one, other) => one[0] - other[0]);
+	let at = 0;
+	let behind = 0;
+	for (let index = 0; index < size && (at < sorted.length || index < behind); index++) {
+		for (; at < sorted.length && sorted[at][0] <= index; at++) behind = Math.max(behind, sorted[at][1]);
+		if (index < behind) each(index, behind);
+	}
+}
+
+/**
+ * The segments of a line as bash starts them, and when each may run among the others: the
+ * commands of the body of a here-document put in front of the segment they run in front of,
+ * then what the runs of the line say of the segments they cover. A body in front of the first
+ * segment of a run counts as inside it: bash expands the document of a command each time the
+ * command runs, and the one of a function each time it is called.
+ */
+function inOrder(
+	line: { segments: string[][]; piped: boolean[]; conditions: boolean[]; substituted: number[][]; processes: number[]; later: number[]; aside: number[] },
+	blocks: readonly Block[],
+	runs: { again: readonly Run[]; jobs: readonly Run[]; bodies: readonly Run[] },
+): Pick<BashAnalysis, "segments" | "piped" | "conditions" | "substituted" | "processes" | "order"> {
+	const count = line.segments.length;
+	const sorted = [...blocks].sort((one, other) => one.before - other.before || one.rank - other.rank);
+	const segments: string[][] = [];
+	const piped: boolean[] = [];
+	const conditions: boolean[] = [];
+	const substituted: number[][] = [];
+	const processes: number[] = [];
+	const order: Order = { until: [], beside: [] };
+	/** The place each segment of the line gets, and the place of the first segment put in front of it. */
+	const place: number[] = [];
+	const front: number[] = [];
+	let next = 0;
+	for (let old = 0; old <= count; old++) {
+		front.push(segments.length);
+		for (; next < sorted.length && sorted[next].before <= old; next++) {
+			const { inside } = sorted[next];
+			const base = segments.length;
+			inside.segments.forEach((words, at) => {
+				segments.push(words);
+				piped.push(inside.piped[at]);
+				conditions.push(inside.conditions[at]);
+				substituted.push(inside.substituted[at].map((other) => other + base));
+				order.until.push(inside.order.until[at] + base);
+				order.beside.push(inside.order.beside[at] + base);
+			});
+			for (const at of inside.processes) processes.push(at + base);
+		}
+		if (old === count) break;
+		const at = segments.length;
+		place.push(at);
+		segments.push(line.segments[old]);
+		piped.push(line.piped[old]);
+		conditions.push(line.conditions[old]);
+		// The segments inside the substitutions of a command are read before it.
+		substituted.push(line.substituted[old].map((other) => place[other]));
+		order.until.push(at + line.later[old]);
+		order.beside.push(at + line.aside[old]);
+	}
+	for (const at of line.processes) processes.push(place[at]);
+	const size = segments.length;
+	const placed = (given: readonly Run[]): Run[] => given.map(([first, behind]) => [front[Math.min(first, count)], behind >= count ? size : front[behind]]);
+	covered(placed(runs.again), size, (index, behind) => {
+		order.until[index] = Math.max(order.until[index], behind);
+	});
+	// The body of a function runs where it is called, which no word of the line needs to show: until the line ends.
+	covered(placed(runs.bodies), size, (index) => {
+		order.until[index] = Number.POSITIVE_INFINITY;
+	});
+	// Of the jobs a segment stands in, the innermost ends first: each place takes the job that ends first among the ones that cover it.
+	const free = Array.from({ length: size + 1 }, (_, index) => index);
+	const nextFree = (index: number): number => {
+		let found = index;
+		while (free[found] !== found) found = free[found];
+		for (let at = index; free[at] !== at; ) {
+			const following = free[at];
+			free[at] = found;
+			at = following;
+		}
+		return found;
+	};
+	for (const [first, behind] of placed(runs.jobs).sort((one, other) => one[1] - other[1])) {
+		for (let index = nextFree(first); index < behind; index = nextFree(index)) {
+			order.beside[index] = Math.min(order.beside[index], behind);
+			free[index] = index + 1;
+		}
+	}
+	return { segments, piped, conditions, substituted, processes, order };
 }
 /** How many lists of commands, one inside the other, are followed: deeper, the line is one bash may read otherwise than this does. */
 const MOST_NESTED = 256;
@@ -1956,7 +2237,74 @@ const WRAPPERS = new Set([
 	"strace", "ltrace", "numactl", "systemd-run", "chroot", "fakeroot", "su", "runuser", "sg", "unbuffer", "parallel", "firejail", "bwrap",
 	"busybox", "toybox",
 ]);
-/** A rule names a command by its first words; a form keeps no more than this many. */
+/** The names of the programs that run the command given in their arguments. */
+export function wrappers(): string[] {
+	return [...WRAPPERS];
+}
+
+/**
+ * Programs that run the command they are given more than once, and wait for it. `find` does
+ * with each program it is told to run: it hands them the words written and what it found, so a
+ * find that runs programs of the tables alone, each in an invocation that only reads, changes
+ * nothing from one run to the next.
+ */
+const RUNS_AGAIN = new Set(["watch", "xargs", "parallel"]);
+/** The name a word gives a program: what stands behind its last slash. */
+const programNamed = (word: string): string => word.slice(word.lastIndexOf("/") + 1);
+/** Whether one of the options a wrapper reads in front of the program it runs, from `from` up to the first word that is none, is one of a kind. */
+const toldInFront = (words: readonly string[], from: number, is: (word: string) => boolean): boolean => {
+	for (let at = from; at < words.length && words[at] !== "--" && words[at].startsWith("-"); at++) if (is(words[at])) return true;
+	return false;
+};
+/** Whether a word is a long option as getopt reads it: the name, or a start of it of at least `least` characters that no other option of the program shares. */
+const longOption = (word: string, name: string, least: number): boolean => word.length >= least && (name.startsWith(word) || word.startsWith(`${name}=`));
+/**
+ * Programs that may return before the command they started has ended, each with what its
+ * words say of it. `setsid` starts its program in a process of its own when told to (`-f`),
+ * and whenever it leads a process group: it waits only when told to (`-w`). `sudo` leaves its
+ * command in the background with `-b`; which of its words is that command is not read, so the
+ * option counts wherever it stands. `systemd-run` hands its command to the service manager and
+ * returns once it has started, unless told to wait or to run it itself (`--wait`, `--scope`).
+ * `timeout` ends the program it started when the time is out, and returns: what that program
+ * started may still run, so a timeout over a program that runs another is one: a wrapper, or a
+ * `find` told to run a program. `parallel` leaves its command in the background when used as
+ * a semaphore; which of its words make it one is not read, so it always counts.
+ */
+const RETURNS_EARLY: Readonly<Record<string, (words: readonly string[], from: number) => boolean>> = {
+	parallel: () => true,
+	timeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),
+	setsid: (words, from) => !toldInFront(words, from, (word) => /^-[A-Za-z]*w/.test(word) || longOption(word, "--wait", 3)),
+	sudo: (words, from) => words.some((word, at) => at >= from && (/^-[A-Za-z]*b/.test(word) || longOption(word, "--background", 4))),
+	"systemd-run": (words, from) => !toldInFront(words, from, (word) => longOption(word, "--wait", 4) || longOption(word, "--scope", 4)),
+};
+
+/**
+ * When a segment runs the command it is given, where that is not once and before the segment
+ * ends: more than once (`RUNS_AGAIN`, a `find` told to run a program that may change the
+ * files), or beside what is written behind the segment (`RETURNS_EARLY`). The program is the
+ * command of the segment; behind a wrapper, any of its words may be the program that wrapper
+ * runs. The first `find` among them reads every command told behind it, and the first `sudo`
+ * every word behind it: a second one adds nothing.
+ */
+function whenItRuns(words: readonly string[]): { again: boolean; beside: boolean } {
+	let start = 0;
+	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
+	const runs = { again: false, beside: false };
+	if (start >= words.length) return runs;
+	const end = WRAPPERS.has(programNamed(words[start])) ? words.length : start + 1;
+	const read = new Set<string>();
+	for (let at = start; at < end; at++) {
+		const program = programNamed(words[at]);
+		if (RUNS_AGAIN.has(program)) runs.again = true;
+		if ((program === "find" || program === "sudo") && read.has(program)) continue;
+		read.add(program);
+		if (program === "find" && runByFind(words, at).some((run) => !isReadOnlyInvocation(run))) runs.again = true;
+		if (Object.hasOwn(RETURNS_EARLY, program) && RETURNS_EARLY[program](words, at + 1)) runs.beside = true;
+	}
+	return runs;
+}
+
+/** A rule names a command by its first words; a form keeps no more than this many. A command `find` is told to run is kept whole. */
 const FORM_WORDS = 16;
 /** A word holds a command line when bash, reading it as one, would end a word inside it. */
 const HOLDS_A_COMMAND_LINE = WORD_END;
@@ -2031,10 +2379,20 @@ export function commandForms(words: readonly string[], depth = 0, started = fals
 	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
 	if (start >= words.length) return [];
 	const forms = [formAt(words, start)];
+	// What `find` is told to run is a command of the segment, with the forms of its own.
+	const told = (index: number): string[][] => (depth < MAX_DEPTH ? runByFind(words, index).flatMap((run) => commandForms(run, depth + 1, started)) : []);
+	if (forms[0][0] === "find") forms.push(...told(start));
 	if (!WRAPPERS.has(forms[0][0]) || (started && onlySaysWhatANameIs(words))) return forms;
+	// Behind a wrapper, the first find reads every command told behind it: a second one adds none.
+	let find = false;
 	for (let index = start + 1; index < words.length; index++) {
 		if (ASSIGNMENT.test(words[index])) continue;
-		forms.push(formAt(words, index));
+		const form = formAt(words, index);
+		forms.push(form);
+		if (form[0] === "find" && !find) {
+			find = true;
+			forms.push(...told(index));
+		}
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
 			for (const nested of analyzeBash(words[index]).segments) forms.push(...commandForms(nested, depth + 1, started));
 		}
@@ -2092,6 +2450,32 @@ export function runsNothingThatWrites(words: readonly string[]): boolean {
 
 /** The words behind which `find` names a program it starts. */
 const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+/** The options `find` takes in front of its starting points, and the one of them that takes a value. */
+const FIND_OPTIONS = /^-(?:[HLP]|O[0-9]*)$/;
+
+/**
+ * The commands a `find` that stands at `at` among the words of a segment is told to run, one
+ * for each `-exec`, `-execdir`, `-ok` and `-okdir`: the words up to the `;` that ends it, or to
+ * the `+` behind a `{}`. Neither is a word of the command. `{}` stands for what find found,
+ * which starts with one of its starting points: each of them is put in its place, as a word
+ * of its own or inside one. A command with no end is one find refuses: its words are kept.
+ */
+export function runByFind(words: readonly string[], at: number): string[][] {
+	let next = at + 1;
+	while (next < words.length && (FIND_OPTIONS.test(words[next]) || words[next] === "-D")) next += words[next] === "-D" ? 2 : 1;
+	const starts: string[] = [];
+	for (; next < words.length && !/^[-(!,)]/.test(words[next]); next++) starts.push(words[next]);
+	if (starts.length === 0) starts.push(".");
+	const runs: string[][] = [];
+	for (; next < words.length; next++) {
+		if (!FIND_RUNS.has(words[next])) continue;
+		let end = next + 1;
+		while (end < words.length && words[end] !== ";" && !(words[end] === "+" && words[end - 1] === "{}" && end - 1 > next)) end++;
+		runs.push(words.slice(next + 1, end).flatMap((word) => (word.includes("{}") ? starts.map((point) => word.replaceAll("{}", point)) : [word])));
+		next = end;
+	}
+	return runs.filter((run) => run.length > 0);
+}
 
 /**
  * The names of the tables that some machines hold as a script, each with the names that
@@ -2300,6 +2684,20 @@ export function wordsOnlyRead(words: readonly string[]): string[] {
 	if (command >= 0 && (words[command] === "test" || words[command] === "[")) return [...folders, ...pathArguments(words.slice(command))];
 	const script = command >= 0 && (words[command] === "source" || words[command] === ".") ? words[command + 1] : undefined;
 	return script === undefined || script.startsWith("-") ? folders : [...folders, script];
+}
+
+/**
+ * For each segment of a line, whether one of the segments marked may start before it has
+ * ended: what that one does may then be done by the time the segment reads its files. That is
+ * a marked segment written before it, and what `Order` says besides: one of a body the segment
+ * runs again in, itself included; one written behind the job the segment is in.
+ */
+export function behindOneOf(analysis: BashAnalysis, marked: readonly boolean[]): boolean[] {
+	const { until, beside } = analysis.order;
+	// The marked segment written first, and the one written last: none when no segment is marked.
+	const first = marked.indexOf(true);
+	const last = marked.lastIndexOf(true);
+	return analysis.segments.map((_, index) => first >= 0 && (first < until[index] || last >= beside[index]));
 }
 
 /** Stands for a git subcommand that cannot be known: an alias whose value is not on the line. */
@@ -2873,10 +3271,14 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0, evaluated = fa
 	// A segment is named by its place among the segments: the ones of a script stand behind the ones before it.
 	let before = 0;
 	const processes: number[] = [];
+	const order: Order = { until: [], beside: [] };
 	const substituted = all.flatMap((one) => {
 		const offset = before;
 		before += one.segments.length;
 		for (const at of one.processes) processes.push(at + offset);
+		// A script runs behind every command written before it; its commands keep how they stand among each other.
+		for (const at of one.order.until) order.until.push(at + offset);
+		for (const at of one.order.beside) order.beside.push(at + offset);
 		return one.substituted.map((those) => those.map((at) => at + offset));
 	});
 	return {
@@ -2887,7 +3289,7 @@ export function withItsScripts(analysis: BashAnalysis, depth = 0, evaluated = fa
 		processes,
 		arrays: all.flatMap((one) => one.arrays),
 		uncertain: all.some((one) => one.uncertain),
-		unordered: all.some((one) => one.unordered),
+		order,
 		definesFunction: all.some((one) => one.definesFunction),
 		opaque: [...new Set(all.flatMap((one) => one.opaque))],
 		redirections: all.flatMap((one) => one.redirections),

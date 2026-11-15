@@ -92,11 +92,6 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 		"wget https://raw.githubusercontent.com/x/y/main/.env.example",
 	],
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
-	"does not run its commands in the order of its text (a loop, a job in the background, a function) and holds a command that may change the files, or the name of a function, which is taken for one: every command counts as behind it, itself included, and a word a shipped rule covers by the name of a folder, or a pattern without a match, may name a file by then": [
-		"sed -n '/.env/p' Dockerfile; for f in a.txt b.txt; do wc -l \"$f\"; done",
-		"sed -n '/.env/p' Dockerfile & wait",
-		"ls *.pem 2>/dev/null || echo none; f() { :; }",
-	],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
 	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [
 		"shopt -s globstar; ls src/**/*.ts",

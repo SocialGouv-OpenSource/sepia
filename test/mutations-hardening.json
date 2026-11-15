@@ -1284,8 +1284,8 @@
 	{
 		"name": "a parenthesis is part of the command in front of it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tendSegment(false);\n\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted(), number: arithmetic || inANumber() });",
-		"replace": "\t\t\tframes.push({ kind: \"group\", saved: { conditional, conditionFrom, cases, label, labelMarks }, counted: arithmetic, under: arithmetic ? \"arithmetic\" : counted(), number: arithmetic || inANumber() });",
+		"find": "\t\t\tendSegment(false);\n\t\t\tframes.push({\n\t\t\t\tkind: \"group\",",
+		"replace": "\t\t\tframes.push({\n\t\t\t\tkind: \"group\",",
 		"expect": "reads the command behind the parenthesis of a pattern wherever the case stands",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -7581,8 +7581,8 @@
 	{
 		"name": "what `$((` holds is read once, as the parentheses are counted",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "/<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at), false);",
-		"replace": "/<<|#|case/.test(command.slice(frame.from, at))) take(\"\", false);",
+		"find": "/<<|#|case/.test(command.slice(frame.from, at))) take(command.slice(frame.from, at));",
+		"replace": "/<<|#|case/.test(command.slice(frame.from, at))) take(\"\");",
 		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -7641,8 +7641,8 @@
 	{
 		"name": "a condition still open where a semicolon stands goes on behind it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!inArray()) leaveCondition();\n\t\t\tendSegment(false);\n\t\t\tconst branch",
-		"replace": "\t\t\tendSegment(false);\n\t\t\tconst branch",
+		"find": "\t\t\tif (!inArray()) leaveCondition();\n\t\t\tendSegment(false);\n\t\t\tlistStart = segments.length;\n\t\t\tconst branch",
+		"replace": "\t\t\tendSegment(false);\n\t\t\tlistStart = segments.length;\n\t\t\tconst branch",
 		"expect": "asks about a line whose condition is still open where its command ends",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -7771,7 +7771,7 @@
 	{
 		"name": "a here-document is text whatever its delimiter",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), true);\n",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
 		"replace": "",
 		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
 		"tests": [
@@ -7781,8 +7781,8 @@
 	{
 		"name": "a here-document with a quoted delimiter is expanded",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), true);\n",
-		"replace": "\t\t\ttake(body.join(\"\\n\"), true);\n",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
+		"replace": "\t\t\ttake(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
 		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -11920,9 +11920,9 @@
 	{
 		"name": "a loop runs its commands once each, in the order they are written in",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (first && LOOPS.has(word)) unordered = true;\n",
+		"find": "\t\tif (one.kind === \"loop\") run(again, one.again ?? one.start);\n",
 		"replace": "",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11930,8 +11930,8 @@
 	{
 		"name": "a loop is one by a word bash reads no reserved word in",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (first && LOOPS.has(word)) unordered = true;",
-		"replace": "if (LOOPS.has(word)) unordered = true;",
+		"find": "const opens = !first ? undefined : LOOPS.has(word) ? \"loop\" : word === \"if\"",
+		"replace": "const opens = LOOPS.has(word) ? \"loop\" : !first ? undefined : word === \"if\"",
 		"expect": "is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -11940,9 +11940,9 @@
 	{
 		"name": "a coprocess and a function named by the reserved word run where they are written",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (naming !== undefined) unordered = true;\n",
-		"replace": "",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"find": "\t\t\tif (naming === \"coproc\") coproc = segments.length;\n\t\t\telse if (naming === \"function\") defining = \"name\";",
+		"replace": "\t\t\tif (naming === \"function\") defining = \"name\";",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11970,9 +11970,9 @@
 	{
 		"name": "a process substitution ends before the command it stands in starts",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\topaque.add(\"process substitution\");\n\t\t\topaque.add(\"grouping\");\n\t\t\tunordered = true;\n",
-		"replace": "\t\t\topaque.add(\"process substitution\");\n\t\t\topaque.add(\"grouping\");\n",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"find": "\t\tif (frame.kind === \"process\") jobs.push([frame.first, segments.length]);\n",
+		"replace": "",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11980,9 +11980,9 @@
 	{
 		"name": "a job in the background ends before the command behind it starts",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\topaque.add(\"background job\");\n\t\t\tunordered = true;\n",
-		"replace": "\t\t\topaque.add(\"background job\");\n",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"find": "\t\t\tjobs.push([listStart, segments.length]);\n",
+		"replace": "",
+		"expect": "takes what & puts in the background for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11990,9 +11990,9 @@
 	{
 		"name": "a name followed by parentheses defines no function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;\n\t\t\t\tdefinesFunction = true;\n\t\t\t}\n",
+		"find": "\t\t\tif (named) definesFunction = true;\n",
 		"replace": "",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -12000,8 +12000,8 @@
 	{
 		"name": "a name right in front of a parenthesis defines no function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
-		"replace": "\t\t\tif (!reserved) {\n\t\t\t\tunordered = true;",
+		"find": "const named = hasWord || !reserved;",
+		"replace": "const named = !reserved;",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12010,8 +12010,8 @@
 	{
 		"name": "a name and a blank in front of a parenthesis define no function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
-		"replace": "\t\t\tif (hasWord) {\n\t\t\t\tunordered = true;",
+		"find": "const named = hasWord || !reserved;",
+		"replace": "const named = hasWord;",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12020,18 +12020,8 @@
 	{
 		"name": "a subshell where a command may start defines a function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (hasWord || !reserved) {\n\t\t\t\tunordered = true;",
-		"replace": "\t\t\tif (hasWord || !reserved || reserved) {\n\t\t\t\tunordered = true;",
-		"expect": "is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch",
-		"tests": [
-			"test/bash-analysis.test.ts"
-		]
-	},
-	{
-		"name": "a function is defined by a parenthesis that makes the line run out of order alone",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tunordered = true;\n\t\t\t\tdefinesFunction = true;\n\t\t\t}\n",
-		"replace": "\t\t\t\tunordered = true;\n\t\t\t}\n",
+		"find": "const named = hasWord || !reserved;",
+		"replace": "const named = hasWord || !reserved || reserved;",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12040,9 +12030,9 @@
 	{
 		"name": "a loop inside a here-document or a substitution is kept from the line",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tunordered ||= inside.unordered;\n",
-		"replace": "",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"find": "order.until.push(inside.order.until[at] + base);",
+		"replace": "order.until.push(at + base);",
+		"expect": "takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -12060,9 +12050,9 @@
 	{
 		"name": "a loop in a script the line hands a shell is kept from the line",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "unordered: all.some((one) => one.unordered),",
-		"replace": "unordered: analysis.unordered,",
-		"expect": "is not that order for a loop, a function, a job in the background, a coprocess and a process substitution",
+		"find": "for (const at of one.order.until) order.until.push(at + offset);",
+		"replace": "one.order.until.forEach((_, at) => order.until.push(at + offset));",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -12080,8 +12070,8 @@
 	{
 		"name": "a link is made before the command written behind it takes the folder away, whatever the line holds",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.slice(0, index).some((command) => command.changes);",
 		"expect": "takes a link for one made behind every command of the line that may take a folder away",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12090,8 +12080,8 @@
 	{
 		"name": "a folder a loop makes is not there for the read written in front of it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.slice(0, index).some((command) => command.changes);",
 		"expect": "counts such a folder for every command of a line whose commands do not run in the order they are written in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12100,8 +12090,8 @@
 	{
 		"name": "a pattern without a match names no file in front of the job that makes one",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.slice(0, index).some((command) => command.changes);",
 		"expect": "takes a pattern without a match for the name it is written as where a command of the line may have made a file of that name",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12110,8 +12100,8 @@
 	{
 		"name": "a line that changes nothing has every command of a loop or a job behind a change",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => analysis.unordered || (firstChange >= 0 && firstChange < index);",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => behindChanges[index] === true || analysis.order.until[index] > index || analysis.order.beside[index] < lineSegments.length;",
 		"expect": "counts such a folder for every command of a line whose commands do not run in the order they are written in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12150,8 +12140,8 @@
 	{
 		"name": "an arithmetic command is no number bash works out",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "number: arithmetic || inANumber() });",
-		"replace": "number: inANumber() });",
+		"find": "number: arithmetic || inANumber(),",
+		"replace": "number: inANumber(),",
 		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12160,8 +12150,8 @@
 	{
 		"name": "a parenthesis inside a number is a list of commands",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "number: arithmetic || inANumber() });",
-		"replace": "number: arithmetic });",
+		"find": "number: arithmetic || inANumber(),",
+		"replace": "number: arithmetic,",
 		"expect": "holds no pattern: a star between the parentheses of an arithmetic expansion or command multiplies",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12540,8 +12530,8 @@
 	{
 		"name": "a move and a copy are made before the job written behind them takes the folder away",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.slice(0, index).some((command) => command.changes);",
 		"expect": "takes a move and a copy for ones made behind every command of the line that may take a folder away",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12550,8 +12540,8 @@
 	{
 		"name": "a pattern stands for the names of the moment it is judged, whatever job of the line makes one",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.slice(0, index).some((command) => command.changes);",
 		"expect": "takes a pattern for the names it may stand for once any command of the line has run",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12560,8 +12550,8 @@
 	{
 		"name": "a redirection reads before the job written behind it makes the folder",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const behindAChange = (index: number): boolean => firstChange >= 0 && (analysis.unordered || firstChange < index);",
-		"replace": "const behindAChange = (index: number): boolean => firstChange >= 0 && firstChange < index;",
+		"find": "const redirectedBehindAChange = behindChanges.includes(true);",
+		"replace": "const redirectedBehindAChange = commands.slice(0, -1).some((command) => command.changes);",
 		"expect": "counts such a folder above what a redirection reads, for a line whose commands do not run in the order they are written in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -16762,6 +16752,1076 @@
 		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
 		"tests": [
 			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a function named by the reserved word has no body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse if (naming === \"function\") defining = \"name\";\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the name of a function named by the reserved word is its body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse if (defining === \"name\") defining = \"body\";\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a compound command behind a command that follows the name of a function is its body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (first && word === \"[[\") bodies.push([segments.length, Number.POSITIVE_INFINITY]);\n\t\t\t\tdefining = undefined;",
+		"replace": "\t\t\t\tif (first && word === \"[[\") bodies.push([segments.length, Number.POSITIVE_INFINITY]);",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a condition is no body of a function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (first && word === \"[[\") bodies.push([segments.length, Number.POSITIVE_INFINITY]);\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a compound command is no body of the function named in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "job: coproc, body: defining === \"body\" });",
+		"replace": "job: coproc, body: false });",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a compound command is no job of the coproc in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "job: coproc, body: defining === \"body\" });",
+		"replace": "job: undefined, body: defining === \"body\" });",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the simple command of a group is a job of the coproc in front of the group",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tcoproc = undefined;\n",
+		"replace": "",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the words of a for run again with its loop",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "header: word === \"for\" || word === \"select\",",
+		"replace": "header: false,",
+		"expect": "expands the words of a for and of a select once, before what the loop runs again",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the condition of a while runs once, as the words of a for do",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "header: word === \"for\" || word === \"select\",",
+		"replace": "header: true,",
+		"expect": "expands the words of a for and of a select once, before what the loop runs again",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop runs again from its first word, whatever do stands behind",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (loop?.header) loop.again = segments.length;\n",
+		"replace": "",
+		"expect": "expands the words of a for and of a select once, before what the loop runs again",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "done ends no loop",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (first && word === \"done\") endCompound(\"loop\");\n",
+		"replace": "",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "done ends a loop where bash reads no reserved word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (first && word === \"done\") endCompound(\"loop\");",
+		"replace": "if (word === \"done\") endCompound(\"loop\");",
+		"expect": "takes a loop no word ends for one that runs to the end of the list it stands in",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "fi ends no branch: the list in front of a job starts inside it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (first && word === \"fi\") endCompound(\"if\");\n",
+		"replace": "",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a brace ends no group: the list in front of a job starts inside it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (reserved && !inPatterns()) endCompound(\"brace\");\n",
+		"replace": "",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a brace ends a group where bash reads no reserved word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (reserved && !inPatterns()) endCompound(\"brace\");",
+		"replace": "if (!inPatterns()) endCompound(\"brace\");",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "esac behind a branch ends no case: a document behind it is the one of its last command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (!wordQuoted && word === \"esac\" && words.length === label) {\n\t\t\t\t\tcases.pop();\n\t\t\t\t\tendCompound(\"case\");\n\t\t\t\t}",
+		"replace": "\t\t\t\tif (!wordQuoted && word === \"esac\" && words.length === label) {\n\t\t\t\t\tcases.pop();\n\t\t\t\t}",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "esac behind a command ends no case: a document behind it is the one of that command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t} else if (first && word === \"esac\" && branch?.stage === \"body\") {\n\t\t\t\tcases.pop();\n\t\t\t\tendCompound(\"case\");\n\t\t\t}",
+		"replace": "\t\t\t} else if (first && word === \"esac\" && branch?.stage === \"body\") {\n\t\t\t\tcases.pop();\n\t\t\t}",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the list a compound command stands in starts behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tlistStart = one.list;\n",
+		"replace": "",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a redirection behind a compound command is the one of its last command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tclosed = one.start;\n",
+		"replace": "",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a compound command that has ended still takes the documents of the commands behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tsettle();\n\t\tclosed = undefined;\n",
+		"replace": "\t\tsettle();\n",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a redirection behind a subshell is the one of its last command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tclosed = frame.first;\n",
+		"replace": "",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a subshell is no job of the coproc in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (frame.job !== undefined) jobs.push([frame.job, segments.length]);\n",
+		"replace": "",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a subshell is no body of the function named in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (frame.body) bodies.push([frame.first, segments.length]);\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a name followed by parentheses has no body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (frame.named && empty) defining = \"body\";\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "parentheses that hold something are the ones of a function",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (frame.named && empty) defining = \"body\";",
+		"replace": "if (frame.named) defining = \"body\";",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the list in front of a job goes on from the subshell it stands in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tcompounds = [];\n\t\t\tlistStart = segments.length;\n",
+		"replace": "\t\t\tcompounds = [];\n",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the list a subshell stands in starts inside it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "({ conditional, conditionFrom, cases, label, labelMarks, compounds, listStart } = frame.saved);",
+		"replace": "({ conditional, conditionFrom, cases, label, labelMarks, compounds } = frame.saved);",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the list in front of a job goes on from the command a substitution stands in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "compounds: [], listStart: segments.length, closed: undefined,",
+		"replace": "compounds: [], listStart, closed: undefined,",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a list goes on behind a semicolon: the job is every command of the line before the &",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tendSegment(false);\n\t\t\tlistStart = segments.length;\n\t\t\tconst branch",
+		"replace": "\t\t\tendSegment(false);\n\t\t\tconst branch",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a list goes on behind a line break: the job is every command of the line before the &",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tendSegment(false);\n\t\t\tlistStart = segments.length;\n\t\t\tif (heredocs.length > 0)",
+		"replace": "\t\t\tendSegment(false);\n\t\t\tif (heredocs.length > 0)",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a branch are a list with the word of its case",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tendSegment(false);\n\t\tlistStart = segments.length;\n\t};",
+		"replace": "\t\tendSegment(false);\n\t};",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the simple command behind coproc is no job",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (coproc !== undefined) jobs.push([coproc, segments.length]);\n",
+		"replace": "",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "every command behind a coproc is its job",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (coproc !== undefined) jobs.push([coproc, segments.length]);\n\t\tcoproc = undefined;\n",
+		"replace": "\t\tif (coproc !== undefined) jobs.push([coproc, segments.length]);\n",
+		"expect": "takes a coprocess and what stands in a process substitution for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of a here-document runs behind the command it feeds",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tfor (const one of heredocs) one.before ??= segments.length;\n",
+		"replace": "",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of the here-document of a compound command runs behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "literal: quoted, before: closed, compound: closed !== undefined });",
+		"replace": "literal: quoted, before: undefined, compound: closed !== undefined });",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of the here-document of a command runs before the one of the compound command around it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });",
+		"replace": "rank: blocks.length + 1 });",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "of two compound commands, the here-document of the inner one runs first",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });",
+		"replace": "rank: document.compound ? blocks.length - 1000000 : blocks.length + 1 });",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a here-document read where bash counts parentheses runs behind what is written before it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\telse unplaced = true;\n",
+		"replace": "",
+		"expect": "takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of the here-document of the first command of a loop runs once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "given.map(([first, behind]) => [front[Math.min(first, count)], behind >= count ? size : front[behind]]);",
+		"replace": "given.map(([first, behind]) => [place[Math.min(first, count - 1)], behind >= count ? size : front[behind]]);",
+		"expect": "takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of the here-document of the command behind a loop runs again with the loop",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "given.map(([first, behind]) => [front[Math.min(first, count)], behind >= count ? size : front[behind]]);",
+		"replace": "given.map(([first, behind]) => [front[Math.min(first, count)], behind >= count ? size : place[behind]]);",
+		"expect": "takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a command is handed the segments that stood in its substitutions before the bodies were put in place",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "substituted.push(line.substituted[old].map((other) => place[other]));",
+		"replace": "substituted.push(line.substituted[old]);",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a process substitution is the segment that stood there before the bodies were put in place",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "for (const at of line.processes) processes.push(place[at]);",
+		"replace": "for (const at of line.processes) processes.push(at);",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a body name the segments in their substitutions from the start of the body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "substituted.push(inside.substituted[at].map((other) => other + base));",
+		"replace": "substituted.push(inside.substituted[at]);",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a process substitution in a body is named from the start of the body",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "for (const at of inside.processes) processes.push(at + base);",
+		"replace": "for (const at of inside.processes) processes.push(at);",
+		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a job in the body of a here-document ends before the command behind it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "order.beside.push(inside.order.beside[at] + base);",
+		"replace": "order.beside.push(Number.POSITIVE_INFINITY);",
+		"expect": "takes the document of a command that runs again, or that is a job, for a part of what runs again and of the job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop inside a loop runs again with the inner one alone",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "behind = Math.max(behind, sorted[at][1]);",
+		"replace": "behind = sorted[at][1];",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop runs again once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\torder.until[index] = Math.max(order.until[index], behind);\n",
+		"replace": "",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of a function runs where it is written",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\torder.until[index] = Number.POSITIVE_INFINITY;\n",
+		"replace": "",
+		"expect": "takes the body of a function for one that runs again, from where it is defined until the line ends",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "of two jobs one inside the other, the outer one decides what runs beside",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "placed(runs.jobs).sort((one, other) => one[1] - other[1])",
+		"replace": "placed(runs.jobs).sort((one, other) => other[1] - one[1])",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a job runs beside nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\torder.beside[index] = Math.min(order.beside[index], behind);\n",
+		"replace": "",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a command is behind itself",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "first >= 0 && (first < until[index] || last >= beside[index])",
+		"replace": "first >= 0 && (first <= until[index] || last >= beside[index])",
+		"expect": "is the order they are written in for commands one after the other, in a pipe, a group, a condition or a branch",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what is written right behind a job ends before the job does",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "first >= 0 && (first < until[index] || last >= beside[index])",
+		"replace": "first >= 0 && (first < until[index] || last > beside[index])",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a job is behind what is written before it alone",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "first >= 0 && (first < until[index] || last >= beside[index])",
+		"replace": "first >= 0 && first < until[index]",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a job of a script the line hands a shell ends before the command behind it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "for (const at of one.order.beside) order.beside.push(at + offset);",
+		"replace": "for (const _ of one.order.beside) order.beside.push(Number.POSITIVE_INFINITY);",
+		"expect": "takes what & puts in the background for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands a text read in place holds run once each",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tlater.push(inside.order.until[at] - at);\n",
+		"replace": "\t\t\tlater.push(0);\n",
+		"expect": "runs the commands of a loop again, each behind every one of them and itself, and none behind what is written behind the loop",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "watch runs its command once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\", \"parallel\"]);",
+		"replace": "const RUNS_AGAIN = new Set([\"xargs\", \"parallel\"]);",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "xargs runs its command once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\", \"parallel\"]);",
+		"replace": "const RUNS_AGAIN = new Set([\"watch\", \"parallel\"]);",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "parallel runs its command once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\", \"parallel\"]);",
+		"replace": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\"]);",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "find runs what it is told to once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (program === \"find\" && runByFind(words, at).some((run) => !isReadOnlyInvocation(run))) runs.again = true;\n",
+		"replace": "",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a second find behind a wrapper is read for itself, and the first for the words in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if ((program === \"find\" || program === \"sudo\") && read.has(program)) continue;",
+		"replace": "if (read.has(program)) continue;",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a find that runs programs that only read is behind itself",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "runByFind(words, at).some((run) => !isReadOnlyInvocation(run))",
+		"replace": "runByFind(words, at).length > 0",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a program that runs its command again is one wherever its name stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const end = WRAPPERS.has(programNamed(words[start])) ? words.length : start + 1;",
+		"replace": "const end = words.length;",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a program that runs its command again is one only as the command of the segment",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const end = WRAPPERS.has(programNamed(words[start])) ? words.length : start + 1;",
+		"replace": "const end = start + 1;",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a program that runs its command again ends where it stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "later.push(runs.again ? 1 : 0);",
+		"replace": "later.push(0);",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a program that returns before its command has ended runs beside nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "aside.push(runs.beside ? 1 : Number.POSITIVE_INFINITY);",
+		"replace": "aside.push(Number.POSITIVE_INFINITY);",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "setsid returns before its command only when told to fork",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "setsid: (words, from) => !toldInFront(words, from, (word) => /^-[A-Za-z]*w/.test(word) || longOption(word, \"--wait\", 3)),",
+		"replace": "setsid: (words, from) => toldInFront(words, from, (word) => /^-[A-Za-z]*f/.test(word) || longOption(word, \"--fork\", 3)),",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "setsid is told to wait by a letter that stands first",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/^-[A-Za-z]*w/.test(word) || longOption(word, \"--wait\", 3)",
+		"replace": "/^-w/.test(word) || longOption(word, \"--wait\", 3)",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "an option of a wrapper is one behind the program it runs too",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "at < words.length && words[at] !== \"--\" && words[at].startsWith(\"-\"); at++) if (is(words[at])) return true;",
+		"replace": "at < words.length; at++) if (is(words[at])) return true;",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "an option of a wrapper is one behind the -- that ends them",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "at < words.length && words[at] !== \"--\" && words[at].startsWith(\"-\"); at++)",
+		"replace": "at < words.length && words[at].startsWith(\"-\"); at++)",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a long option is one written in full",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "word.length >= least && (name.startsWith(word) || word.startsWith(`${name}=`))",
+		"replace": "(word === name || word.startsWith(`${name}=`))",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a long option is one from its first letter",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "word.length >= least && (name.startsWith(word)",
+		"replace": "word.length >= 3 && (name.startsWith(word)",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "sudo goes to the background by a letter that stands first",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "/^-[A-Za-z]*b/.test(word) || longOption(word, \"--background\", 4)",
+		"replace": "/^-b/.test(word) || longOption(word, \"--background\", 4)",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "sudo waits for its command whatever it is told",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tsudo: (words, from) => words.some((word, at) => at >= from && (/^-[A-Za-z]*b/.test(word) || longOption(word, \"--background\", 4))),\n",
+		"replace": "",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "systemd-run waits for its command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\"systemd-run\": (words, from) => !toldInFront(words, from, (word) => longOption(word, \"--wait\", 4) || longOption(word, \"--scope\", 4)),\n",
+		"replace": "",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "systemd-run told to run its command itself returns before it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "longOption(word, \"--wait\", 4) || longOption(word, \"--scope\", 4)",
+		"replace": "longOption(word, \"--wait\", 4)",
+		"expect": "takes a program that may return before the command it started has ended for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a find alone has no form for what it runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (forms[0][0] === \"find\") forms.push(...told(start));\n",
+		"replace": "",
+		"expect": "is read by the forms of the segment, alone and behind a wrapper",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a find behind a wrapper has no form for what it runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tforms.push(...told(index));\n",
+		"replace": "",
+		"expect": "is read by the forms of the segment, alone and behind a wrapper",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the options of find are starting points",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\twhile (next < words.length && (FIND_OPTIONS.test(words[next]) || words[next] === \"-D\")) next += words[next] === \"-D\" ? 2 : 1;\n",
+		"replace": "",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a find without a starting point puts nothing where {} stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (starts.length === 0) starts.push(\".\");\n",
+		"replace": "",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the ; that ends a command of find is a word of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "words[end] !== \";\" && !(words[end] === \"+\"",
+		"replace": "!(words[end] === \"+\"",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a + ends a command of find wherever it stands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "!(words[end] === \"+\" && words[end - 1] === \"{}\" && end - 1 > next)",
+		"replace": "words[end] !== \"+\"",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "{} is a word of the command find runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(word.includes(\"{}\") ? starts.map((point) => word.replaceAll(\"{}\", point)) : [word])",
+		"replace": "[word]",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "{} stands for a starting point only as a word of its own",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(word.includes(\"{}\") ? starts.map",
+		"replace": "(word === \"{}\" ? starts.map",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a command of find with no word is one",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\treturn runs.filter((run) => run.length > 0);\n",
+		"replace": "\treturn runs;\n",
+		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the body of a here-document makes a folder behind the read it feeds",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tfor (const one of heredocs) one.before ??= segments.length;\n",
+		"replace": "",
+		"expect": "is refused where the folder is made in the body of the here-document that feeds the read",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a read is behind itself wherever it stands",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => commands.some((command) => command.changes);",
+		"expect": "runs in bypass with the rules a new installation has, a loop, a job or a here-document behind it",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "one find runs its second program before its first has made a folder",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (program === \"find\" && runByFind(words, at).some((run) => !isReadOnlyInvocation(run))) runs.again = true;\n",
+		"replace": "",
+		"expect": "is refused where one find runs the two, and where a program runs the read again or beside what makes the folder",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "setsid waits for the read it starts before the line makes a folder",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (Object.hasOwn(RETURNS_EARLY, program) && RETURNS_EARLY[program](words, at + 1)) runs.beside = true;\n",
+		"replace": "",
+		"expect": "is refused where one find runs the two, and where a program runs the read again or beside what makes the folder",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a read in the background ends before the line makes a folder",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tjobs.push([listStart, segments.length]);\n",
+		"replace": "",
+		"expect": "is refused where a command that may change the files may run before the read",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a line with a loop has every command behind every command that may change the files",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behindAChange = (index: number): boolean => behindChanges[index] === true;",
+		"replace": "const behindAChange = (index: number): boolean => behindChanges[index] === true || (commands.some((command) => command.changes) && analysis.order.until.some((until, at) => until > at));",
+		"expect": "is asked about in auto where the folder may be gone by the time the link is made, and left to the classifier where the link is made first",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a redirection of a job reads before the command written behind it makes the folder",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const redirectedBehindAChange = behindChanges.includes(true);",
+		"replace": "const redirectedBehindAChange = behindAChange(lineSegments.length - 1);",
+		"expect": "is refused where one find runs the two, and where a program runs the read again or beside what makes the folder",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash expands the body of a here-document behind the command it feeds",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tfor (const one of heredocs) one.before ??= segments.length;\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "bash runs the commands of a loop once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (one.kind === \"loop\") run(again, one.again ?? one.start);\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "bash waits for a job before it runs what is written behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tjobs.push([listStart, segments.length]);\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "bash waits for a process substitution before it runs what is written behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (frame.kind === \"process\") jobs.push([frame.first, segments.length]);\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "bash runs the body of a function where it is written",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\torder.until[index] = Number.POSITIVE_INFINITY;\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "bash waits for a coprocess before it runs what is written behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (coproc !== undefined) jobs.push([coproc, segments.length]);\n",
+		"replace": "",
+		"expect": "is claimed for every pair of commands a bash runs out of the order of the text, each construct alone and with a few of the others in it",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the real watch runs its command once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\", \"parallel\"]);",
+		"replace": "const RUNS_AGAIN = new Set([\"xargs\", \"parallel\"]);",
+		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the real xargs runs its command once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const RUNS_AGAIN = new Set([\"watch\", \"xargs\", \"parallel\"]);",
+		"replace": "const RUNS_AGAIN = new Set([\"watch\", \"parallel\"]);",
+		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the real find runs what it is told to once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (program === \"find\" && runByFind(words, at).some((run) => !isReadOnlyInvocation(run))) runs.again = true;\n",
+		"replace": "",
+		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the real setsid returns before its command only when told to fork",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "setsid: (words, from) => !toldInFront(words, from, (word) => /^-[A-Za-z]*w/.test(word) || longOption(word, \"--wait\", 3)),",
+		"replace": "setsid: (words, from) => toldInFront(words, from, (word) => /^-[A-Za-z]*f/.test(word) || longOption(word, \"--fork\", 3)),",
+		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "a timeout waits for what the program it ended had started",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\ttimeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),\n",
+		"replace": "",
+		"expect": "takes a timeout over a program that runs another for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a timeout over a find told to run a program waits for that program",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word)",
+		"replace": "WRAPPERS.has(programNamed(word))",
+		"expect": "takes a timeout over a program that runs another for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a timeout over a find that runs nothing is a job",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word)",
+		"replace": "WRAPPERS.has(programNamed(word)) || programNamed(word) === \"find\"",
+		"expect": "takes a timeout over a program that runs another for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a timeout is a program that runs another by its own name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "at >= from && (WRAPPERS.has(programNamed(word))",
+		"replace": "(WRAPPERS.has(programNamed(word))",
+		"expect": "takes a timeout over a program that runs another for a job",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "parallel waits for the command it is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tparallel: () => true,\n",
+		"replace": "",
+		"expect": "takes a program that runs the command it is given more than once for behind itself",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the real timeout waits for what its command started",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\ttimeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),\n",
+		"replace": "",
+		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
 		]
 	}
 ]

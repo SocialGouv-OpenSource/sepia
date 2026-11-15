@@ -2880,39 +2880,40 @@ describe("the commands of a line that may change the files", () => {
 		const { env, workspace } = project();
 		const refused = (line: string, given: EngineEnv = env) => assert.deepEqual(decide("bypass", bash(line), {}, rules, given), { action: "deny", reason: "Denied by rule read(**/*.pem)" }, line);
 		for (const line of [
-			'ls *.pem 2>/dev/null; for f in a b; do touch "$f"; done',
-			"ls *.pem 2>/dev/null; while make; do :; done",
-			"ls *.pem 2>/dev/null; until ! deploy; do :; done",
-			"ls *.pem 2>/dev/null; for f in a b; do if deploy; then :; fi; done",
-			"ls *.pem 2>/dev/null; for f in a b; do time make; done",
-			"ls *.pem 2>/dev/null; function g { make; }",
+			'for f in a b; do touch "$f"; done; ls *.pem 2>/dev/null',
+			"while make; do :; done; ls *.pem 2>/dev/null",
+			"until ! deploy; do :; done; ls *.pem 2>/dev/null",
+			"for f in a b; do if deploy; then :; fi; done; ls *.pem 2>/dev/null",
+			"for f in a b; do time make; done; ls *.pem 2>/dev/null",
+			"function g { make; }; ls *.pem 2>/dev/null",
 			"tar xf backup.tar & ls *.pem; wait",
 			// A redirection to a file may stand with any command of the line: with a header, a builtin, an assignment.
-			'ls *.pem 2>/dev/null; while read -r l; do :; done < list.txt > out.txt',
-			"ls *.pem 2>/dev/null; for f in a b; do :; done > out.txt",
-			"ls *.pem 2>/dev/null; for f in a b; do : > made.txt; done",
-			"ls *.pem 2>/dev/null; for f in a b; do x=1 > made.txt; done",
+			'while read -r l; do :; done < list.txt > out.txt; ls *.pem 2>/dev/null',
+			"for f in a b; do :; done > out.txt; ls *.pem 2>/dev/null",
+			"for f in a b; do : > made.txt; done; ls *.pem 2>/dev/null",
+			"for f in a b; do x=1 > made.txt; done; ls *.pem 2>/dev/null",
 			// A read told which descriptor to read, an option of printf that sets a variable, a search of the folder the line runs in.
-			"ls *.pem 2>/dev/null; while read -u 3 l; do :; done",
-			"ls *.pem 2>/dev/null; while read -ru3 l; do :; done",
-			"ls *.pem 2>/dev/null; for f in a b; do printf -v x '%s' \"$f\"; done",
-			"ls *.pem 2>/dev/null; for f in a b; do rg TODO; done",
+			"while read -u 3 l; do :; done; ls *.pem 2>/dev/null",
+			"while read -ru3 l; do :; done; ls *.pem 2>/dev/null",
+			"for f in a b; do printf -v x '%s' \"$f\"; done; ls *.pem 2>/dev/null",
+			"for f in a b; do rg TODO; done; ls *.pem 2>/dev/null",
 			// A variable set in front of a program of the tables may make it another program.
-			"ls *.pem 2>/dev/null; for f in a b; do LESSOPEN=x wc -l a.txt; done",
+			"for f in a b; do LESSOPEN=x wc -l a.txt; done; ls *.pem 2>/dev/null",
 			// Words behind the end of a block are no end of a block.
-			"ls *.pem 2>/dev/null; for f in a b; do :; done; done x",
+			"for f in a b; do :; done; done x; ls *.pem 2>/dev/null",
 		]) {
 			refused(line);
 		}
 		// Where another call sent with this one may write, the names a pattern stands for are not the ones listed now.
-		refused("ls *.pem 2>/dev/null & wait", { ...env, foldersMayAppear: true });
+		refused("ls *.txt 2>/dev/null; ls *.pem 2>/dev/null", { ...env, foldersMayAppear: true });
+		assert.equal(action("bypass", bash("ls *.txt 2>/dev/null; ls *.pem 2>/dev/null"), env, rules), "allow");
 		// A name of the tables that the PATH leads to a file of the project is a program this does not know.
 		const tools = path.join(workspace, "tools");
 		mkdirSync(tools);
 		writeFileSync(path.join(tools, "wc"), "#!/bin/sh\n");
 		chmodSync(path.join(tools, "wc"), 0o755);
 		const started: EngineEnv = { ...env, searchPath: { entries: [tools] } };
-		for (const line of ['ls *.pem 2>/dev/null; for f in a b; do wc -l "$f"; done', "ls *.pem 2>/dev/null; while wc -l a.txt; do :; done"]) {
+		for (const line of ['for f in a b; do wc -l "$f"; done; ls *.pem 2>/dev/null', "while wc -l a.txt; do :; done; ls *.pem 2>/dev/null"]) {
 			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
 			refused(line, started);
 		}
