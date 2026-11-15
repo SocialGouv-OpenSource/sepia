@@ -88,7 +88,7 @@ import {
 	sourcedOnPath,
 	startsAProgram,
 } from "./search-path.ts";
-import { namedForGit, namedForRipgrep, type StartedByItself } from "./started-by-itself.ts";
+import { namedForRipgrep, namesIn, readerForGit, type StartedByItself } from "./started-by-itself.ts";
 
 export { isMode, MODES, type Mode } from "../shared/modes.ts";
 
@@ -865,22 +865,47 @@ const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.
 
 /** A program of the tables that starts others by names no word of a line shows: how what it starts is read, and where it starts it. */
 interface StartsByItself {
-	/** What it may start, for a line run in a directory. `entries` are the entries of the PATH a name is looked up in; `names` says whether a name may lead into the workspace at all: what is read for names alone is left unread without it. */
-	read: (env: EngineEnv, directory: string, entries: readonly string[], names: boolean) => StartedByItself;
+	/**
+	 * How what it may start is read in one decision: a reading for each directory a line runs
+	 * it in, which reads a configuration once however many directories lead to it. `entries`
+	 * are the entries of the PATH a name is looked up in; `byName` says whether a name may lead
+	 * into the workspace at all: what is read for names alone is left unread without it.
+	 */
+	reader: (env: EngineEnv, entries: readonly string[], byName: boolean) => (directory: string) => StartedByItself;
 	/** The places it works from when it is started in a directory, besides that directory: it goes there before it starts a program. */
 	worksFrom?: (directory: string) => readonly string[];
 }
 
 const STARTS_BY_ITSELF: Readonly<Record<string, StartsByItself>> = {
 	git: {
-		// The system's configuration and the folder of git's own programs are the ones of the git the PATH resolves.
-		read: (env, directory, entries, names) => {
-			const git = programOnPath("git", entries, directory);
-			return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory, entries, names);
+		reader: (env, entries, byName) => {
+			const read = readerForGit(env.environment ?? {}, homeOfPrograms(env), entries, byName);
+			// The system's configuration and the folder of git's own programs are the ones of the git the PATH resolves: the same from every directory, unless an entry is read from there.
+			const moves = entries.some(isRelativeEntry);
+			let fixed: { git: string | undefined } | undefined;
+			const gitFrom = (directory: string): string | undefined => {
+				if (!moves && fixed !== undefined) return fixed.git;
+				const git = programOnPath("git", entries, directory);
+				fixed = { git: git === undefined ? undefined : physicalPath(git) };
+				return fixed.git;
+			};
+			return (directory) => read(gitFrom(directory), directory);
 		},
 		worksFrom: workedFrom,
 	},
-	rg: { read: (env, directory) => namedForRipgrep(env.environment ?? {}, directory) },
+	rg: {
+		reader: (env) => {
+			const environment = env.environment ?? {};
+			// A file of options named in full is the same one wherever rg is started.
+			const moves = !path.isAbsolute(environment.RIPGREP_CONFIG_PATH ?? "/");
+			let fixed: StartedByItself | undefined;
+			return (directory) => {
+				if (moves) return namedForRipgrep(environment, directory);
+				fixed ??= namedForRipgrep(environment, directory);
+				return fixed;
+			};
+		},
+	},
 };
 
 /**
@@ -908,21 +933,29 @@ function startedByItself(program: string, directories: Directories, env: EngineE
  * See `startedByItself`. Where a relative path and a name under an entry of the PATH read
  * from the directory of a program lead depends on where the program starts them: the
  * directory the line runs it in and, for git, each place it works from there (`workedFrom`),
- * which is where git goes before it starts anything. A folder of hooks is read from each of
- * those places, and from nowhere else. On a line that goes to a directory that cannot be read
- * off it, what the program reads from the place it works from (a relative path, a relative
- * folder of hooks) may be any file: the line may start a program of the workspace.
+ * which is where git goes before it starts anything. A word handed to exec as it stands
+ * (`literal`) is a path from that place even where a tilde starts it. A folder of hooks is
+ * read from each of those places, and from nowhere else. A script of the program's own
+ * starts its names once, where the program is when it runs it: the directory of the line
+ * and the top of the work tree found from there. On a line that goes to a directory that
+ * cannot be read off it, a relative folder of hooks may be any folder: the line may start a
+ * program of the workspace. A relative path among the other things the program was told is
+ * looked for from the directories the line names, and from nowhere else.
+ *
+ * A folder is listed once in a decision, and a name looked for in that listing: a place
+ * none of whose entries of the PATH holds a name costs no lookup of a name. A folder that
+ * cannot be listed may still be searched: each name is then looked up there.
  */
 function byItselfIn(program: string, inside: readonly string[], directories: Directories, searchPath: SearchPath, env: EngineEnv): string | undefined {
 	const entries = shellEntries(searchPath);
 	const started = startedUnder(env);
 	started.relative ??= entries.some(isRelativeEntry);
 	const relative = started.relative;
-	const names = inside.length > 0;
 	const home = homeOfPrograms(env);
-	const { read, worksFrom } = STARTS_BY_ITSELF[program];
+	const { reader, worksFrom } = STARTS_BY_ITSELF[program];
+	const read = reader(env, entries, inside.length > 0);
 	const looked = new Set<string>();
-	/** The first thing the program reads from the place it works from. */
+	/** The first folder of hooks the program reads from the place it works from. */
 	let fromItsPlace: { word: string; by: string } | undefined;
 	/** Whether a lookup is made for the first time. */
 	const first = (key: string): boolean => {
@@ -930,8 +963,35 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 		looked.add(key);
 		return true;
 	};
+	const listings = new Map<string, ReadonlySet<string> | undefined>();
+	/** The names a folder holds, listed once; undefined for a folder that cannot be listed. */
+	const listed = (folder: string): ReadonlySet<string> | undefined => {
+		if (!listings.has(folder)) listings.set(folder, namesIn(folder));
+		return listings.get(folder);
+	};
+	const held = new Map<string, boolean>();
+	/** Whether an entry of the PATH that may lead into the workspace holds a name at all, read from a place. */
+	const holdsNames = (place: string): boolean => {
+		let holds = held.get(place);
+		if (holds === undefined) {
+			holds = inside.some((entry) => listed(folderOfAnEntry(entry, place))?.size !== 0);
+			held.set(place, holds);
+		}
+		return holds;
+	};
+	const heads = new Map<string, boolean>();
+	/** Whether something stands under the first part of a relative path, from a place: where nothing does, the path names no file there. */
+	const leads = (place: string, word: string): boolean => {
+		const head = `${place}/${word.slice(0, word.indexOf("/"))}`;
+		let there = heads.get(head);
+		if (there === undefined) {
+			there = mayExist(head);
+			heads.set(head, there);
+		}
+		return there;
+	};
 	for (const directory of directories.known) {
-		const found = read(env, directory, entries, names);
+		const found = read(directory);
 		if ("unread" in found) return `${MAY_START} (${found.unread})`;
 		// Where the program works from there: looked for when something it was told depends on it.
 		let worked: readonly string[] | undefined;
@@ -939,15 +999,32 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			worked ??= worksFrom?.(directory) ?? [];
 			return worked;
 		};
-		const places = (): string[] => [...new Set([directory, ...tops()])];
-		for (const { word, by } of found.named) {
+		let everywhere: string[] | undefined;
+		const places = (): string[] => {
+			everywhere ??= [...new Set([directory, ...tops()])];
+			return everywhere;
+		};
+		let withNames: string[] | undefined;
+		/** The places a name is looked up from, where an entry of the PATH holds one at all. */
+		const placesOfNames = (): string[] => {
+			withNames ??= (relative ? places() : [env.cwd]).filter(holdsNames);
+			return withNames;
+		};
+		for (const { word, by, literal } of found.named) {
 			const isPath = word.includes("/");
-			// Where it leads depends on the place only for a relative path, and for a name under an entry read from there.
-			const moves = isPath ? !path.isAbsolute(word) && !word.startsWith("~") : relative;
-			if (isPath && moves) fromItsPlace ??= { word, by };
+			if (!isPath) {
+				for (const from of placesOfNames()) {
+					if (!first(`${from}\n${word}`) || !standsIn(word, inside, from, listed)) continue;
+					const file = programOnPath(word, entries, from);
+					if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+				}
+				continue;
+			}
+			// Where a path leads depends on the place when it is relative: a tilde a shell reads as the home is not.
+			const moves = !path.isAbsolute(word) && (literal === true || !word.startsWith("~"));
 			for (const from of moves ? places() : [env.cwd]) {
-				if (!first(`${from}\n${word}`)) continue;
-				const file = isPath ? fileNamed(word, from, home) : standsIn(word, inside, from) ? programOnPath(word, entries, from) : undefined;
+				if ((moves && !leads(from, word)) || !first(`${from}\n${literal === true ? "as it stands" : ""}\n${word}`)) continue;
+				const file = fileNamed(word, from, home, literal === true);
 				if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
 			}
 		}
@@ -965,10 +1042,12 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			// git puts the folder of its own programs in front of the PATH of what it starts. Which words of a script a shell
 			// starts and which it reads as a script is not told apart: each is looked up both ways.
 			const behind = [folder, ...entries];
-			for (const { word, by } of named) {
-				for (const from of relative ? places() : [env.cwd]) {
-					if (!first(`${from}\n${folder}\n${word}`) || !standsIn(word, inside, from)) continue;
-					const file = [programOnPath(word, behind, from), ...sourcedOnPath(word, behind, from)].find((candidate) => candidate !== undefined && isOfTheWorkspace(candidate, env));
+			// The script runs once, where git is when it starts it: the directory of the line, and the top of the work tree found from there.
+			const from = relative ? [...new Set([directory, ...tops().slice(0, 1)])].filter(holdsNames) : placesOfNames();
+			for (const place of from) {
+				for (const { word, by } of named) {
+					if (!first(`${place}\n${folder}\n${word}`) || !standsIn(word, inside, place, listed)) continue;
+					const file = [programOnPath(word, behind, place), ...sourcedOnPath(word, behind, place)].find((candidate) => candidate !== undefined && isOfTheWorkspace(candidate, env));
 					if (file !== undefined) return `${MAY_START} (${word}, ${by}, is ${file})`;
 				}
 			}
@@ -981,16 +1060,32 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 	return undefined;
 }
 
-/** The file a word with a slash names for a program run in a directory, when it is one the kernel starts: a path as written, under the home for `~/`, from the directory otherwise. */
-function fileNamed(word: string, directory: string, home: string): string | undefined {
-	if (/^~[^/]/.test(word)) return undefined;
-	const file = word.startsWith("~/") ? path.join(home, word.slice(2)) : path.isAbsolute(word) ? word : `${directory}/${word}`;
+/**
+ * The file a word with a slash names for a program run in a directory, when it is one the
+ * kernel starts. Handed to a shell: a path as written, under the home for `~/`, from the
+ * directory otherwise. Handed to exec as it stands (`literal`): a path as written, from the
+ * directory when it is relative, a tilde being a character of a name.
+ */
+function fileNamed(word: string, directory: string, home: string, literal = false): string | undefined {
+	if (!literal && /^~[^/]/.test(word)) return undefined;
+	const file = !literal && word.startsWith("~/") ? path.join(home, word.slice(2)) : path.isAbsolute(word) ? word : `${directory}/${word}`;
 	return mayBeRun(file) ? file : undefined;
 }
 
-/** Whether a file of a name stands in one of some entries of the PATH, each read from a directory as execvp reads it. */
-function standsIn(name: string, entries: readonly string[], directory: string): boolean {
-	return entries.some((entry) => mayExist(path.isAbsolute(entry) ? `${entry}/${name}` : entry === "" ? `${directory}/${name}` : `${directory}/${entry}/${name}`));
+/** The folder an entry of the PATH stands for, read from a directory as execvp reads it. */
+const folderOfAnEntry = (entry: string, directory: string): string => (path.isAbsolute(entry) ? entry : entry === "" ? directory : `${directory}/${entry}`);
+
+/**
+ * Whether a file of a name stands in one of some entries of the PATH, each read from a
+ * directory as execvp reads it. `listed` gives the names a folder holds: where it gives
+ * none, the folder cannot be listed and the name is looked up there.
+ */
+function standsIn(name: string, entries: readonly string[], directory: string, listed: (folder: string) => ReadonlySet<string> | undefined): boolean {
+	return entries.some((entry) => {
+		const folder = folderOfAnEntry(entry, directory);
+		const names = listed(folder);
+		return names === undefined ? mayExist(`${folder}/${name}`) : names.has(name);
+	});
 }
 
 /** Whether a location is a place or lies below it, by the path as written or as the kernel reaches it. */
