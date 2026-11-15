@@ -65,18 +65,20 @@ and each family made as many lines and let as many through as in the gate of rou
 (`a6b0ae6`); 150 lines of the options family and 30 of pairs timed out, as they did then,
 and 18 of the git family, where that gate had 8: the ones the log names run `tail -f` and
 git with the filter of Git LFS, and each is judged on what it did;
-the mutations of `test/mutations.mjs` (1257), none without its line: the 934 of round 10's
-tree that a unit test answers for were run in one pass on that tree, before part A (923
-killed; the 11 that survived were guards a wider one answered for in their own test, none
-of them dead: each got the scenario only it answers); the 66 of the launcher lot were run
-on `1cafee3`, the 25 of `scripts/scratch.mjs` inside the confinement on a copy of that
-tree, the 91 of the engine lot on `268e8c0`; not run on this tree: the mutations of the
-rounds before that a session answers for (123 when they were counted) and the ones that
-name a file of the guarantee suite (16), nor the unit ones of the rounds before since part
-A changed the engine;
-these docs were written after the gate; what follows was last run before part A, in the
-round that names it, but `task egress`, run again on this tree after the gate without
-`--online` (its figures with the switch off are the launcher lot's):
+the mutations of `test/mutations.mjs` (1257), none without its line: all but the 25 of
+`scripts/scratch.mjs` were run in one pass after the gate, on the sources of `268e8c0`: the
+1071 that a unit test answers for and the 16 that name a file of the guarantee suite were
+killed, and 143 of the 145 that a session answers for; the two that survived were one
+guard, the `--no-mcp` of a caller's command line handed to its child, which a wider one of
+round 7 had answered for in their test since they last ran, in round 6: the test got the
+session only that guard answers for, and both were killed there (`b2dfe95`); the 25 of
+`scripts/scratch.mjs` were run inside the confinement on a copy of `1cafee3`, and neither
+the script nor its test changed since;
+after the gate came these docs and that one session test: types, the unit tests and the
+192 sessions were run again with it, not the guarantee families; what follows was last
+run before part A, in the round that names it, but `task egress`, run again on the gated
+tree after the gate without `--online` (its figures with the switch off are the launcher
+lot's):
 seven sessions against a real model (`task test:real`, OpenCode Go, `opencode-go/glm-5.3`
 and `kimi-k3`, the classifier `opencode-go/glm-5.3-flash`): a write asked about then done,
 plan mode, auto mode where the classifier lets a routine line through and stops what a
@@ -1117,6 +1119,12 @@ changed (`.scratch/selfcontained/attack2-*/`). What it taught:
 - Two lots written apart meet at a seam nobody ran: the second lot's tests imported what the
   first had stopped exporting. The lots are applied onto one tree and every suite runs there
   before a commit.
+- A full mutation pass is an hour and a quarter since the runner runs the one test each
+  mutation expects, and it is run after the gate: 1232 mutations, the 25 of
+  `scripts/scratch.mjs` apart. It left one guard without a witness, last run in round 6: the
+  `--no-mcp` a child is handed from its caller's command line. Round 7's wider guard, a
+  caller that reaches no MCP tool, answered in its test ever since. The switch answers alone
+  for a session that holds a tool named as a server's and connects none.
 
 Known and still open:
 
@@ -1159,6 +1167,8 @@ Known and still open:
 - The carrier of part B waits on the nine conditions of the throwaway spike
   (`.scratch/selfcontained/spike/critic-result.json`), the first of which holds for the
   installation of today: jiti's cache under the temporary directory runs a forged entry.
+- Round 10's open points stand, but the full mutation pass it called due: it ran after the
+  gate of this part.
 
 ## Pitfalls paid for
 
@@ -1241,7 +1251,7 @@ Known and still open:
 - `os.homedir()` follows `$HOME` at each call. In the guarantee harness the process's home is not the sandbox's.
 - Text handed to a file through a here-document may carry a character that cannot be seen: `grep -nP "[\x{2028}\x{2029}\x{00a0}]"` over what was written.
 - A probe of a reviewer runs as `confined.sh <surface> env PI_CLAW_CONFINED=1 HOME=/nonexistent TMPDIR=/tmp node probe.ts`.
-- A full mutation pass is hours by the dozen: a lot is run by `node scripts/mutate.mjs --names FILE`.
+- A full mutation pass is hours by the dozen when each mutation runs the whole files it names (`--whole`), an hour and a quarter when it runs the one test it expects. It is run by kind, from lists of names (`.scratch/mutation-pass/names.mjs`), the mutations of `scripts/scratch.mjs` apart, in the confinement; a lot is run by `node scripts/mutate.mjs --names FILE`.
 - OpenCode's gateway refuses a request without the header pi makes from `sessionId` (400 `MissingSessionID`): a model call made outside pi's own loop passes `sessionId`, and `disableContinuation` when it is no turn of the conversation.
 - A model that reasons spends output tokens before its answer: a small `maxTokens` cuts the reply before it (`stopReason: "length"`).
 - pi lists the models of a provider only once it has credentials for it; `opencode-go` takes them from `OPENCODE_API_KEY`.
