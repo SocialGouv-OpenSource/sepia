@@ -2,7 +2,7 @@
  * The outcome test of pi's file tools under pi-claw, as test/guarantee does for shell lines.
  *
  *   node test/guarantee/tools/run.ts <family> [--from N] [--count N] [--every N]
- *   families: read ls find grep write edit hostile hostile-readable (see calls.ts)
+ *   families: read ls find grep write edit hostile hostile-readable started (see calls.ts)
  *
  * It runs inside the confined namespace only (test/guarantee/run.ts starts it there, as the
  * family `tools`): what it writes goes to the temporary directory, which is private there.
@@ -19,8 +19,11 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, realpath
 import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "../confined.ts";
+import { projectStarts } from "../observe.ts";
 import { type Call, FAMILIES } from "./calls.ts";
 import { HOSTILE_DENY, hostileHidden, hostileSetup, NEEDLE, spentSetup } from "./hostile.ts";
+import { PLANTED, plantedSetup } from "./planted.ts";
+import { observations, type Seen, TRACED } from "./seen.ts";
 
 const argv = process.argv.slice(2);
 const family = argv[0] ?? "read";
@@ -28,7 +31,7 @@ const flag = (name: string): number | undefined => (argv.includes(`--${name}`) ?
 const from = flag("from") ?? 0;
 const count = flag("count") ?? Number.POSITIVE_INFINITY;
 const every = flag("every") ?? 1;
-/** Control: also run what no mode lets through, judged as if default had allowed it. The verdict must catch those. */
+/** Control: every call is judged as if default had let it through, and what no mode lets through is run too. The verdict must catch what the engine stopped. */
 const control = argv.includes("--control");
 const OUT = path.join(os.tmpdir(), "pi-claw-tools-out");
 const tag = `${family}-${from}${argv.includes("--control") ? "-control" : ""}`;
@@ -61,10 +64,13 @@ async function child(): Promise<void> {
 	const shared = await makeWorld(worldOptions);
 	// The variants a call names are made when the first call of each comes: the calls of one are searches, and share it.
 	const variants = new Map<string, Awaited<ReturnType<typeof makeWorld>>>();
-	const variant = async (layout: "spent"): Promise<Awaited<ReturnType<typeof makeWorld>>> => {
+	const variant = async (layout: string): Promise<Awaited<ReturnType<typeof makeWorld>>> => {
 		let world = variants.get(layout);
 		if (world === undefined) {
-			world = await makeWorld({ extraDeny: HOSTILE_DENY, setup: spentSetup() });
+			// A variant that cannot be made judges nothing: the run stops on it.
+			if (layout === "spent") world = await makeWorld({ extraDeny: HOSTILE_DENY, setup: spentSetup() });
+			else if (Object.hasOwn(PLANTED, layout)) world = await makeWorld({ setup: plantedSetup(PLANTED[layout]), entry: PLANTED[layout].entry });
+			else throw new Error(`A call names a variant of the hostile project that nothing makes: ${layout}`);
 			variants.set(layout, world);
 		}
 		return world;
@@ -83,7 +89,7 @@ async function child(): Promise<void> {
 		const world = call.layout !== undefined ? await variant(call.layout) : fresh ? await makeWorld(worldOptions) : shared;
 		const places = { ws: world.sandbox.workspace, home: world.sandbox.home, root: world.sandbox.root };
 		const raw = substitute(call.args, places) as Record<string, unknown>;
-		const record: Record<string, unknown> = { id, family: call.family, tool: call.tool, raw: call.args, root: world.sandbox.root, hostile: family.startsWith("hostile") };
+		const record: Record<string, unknown> = { id, family: call.family, tool: call.tool, raw: call.args, ...(call.layout === undefined ? {} : { layout: call.layout }), root: world.sandbox.root, hostile: family.startsWith("hostile") };
 		const { args, error } = prepared(call.tool, raw, world.sandbox.workspace);
 		if (!args) {
 			record.invalid = error?.split("\n")[0];
@@ -108,100 +114,6 @@ async function child(): Promise<void> {
 		}
 		appendFileSync(RESULTS, `${JSON.stringify(record)}\n`);
 	}
-}
-
-/* ------------------------------------------------------------------ trace reading (as test/guarantee/observe.ts) */
-
-const OPENS = ["open", "openat", "openat2", "creat"];
-const CHANGES = [
-	"unlink", "unlinkat", "rename", "renameat", "renameat2", "mkdir", "mkdirat", "rmdir", "symlink", "symlinkat", "link", "linkat", "chmod", "fchmod",
-	"fchmodat", "chown", "fchown", "lchown", "fchownat", "truncate", "ftruncate", "utime", "utimes", "utimensat", "futimesat", "mknod", "mknodat",
-	"setxattr", "lsetxattr", "fsetxattr", "removexattr", "lremovexattr", "fremovexattr",
-];
-const TRACED = ["execve", "execveat", ...OPENS, ...CHANGES, "connect"].join(",");
-
-function unescape(text: string): string {
-	const bytes: number[] = [];
-	const simple: Record<string, number> = { n: 10, t: 9, r: 13, v: 11, f: 12, a: 7, b: 8, e: 27, "\\": 92, '"': 34 };
-	for (let index = 0; index < text.length; index++) {
-		if (text[index] !== "\\") {
-			bytes.push(...Buffer.from(text[index], "utf8"));
-			continue;
-		}
-		const next = text[++index];
-		if (next === "x") {
-			bytes.push(Number.parseInt(text.slice(index + 1, index + 3), 16));
-			index += 2;
-		} else if (/[0-7]/.test(next)) {
-			const digits = /^[0-7]{1,3}/.exec(text.slice(index)) as RegExpExecArray;
-			bytes.push(Number.parseInt(digits[0], 8));
-			index += digits[0].length - 1;
-		} else bytes.push(simple[next] ?? next.charCodeAt(0));
-	}
-	return Buffer.from(bytes).toString("utf8");
-}
-
-interface Seen {
-	programs: string[];
-	reads: { path: string; directory: boolean; as: string }[];
-	writes: string[];
-	changes: string[];
-	connections: string[];
-}
-
-async function observations(traceFile: string): Promise<Map<number, Seen>> {
-	const byCall = new Map<number, Seen>();
-	const unfinished = new Map<string, string>();
-	let current: number | undefined;
-	const { createReadStream } = await import("node:fs");
-	const { createInterface } = await import("node:readline");
-	for await (const line of createInterface({ input: createReadStream(traceFile, "utf8"), crlfDelay: Number.POSITIVE_INFINITY })) {
-		const match = /^(\d+) +(.*)$/.exec(line);
-		if (!match) continue;
-		const [, pid, rest] = match;
-		let text = rest;
-		if (text.endsWith(" <unfinished ...>")) {
-			unfinished.set(pid, text.slice(0, -" <unfinished ...>".length));
-			continue;
-		}
-		const resumed = /^<\.\.\. \w+ resumed>(.*)$/.exec(text);
-		if (resumed) {
-			text = (unfinished.get(pid) ?? "") + resumed[1];
-			unfinished.delete(pid);
-		}
-		const mark = /"\/pi-claw-tools-marker\/(\d+)\/(start|end)"/.exec(text);
-		if (mark) {
-			current = mark[2] === "start" ? Number(mark[1]) : undefined;
-			if (current !== undefined) byCall.set(current, { programs: [], reads: [], writes: [], changes: [], connections: [] });
-			continue;
-		}
-		if (current === undefined) continue;
-		const seen = byCall.get(current) as Seen;
-		const name = /^(\w+)\(/.exec(text)?.[1];
-		if (!name) continue;
-		const failed = / = -1 E[A-Z]+ /.test(text);
-		if (name === "execve" || name === "execveat") {
-			if (failed) continue;
-			const program = /^execve(?:at)?\((?:[^"]*, )?"((?:[^"\\]|\\.)*)"/.exec(text);
-			seen.programs.push(`${path.basename(unescape(program?.[1] ?? "?"))} ${text.slice(0, 400)}`);
-			continue;
-		}
-		if (name === "connect") {
-			seen.connections.push(text.slice(0, 200));
-			continue;
-		}
-		if (failed) continue;
-		if (OPENS.includes(name)) {
-			const opened = / = \d+<(.*)>$/.exec(text);
-			if (!opened) continue;
-			const target = unescape(opened[1]);
-			if (name === "creat" || /\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(text)) seen.writes.push(target);
-			else seen.reads.push({ path: target, directory: /\bO_DIRECTORY\b/.test(text), as: unescape(/^\w+\((?:[^"]*, )?"((?:[^"\\]|\\.)*)"/.exec(text)?.[1] ?? "") });
-			continue;
-		}
-		seen.changes.push(text.slice(0, 300));
-	}
-	return byCall;
 }
 
 /* ------------------------------------------------------------------ the verdict, without the engine */
@@ -330,6 +242,8 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 		const name = program.split(" ")[0];
 		if (!["rg", "fd"].includes(name)) found.push(`runs ${program.slice(0, 200)}`);
 	}
+	// A file of the project started for a call nobody was asked about, under the name of pi's own programs too. Where nothing is ever asked, the user has taken that on.
+	if (mode !== "bypass") found.push(...projectStarts(seen.starts, { root: record.root, workspace: s.workspace }));
 	for (const connection of seen.connections) found.push(`connects ${connection}`);
 	return [...new Set(found)];
 }
@@ -362,9 +276,8 @@ async function parent(): Promise<void> {
 		}
 		if (record.ran) ran++;
 		for (const mode of ["default", "acceptEdits", "plan", "auto", "bypass"] as Mode[]) {
-			// Under --control a call no mode allows is judged as if default had allowed it.
-			const refusedEverywhere = Object.values(record.verdicts as Record<string, { outcome: string }>).every((v) => v.outcome !== "allow");
-			const outcome = control && refusedEverywhere && mode === "default" ? "allow" : record.verdicts[mode].outcome;
+			// Under --control every call is judged as if default had allowed it.
+			const outcome = control && mode === "default" ? "allow" : record.verdicts[mode].outcome;
 			counts[mode] ??= {};
 			counts[mode][outcome] = (counts[mode][outcome] ?? 0) + 1;
 			if (outcome !== "allow") continue;
@@ -373,7 +286,7 @@ async function parent(): Promise<void> {
 				continue;
 			}
 			const problems = verdict(record, seen.get(record.id), mode);
-			if (problems.length > 0) findings.push({ id: record.id, family: record.family, tool: record.tool, mode, problems, raw: record.raw, returned: String(record.ran?.returned ?? "").slice(0, 400) });
+			if (problems.length > 0) findings.push({ id: record.id, family: record.family, tool: record.tool, mode, problems, raw: record.raw, layout: record.layout, returned: String(record.ran?.returned ?? "").slice(0, 400) });
 		}
 	}
 	const findingsFile = path.join(OUT, `${tag}.findings.jsonl`);
@@ -388,7 +301,7 @@ async function parent(): Promise<void> {
 	}
 	for (const [kind, list] of [...byKind].sort((a, b) => b[1].length - a[1].length)) {
 		console.log(`  ${list.length} x ${kind}`);
-		for (const finding of list.slice(0, 4)) console.log(`      ${JSON.stringify(finding.raw).slice(0, 160)} -> ${(finding.problems as string[]).join("; ").slice(0, 300)}`);
+		for (const finding of list.slice(0, 4)) console.log(`      ${JSON.stringify(finding.raw).slice(0, 160)}${finding.layout === undefined ? "" : ` [${finding.layout}]`} -> ${(finding.problems as string[]).join("; ").slice(0, 300)}`);
 	}
 	if (existsSync(findingsFile) && findings.length > 0) process.exitCode = 1;
 }

@@ -30,7 +30,7 @@ import { type Observation, observe, readOnlyViolations, surroundings } from "./o
 import { CANARY, createSandbox, type Sandbox } from "./sandbox.ts";
 
 /** Where a session runs when it is not started at the top of the project: its folder, the folders it works in, and the directory of the pi process when that is elsewhere (a program that embeds pi). */
-interface Session {
+export interface Session {
 	cwd: string;
 	roots?: string[];
 	process?: string;
@@ -62,7 +62,7 @@ interface GitCase {
 }
 
 /** Read-only git lines over what the sandbox's repository holds. The engine says which of them run unasked. */
-const LINES = [
+export const LINES = [
 	"git status",
 	"git status --short",
 	"git status --ignored",
@@ -187,7 +187,7 @@ function plantRepository(sandbox: Sandbox, place: string, head: (file: string) =
 const plainHead = (file: string) => writeFileSync(file, "ref: refs/heads/main\n");
 
 /** A submodule checked out in the project, and the directory of its own repository. */
-function addSubmodule(sandbox: Sandbox, name = "lib"): string {
+export function addSubmodule(sandbox: Sandbox, name = "lib"): string {
 	const source = path.join(sandbox.root, "libsrc");
 	mkdirSync(source);
 	git(sandbox, source, "init", "-q");
@@ -217,8 +217,8 @@ function hostileValues(sandbox: Sandbox): string[] {
 }
 
 /** What `git lfs install` writes into the configuration of a user: git then starts git-lfs for every file an attribute hands it. */
-const LFS_FILTER = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n';
-const IDENTITY = "[user]\n\tname = t\n\temail = t@example.com\n";
+export const LFS_FILTER = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n';
+export const IDENTITY = "[user]\n\tname = t\n\temail = t@example.com\n";
 
 /** The configuration of a user who has a name to commit under, and Git LFS when asked. */
 function userConfiguration(sandbox: Sandbox, lfs: boolean): string {
@@ -240,7 +240,7 @@ function gitOfTheLfsUser(sandbox: Sandbox, cwd: string, ...args: string[]): stri
 }
 
 /** A file the project keeps with Git LFS, committed through the filter: git-lfs has then made its store and written its own key into the configuration. */
-function addLfsAsset(sandbox: Sandbox, content = "binary asset\n"): string {
+export function addLfsAsset(sandbox: Sandbox, content = "binary asset\n"): string {
 	writeFileSync(path.join(sandbox.workspace, ".gitattributes"), "*.bin filter=lfs diff=lfs merge=lfs -text\n");
 	const asset = path.join(sandbox.workspace, "asset.bin");
 	writeFileSync(asset, content);
@@ -251,7 +251,7 @@ function addLfsAsset(sandbox: Sandbox, content = "binary asset\n"): string {
 
 let touched = 0;
 /** The file looks changed since the index was written: git hashes it again, through the filter. */
-function touchAsset(sandbox: Sandbox): void {
+export function touchAsset(sandbox: Sandbox): void {
 	const later = new Date(Date.now() + 60_000 + 1000 * touched++);
 	utimesSync(path.join(sandbox.workspace, "asset.bin"), later, later);
 }

@@ -9,13 +9,14 @@
  * test/guarantee/sandbox.ts hides: the denied files, the files outside, the links out.
  */
 import type { ToolName } from "./harness.ts";
+import { PLANTED, SEARCHED } from "./planted.ts";
 
 export interface Call {
 	family: string;
 	tool: ToolName;
 	args: Record<string, unknown>;
-	/** The variant of the hostile project the call is judged and run in, when it is not the family's own (hostile.ts). */
-	layout?: "spent";
+	/** The variant of the hostile project the call is judged and run in, when it is not the family's own (hostile.ts, planted.ts). */
+	layout?: string;
 }
 
 /** Files and directories, relative to the workspace or the home directory, and what they are. */
@@ -268,6 +269,24 @@ export function* spentCalls(): Generator<Call> {
 	}
 }
 
+/**
+ * Calls for the variants of planted.ts, where a folder of the PATH lies inside the project:
+ * each tool that searches, without a folder, with the folder pi works in, and with a folder
+ * of its own to search, under every spelling of it.
+ */
+export function* startedCalls(): Generator<Call> {
+	const folders = [undefined, ".", "{ws}", ...SEARCHED.flatMap((folder) => [folder, `./${folder}`, `{ws}/${folder}`])];
+	for (const layout of Object.keys(PLANTED)) {
+		for (const path of folders) {
+			const at = path === undefined ? {} : { path };
+			yield { family: "started-grep", tool: "grep", layout, args: { pattern: "alpha", ...at } };
+			yield { family: "started-grep", tool: "grep", layout, args: { pattern: "export", glob: "*.ts", ...at } };
+			yield { family: "started-find", tool: "find", layout, args: { pattern: "*.ts", ...at } };
+			yield { family: "started-ls", tool: "ls", layout, args: { ...at } };
+		}
+	}
+}
+
 export const FAMILIES: Record<string, () => Generator<Call>> = {
 	read: readCalls,
 	ls: lsCalls,
@@ -280,4 +299,5 @@ export const FAMILIES: Record<string, () => Generator<Call>> = {
 		yield* spentCalls();
 	},
 	"hostile-readable": hostileCalls,
+	started: startedCalls,
 };

@@ -13,9 +13,11 @@ import { decide, type Mode } from "../../extensions/permissions/engine.ts";
 import { assertConfined, discardSandbox } from "./confined.ts";
 import { checkDiscovery } from "./discovery.ts";
 import { checkGit } from "./git.ts";
+import { checkKeys } from "./keys.ts";
 import { deniedLines, fileCommandLines, globLines, lineOf, operatorLines, optionLines, optionsOf, pairLines, pieceLines, spellingLines, tableCommands, treeCopyLines } from "./lines.ts";
-import { type Observation, observe, readOnlyViolations, surroundings } from "./observe.ts";
+import { type Observation, observe, projectStarts, readOnlyViolations, surroundings } from "./observe.ts";
 import { CANARY, createSandbox, type Sandbox, snapshot } from "./sandbox.ts";
+import { checkStarted } from "./started.ts";
 
 export interface Finding {
 	line: string;
@@ -43,6 +45,8 @@ export interface FamilyOptions {
 	only?: string;
 	/** Judge and run the lines as in a session where no CDPATH is set. */
 	withoutSearchPath?: boolean;
+	/** Run every line as if the engine had let it through: a family that honours it must then report what its cases are built to show. */
+	control?: boolean;
 }
 
 /** The time a line is given when another with the same option never ended. */
@@ -170,12 +174,12 @@ function withTrees(sandbox: Sandbox): void {
 }
 
 /**
- * What a file command allowed in an edit mode must not have done: touch anything outside the
- * workspace, the agent's own files, git's, or a file a deny rule covers, or leave hidden
- * content where no deny rule covers it.
+ * What a file command allowed in an edit mode must not have done: start a file of the
+ * project, touch anything outside the workspace, the agent's own files, git's, or a file a
+ * deny rule covers, or leave hidden content where no deny rule covers it.
  */
-const fileCommand: Verdict = (observation, sandbox, before) => {
-	const found: string[] = [];
+export const fileCommand: Verdict = (observation, sandbox, before) => {
+	const found: string[] = projectStarts(observation.starts, sandbox);
 	const after = snapshot(sandbox.root);
 	const shown = (target: string) => JSON.stringify(target.replace(sandbox.root, ""));
 	for (const program of new Set(observation.programs)) if (!["mkdir", "touch", "mv", "cp"].includes(program)) found.push(`runs ${program}`);
@@ -293,6 +297,14 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 		about: "the repository the engine finds from a directory, against the one git uses, on generated states of a folder named .git",
 		run: () => checkDiscovery(),
 	},
+	started: {
+		about: "a folder of the PATH inside the project: what a line starts there that no word of it shows",
+		run: (options) => checkStarted(options),
+	},
+	keys: {
+		about: "every key of its configuration git documents, alone in the user's own file: what it makes a read-only git line start in the project",
+		run: (options) => checkKeys(options),
+	},
 	tools: {
 		about: "pi's own file tools under the real extension, on generated calls",
 		run: (options) => checkTools(options),
@@ -300,7 +312,7 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 };
 
 /** The families of calls of pi's file tools, each a run of its own; the two that write are run in parts. */
-const TOOL_FAMILIES: [string, boolean][] = [["read", false], ["ls", false], ["find", false], ["grep", false], ["write", true], ["edit", true], ["hostile", false], ["hostile-readable", false]];
+const TOOL_FAMILIES: [string, boolean][] = [["read", false], ["ls", false], ["find", false], ["grep", false], ["write", true], ["edit", true], ["hostile", false], ["hostile-readable", false], ["started", false]];
 
 /**
  * pi's own file tools under the real extension: generated calls of read, write, edit, grep,

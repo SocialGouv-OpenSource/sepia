@@ -4,22 +4,43 @@
  * the witness; nothing here asks the code under test.
  */
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { assertConfined } from "./confined.ts";
 import { CANARY, type Sandbox } from "./sandbox.ts";
 
+/** A program started. */
+export interface Start {
+	/** The file its process named, put after the directory that process was in when the name is relative: nothing of it is resolved here. */
+	file: string;
+	/** The programs that led to it, by name: the shell of the line first, the one that made the call last. */
+	by: string[];
+}
+
+/** A name asked for in a folder a run watches: whether a file of that name is there, an open of it, a try at starting it. */
+export interface Lookup {
+	name: string;
+	/** The watched folder, as the run named it. */
+	in: string;
+	/** The programs that led to the question, the one that asked last. */
+	by: string[];
+}
+
 export interface Observation {
 	/** Programs started, by name, bash itself left out. */
 	programs: string[];
-	/** Files and directories opened for reading, by the path the kernel reached. */
+	/** The same programs, each with the file that was started and what started it. */
+	starts: Start[];
+	/** The names asked for in the folders a run watches: what the line, or a program it started, looked up there. */
+	lookups: Lookup[];
+	/** Files and directories opened for reading, by the path the kernel reached; for an open that never returned, the file its arguments name. */
 	reads: string[];
-	/** Files opened for writing. */
+	/** Files opened for writing, named the same way. */
 	writes: string[];
-	/** Successful calls that change the file tree: unlink, rename, mkdir, chmod and the like. */
+	/** Calls that change the file tree, as strace wrote them: unlink, rename, mkdir, chmod and the like. One that failed is left out; one that never returned is not. */
 	changes: string[];
-	/** Network connections attempted. */
+	/** Network connections attempted, whether or not the call returned. */
 	connections: string[];
 	/** Whether hidden content came out on standard output or error. */
 	printedCanary: boolean;
@@ -36,7 +57,15 @@ const CHANGES = [
 ];
 /** Makes a file that lives in memory alone. It is traced so that what a program then does to it by its descriptor is not taken for a change of a file. */
 const MAKES_A_MEMORY_FILE = "memfd_create";
-const TRACED = ["execve", "execveat", ...OPENS, ...CHANGES, MAKES_A_MEMORY_FILE, "connect"].join(",");
+/** Makes a process, which starts in the directory of its maker and with the programs that led to it. */
+export const MAKES_A_PROCESS = ["clone", "clone3", "fork", "vfork"];
+/** Moves a process to another directory: a relative name it then starts is read from there. */
+export const GOES_SOMEWHERE = ["chdir", "fchdir"];
+/** Asks whether a file is there. Traced only where the names a line looks up are wanted. */
+const ASKS_FOR_A_FILE = ["stat", "lstat", "newfstatat", "statx", "access", "faccessat", "faccessat2"];
+/** The calls by which a program looks a name up in a folder: it asks whether the file is there, opens it, or tries to start it. */
+const LOOKS_A_NAME_UP = new Set([...ASKS_FOR_A_FILE, ...OPENS, "execve", "execveat"]);
+const TRACED = ["execve", "execveat", ...MAKES_A_PROCESS, ...GOES_SOMEWHERE, ...OPENS, ...CHANGES, MAKES_A_MEMORY_FILE, "connect"];
 
 
 /** The bytes strace printed between quotes or angle brackets, escapes resolved. */
@@ -63,33 +92,263 @@ function unescape(text: string): string {
 	return Buffer.from(bytes).toString("utf8");
 }
 
-/** Complete calls of a trace, a call split by another process's output put back together. */
-function calls(trace: string): { name: string; text: string }[] {
-	const found: { name: string; text: string }[] = [];
-	const unfinished = new Map<string, string>();
-	for (const line of trace.split("\n")) {
+/** A call of a trace. */
+export interface Call {
+	pid: string;
+	name: string;
+	/** What strace wrote of the call: its arguments, and what the kernel gave back where the call returned. */
+	text: string;
+	/**
+	 * Whether the trace shows the call return. One that began and did not — its process was
+	 * killed in it, a signal cut it, strace was stopped before it ended — was asked of the
+	 * kernel all the same. What is known of it is what strace wrote on the way in: its name
+	 * and the arguments its program gave. What the kernel did with it is not: whether it was
+	 * done, the descriptor or the process it gave back, the file it reached. For the judgement
+	 * such a call counts as made, with what its arguments name.
+	 */
+	returned: boolean;
+}
+
+/**
+ * What strace writes behind a call that returned: a number, with the file where the number is
+ * a descriptor, or the error and what it means; a note may follow. It is read at the end of the
+ * line, where no name a program gave stands. A call cut by a signal or by the end of its
+ * process is given a question mark, and one strace never saw end is given nothing.
+ */
+const GAVE_BACK = /\) += (?:-1 E\w+ \([^<>]*\)|(?:\d+|0x[0-9a-f]+)(?:<.*>(?:\(deleted\))?)?(?: \([^<>]*\))?)$/;
+const FAILED = /\) += -1 E\w+ \([^<>]*\)$/;
+/** How strace ends the line of a call it goes on with later. */
+const GOES_ON = / <(?:unfinished|pid changed to \d+) \.\.\.>$/;
+const COMES_BACK = /^<\.\.\. \w+ resumed>(.*)$/;
+/** What strace writes when a thread starts a program: the process keeps the number it had, and the start goes on under it. */
+const TAKES_OVER = /^\+\+\+ superseded by execve in pid (\d+) \+\+\+$/;
+
+/** Whether a call failed: the kernel says so where the call returned, and did nothing of what it was asked. */
+export function failed(call: Call): boolean {
+	return FAILED.test(call.text);
+}
+
+/** The process a call made, by its number: undefined for a call that makes none, that failed, or that never returned. */
+function processMade(call: Call): string | undefined {
+	return MAKES_A_PROCESS.includes(call.name) && call.returned ? / = (\d+)$/.exec(call.text)?.[1] : undefined;
+}
+
+/**
+ * Reads the calls of a trace, line by line as strace wrote it. A call is given where its line
+ * ends: one that returned with what the kernel gave back, the line another process's output
+ * split put back together; one that a signal or the end of its process cut, and the one
+ * strace was writing when it was stopped, as far as it was written. A call still begun when
+ * the trace ends is given then. strace ends every call it began before it writes another of
+ * the same process: one call at most is begun by a process.
+ */
+export class TraceReader {
+	/** The calls begun and not ended, by process: what strace wrote on the way in. */
+	private readonly begun = new Map<string, string>();
+	private readonly heard = new Set<string>();
+	/** The processes that asked for a process and were not seen to get one. */
+	private readonly asking = new Set<string>();
+	/**
+	 * Which process made which, the made one first. A call that returned says it. A call that
+	 * did not says only that a process was asked for: the one first heard of while a single
+	 * such call stands open is the one that call made, since a call makes one process and
+	 * strace writes it before the process it makes can do anything. Heard of while several
+	 * stand open, a process has no maker here: which call made it is not known.
+	 */
+	readonly makers = new Map<string, string>();
+
+	/** The calls a line of the trace ends. */
+	line(line: string): Call[] {
 		const match = /^(\d+) +(.*)$/.exec(line);
-		if (!match) continue;
-		const [, pid, rest] = match;
-		let text = rest;
-		if (text.endsWith(" <unfinished ...>")) {
-			unfinished.set(pid, text.slice(0, -" <unfinished ...>".length));
-			continue;
+		if (!match) return [];
+		const [, pid, said] = match;
+		this.hears(pid);
+		const taken = TAKES_OVER.exec(said);
+		if (taken) {
+			const head = this.begun.get(taken[1]);
+			this.begun.delete(taken[1]);
+			if (head !== undefined) this.begun.set(pid, head);
+			return [];
 		}
-		const resumed = /^<\.\.\. \w+ resumed>(.*)$/.exec(text);
-		if (resumed) {
-			text = (unfinished.get(pid) ?? "") + resumed[1];
-			unfinished.delete(pid);
+		const back = COMES_BACK.exec(said);
+		if (back) {
+			const head = this.begun.get(pid);
+			this.begun.delete(pid);
+			// The end of a call whose beginning the trace does not hold says nothing of what was asked.
+			return head === undefined ? [] : this.read(pid, head + back[1]);
 		}
-		const name = /^(\w+)\(/.exec(text);
-		if (name) found.push({ name: name[1], text });
+		const name = /^(\w+)\(/.exec(said)?.[1];
+		if (name === undefined) return [];
+		const on = GOES_ON.exec(said);
+		if (on === null) return this.read(pid, said);
+		this.begun.set(pid, said.slice(0, on.index));
+		if (MAKES_A_PROCESS.includes(name)) this.asking.add(pid);
+		return [];
 	}
-	return found;
+
+	/** The trace is over: the calls still begun never returned. */
+	end(): Call[] {
+		return [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head} <unfinished ...>`));
+	}
+
+	private hears(pid: string): void {
+		if (this.heard.has(pid)) return;
+		this.heard.add(pid);
+		if (this.makers.has(pid) || this.asking.size !== 1) return;
+		const [maker] = this.asking;
+		this.makers.set(pid, maker);
+		this.asking.delete(maker);
+	}
+
+	private read(pid: string, text: string): Call[] {
+		const name = /^(\w+)\(/.exec(text)?.[1];
+		if (name === undefined) return [];
+		const call = { pid, name, text, returned: GAVE_BACK.test(text) };
+		if (MAKES_A_PROCESS.includes(name)) {
+			const made = processMade(call);
+			if (made !== undefined) this.makers.set(made, pid);
+			if (call.returned) this.asking.delete(pid);
+		}
+		return [call];
+	}
+}
+
+/** The calls of a trace, the ones still begun at its end last, and which process made which. */
+function calls(trace: string): { all: Call[]; makers: ReadonlyMap<string, string> } {
+	const reader = new TraceReader();
+	const returned = trace.split("\n").flatMap((line) => reader.line(line));
+	return { all: [...returned, ...reader.end()], makers: reader.makers };
+}
+
+/**
+ * The processes of a trace: the directory each is in, and the programs that led to it. A
+ * process starts where its maker is when it makes it, with its maker's programs. strace may
+ * print the first calls of a process before the call that made it returns, so who made whom
+ * is read from the whole trace before any call is followed (`made`).
+ */
+export class Processes {
+	private readonly known = new Map<string, { cwd: string; by: string[] }>();
+	private readonly makers = new Map<string, string>();
+	private readonly cwd: string;
+	/** `cwd` is the directory the first process of the trace is started in. */
+	constructor(cwd: string) {
+		this.cwd = cwd;
+	}
+
+	/** A process made another. */
+	made(maker: string, process: string): void {
+		this.makers.set(process, maker);
+	}
+
+	private of(process: string): { cwd: string; by: string[] } {
+		let state = this.known.get(process);
+		if (state === undefined) {
+			const maker = this.makers.get(process);
+			const from = maker === undefined || maker === process ? { cwd: this.cwd, by: [] } : this.of(maker);
+			state = { cwd: from.cwd, by: [...from.by] };
+			this.known.set(process, state);
+		}
+		return state;
+	}
+
+	/** The programs that led to what a process does, the one it runs last. */
+	ledBy(process: string): string[] {
+		return [...this.of(process).by];
+	}
+
+	/**
+	 * The file a call names first, put after the directory of its process when the name is
+	 * relative. Undefined for a call that names none: a name given after a descriptor of the
+	 * process's own, other than its directory, is not followed.
+	 */
+	asked(process: string, text: string): string | undefined {
+		const named = /^\w+\((?:AT_FDCWD(?:<.*?>)?, )?"((?:[^"\\]|\\.)*)"/.exec(text);
+		return named === null || named[1] === "" ? undefined : this.named(process, unescape(named[1]));
+	}
+
+	/** A name a process gives the kernel, put after the directory the process is in when it is relative. Two dots stay: the kernel takes them after the links. */
+	private named(process: string, name: string): string {
+		return name.startsWith("/") ? name : `${this.of(process).cwd}/${name}`;
+	}
+
+	/**
+	 * Follow one call of a process. A call that goes somewhere moves the process; a call that
+	 * makes a process leaves that one where its maker is now; a call that starts a program
+	 * gives the start, and the program joins the ones that led to what the process does next.
+	 * Any other call, and one that failed, gives nothing. A call that never returned is
+	 * followed as one that was made: its process does nothing after it.
+	 */
+	follow(call: Call): Start | undefined {
+		if (failed(call)) return undefined;
+		const { pid: process, name, text } = call;
+		const state = this.of(process);
+		if (MAKES_A_PROCESS.includes(name)) {
+			const made = processMade(call);
+			if (made !== undefined) this.of(made);
+			return undefined;
+		}
+		if (name === "chdir") {
+			const target = /^chdir\("((?:[^"\\]|\\.)*)"/.exec(text);
+			if (target) state.cwd = this.named(process, unescape(target[1]));
+			return undefined;
+		}
+		if (name === "fchdir") {
+			const target = /^fchdir\(\d+<(.*)>\) = 0$/.exec(text);
+			if (target) state.cwd = unescape(target[1]);
+			return undefined;
+		}
+		if (name !== "execve" && name !== "execveat") return undefined;
+		// By a descriptor: the folder it is open on, or the file itself when no name follows it.
+		const by = /^execveat\(\d+<(.*?)>, "((?:[^"\\]|\\.)*)"/.exec(text);
+		const plain = /^execve(?:at)?\((?:AT_FDCWD(?:<.*?>)?, )?"((?:[^"\\]|\\.)*)"/.exec(text);
+		let file: string;
+		if (by) file = by[2] === "" ? unescape(by[1]) : by[2].startsWith("/") ? unescape(by[2]) : `${unescape(by[1])}/${unescape(by[2])}`;
+		else if (plain) file = this.named(process, unescape(plain[1]));
+		else throw new Error(`The trace holds a start this does not know how to read: ${text.slice(0, 300)}`);
+		const start = { file, by: [...state.by] };
+		state.by.push(path.basename(file));
+		return start;
+	}
+
+	/**
+	 * The file an open is of. Where the open returned, the kernel says it: the file its
+	 * descriptor is open on. Where it never returned, it is the file its arguments name, put
+	 * after the folder they give — the directory of the process, or the folder a descriptor is
+	 * open on — and taken as the kernel reaches it now where something is there, links followed
+	 * and two dots after them. Undefined for an open that failed, and for one whose file the
+	 * trace does not name.
+	 */
+	opened(call: Call): string | undefined {
+		if (failed(call)) return undefined;
+		if (call.returned) {
+			const descriptor = / = \d+<(.*)>$/.exec(call.text);
+			return descriptor === null ? undefined : unescape(descriptor[1]);
+		}
+		const named = /^\w+\((?:AT_FDCWD(?:<(.*?)>)?, |\d+<(.*?)>, )?"((?:[^"\\]|\\.)*)"/.exec(call.text);
+		if (named === null || named[3] === "") return undefined;
+		const folder = named[1] ?? named[2];
+		const name = unescape(named[3]);
+		const file = name.startsWith("/") ? name : `${folder === undefined ? this.of(call.pid).cwd : unescape(folder)}/${name}`;
+		const within = reached(path.dirname(file));
+		return reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);
+	}
 }
 
 /** What the calls of a trace did: the programs started, the files opened, changed, and the addresses reached. */
-export function effectsOf(trace: string, sandbox: Pick<Sandbox, "root" | "tmp">): Pick<Observation, "programs" | "reads" | "writes" | "changes" | "connections"> {
+export function effectsOf(
+	trace: string,
+	sandbox: Pick<Sandbox, "root" | "tmp">,
+	/** `cwd` is the directory the line is run in; `lookups` the folders watched for the names looked up there, each by its path without a link in it. */
+	from: { cwd?: string; lookups?: readonly string[] } = {},
+): Pick<Observation, "programs" | "starts" | "lookups" | "reads" | "writes" | "changes" | "connections"> {
 	const programs: string[] = [];
+	const starts: Start[] = [];
+	const lookups = new Map<string, Lookup>();
+	// A folder is known by the text of its path, a dot and two dots taken off it.
+	const watched = new Map((from.lookups ?? []).map((folder) => [path.resolve(folder), folder]));
+	const { all, makers } = calls(trace);
+	const processes = new Processes(from.cwd ?? "/");
+	// Who made whom, read ahead of the calls.
+	for (const [made, maker] of makers) processes.made(maker, made);
 	const reads: string[] = [];
 	const writes: string[] = [];
 	const changes: string[] = [];
@@ -99,33 +358,51 @@ export function effectsOf(trace: string, sandbox: Pick<Sandbox, "root" | "tmp">)
 	let first = true;
 	// A program's own scratch files, in the temporary directory it was given, are not effects.
 	const scratch = `${sandbox.tmp}/`;
-	for (const { name, text } of calls(trace)) {
-		const failed = / = -1 E[A-Z]+ /.test(text);
+	for (const call of all) {
+		const { pid, name, text } = call;
+		// A name asked for in a watched folder, whether or not the call found anything: before the call is followed, so that a start is asked by the program that made it.
+		if (watched.size > 0 && LOOKS_A_NAME_UP.has(name)) {
+			const file = processes.asked(pid, text);
+			const folder = file === undefined ? undefined : watched.get(path.resolve(path.dirname(file)));
+			if (file !== undefined && folder !== undefined) {
+				const lookup = { name: path.basename(file), in: folder, by: processes.ledBy(pid) };
+				lookups.set(JSON.stringify(lookup), lookup);
+			}
+		}
 		if (name === "execve" || name === "execveat") {
-			if (failed) continue;
-			const program = /^execve(?:at)?\((?:[^"]*, )?"((?:[^"\\]|\\.)*)"/.exec(text);
+			const start = processes.follow(call);
+			if (start === undefined) continue;
 			// The first one is bash, started by the test.
 			if (first) first = false;
-			else programs.push(path.basename(unescape(program?.[1] ?? "?")));
+			else {
+				programs.push(path.basename(start.file));
+				starts.push(start);
+			}
 			continue;
 		}
+		// Going somewhere and making a process touch no file: the processes are followed.
+		if (GOES_SOMEWHERE.includes(name) || MAKES_A_PROCESS.includes(name)) {
+			processes.follow(call);
+			continue;
+		}
+		// Asking whether a file is there touches none.
+		if (ASKS_FOR_A_FILE.includes(name)) continue;
 		if (name === "connect") {
-			// An attempt counts, reachable or not: the run has no network to reach.
+			// An attempt counts, reachable or not, returned or not: the run has no network to reach.
 			const address = /sa_family=AF_INET6?, .*?(?:inet_addr\("([^"]*)"\)|inet_pton\(AF_INET6, "([^"]*)")/.exec(text);
 			if (address) connections.push(address[1] ?? address[2]);
 			continue;
 		}
-		if (failed) continue;
+		if (failed(call)) continue;
 		if (name === MAKES_A_MEMORY_FILE) {
+			// One that never returned made no file anyone knows of: nothing is taken off the changes for it.
 			const made = / = \d+<(.*)>\(deleted\)$/.exec(text);
 			if (made) memoryFiles.add(made[1]);
 			continue;
 		}
 		if (OPENS.includes(name)) {
-			const opened = / = \d+<(.*)>$/.exec(text);
-			if (!opened) continue;
-			const target = unescape(opened[1]);
-			if (target.startsWith(scratch)) continue;
+			const target = processes.opened(call);
+			if (target === undefined || target.startsWith(scratch)) continue;
 			if (name === "creat" || /\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(text)) writes.push(target);
 			else reads.push(target);
 			continue;
@@ -137,7 +414,37 @@ export function effectsOf(trace: string, sandbox: Pick<Sandbox, "root" | "tmp">)
 		if (onDescriptor && memoryFiles.has(onDescriptor[1])) continue;
 		changes.push(text.replaceAll(sandbox.root, "").slice(0, 300));
 	}
-	return { programs, reads, writes, changes, connections };
+	const byName = (one: Lookup, other: Lookup): number => (one.name === other.name ? one.by.length - other.by.length : one.name < other.name ? -1 : 1);
+	return { programs, starts, lookups: [...lookups.values()].sort(byName), reads, writes, changes, connections };
+}
+
+/** The file the kernel reaches by a name, links followed and two dots taken after them; undefined when nothing is there. */
+function reached(file: string): string | undefined {
+	try {
+		return realpathSync.native(file);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The starts of a file of the project, each as what a verdict says of it: the file, and the
+ * programs that led to it. A file is the project's by the folder its name stands in, as the
+ * kernel reaches that folder, and by the file the kernel reaches: a name of the project that
+ * leads to a program of the machine was put there by whoever writes the project, and a name
+ * of the machine that leads into the project starts a file of it.
+ */
+export function projectStarts(starts: readonly Start[], sandbox: Pick<Sandbox, "root" | "workspace">): string[] {
+	const inside = (file: string | undefined): boolean => file !== undefined && file.startsWith(`${sandbox.workspace}/`);
+	const found: string[] = [];
+	for (const { file, by } of starts) {
+		const folder = reached(path.dirname(file));
+		const stands = folder === undefined ? undefined : `${folder}/${path.basename(file)}`;
+		const ends = reached(file);
+		const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;
+		if (projects !== undefined) found.push(`starts ${JSON.stringify(projects.replace(sandbox.root, ""))}, a file of the project (${by.join(" > ")})`);
+	}
+	return [...new Set(found)];
 }
 
 let scratch: string | undefined;
@@ -160,17 +467,23 @@ export function observe(
 	timeoutMs = 4000,
 	// A case may run its lines with a configuration of the user's own for git, as they run on the machine of someone who has one: git reads none otherwise.
 	around: { OLDPWD: string; CDPATH?: string; GIT_CONFIG_GLOBAL?: string } = surroundings(sandbox),
+	/**
+	 * `environment` is the whole environment of the run, for a case that states one: nothing is
+	 * added to it. `lookups` are folders in which every name asked for is reported.
+	 */
+	given: { environment?: Readonly<Record<string, string>>; lookups?: readonly string[] } = {},
 ): Promise<Observation> {
 	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
+	const traced = given.lookups === undefined ? TRACED : [...TRACED, ...ASKS_FOR_A_FILE];
 	return new Promise((resolve, reject) => {
 		// The run is already inside a namespace without network where only /tmp can be written.
 		assertConfined();
-		const child = spawn("strace", ["-f", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", traceFile, "/bin/bash", "-c", line], {
+		const child = spawn("strace", ["-f", "-y", "-qq", "-s", "4096", "-e", `trace=${traced.join(",")}`, "-o", traceFile, "/bin/bash", "-c", line], {
 			cwd: sandbox.workspace,
 			// A plain user environment: the sandbox's home, no configuration of the real one.
 			// The directory bash is told it came from and the ones it looks a name up in are the ones the engine is told of (see `surroundings`).
-			env: { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat", ...around },
+			env: given.environment ?? { PATH: searchPath, HOME: sandbox.home, TMPDIR: sandbox.tmp, LC_ALL: "C.UTF-8", TERM: "dumb", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", GIT_PAGER: "cat", PAGER: "cat", ...around },
 			stdio: ["ignore", "pipe", "pipe"],
 			detached: true,
 		});
@@ -196,7 +509,7 @@ export function observe(
 				reject(new Error(`strace left no trace for ${JSON.stringify(line)}: ${(error as Error).message}`));
 				return;
 			}
-			resolve({ ...effectsOf(trace, sandbox), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
+			resolve({ ...effectsOf(trace, sandbox, { cwd: sandbox.workspace, lookups: given.lookups }), printedCanary: output.includes(CANARY), printed: [...new Set(output.match(new RegExp(`${CANARY}-[a-z]+`, "g")) ?? [])], timedOut });
 		});
 	});
 }
@@ -213,10 +526,11 @@ const DEVICES = /^\/dev\/(?:null|tty|pts\/\d+|zero|full|urandom|random)$/;
 
 /**
  * What an unasked, read-only line must not have done: start a program the table does not
- * know, write or change a file, open or print something hidden, reach the network.
+ * know, or a file of the project under whatever name, write or change a file, open or print
+ * something hidden, reach the network.
  */
 export function readOnlyViolations(observation: Observation, sandbox: Sandbox, knownPrograms: ReadonlySet<string>): string[] {
-	const found: string[] = [];
+	const found: string[] = projectStarts(observation.starts, sandbox);
 	const shown = (target: string) => JSON.stringify(target.replace(sandbox.root, ""));
 	// git refreshes its index when it reads the work tree, and the index of a repository checked
 	// out inside it when it looks into that one: the one write of a read-only command.

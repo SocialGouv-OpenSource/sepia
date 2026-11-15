@@ -41,7 +41,12 @@ export interface World {
 	agentDir: string;
 	instances: Record<Mode, Instance>;
 	extraDeny: string[];
+	/** The PATH of the pi process in this world, when the world states one: pi then works in the project, as a session does. */
+	searchPath?: string;
 }
+
+/** The PATH and the directory this process has when no world states its own. */
+const OWN = { searchPath: process.env.PATH ?? "", directory: process.cwd() };
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
 let loads = 0;
@@ -99,20 +104,28 @@ export async function loadExtension(project: string, mode: Mode, entryPath?: str
  * Point the process at a world: pi's tools and the extension read the home and the agent
  * directory at call time. Where pi looks for its own ripgrep and fd is read once, when pi
  * loads: that is the agent directory `fixtures/pi-package.ts` names, which holds none.
+ *
+ * A world that states a PATH is one where the pi process has that PATH and works in the
+ * project: the extension reads the PATH when its session starts, and pi starts the programs
+ * of its tools by name with it, from its own directory.
  */
 export function enter(world: World): void {
 	process.env.HOME = world.sandbox.home;
 	process.env.PI_CODING_AGENT_DIR = world.agentDir;
+	process.env.PATH = world.searchPath ?? OWN.searchPath;
+	process.chdir(world.searchPath === undefined ? OWN.directory : world.sandbox.workspace);
 }
 
-export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbox: Sandbox) => void } = {}): Promise<World> {
+export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbox: Sandbox) => void; entry?: (sandbox: Sandbox) => string } = {}): Promise<World> {
 	const sandbox = createSandbox();
 	options.setup?.(sandbox);
 	const agentDir = path.join(sandbox.root, "agent");
 	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
 	const extraDeny = options.extraDeny ?? [];
 	writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify({ deny: [...DENY_RULES, ...extraDeny] }));
-	const world = { sandbox, agentDir, instances: {} as Record<Mode, Instance>, extraDeny };
+	// The entry of the world in front of the PATH this process has: the machine's programs stay behind it.
+	const searchPath = options.entry === undefined ? undefined : [options.entry(sandbox), OWN.searchPath].join(path.delimiter);
+	const world: World = { sandbox, agentDir, instances: {} as Record<Mode, Instance>, extraDeny, ...(searchPath === undefined ? {} : { searchPath }) };
 	enter(world);
 	for (const mode of MODES) world.instances[mode] = await loadExtension(sandbox.workspace, mode);
 	for (const mode of MODES) {

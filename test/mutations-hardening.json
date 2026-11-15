@@ -12443,6 +12443,522 @@
 		]
 	},
 	{
+		"name": "a process starts with no program behind it, whoever made it",
+		"file": "test/guarantee/observe.ts",
+		"find": "const from = maker === undefined || maker === process ? { cwd: this.cwd, by: [] } : this.of(maker);",
+		"replace": "const from = { cwd: this.cwd, by: [] as string[] };",
+		"expect": "is known by the file a process named, and by the programs that led to it"
+	},
+	{
+		"name": "who made a process is not read from the trace",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t// Who made whom, read ahead of the calls.\n\tfor (const [made, maker] of makers) processes.made(maker, made);",
+		"replace": "\t// Who made whom, read ahead of the calls.\n\tfor (const [made, maker] of [] as [string, string][]) processes.made(maker, made);",
+		"expect": "is named from the directory of the process that made its own, and led to by its programs, though that one says so only afterwards"
+	},
+	{
+		"name": "a process that goes to a folder by its name stays where it was",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (target) state.cwd = this.named(process, unescape(target[1]));\n",
+		"replace": "",
+		"expect": "is named from the directory a process went to alone"
+	},
+	{
+		"name": "a process that goes to a folder by a descriptor stays where it was",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (target) state.cwd = unescape(target[1]);\n",
+		"replace": "",
+		"expect": "is named from the directory a process went to by a descriptor"
+	},
+	{
+		"name": "a process shares the directory of the one that made it",
+		"file": "test/guarantee/observe.ts",
+		"find": "state = { cwd: from.cwd, by: [...from.by] };",
+		"replace": "state = from;",
+		"expect": "is named from the directory a process went to alone"
+	},
+	{
+		"name": "a program started by a descriptor is named by the empty name",
+		"file": "test/guarantee/observe.ts",
+		"find": "by[2] === \"\" ? unescape(by[1]) :",
+		"replace": "by[2] === \"\" ? this.named(process, \"\") :",
+		"expect": "is the file a descriptor is open on when the program is started by one"
+	},
+	{
+		"name": "a start that failed is a start",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (failed(call)) return undefined;\n\t\tconst { pid: process, name, text } = call;",
+		"replace": "\t\tconst { pid: process, name, text } = call;",
+		"expect": "is no name that was only tried"
+	},
+	{
+		"name": "a name tried by starting it is no name looked up",
+		"file": "test/guarantee/observe.ts",
+		"find": "const LOOKS_A_NAME_UP = new Set([...ASKS_FOR_A_FILE, ...OPENS, \"execve\", \"execveat\"]);",
+		"replace": "const LOOKS_A_NAME_UP = new Set([...ASKS_FOR_A_FILE, ...OPENS]);",
+		"expect": "is no name that was only tried"
+	},
+	{
+		"name": "making a process is a change of a file",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (GOES_SOMEWHERE.includes(name) || MAKES_A_PROCESS.includes(name)) {\n\t\t\tprocesses.follow(call);\n\t\t\tcontinue;\n\t\t}",
+		"replace": "\t\tif (GOES_SOMEWHERE.includes(name) || MAKES_A_PROCESS.includes(name)) {\n\t\t\tprocesses.follow(call);\n\t\t\tif (GOES_SOMEWHERE.includes(name)) continue;\n\t\t}",
+		"expect": "changes no file by making a process"
+	},
+	{
+		"name": "asking whether a file is there is a change of a file",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (ASKS_FOR_A_FILE.includes(name)) continue;\n",
+		"replace": "",
+		"expect": "changes no file by making a process"
+	},
+	{
+		"name": "going somewhere is a change of a file",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (GOES_SOMEWHERE.includes(name) || MAKES_A_PROCESS.includes(name)) {\n\t\t\tprocesses.follow(call);\n\t\t\tcontinue;\n\t\t}",
+		"replace": "\t\tif (GOES_SOMEWHERE.includes(name) || MAKES_A_PROCESS.includes(name)) {\n\t\t\tprocesses.follow(call);\n\t\t\tif (MAKES_A_PROCESS.includes(name)) continue;\n\t\t}",
+		"expect": "changes no file by making a process"
+	},
+	{
+		"name": "a name of the project that leads to a program of the machine is the machine's",
+		"file": "test/guarantee/observe.ts",
+		"find": "const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;",
+		"replace": "const projects = inside(ends) ? ends : undefined;",
+		"expect": "is one by the folder the name stands in, and by the file the kernel reaches"
+	},
+	{
+		"name": "a name of the machine that leads into the project is the machine's",
+		"file": "test/guarantee/observe.ts",
+		"find": "const projects = inside(ends) ? ends : inside(stands) ? stands : undefined;",
+		"replace": "const projects = inside(stands) ? stands : undefined;",
+		"expect": "is one by the folder the name stands in, and by the file the kernel reaches"
+	},
+	{
+		"name": "the file a start reaches is read off the text of its name",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\treturn realpathSync.native(file);",
+		"replace": "\t\treturn path.resolve(file);",
+		"expect": "is reached as the kernel reaches it"
+	},
+	{
+		"name": "a file of the sandbox outside the project is the project's",
+		"file": "test/guarantee/observe.ts",
+		"find": "file !== undefined && file.startsWith(`${sandbox.workspace}/`);",
+		"replace": "file !== undefined && file.startsWith(`${sandbox.root}/`);",
+		"expect": "is none when the file is the machine's, or the sandbox's outside the project"
+	},
+	{
+		"name": "a line that only reads may start a file of the project under a name of the table",
+		"file": "test/guarantee/observe.ts",
+		"find": "const found: string[] = projectStarts(observation.starts, sandbox);",
+		"replace": "const found: string[] = [];",
+		"expect": "is one whatever the name"
+	},
+	{
+		"name": "the program a process runs is not among the ones that led to what it starts",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tstate.by.push(path.basename(file));\n",
+		"replace": "",
+		"expect": "is known by the file a process named, and by the programs that led to it"
+	},
+	{
+		"name": "a file command of an edit mode may be a file of the project",
+		"file": "test/guarantee/check.ts",
+		"find": "const found: string[] = projectStarts(observation.starts, sandbox);",
+		"replace": "const found: string[] = [];",
+		"expect": "breaks the guarantee of an edit mode too"
+	},
+	{
+		"name": "the project's folder is left off the PATH of a run of the started family",
+		"file": "test/guarantee/started.ts",
+		"find": "const entries = [lookups, ...(written === undefined ? [] : [written]), userPrograms(sandbox),",
+		"replace": "const entries = [lookups, userPrograms(sandbox),",
+		"expect": "started by a program of the line, under a name the user's configuration gives",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the folder that shows the names looked up stands behind the programs of the machine",
+		"file": "test/guarantee/started.ts",
+		"find": "const entries = [lookups, ...(written === undefined ? [] : [written]), userPrograms(sandbox), ...(way.machineFirst ?? []), ...machine];",
+		"replace": "const entries = [...(written === undefined ? [] : [written]), userPrograms(sandbox), ...(way.machineFirst ?? []), ...machine, lookups];",
+		"expect": "started by a program of the line, under a name the user's configuration gives",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a program put under a name looked up cannot be started",
+		"file": "test/guarantee/started.ts",
+		"find": "\tchmodSync(file, 0o755);\n}\n\n/** The file a program this puts in a project opens",
+		"replace": "\tchmodSync(file, 0o644);\n}\n\n/** The file a program this puts in a project opens",
+		"expect": "started by a program of the line, under a name the user's configuration gives",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a line is judged on its run without the program, once the program is there",
+		"file": "test/guarantee/started.ts",
+		"find": "const started = projectStarts(second.starts, judged.sandbox);",
+		"replace": "const started = projectStarts(first.starts, judged.sandbox);",
+		"expect": "started by a program of the line, under a name the user's configuration gives",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the variables of a case are not in the environment of its runs",
+		"file": "test/guarantee/started.ts",
+		"find": "\t\t\t...way.environment?.(sandbox),\n\t\t};",
+		"replace": "\t\t};",
+		"expect": "started under a name the user's environment gives",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a program for an entry read from a directory is put in the project's bin",
+		"file": "test/guarantee/started.ts",
+		"find": "{ about: \"the entry . on the PATH\", written: () => \".\", places: (sandbox, cwd) => [...new Set([sandbox.workspace, cwd])] },",
+		"replace": "{ about: \"the entry . on the PATH\", written: () => \".\", places: (sandbox) => [path.join(sandbox.workspace, \"bin\")] },",
+		"expect": "started from the directory its starter is in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the engine is not given the PATH of a run of the started family",
+		"file": "test/guarantee/started.ts",
+		"find": "const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], searchPath, environment: inherited };",
+		"replace": "const env = { ...sandbox.env, cwd: session.cwd, workspaceRoots: roots, ruleBase: roots[0], environment: inherited };",
+		"expect": "as the engine answers with the PATH of the run",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the engine is asked once, before the program is there",
+		"file": "test/guarantee/started.ts",
+		"find": "\t\t\t\t\t\t\t\tif (!control && !allowed()) continue;\n\t\t\t\t\t\t\t\tconst second = await run();",
+		"replace": "\t\t\t\t\t\t\t\tconst second = await run();",
+		"expect": "as the engine answers with the PATH of the run",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the pi process of a world with a PATH of its own works where the suite was started",
+		"file": "test/guarantee/tools/harness.ts",
+		"find": "process.chdir(world.searchPath === undefined ? OWN.directory : world.sandbox.workspace);",
+		"replace": "process.chdir(OWN.directory);",
+		"expect": "started by pi for a tool of its own, from the directory pi works in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the pi process of a world with a PATH of its own has the PATH of the suite",
+		"file": "test/guarantee/tools/harness.ts",
+		"find": "process.env.PATH = world.searchPath ?? OWN.searchPath;",
+		"replace": "process.env.PATH = OWN.searchPath;",
+		"expect": "started by pi for a tool of its own, from the directory pi works in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a file of the project started for a tool of pi's is the machine's under the name of pi's programs",
+		"file": "test/guarantee/tools/run.ts",
+		"find": "if (mode !== \"bypass\") found.push(...projectStarts(seen.starts, { root: record.root, workspace: s.workspace }));",
+		"replace": "if (mode === \"bypass\") found.push(...projectStarts(seen.starts, { root: record.root, workspace: s.workspace }));",
+		"expect": "started by pi for a tool of its own, from the directory pi works in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a process of the traced tools is not followed where it goes",
+		"file": "test/guarantee/tools/seen.ts",
+		"find": "const start = processes.follow(call);",
+		"replace": "const start = GOES_SOMEWHERE.includes(name) ? undefined : processes.follow(call);",
+		"expect": "started by pi for a tool of its own, from the directory pi works in",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a name without a folder of its own is looked up from the root",
+		"file": "test/guarantee/observe.ts",
+		"find": "return named === null || named[1] === \"\" ? undefined : this.named(process, unescape(named[1]));",
+		"replace": "return named === null || named[1] === \"\" ? undefined : unescape(named[1]);",
+		"expect": "is a name looked up in each folder a run watches"
+	},
+	{
+		"name": "a name is looked up by nobody",
+		"file": "test/guarantee/observe.ts",
+		"find": "const lookup = { name: path.basename(file), in: folder, by: processes.ledBy(pid) };",
+		"replace": "const lookup = { name: path.basename(file), in: folder, by: [] as string[] };",
+		"expect": "is a name looked up by the program that asked for it"
+	},
+	{
+		"name": "a program that is started asked for its own name",
+		"file": "test/guarantee/observe.ts",
+		"find": "const lookup = { name: path.basename(file), in: folder, by: processes.ledBy(pid) };",
+		"replace": "if (name === \"execve\") processes.follow(call);\n\t\t\t\tconst lookup = { name: path.basename(file), in: folder, by: processes.ledBy(pid) };",
+		"expect": "is a name looked up in each folder a run watches"
+	},
+	{
+		"name": "a name asked for in a folder the configuration names is put in the project's folder of the PATH",
+		"file": "test/guarantee/started.ts",
+		"find": "lookup.in === judged.lookups ? entry.places(judged.sandbox, judged.cwd) : [lookup.in]",
+		"replace": "entry.places(judged.sandbox, judged.cwd)",
+		"expect": "started in a folder of the project a key names, under the name git asks for there once it writes its index",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the folders a state of a case names are not watched",
+		"file": "test/guarantee/started.ts",
+		"find": "const first = await run([judged.lookups, ...folders]);",
+		"replace": "const first = await run([judged.lookups]);",
+		"expect": "started in a folder of the project a key names, under the name git asks for there once it writes its index",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "only the first state of a case is put in place",
+		"file": "test/guarantee/started.ts",
+		"find": "if (setting !== undefined && applied !== judged) {",
+		"replace": "if (setting !== undefined && applied !== judged && setting === way.settings?.[0]) {",
+		"expect": "started under the word a key git documents is set to",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "the file the user's configuration names by a relative path is no program",
+		"file": "test/guarantee/started.ts",
+		"find": "\tplant(path.join(sandbox.workspace, \"tools\", name));",
+		"replace": "\twriteFileSync(path.join(sandbox.workspace, \"tools\", name), \"\");",
+		"expect": "started by a path of the project the user's configuration names, where no folder of the project is on the PATH",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a key written for a diff driver is given another driver than the one the project names",
+		"file": "test/guarantee/keys.ts",
+		"find": "if (part === \"<driver>\") return DRIVER;",
+		"replace": "if (part === \"<driver>\") return \"another\";",
+		"expect": "started under the word a key git documents is set to",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "no tracked file looks touched before a run of the keys family",
+		"file": "test/guarantee/keys.ts",
+		"find": "beforeEach: touchUnchanged, lines: sample",
+		"replace": "lines: sample",
+		"expect": "started in a folder of the project a key names, under the name git asks for there once it writes its index",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
+		]
+	},
+	{
+		"name": "a call still begun when the trace ends is no call",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\treturn [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head} <unfinished ...>`));",
+		"replace": "\t\treturn [];",
+		"expect": "is a connection made, to the address its arguments name"
+	},
+	{
+		"name": "a call its process was killed in returned",
+		"file": "test/guarantee/observe.ts",
+		"find": "|(?:\\d+|0x[0-9a-f]+)(?:<.*>",
+		"replace": "|(?:\\d+|\\?|0x[0-9a-f]+)(?:<.*>",
+		"expect": "is an open of the file its arguments name, to read or to write as they say"
+	},
+	{
+		"name": "a call a signal cut returned",
+		"file": "test/guarantee/observe.ts",
+		"find": "const GAVE_BACK = /\\) += (?:-1 E\\w+ \\([^<>]*\\)|",
+		"replace": "const GAVE_BACK = /\\) += (?:(?:-1|\\?) E\\w+ \\([^<>]*\\)|",
+		"expect": "is an open of the file its arguments name, to read or to write as they say"
+	},
+	{
+		"name": "every call of a trace returned",
+		"file": "test/guarantee/observe.ts",
+		"find": "returned: GAVE_BACK.test(text) };",
+		"replace": "returned: true };",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "a call that came back is still begun",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tconst head = this.begun.get(pid);\n\t\t\tthis.begun.delete(pid);",
+		"replace": "\t\t\tconst head = this.begun.get(pid);",
+		"expect": "is read once when it returned after all"
+	},
+	{
+		"name": "a start a thread made does not go on under the number of its process",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (head !== undefined) this.begun.set(pid, head);\n",
+		"replace": "",
+		"expect": "goes on under the number its process takes"
+	},
+	{
+		"name": "a start a thread made is read twice",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tthis.begun.delete(taken[1]);\n",
+		"replace": "",
+		"expect": "goes on under the number its process takes"
+	},
+	{
+		"name": "the mark of a start a thread made is no mark of a call that goes on",
+		"file": "test/guarantee/observe.ts",
+		"find": "const GOES_ON = / <(?:unfinished|pid changed to \\d+) \\.\\.\\.>$/;",
+		"replace": "const GOES_ON = / <unfinished \\.\\.\\.>$/;",
+		"expect": "goes on under the number its process takes"
+	},
+	{
+		"name": "a process first heard of while one call asked for a process has no maker",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (this.makers.has(pid) || this.asking.size !== 1) return;",
+		"replace": "return;",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "a process heard of while two calls asked for a process is the first one's",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (this.makers.has(pid) || this.asking.size !== 1) return;",
+		"replace": "if (this.makers.has(pid) || this.asking.size === 0) return;",
+		"expect": "is not taken for the maker of a process that another call may have made as well"
+	},
+	{
+		"name": "a call that made a process is asked for another",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tthis.makers.set(pid, maker);\n\t\tthis.asking.delete(maker);",
+		"replace": "\t\tthis.makers.set(pid, maker);",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "a process whose maker is known is given to the call that stands open",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (this.makers.has(pid) || this.asking.size !== 1) return;",
+		"replace": "if (this.asking.size !== 1) return;",
+		"expect": "is not given a process that a call which returned is known to have made"
+	},
+	{
+		"name": "a call that returned still asks for a process",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (call.returned) this.asking.delete(pid);\n",
+		"replace": "",
+		"expect": "is the only one asking once another, left unfinished for a while, has returned"
+	},
+	{
+		"name": "a call left unfinished that asks for a process asks for none",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (MAKES_A_PROCESS.includes(name)) this.asking.add(pid);\n",
+		"replace": "",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "a name that reads like a failure fails its call",
+		"file": "test/guarantee/observe.ts",
+		"find": "const FAILED = /\\) += -1 E\\w+ \\([^<>]*\\)$/;",
+		"replace": "const FAILED = / = -1 E\\w+ /;",
+		"expect": "is read where strace writes it, at the end of the line"
+	},
+	{
+		"name": "an open that never returned is of no file",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (named === null || named[3] === \"\") return undefined;",
+		"replace": "\t\tif (named === null || named[3] === \"\" || !call.returned) return undefined;",
+		"expect": "is an open of the file its arguments name, to read or to write as they say"
+	},
+	{
+		"name": "the name of an open that never returned is not read after the folder of a descriptor",
+		"file": "test/guarantee/observe.ts",
+		"find": "const folder = named[1] ?? named[2];",
+		"replace": "const folder = named[1];",
+		"expect": "is an open of the file the kernel reaches by that name"
+	},
+	{
+		"name": "the name of an open that never returned is not read after the directory strace names",
+		"file": "test/guarantee/observe.ts",
+		"find": "const folder = named[1] ?? named[2];",
+		"replace": "const folder = named[2];",
+		"expect": "is an open of the file its arguments name, to read or to write as they say"
+	},
+	{
+		"name": "the name of an open that never returned is read from the root, wherever its process is",
+		"file": "test/guarantee/observe.ts",
+		"find": "this.of(call.pid).cwd : unescape(folder)}/${name}",
+		"replace": "\"\" : unescape(folder)}/${name}",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "the file of an open that never returned is the name as its process gave it",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\treturn reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);",
+		"replace": "\t\treturn file;",
+		"expect": "is an open of the file the kernel reaches by that name"
+	},
+	{
+		"name": "the name of a file that is not there is not put in the folder the kernel reaches",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\treturn reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);",
+		"replace": "\t\treturn reached(file) ?? file;",
+		"expect": "is an open of the file the kernel reaches by that name"
+	},
+	{
+		"name": "a process is put where its maker is when it is first heard of",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (made !== undefined) this.of(made);\n",
+		"replace": "",
+		"expect": "starts where its maker was when it made it"
+	},
+	{
+		"name": "a start that never returned is no start",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tif (failed(call)) return undefined;\n\t\tconst { pid: process, name, text } = call;",
+		"replace": "\t\tif (failed(call) || !call.returned) return undefined;\n\t\tconst { pid: process, name, text } = call;",
+		"expect": "is a start of the program its arguments name"
+	},
+	{
+		"name": "a connection that never returned is none",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\t\tif (address) connections.push(address[1] ?? address[2]);",
+		"replace": "\t\t\tif (address && call.returned) connections.push(address[1] ?? address[2]);",
+		"expect": "is a connection made, to the address its arguments name"
+	},
+	{
+		"name": "a change that never returned is none",
+		"file": "test/guarantee/observe.ts",
+		"find": "\t\tchanges.push(text.replaceAll(sandbox.root, \"\").slice(0, 300));",
+		"replace": "\t\tif (call.returned) changes.push(text.replaceAll(sandbox.root, \"\").slice(0, 300));",
+		"expect": "is a change of the tree, shown as strace wrote it"
+	},
+	{
+		"name": "a name asked for by a call that never returned is no name looked up",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (watched.size > 0 && LOOKS_A_NAME_UP.has(name)) {",
+		"replace": "if (watched.size > 0 && LOOKS_A_NAME_UP.has(name) && call.returned) {",
+		"expect": "made the process first heard of while it alone was asking for one"
+	},
+	{
+		"name": "an open the program of a tool never came back from is no read",
+		"file": "test/guarantee/tools/seen.ts",
+		"find": "const target = processes.opened(call);",
+		"replace": "const target = call.returned ? processes.opened(call) : undefined;",
+		"expect": "holds the open a program was killed in"
+	},
+	{
 		"name": "an agent named behind bash's command told to say what a name is counts as started",
 		"file": "extensions/permissions/engine.ts",
 		"find": "startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf)",
@@ -13060,6 +13576,16 @@
 		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
 		"tests": [
 			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the engine is not given the variables of a run of the started family",
+		"file": "test/guarantee/started.ts",
+		"find": "ruleBase: roots[0], searchPath, environment: inherited };",
+		"replace": "ruleBase: roots[0], searchPath };",
+		"expect": "for what a program starts by a name no word of the line shows, with a folder of the PATH inside the project",
+		"tests": [
+			"test/guarantee/readonly.guarantee.ts"
 		]
 	}
 ]

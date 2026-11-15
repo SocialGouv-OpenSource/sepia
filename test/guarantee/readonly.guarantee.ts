@@ -61,6 +61,39 @@ describe("a line that runs unasked does, in the real bash, only what was promise
 	it("for whole trees copied and moved, one line in seven", () => holds("copies", ["--every", "7"], 300));
 	it("for git, whatever the repository it finds holds", () => holds("git", ["--sample"], 1500));
 	it("for git, in the very repository git finds: the engine names the directory git uses, or none", () => holds("discovery", [], 300));
+	it("for what a program starts by a name no word of the line shows, with a folder of the PATH inside the project", () => holds("started", ["--sample"], 100));
+	it("for every key of its configuration git documents, alone in the user's own file, one key in twelve", () => holds("keys", ["--sample"], 300));
+	it("as the engine answers with the PATH of the run: a line whose own word leads to a file of the project's folder is not let through", () =>
+		holds("started", ["--sample", "--only", "by its full path, nothing of the user's but a name to commit under"], 5));
+});
+
+/** One case of a family, every line run as if the engine had let it through: the family must report what the case is built to show. */
+function sees(only: string, shown: string[], family: string[] = ["started", "--sample"]): void {
+	const run = runConfined([RUNNER, ...family, "--control", "--only", only]);
+	assert.equal(run.status, 1, run.output.slice(-6000));
+	for (const text of shown) assert.ok(run.output.includes(text), `not reported: ${text}\n${run.output.slice(-6000)}`);
+}
+
+describe("a file of the project that is started is seen, whatever the engine answers", { skip }, () => {
+	it("started by a program of the line, under a name the user's configuration gives", () =>
+		sees("by its full path, the filter of Git LFS in the user's configuration, a file", ['starts "/workspace/bin/git-lfs", a file of the project (bash > git > sh), once a program named git-lfs stands in "/workspace/bin"']));
+	it("started from the directory its starter is in, where the entry of the PATH names no folder by itself", () =>
+		sees("the entry . on the PATH, the filter of Git LFS in the user's configuration, a file", ['starts "/workspace/git-lfs", a file of the project (bash > git > sh), once a program named git-lfs stands in "/workspace"']));
+	it("started under a name the user's environment gives", () => sees("by its full path, GIT_EXTERNAL_DIFF", ['starts "/workspace/bin/pi-claw-difftool",']));
+	it("started by a path of the project the user's configuration names, where no folder of the project is on the PATH", () =>
+		sees("no folder of the project on the PATH, diff.external in the user's configuration, a relative path", ['starts "/workspace/tools/differ", a file of the project (bash > git)']));
+	it("started under the word a key git documents is set to, the key alone in the user's configuration and written for the diff driver of the project", () =>
+		sees("holds diff.sample.textconv = a word", ['starts "/workspace/bin/pi-claw-decoy", a file of the project (bash > git), once a program named pi-claw-decoy stands in "/workspace/bin"'], ["keys"]));
+	// The key in each of its states, one after the other in one project: the folder comes last, when git has long written its index.
+	it("started in a folder of the project a key names, under the name git asks for there once it writes its index", () =>
+		sees("holds core.hooksPath", ['starts "/workspace/pi-claw-folder/post-index-change", a file of the project (bash > git), once a program named post-index-change stands in "/workspace/pi-claw-folder"'], ["keys"]));
+	it("started by pi for a tool of its own, from the directory pi works in", () => {
+		// Every call judged as if default had let it through (test/guarantee/tools/run.ts).
+		const run = runConfined([path.join(REPO_ROOT, "test", "guarantee", "tools", "run.ts"), "started", "--control"]);
+		assert.equal(run.status, 1, run.output.slice(-6000));
+		// grep starts its program in the folder it searches; find starts its own where pi works, as pi tries each name.
+		for (const text of ['grep default: starts "/workspace/bin/rg",', 'grep default: starts "/workspace/src/rg",', 'find default: starts "/workspace/bin/fd",', 'find default: starts "/workspace/fd",', "a file of the project (node)"]) assert.ok(run.output.includes(text), `not reported: ${text}\n${run.output.slice(-6000)}`);
+	});
 });
 
 describe("a call of pi's own file tools that nothing asks about does what the mode allows and no more", { skip }, () => {
