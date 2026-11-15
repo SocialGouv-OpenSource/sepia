@@ -41,6 +41,8 @@ get going. The user guide is `GUIDE.md` (French).
 | `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run; the tasks read for a run of the tests that does not go through the script |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
+| `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools, each held against the program it reproduces on generated layouts |
+| `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, the running pi and what starts it: the real extension loaded by a pi that records, and one session end to end |
 | `test/own-credentials.test.ts` | pi's own credentials refused by their names, wherever the session works |
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
@@ -1060,6 +1062,96 @@ Known and still open:
 - Round 9's open points stand but the ones named above, and two that are read now: a
   `case` written with an opening parenthesis, and a pager a line sets.
 
+## Self-contained, part A (2026-11-15)
+
+The first step of `docs/adr/0001-self-contained-distribution.md`: the pi of the repository
+through `bin/pi` and devbox, one definition of the pi under test, ripgrep and fd from devbox.
+Two reviews of the first lot found 17 defects. They were fixed in two lots written apart (the
+launcher and the tests; the engine and the PATH), and each lot was attacked again: 5 findings
+on the first, 10 on the second, 3 of them critical, each replayed here before anything was
+changed (`.scratch/selfcontained/attack2-*/`). What it taught:
+
+- A folder devbox puts on the PATH is a folder the agent writes. `devbox.json` puts the
+  repository's `bin/` first: a file written there ran under the name of a reader, on a line
+  the engine took for one that only reads. What a session starts by name is looked up as its
+  starter looks it up (`search-path.ts`), a folder of the PATH inside the project is written
+  with the user's word only, and a name of the tables that leads to a file of the project is
+  no program of the tables.
+- Whoever writes a folder chooses where a link in it leads. `bin/cat -> /bin/sh` was "the
+  machine's program", and `cat notes.txt` ran notes.txt as a script in plan mode. A name is
+  judged by the folder it stands in, then by the file the kernel reaches.
+- A program of the tables is a script on one machine and a binary on the next: the host's
+  `egrep` starts `grep` by its name, nix's by its path, so the gate could not see it. The
+  names a script of the tables starts are listed, and a test runs each script this machine
+  holds with a program for every word of its text in front of the PATH.
+- "The directory the session works in" is not "a root of the workspace": a subagent is given
+  its directory by its caller, and one given the folder of the PATH wrote there unasked.
+- node keeps a link in the path of the script it is given and follows it for the code it
+  loads: the repository of a launcher is looked for from both.
+- A rule for a family of commands names a program by a word, and the word leads where the
+  PATH says. Where it leads to a folder the user's word keeps, the program is the project's
+  own to start; where it leads to a place the session writes unasked (the working directory
+  on the PATH, a root), the agent may have put the file there, and only a rule for the exact
+  line answers.
+- A superset is the right tool for a question, and the wrong one for a refusal: on a line
+  of programs this does not know, any word that is a name of the tables may be the command
+  one of them runs, and the line is asked about. No line of programs of the tables alone is,
+  whose words are text.
+- A reason is a claim. "Changes a folder of the PATH" was said of `du -sh *`: what a reading
+  program of the tables is handed is read, a pattern listed as the files stand, and a shell
+  line "may change" what it names.
+- What takes a folder away and what puts another in its place may be two commands of one
+  line: behind a command that may change the files, a link, a move or a copy at the place of
+  a folder above one of the PATH counts whether the folder is there or not.
+- A decoy holds a name, not a path: a run of the tests fails when a bare `pi` was started,
+  and sees nothing of the pinned pi started by a path of its own. A check that counts what a
+  pi does says so when the pi did not come up.
+- Two lots written apart meet at a seam nobody ran: the second lot's tests imported what the
+  first had stopped exporting. The lots are applied onto one tree and every suite runs there
+  before a commit.
+
+Known and still open:
+
+- The PATH is the one of pi's process. A `shellCommandPrefix` that gives the lines another
+  one (`export PATH=…`, `source .venv/bin/activate`, `eval "$(direnv export bash)"`) is not
+  read: the folders it adds are not protected, and no name is looked up there. The checks
+  judge the line and not the prefix, which may also go to another directory, or define an
+  alias or a function under the name of a program. Reading the PATH after the prefix means
+  running the prefix once more when a session starts: the user's decision.
+- With an empty entry or `.` on the PATH, a program planted at the root of the project is
+  written unasked in acceptEdits and auto: the root is no folder of the PATH. What is asked
+  about is the line that starts it by its name, whatever the name, and no rule for a family
+  of commands answers for it. What pi starts by itself outside a tool call (git for its
+  footer, fd, tmux, the editor) is not looked up, and would start that file.
+- A path a variable hides (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) is not read, here as
+  everywhere: in auto the classifier decides a write into a folder of the PATH written so.
+- `for d in */; do …; done` is asked about in auto in a project that holds such a folder:
+  the pattern names it, and the body is handed the name by a variable. Behind another
+  program a path into such a folder is an argument like any other (`timeout 300
+  .venv/bin/pytest`), and so is what `cp` reads there: asked in auto.
+- A name the tables do not describe that the PATH leads into the project (`npm`, `python`,
+  `pytest`) is an ordinary command: in auto the classifier judges it without being told
+  where the name leads. A program that writes into such a folder without naming it
+  (`pip install`, `npm install`, `tar -x`) is not seen.
+- A decision that may change something follows every entry of the PATH: 0.2 ms for 30
+  entries, 1.3 ms for 200 (14 µs before). A read-only line pays 25 µs a name of the tables.
+- No family of the guarantee suite puts a folder of the PATH inside the hostile project: the
+  lookups are held against bash, execvp and pi on generated layouts, the decisions by unit
+  tests, one session and the reviewer's probes. The scripts of the tables are the ones of
+  the machine the test runs on.
+- An entry of the PATH written `~name`, `~-` or `~N` is not followed. Where `/bin/bash` is
+  missing pi finds the shell of a line by `which bash`: a bash in a folder of the PATH inside
+  the project would be that shell. Inside a host, the agent tool starts a subagent's pi by
+  a name the PATH resolves: that name is not looked up.
+- `devbox.json`, `.envrc` and `Taskfile.yml` decide what the user's next shell runs, and are
+  written unasked in acceptEdits as before.
+- `bin/pi` reached as `folder/link/../bin/pi` looks for pi beside the folder, since node takes
+  `..` off the text of the path. The pinned pi started by a path of its own is seen by no
+  check until `task check:standalone` runs the suites where it cannot be reached.
+- The carrier of part B waits on the nine conditions of the throwaway spike
+  (`.scratch/selfcontained/spike/critic-result.json`), the first of which holds for the
+  installation of today: jiti's cache under the temporary directory runs a forged entry.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -1207,6 +1299,17 @@ Known and still open:
 - The mutation runner starts each run through `scripts/scratch.mjs`: a mutant that starts `pi` by its name alone meets the decoy, which fails, and the run ends with 3. The mutation is killed by the test that failed for it; when no test did, the runner says the mutant did not run.
 - A test that copies the Taskfile into a folder of its own and runs a task there runs what the Taskfile holds: a mutant of a task that starts a bare `pi` started the decoy from that test.
 - `script -qfec` ends with the status of the command it ran. A program that cannot be found is no `exit` of a child: node reports it by an `error` event, and a child without a handler for it ends the script with a stack.
+- GNU grep installs `egrep` and `fgrep` as sh scripts that `exec grep`; nix writes the full path of grep into them, Debian does not. Debian's `which` is an sh script that starts nothing.
+- pi runs a shell line as `<shellCommandPrefix>\n<line>`: what the prefix sets, the line has.
+- node gives `process.argv[1]` with a link of the path kept, and `import.meta.url` of a module it loaded with the link followed.
+- bash expands a tilde at the start of an entry of PATH outside its POSIX mode (`~/bin`, `~+`); execvp, and bash under `POSIXLY_CORRECT`, read a folder named `~` in the working directory.
+- node's `spawn` with a `cwd` reads a relative entry of PATH from that directory: pi's grep starts rg in the folder it searches.
+- The bash devbox gives (5.3, nix) is built without completion: no `compgen`. `enable -a` lists its builtins.
+- A memo kept under the environment of a decision is per decision only if every entry point copies that environment: `decide()` did, `changeOf()` and `isReadOnlyCommand()` did not.
+- pi's write tool reads `~/x` as the home directory: a test that means a folder named `~` writes `./~/x`.
+- pi starts programs by name outside any tool call: git for its footer, fd and `rg --version` at an interactive start, tmux, the clipboard, gh, the editor.
+- `asRun` gives nothing for a pattern at the start of a word, whatever it matches: a line such as `du -sh *` is no line of commands that only read, and everything it names is a candidate for what it may change.
+- A lot written against a tree another lot changes does not compile on the merged tree: `tsc` first, then the tests that read the sources.
 
 ## Working on it
 
@@ -1240,6 +1343,9 @@ Known and still open:
 - A change to the classifier's call, or to anything a real provider may answer otherwise than the scripted one, is run through `task test:real`; what the real one requires becomes a term of the scripted judge (`test/fixtures/fake-provider.ts`).
 - A lot that changes what a shell line is asked about runs `task test:e2e` before it is committed, and holds the lines people write to "allowed" in `test/unasked-lines.test.ts`, with the rules a new installation has.
 - Which words bash reads a pattern in is `mayHoldAPattern` of `paths.ts`, nowhere a list of characters: its test compares it with both bash on every short word.
+- A program the session or pi starts by name is looked up in `search-path.ts`, nowhere else, with the PATH the engine is given in its environment object: the engine never reads the PATH of its own process. A lookup added there is held against the program that does it (bash in and out of its POSIX mode, execvp, pi's own function) on generated layouts; a name added to the tables is one `test/search-path.test.ts` sorts into "bash runs it by itself" or not.
+- A name of the tables that some machine holds as a script joins `STARTED_BY_A_SCRIPT_OF_THE_TABLES` with the names that script starts: `test/search-path.test.ts` fails on a machine that holds one that is not listed.
+- What counts as a program of the project is said in one place, `isOfTheWorkspace`: by the folder a name stands in, then by the file reached. What a line may start beyond what it starts for certain is asked of lines that are not of programs of the tables alone (`mayStartInTheWorkspace`). A name the tables do not describe is looked up only where the PATH holds a place the session writes unasked (`leadsToAnOpenPlace`).
 - A run of the tests goes through `task` or `node scripts/scratch.mjs <command>`.
 - After each lot, before its commit: `stale.mjs` reports no mutation without its line.
 - A change to what a shell line is asked about runs `test/everyday-lines.test.ts`, the families it touches in full and `task test:e2e` before its commit; a line it makes ordinary is added to `test/fixtures/everyday-lines.ts`.

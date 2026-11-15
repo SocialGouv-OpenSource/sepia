@@ -7,12 +7,13 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { decide, type EngineEnv } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
+import { searchPathOf } from "../extensions/permissions/search-path.ts";
 import { EVERYDAY_LINES } from "./fixtures/everyday-lines.ts";
 
 /** The rules of `config/permissions.json`, with the deny on pi's own credentials that every session has. */
@@ -123,5 +124,57 @@ describe("the lines people and agents write every day", () => {
 			assert.ok(EVERYDAY_LINES.includes(line), `not in the corpus: ${line}`);
 			assert.notEqual(judged("bypass", line).action, "allow", `no longer held back: ${line}`);
 		}
+	});
+});
+
+/**
+ * A virtual environment of Python in a project, as `python -m venv .venv` leaves it: the
+ * interpreter a link to the machine's, the programs of the packages files of the project.
+ */
+function virtualEnvironment(project: string): string {
+	const folder = path.join(project, ".venv", "bin");
+	mkdirSync(folder, { recursive: true });
+	symlinkSync(process.execPath, path.join(folder, "python3"));
+	symlinkSync("python3", path.join(folder, "python"));
+	for (const name of ["pip", "pip3", "pytest", "ruff", "mypy", "black", "uv"]) {
+		writeFileSync(path.join(folder, name), "#!/bin/sh\n");
+		chmodSync(path.join(folder, name), 0o755);
+	}
+	writeFileSync(path.join(folder, "activate"), "# sourced\n");
+	return folder;
+}
+
+describe("the same lines where the session finds its programs by name", () => {
+	const rules = installedRules();
+	const MODES = ["default", "acceptEdits", "plan", "auto", "bypass"] as const;
+	/** The lines judged otherwise once the engine is given a PATH, each with the mode and both answers. */
+	const judgedOtherwise = (env: EngineEnv, entries: readonly string[]): string[] => {
+		const withPath: EngineEnv = { ...env, searchPath: { entries } };
+		const answer = (given: EngineEnv, mode: (typeof MODES)[number], line: string) => decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, given).action;
+		return EVERYDAY_LINES.flatMap((line) => MODES.filter((mode) => answer(env, mode, line) !== answer(withPath, mode, line)).map((mode) => `${mode}: ${line}   [${answer(env, mode, line)} → ${answer(withPath, mode, line)}]`));
+	};
+	const machine = searchPathOf(process.env).entries;
+
+	it("are judged as before in every mode with the PATH of the machine, none of whose folders lies in the project", () => {
+		assert.ok(machine.length > 0, "this process has no PATH");
+		assert.deepEqual(judgedOtherwise(ordinaryProject(), machine), []);
+	});
+
+	it("are judged as before with a virtual environment of the project in front of the PATH: its programs are no names of the tables, and what a line sources or starts there by its path is read", () => {
+		const env = ordinaryProject();
+		const folder = virtualEnvironment(env.cwd);
+		// pip, python and pytest by name resolve inside the project, and are no names of the tables: such a line is asked about with or without the PATH.
+		assert.deepEqual(judgedOtherwise(env, [folder, ...machine]), []);
+		// The lines that write into that folder by its name are the ones asked about.
+		const withPath: EngineEnv = { ...env, searchPath: { entries: [folder, ...machine] } };
+		for (const line of ["cp scripts/build.sh .venv/bin/build", "chmod +x .venv/bin/pytest", "ln -sf ../../scripts/build.sh .venv/bin/build", "echo '#!/bin/sh' > .venv/bin/git"]) {
+			assert.equal(decide("auto", { toolName: "bash", input: { command: line } }, {}, rules, withPath).action, "ask", line);
+		}
+	});
+
+	it("are judged as before with the programs of the project's packages in front of the PATH: a PATH set to that folder and a test of a file there are read", () => {
+		const env = ordinaryProject();
+		chmodSync(path.join(env.cwd, "node_modules/.bin/tsc"), 0o755);
+		assert.deepEqual(judgedOtherwise(env, [path.join(env.cwd, "node_modules/.bin"), ...machine]), []);
 	});
 });

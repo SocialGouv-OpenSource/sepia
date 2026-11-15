@@ -433,6 +433,9 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/e2e/egress.e2e.ts": 1,
 			// The title a pi gives its process.
 			"test/e2e/pi-under-test.e2e.ts": 2,
+			// The launcher of this repository as a file a session is asked before it changes: named and copied, never started.
+			"test/e2e/started-programs.e2e.ts": 1,
+			"test/started-programs.test.ts": 1,
 			// The name of a tmux session.
 			"test/e2e/terminal.ts": 4,
 			// A command line put in the place of this process's own.

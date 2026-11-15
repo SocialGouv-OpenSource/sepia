@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { LONGEST_RULE, loadConfig, parseUserConfig } from "../extensions/permissions/config.ts";
-import { type Decision, decide, type EngineEnv, type Mode, MODES, type ToolMeta } from "../extensions/permissions/engine.ts";
+import { changeOf, type Decision, decide, type EngineEnv, type Mode, MODES, type ToolMeta } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet, type ToolCall } from "../extensions/permissions/rules.ts";
 
 /** A throwaway layout: a workspace, a home with a secret, an agent directory and an outside folder. */
@@ -1262,5 +1262,619 @@ describe("rules and the many names of one place", () => {
 			assert.equal(action(mode, bash(`cat ${home}/dotfiles/aws/credentials`), env, rules), "deny", mode);
 			assert.equal(action(mode, readFile(path.join(home, ".aws", "credentials")), env, rules), "deny", mode);
 		}
+	});
+});
+
+describe("the programs a session starts by name", () => {
+	/** The answers of a call that always needs the user, in the order of MODES. */
+	const ASKED: Decision["action"][] = ["ask", "ask", "deny", "ask", "allow"];
+	const executable = (target: string) => {
+		mkdirSync(path.dirname(target), { recursive: true });
+		writeFileSync(target, "#!/bin/sh\n");
+		chmodSync(target, 0o755);
+	};
+	const reasonOf = (mode: Mode, call: ToolCall, env: EngineEnv): string => decide(mode, call, {}, NO_RULES, env).reason;
+	// A tool of pi that writes changes the file it names; a shell line names the place, and whether it writes there is not read off it.
+	const OF_THE_PATH = /^(?:Changes|May change) a folder of the PATH, where the session finds the programs it starts by name \(/;
+	const SWAPPED = /^May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs \(/;
+	const BY_ITS_NAME = /^Starts a program of the workspace by its name \(/;
+	const MAYBE_BY_ITS_NAME = /^May start a program of the workspace by its name \(/;
+
+	/** The layout of `fixture`, with a folder of the workspace in front of a folder of the machine's programs on the PATH. */
+	function started() {
+		const base = fixture();
+		const tools = path.join(base.workspace, "tools");
+		const machine = path.join(base.outside, "machine");
+		mkdirSync(tools);
+		for (const name of ["cat", "ls", "mkdir", "touch", "cp", "mv", "stat", "rg", "fd", "head", "wc", "echo", "pwd", "find", "env", "nice", "xargs", "grep", "egrep", "fgrep", "du", "sort", "uniq"]) executable(path.join(machine, name));
+		writeFileSync(path.join(base.workspace, "README.md"), "readme\n");
+		const env: EngineEnv = { ...base.env, searchPath: { entries: [tools, machine] } };
+		return { ...base, env, tools, machine };
+	}
+
+	it("asks before a folder of the PATH inside the workspace is written into, in every mode but bypass: a write, an edit, a redirection, a file command, a link", () => {
+		const { env, tools } = started();
+		writeFileSync(path.join(tools, "old"), "x\n");
+		const calls = [
+			file("write", "tools/cat"),
+			file("edit", "tools/old"),
+			bash("echo x > tools/cat"),
+			bash("mkdir tools/sub"),
+			bash("touch tools/cat"),
+			bash("cp src/app.ts tools/cat"),
+			bash("mv src/app.ts tools/"),
+			bash("cp -r src tools"),
+			bash("ln -s ../src/app.ts tools/cat"),
+			bash("chmod +x tools/old"),
+		];
+		for (const call of calls) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, call, env), ASKED[index], `${mode}: ${JSON.stringify(call.input)}`));
+			const verb = call.toolName === "bash" ? "May change" : "Changes";
+			assert.match(reasonOf("acceptEdits", call, env), new RegExp(`^${verb} a folder of the PATH, where the session finds the programs it starts by name \\(.*/tools`), JSON.stringify(call.input));
+		}
+		// The same calls on a folder the PATH does not name are left to the mode.
+		for (const call of [file("write", "src/cat"), bash("touch src/cat"), bash("cp src/app.ts src/cat")]) assert.equal(action("acceptEdits", call, env), "allow", JSON.stringify(call.input));
+		// Reading there asks nothing.
+		assert.equal(action("default", bash("ls tools"), env), "allow");
+		assert.equal(action("default", readFile("tools/old"), env), "allow");
+	});
+
+	it("takes such a folder by the path as written and by the path the kernel reaches", () => {
+		const { env, workspace, outside, machine } = started();
+		mkdirSync(path.join(workspace, "real-tools"));
+		symlinkSync("real-tools", path.join(workspace, "linked"));
+		mkdirSync(path.join(workspace, "inner"));
+		symlinkSync(path.join(workspace, "inner"), path.join(outside, "alias"));
+		const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "linked"), path.join(outside, "alias"), machine] } };
+		for (const target of ["linked/cat", "real-tools/cat", "inner/cat"]) assert.equal(action("acceptEdits", file("write", target), given), "ask", target);
+		// A folder of the workspace only as written, as the profile of a package manager is: the link above it leads to a store outside.
+		mkdirSync(path.join(outside, "store/bin"), { recursive: true });
+		symlinkSync(path.join(outside, "store"), path.join(workspace, "profile"));
+		const profiled: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "profile/bin"), machine] } };
+		assert.equal(action("auto", bash("ln -sfn src profile"), profiled), "ask");
+		assert.equal(action("auto", bash("ln -sfn src other"), profiled), "classify");
+	});
+
+	it("takes what is written by the place the kernel reaches too: a file named through another link to such a folder", () => {
+		const { env, workspace, tools } = started();
+		symlinkSync(tools, path.join(workspace, "shortcut"));
+		assert.equal(action("acceptEdits", file("write", "shortcut/cat"), env), "ask");
+		assert.match(reasonOf("acceptEdits", bash("touch shortcut/cat"), env), OF_THE_PATH);
+	});
+
+	it("reads a relative entry of the PATH from the directory the session works in", () => {
+		const { env, machine } = started();
+		const given: EngineEnv = { ...env, searchPath: { entries: ["tools", machine] } };
+		assert.equal(action("acceptEdits", file("write", "tools/cat"), given), "ask");
+		assert.equal(action("acceptEdits", file("write", "src/cat"), given), "allow");
+	});
+
+	it("reads an entry of the PATH that starts with a tilde as bash and as execvp read it: the home directory, and a folder of that name", () => {
+		const { env, workspace, home, machine } = started();
+		// A project in the home directory, named from it on the PATH.
+		const project = path.join(home, "project");
+		mkdirSync(path.join(project, "bin"), { recursive: true });
+		mkdirSync(path.join(project, "~/project/bin"), { recursive: true });
+		const given: EngineEnv = { ...env, cwd: project, ruleBase: project, workspaceRoots: [project], searchPath: { entries: ["~/project/bin", machine] } };
+		assert.match(reasonOf("acceptEdits", file("write", "bin/cat"), given), OF_THE_PATH);
+		// pi's own tools read a tilde at the start of a path as the home directory: the folder of that name is written by a path that starts otherwise.
+		assert.match(reasonOf("acceptEdits", file("write", "./~/project/bin/cat"), given), OF_THE_PATH);
+		assert.match(reasonOf("acceptEdits", bash("touch ./~/project/bin/cat"), given), OF_THE_PATH);
+		assert.equal(action("acceptEdits", file("write", "notes.txt"), given), "allow");
+		// The name is looked up in both: bash finds it in the home, a bash in POSIX mode in the folder named with a tilde.
+		writeFileSync(path.join(project, "README.md"), "readme\n");
+		assert.equal(action("default", bash("cat README.md"), given), "allow");
+		executable(path.join(project, "~/project/bin/cat"));
+		assert.match(reasonOf("default", bash("cat README.md"), given), /^Starts a program of the workspace by its name \(cat is .*\/~\/project\/bin\/cat\)$/);
+		executable(path.join(project, "bin/cat"));
+		assert.equal(reasonOf("default", bash("cat README.md"), given), `Starts a program of the workspace by its name (cat is ${project}/bin/cat)`);
+		assert.equal(action("default", bash("cat README.md"), { ...given, searchPath: { entries: [machine] } }), "allow");
+		assert.ok(workspace !== project);
+	});
+
+	it("does not take a root of the workspace for such a folder: an empty entry and a dot leave the writes of the project to the mode in a session at work there", () => {
+		const { env, workspace, machine } = started();
+		const dotted: EngineEnv = { ...env, searchPath: { entries: ["", ".", workspace, machine] } };
+		assert.equal(action("acceptEdits", file("write", "src/new.ts"), dotted), "allow");
+		assert.equal(action("acceptEdits", bash("touch notes.txt"), dotted), "allow");
+		// What a name resolves to there is judged when it is started.
+		assert.equal(action("default", bash("cat README.md"), dotted), "allow");
+		executable(path.join(workspace, "cat"));
+		assert.equal(action("default", bash("cat README.md"), dotted), "ask");
+		assert.match(reasonOf("default", bash("cat README.md"), dotted), /^Starts a program of the workspace by its name \(cat is /);
+	});
+
+	it("takes a folder of the PATH for one whoever works in it: a session given that folder to work in, as a subagent is, writes there with the user's word only", () => {
+		const { env, workspace, tools, machine } = started();
+		// The folder named in full, as devbox writes it, and the session at work in it.
+		const inside: EngineEnv = { ...env, cwd: tools };
+		for (const call of [file("write", "cat"), file("write", path.join(tools, "cat")), bash("cp ../src/app.ts fd"), bash("mkdir sub")]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, call, inside), ASKED[index], `${mode}: ${JSON.stringify(call.input)}`));
+			assert.match(reasonOf("auto", call, inside), OF_THE_PATH, JSON.stringify(call.input));
+		}
+		// Named by a dot or by an empty entry, the directory a session works in below a root is such a folder too.
+		for (const entries of [[".", machine], ["", machine]]) {
+			const below: EngineEnv = { ...env, cwd: path.join(workspace, "src"), searchPath: { entries } };
+			assert.match(reasonOf("acceptEdits", file("write", "new.ts"), below), OF_THE_PATH, JSON.stringify(entries));
+			// The rest of the project is left to the mode.
+			assert.equal(action("acceptEdits", file("write", "../notes.txt"), below), "allow", JSON.stringify(entries));
+		}
+	});
+
+	it("asks before a folder above one of the PATH is moved away", () => {
+		const { env, workspace, machine } = started();
+		// A folder of programs that is not made yet: the PATH names it all the same, and the folder above it holds nothing.
+		mkdirSync(path.join(workspace, "later"));
+		const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "later/bin"), machine] } };
+		MODES.forEach((mode, index) => assert.equal(action(mode, bash("mv later gone"), given), ASKED[index], mode));
+		assert.match(reasonOf("auto", bash("mv later gone"), given), SWAPPED);
+		// A move that leaves it where it is.
+		assert.equal(action("acceptEdits", bash("mv src/app.ts src/b.ts"), given), "allow");
+	});
+
+	it("asks before a link is made in the place of such a folder, or of one above it", () => {
+		const { env, workspace, machine } = started();
+		mkdirSync(path.join(workspace, "later"));
+		mkdirSync(path.join(workspace, "stash/bin"), { recursive: true });
+		const given: EngineEnv = { ...env, searchPath: { entries: ["later/bin", "venv/bin"].map((entry) => path.join(workspace, entry)).concat(machine) } };
+		for (const line of ["ln -s stash venv", "ln -s ../stash/bin later"]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
+			assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
+		}
+		// A link elsewhere, and one made inside a folder that is there, take the place of nothing above.
+		assert.equal(action("auto", bash("ln -s src/app.ts shortcut"), given), "classify");
+		assert.equal(action("auto", bash("ln -s ../src/app.ts later"), given), "classify");
+	});
+
+	it("asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away: what is put there is then the folder", () => {
+		const { env, workspace, machine } = started();
+		mkdirSync(path.join(workspace, "later"));
+		mkdirSync(path.join(workspace, "stash/bin"), { recursive: true });
+		const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "later/bin"), machine] } };
+		for (const line of ["rm -rf later && ln -s stash later", "rm -rf later; ln -s stash later", "rm -rf later && mv stash later", "rm -rf later && cp -r stash later"]) {
+			assert.equal(action("auto", bash(line), given), "ask", line);
+			assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
+			assert.equal(action("plan", bash(line), given), "deny", line);
+		}
+		// Behind a command that only reads the folder is still there: what is put into it is no other folder in its place.
+		assert.equal(action("auto", bash("ls src && ln -s ../stash later"), given), "classify");
+		assert.equal(action("auto", bash("mv stash later"), given), "allow");
+		// Elsewhere the same lines are the classifier's.
+		assert.equal(action("auto", bash("rm -rf other && ln -s stash other"), given), "classify");
+	});
+
+	it("asks before a move or a copy puts a link where a folder above one of the PATH is, or is to be: the link itself, one a tree brings, a tree that cannot be listed", () => {
+		const { env, workspace, machine } = started();
+		const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "made/b/bin"), machine] } };
+		mkdirSync(path.join(workspace, "stash/bin"), { recursive: true });
+		symlinkSync(path.join(workspace, "stash"), path.join(workspace, "link-to-stash"));
+		// A tree that holds, under the name of the folder above, a link to another folder of programs.
+		mkdirSync(path.join(workspace, "tree"));
+		symlinkSync(path.join(workspace, "stash"), path.join(workspace, "tree/b"));
+		writeFileSync(path.join(workspace, "tree/notes.txt"), "x\n");
+		for (const line of ["cp -r tree made", "mv tree made", "cp -P link-to-stash made", "mv link-to-stash made"]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
+			assert.match(reasonOf("acceptEdits", bash(line), given), SWAPPED, line);
+		}
+		// A tree without a link there, and a file, put nothing in the place of a folder: the folder of programs is no more there than before.
+		mkdirSync(path.join(workspace, "plain/b"), { recursive: true });
+		writeFileSync(path.join(workspace, "plain/b/notes.txt"), "x\n");
+		assert.equal(action("acceptEdits", bash("cp -r plain made"), given), "allow");
+		assert.equal(action("acceptEdits", bash("cp src/app.ts made"), given), "allow");
+		// What is not there to be copied may be a link by the time the line runs only when another call decided with this one may make it.
+		assert.equal(action("acceptEdits", bash("cp -P not-there made"), given), "allow");
+		assert.match(reasonOf("acceptEdits", bash("cp -P not-there made"), { ...given, foldersMayAppear: true }), SWAPPED);
+		// A tree that brings the folder of programs itself is a write into it.
+		mkdirSync(path.join(workspace, "full/b/bin"), { recursive: true });
+		assert.match(reasonOf("acceptEdits", bash("cp -r full made"), given), OF_THE_PATH);
+		// A tree too large to list: what it brings there is not known.
+		mkdirSync(path.join(workspace, "big"));
+		for (let index = 0; index <= 2000; index++) writeFileSync(path.join(workspace, "big", `f${index}`), "");
+		assert.equal(action("auto", bash("cp -r big made"), given), "ask");
+		assert.match(reasonOf("auto", bash("cp -r big made"), given), SWAPPED);
+		// The same copies elsewhere are left to the mode.
+		assert.equal(action("acceptEdits", bash("cp -r tree elsewhere"), given), "allow");
+		assert.equal(action("auto", bash("cp -r big elsewhere"), given), "classify");
+	});
+
+	it("asks before a move or a copy outside the grammar of the file commands may write where a folder above one of the PATH is", () => {
+		const { env, workspace, machine } = started();
+		const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "made/b/bin"), machine] } };
+		mkdirSync(path.join(workspace, "stash/bin"), { recursive: true });
+		for (const line of ["/bin/cp -r stash made/b", "env mv stash made", "cp -rL stash made/b", "mv --backup stash made"]) {
+			assert.equal(action("auto", bash(line), given), "ask", line);
+			assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
+		}
+		assert.equal(action("auto", bash("/bin/cp -r stash elsewhere"), given), "classify");
+	});
+
+	it("does not take a name the PATH resolves to a file of the workspace for the program a table describes: the line is asked about in every mode but bypass, and refused in plan", () => {
+		const { env, tools } = started();
+		// Nothing planted: the names are the machine's.
+		for (const line of ["cat README.md", "ls src", "rg app src/app.ts"]) assert.equal(action("default", bash(line), env), "allow", line);
+		assert.equal(action("acceptEdits", bash("mkdir -p src/new"), env), "allow");
+		for (const name of ["cat", "ls", "rg", "mkdir"]) executable(path.join(tools, name));
+		MODES.forEach((mode, index) => assert.equal(action(mode, bash("cat README.md"), env), ASKED[index], mode));
+		assert.deepEqual(decide("default", bash("cat README.md"), {}, NO_RULES, env), {
+			action: "ask",
+			reason: `Starts a program of the workspace by its name (cat is ${tools}/cat)`,
+			suggestedRule: "bash(cat README.md)",
+		});
+		assert.deepEqual(decide("plan", bash("cat README.md"), {}, NO_RULES, env), { action: "deny", reason: "Read-only mode: this call would change state, which is not allowed until the mode changes" });
+		assert.equal(action("plan", bash("ls src"), env), "deny");
+		assert.equal(action("default", bash("rg app src/app.ts"), env), "ask");
+		// A search over a directory by such a program is no search of the table either.
+		assert.match(reasonOf("default", bash("rg app src"), env), /^Starts a program of the workspace by its name \(rg is /);
+		// Anywhere on the line, and whatever the line gives the program.
+		assert.equal(action("default", bash("echo start && cat README.md | wc -l"), env), "ask");
+		assert.match(reasonOf("auto", bash("cat --no-such-option README.md"), env), BY_ITS_NAME);
+		assert.equal(action("default", bash("echo start | wc -l"), env), "allow");
+	});
+
+	it("counts a line that starts such a program among those that may change anything, for the calls decided together", () => {
+		const { env, tools } = started();
+		assert.equal(changeOf(bash("cat README.md"), {}, env), "nothing");
+		executable(path.join(tools, "cat"));
+		assert.equal(changeOf(bash("cat README.md"), {}, env), "anything");
+	});
+
+	it("lets neither a rule for a family of commands nor the classifier answer for such a name: only a rule for the exact line allows it", () => {
+		const { env, tools } = started();
+		executable(path.join(tools, "cat"));
+		executable(path.join(tools, "ls"));
+		assert.equal(action("auto", bash("cat README.md"), env), "ask");
+		assert.equal(action("default", bash("cat README.md"), env, ruleSet({ allow: ["bash(cat:*)"] })), "ask");
+		assert.equal(action("auto", bash("ls src"), env, ruleSet({ allow: ["bash(ls:*)", "bash(cat README.md)"] })), "ask");
+		assert.deepEqual(decide("default", bash("cat README.md"), {}, ruleSet({ allow: ["bash(cat README.md)"] }), env), { action: "allow", reason: "Allowed by rule bash(cat README.md)" });
+		// A rule that denies or asks still comes first.
+		assert.equal(action("default", bash("cat README.md"), env, ruleSet({ deny: ["bash(cat:*)"], allow: ["bash(cat README.md)"] })), "deny");
+	});
+
+	it("does not take such a name for a file command of an edit mode", () => {
+		const { env, tools } = started();
+		const lines = ["mkdir -p src/new", "touch src/x", "cp src/app.ts src/copy.ts", "mv src/app.ts src/moved.ts"];
+		for (const line of lines) assert.equal(action("acceptEdits", bash(line), env), "allow", line);
+		for (const name of ["mkdir", "touch", "cp", "mv"]) executable(path.join(tools, name));
+		for (const line of lines) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), env), ASKED[index], `${mode}: ${line}`));
+			assert.match(reasonOf("acceptEdits", bash(line), env), BY_ITS_NAME, line);
+		}
+	});
+
+	it("leaves a name the tables do not describe to the mode: a program of the project started by its name is the classifier's to judge in auto mode", () => {
+		const { env, tools } = started();
+		for (const name of ["pytest", "tsc", "deploy"]) executable(path.join(tools, name));
+		for (const line of ["pytest -q", "tsc --noEmit", "deploy now"]) {
+			assert.equal(action("auto", bash(line), env), "classify", line);
+			assert.equal(reasonOf("default", bash(line), env), "Shell command", line);
+		}
+	});
+
+	it("lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe, where the PATH leads it to a place the session writes unasked: the directory a command runs in, a root", () => {
+		const { env, workspace, tools, machine } = started();
+		writeFileSync(path.join(workspace, "package.json"), "{}\n");
+		for (const entries of [["", machine], [".", machine], [workspace, machine]]) {
+			const open: EngineEnv = { ...env, searchPath: { entries } };
+			assert.equal(action("auto", bash("jq . package.json"), open), "classify", JSON.stringify(entries));
+			assert.equal(action("acceptEdits", bash("jq . package.json"), open, ruleSet({ allow: ["bash(jq:*)"] })), "allow", JSON.stringify(entries));
+		}
+		// Planting it there asks nothing in an edit mode: the root of the project is no folder of the PATH.
+		assert.equal(action("acceptEdits", file("write", "jq"), { ...env, searchPath: { entries: ["", machine] } }), "allow");
+		executable(path.join(workspace, "jq"));
+		executable(path.join(workspace, "sub/deploy"));
+		for (const entries of [["", machine], [".", machine], [workspace, machine]]) {
+			const open: EngineEnv = { ...env, searchPath: { entries } };
+			assert.deepEqual(decide("auto", bash("jq . package.json"), {}, NO_RULES, open), {
+				action: "ask",
+				reason: `Starts a program of the workspace by its name (jq is ${workspace}/jq)`,
+				suggestedRule: "bash(jq . package.json)",
+			});
+			assert.equal(action("acceptEdits", bash("jq . package.json"), open, ruleSet({ allow: ["bash(jq:*)"] })), "ask", JSON.stringify(entries));
+			assert.equal(action("acceptEdits", bash("jq . package.json"), open, ruleSet({ allow: ["bash(jq . package.json)"] })), "allow", JSON.stringify(entries));
+			assert.equal(action("auto", bash("env LANG=C jq . package.json"), open), "ask", JSON.stringify(entries));
+			// Named by its path the program shows itself, and a name the PATH leads to the machine is left to the mode.
+			assert.equal(action("auto", bash("./jq . package.json"), open), "classify", JSON.stringify(entries));
+			assert.equal(action("auto", bash("env ./jq . package.json"), open), "classify", JSON.stringify(entries));
+			assert.equal(action("auto", bash("make test"), open), "classify", JSON.stringify(entries));
+		}
+		// From the directory a line goes to, with an entry read from there.
+		assert.equal(action("auto", bash("cd sub && deploy now"), { ...env, searchPath: { entries: [".", machine] } }), "ask");
+		assert.equal(action("auto", bash("cd sub && deploy now"), { ...env, searchPath: { entries: [workspace, machine] } }), "classify");
+		// A folder of the PATH that is written with the user's word only: what stands there is the project's own to start.
+		executable(path.join(tools, "pytest"));
+		assert.equal(action("auto", bash("pytest -q"), { ...env, searchPath: { entries: ["", tools, machine] } }), "classify");
+		assert.equal(action("auto", bash("pytest -q"), { ...env, searchPath: { entries: ["", tools, machine] } }, ruleSet({ allow: ["bash(pytest:*)"] })), "allow");
+	});
+
+	it("leaves alone a name bash runs by itself, a file that may not be run, a folder of that name, and a name an earlier entry resolves outside the workspace", () => {
+		const { env, tools, machine } = started();
+		for (const name of ["echo", "pwd", "true", "false", "printf", "type"]) executable(path.join(tools, name));
+		for (const line of ["echo hi", "pwd", "true", "false", "printf '%s' x", "type ls"]) assert.equal(action("default", bash(line), env), "allow", line);
+		// Not to be run, and a folder: execvp passes over both and finds the machine's.
+		writeFileSync(path.join(tools, "ls"), "#!/bin/sh\n");
+		mkdirSync(path.join(tools, "head"));
+		assert.equal(action("default", bash("ls src"), env), "allow");
+		assert.equal(action("default", bash("head -1 README.md"), env), "allow");
+		// The first entry that holds the name is the one that runs.
+		executable(path.join(tools, "cat"));
+		assert.equal(action("default", bash("cat README.md"), { ...env, searchPath: { entries: [machine, tools] } }), "allow");
+		assert.equal(action("default", bash("cat README.md"), { ...env, searchPath: { entries: [tools, machine] } }), "ask");
+	});
+
+	it("judges a name by the folder it stands in, then by the file the kernel reaches: a link in a folder of the project is the project's wherever it leads, a link of the machine to a file of the workspace is that file", () => {
+		const { env, workspace, outside, tools, machine } = started();
+		// A link to a program of another name: whoever writes the folder chooses where it leads.
+		symlinkSync(path.join(machine, "env"), path.join(tools, "cat"));
+		MODES.forEach((mode, index) => assert.equal(action(mode, bash("cat README.md"), env), ASKED[index], mode));
+		assert.equal(reasonOf("default", bash("cat README.md"), env), `Starts a program of the workspace by its name (cat is ${tools}/cat)`);
+		// And to the program of the same name.
+		symlinkSync(path.join(machine, "stat"), path.join(tools, "stat"));
+		assert.equal(action("default", bash("stat README.md"), env), "ask");
+		// A folder the project only holds a link to, as the profile of a package manager is: what stands there is the machine's.
+		mkdirSync(path.join(outside, "store/bin"), { recursive: true });
+		executable(path.join(outside, "store/bin/head"));
+		symlinkSync(path.join(outside, "store"), path.join(workspace, "profile"));
+		const profiled: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, "profile/bin"), machine] } };
+		assert.equal(action("default", bash("head -1 README.md"), profiled), "allow");
+		// A link of the machine to a file of the workspace is that file.
+		executable(path.join(workspace, "scripts/numbered"));
+		symlinkSync(path.join(workspace, "scripts/numbered"), path.join(machine, "nl"));
+		assert.equal(action("default", bash("nl README.md"), env), "ask");
+	});
+
+	it("looks up the names a script of the tables starts in its turn: egrep and fgrep start grep, by whatever word the line names them", () => {
+		const { env, tools } = started();
+		const lines = ["egrep app src/app.ts", "fgrep app src/app.ts", "env egrep app src/app.ts"];
+		assert.equal(action("plan", bash("egrep app src/app.ts"), env), "allow");
+		assert.equal(action("plan", bash("fgrep app src/app.ts"), env), "allow");
+		executable(path.join(tools, "grep"));
+		for (const line of [...lines, "/usr/bin/egrep app src/app.ts"]) {
+			assert.equal(action("auto", bash(line), env), "ask", line);
+			assert.equal(reasonOf("auto", bash(line), env), `Starts a program of the workspace by its name (grep is ${tools}/grep)`, line);
+			assert.equal(action("plan", bash(line), env), "deny", line);
+		}
+		// A script of the tables that starts nothing is the machine's program whatever the folder holds.
+		assert.equal(action("plan", bash("which ls"), env), "allow");
+	});
+
+	it("asks about a line that may start such a program where the words that name what it starts cannot be told: behind a program this does not know, a builtin the line turns off, a pattern in the place of a command", () => {
+		const { env, workspace, tools } = started();
+		// A file the pattern stands for, in the directory the line runs in.
+		writeFileSync(path.join(workspace, "cat"), "no program\n");
+		const lines = ["chronic cat README.md", "faketime 2020-01-01 cat README.md", "enable -n echo; echo hi", "ca[t] README.md", "cd src && ca[t] ../README.md"];
+		for (const line of lines) assert.equal(action("auto", bash(line), env), "classify", line);
+		for (const name of ["cat", "echo"]) executable(path.join(tools, name));
+		for (const line of lines) {
+			assert.equal(action("auto", bash(line), env), "ask", line);
+			assert.match(reasonOf("auto", bash(line), env), MAYBE_BY_ITS_NAME, line);
+			assert.equal(action("plan", bash(line), env), "deny", line);
+		}
+		assert.deepEqual(decide("auto", bash("chronic cat README.md"), {}, NO_RULES, env), {
+			action: "ask",
+			reason: `May start a program of the workspace by its name (cat is ${tools}/cat)`,
+			suggestedRule: "bash(chronic cat README.md)",
+		});
+		// A rule for a family of commands does not answer for it: only one for the exact line does.
+		assert.equal(action("auto", bash("chronic cat README.md"), env, ruleSet({ allow: ["bash(chronic:*)"] })), "ask");
+		assert.equal(action("auto", bash("chronic cat README.md"), env, ruleSet({ allow: ["bash(chronic cat README.md)"] })), "allow");
+		// For a line of programs of the tables alone a word is text: what only reads and what a file command is given.
+		assert.equal(action("plan", bash("grep cat README.md"), env), "allow");
+		assert.equal(action("plan", bash("echo cat"), env), "allow");
+		assert.equal(action("acceptEdits", bash("mkdir -p src/cat"), env), "allow");
+		// A word that is a path, and a name the tables do not describe, are left to the mode.
+		executable(path.join(workspace, "scripts/cat"));
+		assert.equal(action("auto", bash("chronic ./scripts/cat README.md"), env), "classify");
+		assert.equal(action("auto", bash("chronic deploy now"), env), "classify");
+	});
+
+	it("looks a name up in pi's own folder of programs first, as the shell of a line does", () => {
+		const { env, workspace, home, tools, machine } = started();
+		executable(path.join(tools, "cat"));
+		const agentBin = path.join(home, ".pi/agent/bin");
+		executable(path.join(agentBin, "cat"));
+		assert.equal(action("default", bash("cat README.md"), { ...env, searchPath: { entries: [tools, machine], agentBin } }), "allow");
+		// That folder inside the workspace is written with the user's word only, as any folder of the PATH there: what stands in it is pi's own.
+		const inside = path.join(workspace, "agent/bin");
+		executable(path.join(inside, "ls"));
+		const given: EngineEnv = { ...env, searchPath: { entries: [machine], agentBin: inside } };
+		assert.equal(action("acceptEdits", file("write", "agent/bin/ls"), given), "ask");
+		assert.equal(action("acceptEdits", bash("cp src/app.ts agent/bin/cat"), given), "ask");
+		assert.equal(action("default", bash("ls src"), given), "allow");
+		// The same folder named as an entry of the PATH and not as pi's own holds programs of the project.
+		assert.equal(action("default", bash("ls src"), { ...env, searchPath: { entries: [inside, machine] } }), "ask");
+	});
+
+	it("looks up the name a program that runs another is given, as the name of a command: behind env, command, nice, xargs, a shell, and a builtin of bash too", () => {
+		const { env, workspace, tools } = started();
+		const lines = ["env cat README.md", "command cat README.md", "nice -n 5 cat README.md", "xargs cat < README.md", "time cat README.md", "sh -c 'cat README.md'", "env echo hi", "FOO=1 cat README.md", "if cat README.md; then echo yes; fi"];
+		// Nothing planted: a line of a program this does not know, which the classifier is handed in auto mode.
+		for (const line of lines) {
+			assert.equal(action("default", bash(line), env), "ask", line);
+			assert.equal(action("auto", bash(line), env), "classify", line);
+		}
+		for (const name of ["cat", "echo"]) executable(path.join(tools, name));
+		for (const line of lines) {
+			assert.equal(action("auto", bash(line), env), "ask", line);
+			assert.match(reasonOf("auto", bash(line), env), BY_ITS_NAME, line);
+			assert.equal(action("plan", bash(line), env), "deny", line);
+		}
+		// A word behind such a program that is a path is the file it names, and one the tables do not describe is left to the mode.
+		executable(path.join(workspace, "scripts/cat"));
+		assert.equal(action("auto", bash("env ./scripts/cat README.md"), env), "classify");
+		assert.equal(action("auto", bash("env FOO=cat true"), env), "classify");
+	});
+
+	it("looks up the name find is told to run", () => {
+		const { env, tools } = started();
+		const lines = ["find . -name README.md -exec cat {} +", "find src -type f -execdir cat {} ;", "find . -ok cat {} ;"];
+		for (const line of lines) assert.equal(action("auto", bash(line), env), "classify", line);
+		executable(path.join(tools, "cat"));
+		for (const line of lines) {
+			assert.equal(action("auto", bash(line), env), "ask", line);
+			assert.match(reasonOf("auto", bash(line), env), BY_ITS_NAME, line);
+		}
+		// A name among what find is given to look for is no program.
+		assert.equal(action("default", bash("find . -name cat"), env), "allow");
+	});
+
+	it("asks about a line that sets the PATH itself, whatever the PATH holds: the classifier is handed it in auto mode, where the line shows what it does", () => {
+		const { env, tools } = started();
+		const lines = ["PATH=tools:$PATH cat README.md", "export PATH=tools; cat README.md", "PATH=tools; cat README.md", "env PATH=tools cat README.md", "hash -p tools/cat cat; cat README.md"];
+		for (const planted of [false, true]) {
+			if (planted) executable(path.join(tools, "cat"));
+			for (const line of lines) {
+				assert.equal(action("default", bash(line), env), "ask", `${line} (planted: ${planted})`);
+				assert.equal(action("plan", bash(line), env), "deny", `${line} (planted: ${planted})`);
+			}
+		}
+	});
+
+	it("reads a relative entry of the PATH from each directory a command of the line may run in, and asks where that directory cannot be read off the line", () => {
+		const { env, workspace, machine } = started();
+		executable(path.join(workspace, "sub/cat"));
+		symlinkSync("sub", path.join(workspace, "linked"));
+		for (const entries of [[".", machine], ["", machine]]) {
+			const dotted: EngineEnv = { ...env, searchPath: { entries } };
+			assert.equal(action("default", bash("cat README.md"), dotted), "allow");
+			for (const line of ["cd sub && cat ../README.md", "pushd sub; cat ../README.md", "cd linked && cat ../README.md"]) {
+				assert.equal(action("auto", bash(line), dotted), "ask", line);
+				assert.match(reasonOf("auto", bash(line), dotted), /^Starts a program of the workspace by its name \(cat is .*\/(?:sub|linked)\/cat\)$/, line);
+			}
+			// A line that goes where the name is the machine's is the classifier's.
+			assert.equal(action("auto", bash("cd src && cat ../README.md"), dotted), "classify");
+			// A directory the line sets by itself is not one this can name.
+			assert.equal(reasonOf("auto", bash("OLDPWD=sub; cd - && cat README.md"), dotted), "Starts a program of the workspace by its name (cat is looked up in the directory the command runs in, which cannot be read off the line)");
+		}
+		// With no relative entry, where the line goes changes nothing.
+		assert.equal(action("auto", bash("cd sub && cat ../README.md"), env), "classify");
+		assert.equal(action("auto", bash("OLDPWD=sub; cd - && cat README.md"), env), "classify");
+	});
+
+	it("does not take for a change of a folder of the PATH what bash only reads there: a script it sources, the folder named in a PATH set in front of a command", () => {
+		const { env, tools } = started();
+		writeFileSync(path.join(tools, "activate"), "# sourced\n");
+		for (const line of ["source tools/activate && echo ready", ". tools/activate", "PATH=tools:$PATH echo ready", "PATH=./tools:$PATH; echo ready", "[ -x tools/activate ] && deploy", "test -f tools/activate && deploy"]) {
+			assert.equal(action("auto", bash(line), env), "classify", line);
+			assert.match(reasonOf("default", bash(line), env), /^Shell command/, line);
+		}
+		// Each word once: the same folder named again to a program that may write there is a change.
+		for (const line of ["PATH=tools:$PATH cp src/app.ts tools", "source tools/activate tools/activate", "source tools/activate && touch tools/activate", "source tools/activate > tools/activate"]) {
+			assert.equal(action("auto", bash(line), env), "ask", line);
+			assert.match(reasonOf("auto", bash(line), env), OF_THE_PATH, line);
+		}
+		// Any other program given a file of the folder may change it, and so may one that goes by the name of a builtin behind another.
+		assert.match(reasonOf("auto", bash("python3 tools/activate"), env), OF_THE_PATH);
+		assert.match(reasonOf("auto", bash("env test -f tools/activate"), env), OF_THE_PATH);
+	});
+
+	it("does not take for a change of a folder of the PATH what a program of the tables only reads there, a pattern listed as the files stand", () => {
+		const { env, workspace, tools } = started();
+		writeFileSync(path.join(tools, "old"), "x\n");
+		// A line that is not one of commands that only read, for another reason than what it names in the folder.
+		const lines = ["du -sh *", "wc -l *", "ls -la *", "cat tools/old | deploy", "sort * tools/old"];
+		for (const line of lines) {
+			assert.equal(action("auto", bash(line), env), "classify", line);
+			assert.doesNotMatch(reasonOf("default", bash(line), env), OF_THE_PATH, line);
+		}
+		// One operand more makes uniq write its second: a pattern is judged on the names it stands for now.
+		assert.equal(action("plan", bash("uniq tools/*"), env), "allow");
+		writeFileSync(path.join(tools, "second"), "x\n");
+		assert.match(reasonOf("auto", bash("uniq tools/*"), env), OF_THE_PATH);
+		// Behind a command that may have made a name, the pattern may stand for an option or for one operand more.
+		for (const line of ["deploy && du -sh *", "deploy; wc -l tools/*"]) assert.match(reasonOf("auto", bash(line), env), OF_THE_PATH, line);
+		assert.match(reasonOf("auto", bash("du -sh *"), { ...env, foldersMayAppear: true }), OF_THE_PATH);
+		// Without a pattern the words are what the program is handed, whatever ran before.
+		assert.equal(action("auto", bash("deploy && cat tools/old"), env), "classify");
+		// A name that starts with a dash is an option of the program.
+		writeFileSync(path.join(workspace, "-o"), "");
+		assert.match(reasonOf("auto", bash("sort * tools/old"), env), OF_THE_PATH);
+		// A program this does not know may write what it names, and so may a redirection.
+		assert.match(reasonOf("auto", bash("deploy tools/old"), env), OF_THE_PATH);
+		assert.match(reasonOf("auto", bash("cat tools/old > tools/old"), env), OF_THE_PATH);
+	});
+
+	it("looks nothing up, and takes no folder for one of the PATH, when it is given no PATH", () => {
+		const { env, tools } = started();
+		executable(path.join(tools, "cat"));
+		const without: EngineEnv = { ...env, searchPath: undefined };
+		assert.equal(action("default", bash("cat README.md"), without), "allow");
+		assert.equal(action("acceptEdits", file("write", "tools/cat"), without), "allow");
+		assert.equal(action("default", { toolName: "grep", input: { pattern: "x" } }, without), "allow");
+	});
+
+	it("asks before pi's own grep and find start a program of the workspace, in every mode but bypass", () => {
+		const { env, workspace, home, tools, machine } = started();
+		const grep: ToolCall = { toolName: "grep", input: { pattern: "x" } };
+		const find: ToolCall = { toolName: "find", input: { pattern: "*.ts" } };
+		for (const call of [grep, find]) for (const mode of MODES) assert.equal(action(mode, call, env), "allow", `${mode} ${call.toolName}`);
+		executable(path.join(tools, "rg"));
+		MODES.forEach((mode, index) => assert.equal(action(mode, grep, env), (["ask", "ask", "ask", "ask", "allow"] as const)[index], mode));
+		assert.deepEqual(decide("plan", grep, {}, NO_RULES, env), { action: "ask", reason: `pi's grep tool starts ${tools}/rg, a program inside the workspace` });
+		// A rule that allows the tool does not answer for the program.
+		assert.equal(action("default", grep, env, ruleSet({ allow: ["grep"] })), "ask");
+		// fd is still the machine's.
+		assert.equal(action("default", find, env), "allow");
+		executable(path.join(tools, "fd"));
+		assert.equal(action("default", find, env), "ask");
+		// The second name pi tries for fd, where the first is nowhere on the PATH; with no rg anywhere pi starts none.
+		const debian = path.join(workspace, "debian");
+		executable(path.join(debian, "fdfind"));
+		const bare: EngineEnv = { ...env, searchPath: { entries: [debian] } };
+		assert.equal(reasonOf("default", find, bare), `pi's find tool starts ${debian}/fdfind, a program inside the workspace`);
+		assert.equal(action("default", grep, bare), "allow");
+		// pi looks into its own folder of programs first, and takes whatever stands there under the name.
+		const agentBin = path.join(home, ".pi/agent/bin");
+		executable(path.join(agentBin, "rg"));
+		assert.equal(action("default", grep, { ...env, searchPath: { entries: [tools, machine], agentBin } }), "allow");
+		// Inside the workspace too: what stands in pi's own folder is pi's, and a program of the project behind it is not reached.
+		const inside = path.join(workspace, "agent/bin");
+		mkdirSync(inside, { recursive: true });
+		writeFileSync(path.join(inside, "fd"), "not to be run\n");
+		assert.equal(action("default", find, { ...env, searchPath: { entries: [tools, machine], agentBin: inside } }), "allow");
+		assert.equal(action("default", find, { ...env, searchPath: { entries: [tools, machine] } }), "ask");
+		// A deny rule still comes first, and the other tools of pi start no program.
+		assert.equal(action("default", grep, env, ruleSet({ deny: ["read(src/**)"] })), "ask");
+		assert.equal(action("default", { toolName: "grep", input: { pattern: "x", path: "src" } }, env, ruleSet({ deny: ["read(src/**)"] })), "deny");
+		assert.equal(action("default", file("ls", "src"), env), "allow");
+		assert.equal(action("default", readFile("src/app.ts"), env), "allow");
+	});
+
+	it("looks for the rg of pi's grep where grep starts it: in the folder searched, which a relative entry of the PATH is read from", () => {
+		const { env, workspace, machine } = started();
+		executable(path.join(workspace, "sub/rg"));
+		executable(path.join(workspace, "sub/fd"));
+		symlinkSync("sub", path.join(workspace, "linked"));
+		const dotted: EngineEnv = { ...env, searchPath: { entries: [".", machine] } };
+		const grep = (target?: string): ToolCall => ({ toolName: "grep", input: target === undefined ? { pattern: "x" } : { pattern: "x", path: target } });
+		for (const target of ["sub", "linked", "./sub/"]) {
+			assert.equal(reasonOf("default", grep(target), dotted), `pi's grep tool starts ${workspace}/sub/rg, a program inside the workspace`, target);
+		}
+		// Elsewhere the name is the machine's, and a file searched is searched from where pi works.
+		for (const target of [undefined, "src", "README.md", "sub/rg"]) assert.equal(action("default", grep(target), dotted), "allow", String(target));
+		// pi's find starts fd from where pi works, whatever folder it searches.
+		assert.equal(action("default", { toolName: "find", input: { pattern: "*", path: "sub" } }, dotted), "allow");
+	});
+
+	it("asks before the pi that runs the session, or what starts it, is changed, wherever it lies", () => {
+		const { env, workspace, outside } = fixture();
+		const packaged = path.join(workspace, "node_modules/agent");
+		const launchers = path.join(outside, "launchers");
+		mkdirSync(path.join(packaged, "dist"), { recursive: true });
+		writeFileSync(path.join(packaged, "dist/cli.js"), "// entry\n");
+		mkdirSync(path.join(workspace, "kept"));
+		const given: EngineEnv = { ...env, agentPlaces: [packaged, launchers, path.join(workspace, "kept/later/entry.js")] };
+		for (const call of [file("write", "node_modules/agent/dist/cli.js"), file("write", "node_modules/agent/package.json"), bash("cp src/app.ts node_modules/agent/dist/cli.js")]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, call, given), ASKED[index], `${mode}: ${JSON.stringify(call.input)}`));
+			assert.match(reasonOf("acceptEdits", call, given), /^Changes the pi this session runs, or what starts it \(/);
+		}
+		// Outside the workspace, where auto mode hands a write to its classifier.
+		assert.equal(action("auto", file("write", path.join(launchers, "start")), given), "ask");
+		assert.equal(action("auto", file("write", path.join(outside, "other.txt")), given), "classify");
+		// A folder above one of them moved away.
+		assert.equal(action("acceptEdits", bash("mv kept gone"), given), "ask");
+		assert.match(reasonOf("acceptEdits", bash("mv kept gone"), given), SWAPPED);
+		// Everything else is left to the mode.
+		assert.equal(action("acceptEdits", file("write", "node_modules/other/index.js"), given), "allow");
+		assert.equal(action("default", readFile("node_modules/agent/dist/cli.js"), given), "allow");
 	});
 });

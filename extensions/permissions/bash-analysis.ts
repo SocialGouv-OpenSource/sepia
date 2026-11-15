@@ -1825,6 +1825,82 @@ export function commandForms(words: readonly string[], depth = 0): string[][] {
 	return forms;
 }
 
+/** The words behind which `find` names a program it starts. */
+const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+
+/**
+ * The names of the tables that some machines hold as a script, each with the names that
+ * script starts in its turn: the shell that runs it looks those up in the PATH again. GNU
+ * grep installs `egrep` and `fgrep` as scripts that start `grep`; Debian's `which` is a script
+ * that starts nothing.
+ */
+export const STARTED_BY_A_SCRIPT_OF_THE_TABLES: Readonly<Record<string, readonly string[]>> = { egrep: ["grep"], fgrep: ["grep"], which: [] };
+
+/**
+ * The words of a segment that name a program it starts, as they are written: the command
+ * itself, behind a wrapper every word that may be the command it runs (the words
+ * `commandForms` reads, a command line held in one of them included), and what `find` is told
+ * to run. `byBash` says that bash itself reads the word as a command: a builtin of bash under
+ * that name is then no program. Behind a wrapper the word is taken for a program whatever the
+ * wrapper is: `env` and `xargs` start the file the PATH holds under a name bash has a builtin for.
+ * A name some machines hold as a script comes with the names that script starts.
+ */
+export function startedWords(words: readonly string[], depth = 0): { word: string; byBash: boolean }[] {
+	return namedToStart(words, depth).flatMap((started) => {
+		// Named by a path, the script is the same one: what it starts is still looked up by name.
+		const name = started.word.slice(started.word.lastIndexOf("/") + 1);
+		return [started, ...(Object.hasOwn(STARTED_BY_A_SCRIPT_OF_THE_TABLES, name) ? STARTED_BY_A_SCRIPT_OF_THE_TABLES[name] : []).map((word) => ({ word, byBash: false }))];
+	});
+}
+
+/** The words of a segment that name a program it starts, without what such a program starts in its turn. */
+function namedToStart(words: readonly string[], depth: number): { word: string; byBash: boolean }[] {
+	let start = 0;
+	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
+	if (start >= words.length) return [];
+	const found = [{ word: words[start], byBash: true }];
+	const name = formAt(words, start)[0];
+	if (name === "find") {
+		for (let index = start + 2; index < words.length; index++) if (FIND_RUNS.has(words[index - 1])) found.push({ word: words[index], byBash: false });
+	}
+	if (!WRAPPERS.has(name)) return found;
+	for (let index = start + 1; index < words.length; index++) {
+		if (ASSIGNMENT.test(words[index])) continue;
+		found.push({ word: words[index], byBash: false });
+		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
+			for (const nested of analyzeBash(words[index]).segments) found.push(...namedToStart(nested, depth + 1));
+		}
+	}
+	return found;
+}
+
+/** Whether a name is one the tables describe: a program of the read-only table, or a file command of an edit mode. */
+export function namesATableProgram(name: string): boolean {
+	return Object.hasOwn(READONLY, name) || Object.hasOwn(FILE_COMMANDS, name);
+}
+
+/** The names the tables describe: the programs of the read-only table and the file commands of an edit mode. */
+export function tableProgramNames(): string[] {
+	return [...new Set([...Object.keys(READONLY), ...Object.keys(FILE_COMMANDS)])];
+}
+
+/**
+ * The words of a simple command that bash itself only reads: the folders of a PATH set in
+ * front of the command, which are searched, the script `source` or `.` is given, and the
+ * files its own `test` or `[` is asked about. Each is a word `pathArguments` gives, in the
+ * same order.
+ */
+export function wordsOnlyRead(words: readonly string[]): string[] {
+	const command = words.findIndex((word) => !ASSIGNMENT.test(word));
+	const folders = (command < 0 ? words : words.slice(0, command))
+		.filter((word) => /^PATH\+?=/.test(word))
+		.flatMap((word) => word.slice(word.indexOf("=") + 1).split(":"))
+		.filter((value) => value !== "" && value !== "-");
+	if (command >= 0 && (words[command] === "test" || words[command] === "[")) return [...folders, ...pathArguments(words.slice(command))];
+	const script = command >= 0 && (words[command] === "source" || words[command] === ".") ? words[command + 1] : undefined;
+	return script === undefined || script.startsWith("-") ? folders : [...folders, script];
+}
+
 /** Stands for a git subcommand that cannot be known: an alias whose value is not on the line. */
 export const UNKNOWN_GIT_SUBCOMMAND = "\u0000";
 /** Stands for a command that cannot be known: one nested deeper than this reads. */

@@ -24,6 +24,7 @@ import {
 	type ExtensionContext,
 	getAgentDir,
 	getMarkdownTheme,
+	getPackageDir,
 	type ToolCallEventResult,
 	type ToolResultEvent,
 	type ToolResultEventResult,
@@ -54,6 +55,7 @@ import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
 import { filePath, locate, physicalPath } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
+import { type SearchPath, searchPathOf } from "./search-path.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -228,6 +230,10 @@ export default function (pi: ExtensionAPI) {
 	let notStarted: string | undefined = "the session has not started";
 	/** Globs for the code and instructions the settings load from outside the usual places. */
 	let referencedResources: string[] = [];
+	/** The PATH this process starts programs by name with, as it stands when the session starts. */
+	let searchPath: SearchPath = { entries: [] };
+	/** The pi that runs this session and what starts it, as files and folders. */
+	let runningPi: string[] = [];
 	/** Full-output files pi's bash tool wrote in this session: the agent may read them back. */
 	const outputFiles = new Set<string>();
 	/** Calls let through and not finished yet, each with what it may change and whether it is a shell line, judged on the files. */
@@ -287,7 +293,29 @@ export default function (pi: ExtensionAPI) {
 			].map(anywhere),
 			// What that configuration names: the code pi loads or starts next time.
 			namedPaths: referencedResources,
+			agentPlaces: runningPi,
+			searchPath,
 		};
+	}
+
+	/**
+	 * The pi that runs this session and what starts it, as files and folders, each by the path
+	 * as given and as the kernel reaches it: the script this process was started with, the
+	 * package pi's own code is in, and the folder of launchers of a repository that holds pi
+	 * under its `node_modules`, whose `bin/pi` starts that pi. That repository is looked for
+	 * from the package as pi's code sees it and from the script as it was given: where its
+	 * `node_modules` is a link, node keeps the link in the path of the script and follows it
+	 * for the code. The launchers of this package are protected with the rest of it. A place
+	 * that is the project or the home directory, or holds one, is left out: everything else
+	 * lives there.
+	 */
+	function placesOfTheRunningPi(root: string): string[] {
+		const script = typeof process.argv[1] === "string" && process.argv[1] !== "" ? path.resolve(process.argv[1]) : undefined;
+		const packageDir = path.resolve(getPackageDir());
+		const repositories = [/^(.*)\/node_modules\/(?:@[^/]+\/)?[^/]+$/.exec(packageDir)?.[1], script === undefined ? undefined : /^(.*?)\/node_modules\//.exec(script)?.[1]];
+		const launchers = [...new Set(repositories)].flatMap((repository) => (repository !== undefined && isFile(path.join(repository, "bin", "pi")) ? [path.join(repository, "bin")] : []));
+		const places = [...(script === undefined ? [] : [script]), packageDir, ...launchers];
+		return [...new Set(places.flatMap((place) => [place, realOrSelf(place)]))].filter((place) => !holdsTheProjectOrTheHome(place, root));
 	}
 
 	/**
@@ -795,6 +823,9 @@ export default function (pi: ExtensionAPI) {
 
 	function start(event: { reason: string }, ctx: ExtensionContext): void {
 		reloadConfig(ctx);
+		// The PATH is the one of pi's own process, read here once: a shell line that sets another one sets it for itself.
+		searchPath = searchPathOf(process.env, path.join(getAgentDir(), "bin"));
+		runningPi = placesOfTheRunningPi(projectRoot(ctx));
 		// "For this session" grants last as long as the session: a reload keeps them, a new or
 		// resumed session starts without. A subagent starts with the grants of its caller.
 		sessionAllow.length = 0;

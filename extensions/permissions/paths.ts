@@ -348,6 +348,8 @@ export interface Location {
 	physical: string | undefined;
 	/** The path goes on below a place only its opener knows (a descriptor that is a folder): no rule can be tried against where it leads. */
 	unnamed?: true;
+	/** An entry a copy or a move puts something else at than a file or a listed folder: a link, or a tree that cannot be listed. */
+	replaced?: true;
 }
 
 /** The location of a path pi itself opens, for its own file tools: this very process follows it. */

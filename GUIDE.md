@@ -269,6 +269,116 @@ pas lui parler.
     depuis ce sous-projet : depuis la racine, pi ne lit pas cette configuration, et
     pi-claw non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
     ajoute une règle `ask` sur le code que `paquets/api/.pi/` fait démarrer.
+- Les programmes que la session lance par leur nom te reviennent aussi, quel que soit le
+  mode hors `bypass`. pi cherche `rg` et `fd` pour ses outils `grep` et `find` dans son
+  dossier `bin/` (`~/.pi/agent/bin`) puis dans le `PATH` de son propre processus, et bash
+  cherche dans ce même `PATH` chaque commande d'une ligne. Un dossier de ce `PATH` qui se
+  trouve dans le projet contient donc des programmes qui démarrent sans qu'aucun chemin ne le
+  montre : le `bin/` d'un dépôt que son `devbox.json` met en tête (c'est le cas de ce dépôt),
+  `.devbox/virtenv/…`, le `bin/` d'un environnement virtuel Python activé avant de lancer
+  pi, un `node_modules/.bin`. Le `PATH` est lu au démarrage de la session.
+  - Écrire dans un tel dossier est demandé : une écriture, une édition, une redirection,
+    `mkdir`, `touch`, `cp`, `mv`, `chmod`, un lien. La raison dit « Changes a folder of the
+    PATH » pour un outil de pi qui écrit, et « May change a folder of the PATH » pour une
+    ligne shell, qui nomme l'endroit sans dire si elle y écrit.
+    Le dossier vaut par le chemin écrit dans le `PATH` et par celui que le noyau atteint,
+    et une entrée qui commence par un tilde vaut pour le dossier que bash en fait comme
+    pour celui de ce nom. Il reste protégé pour qui y travaille : une session lancée
+    dedans, comme un sous-agent à qui on donne ce dossier (`cwd`), n'y écrit qu'avec ton
+    accord. Déplacer ce dossier ou un dossier au-dessus de lui, mettre un
+    lien à sa place, y déplacer ou y copier un lien ou un arbre qui en apporte un est
+    demandé de même (« May put another folder in the place of one the session starts
+    programs from ») : les mêmes noms lanceraient d'autres fichiers. Derrière une commande
+    qui a pu retirer le dossier (`rm -rf outils && ln -s autre outils`), le lien, le
+    déplacement ou la copie qui le remet est demandé aussi.
+  - Une entrée vide ou `.` désigne le dossier de travail. À la racine du projet, elle ne
+    rend pas demandée chaque écriture : ce sont les lignes qui lancent un nom qui s'y
+    résout qui le sont. N'importe quel nom alors, pas seulement ceux que pi-claw connaît
+    (`jq` qui mène à `./jq`) : la ligne est demandée en `default`, `acceptEdits` et `auto`,
+    refusée en `plan`, et une règle `allow` de famille (`bash(jq:*)`) ne suffit pas,
+    puisque l'agent a pu poser le fichier lui-même. Dans un dossier sous la racine, ce
+    dossier est un dossier du `PATH` comme un autre.
+  - Un nom que pi-claw tient pour un programme de la machine (ceux des commandes en lecture
+    seule, `cat`, `ls`, `git`, `grep`, `rg`…, et `mkdir`, `touch`, `cp`, `mv`) et que le
+    `PATH` résout vers un fichier du projet n'est pas ce programme. La ligne est demandée
+    dans tous les modes hors `bypass` (« Starts a program of the workspace by its name
+    (cat is …/bin/cat) ») et refusée en `plan` ; en `auto` elle te revient au lieu d'aller
+    au classifieur, qui ne voit pas où mène le nom. Une règle `allow` de famille
+    (`bash(cat:*)`) ne suffit pas : seule une règle pour la ligne exacte la laisse passer.
+    Le nom est cherché comme bash le cherche (la première entrée qui contient un fichier
+    exécutable de ce nom), y compris derrière `env`, `command`, `nice`, `xargs`, `time`, un
+    shell ou `find -exec`, et depuis chaque dossier où la ligne se rend quand le `PATH` a
+    une entrée relative. Ce qui se trouve dans un dossier du projet est au projet, lien
+    compris : un lien `bin/cat` vers `/bin/sh` n'est pas `cat`, puisque celui qui écrit le
+    dossier choisit où mène le lien. Seul un dossier que le projet ne contient que par un
+    lien (le profil d'un gestionnaire de paquets, `.devbox/nix/profile/default/bin`) garde
+    les programmes de la machine. `egrep` et `fgrep`, qui sont sur beaucoup de machines
+    des scripts qui lancent `grep` par son nom, sont cherchés avec lui. Les commandes
+    internes de bash (`echo`, `pwd`, `test`…) ne sont pas cherchées : bash ne regarde pas
+    le `PATH` pour elles.
+  - Là où pi-claw ne peut pas dire quels mots d'une ligne nomment ce qu'elle lance, tout mot
+    qui est un de ces noms compte (« May start a program of the workspace by its name ») :
+    derrière un programme qu'il ne connaît pas (`chronic cat f`), pour une commande interne
+    que la ligne désactive (`enable -n echo; echo x`), pour un motif à la place d'une
+    commande (`ca[t] f`). La ligne te revient en `auto`, et une règle de famille ne suffit
+    pas. Une ligne faite seulement de commandes en lecture seule ou de commandes de
+    fichiers n'est pas concernée : ses mots sont du texte pour elles (`grep cat notes.txt`).
+  - `grep` et `find` de pi sont demandés dans tous les modes hors `bypass`, `plan` compris,
+    quand le `rg` ou le `fd` que pi lancerait est un fichier du projet (« pi's grep tool
+    starts …/bin/rg, a program inside the workspace »). Ce qui se trouve dans le dossier
+    `bin/` de pi lui-même est à pi, où que soit son répertoire : y écrire est toujours
+    demandé, et un programme qui s'y trouve n'est pas tenu pour un programme du projet.
+  - Ce que bash ne fait que lire dans un tel dossier n'est pas une écriture, et ne change
+    rien au mode : `source .venv/bin/activate`, `PATH=./node_modules/.bin:$PATH tsc`,
+    `[ -x .venv/bin/python ]`, `[[ -x .venv/bin/python ]]`, ou lancer un programme par son
+    chemin (`.venv/bin/pytest`). De même ce qu'une commande en lecture seule ne fait que
+    lire : `du -sh *`, `wc -l bin/*`, `cat bin/outil | autre`. Un motif y vaut pour les
+    noms qu'il désigne au moment du contrôle ; derrière une commande qui a pu créer un
+    fichier (`make && du -sh *`), la ligne est demandée. Derrière un autre programme
+    (`timeout 300 .venv/bin/pytest`, `env VAR=1 .venv/bin/python`), le chemin est un
+    argument comme un autre : en `auto`, la ligne te revient au lieu d'aller au
+    classifieur ; une boucle `for d in */` aussi, dont le motif nomme le dossier et dont le
+    corps reçoit ce nom par une variable. Les programmes d'un environnement virtuel ou de
+    `node_modules/.bin` lancés par leur nom (`pytest`, `pip`, `tsc`) se résolvent dans le
+    projet par construction et ne sont pas des noms que pi-claw connaît : ce sont des
+    commandes ordinaires, demandées en `default` et `acceptEdits`, jugées par le classifieur
+    en `auto`, comme sans ce contrôle.
+  - Une ligne qui pose elle-même un `PATH` (`PATH=outils:$PATH cat f`, `export PATH=…`) ne
+    change pas celui de pi : elle est demandée comme toute commande que pi-claw ne lit pas,
+    et en `auto` le classifieur la juge, puisqu'elle montre ce qu'elle fait.
+  - Le pi qui fait tourner la session et ce qui le lance sont protégés où qu'ils soient,
+    dans le projet comme hors de lui (« Changes the pi this session runs, or what starts
+    it ») : le script avec lequel pi a démarré, par le chemin donné et par celui que le
+    noyau atteint, le paquet où se trouve le code de pi, et le dossier `bin/` du dépôt qui
+    contient ce paquet sous `node_modules` avec son lanceur `bin/pi`. Le `bin/` du paquet
+    pi-claw que la session charge l'est avec le reste du paquet.
+  - En `bypass`, rien de tout cela n'est demandé. À savoir aussi : ce que pi lance de
+    lui-même hors de tout appel d'outil ne passe par aucun contrôle (`git` pour le pied de
+    page, `fd` et `rg --version` au démarrage, `tmux`, le presse-papiers) ; un programme
+    déjà présent sous un de ces noms dans un dossier du `PATH` situé dans le projet démarre
+    avec pi, comme il démarrerait dans ton propre shell. Un programme qui écrit dans un tel
+    dossier sans le nommer (`pip install`, `npm install`, `git checkout`, `tar -x`) n'est
+    pas vu, comme toute écriture qu'une commande ne nomme pas. Un nom que pi-claw ne
+    connaît pas (`npm`, `python`, `make`, `curl`, `rm`) et que le `PATH` résout dans un de
+    ces dossiers protégés reste une commande ordinaire : en `auto`, le classifieur la juge
+    sans savoir où mène le nom.
+  - Le `PATH` lu est celui du processus de pi. Si ton réglage `shellCommandPrefix` en donne
+    un autre aux lignes (`export PATH=…`, `source .venv/bin/activate`,
+    `eval "$(direnv export bash)"`), pi-claw ne le lit pas : les dossiers qu'il ajoute ne
+    sont pas protégés et les noms n'y sont pas cherchés. Plus largement, pi-claw juge la
+    ligne et non ce préfixe : un préfixe qui change de dossier, ou qui définit un alias ou
+    une fonction sous le nom d'un programme, change ce que fait une ligne sans que les
+    contrôles le voient. Active plutôt l'environnement avant de lancer pi.
+  - Avec une entrée vide ou `.` dans le `PATH`, tout fichier exécutable du dossier de travail
+    est un programme. À la racine du projet, en poser un n'est pas demandé en `acceptEdits`
+    ni en `auto` : c'est la ligne qui le lance par son nom qui l'est. Ce que pi lance de
+    lui-même hors de tout appel d'outil (`git`, `fd`, `tmux`, l'éditeur) n'est pas
+    contrôlé, et prendrait ce fichier. Retire cette entrée de ton `PATH`.
+  - Un chemin qu'une variable cache (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) n'est pas lu, ici
+    comme ailleurs : la ligne est demandée comme toute commande en `default` et
+    `acceptEdits`, et jugée par le classifieur en `auto`.
+  - Ce contrôle suit chaque entrée du `PATH` à chaque décision qui peut changer quelque
+    chose : environ 0,2 ms pour 30 entrées, 1,3 ms pour 200.
 - Une commande shell qui modifie l'état doit être envoyée seule, et aucune commande shell ne
   part dans le même lot qu'une écriture ou une édition de fichier. Les appels d'un même lot
   sont tous contrôlés avant qu'aucun ne s'exécute : une commande jugée sur les fichiers tels
