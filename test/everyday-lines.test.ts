@@ -92,6 +92,11 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 		"wget https://raw.githubusercontent.com/x/y/main/.env.example",
 	],
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
+	"does not run its commands in the order of its text (a loop, a job in the background, a function) and holds a command that may change the files, or the name of a function, which is taken for one: every command counts as behind it, itself included, and a word a shipped rule covers by the name of a folder, or a pattern without a match, may name a file by then": [
+		"sed -n '/.env/p' Dockerfile; for f in a.txt b.txt; do wc -l \"$f\"; done",
+		"sed -n '/.env/p' Dockerfile & wait",
+		"ls *.pem 2>/dev/null || echo none; f() { :; }",
+	],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
 	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [
 		"shopt -s globstar; ls src/**/*.ts",
@@ -255,7 +260,7 @@ describe("the same lines where the folders a session finds its programs in lie i
 		judgedAsBefore(env, started, {
 			"a pattern in the header of a loop names the folder of the launchers, and the body is handed each name by a variable": {
 				says: MAY_CHANGE_THE_PI,
-				lines: ['for d in */; do echo "$d"; done', "for dir in */; do echo ${dir%/}; done", 'for d in ./*/; do echo "$d"; done', 'for f in *; do echo "$f"; done'],
+				lines: ['for d in */; do echo "$d"; done', "for dir in */; do echo ${dir%/}; done", 'for d in ./*/; do echo "$d"; done', 'for f in *; do echo "$f"; done', "ls -la *.pem 2>/dev/null || echo 'no certs'; for d in */; do echo \"$d\"; done"],
 			},
 			"hands a launcher, or their folder, to a program the tables do not describe, which may change what it is handed": {
 				says: MAY_CHANGE_THE_PI,

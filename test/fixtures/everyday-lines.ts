@@ -240,6 +240,18 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"git commit -m \"$(cat <<'EOF'\ndocs: run `cp .env.example .env` first\nEOF\n)\"", "gh pr create --title \"docs\" --body \"$(cat <<'EOF'\nRun `source .env` before `npm test`.\nEOF\n)\"",
 	"cat > scripts/dev.sh <<'EOF'\nexport $(grep -v '^#' .env | xargs)\nEOF", "for cmd in 'npm run lint' 'npm test'; do $cmd || exit 1; done",
 	"while read -r line; do echo \"$line\"; done < list.txt", "mapfile -t files < <(git ls-files); echo \"${#files[@]}\"", "compgen -c | sort -u | head",
+	// A look for files a shipped rule covers, beside a loop, a job in the background or a function: the commands of such a line do not run in the order they are written in.
+	"ls *.pem 2>/dev/null || echo none; for f in src/*.ts; do echo \"$f\"; done",
+	"ls *.pem 2>/dev/null & wait",
+	"ls *.pem 2>/dev/null || echo none; for f in a b; do :; done",
+	"ls *.pem 2>/dev/null; while false; do :; done",
+	"ls -la *.pem 2>/dev/null || echo 'no certs'; for d in */; do echo \"$d\"; done",
+	"ls *.pem *.key 2>/dev/null; for f in src/*.ts; do wc -l \"$f\"; done",
+	"ls -d */ | while read -r d; do echo \"$d\"; done",
+	"ls *.pem 2>/dev/null; while read -r f; do echo \"$f\"; done < list.txt",
+	"ls *.pem 2>/dev/null || echo none; f() { :; }",
+	"sed -n '/.env/p' Dockerfile; for f in a.txt b.txt; do wc -l \"$f\"; done",
+	"sed -n '/.env/p' Dockerfile & wait",
 ];
 
 /**

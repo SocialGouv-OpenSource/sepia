@@ -2609,10 +2609,14 @@ describe("what the tenth review round proved about moves, copies and links", () 
 	});
 
 	it("takes every operand for a place to take from and a place to write to where the grammar of the program does not read the words", () => {
-		for (const line of ["mv --backup=numbered -t elsewhere deploy", "cp -r --backup elsewhere deploy", "mv -b -t elsewhere deploy", "cp -rs -t elsewhere deploy", "mv -t a -t elsewhere deploy"]) {
+		for (const line of ["cp -r --frobnicate elsewhere deploy", "cp -r --s elsewhere deploy", "cp -r elsewhere deploy $x", "env cp -r elsewhere deploy", "mv -t a -t elsewhere deploy", "POSIXLY_CORRECT=1 cp -r elsewhere deploy"]) {
 			assert.equal(action("bypass", line, rules), "deny", line);
 		}
-		assert.equal(action("bypass", "cp --backup data.txt sub", rules), "allow");
+		// A copy that goes into no folder reads no tree: the folder above the files of a rule is still one it may be told to copy.
+		for (const line of ["env cp elsewhere deploy", "cp --frobnicate elsewhere deploy", "nice cp -T elsewhere deploy"]) assert.equal(action("bypass", line, rules), "deny", line);
+		// An option the program takes, though no edit mode allows it: the folder moved or copied is the one it reads as such.
+		for (const line of ["mv --backup=numbered -t elsewhere deploy", "mv -b -t elsewhere deploy", "cp -rs -t elsewhere deploy", "cp -r --backup deploy elsewhere"]) assert.equal(action("bypass", line, rules), "deny", line);
+		for (const line of ["cp --backup data.txt sub", "cp -r --backup elsewhere deploy", "cp -r --backup=numbered -S .old sub deploy"]) assert.equal(action("bypass", line, rules), "allow", line);
 	});
 
 	/** A project whose tree holds a link to the folder of the home a rule covers. */
@@ -2667,6 +2671,15 @@ describe("what the tenth review round proved about moves, copies and links", () 
 			"ln --symbolic --target-directory=src ../secrets/token.txt",
 			"ln -s ../secrets/token.txt ../plain/a.txt src",
 			"ln -sT ../secrets/token.txt src/t",
+			// The value of an option that is no operand, and a word bash expands, which may be no word: the link is the operand in front of them.
+			"ln -s ../secrets/token.txt src/t --suffix .bak",
+			"ln -sb ../secrets/token.txt src/t --suf .bak",
+			"ln -s ../secrets/token.txt src/t -S .bak",
+			"ln -s ../secrets/token.txt src/t $x",
+			'ln -s ../secrets/token.txt src/t "$@"',
+			"ln -s ../secrets/token.txt src/t `true`",
+			"ln -s ../../secrets/token.txt src/sub/t $x",
+			'ln -sf ../../secrets src/sub/s "$@"',
 		]) {
 			for (const mode of every) assert.equal(there(mode, line), "deny", `${mode}: ${line}`);
 		}

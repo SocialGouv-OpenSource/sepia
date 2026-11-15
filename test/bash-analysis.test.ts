@@ -7,14 +7,15 @@ import { describe, it } from "node:test";
 import {
 	analyzeBash,
 	commandForms,
-	copyDestination,
 	directorySearch,
 	isFileCommand,
 	isReadOnlyInvocation,
-	linkOperands,
+	linkTargets,
+	MOST_LAST_OPERANDS_OF_A_LINK,
+	onlyReadsWhatItCopies,
 	pathArguments,
 	possibleCommands,
-	transferRoles,
+	transferRead,
 	UNKNOWN_GIT_SUBCOMMAND,
 	withItsScripts,
 } from "../extensions/permissions/bash-analysis.ts";
@@ -204,52 +205,265 @@ describe("what bash works a number out of", () => {
 	});
 });
 
-describe("the operands of a copy and of a link, as the program reads them", () => {
-	it("names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar", () => {
-		const cases: [string, string | undefined][] = [
-			["cp a b", "b"],
-			["cp a b c", "c"],
-			["cp -r a b", "b"],
-			["cp -t dir a b", "dir"],
-			["cp --target-directory=dir a", "dir"],
-			["cp -L a b", "b"],
-			["cp -RL a b", "b"],
-			["cp -rH a b c", "c"],
-			["cp --dereference a b", "b"],
-			["cp -Lt dir a", "dir"],
-			["cp -- -a b", "b"],
-			["cp a", undefined],
-			["cp -t d1 -t d2 a", undefined],
-			["cp --backup a b", undefined],
-			["cp -b a b", undefined],
-			["cp --deref a b", undefined],
-			["cp -S .bak a b", undefined],
-			["mv a b", undefined],
-			["env cp a b", undefined],
-			["/bin/cp a b", undefined],
+describe("the operands of a copy, a move and a link, as the program reads them", () => {
+	/** The roles of a line whose words are handed to the program as they are written, no pattern among them. */
+	const read = (line: string, links = line.startsWith("ln ")) => {
+		const written = line.split(" ");
+		return transferRead(written, written, () => false, links);
+	};
+	const star = (word: string): boolean => word.includes("*");
+
+	it("says which operand a cp, an mv or an ln writes, by the grammar of the program: the last one, the directory -t names, or the directory an ln given one operand alone runs in", () => {
+		const cases: [string, string[], string, boolean][] = [
+			["cp a b", ["a"], "b", false],
+			["cp a b c", ["a", "b"], "c", false],
+			["cp -r a b", ["a"], "b", false],
+			["cp -t dir a b", ["a", "b"], "dir", true],
+			["cp --target-directory=dir a", ["a"], "dir", true],
+			["cp -L a b", ["a"], "b", false],
+			["cp -RL a b", ["a"], "b", false],
+			["cp -rH a b c", ["a", "b"], "c", false],
+			["cp --dereference a b", ["a"], "b", false],
+			["cp -Lt dir a", ["a"], "dir", true],
+			["cp -- -a b", ["-a"], "b", false],
+			["cp a b -T", ["a"], "b", false],
+			// An option outside the grammar of an edit mode, which the program takes: a flag, a beginning of its name.
+			["cp --backup a b", ["a"], "b", false],
+			["cp --backup=numbered a b", ["a"], "b", false],
+			["cp -b a b", ["a"], "b", false],
+			["cp --deref a b", ["a"], "b", false],
+			["cp -l a b", ["a"], "b", false],
+			// An option with a value of its own, wherever it stands: the value is no operand.
+			["cp -S .bak a b", ["a"], "b", false],
+			["cp a b -S .bak", ["a"], "b", false],
+			["cp a b -S.bak", ["a"], "b", false],
+			["cp --suffix .bak a b", ["a"], "b", false],
+			["cp a b --suf .bak", ["a"], "b", false],
+			["cp a b --su=.bak", ["a"], "b", false],
+			["cp --sparse always a b", ["a"], "b", false],
+			["cp --no-p mode a b", ["a"], "b", false],
+			["cp a --target dir", ["a"], "dir", true],
+			["mv a b", ["a"], "b", false],
+			["mv -t dir a", ["a"], "dir", true],
+			["mv --backup=numbered a b", ["a"], "b", false],
+			["mv a b -S .bak", ["a"], "b", false],
+			["mv --exchange a b", ["a"], "b", false],
+			["ln -s a b", ["a"], "b", false],
+			["ln a", ["a"], ".", true],
+			["ln -sf a", ["a"], ".", true],
+			["ln -sfn a b", ["a"], "b", false],
+			["ln -st dir a b", ["a", "b"], "dir", true],
+			["ln -s a -t dir", ["a"], "dir", true],
+			["ln --symbolic --target-directory=dir a", ["a"], "dir", true],
+			["ln -S .bak -s a b", ["a"], "b", false],
+			["ln -s -- -a b", ["-a"], "b", false],
+			["ln -s a b --suffix .bak", ["a"], "b", false],
+			["ln -sb a b --su .bak", ["a"], "b", false],
+			["ln -s a b -S.bak", ["a"], "b", false],
+			["ln -s a b --suf=.bak", ["a"], "b", false],
 		];
-		for (const [line, destination] of cases) assert.equal(copyDestination(line.split(" ")), destination, line);
+		for (const [line, sources, destination, into] of cases) {
+			const found = read(line);
+			assert.deepEqual([found?.told, found?.roles?.sources, found?.roles?.destination, found?.roles?.into], [true, sources, destination, into], line);
+		}
+		// The options are kept as the program names them.
+		assert.deepEqual([...(read("cp --rec --no-target a b")?.roles?.flags ?? [])], ["--recursive", "--no-target-directory"]);
+		assert.deepEqual([...(read("ln -sr a b")?.roles?.flags ?? [])], ["-s", "-r"]);
+	});
+
+	it("does not tell which operand is written where the words are not the ones the program is handed, in that order: every word that may be an operand is then one", () => {
+		const unread: [string, string[]][] = [
+			// The program refuses the line: one operand, two directories to write into.
+			["cp a", ["a"]],
+			["cp -t d1 -t d2 a", ["d1", "d2", "a"]],
+			// An option the program does not take, a beginning that names several, a value that looks like an option.
+			["cp --frobnicate a b", ["a", "b"]],
+			["cp --s a b", ["a", "b"]],
+			["cp --no a b", ["a", "b"]],
+			["cp -t -x a", ["a"]],
+			["cp --suffix --su a b", ["a", "b"]],
+			["ln -s a b --backup=x --ver", ["a", "b", "x"]],
+			// A destination bash expands may be no word at all: the operand in front of it is then the one written.
+			["cp a b $x", ["a", "b", "$x"]],
+			["cp a b $", ["a", "b", "$"]],
+			["cp -t $d a b", ["$d", "a", "b"]],
+			["ln -s a b `x`", ["a", "b", "`x`"]],
+			["ln -s $t", ["$t"]],
+			// Another program in front of it, or the program by a path: what it is handed is not read here.
+			["env cp a b", ["a", "b"]],
+			["/bin/cp a b", ["a", "b"]],
+			["X=1 cp a b", ["a", "b"]],
+			["sudo ln -s a b", ["a", "b"]],
+			["xargs mv -t dir", ["dir"]],
+		];
+		for (const [line, operands] of unread) {
+			const found = read(line, / ln /.test(` ${line}`));
+			assert.deepEqual([found?.told, found?.roles, found?.operands], [false, undefined, operands], line);
+		}
+		// A word bash expands in front of a destination written in full: the roles are the ones the line shows, and are not told: what the word gives may be an option.
+		const shown: [string, string[], string][] = [
+			["cp $f b", ["$f"], "b"],
+			["cp $ a b", ["$", "a"], "b"],
+			["cp ${o} dir a", ["${o}", "dir"], "a"],
+			["cp -t dir a $x", ["a", "$x"], "dir"],
+			["mv $f dir/", ["$f"], "dir/"],
+			["ln -s $target link", ["$target"], "link"],
+			["cp -S $suffix a b", ["a"], "b"],
+		];
+		for (const [line, sources, destination] of shown) {
+			const found = read(line);
+			assert.deepEqual([found?.told, found?.roles?.sources, found?.roles?.destination], [false, sources, destination], line);
+		}
+		// The reserved words bash reads in front of a command leave it the command of the segment.
+		for (const line of ["if cp a b", "! mv a b", "while ! ln -s a b", "then cp a b", "{ cp a b"]) assert.equal(read(line, line.includes(" ln "))?.told, true, line);
+		// A pattern for the destination, for the directory `-t` names or for the value of any option: bash hands its names in an order that is not read here.
+		const patterns: [string, string][] = [
+			["cp a b*", "cp a b1 b2"],
+			["cp b*", "cp b1 b2"],
+			["cp b* -T", "cp b1 b2 -T"],
+			["cp -t d* a", "cp -t d1 d2 a"],
+			["cp --target-directory d* a", "cp --target-directory d1 d2 a"],
+			["cp a b -S x*", "cp a b -S x1 x2"],
+			["ln -s a b*", "ln -s a b1 b2"],
+			["mv b*", "mv b1 b2"],
+		];
+		for (const [written, passed] of patterns) {
+			const found = transferRead(written.split(" "), passed.split(" "), star, written.startsWith("ln"));
+			assert.deepEqual([found?.told, found?.roles], [false, undefined], written);
+		}
+		// A pattern for what is copied, in front of a destination written in full, is the names it stands for.
+		assert.deepEqual(transferRead("cp a* b".split(" "), "cp a1 a2 b".split(" "), star, false)?.roles?.sources, ["a1", "a2"]);
+		assert.deepEqual(transferRead("cp -t d a*".split(" "), "cp -t d a1 a2".split(" "), star, false)?.roles?.destination, "d");
+		assert.deepEqual(transferRead("ln -s a* b".split(" "), "ln -s a1 a2 b".split(" "), star, true)?.roles?.destination, "b");
+		// A name a pattern stands for that is an option, wherever bash puts it.
+		for (const passed of ["cp -t a b", "cp a -t b", "cp a b --backup"]) assert.equal(transferRead("cp * b".split(" "), passed.split(" "), star, false)?.roles, undefined, passed);
+		assert.deepEqual(transferRead("cp * b".split(" "), "cp a1 a2 b".split(" "), star, false)?.roles?.sources, ["a1", "a2"]);
+		assert.deepEqual(transferRead("cp -f * b".split(" "), "cp -f a1 a2 b".split(" "), star, false)?.roles?.sources, ["a1", "a2"]);
+		// Words bash passes that cannot be listed, and a program the caller knows to read its words otherwise.
+		for (const found of [transferRead("cp a b".split(" "), undefined, star, false), transferRead("cp a b".split(" "), "cp a b".split(" "), star, false, false)]) assert.deepEqual([found?.told, found?.roles, found?.operands], [false, undefined, ["a", "b"]]);
+		// A segment that runs none of the three.
+		for (const line of ["cat a b", "docker cp a b", "git mv a b", "echo x"]) assert.equal(read(line, false), undefined, line);
+		assert.equal(read("cp -s a b", true), undefined);
+	});
+
+	it("says whether the program may take a folder with everything it holds: mv, a cp told to go into folders, and one a word that is not read may tell to", () => {
+		const cases: [string, boolean][] = [
+			["mv a b", true],
+			["cp a b", false],
+			["cp -r a b", true],
+			["cp -R a b", true],
+			["cp -a a b", true],
+			["cp -pa a b", true],
+			["cp --rec a b", true],
+			["cp --archive a b", true],
+			["cp --backup a b", false],
+			["cp -t d a", false],
+			["ln -s a b", false],
+			// Not read by the grammar: a word that may be the option counts, and so does a word bash expands.
+			["env cp a b", false],
+			["env cp -r a b", true],
+			["env cp --frobnicate --rec a b", true],
+			["env cp --arch=x a b", true],
+			["cp a b $x", true],
+			["cp $f b", true],
+			["cp --frobnicate a b", false],
+			["env mv a b", true],
+		];
+		for (const [line, trees] of cases) assert.equal(read(line)?.trees, trees, line);
+		assert.equal(transferRead("cp a b".split(" "), undefined, star, false)?.trees, true);
+	});
+
+	it("says of a cp whether it only reads what it copies from: one of the grammar of the file commands, told or not to follow links", () => {
+		const cases: [string, boolean][] = [
+			["cp a b", true],
+			["cp -r a b c", true],
+			["cp -t dir a b", true],
+			["cp -L a b", true],
+			["cp -RL a b", true],
+			["cp -rH a b c", true],
+			["cp --dereference a b", true],
+			["cp --backup a b", false],
+			["cp -b a b", false],
+			["cp --deref a b", false],
+			["cp -S .bak a b", false],
+			["cp -l a b", false],
+			["cp -s a b", false],
+			["mv a b", false],
+			["env cp a b", false],
+			["/bin/cp a b", false],
+		];
+		for (const [line, reads] of cases) assert.equal(onlyReadsWhatItCopies(line.split(" ")), reads, line);
 		// The grammar of the file commands itself holds no option that follows a link.
-		assert.equal(transferRoles(["cp", "-L", "a", "b"]), undefined);
 		assert.equal(isFileCommand(["cp", "-L", "a", "b"]), false);
 	});
 
-	it("reads the operands of an ln, the directory it is told to make its links in, and what kind of link it makes", () => {
-		const cases: [string, ReturnType<typeof linkOperands>][] = [
-			["ln -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
-			["ln a", { operands: ["a"], directory: undefined, symbolic: false, relative: false }],
-			["ln -sf a", { operands: ["a"], directory: undefined, symbolic: true, relative: false }],
-			["ln -sfn a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
-			["ln -st dir a b", { operands: ["a", "b"], directory: "dir", symbolic: true, relative: false }],
-			["ln -s a -t dir", { operands: ["a"], directory: "dir", symbolic: true, relative: false }],
-			["ln --symbolic --target-directory=dir a", { operands: ["a"], directory: "dir", symbolic: true, relative: false }],
-			["ln -sr a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: true }],
-			["ln -S .bak -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
-			["ln -s -- -a b", { operands: ["-a", "b"], directory: undefined, symbolic: true, relative: false }],
-			["sudo ln -s a b", { operands: ["a", "b"], directory: undefined, symbolic: true, relative: false }],
-			["cp -s a b", undefined],
+	it("names the texts an ln makes its symbolic links hold, and the folders a link may be made in: the last operand and the folder it stands in, or the directory -t names", () => {
+		const cases: [string, ReturnType<typeof linkTargets>][] = [
+			["ln -s a b", { targets: ["a"], folders: ["b", "."] }],
+			["ln -s a dir/b", { targets: ["a"], folders: ["dir/b", "dir"] }],
+			["ln -s a /b", { targets: ["a"], folders: ["/b", "/"] }],
+			["ln -sf a b c/", { targets: ["a", "b"], folders: ["c/", "."] }],
+			["ln -st dir a b", { targets: ["a", "b"], folders: ["dir"] }],
+			["ln -s a", { targets: ["a"], folders: ["."] }],
+			["ln --symbolic a b", { targets: ["a"], folders: ["b", "."] }],
+			// The slashes that end a path are no name of its own: the folder is the one its last name stands in.
+			["ln -s a b///", { targets: ["a"], folders: ["b///", "."] }],
+			["ln -s a x//y//", { targets: ["a"], folders: ["x//y//", "x/"] }],
+			["ln -s a x/y/", { targets: ["a"], folders: ["x/y/", "x"] }],
+			// A path made of slashes alone is the root, and the folder it stands in is the root.
+			["ln -s a ////", { targets: ["a"], folders: ["////", "/"] }],
+			["ln -s a /", { targets: ["a"], folders: ["/", "/"] }],
+			// A hard link and a link whose text ln works out by itself hold no text of the line.
+			["ln a b", undefined],
+			["ln -sr a b", undefined],
+			["ln --symbolic --relative a b", undefined],
+			["ln -s --rel a b", undefined],
 		];
-		for (const [line, read] of cases) assert.deepEqual(linkOperands(line.split(" ")), read, line);
+		for (const [line, made] of cases) assert.deepEqual(linkTargets(read(line)), made, line);
+		assert.equal(linkTargets(read("cp -s a b", false)), undefined);
+		assert.equal(linkTargets(undefined), undefined);
+	});
+
+	it("finds the folder a link stands in in a time that grows as its name does: a run of slashes is read once", () => {
+		/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
+		const cost = (line: string): number => {
+			const link = read(line);
+			const started = used();
+			for (let round = 0; round < 3; round++) linkTargets(link);
+			return (used() - started) / 3;
+		};
+		for (const operand of [(size: number) => `${"/".repeat(size)}x`, (size: number) => `x${"/".repeat(size)}`, (size: number) => "/".repeat(size), (size: number) => `${"d/".repeat(size / 2)}x`]) {
+			const small = cost(`ln -s a ${operand(20_000)}`);
+			const large = cost(`ln -s a ${operand(80_000)}`);
+			assert.ok(large < small * 8 + 50, `${operand(4)}…: ${small.toFixed(1)} ms for 20 000 characters, ${large.toFixed(1)} ms for 80 000`);
+		}
+	});
+
+	it("takes every operand of an ln whose roles are not read for a text, and for the folders a link may be made in the operands that may be the last it is handed", () => {
+		// A word bash expands behind the last operand may be no word: that operand is then the link, or the folder of the links.
+		assert.deepEqual(linkTargets(read("ln -s a d/b $x")), { targets: ["a", "d/b", "$x"], folders: [".", "d/b", "d"] });
+		assert.deepEqual(linkTargets(read("ln -s a d/b $x $y")), { targets: ["a", "d/b", "$x", "$y"], folders: [".", "d/b", "d"] });
+		// Whether it makes symbolic links is not read either.
+		assert.deepEqual(linkTargets(read("sudo ln a b", true)), { targets: ["a", "b"], folders: [".", "b"] });
+		// A pattern for the link: each name bash makes of the patterns of the line may be the last it hands.
+		const names = (written: string, passed: string) => transferRead(written.split(" "), passed.split(" "), star, true);
+		assert.deepEqual(names("ln -s a d/*", "ln -s a d/x d/y")?.last, ["d/x", "d/y"]);
+		assert.deepEqual(linkTargets(names("ln -s a d/*", "ln -s a d/x d/y")), { targets: ["a", "d/x", "d/y"], folders: [".", "d/x", "d/y", "d"] });
+		assert.deepEqual(names("ln -s -t d* a", "ln -s -t d1 d2 a")?.last, ["d1", "d2"]);
+		// The work on such a line grows with its operands, not with their pairs: beyond so many names, the folders are not listed.
+		const many = Array.from({ length: 40 }, (_, index) => `d/f${index}`);
+		const made = names("ln -s a d/*", `ln -s a ${many.join(" ")}`);
+		assert.equal(made?.last.length, 40);
+		assert.deepEqual(linkTargets(made)?.folders, [".", ...many.slice(0, MOST_LAST_OPERANDS_OF_A_LINK), "d"]);
+		// Where the roles are read, the last operand is their destination.
+		assert.deepEqual([read("ln -s a b")?.last, read("cp -t d a b", false)?.last, read("ln -s $target dir/link")?.last, read("cp a b $x", false)?.last, read("cp $x", false)?.last], [["b"], ["d"], ["dir/link"], ["b"], []]);
+		// A text bash expands, in front of a link written in full: the roles the line shows.
+		assert.deepEqual(linkTargets(read("ln -s $target dir/link")), { targets: ["$target"], folders: ["dir/link", "dir"] });
 	});
 });
 
@@ -475,7 +689,7 @@ describe("an option whose value is optional never swallows the next word", () =>
 	// The word behind such an option is still read as what it is: the directory to write into, and `f` the one source.
 	for (const command of ["cp --preserve -tout f", "cp --reflink -tout f", "cp --update -tout f", "mv --update -tout f"]) {
 		it(`reads the directory to write into behind it: ${command}`, () => {
-			const roles = transferRoles(words(command));
+			const roles = transferRead(words(command), words(command), () => false, false)?.roles;
 			assert.deepEqual([roles?.sources, roles?.destination], [["f"], "out"]);
 		});
 	}

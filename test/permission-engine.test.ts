@@ -1895,18 +1895,20 @@ describe("the programs a session starts by name", () => {
 		assert.equal(action("plan", bash("which ls"), env), "allow");
 	});
 
-	it("asks about a line that may start such a program where the words that name what it starts cannot be told: behind a program this does not know, a builtin the line turns off, a pattern in the place of a command", () => {
+	it("asks about a line that may start such a program where the words that name what it starts cannot be told: behind a program this does not know, a pattern in the place of a command", () => {
 		const { env, workspace, tools } = started();
 		// A file the pattern stands for, in the directory the line runs in.
 		writeFileSync(path.join(workspace, "cat"), "no program\n");
-		const lines = ["chronic cat README.md", "faketime 2020-01-01 cat README.md", "enable -n echo; echo hi", "ca[t] README.md", "cd src && ca[t] ../README.md"];
-		for (const line of lines) assert.equal(action("auto", bash(line), env), "classify", line);
+		const lines = ["chronic cat README.md", "faketime 2020-01-01 cat README.md", "chronic echo hi", "ca[t] README.md", "cd src && ca[t] ../README.md"];
+		for (const line of [...lines, "enable -n echo; echo hi"]) assert.equal(action("auto", bash(line), env), "classify", line);
 		for (const name of ["cat", "echo"]) executable(path.join(tools, name));
 		for (const line of lines) {
 			assert.equal(action("auto", bash(line), env), "ask", line);
 			assert.match(reasonOf("auto", bash(line), env), MAYBE_BY_ITS_NAME, line);
 			assert.equal(action("plan", bash(line), env), "deny", line);
 		}
+		// A builtin the line turns off is a name like any other: the line starts the file the PATH holds under it.
+		assert.equal(reasonOf("auto", bash("enable -n echo; echo hi"), env), `Starts a program of the workspace by its name (echo is ${tools}/echo)`);
 		assert.deepEqual(decide("auto", bash("chronic cat README.md"), {}, NO_RULES, env), {
 			action: "ask",
 			reason: `May start a program of the workspace by its name (cat is ${tools}/cat)`,
@@ -2485,9 +2487,9 @@ describe("the programs a session starts by name", () => {
 		}
 		// A tree copied from a place: every file it holds is read where it is.
 		for (const line of ["cp -r tools dist/", "cp -r launch dist/", "cp -a ext dist/ext"]) assert.equal(reasonOf("acceptEdits", bash(line), given), "file command inside the workspace (acceptEdits mode)", line);
-		// A pattern that stands for the last name as well: that one is written.
+		// A pattern that stands for the name written as well: which of its names that is, is not told, and each may be.
 		writeFileSync(path.join(workspace, "tools/second"), "x\n");
-		assert.equal(reasonOf("auto", bash("cp tools/*"), given), `May change a folder of the PATH, where the session finds the programs it starts by name (${path.join(workspace, "tools/second")})`);
+		assert.match(reasonOf("auto", bash("cp tools/*"), given), OF_THE_PATH);
 		assert.equal(action("acceptEdits", bash("cp tools/* dist/"), given), "allow");
 		// Behind a command that may have made a name, which of the names is written is not known.
 		assert.equal(action("auto", bash("deploy && cp tools/* dist/"), given), "ask");
@@ -2499,6 +2501,168 @@ describe("the programs a session starts by name", () => {
 		// A cp that is a program of the project is no program of the tables: what it is handed may be changed, whatever rule allows the line.
 		executable(path.join(workspace, "tools/cp"));
 		assert.match(reasonOf("auto", bash("cp tools/old dist/copy"), given, ruleSet({ allow: ["bash(cp tools/old dist/copy)"] })), OF_THE_PATH);
+	});
+
+	it("takes every operand of a copy or a link for one it may write where which one is written cannot be told: a word bash expands, an option's value that takes the place of an operand", () => {
+		const { given, workspace, CHECKS } = dependedOn();
+		for (const { place, reason } of CHECKS) {
+			const changed = `May change ${reason} (${path.join(workspace, place)})`;
+			const lines = [
+				// An expansion that may give no word, several, or an option: the place may be the last operand after all.
+				`cp dist/keep.txt ${place} $(true)`,
+				`cp dist/keep.txt ${place} $x`,
+				`cp dist/keep.txt ${place} \${x}`,
+				`cp dist/keep.txt ${place} "$@"`,
+				`cp dist/keep.txt ${place} "\${a[@]}"`,
+				`cp dist/keep.txt ${place} \`true\``,
+				`set --; cp dist/keep.txt ${place} "$@"`,
+				`ln -sf ../dist/keep.txt ${place} $(true)`,
+				`ln -sf ../dist/keep.txt ${place} "$x"`,
+				// The value of an option of ln, which is no operand: the place is the last one.
+				`ln -sf ../dist/keep.txt ${place} --suffix .bak`,
+				`ln -sbf ../dist/keep.txt ${place} --su .bak`,
+				`ln -sf ../dist/keep.txt ${place} -S .bak`,
+				`ln -sf ../dist/keep.txt ${place} --suffix=.bak`,
+			];
+			for (const line of lines) {
+				assert.equal(action("auto", bash(line), given), "ask", line);
+				assert.equal(reasonOf("auto", bash(line), given), changed, line);
+				assert.equal(action("plan", bash(line), given), "deny", line);
+			}
+			// A word that may be the option that names the directory written into. A configuration a program reads is kept as a file: what is written beside it changes nothing of it.
+			const folder = path.dirname(place);
+			for (const line of reason.startsWith("the configuration git reads") ? [] : [`o=-t; cp "$o" ${folder} dist/keep.txt`, `cp "\${o}" ${folder} dist/keep.txt`, `cp $o ${folder} dist/keep.txt`]) {
+				assert.equal(reasonOf("auto", bash(line), given), `May change ${reason} (${path.join(workspace, folder)})`, line);
+			}
+			// With POSIXLY_CORRECT in its environment the program takes every word behind its first operand for an operand: the folder named last is then the one written into.
+			const posix = `cp dist/keep.txt -t dist ${folder}`;
+			assert.equal(reasonOf("acceptEdits", bash(posix), given), "file command inside the workspace (acceptEdits mode)", posix);
+			// The folder a configuration file stands in is no kept place itself: a copy that may put something in its place is asked about as that.
+			const intoTheFolder = reason.startsWith("the configuration git reads")
+				? `May put something else in the place of the configuration git reads, or of a folder or a link on the way to it (${path.join(workspace, folder)})`
+				: `May change ${reason} (${path.join(workspace, folder)})`;
+			for (const line of [`export POSIXLY_CORRECT=1; ${posix}`, `POSIXLY_CORRECT=1; export POSIXLY_CORRECT; ${posix}`, `declare -x POSIXLY_CORRECT=y && ${posix}`]) {
+				assert.equal(reasonOf("auto", bash(line), given), intoTheFolder, line);
+			}
+			// In the environment alone, the line stays a copy the file commands read: nothing of it stands in the place of the configuration file.
+			assert.equal(
+				reasonOf("auto", bash(posix), { ...given, environment: { POSIXLY_CORRECT: "1" } }),
+				reason.startsWith("the configuration git reads") ? "file command inside the workspace (auto mode)" : intoTheFolder,
+				posix,
+			);
+			// The same words without the expansion: the place is copied from, or the text of the link, and read.
+			for (const line of [`cp ${place} dist/copy`, `ln -s ../${place} dist/alias --suffix .bak`, `ln -s ../${place} dist/alias -S .bak`, `ln -sb --suf=.bak ../${place} dist/alias`]) {
+				assert.doesNotMatch(reasonOf("auto", bash(line), given), /^May change/, line);
+			}
+		}
+	});
+
+	it("takes every name a pattern stands for as one a copy or a link may write, where the destination is one of them: bash hands them in the order of the locale, which is not the order they are listed in", () => {
+		// A folder of the PATH and a folder beside it that the same pattern names: whichever of the two the PATH holds, the copy may land in it.
+		for (const kept of ["tools", "zools"]) {
+			const { env, workspace, machine } = started();
+			mkdirSync(path.join(workspace, "zools"));
+			mkdirSync(path.join(workspace, "dist"));
+			writeFileSync(path.join(workspace, "dist/keep.txt"), "x\n");
+			const given: EngineEnv = { ...env, searchPath: { entries: [path.join(workspace, kept), machine] } };
+			const lines = ["cp dist/keep.txt ./?ools", "cp -r dist ./?ools", "cp -- dist/keep.txt ./?ools", "cp dist/keep.txt ./?ools/", "ln -s ../dist/keep.txt ./?ools", "cp -t ./?ools dist/keep.txt", "cp -rt ./?ools dist", "ln -st ./?ools ../dist/keep.txt"];
+			for (const line of lines) {
+				for (const mode of ["acceptEdits", "auto"] as const) assert.equal(action(mode, bash(line), given), "ask", `${kept} kept, ${mode}: ${line}`);
+				assert.match(reasonOf("auto", bash(line), given), OF_THE_PATH, `${kept} kept: ${line}`);
+				assert.equal(action("plan", bash(line), given), "deny", `${kept} kept: ${line}`);
+			}
+			// The pattern alone, with an option behind it or in front: the last name it stands for is written, whichever that is.
+			writeFileSync(path.join(workspace, "tools/a"), "x\n");
+			writeFileSync(path.join(workspace, "zools/a"), "x\n");
+			for (const line of ["cp ./?ools/a", "cp ./?ools/a -T", "cp -T ./?ools/a", "cp -f ./?ools/a"]) assert.match(reasonOf("auto", bash(line), given), OF_THE_PATH, `${kept} kept: ${line}`);
+			// A pattern for what is copied, in front of a destination written in full, names what is read.
+			for (const line of ["cp ./?ools/a dist/", "cp -t dist ./?ools/a", "cp -r ./?ools dist/"]) assert.equal(action("acceptEdits", bash(line), given), "allow", `${kept} kept: ${line}`);
+			// A pattern at the start of a word may stand for an option by the time the line runs: nothing it names is read only.
+			for (const line of ["cp -r * dist/", "cp ?ools/a dist/", "ln -s *ools/a dist/"]) assert.match(reasonOf("auto", bash(line), given), OF_THE_PATH, `${kept} kept: ${line}`);
+		}
+	});
+
+	it("takes every operand of a link or a copy for the entry it may put in the place of a folder, behind a command that may have taken the folder away, where which one is written cannot be told", () => {
+		const { given, swapped } = swappable();
+		swapped([
+			"rm -rf later; ln -sT stash later $(true)",
+			'rm -rf later; ln -sT stash later "$@"',
+			'rm -rf later; ln -s stash later "${a[@]}"',
+			"rm -rf later; ln -sT stash later --suffix .bak",
+			"rm -rf later; ln -sT stash later --suffix=.bak",
+			"rm -rf later; ln -sT stash later -S.bak",
+			"rm -rf later; ln -sT stash later --suf=.bak",
+			"rm -rf later; ln -sbT stash later --su .bak",
+			"rm -rf later; cp -rT stash later $(true)",
+			'rm -rf later; cp -r stash later "$@"',
+			"rm -rf later; cp -rT stash later `true`",
+		]);
+		// The value of an option is no entry the link is made at, nor is what a link whose roles are told is made to.
+		for (const line of ["rm -rf dist; ln -s stash dist --suffix later", "rm -rf dist; ln -s -S later stash dist", "rm -rf dist; ln -s later dist", "rm -rf dist; ln -sT later dist"]) assert.equal(action("auto", bash(line), given), "classify", line);
+		// A copy of the names a pattern stands for, to a destination written in full, puts nothing in the place of what it copies from; a move takes each of them away.
+		for (const line of ["cp -r * ../backup/", "cp -r ./* ../backup/", "rm -rf dist; cp -r ./* ../backup/"]) assert.equal(action("auto", bash(line), given), "classify", line);
+		// A pattern for the destination, and one at the start of a word behind a command that may have made a name, which may be an option by then.
+		swapped(["mv * ../backup/", "rm -rf dist; cp -r stash ./?ater", "rm -rf dist; cp -r stash l*", "rm -rf dist; cp -r * ../backup/"]);
+	});
+
+	it("takes the tree of every operand for one a copy or a move may take, under a rule that denies a file by its name, where which operand is written cannot be told or is not read", () => {
+		const rules = ruleSet({ deny: ["read(**/*.pem)"] });
+		// The tree that holds the file, and a tree beside it the same pattern names: whichever holds it, the copy may read it.
+		for (const holder of ["certs", "xerts"]) {
+			const { env, workspace } = fixture();
+			for (const folder of ["certs", "xerts", "out"]) mkdirSync(path.join(workspace, folder));
+			writeFileSync(path.join(workspace, holder, "server.pem"), "FIXTURE\n");
+			const denied = (line: string) => assert.deepEqual(decide("bypass", bash(line), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*.pem)" }, `${holder}: ${line}`);
+			// Named in full, the tree copied from is read.
+			denied(`cp -r ${holder} out`);
+			// A pattern for both trees: which one is copied into the other is the locale's to say.
+			for (const line of ["cp -r ./?erts", "cp -rT ./?erts", "mv ./?erts"]) denied(line);
+			// A program in front of the copy, a destination bash expands, which may be no word: any operand may be the tree copied from.
+			for (const line of [`env cp -r ${holder} out`, `env cp -r out ${holder}`, `nice mv ${holder} out`, `xargs cp -r out ${holder}`, `cp -r out ${holder} $x`, `cp -r out ${holder} "$@"`, `mv out ${holder} $(true)`, `cp -r -t "$d" ${holder}`]) denied(line);
+			// A word bash expands in front of the destination is a tree copied like any other, whatever it gives.
+			for (const line of [`cp "$f" ${holder} out`, `cp $opts ${holder} out`, `mv "$f" ${holder} out`]) denied(line);
+			// An option outside the grammar of an edit mode, which the program takes: the tree copied from is read as it is named.
+			for (const line of [`cp -r --backup ${holder} out`, `cp -rb ${holder} out`, `cp -r --backup=numbered ${holder} out`, `cp -a --remove-destination ${holder} out`, `mv --backup ${holder} out`]) denied(line);
+			// A destination that is no folder as the files stand may be one by the time the copy runs: every tree in front of it is taken.
+			for (const line of [`cp -r out ${holder} later`, `mv out ${holder} later`]) denied(line);
+			// Where the operand written is told, the tree written into is not read.
+			for (const line of [`cp -r out ${holder}`, `cp -r --backup out ${holder}`, `cp src/app.ts ${holder}/`, `mv out ${holder}/`]) assert.equal(action("bypass", bash(line), env, rules), "allow", `${holder}: ${line}`);
+			// A copy that is told to take no tree, and names none by an option this cannot read, reads no folder.
+			for (const line of [`env cp src/app.ts ${holder}/`, `cp --backup src/app.ts ${holder}/`]) assert.equal(action("bypass", bash(line), env, rules), "allow", `${holder}: ${line}`);
+			// What a word bash expands hides is not read, here as for any path: the roles are the ones the line shows, and the folder written into is not walked.
+			for (const line of [`cp "$f" ${holder}/`, `cp -r "$src" ${holder}`, `mv "$f" ${holder}/`, `cp -r "$tmp"/. ${holder}`, `for f in src/*.ts; do cp "$f" ${holder}/; done`]) assert.equal(action("bypass", bash(line), env, rules), "allow", `${holder}: ${line}`);
+		}
+	});
+
+	it("takes a name a pattern stands for that starts with a dash for an option whose place among the words is the locale's to say: no operand of such a copy is told", () => {
+		const rules = ruleSet({ deny: ["read(**/*.pem)"] });
+		const { env, workspace } = fixture();
+		// A file named as the option that says where to copy to, and the folder a listing by bytes puts right behind it.
+		for (const folder of ["0keys", "out"]) mkdirSync(path.join(workspace, folder));
+		writeFileSync(path.join(workspace, "0keys/server.pem"), "FIXTURE\n");
+		assert.equal(action("bypass", bash("cp -r src out ../backup"), env, rules), "allow");
+		writeFileSync(path.join(workspace, "-t"), "x\n");
+		assert.deepEqual(decide("bypass", bash("cp -r * ../backup"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*.pem)" });
+	});
+
+	it("takes the files of a tree a copy outside the grammar of the file commands takes for read where they are: none of them is a place the line may change", () => {
+		const { env, workspace } = fixture();
+		mkdirSync(path.join(workspace, "docs"));
+		writeFileSync(path.join(workspace, "docs/AGENTS.md"), "x\n");
+		const given: EngineEnv = { ...env, protectedPaths: [...env.protectedPaths, "**/AGENTS.md"] };
+		for (const line of ["cp -r --backup docs out", "cp -rb docs out", "env cp -r docs out"]) assert.equal(action("auto", bash(line), given), "classify", `${line} [${reasonOf("auto", bash(line), given)}]`);
+		// The same tree written to: the file it brings is one the line writes.
+		assert.match(reasonOf("auto", bash("cp -r docs out"), given), /^May change the agent's own configuration \(.*\/out\/AGENTS\.md\)$/);
+	});
+
+	it("does not list the folders a link may be made in beyond a bound: a pattern for the place an ln writes that stands for more names is one whose names cannot be listed", () => {
+		const { env, workspace } = fixture();
+		const rules = ruleSet({ deny: ["read(vault/**)"] });
+		const UNLISTED = "May reach a file that rule read(vault/**) denies: the names a pattern of the line stands for cannot be listed";
+		for (let index = 0; index < 16; index++) mkdirSync(path.join(workspace, `d${String(index).padStart(2, "0")}`));
+		assert.equal(action("bypass", bash("ln -s ../x ./d*"), env, rules), "allow");
+		mkdirSync(path.join(workspace, "d16"));
+		assert.deepEqual(decide("bypass", bash("ln -s ../x ./d*"), {}, rules, env), { action: "ask", reason: UNLISTED });
 	});
 
 	/** A project whose PATH names a folder of programs under `later`, with another folder of programs to put in its place. */
@@ -2603,5 +2767,158 @@ describe("the programs a session starts by name", () => {
 		mkdirSync(path.join(workspace, "stash/.bin"), { recursive: true });
 		assert.match(reasonOf("auto", bash("cp -RL stash packages"), given), /^May (?:change a folder of the PATH|put another folder in the place of one the session starts programs from)/);
 		assert.match(reasonOf("auto", bash("cp -RLT stash packages"), given), SWAPPED);
+	});
+});
+
+describe("the time a link, a copy or a move is judged in", () => {
+	/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
+	const used = (): number => {
+		if (typeof process.threadCpuUsage !== "function") return performance.now();
+		const time = process.threadCpuUsage();
+		return (time.user + time.system) / 1000;
+	};
+
+	it("grows as the line does: a run of slashes in an operand, operands by the hundred whose roles are not told, each a folder or none, folders by the hundred the line makes and goes to", () => {
+		const { env, workspace } = fixture();
+		// Folders an operand may name: a link may be made in a folder, under the name of each other operand.
+		const FOLDERS = [100, 400, 1_600];
+		for (let index = 0; index < FOLDERS[FOLDERS.length - 1]; index++) mkdirSync(path.join(workspace, `f${index}`));
+		const folders = (size: number): string => Array.from({ length: size }, (_, index) => `f${index}`).join(" ");
+		// Four times the line may take this many times the time, above what the measure itself varies by, in milliseconds.
+		const mostGrowth = 6;
+		const noise = 300;
+		const slashes = (size: number): string => "/".repeat(size);
+		const operands = (size: number): string => Array.from({ length: Math.ceil(size / 8) }, (_, index) => `d${index % 1000}/f${index % 7}`).join(" ");
+		/** Each shape of line with the sizes it is judged at, in characters: a place named costs more than a character of a name. */
+		const RUNS = [10_000, 40_000, 160_000];
+		const OPERANDS = [500, 2_000, 8_000];
+		const shapes: [name: string, sizes: number[], line: (size: number) => string][] = [
+			["a link named behind a run of slashes", RUNS, (size) => `ln -s a ${slashes(size)}x`],
+			["a link named in front of a run of slashes", RUNS, (size) => `ln -s a x${slashes(size)}`],
+			["a link that is a run of slashes", RUNS, (size) => `ln -s a ${slashes(size)}`],
+			["three operands, the last behind a run of slashes", RUNS, (size) => `ln -sf a b ${slashes(size)}x`],
+			["a link whose roles a word bash expands hides, behind a run of slashes", RUNS, (size) => `ln -s a ${slashes(size)}x $x`],
+			["a copy to a name behind a run of slashes", RUNS, (size) => `cp a ${slashes(size)}x`],
+			["a link of many operands whose roles are not read", OPERANDS, (size) => `ln -s ${operands(size)} $x`],
+			["a link of many operands in front of another program", OPERANDS, (size) => `sudo ln -s ${operands(size)} out`],
+			["a copy of many operands whose roles are not read", OPERANDS, (size) => `cp -r ${operands(size)} $x`],
+			["a move of many operands in front of another program", OPERANDS, (size) => `env mv ${operands(size)} out`],
+			["a link of many folders whose roles a word bash expands hides", FOLDERS, (size) => `ln -s ${folders(size)} $x`],
+			["a link of many folders to a place written in full", FOLDERS, (size) => `ln -s ${folders(size)} out`],
+		];
+		// Folders the line makes and goes to, in a project that holds few names: each is looked for among the ones the line makes.
+		const few = fixture().env;
+		const MADE = [25, 100, 400];
+		const inAProjectOfFewNames = "a line that makes many folders and goes to each";
+		shapes.push([inAProjectOfFewNames, MADE, (size) => Array.from({ length: size }, (_, index) => `mkdir -p m${index} && cd m${index}`).join("; ")]);
+		for (const [name, sizes, lineOf] of shapes) {
+			let previous = 0;
+			for (const size of sizes) {
+				const line = lineOf(size);
+				const allowed = noise + mostGrowth * previous;
+				// Judged again, twice at most, while it takes more than what is allowed: the least time counts.
+				let spent = Number.POSITIVE_INFINITY;
+				for (let attempt = 0; attempt < 3 && spent > allowed; attempt++) {
+					const before = used();
+					decide("auto", bash(line), {}, NO_RULES, name === inAProjectOfFewNames ? few : env);
+					spent = Math.min(spent, used() - before);
+				}
+				assert.ok(spent <= allowed, `${name}: ${line.length} characters took ${spent.toFixed(0)} ms, and ${previous.toFixed(0)} ms at a quarter of that size: it grows faster than the line`);
+				previous = spent;
+			}
+		}
+	});
+});
+
+describe("the commands of a line that may change the files", () => {
+	const rules = ruleSet({ deny: ["read(**/.env)", "read(**/*.pem)", "read(**/*.key)", "read(**/*kubeconfig*)"] });
+	const reasonOf = (mode: Mode, line: string, env: EngineEnv): string => decide(mode, bash(line), {}, rules, env).reason;
+	/** An ordinary project, with the instructions of an agent at its top. */
+	function project() {
+		const { env, workspace } = fixture();
+		for (const name of ["Dockerfile", "a.txt", "b.txt", "list.txt", "README.md", "AGENTS.md", "src/util.ts", "docs/a.md"]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), "x\n");
+		}
+		return { env: { ...env, protectedPaths: [...env.protectedPaths, "**/AGENTS.md"] }, workspace };
+	}
+
+	it("are the commands it runs, behind the reserved words bash reads in front of them: the header of a loop, the end of a block and the builtins that bind names, wait or end a loop change nothing, and a line on which nothing can write names no file by a pattern without a match", () => {
+		const { env } = project();
+		// A loop, a job in the background, a function: the commands of such a line do not run in the order they are written in.
+		const lines = [
+			"ls *.pem 2>/dev/null & wait",
+			"ls *.pem 2>/dev/null || echo none; for f in a b; do :; done",
+			"ls *.pem 2>/dev/null; while false; do :; done",
+			"ls -la *.pem 2>/dev/null || echo 'no certs'; for d in */; do echo \"$d\"; done",
+			'ls *.pem *.key 2>/dev/null; for f in src/*.ts; do wc -l "$f"; done',
+			'ls *.pem 2>/dev/null || echo none; for f in src/*.ts; do echo "$f"; done',
+			"ls *.pem 2>/dev/null; until true; do break; done",
+			"ls *.pem 2>/dev/null; while read -r l; do continue; done < list.txt",
+			'ls *.pem 2>/dev/null; while IFS= read -r line; do echo "$line"; done < list.txt',
+			"ls *.pem 2>/dev/null; for ((i = 0; i < 3; i++)); do echo $i; done",
+			"ls *.pem 2>/dev/null; for f in a b; do if true; then :; else false; fi; case x in x) :;; esac; done",
+			"ls *.pem 2>/dev/null; select x in a b; do break; done < /dev/null",
+			"ls *.pem 2>/dev/null; for f in a b; do { :; }; ! true; time true; done",
+			"n=0; ls *.pem 2>/dev/null; for f in src/*.ts; do n=$((n+1)); done",
+			"ls *.pem 2>/dev/null; function g { echo x; return 1; }",
+			"ls *.pem 2>/dev/null; function g { shift; wait; }",
+			"cat d/kubeconfigs/prod.yaml 2>/dev/null; for f in a b; do :; done",
+		];
+		for (const line of lines) {
+			for (const mode of ["bypass", "default", "acceptEdits", "auto"] as const) assert.notEqual(action(mode, bash(line), env, rules), "deny", `${mode}: ${line} [${reasonOf(mode, line, env)}]`);
+			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
+		}
+		// What a program of the tables is handed on such a line, it only reads: a pattern is the names it stands for as the files are.
+		for (const line of ['ls -d */ | while read -r d; do echo "$d"; done', 'ls * | while read -r f; do echo "$f"; done', "du -sh * & wait", "file * | grep -i script & wait"]) {
+			assert.equal(action("auto", bash(line), env, rules), "classify", `${line} [${reasonOf("auto", line, env)}]`);
+			assert.doesNotMatch(reasonOf("default", line, env), /^May change/, line);
+		}
+	});
+
+	it("are still the ones that may write: a command this does not know in the body or in the condition of a loop, a redirection that may stand with a header or a builtin, a read told its descriptor, a search of a folder", () => {
+		const { env, workspace } = project();
+		const refused = (line: string, given: EngineEnv = env) => assert.deepEqual(decide("bypass", bash(line), {}, rules, given), { action: "deny", reason: "Denied by rule read(**/*.pem)" }, line);
+		for (const line of [
+			'ls *.pem 2>/dev/null; for f in a b; do touch "$f"; done',
+			"ls *.pem 2>/dev/null; while make; do :; done",
+			"ls *.pem 2>/dev/null; until ! deploy; do :; done",
+			"ls *.pem 2>/dev/null; for f in a b; do if deploy; then :; fi; done",
+			"ls *.pem 2>/dev/null; for f in a b; do time make; done",
+			"ls *.pem 2>/dev/null; function g { make; }",
+			"tar xf backup.tar & ls *.pem; wait",
+			// A redirection to a file may stand with any command of the line: with a header, a builtin, an assignment.
+			'ls *.pem 2>/dev/null; while read -r l; do :; done < list.txt > out.txt',
+			"ls *.pem 2>/dev/null; for f in a b; do :; done > out.txt",
+			"ls *.pem 2>/dev/null; for f in a b; do : > made.txt; done",
+			"ls *.pem 2>/dev/null; for f in a b; do x=1 > made.txt; done",
+			// A read told which descriptor to read, an option of printf that sets a variable, a search of the folder the line runs in.
+			"ls *.pem 2>/dev/null; while read -u 3 l; do :; done",
+			"ls *.pem 2>/dev/null; while read -ru3 l; do :; done",
+			"ls *.pem 2>/dev/null; for f in a b; do printf -v x '%s' \"$f\"; done",
+			"ls *.pem 2>/dev/null; for f in a b; do rg TODO; done",
+			// A variable set in front of a program of the tables may make it another program.
+			"ls *.pem 2>/dev/null; for f in a b; do LESSOPEN=x wc -l a.txt; done",
+			// Words behind the end of a block are no end of a block.
+			"ls *.pem 2>/dev/null; for f in a b; do :; done; done x",
+		]) {
+			refused(line);
+		}
+		// Where another call sent with this one may write, the names a pattern stands for are not the ones listed now.
+		refused("ls *.pem 2>/dev/null & wait", { ...env, foldersMayAppear: true });
+		// A name of the tables that the PATH leads to a file of the project is a program this does not know.
+		const tools = path.join(workspace, "tools");
+		mkdirSync(tools);
+		writeFileSync(path.join(tools, "wc"), "#!/bin/sh\n");
+		chmodSync(path.join(tools, "wc"), 0o755);
+		const started: EngineEnv = { ...env, searchPath: { entries: [tools] } };
+		for (const line of ['ls *.pem 2>/dev/null; for f in a b; do wc -l "$f"; done', "ls *.pem 2>/dev/null; while wc -l a.txt; do :; done"]) {
+			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
+			refused(line, started);
+		}
+		// The limits that stay: a command that may write, written in front, and the loop that makes the folder a read is written in front of.
+		assert.deepEqual(decide("bypass", bash("npm test && sed -n '/.env/p' Dockerfile"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/.env)" });
+		assert.deepEqual(decide("bypass", bash("until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
+		assert.deepEqual(decide("bypass", bash("for f in a b; do tar xf backup.tar; done; cat d/kubeconfigs/prod.yaml"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
 	});
 });

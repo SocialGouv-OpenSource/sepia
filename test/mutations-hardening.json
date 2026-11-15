@@ -1371,7 +1371,7 @@
 	{
 		"name": "a program told to work elsewhere works here",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tif (directory !== undefined) change(directory);\n",
+		"find": "\t\t\tif (directory !== undefined) change(directory, forms.length > 1 || amongTheOptionsOfGit(words, index));\n",
 		"replace": "",
 		"expect": "resolves a relative path from wherever a program is told to work"
 	},
@@ -2088,9 +2088,12 @@
 	{
 		"name": "a cd to a variable makes the directory unknown",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\thidden = true;\n",
-		"replace": "\t\t\thidden = true;\n\t\t\tunknown = true;\n",
-		"expect": "is left to what the line does not show when a variable names it, as for any path in bypass"
+		"find": "\t\t\thiddenAs ??= NAMED_BY_A_VARIABLE;\n",
+		"replace": "\t\t\thiddenAs ??= NAMED_BY_A_VARIABLE;\n\t\t\tunknown = true;\n",
+		"expect": "is left to what the line does not show when a variable names it, as for any path in bypass",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	},
 	{
 		"name": "cd - leads nowhere",
@@ -2102,16 +2105,22 @@
 	{
 		"name": "a cd does not look in the directories of CDPATH",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t\telse for (const place of places) add(path.join(place, target));\n",
-		"replace": "\t\t\t\t\telse places.length;\n",
-		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
+		"find": "\t\t\t\t\t\t\tfor (const place of places) add(path.join(place, target));\n",
+		"replace": "\t\t\t\t\t\t\tplaces.length;\n",
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	},
 	{
 		"name": "a CDPATH that a variable holds is taken for none",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;\n\t\t\telse {",
-		"replace": "\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) value.length;\n\t\t\telse {",
-		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot"
+		"find": "\t\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;\n\t\t\t\telse {",
+		"replace": "\t\t\t\tif (/[$`]/.test(value) || mayHoldAPattern(value)) value.length;\n\t\t\t\telse {",
+		"expect": "knows where a command runs after `cd -`, `popd` and a cd through CDPATH, and asks where it cannot",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	},
 	{
 		"name": "a name that is not valid text is spelled as it decodes",
@@ -3288,9 +3297,12 @@
 	{
 		"name": "an entry of the search path with a tilde bash cannot name is passed over",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t\tif (places === undefined) unknown = true;\n\t\t\t\t\telse for (const place of places) add(path.join(place, target));",
-		"replace": "\t\t\t\t\tfor (const place of places ?? []) add(path.join(place, target));",
-		"expect": "a tilde in the search path the line sets"
+		"find": "\t\t\t\t\t\tif (places === undefined) unknown = true;\n\t\t\t\t\t\telse {",
+		"replace": "\t\t\t\t\t\tif (places === undefined) searchPath.length;\n\t\t\t\t\t\telse {",
+		"expect": "a tilde in the search path the line sets",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
 	},
 	{
 		"name": "an entry of the search path is joined as written, its tilde with it",
@@ -5029,8 +5041,8 @@
 	{
 		"name": "a test between double brackets may have made a file",
 		"file": "extensions/permissions/engine.ts",
-		"find": "changes: !(known && !descends) && !analysis.conditions[index] };",
-		"replace": "changes: !(known && !descends) };",
+		"find": "\t\t\tif (analysis.conditions[index]) return true;\n",
+		"replace": "",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5079,7 +5091,7 @@
 	{
 		"name": "a tree brings nothing below the entry a copy writes",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (takesTrees && source !== undefined && isDirectory(source)) {",
+		"find": "if (transfer.trees && source !== undefined && isDirectory(source)) {",
 		"replace": "if (false) {",
 		"expect": "is held to the rules as each file written by name would be",
 		"tests": [
@@ -5088,9 +5100,9 @@
 	},
 	{
 		"name": "mv brings no tree below the entry it writes",
-		"file": "extensions/permissions/engine.ts",
-		"find": "const takesTrees = run[0] === \"mv\" || [\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag));",
-		"replace": "const takesTrees = [\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag));",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const trees = program === \"mv\" || (program === \"cp\" && (expanded || ",
+		"replace": "const trees = (program !== \"ln\" && (expanded || ",
 		"expect": "is held to the rules as each file written by name would be",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5098,9 +5110,9 @@
 	},
 	{
 		"name": "cp goes into folders under one spelling of the option only",
-		"file": "extensions/permissions/engine.ts",
-		"find": "[\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => parsed.flags.has(flag))",
-		"replace": "[\"-r\"].some((flag) => parsed.flags.has(flag))",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(expanded || [\"-r\", \"-R\", \"-a\", \"--recursive\", \"--archive\"].some((flag) => flags.has(flag)))",
+		"replace": "(expanded || [\"-r\"].some((flag) => flags.has(flag)))",
 		"expect": "is held to the rules as each file written by name would be",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8269,8 +8281,8 @@
 	{
 		"name": "the directory -t names is no part of what mv and cp are read to do",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (directories.length === 1 && parsed.operands.length > 0) return",
-		"replace": "if (directories.length === 9 && parsed.operands.length > 0) return",
+		"find": "if (directories.length === 1 && operands.length > 0) return withRoles(operands, directories[0], true);",
+		"replace": "if (directories.length === 9 && operands.length > 0) return withRoles(operands, directories[0], true);",
 		"expect": "reads the directory `-t` names as the one mv and cp write into",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8279,7 +8291,7 @@
 	{
 		"name": "the last operand is the destination where the grammar does not read the words",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst all = everywhere(operands);\n\treturn { sources: all, destination: all };",
+		"find": "\tconst all = everywhere(operands);\n\treturn { sources: roles === undefined ? all : everywhere(roles.sources), destination: all };",
 		"replace": "\treturn { sources: everywhere(operands.slice(0, -1)), destination: everywhere(operands.slice(-1)) };",
 		"expect": "takes every operand for a place to take from and a place to write to",
 		"tests": [
@@ -8359,8 +8371,8 @@
 	{
 		"name": "a link ln works out by itself is read from the folder of the link",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (!symbolic || relative || operands.length === 0) return undefined;",
-		"replace": "if (!symbolic || operands.length === 0) return undefined;",
+		"find": "if (!(flags.has(\"-s\") || flags.has(\"--symbolic\")) || flags.has(\"-r\") || flags.has(\"--relative\")) return undefined;",
+		"replace": "if (!(flags.has(\"-s\") || flags.has(\"--symbolic\"))) return undefined;",
 		"expect": "reads the target of a symbolic link from the folder of the link",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8369,8 +8381,8 @@
 	{
 		"name": "the folder -t names is no folder a link is made in",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (arg[letter] === \"t\") directory = value;\n",
-		"replace": "",
+		"find": "folders: into ? [destination] : [destination, folderOf(destination)] };",
+		"replace": "folders: into ? [folderOf(destination)] : [destination, folderOf(destination)] };",
 		"expect": "reads the target of a symbolic link from the folder of the link",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -9785,16 +9797,22 @@
 	{
 		"name": "a folder above one of the PATH is moved away unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...(transfer !== undefined && transferCommand(judged)?.[0] === \"mv\" ? [...transfer.sources, ...entries.sources] : []),\n",
+		"find": "\t\t\t\t...(transfer !== undefined && moved?.program === \"mv\" ? [...transfer.sources, ...entries.sources] : []),\n",
 		"replace": "",
-		"expect": "asks before a folder above one of the PATH is moved away"
+		"expect": "asks before a folder above one of the PATH is moved away",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a link is made in the place of a folder above one of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...linkPlaces(judged, directories.known, env.home, behind),\n",
+		"find": "\t\t\t\t...linkPlaces(link, directories.known, env.home, behind),\n",
 		"replace": "",
-		"expect": "asks before a link is made in the place of such a folder, or of one above it"
+		"expect": "asks before a link is made in the place of such a folder, or of one above it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a link a move or a copy puts above a folder of the PATH is not seen",
@@ -9834,9 +9852,12 @@
 	{
 		"name": "a move or a copy outside the grammar of the file commands writes above a folder of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(transfer !== undefined && (!fileCommand || behind) ? (",
-		"replace": "(transfer !== undefined && behind ? (",
-		"expect": "asks before a move or a copy outside the grammar of the file commands may write where a folder above one of the PATH is"
+		"find": "...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),",
+		"replace": "...(transfer !== undefined && behind ? [...transfer.destination, ...entries.destination] : []),",
+		"expect": "asks before a move or a copy outside the grammar of the file commands may write where a folder above one of the PATH is",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "the pi that runs the session is changed unasked",
@@ -9876,9 +9897,12 @@
 	{
 		"name": "a builtin of bash is looked up in the PATH",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(byBash && runsWithoutThePath(word))",
+		"find": "(byBash && ranByBashItself(word, builtinsOff))",
 		"replace": "false",
-		"expect": "leaves alone a name bash runs by itself, a file that may not be run, a folder of that name"
+		"expect": "leaves alone a name bash runs by itself, a file that may not be run, a folder of that name",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a name the tables do not describe is asked about as one they do",
@@ -10243,23 +10267,22 @@
 	{
 		"name": "a word of a line of programs this does not know is never the command one of them runs",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(tablesOnly ? undefined : mayStartInTheWorkspace(",
-		"replace": "(true ? undefined : mayStartInTheWorkspace(",
-		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told"
-	},
-	{
-		"name": "a word of a line of programs of the tables is taken for a command it may run",
-		"file": "extensions/permissions/engine.ts",
-		"find": "(tablesOnly ? undefined : mayStartInTheWorkspace(",
-		"replace": "(false ? undefined : mayStartInTheWorkspace(",
-		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told"
+		"find": "\n\t\t\tmayStartInTheWorkspace(mayRunTheirWords, patternForACommand, directories, env, builtinsOff),",
+		"replace": "\n\t\t\tundefined,",
+		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "the words bash passes are not looked at for a name the line may start",
 		"file": "extensions/permissions/engine.ts",
-		"find": "...segments.flatMap((segment) => (segment.run === undefined ? [] : [segment.run]))], patternForACommand",
-		"replace": "], patternForACommand",
-		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told"
+		"find": "\t\t...segments.flatMap((segment) => (segment.run === undefined || readByTheTables(segment) ? [] : [segment.run])),\n",
+		"replace": "",
+		"expect": "asks about a line that may start such a program where the words that name what it starts cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a pattern in the place of a command whose names cannot be listed stands for no name of the tables",
@@ -10271,16 +10294,22 @@
 	{
 		"name": "a folder a command of the line may have taken away is still one for the link made behind it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "let itself = gone && operands.length > 1 && index === operands.length - 1;",
+		"find": "let itself = gone && (roles === undefined ? operands.length > 1 : !roles.into);",
 		"replace": "let itself = false;",
-		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away"
+		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a folder a command of the line may have taken away is still one for the move or the copy made behind it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(transfer !== undefined && (!fileCommand || behind) ? (",
-		"replace": "(transfer !== undefined && !fileCommand ? (",
-		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away"
+		"find": "...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),",
+		"replace": "...(transfer !== undefined && !fileCommand ? [...transfer.destination, ...entries.destination] : []),",
+		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "what a program of the tables only reads in a folder of the PATH is taken for a change of it",
@@ -10292,16 +10321,22 @@
 	{
 		"name": "a pattern stands for the same names whatever ran before it on the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(behind || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
-		"replace": "(env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
-		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there"
+		"find": "const namesMayChange = words.some((word) => globs.has(word)) && (behind || env.foldersMayAppear === true);",
+		"replace": "const namesMayChange = words.some((word) => globs.has(word)) && (env.foldersMayAppear === true);",
+		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a pattern stands for the same names whatever is decided with the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(behind || env.foldersMayAppear === true);\n\t\tconst opensWhatItNames",
-		"replace": "(behind);\n\t\tconst opensWhatItNames",
-		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there"
+		"find": "const namesMayChange = words.some((word) => globs.has(word)) && (behind || env.foldersMayAppear === true);",
+		"replace": "const namesMayChange = words.some((word) => globs.has(word)) && (behind);",
+		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a pattern at the start of a word is not listed for what a reading program is handed",
@@ -10362,9 +10397,12 @@
 	{
 		"name": "a word behind another program that is a path is looked up by its name",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (word.includes(\"/\") || (byBash && runsWithoutThePath(word))) continue;",
-		"replace": "if (byBash && runsWithoutThePath(word)) continue;",
-		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe"
+		"find": "if (word.includes(\"/\") || standard === true || (byBash && ranByBashItself(word, builtinsOff))) continue;",
+		"replace": "if (standard === true || (byBash && ranByBashItself(word, builtinsOff))) continue;",
+		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a failing test marked todo is one that failed, and kills a mutant",
@@ -10921,9 +10959,12 @@
 	{
 		"name": "a directory a variable names is not said for the lookup of a name",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\thidden = true;\n",
+		"find": "\t\t\thiddenAs ??= NAMED_BY_A_VARIABLE;\n",
 		"replace": "",
-		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names"
+		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a directory a variable names makes every name a question, whatever the PATH holds",
@@ -10935,9 +10976,12 @@
 	{
 		"name": "a directory a variable names is unknown for the rules on paths too",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\thidden = true;\n",
-		"replace": "\t\t\thidden = true;\n\t\t\tunknown = true;\n",
-		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names"
+		"find": "\t\t\thiddenAs ??= NAMED_BY_A_VARIABLE;\n",
+		"replace": "\t\t\thiddenAs ??= NAMED_BY_A_VARIABLE;\n\t\t\tunknown = true;\n",
+		"expect": "asks about a name looked up under a relative entry of the PATH where the line goes to a directory a variable or a substitution names",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "a line that sets EXECIGNORE binds no name to another program for a rule on a command",
@@ -11575,31 +11619,43 @@
 	},
 	{
 		"name": "the name bash's command finds in the standard PATH is looked up in the PATH of the session",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (ASSIGNMENT.test(words[index]) || index === standard) continue;",
-		"replace": "if (ASSIGNMENT.test(words[index])) continue;",
-		"expect": "says that a line starts a program of the workspace only of a name it starts"
+		"file": "extensions/permissions/engine.ts",
+		"find": "|| standard === true || (byBash",
+		"replace": "|| (byBash",
+		"expect": "says that a line starts a program of the workspace only of a name it starts",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "what a program bash's command finds in the standard PATH starts in its turn is not looked up",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (ASSIGNMENT.test(words[index]) || index === standard) continue;",
-		"replace": "if (ASSIGNMENT.test(words[index]) || (standard !== undefined && index >= standard)) continue;",
-		"expect": "says that a line starts a program of the workspace only of a name it starts"
+		"find": "return command === undefined ? found : [...found, handed.standard ? { ...command, standard: true } : command, ...behind];",
+		"replace": "return command === undefined ? found : handed.standard ? [...found, { ...command, standard: true }] : [...found, command, ...behind];",
+		"expect": "says that a line starts a program of the workspace only of a name it starts",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "the name behind the two dashes of bash's command is not the one found in the standard PATH",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (word === \"--\") return standard ? index + 1 : undefined;",
-		"replace": "if (word === \"--\") return standard ? index : undefined;",
-		"expect": "says that a line starts a program of the workspace only of a name it starts"
+		"find": "if (word === \"--\") return index + 1 < words.length ? { at: index + 1, standard } : undefined;",
+		"replace": "if (word === \"--\") return index + 1 < words.length ? { at: index, standard } : undefined;",
+		"expect": "says that a line starts a program of the workspace only of a name it starts",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "the name bash's command finds in the standard PATH may be a command the line runs through the PATH of the session",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "return standard === undefined ? words : words.filter((_, index) => index !== standard);",
+		"find": "return standard ? words.filter((_, index) => index !== start) : words;",
 		"replace": "return words;",
-		"expect": "says that a line starts a program of the workspace only of a name it starts"
+		"expect": "says that a line starts a program of the workspace only of a name it starts",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
 	},
 	{
 		"name": "the agent's own configuration is judged on every place a shell line names, read or written",
@@ -11664,7 +11720,7 @@
 	{
 		"name": "what a copy is taken from may be changed by the copy",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const writtenByACopy = itself && judged[0] === \"cp\" ? copyDestination(listedNow) : undefined;",
+		"find": "const writtenByACopy = itself && moved?.program === \"cp\" && moved.told && onlyReadsWhatItCopies(run) ? moved.roles?.destination : undefined;",
 		"replace": "const writtenByACopy = undefined as string | undefined;",
 		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
 		"tests": [
@@ -11673,10 +11729,10 @@
 	},
 	{
 		"name": "a cp started by another program is the cp of the tables",
-		"file": "extensions/permissions/engine.ts",
-		"find": "const writtenByACopy = itself && judged[0] === \"cp\" ? copyDestination(listedNow) : undefined;",
-		"replace": "const writtenByACopy = itself && listedNow.includes(\"cp\") ? copyDestination(listedNow.slice(listedNow.indexOf(\"cp\"))) : undefined;",
-		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || words[at] !== program || !words.slice(0, at).every((word) => RESERVED.has(word))) return unread;",
+		"replace": ") return unread;",
+		"expect": "takes the tree of every operand for one a copy or a move may take",
 		"tests": [
 			"test/permission-engine.test.ts"
 		]
@@ -11684,7 +11740,7 @@
 	{
 		"name": "the text a link is made to hold may be changed by the link",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const madeByALink = itself && judged[0] === \"ln\" ? linkTargets(listedNow)?.folders[0] : undefined;",
+		"find": "const madeByALink = itself && link?.told === true && linkTargets(link) !== undefined ? link.roles?.destination : undefined;",
 		"replace": "const madeByALink = undefined as string | undefined;",
 		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
 		"tests": [
@@ -11704,8 +11760,8 @@
 	{
 		"name": "a copy behind a command that may have made a name reads every name its pattern stands for now",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const itself = local === undefined && asNamed && listedNow !== undefined && !namesMayChange;",
-		"replace": "const itself = local === undefined && asNamed && listedNow !== undefined;",
+		"find": "const itself = local === undefined && asNamed && run !== undefined && !namesMayChange;",
+		"replace": "const itself = local === undefined && asNamed && run !== undefined;",
 		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -11714,8 +11770,8 @@
 	{
 		"name": "a cp that is a program of the project reads what it is handed",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const itself = local === undefined && asNamed && listedNow !== undefined && !namesMayChange;",
-		"replace": "const itself = asNamed && listedNow !== undefined && !namesMayChange;",
+		"find": "const itself = local === undefined && asNamed && run !== undefined && !namesMayChange;",
+		"replace": "const itself = asNamed && run !== undefined && !namesMayChange;",
 		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -11754,8 +11810,8 @@
 	{
 		"name": "a copy told to follow links may put a folder in the place of what it copies from",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
-		"replace": "[...transfer.destination, ...entries.destination]",
+		"find": "if (roles !== undefined && told) return { sources: everywhere(roles.sources), destination: everywhere([roles.destination]) };",
+		"replace": "if (roles !== undefined && told) return { sources: everywhere(roles.sources), destination: everywhere(operands) };",
 		"expect": "does not take a copy told to follow links for one that puts a folder in the place of what it copies from",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -11766,7 +11822,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "short: `${FILE_COMMANDS.cp.short}LH`",
 		"replace": "short: `${FILE_COMMANDS.cp.short}L`",
-		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"expect": "says of a cp whether it only reads what it copies from",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11776,7 +11832,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "long: [...(FILE_COMMANDS.cp.long ?? []), \"dereference\"] };",
 		"replace": "long: [...(FILE_COMMANDS.cp.long ?? [])] };",
-		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"expect": "says of a cp whether it only reads what it copies from",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11786,7 +11842,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "short: `${FILE_COMMANDS.cp.short}LH`",
 		"replace": "short: `${FILE_COMMANDS.cp.short}LHS`",
-		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"expect": "says of a cp whether it only reads what it copies from",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11794,9 +11850,9 @@
 	{
 		"name": "what a move is taken from is read, as what a copy is",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "return name === \"cp\" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;",
-		"replace": "return name === \"cp\" || name === \"mv\" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;",
-		"expect": "names the one operand a cp writes to, told or not to follow links, and none for words outside its grammar",
+		"find": "return name === \"cp\" && parse(CP_FOLLOWING_LINKS, args) !== undefined;",
+		"replace": "return (name === \"cp\" || name === \"mv\") && parse(CP_FOLLOWING_LINKS, args) !== undefined;",
+		"expect": "says of a cp whether it only reads what it copies from",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -11834,7 +11890,7 @@
 	{
 		"name": "a link made by one operand is no entry of the directory the command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...linked, ...linkOfOneOperand(judged, directories.known, env.home)]),",
+		"find": ", ...linked, ...linkOfOneOperand(link, directories.known, env.home)]),",
 		"replace": ", ...linked]),",
 		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
 		"tests": [
@@ -11844,18 +11900,8 @@
 	{
 		"name": "a link told where to be made is an entry of the directory the command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (read === undefined || read.directory !== undefined || read.operands.length !== 1) return [];",
-		"replace": "if (read === undefined || read.operands.length !== 1) return [];",
-		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
-		"tests": [
-			"test/permission-engine.test.ts"
-		]
-	},
-	{
-		"name": "a link made of several operands is an entry of the directory the command runs in",
-		"file": "extensions/permissions/engine.ts",
-		"find": "if (read === undefined || read.directory !== undefined || read.operands.length !== 1) return [];",
-		"replace": "if (read === undefined || read.directory !== undefined || read.operands.length === 0) return [];",
+		"find": "roles.into && roles.destination === \".\" ? roles.sources : [];",
+		"replace": "roles.into ? roles.sources : [];",
 		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -11864,9 +11910,9 @@
 	{
 		"name": "the option of ln that names a directory is an operand",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (arg[letter] === \"t\") directory = value;",
-		"replace": "if (arg[letter] === \"t\") operands.push(value);",
-		"expect": "reads the operands of an ln, the directory it is told to make its links in, and what kind of link it makes",
+		"find": "\t\tshort: \"bdFfiLnPrsTv\",\n\t\tshortValue: \"St\",",
+		"replace": "\t\tshort: \"bdFfiLnPrsTtv\",\n\t\tshortValue: \"S\",",
+		"expect": "says which operand a cp, an mv or an ln writes, by the grammar of the program",
 		"tests": [
 			"test/bash-analysis.test.ts"
 		]
@@ -12314,8 +12360,8 @@
 	{
 		"name": "a link a move writes over under another name of its folder is what it leads to",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
-		"replace": "(writtenByACopy === undefined ? [...transfer.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
+		"find": "? [...transfer.destination, ...entries.destination] : []),",
+		"replace": "? [...transfer.destination] : []),",
 		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -12324,8 +12370,8 @@
 	{
 		"name": "a link a copy writes over under another name of its folder is what it leads to",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)])",
-		"replace": "(writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false)])",
+		"find": "destination: roles === undefined ? sources : entriesAt(told ? [roles.destination] : operands, directories, home) };",
+		"replace": "destination: roles === undefined ? sources : told ? [] : entriesAt(operands, directories, home) };",
 		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -14261,7 +14307,7 @@
 	{
 		"name": "a relative folder of hooks is passed over on a line that goes to a directory a variable names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (directories.hidden) return `${elsewhere}, and the line goes to one a variable or a substitution names)`;\n",
+		"find": "\tif (directories.hidden) return `${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`;\n",
 		"replace": "",
 		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative folder of hooks",
 		"tests": [
@@ -16096,6 +16142,626 @@
 		"expect": "is the target of a redirection, which a bash older than 5.3 expands a second time behind `>&`",
 		"tests": [
 			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a word bash expands among the words of a copy or a link leaves the operand it writes told",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "told: !expanded, trees, last: [destination] };",
+		"replace": "told: true, trees, last: [destination] };",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a word bash expands in the place of the last operand of a link is the place the link is made at",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "expands(destination) ? unread : {",
+		"replace": "false ? unread : {",
+		"expect": "reads the target of a symbolic link from the folder of the link",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a pattern for the directory -t names is the name listed first",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (asWritten.values.some(([, value]) => isPattern(value)) || (named(asWritten).length === 0",
+		"replace": "if ((named(asWritten).length === 0",
+		"expect": "takes every name a pattern stands for as one a copy or a link may write, where the destination is one of them",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern for the last operand of a copy or a link is the name listed last",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || (named(asWritten).length === 0 && lastWritten !== undefined && isPattern(lastWritten))) return { ...unread, last:",
+		"replace": ") return { ...unread, last:",
+		"expect": "takes every name a pattern stands for as one a copy or a link may write, where the destination is one of them",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a name a pattern stands for that starts with a dash is read as an option where the listing puts it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (passed.some((word) => word.startsWith(\"-\") && !words.includes(word))) return unread;\n",
+		"replace": "",
+		"expect": "takes a name a pattern stands for that starts with a dash for an option",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a beginning of a long option of cp, mv or ln names no option",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const meant = names.includes(written) ? [written] : names.filter((name) => name.startsWith(written));",
+		"replace": "const meant = names.includes(written) ? [written] : [];",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the suffix an ln is given for its backups by a long option is its last operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"no-target-directory\", \"verbose\", \"help\", \"version\"],\n\t\tlongOptional: [\"backup\"],\n\t\tlongValue: [\"suffix\", \"target-directory\"],\n\t},\n};",
+		"replace": "\"no-target-directory\", \"verbose\", \"help\", \"version\", \"suffix\"],\n\t\tlongOptional: [\"backup\"],\n\t\tlongValue: [\"target-directory\"],\n\t},\n};",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the suffix an ln is given for its backups by a letter is its last operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"bdFfiLnPrsTv\",\n\t\tshortValue: \"St\",",
+		"replace": "\t\tshort: \"bdFfiLnPrSsTv\",\n\t\tshortValue: \"t\",",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a cp reads an option behind its operands whatever POSIXLY_CORRECT of its environment says",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(env.environment ?? process.env).POSIXLY_CORRECT === undefined && !setsVariable(analysis.segments, \"POSIXLY_CORRECT\");",
+		"replace": "!setsVariable(analysis.segments, \"POSIXLY_CORRECT\");",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a cp reads an option behind its operands on a line that sets POSIXLY_CORRECT",
+		"file": "extensions/permissions/engine.ts",
+		"find": ".POSIXLY_CORRECT === undefined && !setsVariable(analysis.segments, \"POSIXLY_CORRECT\");",
+		"replace": ".POSIXLY_CORRECT === undefined;",
+		"expect": "takes every operand of a copy or a link for one it may write where which one is written cannot be told",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern at the start of a word of a copy stands for the names listed now behind a command that may have made one",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const passed = run ?? (namesMayChange ? undefined : listedNow);",
+		"replace": "const passed = run ?? listedNow;",
+		"expect": "takes every operand of a link or a copy for the entry it may put in the place of a folder",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the trees of a copy or a move whose operand written is not told are not walked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "taken: transfer.trees ? filesOfTrees(roles?.sources ?? transfer.operands, env) : [] };",
+		"replace": "taken: [] };",
+		"expect": "takes the tree of every operand for one a copy or a move may take",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the last operand of a copy whose roles are not read is no tree it takes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "taken: transfer.trees ? filesOfTrees(roles?.sources ?? transfer.operands, env) : [] };",
+		"replace": "taken: transfer.trees ? filesOfTrees(roles?.sources ?? transfer.operands.slice(0, -1), env) : [] };",
+		"expect": "takes the tree of every operand for one a copy or a move may take",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy to a place that is no folder takes the tree of its first operand alone",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (transfer.trees && !intoDirectory) taken.push(...filesOfTrees(sources.slice(1), env));\n",
+		"replace": "",
+		"expect": "takes the tree of every operand for one a copy or a move may take",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the files of a tree a copy outside the grammar of the file commands takes are places the line may change",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...(fileCommand && moved?.told === true ? [] : copied.taken),\n",
+		"replace": "",
+		"expect": "takes the files of a tree a copy outside the grammar of the file commands takes for read where they are",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what a link whose roles are told is made to is a place the link may be made at",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const places = roles === undefined ? operands : [roles.destination];",
+		"replace": "const places = operands;",
+		"expect": "takes every operand of a link or a copy for the entry it may put in the place of a folder",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "every operand of a link whose roles are not told is a folder links are made in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const others = roles === undefined ? (last.includes(place) ? operands.filter((other) => other !== place) : []) : roles.sources;",
+		"replace": "const others = roles === undefined ? operands.filter((other) => other !== place) : roles.sources;",
+		"expect": "grows as the line does",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the folders a link may be made in are listed for sixteen names of a pattern and no question is asked beyond",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (link !== undefined && link.last.length > MOST_LAST_OPERANDS_OF_A_LINK) unlistedPattern = true;\n",
+		"replace": "",
+		"expect": "does not list the folders a link may be made in beyond a bound",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a copy told to make hard links only reads what it copies from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "moved.told && onlyReadsWhatItCopies(run) ? moved.roles?.destination",
+		"replace": "moved.told ? moved.roles?.destination",
+		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the slashes that end an operand are taken off by a pattern that reads a run of them from each of its places",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tlet end = written.length;\n\twhile (end > 1 && written[end - 1] === \"/\") end--;\n\tconst slash = written.lastIndexOf(\"/\", end - 1);\n\treturn slash < 0 ? \".\" : written.slice(0, slash) || \"/\";",
+		"replace": "\tconst around = written.replace(/\\/+$/, \"\");\n\treturn around.includes(\"/\") ? around.slice(0, around.lastIndexOf(\"/\")) || \"/\" : written.startsWith(\"/\") ? \"/\" : \".\";",
+		"expect": "finds the folder a link stands in in a time that grows as its name does",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a builtin of bash that replaces the shell by a program is one that changes no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "new Set([\":\", \"true\", \"false\", \"break\", \"continue\", \"wait\", \"shift\", \"return\", \"read\"]);",
+		"replace": "new Set([\":\", \"true\", \"false\", \"break\", \"continue\", \"wait\", \"shift\", \"return\", \"read\", \"exec\"]);",
+		"expect": "finds a bash to run them in, and a line for each builtin of the list",
+		"tests": [
+			"test/changes-no-file.test.ts"
+		]
+	},
+	{
+		"name": "a read told which descriptor to read from changes no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " && !(command[at] === \"read\" && command.slice(at + 1).some((word) => /^-[A-Za-z]*u/.test(word)));",
+		"replace": ";",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a redirection to a file may not stand with a header or a builtin that changes no file",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (runsNothingThatWrites(words)) return analysis.redirections.length === 0;",
+		"replace": "if (runsNothingThatWrites(words)) return true;",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a word that ends a block ends one whatever stands behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(command.length === 1 && ENDS_A_BLOCK.has(command[0]))",
+		"replace": "ENDS_A_BLOCK.has(command[0])",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the command behind while, until or if changes nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tconst command = words.slice(start);\n\treturn OPENS_A_BLOCK.has(command[0])",
+		"replace": "\tconst command = words.slice(start);\n\treturn [\"while\", \"until\", \"if\"].includes(words[0]) || OPENS_A_BLOCK.has(command[0])",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the name a function is given by the reserved word is a command of the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "let start = words[0] === \"function\" ? Math.min(2, words.length) : 0;",
+		"replace": "let start = words[0] === \"function\" ? 1 : 0;",
+		"expect": "are the commands it runs, behind the reserved words bash reads in front of them",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a name of the tables that leads to a program of the project changes nothing in the body of a loop",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (handed === undefined || local !== undefined) return false;",
+		"replace": "if (handed === undefined) return false;",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a search of a folder changes nothing on a line that does not run in the order of its text",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return isReadOnlyInvocation(written) && isReadOnlyInvocation(passed) && !searchesAFolder;",
+		"replace": "return isReadOnlyInvocation(written) && isReadOnlyInvocation(passed);",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern at the start of a word may be an option on a line nothing of which can write",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (env.foldersMayAppear !== true && commands.every((command) => !command.changes || command.byAPatternAlone)) for (const command of commands) command.changes = false;\n",
+		"replace": "",
+		"expect": "are the commands it runs, behind the reserved words bash reads in front of them",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern is the names it stands for now though another call may write while the line runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (env.foldersMayAppear !== true && commands.every(",
+		"replace": "if (commands.every(",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "one command that cannot write makes a line one on which nothing can",
+		"file": "extensions/permissions/engine.ts",
+		"find": "commands.every((command) => !command.changes || command.byAPatternAlone)) for (const command of commands)",
+		"replace": "commands.some((command) => !command.changes || command.byAPatternAlone)) for (const command of commands)",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern at the start of a word of a reader is taken for operands though a name may be made before it runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const changes = !changesNothing(run);",
+		"replace": "const changes = !changesNothing(run ?? words);",
+		"expect": "are still the ones that may write",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a builtin of bash that replaces the shell by a program is one that starts nothing",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "new Set([\":\", \"[\", \"cd\", \"echo\", \"false\", \"popd\", \"printf\", \"pushd\", \"pwd\", \"read\", \"test\", \"true\", \"type\"]);",
+		"replace": "new Set([\":\", \"[\", \"cd\", \"echo\", \"false\", \"popd\", \"printf\", \"pushd\", \"pwd\", \"read\", \"test\", \"true\", \"type\", \"exec\"]);",
+		"expect": "finds a bash to run them in, and lines for each builtin of the list",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the words a builtin that starts nothing is given may be a command the line runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (BUILTINS_THAT_START_NOTHING.has(words[start]) && ranByBashItself(words[start], off)) return [];\n",
+		"replace": "",
+		"expect": "is no name bash looks up under an entry of the PATH read from the directory a command runs in",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a builtin the line turns off starts nothing, whatever it is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (BUILTINS_THAT_START_NOTHING.has(words[start]) && ranByBashItself(words[start], off)) return [];",
+		"replace": "if (BUILTINS_THAT_START_NOTHING.has(words[start])) return [];",
+		"expect": "are the words the analysis gives for a command that may run one of them",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the words behind bash's command and builtin may each be a command the line runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (handed !== undefined) return wordsThatMayBeStarted(words.slice(handed.at), off, handed.standard);\n",
+		"replace": "",
+		"expect": "is no name bash looks up under an entry of the PATH read from the directory a command runs in",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the command bash's command and builtin are given is a program whatever its name",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const [command, ...behind] = namedToStart(words.slice(handed.at), depth);",
+		"replace": "const [command, ...behind] = namedToStart(words.slice(handed.at), depth).map((named, index) => (index === 0 ? { ...named, byBash: false } : named));",
+		"expect": "is no name bash looks up under an entry of the PATH read from the directory a command runs in",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a builtin the line turns off by its name is still bash's own",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tnames.add(word);\n",
+		"replace": "\t\t\tword.length;\n",
+		"expect": "is still looked up where bash or a program does look it up",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a line that turns off a builtin a word bash expands names turns off the builtin of that text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (/[$`*?[]/.test(word)) return \"any\";\n",
+		"replace": "",
+		"expect": "is still looked up where bash or a program does look it up",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a line that turns a builtin on turns it off",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (form[0] !== \"enable\" || !form.slice(1).some((word) => /^-[A-Za-z]*n/.test(word))) continue;",
+		"replace": "if (form[0] !== \"enable\") continue;",
+		"expect": "are the words the analysis gives for a command that may run one of them",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a word a command of the tables is handed, in an invocation they read, may be a command the line runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t...lineSegments.filter((_, index) => !readByTheTables(segments[index])),\n",
+		"replace": "\t\t...lineSegments,\n",
+		"expect": "is no name the PATH leads to a file of the workspace for",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the git bash is told to find in its standard PATH is no program the line starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return command === undefined ? found : [...found, handed.standard ? { ...command, standard: true } : command, ...behind];",
+		"replace": "return command === undefined ? found : handed.standard ? [...found, ...behind] : [...found, command, ...behind];",
+		"expect": "is looked up for the git bash is told to find in its standard PATH",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "one of git's own programs named with a dash starts nothing by itself",
+		"file": "extensions/permissions/engine.ts",
+		"find": "possible ??= startedByItself(programOf(word), directories, env);",
+		"replace": "possible ??= startedByItself(word.slice(word.lastIndexOf(\"/\") + 1), directories, env);",
+		"expect": "is looked up for the git bash is told to find in its standard PATH",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a git handed to a program this does not know starts nothing by itself",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tfor (const word of words) {\n\t\tconst byItself = startedByItself(programOf(word), directories, env);\n\t\tif (byItself !== undefined) return byItself;\n\t}\n",
+		"replace": "",
+		"expect": "is looked up for a git that is a word behind a program this does not know",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a word that names no folder is the directory the line goes to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (hides && !there && inside) hiddenAs ??= NOT_THERE;\n",
+		"replace": "",
+		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a folder an mkdir of the line makes is no folder the line may go to",
+		"file": "extensions/permissions/engine.ts",
+		"find": " || isMade(place)));",
+		"replace": "));",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a folder above one an mkdir of the line makes is not made by it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "for (let above = path.resolve(folder); above !== path.dirname(above) && !made.has(above); above = path.dirname(above)) made.add(above);",
+		"replace": "made.add(path.resolve(folder));",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a folder a cd finds through CDPATH is not there",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t\t\t\tthere ||= isThere(target, places);\n",
+		"replace": "",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the place of the stack a pushd turns to is a folder of that name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif (form[0] === \"pushd\" && operand !== undefined && /^[+-][0-9]+$/.test(operand)) continue;\n",
+		"replace": "",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a directory that is not there is said to be one a variable names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "runs in, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`",
+		"replace": "runs in, and the line goes to one ${NAMED_BY_A_VARIABLE})`",
+		"expect": "is said, for the lookup of a name under an entry of the PATH read from the directory a command runs in, as what it is",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the last directory a line hides says how the line hides where it goes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (hides && !there && inside) hiddenAs ??= NOT_THERE;\n",
+		"replace": "\t\tif (hides && !there && inside) hiddenAs = NOT_THERE;\n",
+		"expect": "is said, for the lookup of a name under an entry of the PATH read from the directory a command runs in, as what it is",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a folder that is not there outside every root of the workspace hides where the line goes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (hides && !there && inside) hiddenAs ??= NOT_THERE;\n",
+		"replace": "\t\tif (hides && !there) hiddenAs ??= NOT_THERE;\n",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "an option that may name a directory hides where the line goes whatever the program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "change(directory, forms.length > 1 || amongTheOptionsOfGit(words, index));",
+		"replace": "change(directory, true);",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a directory a program that runs another is told to start its command in hides nothing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "change(directory, forms.length > 1 || amongTheOptionsOfGit(words, index));",
+		"replace": "change(directory, amongTheOptionsOfGit(words, index));",
+		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "a directory git is told to work in, in front of its subcommand, hides nothing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "change(directory, forms.length > 1 || amongTheOptionsOfGit(words, index));",
+		"replace": "change(directory, forms.length > 1);",
+		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "an option behind the subcommand of git is one git takes in front of it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (index === at) return true;\n",
+		"replace": "\t\treturn true;\n",
+		"expect": "is on the line where the word names a folder that stands there, or one an `mkdir` of the line makes",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "an option git takes in front of its subcommand is one word, its value another option",
+		"file": "extensions/permissions/engine.ts",
+		"find": "while (index < at && words[index].startsWith(\"-\")) index += GIT_OPTION_WITH_A_VALUE.test(words[index]) ? 2 : 1;",
+		"replace": "while (index < at && words[index].startsWith(\"-\")) index += 1;",
+		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
+		"tests": [
+			"test/looked-up-names.test.ts"
+		]
+	},
+	{
+		"name": "the folders the mkdirs of a line make are worked out anew at each look for one of them",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tfor (; madeFrom < known.length; madeFrom++) {\n",
+		"replace": "\t\tfor (madeFrom = 0; madeFrom < known.length; madeFrom++) {\n",
+		"expect": "grows as the line does",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the suffix a cp is given for its backups by a letter is an operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"abdfiHLPlnpRrsTuvxZ\",\n\t\tshortValue: \"St\",",
+		"replace": "\t\tshort: \"abdfiHLPlnpRrSsTuvxZ\",\n\t\tshortValue: \"t\",",
+		"expect": "cp takes each letter as",
+		"tests": [
+			"test/transfer-grammar.test.ts"
+		]
+	},
+	{
+		"name": "the suffix an mv is given for its backups by a letter is an operand",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tshort: \"bfinTuvZ\",\n\t\tshortValue: \"St\",",
+		"replace": "\t\tshort: \"bfinSTuvZ\",\n\t\tshortValue: \"t\",",
+		"expect": "mv takes each letter as",
+		"tests": [
+			"test/transfer-grammar.test.ts"
+		]
+	},
+	{
+		"name": "an option of cp that takes a value of its own is none the reading knows",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "longValue: [\"no-preserve\", \"sparse\", \"suffix\", \"target-directory\"],",
+		"replace": "longValue: [\"no-preserve\", \"suffix\", \"target-directory\"],",
+		"expect": "cp lists every option of",
+		"tests": [
+			"test/transfer-grammar.test.ts"
+		]
+	},
+	{
+		"name": "a directory git works from that is not there is said to be one a variable names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`",
+		"replace": "${elsewhere}, and the line goes to one ${NAMED_BY_A_VARIABLE})`",
+		"expect": "is not on the line: the string a program puts each of its arguments in the place of",
+		"tests": [
+			"test/looked-up-names.test.ts"
 		]
 	}
 ]

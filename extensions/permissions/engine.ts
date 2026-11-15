@@ -27,30 +27,37 @@ import {
 	analyzeBash,
 	argumentsFromInput,
 	type BashAnalysis,
+	type BuiltinsOff,
 	bindsNamesToPrograms,
+	builtinsTurnedOff,
 	braceExpansions,
+	commandBehindReservedWords,
 	commandForms,
 	conditionFiles,
-	copyDestination,
 	directorySearch,
 	holdsTextsEvaluatedLate,
 	keepsAWordForARedirection,
 	isFileCommand,
 	isReadOnlyInvocation,
-	linkOperands,
 	linkTargets,
+	MOST_LAST_OPERANDS_OF_A_LINK,
 	namesATableProgram,
 	neverRunsItsInput,
+	onlyReadsWhatItCopies,
 	onlySaysWhatANameIs,
 	PASSES_OVER_PROGRAMS,
 	pathArguments,
 	possibleCommands,
+	programOf,
+	ranByBashItself,
 	runsNothingElse,
+	runsNothingThatWrites,
 	scriptSegments,
 	setsVariable,
 	startedWords,
 	tableProgramNames,
-	transferRoles,
+	type Transfer,
+	transferRead,
 	UNKNOWN_GIT_SUBCOMMAND,
 	withItsScripts,
 	wordsOnlyRead,
@@ -84,7 +91,6 @@ import {
 	programOnPath,
 	programsOfLine,
 	programsOfTool,
-	runsWithoutThePath,
 	type SearchPath,
 	shellEntries,
 	sourcedOnPath,
@@ -415,9 +421,27 @@ interface Directories {
 	known: readonly string[];
 	/** The line goes somewhere that cannot be read off it: `cd -`, a name looked up in CDPATH, more directories than are followed. Any relative path of the line may then lead anywhere. */
 	unknown: boolean;
-	/** The line goes to a directory a variable or a substitution names. For a path of the line that is no more unknown than any path a variable hides; a name looked up under an entry of the PATH read from the directory a command runs in may start a file of that directory. */
+	/**
+	 * The line goes to a directory that is not on the line: one a variable or a substitution
+	 * names, or one a word names under a root of the workspace that is no folder as the files
+	 * stand and that no `mkdir` of the line makes (the string a program puts each of its
+	 * arguments in the place of, a folder another command makes). Such a word is one `cd` or
+	 * `pushd` is given, or one an option names for a program that runs another, or for git in
+	 * front of its subcommand: what is started from that directory is read for those, and for
+	 * any other program the option may be another one. For a path of the line that
+	 * is no more unknown than any path a variable hides; a name looked up under an entry of
+	 * the PATH read from the directory a command runs in may start a file of that directory.
+	 * A folder that is not there outside every root hides nothing: what stands there by the
+	 * time a command runs is no file of the workspace, as for a folder that is there.
+	 */
 	hidden: boolean;
+	/** How that directory is hidden, said as what ends a reason about the directory a line goes to. */
+	hiddenAs?: string;
 }
+
+/** What is said of a directory a line goes to and does not show: see `Directories.hidden`. */
+const NAMED_BY_A_VARIABLE = "a variable or a substitution names";
+const NOT_THERE = "that is no folder as the files stand";
 
 /**
  * The directories the commands of a line may run in: the session's, and each one a `cd` or
@@ -429,7 +453,40 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 	// that path, not off the directory a link led to.
 	const logical = [env.cwd];
 	let unknown = false;
-	let hidden = false;
+	let hiddenAs: string | undefined;
+	/** The commands each segment runs, as far as they can be told. */
+	const commands = segments.map((words) => commandForms(words));
+	/** The words each `mkdir` of the line is given for a folder. */
+	const given = commands
+		.flat()
+		.filter((form) => form[0] === "mkdir")
+		.flatMap((form) => form.slice(1).filter((word) => !word.startsWith("-")));
+	/**
+	 * Each folder an `mkdir` of the line is given, from a directory the line may be in, with the folders above it: it is there by the
+	 * time a command runs in it, with nothing in it the line does not put there. Worked out once for each such directory.
+	 */
+	const made = new Set<string>();
+	let madeFrom = 0;
+	const isMade = (place: string): boolean => {
+		for (; madeFrom < known.length; madeFrom++) {
+			for (const operand of given) {
+				for (const folder of shellPaths(operand, known[madeFrom], env.home) ?? []) {
+					for (let above = path.resolve(folder); above !== path.dirname(above) && !made.has(above); above = path.dirname(above)) made.add(above);
+				}
+			}
+		}
+		return made.has(path.resolve(place));
+	};
+	/** Whether a word the line goes to names a folder from one of some directories: one that stands there, or one the line makes. */
+	const isThere = (target: string, from: readonly string[]): boolean => from.some((directory) => (shellPaths(target, directory, env.home) ?? []).some((place) => isDirectory(physicalPath(place) ?? "") || isMade(place)));
+	/** Whether a word the line goes to may name a place under a root of the workspace, from one of some directories: one whose place cannot be told may. */
+	const mayLieInTheWorkspace = (target: string, from: readonly string[]): boolean =>
+		from.some((directory) =>
+			(shellPaths(target, directory, env.home) ?? []).some((place) => {
+				const reached = physicalPath(place);
+				return reached === undefined || isInside({ lexical: place, physical: reached }, env.workspaceRoots);
+			}),
+		);
 	const reach = (place: string | undefined) => {
 		if (place === undefined || known.includes(place)) return;
 		// More directories than are followed: where the next command runs is not known any more.
@@ -454,12 +511,12 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 	};
 	// With CDPATH, `cd name` looks the name up in each of its directories before the current one.
 	const searchPath = [process.env.CDPATH, ...segments.flatMap((words) => words.filter((word) => word.startsWith("CDPATH=")).map((word) => word.slice(7)))].filter((value) => value !== undefined);
-	const change = (target: string) => {
+	const change = (target: string, hides: boolean) => {
 		// What a variable or a substitution names is not on the line: as for any path, it is
 		// left to what the line shows, and said for the lookup of a name, which an entry of the
 		// PATH may be read from there. A pattern names the directories it matches.
 		if (/[$`]/.test(target)) {
-			hidden = true;
+			hiddenAs ??= NAMED_BY_A_VARIABLE;
 			return;
 		}
 		if (mayHoldAPattern(target)) {
@@ -470,19 +527,30 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 			}
 			return;
 		}
+		// A word that names no folder from anywhere the line may be, as the files stand, and that the line does not make: a
+		// program puts something else in its place (`xargs -I{} git -C {} diff`, `find -exec`), or another command makes
+		// the folder. Where the line goes is then not on it, as for a directory a variable names, unless it lies outside
+		// every root of the workspace.
+		let there = isThere(target, known);
+		const inside = mayLieInTheWorkspace(target, known);
 		add(target);
-		if (/^(?:[/~]|\.\.?(?:\/|$))/.test(target)) return;
-		for (const value of searchPath) {
-			if (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;
-			else {
-				// bash expands a tilde at the start of each entry: one it turns into a place this cannot name leads nowhere known.
-				for (const entry of value.split(":")) {
-					const places = shellPaths(entry === "" ? "." : entry, env.cwd, env.home);
-					if (places === undefined) unknown = true;
-					else for (const place of places) add(path.join(place, target));
+		if (!/^(?:[/~]|\.\.?(?:\/|$))/.test(target)) {
+			for (const value of searchPath) {
+				if (/[$`]/.test(value) || mayHoldAPattern(value)) unknown = true;
+				else {
+					// bash expands a tilde at the start of each entry: one it turns into a place this cannot name leads nowhere known.
+					for (const entry of value.split(":")) {
+						const places = shellPaths(entry === "" ? "." : entry, env.cwd, env.home);
+						if (places === undefined) unknown = true;
+						else {
+							for (const place of places) add(path.join(place, target));
+							there ||= isThere(target, places);
+						}
+					}
 				}
 			}
 		}
+		if (hides && !there && inside) hiddenAs ??= NOT_THERE;
 	};
 	// The line may set what a `cd` without a directory and `cd -` read: where they lead is then not what this process was started with.
 	const setsHome = setsVariable(segments, "HOME");
@@ -491,8 +559,8 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 	// A search path a builtin was given by name holds a value that is not on the line; an option of bash may make `cd` read its operand as a variable.
 	const searchPathUnknown = setsVariable(segments, "CDPATH", true) || segments.some((words) => words.some((word) => word.startsWith("CDPATH+=") || word.startsWith("CDPATH[")));
 	const readsOperandsOtherwise = segments.some((words) => words.some(setsAnOptionOfBash));
-	for (const words of segments) {
-		const forms = commandForms(words);
+	for (const [index, words] of segments.entries()) {
+		const forms = commands[index];
 		for (const form of forms) {
 			// `popd` and `cd -` lead back to a directory the line has been in, or to the one bash was told it came from.
 			// The stack of directories, once the line has written into it, leads where it says.
@@ -505,14 +573,19 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 			} else {
 				if (setsHome && (operand === undefined || operand.startsWith("~"))) unknown = true;
 				if (operand !== undefined && (readsOperandsOtherwise || (searchPathUnknown && !/^(?:[/~]|\.\.?(?:\/|$))/.test(operand)))) unknown = true;
-				change(operand ?? "~");
+				// `pushd +2` turns the stack of directories: it leads to one the line has been in.
+				if (form[0] === "pushd" && operand !== undefined && /^[+-][0-9]+$/.test(operand)) continue;
+				change(operand ?? "~", true);
 			}
 		}
-		// A program told to work elsewhere: `env -C dir`, `git -C dir`, `make -C dir`, `tar -C dir`.
+		// A program told to work elsewhere: `env -C dir`, `git -C dir`, `make -C dir`, `tar -C dir`. A word that names no folder
+		// hides where the line goes for a program that runs another, which starts its command there, and for git told so in front
+		// of its subcommand, which reads its configuration from there. For any other program the option may be another one, and
+		// its word no directory (`grep -C 3`, `ssh -C host`, `git blame -C`).
 		words.forEach((word, index) => {
 			const separate = word === "-C" || word === "--directory" || word === "--chdir";
 			const directory = separate ? words[index + 1] : /^--(?:directory|chdir)=./.test(word) ? word.slice(word.indexOf("=") + 1) : /^-C./.test(word) ? word.slice(2) : undefined;
-			if (directory !== undefined) change(directory);
+			if (directory !== undefined) change(directory, forms.length > 1 || amongTheOptionsOfGit(words, index));
 		});
 		// A program that runs another may start it in any directory it is given, under any
 		// option: each of its arguments that is a directory is one the command may run in.
@@ -524,7 +597,7 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
 			}
 		}
 	}
-	return { known, unknown, hidden };
+	return { known, unknown, hidden: hiddenAs !== undefined, hiddenAs };
 }
 
 /**
@@ -534,18 +607,22 @@ function workingDirectories(segments: readonly string[][], env: EngineEnv): Dire
  * written: each is a file of the line, reached as the kernel reaches it, so that a link at
  * the place it lands on is seen. `taken` is each of them where it is before: a copy reads it
  * there, a move takes it from there.
+ *
+ * What is written is listed for a command of the grammar of the file commands whose roles
+ * are told. For any other one, the files of the trees it may take are read where they are,
+ * for the rules that deny a file by its name: those of what it copies or moves as its roles
+ * are read, and those of every operand where they are not: any of them may be the tree taken.
  */
-function copyTargets(run: readonly string[], env: EngineEnv): { written: Location[]; taken: Location[] } {
-	const parsed = transferRoles(run);
-	if (!parsed) return { written: [], taken: [] };
-	const destination = shellPath(parsed.destination, env.cwd, env.home);
+function copyTargets(transfer: Transfer | undefined, fileCommand: boolean, env: EngineEnv): { written: Location[]; taken: Location[] } {
+	if (transfer === undefined || transfer.program === "ln") return { written: [], taken: [] };
+	const { roles } = transfer;
+	if (roles === undefined || !transfer.told || !fileCommand) return { written: [], taken: transfer.trees ? filesOfTrees(roles?.sources ?? transfer.operands, env) : [] };
+	const destination = shellPath(roles.destination, env.cwd, env.home);
 	const reached = physicalPath(destination);
 	// A destination that is a directory is written into, whether it is named last or by `-t`, unless `-T` says it is the entry itself.
-	const intoDirectory = reached !== undefined && isDirectory(reached) && !parsed.flags.has("-T") && !parsed.flags.has("--no-target-directory");
-	const sources = parsed.sources;
-	const entries = intoDirectory ? sources.map((source) => `${reached}/${parsed.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
-	// mv takes a folder with everything in it; cp does when it is told to go into folders.
-	const takesTrees = run[0] === "mv" || ["-r", "-R", "-a", "--recursive", "--archive"].some((flag) => parsed.flags.has(flag));
+	const intoDirectory = reached !== undefined && isDirectory(reached) && !roles.flags.has("-T") && !roles.flags.has("--no-target-directory");
+	const sources = roles.sources;
+	const entries = intoDirectory ? sources.map((source) => `${reached}/${roles.flags.has("--parents") ? source : path.basename(source)}`) : [destination];
 	const targets: Location[] = [];
 	const taken: Location[] = [];
 	entries.forEach((entry, index) => {
@@ -557,7 +634,7 @@ function copyTargets(run: readonly string[], env: EngineEnv): { written: Locatio
 		// What a tree brings: every file of the source lands below the entry written, under the
 		// name it has there. A file a rule covers, code the agent loads: each is written as if by name.
 		const source = physicalPath(written);
-		if (takesTrees && source !== undefined && isDirectory(source)) {
+		if (transfer.trees && source !== undefined && isDirectory(source)) {
 			const links: string[] = [];
 			const brought = entriesBelow(source, links);
 			// A tree that cannot be listed may hold a link under any name: the entry it is written at is one the line puts something else at.
@@ -572,7 +649,18 @@ function copyTargets(run: readonly string[], env: EngineEnv): { written: Locatio
 			}
 		}
 	});
+	// A destination that is no directory as the files stand may be one by the time the command runs: the trees of its other sources are taken too.
+	if (transfer.trees && !intoDirectory) taken.push(...filesOfTrees(sources.slice(1), env));
 	return { written: targets, taken };
+}
+
+/** The files below each of some operands that is a folder, where they are: what a copy or a move that takes that tree reads or takes away. A tree that cannot be listed gives none. */
+function filesOfTrees(operands: readonly string[], env: EngineEnv): Location[] {
+	return operands.flatMap((operand) => {
+		const source = physicalPath(shellPath(operand, env.cwd, env.home));
+		const below = source !== undefined && isDirectory(source) ? entriesBelow(source) : undefined;
+		return (below ?? []).map((entry) => ({ lexical: path.join(source as string, entry), physical: path.join(source as string, entry) }));
+	});
 }
 
 /**
@@ -746,19 +834,22 @@ interface Led {
  * from each directory the command may run in; where that directory cannot be read off the
  * line, and where bash looks the name up in a folder this cannot name, the name may start a
  * file of any folder. What a program of the tables starts by itself is looked up with the
- * word that names the program (`startedByItself`). A segment of a text another program may
- * run (`mayNotRun`) may start what it names. Each name is looked up once in a decision.
+ * word that names the program (`startedByItself`), whichever way the word leads to it: by a
+ * path, by the standard PATH bash is told to find it in, as one of git's own `git-<subcommand>`
+ * programs (`programOf`). A segment of a text another program may run (`mayNotRun`) may start
+ * what it names. Each name is looked up once in a decision. `builtinsOff` are the builtins
+ * of bash the line turns off: each is then looked up as any other name.
  */
-function startedInTheWorkspace(words: readonly string[], directories: Directories, env: EngineEnv, mayNotRun: boolean, rebound: string | undefined): StartedThere | undefined {
+function startedInTheWorkspace(words: readonly string[], directories: Directories, env: EngineEnv, mayNotRun: boolean, rebound: string | undefined, builtinsOff: BuiltinsOff): StartedThere | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined) return undefined;
 	let possible = rebound;
-	for (const { word, byBash, byAProgram } of startedWords(words)) {
+	for (const { word, byBash, byAProgram, standard } of startedWords(words)) {
 		if (word === "") continue;
-		// Named by a path, the program is the same one: what it starts by itself is still looked up by name.
-		possible ??= startedByItself(word.slice(word.lastIndexOf("/") + 1), directories, env);
-		// A word that is a path names the file it starts by itself, and bash looks none of its own names up.
-		if (word.includes("/") || (byBash && runsWithoutThePath(word))) continue;
+		// Named by a path or found in the standard PATH, the program is the same one: what it starts by itself is still looked up, in the PATH it inherits.
+		possible ??= startedByItself(programOf(word), directories, env);
+		// A word that is a path names the file it starts by itself, one bash finds in its standard PATH is no name of the session's, and bash looks none of its own names up.
+		if (word.includes("/") || standard === true || (byBash && ranByBashItself(word, builtinsOff))) continue;
 		const led = namesATableProgram(word) ? leadsIntoTheWorkspace(word, directories, searchPath, env, [], byAProgram !== true) : leadsToAnOpenPlace(word, directories, searchPath, env, byAProgram !== true);
 		if (led.starts !== undefined && !mayNotRun) return { reason: `${STARTS} (${led.starts})`, certain: true };
 		possible ??= led.starts !== undefined ? `${MAY_START} (${led.starts})` : led.mayStart;
@@ -773,7 +864,7 @@ function startedInTheWorkspace(words: readonly string[], directories: Directorie
  * the PATH it reads as a folder this cannot name, where bash is what looks the name up
  * (`asBash`): a program that looks one up reads such an entry as the folder of that name. Or
  * an entry is read from the directory a command runs in, and the line goes to one that
- * cannot be read off it, or to one a variable or a substitution names.
+ * cannot be read off it, or to one that is not on it (`Directories.hidden`).
  */
 function leadsIntoTheWorkspace(word: string, directories: Directories, searchPath: SearchPath, env: EngineEnv, kept: readonly string[] = [], asBash = true): Led {
 	const started = startedUnder(env);
@@ -797,7 +888,7 @@ function leadsIntoTheWorkspace(word: string, directories: Directories, searchPat
 		return { starts, mayStart: `May start a program of a folder of the PATH this cannot name (${word} is looked up in ${unnamed}, an entry bash reads as the home of another user, the directory it came from or one of its stack)` };
 	}
 	if (started.relative && directories.unknown) return { starts, mayStart: `${MAY_START} (${word} is looked up in the directory the command runs in, which cannot be read off the line)` };
-	if (started.relative && directories.hidden) return { starts, mayStart: `${MAY_START} (${word} is looked up from the directory a command runs in, and the line goes to one a variable or a substitution names)` };
+	if (started.relative && directories.hidden) return { starts, mayStart: `${MAY_START} (${word} is looked up from the directory a command runs in, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})` };
 	return { starts };
 }
 
@@ -823,23 +914,29 @@ function leadsToAnOpenPlace(word: string, directories: Directories, searchPath: 
  * A program a line may start by a name of the tables that the PATH leads to a file of the
  * workspace for, where the words that name what it starts cannot be told: behind a program
  * this does not know any word may be the command it runs, a builtin of bash is a lookup once
- * the line turns it off, and a pattern in the place of a command is the name it stands for.
- * Every word of the line counts, as written and as bash passes it, but those of a command
- * that starts nothing whatever it is given, and the one bash is told to find in its standard
- * PATH (`wordsThatMayBeStarted`); where what a pattern in the place of a command
- * stands for cannot be listed, every name of the tables does. An over-approximation: it is
- * asked of a line that is neither one of commands that only read nor one of file commands,
- * whose words are text to them.
+ * the line turns it off (`builtinsOff`), and a pattern in the place of a command is the name
+ * it stands for. The words that count are those of each command that may run one of them
+ * (`wordsThatMayBeStarted`), as written and as bash passes them: `lines` holds no command of
+ * the tables in an invocation they read, whose words are text to it and whose own name is
+ * looked up with the commands the line starts. Where what a pattern in the place of a command
+ * stands for cannot be listed, every name of the tables does. A word that may be started and
+ * names a program that starts others by itself (`startedByItself`) may start those too: `fd -x
+ * git diff` hands git to a program this does not know. An over-approximation: a line of
+ * commands that only read and of file commands alone gives it no word.
  */
-function mayStartInTheWorkspace(lines: readonly (readonly string[])[], patternForACommand: boolean, directories: Directories, env: EngineEnv): string | undefined {
+function mayStartInTheWorkspace(lines: readonly (readonly string[])[], patternForACommand: boolean, directories: Directories, env: EngineEnv, builtinsOff: BuiltinsOff): string | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined) return undefined;
-	const words = lines.flatMap(wordsThatMayBeStarted);
-	const names = patternForACommand ? tableProgramNames() : [...new Set(words)].filter(namesATableProgram);
+	const words = [...new Set(lines.flatMap((line) => wordsThatMayBeStarted(line, builtinsOff)))];
+	const names = patternForACommand ? tableProgramNames() : words.filter(namesATableProgram);
 	for (const name of names) {
 		const led = leadsIntoTheWorkspace(name, directories, searchPath, env);
 		if (led.starts !== undefined) return `${MAY_START} (${led.starts})`;
 		if (led.mayStart !== undefined) return led.mayStart;
+	}
+	for (const word of words) {
+		const byItself = startedByItself(programOf(word), directories, env);
+		if (byItself !== undefined) return byItself;
 	}
 	return undefined;
 }
@@ -1058,7 +1155,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 	if (fromItsPlace === undefined) return undefined;
 	const elsewhere = `${MAY_START} (${fromItsPlace.word}, ${fromItsPlace.by}, is read from the directory ${program} works from`;
 	if (directories.unknown) return `${elsewhere}, which cannot be read off the line)`;
-	if (directories.hidden) return `${elsewhere}, and the line goes to one a variable or a substitution names)`;
+	if (directories.hidden) return `${elsewhere}, and the line goes to one ${directories.hiddenAs ?? NAMED_BY_A_VARIABLE})`;
 	return undefined;
 }
 
@@ -1114,16 +1211,23 @@ function entryAt(written: string): Location {
  * folder itself: a folder a command it may run behind may have taken away (`gone`) is no
  * longer one by the time `ln` runs, and its last operand is then the link. Given one operand
  * alone, `ln` makes the link in the directory it runs in (`linkOfOneOperand`).
+ *
+ * Where the roles of the `ln` are told, the place written is the one they name: what the
+ * links are made to is written nowhere, and a directory `-t` names is written into or the
+ * line fails. Where they are not, any operand may be the link, the last one or not, and each
+ * that may be the last the program is handed a folder links are made in (`Transfer.last`).
  */
-function linkPlaces(words: readonly string[], directories: readonly string[], home: string, gone: boolean): Location[] {
-	const at = words.findIndex((word) => /(?:^|\/)ln$/.test(word));
-	if (at < 0) return [];
-	const operands = pathArguments(["ln", ...words.slice(at + 1)]);
+function linkPlaces(link: Transfer | undefined, directories: readonly string[], home: string, gone: boolean): Location[] {
+	if (link === undefined || link.program !== "ln") return [];
+	const { operands } = link;
+	const roles = link.told ? link.roles : undefined;
+	const places = roles === undefined ? operands : [roles.destination];
+	const last = link.last.slice(0, MOST_LAST_OPERANDS_OF_A_LINK);
 	return directories.flatMap((directory) => [
-		...linkOfOneOperand(words, [directory], home),
-		...operands.flatMap((operand, index) => {
-			const written = shellPath(operand, directory, home);
-			let itself = gone && operands.length > 1 && index === operands.length - 1;
+		...linkOfOneOperand(link, [directory], home),
+		...places.flatMap((place) => {
+			const written = shellPath(place, directory, home);
+			let itself = gone && (roles === undefined ? operands.length > 1 : !roles.into);
 			try {
 				itself ||= !lstatSync(written).isDirectory();
 			} catch {
@@ -1131,7 +1235,8 @@ function linkPlaces(words: readonly string[], directories: readonly string[], ho
 				itself = true;
 			}
 			const reached = physicalPath(written);
-			const inside = reached !== undefined && isDirectory(reached) ? operands.filter((other) => other !== operand).map((other) => entryAt(`${written}/${path.basename(other)}`)) : [];
+			const others = roles === undefined ? (last.includes(place) ? operands.filter((other) => other !== place) : []) : roles.sources;
+			const inside = reached !== undefined && isDirectory(reached) ? others.map((other) => entryAt(`${written}/${path.basename(other)}`)) : [];
 			return itself ? [entryAt(written), ...inside] : inside;
 		}),
 	]);
@@ -1139,12 +1244,16 @@ function linkPlaces(words: readonly string[], directories: readonly string[], ho
 
 /**
  * Where an `ln` given one operand alone makes its link: in the directory the command runs in,
- * under the name its operand ends with. No word of the line names that entry.
+ * under the name its operand ends with. No word of the line names that entry. So for each
+ * operand of one told to make its links in that directory (`-t .`). Where the roles of the
+ * `ln` are not told, any of its operands may be that one.
  */
-function linkOfOneOperand(words: readonly string[], directories: readonly string[], home: string): Location[] {
-	const read = linkOperands(words);
-	if (read === undefined || read.directory !== undefined || read.operands.length !== 1) return [];
-	return directories.map((directory) => entryAt(shellPath(`./${path.basename(read.operands[0])}`, directory, home)));
+function linkOfOneOperand(link: Transfer | undefined, directories: readonly string[], home: string): Location[] {
+	if (link === undefined || link.program !== "ln") return [];
+	const { operands } = link;
+	const roles = link.told ? link.roles : undefined;
+	const alone = roles === undefined ? operands : roles.into && roles.destination === "." ? roles.sources : [];
+	return directories.flatMap((directory) => alone.map((operand) => entryAt(shellPath(`./${path.basename(operand)}`, directory, home))));
 }
 
 /** The mv or cp a segment runs, as the program is given it: its name and the words behind it. */
@@ -1158,19 +1267,18 @@ function transferCommand(words: readonly string[]): string[] | undefined {
 
 /**
  * For a segment that runs mv or cp: the places it moves or copies from, and the one it
- * writes to. Where the grammar of the program does not read the words (an option it does
- * not list), which of them is the destination is not known: each is a place the command may
- * take from and a place it may write to.
+ * writes to (`transferRead`). What it takes from is what its roles say, told or as the line
+ * shows them; the one place it writes is named only where they are told. Where they are not,
+ * each operand is a place the command may write to; where they are not read at all, each is
+ * one it may take from too.
  */
-function transferOf(words: readonly string[], everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
-	const command = transferCommand(words);
-	if (command === undefined) return undefined;
-	const roles = transferRoles(command);
-	if (roles) return { sources: everywhere(roles.sources), destination: everywhere([roles.destination]) };
-	const operands = pathArguments(command);
+function transferOf(transfer: Transfer | undefined, everywhere: (args: readonly string[]) => Location[]): SegmentFacts["transfer"] {
+	if (transfer === undefined) return undefined;
+	const { roles, operands, told } = transfer;
+	if (roles !== undefined && told) return { sources: everywhere(roles.sources), destination: everywhere([roles.destination]) };
 	if (operands.length < 2) return undefined;
 	const all = everywhere(operands);
-	return { sources: all, destination: all };
+	return { sources: roles === undefined ? all : everywhere(roles.sources), destination: all };
 }
 
 /** Words as entries of the folders they stand in, from each directory a command may run in. */
@@ -1181,15 +1289,14 @@ function entriesAt(words: readonly string[], directories: readonly string[], hom
 /**
  * For a segment that runs mv or cp: what it takes from and what it writes to, each as the
  * entry it is, not as what a link standing there leads to. Read as `transferOf` reads the
- * words: outside the grammar of the program, each operand is both.
+ * words: the one place written is named only where the roles are told.
  */
-function transferEntries(words: readonly string[], directories: readonly string[], home: string): { sources: Location[]; destination: Location[] } {
-	const command = transferCommand(words);
-	if (command === undefined) return { sources: [], destination: [] };
-	const roles = transferRoles(command);
-	const operands = pathArguments(command);
+function transferEntries(transfer: Transfer | undefined, directories: readonly string[], home: string): { sources: Location[]; destination: Location[] } {
+	if (transfer === undefined) return { sources: [], destination: [] };
+	const { roles, operands, told } = transfer;
 	const sources = entriesAt(roles?.sources ?? operands, directories, home);
-	return { sources, destination: roles ? entriesAt([roles.destination], directories, home) : sources };
+	// Where the roles are not read, what may be taken from and what may be written are the same operands.
+	return { sources, destination: roles === undefined ? sources : entriesAt(told ? [roles.destination] : operands, directories, home) };
 }
 
 /** The words by which `cp` is told to copy what a link leads to: `-L` and `-H` in a cluster, `--dereference` and what GNU takes for it. */
@@ -1237,8 +1344,8 @@ function reachedByAFollowingCopy(words: readonly string[], directories: readonly
  * Where the target of a symbolic link `ln` is told to make may lead: the kernel reads the
  * text of a link from the folder the link is in, not from the directory the command ran in.
  */
-function linkTargetPlaces(words: readonly string[], directories: readonly string[], home: string): Location[] {
-	const made = linkTargets(words);
+function linkTargetPlaces(link: Transfer | undefined, directories: readonly string[], home: string): Location[] {
+	const made = linkTargets(link);
 	if (made === undefined) return [];
 	return directories.flatMap((directory) =>
 		made.folders.flatMap((folder) => {
@@ -1295,6 +1402,17 @@ const INERT_FOR_GIT =
 const GIT_ELSEWHERE = /^--(?:git-dir|work-tree|namespace|exec-path|config-env|super-prefix|attr-source)(?:=|$)/;
 
 const isGit = (word: string): boolean => word === "git" || word.endsWith("/git");
+
+/** Whether a word of a segment stands among the options git takes in front of its subcommand: `git -c a=b -C dir status`. Behind the subcommand an option is the subcommand's own. */
+function amongTheOptionsOfGit(words: readonly string[], at: number): boolean {
+	for (let git = at - 1; git >= 0; git--) {
+		if (!isGit(words[git])) continue;
+		let index = git + 1;
+		while (index < at && words[index].startsWith("-")) index += GIT_OPTION_WITH_A_VALUE.test(words[index]) ? 2 : 1;
+		if (index === at) return true;
+	}
+	return false;
+}
 
 /**
  * The git subcommands that sign what they make when the line tells them to, each with its
@@ -1490,6 +1608,12 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const directories = workingDirectories(lineSegments, env);
 	// A line that sets what bash reads when it looks a name up: every name it starts may be another file.
 	const rebound = setsWhatALookupReads(lineSegments, env);
+	// What the line runs: its commands, and the lines of a script it hands on.
+	const scripts = scriptSegments(analysis);
+	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
+	const lines = [...lineSegments, ...scripts.certain, ...scripts.possible];
+	// The builtins of bash the line turns off: each is looked up in the PATH as any other name.
+	const builtinsOff = builtinsTurnedOff(lines);
 	// What git runs is decided by the repository it finds from where it is started: its own
 	// configuration and hooks. Read only when the line names git at all.
 	let looked = false;
@@ -1551,13 +1675,33 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// A name of the tables that the PATH resolves to a file of the workspace is a program of
 		// the project: the command is then one of a program this does not know, and reads no more
 		// than any other. So is a command whose names may start such a program.
-		const local = startedInTheWorkspace(words, directories, env, analysis.mayNotRun?.[index] === true, rebound);
+		const local = startedInTheWorkspace(words, directories, env, analysis.mayNotRun?.[index] === true, rebound, builtinsOff);
 		// Both the line as written and the words bash passes must be a recognised invocation:
 		// what selects a subcommand is then never a file name.
 		const known = run !== undefined && local === undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);
-		// A program of the tables in an invocation that only reads changes nothing, nor does the test of a condition.
-		return { elsewhere, run, judged, descends, local, known, changes: !(known && !descends) && !analysis.conditions[index] };
+		// What a program of the tables is handed as the files stand, a pattern at the start of a word listed too: see `opensWhatItNames`.
+		const listedNow = run ?? (elsewhere ? undefined : asRun(words, globs, env, hidden, true));
+		// What may change the files is the command the segment runs, behind the reserved words bash reads in front of it.
+		// A header that binds a name to words or opens a block, the word that ends one, assignments alone and the builtins
+		// that only bind names, wait or end a loop change nothing by themselves, unless a redirection of the line may stand
+		// with them. A program of the tables in an invocation that only reads changes nothing, handed the words bash passes
+		// it; nor does the test of a condition.
+		const changesNothing = (handed: readonly string[] | undefined): boolean => {
+			if (analysis.conditions[index]) return true;
+			if (runsNothingThatWrites(words)) return analysis.redirections.length === 0;
+			if (handed === undefined || local !== undefined) return false;
+			const [written, passed] = [commandBehindReservedWords(words), commandBehindReservedWords(handed)];
+			const searched = directorySearch(passed, analysis.piped[index]);
+			const searchesAFolder = searched === "working directory" || (searched !== undefined && everywhere(searched).some((place) => place.physical === undefined || isDirectory(place.physical)));
+			return isReadOnlyInvocation(written) && isReadOnlyInvocation(passed) && !searchesAFolder;
+		};
+		const changes = !changesNothing(run);
+		// A command that may write only if a pattern at the start of one of its words stands for an option, which no name it stands for as the files are is.
+		return { elsewhere, run, judged, descends, local, known, listedNow, changes, byAPatternAlone: changes && changesNothing(listedNow) };
 	});
+	// Where nothing of the line can write as the files stand, and no other call may write while it runs, the files stand as
+	// they are when each command runs: a pattern is the names it stands for now, and no command of the line changes a file.
+	if (env.foldersMayAppear !== true && commands.every((command) => !command.changes || command.byAPatternAlone)) for (const command of commands) command.changes = false;
 	// The first command of the line that may change the files, when one may.
 	const firstChange = commands.findIndex((command) => command.changes);
 	/**
@@ -1572,8 +1716,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// Each command of the line is the program its word names: the line defines no function, which a
 	// command may be instead, and binds no name to another program.
 	const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);
+	// GNU programs read an option wherever it stands among their words, unless POSIXLY_CORRECT is in their environment: every word behind the first operand is then an operand.
+	const readsOptionsAnywhere = (env.environment ?? process.env).POSIXLY_CORRECT === undefined && !setsVariable(analysis.segments, "POSIXLY_CORRECT");
 	const segments = lineSegments.map((words, index): SegmentFacts => {
-		const { elsewhere, run, judged, descends, local, known } = commands[index];
+		const { run, judged, descends, local, known, listedNow } = commands[index];
 		const fileCommand = run !== undefined && isFileCommand(words) && isFileCommand(run);
 		// Bash reads the directories of a glob itself, whatever the program does with the names.
 		// Inside `[[ … ]]` only what a test of a file is given names one.
@@ -1590,28 +1736,36 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// What a copy told to follow links takes besides what its words name, and where the text of a link `ln` makes leads from the folder of the link.
 		const followed = reachedByAFollowingCopy(judged, directories.known, env.home, walked);
 		if (followed.unknown) unlistedTree = true;
-		const transfer = transferOf(judged, everywhere);
-		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
-		const linked = linkTargetPlaces(judged, directories.known, env.home);
 		const readOnly = known && !descends && (!words.some(isGit) || ownRepository());
 		// What a program of the tables that only reads is given, it opens and changes nothing of. With a pattern among its
-		// words that holds for the names the pattern stands for now, one at the start of a word included: a name made before
-		// the command runs may be an option, or one operand more, that makes it write.
-		const listedNow = run ?? (elsewhere ? undefined : asRun(words, globs, env, hidden, true));
+		// words that holds for the names the pattern stands for now (`listedNow`), one at the start of a word included: a name
+		// made before the command runs may be an option, or one operand more, that makes it write.
 		const namesMayChange = words.some((word) => globs.has(word)) && (behind || env.foldersMayAppear === true);
+		// The cp or mv of the segment, and its ln, each as the program reads the words bash hands it: which operand it writes, or
+		// that this is not told. A pattern at the start of a word is the names it stands for as the files are, unless a name may
+		// be made before the command runs.
+		const passed = run ?? (namesMayChange ? undefined : listedNow);
+		const moved = transferRead(words, passed, isPattern, false, readsOptionsAnywhere);
+		const link = transferRead(words, passed, isPattern, true, readsOptionsAnywhere);
+		// A pattern for the place an `ln` writes that stands for more names than are each taken for that place: which folder the links are made in is not listed.
+		if (link !== undefined && link.last.length > MOST_LAST_OPERANDS_OF_A_LINK) unlistedPattern = true;
+		const transfer = transferOf(moved, everywhere);
+		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
+		const linked = linkTargetPlaces(link, directories.known, env.home);
 		const opensWhatItNames = local === undefined && asNamed && !words.some(isGit) && isReadOnlyInvocation(words) && listedNow !== undefined && isReadOnlyInvocation(listedNow) && !namesMayChange;
 		const namedPlaces = everywhere(named, isPattern, !opensOnlyWhatItIsGiven);
-		const copied = fileCommand ? copyTargets(judged, env) : { written: [], taken: [] };
+		const copied = copyTargets(moved, fileCommand, env);
 		// A copy and a link write one of the places their words name, and read every other one: what is
-		// copied from, the text a link is made to hold. Which one is written is read off the words the
-		// program is handed as the files stand, by the command itself and no other program in its place;
-		// behind a command that may have made a name, a pattern may stand for one more, and the last is the one written.
-		const itself = local === undefined && asNamed && listedNow !== undefined && !namesMayChange;
-		const writtenByACopy = itself && judged[0] === "cp" ? copyDestination(listedNow) : undefined;
-		const madeByALink = itself && judged[0] === "ln" ? linkTargets(listedNow)?.folders[0] : undefined;
+		// copied from, the text a link is made to hold. Which one is written is the one reading of the
+		// words the program is handed (`transferRead`), for the program of the tables itself, handed
+		// words that no pattern at the start of a word and no name made before it runs can add an
+		// option to. Where it is not told, no operand is read only: each may be the one written.
+		const itself = local === undefined && asNamed && run !== undefined && !namesMayChange;
+		const writtenByACopy = itself && moved?.program === "cp" && moved.told && onlyReadsWhatItCopies(run) ? moved.roles?.destination : undefined;
+		const madeByALink = itself && link?.told === true && linkTargets(link) !== undefined ? link.roles?.destination : undefined;
 		const writtenTo = writtenByACopy ?? madeByALink;
 		// Looked for where the command may take a place away or write over what stands there, which is where they are read.
-		const entries = transfer !== undefined && (!fileCommand || behind || transferCommand(judged)?.[0] === "mv") ? transferEntries(judged, directories.known, env.home) : { sources: [], destination: [] };
+		const entries = transfer !== undefined && (!fileCommand || behind || moved?.program === "mv") ? transferEntries(moved, directories.known, env.home) : { sources: [], destination: [] };
 		const namedAndRead = (): Location[] => {
 			const written = everywhere([writtenTo as string], () => false);
 			return namedPlaces.filter((place) => !written.some((other) => other.lexical === place.lexical && other.physical === place.physical));
@@ -1622,7 +1776,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			readOnly,
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: byThen([...namedPlaces, ...copied.written, ...copied.taken, ...everywhere(handed, () => false), ...everywhere(namesOfDownloads(judged), () => false), ...followed.places, ...linked, ...linkOfOneOperand(judged, directories.known, env.home)]),
+			paths: byThen([...namedPlaces, ...copied.written, ...copied.taken, ...everywhere(handed, () => false), ...everywhere(namesOfDownloads(judged), () => false), ...followed.places, ...linked, ...linkOfOneOperand(link, directories.known, env.home)]),
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 			local,
@@ -1632,18 +1786,21 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				...(writtenTo === undefined ? [] : namedAndRead()),
 				// The files of a tree a copy takes, where they are, and where the links it is told to follow lead.
 				...(writtenByACopy === undefined ? [] : [...copied.taken, ...followed.places]),
+				// The files of the trees a copy or a move outside the grammar of the file commands may take are listed for the rules that deny a file by its name: the operands themselves are what such a command may write.
+				...(fileCommand && moved?.told === true ? [] : copied.taken),
 				// Where the text of a link leads from the folder the link is in.
 				...(madeByALink === undefined ? [] : linked),
 			],
 			// What a move takes away is gone from its place, and a link stands where it is made: a folder there, or above, is another one afterwards.
 			// A move or a copy the grammar of the file commands does not read may write at the place it is given, whatever stands there;
 			// so may one behind a command that may have taken away the folder standing there, which the destination then is not put into.
-			// A copy puts nothing in the place of what it copies from: where the one operand it writes is known, that one alone counts.
+			// A copy puts nothing in the place of what it copies from: where the one operand it writes is told, that one alone counts;
+			// where it is not, each operand may be the one written.
 			// Each of them counts as the entry it is too: a link moved, or written over, is the link, by whichever name the line gives it.
 			replaces: [
-				...(transfer !== undefined && transferCommand(judged)?.[0] === "mv" ? [...transfer.sources, ...entries.sources] : []),
-				...(transfer !== undefined && (!fileCommand || behind) ? (writtenByACopy === undefined ? [...transfer.destination, ...entries.destination] : [...everywhere([writtenByACopy], () => false), ...entriesAt([writtenByACopy], directories.known, env.home)]) : []),
-				...linkPlaces(judged, directories.known, env.home, behind),
+				...(transfer !== undefined && moved?.program === "mv" ? [...transfer.sources, ...entries.sources] : []),
+				...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),
+				...linkPlaces(link, directories.known, env.home, behind),
 			],
 		};
 	});
@@ -1658,18 +1815,20 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const values = analysis.arrays.flat().filter((value) => value !== "");
 	const listed = everywhere(values, isPattern, false);
 	const relativeArguments = [...segments.flatMap((segment) => segment.relative), ...values.flatMap(fromWhereItRuns)];
-	// What the line runs: its commands, and the lines of a script it hands on.
-	const scripts = scriptSegments(analysis);
-	// The commands as bash makes them: `{claude,} -p` starts an agent, `{git,} config` rewrites a configuration.
-	const lines = [...lineSegments, ...scripts.certain, ...scripts.possible];
 	const gitLine = lines.some((words) => possibleCommands(words).some((form) => form[0] === "git"));
 	// A git line that does more than read opens what the configuration of its repository names for
 	// it: the template of a message, a remote that is a path. They are files of the line.
 	const readByGit = gitLine && !(plain && segments.every((segment) => segment.readOnly)) ? directories.known.map((directory) => whatAWritingGitLineReads(directory, env.home)) : [];
-	// A line of programs of the tables alone, each in an invocation this reads: its words are text to them, and none is a command.
-	const tablesOnly = plain && segments.every((segment) => segment.readOnly || segment.searchesDirectory || segment.fileCommand);
 	// A pattern in the place of a command, on a line whose patterns cannot be listed from here: it may stand for any name.
 	const patternForACommand = lineSegments.some((words, index) => segments[index].run === undefined && globs.has(startedWords(words)[0]?.word ?? ""));
+	// The commands whose words may be a command they run: not one of the tables in an invocation they read, whose words are text to it.
+	const readByTheTables = (segment: SegmentFacts): boolean => segment.readOnly || segment.searchesDirectory || segment.fileCommand;
+	const mayRunTheirWords = [
+		...lineSegments.filter((_, index) => !readByTheTables(segments[index])),
+		...scripts.certain,
+		...scripts.possible,
+		...segments.flatMap((segment) => (segment.run === undefined || readByTheTables(segment) ? [] : [segment.run])),
+	];
 	// Every place the line names, whoever names it: its commands, its redirections, the values of its arrays, what git reads for it.
 	const paths = [...segments.flatMap((segment) => segment.paths), ...redirected, ...listed, ...readByGit.flatMap((places) => places ?? []).flatMap((place) => locations(place, env.cwd, env.home, false))];
 	return {
@@ -1705,7 +1864,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		workspaceProgram: segments.find((segment) => segment.local?.certain === true)?.local?.reason,
 		possibleWorkspaceProgram:
 			segments.find((segment) => segment.local !== undefined)?.local?.reason ??
-			(tablesOnly ? undefined : mayStartInTheWorkspace([...lines, ...segments.flatMap((segment) => (segment.run === undefined ? [] : [segment.run]))], patternForACommand, directories, env)),
+			mayStartInTheWorkspace(mayRunTheirWords, patternForACommand, directories, env, builtinsOff),
 		onlyRead: segments.flatMap((segment) => segment.onlyRead),
 		replaces: [...segments.flatMap((segment) => segment.replaces), ...paths.filter((place) => place.replaced === true)],
 		rewritesGitConfig: lines

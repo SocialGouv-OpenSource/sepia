@@ -1614,7 +1614,7 @@ export function isReadOnlyInvocation(words: readonly string[]): boolean {
 
 /**
  * Options of the file commands that edit modes allow inside the workspace. `-t` names the
- * directory mv and cp write into, and every operand is then a source (`transferRoles`). No
+ * directory mv and cp write into, and every operand is then a source (`transferRead`). No
  * -L or -H for cp: a link is copied as a link, never as what it points to.
  */
 const FILE_COMMANDS: Record<string, Grammar> = {
@@ -1641,101 +1641,242 @@ export function fileCommandOperands(words: readonly string[]): { operands: strin
 	return name !== undefined && Object.hasOwn(FILE_COMMANDS, name) ? parse(FILE_COMMANDS[name], args) : undefined;
 }
 
+/** The programs that copy, move or link the places their operands name. */
+export type TransferProgram = "cp" | "mv" | "ln";
+
 /**
- * For a recognised `mv` or `cp`: what it moves or copies, and where to. `-t` and
- * `--target-directory` name the directory written into, and every operand is then a source;
- * without them the last operand is the destination. Undefined when the words are not of the
- * grammar, or name no source and destination that both programs take: with two directories
- * to write into, they refuse the line.
+ * Every option GNU `cp`, `mv` and `ln` take, by how each takes its value: which words of
+ * such a command are operands depends on all of them, the ones no edit mode allows included
+ * (`FILE_COMMANDS` lists the ones it does). `test/transfer-grammar.test.ts` holds each list
+ * against the installed programs, with the beginnings of a long option they take for it.
  */
-export function transferRoles(words: readonly string[]): { sources: string[]; destination: string; flags: ReadonlySet<string> } | undefined {
-	const [name, ...args] = words;
-	if (name !== "mv" && name !== "cp") return undefined;
-	return rolesUnder(FILE_COMMANDS[name], args);
+const TRANSFER_OPTIONS: Readonly<Record<TransferProgram, Grammar>> = {
+	cp: {
+		short: "abdfiHLPlnpRrsTuvxZ",
+		shortValue: "St",
+		long: [
+			"archive", "attributes-only", "copy-contents", "debug", "force", "interactive", "dereference", "no-dereference", "keep-directory-symlink", "link", "no-clobber",
+			"parents", "recursive", "remove-destination", "strip-trailing-slashes", "symbolic-link", "no-target-directory", "verbose", "one-file-system", "help", "version",
+		],
+		longOptional: ["backup", "preserve", "reflink", "update", "context"],
+		longValue: ["no-preserve", "sparse", "suffix", "target-directory"],
+	},
+	mv: {
+		short: "bfinTuvZ",
+		shortValue: "St",
+		long: ["debug", "exchange", "force", "interactive", "no-clobber", "no-copy", "strip-trailing-slashes", "no-target-directory", "verbose", "context", "help", "version"],
+		longOptional: ["backup", "update"],
+		longValue: ["suffix", "target-directory"],
+	},
+	ln: {
+		short: "bdFfiLnPrsTv",
+		shortValue: "St",
+		long: ["directory", "force", "interactive", "logical", "no-dereference", "physical", "relative", "symbolic", "no-target-directory", "verbose", "help", "version"],
+		longOptional: ["backup"],
+		longValue: ["suffix", "target-directory"],
+	},
+};
+
+/** The options `cp`, `mv` and `ln` are read with, each with how it takes its value: what the tests hold against the installed programs. */
+export function transferOptions(): { program: TransferProgram; option: string; kind: OptionKind }[] {
+	return (Object.keys(TRANSFER_OPTIONS) as TransferProgram[]).flatMap((program) => {
+		const grammar = TRANSFER_OPTIONS[program];
+		const listed = (kind: OptionKind, options: readonly string[]) => options.map((option) => ({ program, option, kind }));
+		return [
+			...listed("flag", [...(grammar.short ?? "")].map((letter) => `-${letter}`)),
+			...listed("value", [...(grammar.shortValue ?? "")].map((letter) => `-${letter}`)),
+			...listed("flag", (grammar.long ?? []).map((name) => `--${name}`)),
+			...listed("value", (grammar.longValue ?? []).map((name) => `--${name}`)),
+			...listed("optional", (grammar.longOptional ?? []).map((name) => `--${name}`)),
+		];
+	});
 }
 
-/** The sources and the destination the operands of a `mv` or a `cp` are, read by a grammar of the program. */
-function rolesUnder(grammar: Grammar, args: readonly string[]): { sources: string[]; destination: string; flags: ReadonlySet<string> } | undefined {
-	const parsed = parse(grammar, args);
-	if (!parsed) return undefined;
-	const directories = parsed.values.filter(([flag]) => flag === "-t" || flag === "--target-directory").map(([, value]) => value);
-	if (directories.length === 1 && parsed.operands.length > 0) return { sources: parsed.operands, destination: directories[0], flags: parsed.flags };
-	if (directories.length > 0 || parsed.operands.length < 2) return undefined;
-	return { sources: parsed.operands.slice(0, -1), destination: parsed.operands[parsed.operands.length - 1], flags: parsed.flags };
+/**
+ * The words of a GNU command with each long option written in full: such a program takes any
+ * beginning of the name of a long option that names one alone, and a name written in full
+ * before any it begins. Undefined for a word that names no option of the grammar, or several.
+ */
+function longOptionsInFull(grammar: Grammar, args: readonly string[]): string[] | undefined {
+	const names = [...(grammar.long ?? []), ...(grammar.longValue ?? []), ...(grammar.longOptional ?? []), ...(grammar.longEquals ?? [])];
+	const full: string[] = [];
+	for (let index = 0; index < args.length; index++) {
+		const arg = args[index];
+		if (arg === "--") return [...full, ...args.slice(index)];
+		if (!arg.startsWith("--")) {
+			full.push(arg);
+			continue;
+		}
+		const equals = arg.indexOf("=");
+		const written = equals === -1 ? arg.slice(2) : arg.slice(2, equals);
+		const meant = names.includes(written) ? [written] : names.filter((name) => name.startsWith(written));
+		if (meant.length !== 1) return undefined;
+		full.push(`--${meant[0]}${equals === -1 ? "" : arg.slice(equals)}`);
+	}
+	return full;
 }
 
-/** The grammar of `cp` among the file commands, with the options that make it copy what a link leads to: they change what is read, never which operand is written. */
+/** Whether a word may be the option that tells `cp` to go into folders, in a command whose options are not read: `-r`, `-R` or `-a` in a cluster, a beginning of `--recursive` or `--archive`. */
+const mayTellToTakeTrees = (word: string): boolean => /^-[A-Za-z]*[rRa]/.test(word) || (word.length > 2 && ["--recursive", "--archive"].some((option) => option.startsWith(word.split("=")[0])));
+
+/** A `cp`, an `mv` or an `ln` of a segment, as the program reads the words bash hands it: see `transferRead`. */
+export interface Transfer {
+	program: TransferProgram;
+	/**
+	 * The words that may name a place the program takes from or writes to. Where its roles are
+	 * read: its operands, and the directory `-t` names. Where they are not: every word that may
+	 * be an operand, the value of an option among them.
+	 */
+	operands: string[];
+	/** Which of them the program writes, as its grammar reads the words. Undefined where they cannot be read so. */
+	roles?: TransferRoles;
+	/**
+	 * Whether those roles are told: the words read are the ones the program is handed, in that
+	 * order. Roles that are not told are what the words of the line show, a word bash expands
+	 * read as the word it stands for: what such a word hides may make them others.
+	 */
+	told: boolean;
+	/** Whether the program may take a folder with everything it holds: `mv` does, and `cp` told to go into folders, or one a word that is not read may tell to. */
+	trees: boolean;
+	/**
+	 * The operands one of which is the last the program is handed: the place it writes, or
+	 * writes into. Where the roles are read, their destination. Where a pattern stands for the
+	 * destination, each name it stands for. Otherwise the last operand that is no word bash
+	 * expands: such a word behind it may be no word at all.
+	 */
+	last: string[];
+}
+
+/** What a `cp`, an `mv` or an `ln` takes from, and the one place it writes. */
+export interface TransferRoles {
+	/** What is copied or moved; for `ln`, what its links are made to. */
+	sources: string[];
+	/** The place written: the last operand, the directory `-t` names, or the directory an `ln` given one operand alone runs in (`.`). */
+	destination: string;
+	/** The destination is a directory the program writes into, and nothing else: one `-t` names, or the directory of that `ln`. The last operand is either: the entry written, or a folder written into, by what stands there. */
+	into: boolean;
+	/** The options given, in canonical form: `-r`, `--no-target-directory`. */
+	flags: ReadonlySet<string>;
+}
+
+/**
+ * The one reading of which operand a `cp`, an `mv` or an `ln` writes: whoever asks what such a
+ * command takes from, writes to or puts in the place of a folder asks this. `words` are the
+ * words of a segment as they are written; `passed` the same words as bash hands them to the
+ * program, each pattern replaced by the names it stands for, or undefined where those cannot
+ * be listed. `links` asks for the `ln` of the segment, otherwise for its `cp` or `mv`.
+ * Undefined for a segment that runs none.
+ *
+ * The roles are read by the grammar of the program off the words it is handed, and they are
+ * told only where those words are the ones read here, in the order read here:
+ * - the command of the segment is the program itself, behind nothing but the reserved words
+ *   bash reads in front of a command: another program in front of it, or an assignment, may
+ *   hand it other words, or have it read them otherwise;
+ * - the words bash passes can be listed (`passed`), none of the names a pattern stands for is
+ *   an option, and the caller knows of nothing that makes the program read them otherwise
+ *   (`mayBeTold`);
+ * - both the words as written and as passed are of the grammar of the program;
+ * - the word the destination comes from is no pattern, nor is the value of any option: bash
+ *   hands the names a pattern stands for in the order of the locale, and which of them comes
+ *   last, or first behind an option, is not known here;
+ * - no word of the segment holds `$` or a backquote: what bash makes of such a word may be no
+ *   word, several, or an option.
+ * Where the last condition alone fails and the word of the destination is none bash expands,
+ * the roles are still read, and not told: they are what the line shows, as every path a
+ * variable hides is left to what the line shows. Where they are not read at all, every operand
+ * may be the one written, and any may be taken from.
+ */
+export function transferRead(words: readonly string[], passed: readonly string[] | undefined, isPattern: (word: string) => boolean, links: boolean, mayBeTold = true): Transfer | undefined {
+	const judged = passed ?? words;
+	const at = links ? judged.findIndex((word) => /(?:^|\/)ln$/.test(word)) : commandForms(judged).some((form) => form[0] === "mv" || form[0] === "cp") ? judged.findIndex((word) => /(?:^|\/)(?:mv|cp)$/.test(word)) : -1;
+	// The program inside a script the segment hands on: that script is a line of its own.
+	if (at < 0) return undefined;
+	const program = judged[at].slice(judged[at].lastIndexOf("/") + 1) as TransferProgram;
+	const behind = judged.slice(at + 1);
+	const expands = (word: string): boolean => /[$`]/.test(word);
+	const expanded = words.some(expands);
+	const every = pathArguments([program, ...behind]);
+	const unread: Transfer = {
+		program,
+		operands: every,
+		told: false,
+		trees: program === "mv" || (program === "cp" && (passed === undefined || expanded || behind.some(mayTellToTakeTrees))),
+		last: every.filter((operand) => !expands(operand)).slice(-1),
+	};
+	// No pattern stands in front of the command: the words in front of it are the same as written and as passed.
+	if (!mayBeTold || passed === undefined || words[at] !== program || !words.slice(0, at).every((word) => RESERVED.has(word))) return unread;
+	// A name a pattern stands for that starts with a dash is an option where bash puts it, which is not known here.
+	if (passed.some((word) => word.startsWith("-") && !words.includes(word))) return unread;
+	const grammar = TRANSFER_OPTIONS[program];
+	const read = (args: readonly string[]): Parsed | undefined => {
+		const full = longOptionsInFull(grammar, args);
+		return full === undefined ? undefined : parse(grammar, full);
+	};
+	const asWritten = read(words.slice(at + 1));
+	const asPassed = read(behind);
+	if (asWritten === undefined || asPassed === undefined) return unread;
+	const named = (parsed: Parsed): string[] => parsed.values.filter(([flag]) => flag === "-t" || flag === "--target-directory").map(([, value]) => value);
+	const lastWritten = asWritten.operands[asWritten.operands.length - 1];
+	// A pattern for the destination: any of the names bash makes of the patterns of the line may be the one handed last, or first behind the option.
+	if (asWritten.values.some(([, value]) => isPattern(value)) || (named(asWritten).length === 0 && lastWritten !== undefined && isPattern(lastWritten))) return { ...unread, last: behind.filter((word) => !words.includes(word)) };
+	const directories = named(asPassed);
+	const { operands, flags } = asPassed;
+	const trees = program === "mv" || (program === "cp" && (expanded || ["-r", "-R", "-a", "--recursive", "--archive"].some((flag) => flags.has(flag))));
+	// A destination bash expands may be no word at all: the operand in front of it is then the one written.
+	const withRoles = (sources: string[], destination: string, into: boolean): Transfer =>
+		expands(destination) ? unread : { program, operands: [...operands, ...directories], roles: { sources, destination, into, flags }, told: !expanded, trees, last: [destination] };
+	if (directories.length === 1 && operands.length > 0) return withRoles(operands, directories[0], true);
+	// With two directories to write into, or none and no second operand, `cp` and `mv` refuse the line; an `ln` given one operand alone makes its link in the directory it runs in.
+	if (directories.length > 0) return unread;
+	if (operands.length >= 2) return withRoles(operands.slice(0, -1), operands[operands.length - 1], false);
+	// Where a word of the line may give no operand, one operand may be none: the directory is then no place such an `ln` is known to write into.
+	return program === "ln" && operands.length === 1 && !expanded ? withRoles(operands, ".", true) : unread;
+}
+
+/** The grammar of `cp` among the file commands, with the options that make it copy what a link leads to: they change what is read, never what is done to it. */
 const CP_FOLLOWING_LINKS: Grammar = { ...FILE_COMMANDS.cp, short: `${FILE_COMMANDS.cp.short}LH`, long: [...(FILE_COMMANDS.cp.long ?? []), "dereference"] };
 
 /**
- * For a `cp`: the one operand it writes to, when its words are of the grammar of the file
- * commands, told or not to follow links (`-L`, `-H`, `--dereference`). Every other place it
- * names is one it copies from, and reads. Undefined for any other command and for words
- * outside that grammar, where which operand is written is not known.
+ * Whether the words of a `cp` are of the grammar of the file commands, told or not to follow
+ * links (`-L`, `-H`, `--dereference`): such a `cp` only reads what it copies from. Told
+ * otherwise it may do more: a hard link (`-l`) is a second name for the file it is made to.
  */
-export function copyDestination(words: readonly string[]): string | undefined {
+export function onlyReadsWhatItCopies(words: readonly string[]): boolean {
 	const [name, ...args] = words;
-	return name === "cp" ? rolesUnder(CP_FOLLOWING_LINKS, args)?.destination : undefined;
+	return name === "cp" && parse(CP_FOLLOWING_LINKS, args) !== undefined;
 }
 
-/**
- * For `ln` told to make symbolic links: the targets it is given, and the folders a link may
- * be made in. The target of such a link is a text the kernel reads from the folder of the
- * link, not from the directory the command runs in. Undefined for any other command, and for
- * `ln -r`, which is given a place as any command is and works the text out by itself.
- */
-export function linkTargets(words: readonly string[]): { targets: string[]; folders: string[] } | undefined {
-	const read = linkOperands(words);
-	if (read === undefined) return undefined;
-	const { operands, directory, symbolic, relative } = read;
-	if (!symbolic || relative || operands.length === 0) return undefined;
-	if (directory !== undefined) return { targets: operands, folders: [directory] };
-	if (operands.length === 1) return { targets: operands, folders: ["."] };
-	// The last operand is the link, or a folder the links are made in.
-	const last = operands[operands.length - 1];
-	const around = last.replace(/\/+$/, "");
-	return { targets: operands.slice(0, -1), folders: [last, around.includes("/") ? around.slice(0, around.lastIndexOf("/")) || "/" : "."] };
+/** The folder a path stands in, as it is written: what stands in front of its last name, the slashes that end it apart. A path made of slashes alone is the root. */
+function folderOf(written: string): string {
+	let end = written.length;
+	while (end > 1 && written[end - 1] === "/") end--;
+	const slash = written.lastIndexOf("/", end - 1);
+	return slash < 0 ? "." : written.slice(0, slash) || "/";
 }
 
+/** As many operands of an `ln` whose roles are not told as are each taken for the last it is handed: the work on such a line grows with its operands, not with their pairs. Beyond, which folder its links are made in is not listed. */
+export const MOST_LAST_OPERANDS_OF_A_LINK = 16;
+
 /**
- * The words of an `ln` as the program reads them: its operands, the directory it is told to
- * make its links in, and whether the links are symbolic, with a text it works out by itself
- * (`-r`). Undefined for any other command.
+ * For an `ln` that makes symbolic links: the texts it is given, and the folders a link may be
+ * made in. The text of such a link is read by the kernel from the folder of the link, not from
+ * the directory the command runs in. Undefined for any other command, and for `ln -r`, which is
+ * given a place as any command is and works the text out by itself. Where the roles of the
+ * `ln` are not read, every operand may be a text, and a link may be made in the directory
+ * the command runs in, or in each operand that may be the last it is handed and the folder
+ * that one stands in (`Transfer.last`, `MOST_LAST_OPERANDS_OF_A_LINK` of them).
  */
-export function linkOperands(words: readonly string[]): { operands: string[]; directory: string | undefined; symbolic: boolean; relative: boolean } | undefined {
-	const at = words.findIndex((word) => /(?:^|\/)ln$/.test(word));
-	if (at < 0) return undefined;
-	const operands: string[] = [];
-	let directory: string | undefined;
-	let symbolic = false;
-	let relative = false;
-	const args = words.slice(at + 1);
-	for (let index = 0; index < args.length; index++) {
-		const arg = args[index];
-		if (arg === "--") {
-			operands.push(...args.slice(index + 1));
-			break;
-		}
-		if (arg === "-" || !arg.startsWith("-")) operands.push(arg);
-		else if (arg.startsWith("--")) {
-			// GNU takes any beginning of a long option that names one alone.
-			const [option, value] = arg.includes("=") ? [arg.slice(0, arg.indexOf("=")), arg.slice(arg.indexOf("=") + 1)] : [arg, undefined];
-			if (option.length > 3 && "--symbolic".startsWith(option)) symbolic = true;
-			if (option.length > 2 && "--relative".startsWith(option)) relative = true;
-			if (option.length > 2 && "--target-directory".startsWith(option)) directory = value ?? args[++index];
-		} else {
-			// A cluster of letters: `-t` and `-S` take the rest of it, or the next word, for their value.
-			for (let letter = 1; letter < arg.length; letter++) {
-				if (arg[letter] === "s") symbolic = true;
-				if (arg[letter] === "r") relative = true;
-				if (arg[letter] !== "t" && arg[letter] !== "S") continue;
-				const value = arg.slice(letter + 1) || args[++index];
-				if (arg[letter] === "t") directory = value;
-				break;
-			}
-		}
+export function linkTargets(link: Transfer | undefined): { targets: string[]; folders: string[] } | undefined {
+	if (link === undefined || link.program !== "ln" || link.operands.length === 0) return undefined;
+	const { roles, operands } = link;
+	if (roles === undefined) {
+		const last = link.last.slice(0, MOST_LAST_OPERANDS_OF_A_LINK);
+		return { targets: operands, folders: [...new Set([".", ...last, ...last.map(folderOf)])] };
 	}
-	return { operands, directory, symbolic, relative };
+	const { flags, sources, destination, into } = roles;
+	if (!(flags.has("-s") || flags.has("--symbolic")) || flags.has("-r") || flags.has("--relative")) return undefined;
+	// The last operand is the link, or a folder the links are made in.
+	return { targets: sources, folders: into ? [destination] : [destination, folderOf(destination)] };
 }
 
 /** How a listed option takes its value: not at all, required, optional and attached, or only after `=`. */
@@ -1901,6 +2042,54 @@ export function commandForms(words: readonly string[], depth = 0, started = fals
 	return forms;
 }
 
+/** The words that open a block and run no command by themselves: each binds a name to words, or picks a branch by one. */
+const OPENS_A_BLOCK = new Set(["for", "select", "case"]);
+/** The words that end a block: each stands alone where a command may start. */
+const ENDS_A_BLOCK = new Set(["done", "fi", "esac"]);
+
+/**
+ * The command a segment runs: its words behind the reserved words bash reads in front of a
+ * command (`do`, `then`, `else`, `elif`, `if`, `while`, `until`, `!`, `{`, `time` with its
+ * options, `function NAME`). Empty where the segment runs none by itself: the header of a
+ * `for`, a `select` or a `case`, the word that ends a block, or such reserved words alone.
+ */
+export function commandBehindReservedWords(words: readonly string[]): readonly string[] {
+	let start = words[0] === "function" ? Math.min(2, words.length) : 0;
+	for (;;) {
+		if (RESERVED.has(words[start])) start++;
+		else if (words[start] === "time") {
+			start++;
+			while (words[start] === "-p" || words[start] === "--") start++;
+		} else break;
+	}
+	const command = words.slice(start);
+	return OPENS_A_BLOCK.has(command[0]) || (command.length === 1 && ENDS_A_BLOCK.has(command[0])) ? [] : command;
+}
+
+/**
+ * The builtins of bash, beside the names of the read-only table, that open no file to write
+ * and start nothing, whatever they are given: what ends a loop or a function, what waits for
+ * a job, what does nothing, what binds names to a line of its input. No other one is listed
+ * from memory: `test/changes-no-file.test.ts` runs each of them in both bash and looks for a
+ * file written.
+ */
+export const BUILTINS_THAT_CHANGE_NO_FILE: ReadonlySet<string> = new Set([":", "true", "false", "break", "continue", "wait", "shift", "return", "read"]);
+
+/**
+ * Whether what a segment runs changes no file by itself, as its words alone tell: it runs no
+ * command (a header, the end of a block, assignments alone), or a builtin of
+ * `BUILTINS_THAT_CHANGE_NO_FILE`, behind the assignments made for the time it runs. `read`
+ * told which descriptor to read from (`-u`) is not taken for one. A redirection that stands with such a segment writes all the same: that is
+ * the caller's to know, the analysis hands the redirections of a line apart from its commands.
+ */
+export function runsNothingThatWrites(words: readonly string[]): boolean {
+	const command = commandBehindReservedWords(words);
+	// What stands in front of a builtin as NAME=value is set for the time it runs: `IFS= read -r line`.
+	const at = command.findIndex((word) => !ASSIGNMENT.test(word));
+	if (at < 0) return true;
+	return BUILTINS_THAT_CHANGE_NO_FILE.has(command[at]) && !(command[at] === "read" && command.slice(at + 1).some((word) => /^-[A-Za-z]*u/.test(word)));
+}
+
 /** The words behind which `find` names a program it starts. */
 const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
@@ -1936,7 +2125,63 @@ export interface StartedWord {
 	word: string;
 	byBash: boolean;
 	byAProgram?: boolean;
+	/** bash is told to find the word in its standard PATH (`command -p`): the PATH of the session is not asked for it, and what the program it names starts by itself still is. */
+	standard?: boolean;
 }
+
+/**
+ * The program a word that names a started program stands for, as a command form names it
+ * (`formAt`): its base name, and `git` for one of git's own `git-<subcommand>` programs,
+ * which is git under another name. Whoever asks what a started program does by itself asks
+ * for it under this name.
+ */
+export function programOf(word: string): string {
+	return formAt([word], 0)[0];
+}
+
+/** The builtins of bash a line turns off: their names, or every one where which of them cannot be read off the line. */
+export type BuiltinsOff = ReadonlySet<string> | "any";
+
+/**
+ * Whether bash runs a command word by itself, and asks no PATH for it: one of its reserved
+ * words, or one of its builtins unless the line turns that one off (`builtinsTurnedOff`).
+ * The one answer to "is this name looked up", for the command a line starts and for the
+ * words that may be one.
+ */
+export function ranByBashItself(word: string, off: BuiltinsOff): boolean {
+	return BASH_RESERVED_WORDS.has(word) || (BASH_BUILTINS.has(word) && off !== "any" && !off.has(word));
+}
+
+/**
+ * The builtins of bash a line turns off (`enable -n NAME`, the option alone or in a cluster):
+ * such a name is then looked up in the PATH as any other. Read off every command the line may
+ * run, behind a wrapper and in a command line a word holds. Any builtin where the names are
+ * not on the line: a word bash expands, a pattern.
+ */
+export function builtinsTurnedOff(lines: readonly (readonly string[])[]): BuiltinsOff {
+	const names = new Set<string>();
+	for (const form of lines.flatMap((words) => commandForms(words))) {
+		if (form[0] !== "enable" || !form.slice(1).some((word) => /^-[A-Za-z]*n/.test(word))) continue;
+		for (const word of form.slice(1)) {
+			if (word.startsWith("-")) continue;
+			if (/[$`*?[]/.test(word)) return "any";
+			names.add(word);
+		}
+	}
+	return names;
+}
+
+/**
+ * The builtins of bash that start no program, whatever words they are given: none of their
+ * words is a command bash or another program runs. A list, and no rule over `BASH_BUILTINS`:
+ * `command`, `builtin`, `exec`, `eval`, `trap`, `source` and `.` run what they are given,
+ * `mapfile` and `jobs` have an option that does, `set` hands its words to a later `"$@"`,
+ * and `enable`, `hash` and `alias` change what a name runs. `test/looked-up-names.test.ts`
+ * runs each of the list in both bash, with a program of the PATH under the name of every word.
+ */
+export const BUILTINS_THAT_START_NOTHING: ReadonlySet<string> = new Set([":", "[", "cd", "echo", "false", "popd", "printf", "pushd", "pwd", "read", "test", "true", "type"]);
+/** A line that turns no builtin of bash off. */
+const NO_BUILTIN: BuiltinsOff = new Set();
 
 /** The words of bash's own behind which bash itself looks up the command they are given. */
 const BASH_LOOKS_UP = new Set(["command", "builtin", "exec", "eval", "trap", "time", "coproc"]);
@@ -1958,34 +2203,45 @@ export function onlySaysWhatANameIs(words: readonly string[]): boolean {
 }
 
 /**
- * For bash's `command` told to look its command up in the standard PATH (`-p`): the place of
- * that command among the words. bash finds it in the folders of the machine's standard
- * utilities, whatever the PATH of the session holds; what that command starts in its turn is
- * looked up in the PATH it inherits. Undefined for any other segment.
+ * For bash's `command` and `builtin` told to run a command: where that command starts among
+ * the words, behind their options, and whether bash is told to find it in its standard PATH
+ * (`command -p`). bash reads the command as it reads any, the functions of the line apart: a
+ * builtin of its own stays one, and any other name is looked up. With `-p` bash finds the
+ * name in the folders of the machine's standard utilities, whatever the PATH of the session
+ * holds; what that command starts in its turn is looked up in the PATH it inherits. Undefined
+ * for any other segment, and where no command follows.
  */
-function lookedUpInTheStandardPath(words: readonly string[], start: number): number | undefined {
-	if (words[start] !== "command") return undefined;
+function lookedUpInTheStandardPath(words: readonly string[], start: number): { at: number; standard: boolean } | undefined {
+	if (words[start] !== "command" && words[start] !== "builtin") return undefined;
 	let standard = false;
 	for (let index = start + 1; index < words.length; index++) {
 		const word = words[index];
-		if (word === "--") return standard ? index + 1 : undefined;
-		if (word === "-" || !word.startsWith("-")) return standard ? index : undefined;
-		if (/^-[A-Za-z]*p/.test(word)) standard = true;
+		if (word === "--") return index + 1 < words.length ? { at: index + 1, standard } : undefined;
+		if (word === "-" || !word.startsWith("-")) return { at: index, standard };
+		if (words[start] === "command" && /^-[A-Za-z]*p/.test(word)) standard = true;
 	}
 	return undefined;
 }
 
 /**
  * The words of a segment that may be a command it runs through the PATH of the session, where
- * which of them is cannot be told: all of them, but none for bash's `command` told to say what
- * a name is, and not the one it is told to find in the standard PATH.
+ * which of them is cannot be told. All of them where the command of the segment is a program
+ * this does not know, or a word bash expands: any word may be the command it runs. None for a
+ * builtin of bash that starts nothing whatever it is given (`BUILTINS_THAT_START_NOTHING`),
+ * which bash runs by itself (`ranByBashItself`), and for bash's `command` told to say what a
+ * name is. Behind bash's `command` and `builtin`, the command they are given is read the same
+ * way, and is left out where bash is told to find it in its standard PATH. `off` are the
+ * builtins the line turns off: each is then a name like any other.
  */
-export function wordsThatMayBeStarted(words: readonly string[]): readonly string[] {
+export function wordsThatMayBeStarted(words: readonly string[], off: BuiltinsOff = NO_BUILTIN, standard = false): readonly string[] {
 	if (onlySaysWhatANameIs(words)) return [];
 	let start = 0;
 	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
-	const standard = lookedUpInTheStandardPath(words, start);
-	return standard === undefined ? words : words.filter((_, index) => index !== standard);
+	if (start >= words.length) return [];
+	const handed = lookedUpInTheStandardPath(words, start);
+	if (handed !== undefined) return wordsThatMayBeStarted(words.slice(handed.at), off, handed.standard);
+	if (BUILTINS_THAT_START_NOTHING.has(words[start]) && ranByBashItself(words[start], off)) return [];
+	return standard ? words.filter((_, index) => index !== start) : words;
 }
 
 /** The words of a segment that name a program it starts, without what such a program starts in its turn. */
@@ -1995,6 +2251,13 @@ function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	if (start >= words.length) return [];
 	const found: StartedWord[] = [{ word: words[start], byBash: true }];
 	if (onlySaysWhatANameIs(words)) return found;
+	// The command bash's `command` or `builtin` is given is one bash reads as it reads any: the words behind it are its own.
+	const handed = lookedUpInTheStandardPath(words, start);
+	if (handed !== undefined) {
+		const [command, ...behind] = namedToStart(words.slice(handed.at), depth);
+		return command === undefined ? found : [...found, handed.standard ? { ...command, standard: true } : command, ...behind];
+	}
+	if (words[start] === "command" || words[start] === "builtin") return found;
 	const name = formAt(words, start)[0];
 	if (name === "find") {
 		for (let index = start + 2; index < words.length; index++) if (FIND_RUNS.has(words[index - 1])) found.push({ word: words[index], byBash: false });
@@ -2002,9 +2265,8 @@ function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	if (!WRAPPERS.has(name)) return found;
 	// A shell, and a word of bash's own, look the command up as bash does; any other program as execvp does.
 	const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);
-	const standard = lookedUpInTheStandardPath(words, start);
 	for (let index = start + 1; index < words.length; index++) {
-		if (ASSIGNMENT.test(words[index]) || index === standard) continue;
+		if (ASSIGNMENT.test(words[index])) continue;
 		found.push({ word: words[index], byBash: false, byAProgram });
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
 			for (const nested of analyzeBash(words[index]).segments) found.push(...namedToStart(nested, depth + 1));
