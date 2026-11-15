@@ -33,6 +33,8 @@ import {
 	conditionFiles,
 	copyDestination,
 	directorySearch,
+	holdsTextsEvaluatedLate,
+	keepsAWordForARedirection,
 	isFileCommand,
 	isReadOnlyInvocation,
 	linkOperands,
@@ -1441,6 +1443,16 @@ function leadsToAnUnknownPlace(analysis: ReturnType<typeof analyzeBash>, env: En
 	return readsPatternsOtherwise && (analysis.globWords.length > 0 || analysis.opaque.includes("grouping"));
 }
 
+/** A shell line as one decision read it: as it is written, and with the scripts it hands a shell. */
+interface LineRead {
+	command: string;
+	written: BashAnalysis;
+	whole: BashAnalysis;
+}
+
+/** Kept under the environment of one decision, and gone with it. */
+const LINE_READ = new WeakMap<object, LineRead>();
+
 /**
  * What a line does. A script it hands a shell is judged as if its commands were written on
  * the line: the files it names, where it goes, what it moves and which repository git finds
@@ -1451,6 +1463,7 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const written = analyzeBash(command);
 	const facts = factsOf(written, env);
 	const whole = withItsScripts(written);
+	LINE_READ.set(env, { command, written, whole });
 	if (whole === written) return facts;
 	const { segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob } = facts;
 	return { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };
@@ -1752,6 +1765,31 @@ function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: Engi
 	});
 }
 
+/** Whether a rule is one on a path: on reading, or on a tool that writes. */
+const onAPath = (rule: Rule): boolean => rule.pattern !== undefined && (rule.tool === "read" || WRITE_TOOLS.has(rule.tool));
+
+/**
+ * A deny rule on a path that a line may meet by a text bash evaluates after it has read the
+ * line (a prompt, a value it works a number out of, a subscript: `evaluatedLate` of the
+ * analysis): the commands such a text holds, judged as the commands of the line are. They are
+ * not certain to run: the line is asked about, and not refused. A line of programs of the
+ * tables alone, each in an invocation this reads, is given its words as text, and bash
+ * evaluates none of them: but a word it keeps as the variable of a redirection, whose
+ * subscript it works a number out of. Deeper than a text inside a text is read, what the
+ * innermost one names is not known: any rule on a path may cover it.
+ */
+function evaluatedLateMayBeDenied(command: string, facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
+	const kept = LINE_READ.get(env);
+	const written = kept?.command === command ? kept.written : analyzeBash(command);
+	const tablesOnly = facts.plain && facts.segments.every((segment) => segment.readOnly || segment.searchesDirectory || segment.fileCommand);
+	if (tablesOnly && !keepsAWordForARedirection(written)) return undefined;
+	const whole = kept?.command === command ? kept.whole : withItsScripts(written);
+	if (!holdsTextsEvaluatedLate(whole)) return undefined;
+	const evaluated = withItsScripts(written, 0, true);
+	if (evaluated.unreadScripts === true) return rules.find(onAPath);
+	return bashPathDenied(factsOf(evaluated, env), rules, env);
+}
+
 /** What a call may change: nothing, the content of files (the file tools), or anything at all. */
 export type Change = "nothing" | "files" | "anything";
 
@@ -1892,6 +1930,9 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	// A copy told to follow the links of a tree that cannot be walked may take a file any rule on a path covers.
 	const unwalked = bash?.unlistedTree ? rules.deny.find((rule) => rule.pattern !== undefined && (rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) : undefined;
 	if (unwalked) return mode === "plan" ? planRefusal : { action: "ask", reason: `May reach a file that rule ${unwalked.raw} denies: the links of a tree the copy is told to follow cannot be listed` };
+	// A text bash may evaluate after it has read the line holds commands of its own: what they name is asked about, in every mode.
+	const evaluatedLate = bash && evaluatedLateMayBeDenied(command, bash, rules.deny, env);
+	if (evaluatedLate) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${evaluatedLate.raw} denies: a text of the line holds a command that bash runs once it evaluates that text` };
 
 	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
 

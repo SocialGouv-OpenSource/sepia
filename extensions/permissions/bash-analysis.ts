@@ -13,6 +13,7 @@
  *
  * This decides which commands need no question. It does not contain a hostile command.
  */
+import { BASH_BUILTINS, BASH_RESERVED_WORDS } from "./search-path.ts";
 
 export interface BashAnalysis {
 	/**
@@ -2099,6 +2100,8 @@ export function possibleCommands(words: readonly string[], depth = 0): string[][
 		for (const nested of lines) found.push(...possibleCommands(nested, depth + 1));
 	};
 	for (const value of valuesThatMayBeRun(words)) nestedLine(value);
+	// So is the command line a builtin of bash is given by one of its options, however it is attached to the option.
+	for (const line of commandLinesGivenToBuiltins(words)) nestedLine(line);
 	for (let index = 0; index < words.length; index++) {
 		if (ASSIGNMENT.test(words[index])) continue;
 		const form = formAt(words, index);
@@ -2169,15 +2172,16 @@ export function runsNothingElse(words: readonly string[]): boolean {
  * The command lines a here-document or a here-string holds, by how sure it is that they run.
  * With a shell anywhere on the line (as a command, behind a wrapper, in an alias, after
  * `-exec`), they are a script it runs. When every program of the line takes its input for
- * data, they are text: a commit message, a file written through `cat`. Anything else may run
- * them.
+ * data, they are text: a commit message, a file written through `cat`. Text to its reader, a
+ * here-document may still come back to bash, which may evaluate it (`evaluatedLate`): the
+ * commands it then holds may run. Anything else may run them.
  */
 export function scriptSegments(analysis: BashAnalysis): { certain: string[][]; possible: string[][] } {
 	const bodies = analysis.embedded.flatMap((body) => analyzeBash(body).segments);
 	if (bodies.length === 0) return { certain: [], possible: [] };
 	if (feedsAShell(analysis)) return { certain: bodies, possible: [] };
 	const text = analysis.segments.every((words) => commandForms(words).length === 0 || takesItsInputForData(words));
-	if (text) return { certain: [], possible: [] };
+	if (text) return { certain: [], possible: evaluatedLate(analysis, new Map()).flatMap((late) => late.segments) };
 	// git hands what it is fed to an editor, and an editor runs whatever the keys it is fed make:
 	// text typed, then run, holds no line that reads as a command.
 	const editor = analysis.segments.some((words) => !takesItsInputForData(words) && possibleCommands(words).some((form) => form[0] === "git"));
@@ -2205,6 +2209,73 @@ function feedsAShell(analysis: BashAnalysis): boolean {
  * as a line, and the programs that hand the command line they are given to a shell.
  */
 const RUNS_ITS_WORDS = new Set([...SHELLS, "eval", "trap", "watch", "su", "runuser", "sg", "script", "flock", "parallel", "tmux", "screen", "rsync"]);
+/** How a builtin of bash is given a command line among its words. */
+interface GivenACommandLine {
+	/** The letters of its options that take a value: the rest of the word, or the next word. */
+	valued: string;
+	/** Of them, the one whose value is the command line. */
+	command?: string;
+	/** The letter of the option under which its operands, joined by a blank, are the command line. */
+	operands?: string;
+	/** What stands in the value in front of the command line: `bind -x` is given a key, a colon, then the command. */
+	behind?: string;
+}
+
+/**
+ * The builtins of bash that are given a command line by an option, and run it themselves or
+ * keep it to run: the callback of `mapfile`, the command of a completion, the command bound to
+ * a key, the editor `fc` starts, the entry `history -s` adds, which `fc -s` runs. `help` of
+ * each builtin says which option takes it and which other ones take a value. `eval` and
+ * `trap`, whose operands are the command line, are words of `RUNS_ITS_WORDS`.
+ */
+export const BUILTINS_GIVEN_A_COMMAND_LINE: Readonly<Record<string, GivenACommandLine>> = {
+	mapfile: { valued: "dnOsuCc", command: "C" },
+	readarray: { valued: "dnOsuCc", command: "C" },
+	compgen: { valued: "oAGWFCXPSV", command: "C" },
+	complete: { valued: "oAGWFCXPS", command: "C" },
+	bind: { valued: "mfqurx", command: "x", behind: ":" },
+	fc: { valued: "e", command: "e" },
+	history: { valued: "d", operands: "s" },
+};
+
+/**
+ * The command lines the builtins of bash named among some words are given, read as bash reads
+ * the options of a builtin: letters behind one dash, the value of a letter that takes one in
+ * the rest of the word or in the next word, up to `--` or the first word that is no option.
+ * A letter this does not know is one that takes no value. The builtin is any word that goes
+ * by its name: behind `command`, `builtin`, `time`, an assignment, a reserved word.
+ */
+export function commandLinesGivenToBuiltins(words: readonly string[]): string[] {
+	const lines: string[] = [];
+	words.forEach((word, at) => {
+		const builtin = Object.hasOwn(BUILTINS_GIVEN_A_COMMAND_LINE, word) ? BUILTINS_GIVEN_A_COMMAND_LINE[word] : undefined;
+		if (builtin === undefined) return;
+		let operands = false;
+		let index = at + 1;
+		for (; index < words.length; index++) {
+			const option = words[index];
+			if (option === "--") {
+				index++;
+				break;
+			}
+			if (!option.startsWith("-") || option === "-") break;
+			for (let letter = 1; letter < option.length; letter++) {
+				if (option[letter] === builtin.operands) operands = true;
+				if (!builtin.valued.includes(option[letter])) continue;
+				const value = letter + 1 < option.length ? option.slice(letter + 1) : words[++index];
+				if (option[letter] === builtin.command && value !== undefined) {
+					lines.push(value);
+					// Which of the marks ends what stands in front is not told: the command line may start behind any of them.
+					if (builtin.behind !== undefined) for (let mark = value.indexOf(builtin.behind); mark >= 0; mark = value.indexOf(builtin.behind, mark + 1)) lines.push(value.slice(mark + 1));
+				}
+				break;
+			}
+		}
+		if (operands && index < words.length) lines.push(words.slice(index).join(" "));
+	});
+	return lines;
+}
+
 /** The option by which env is given a whole command line in one word. */
 const SPLITS_A_STRING = /^(?:-[A-Za-z]*S|--split-string(?:=|$))/;
 /** Commands that print their words and nothing else. */
@@ -2243,7 +2314,9 @@ function printedBy(words: readonly string[]): string[] {
 	const given = words.slice(at + 1);
 	// `printf FORMAT WORD…` puts a word where the format has a `%`, and starts the format again for the words left.
 	const formatted = (): string => {
-		const [format = "", ...rest] = given[0] === "--" ? given.slice(1) : given;
+		// `printf -v NAME` gives a variable the text it makes: the format is what follows the name.
+		const made = given[0] === "-v" ? given.slice(2) : /^-v./.test(given[0] ?? "") ? given.slice(1) : given;
+		const [format = "", ...rest] = made[0] === "--" ? made.slice(1) : made;
 		let text = "";
 		do text += format.replace(/%(?:%|[-+ #0-9.*]*[A-Za-z])/g, (directive) => (directive === "%%" ? "%" : (rest.shift() ?? "")));
 		while (rest.length > 0 && /%[^%]/.test(format));
@@ -2260,7 +2333,8 @@ function printedBy(words: readonly string[]): string[] {
  */
 function variablesRunOnTheLine(analysis: BashAnalysis): Set<string> {
 	const names = new Set<string>();
-	const named = (word: string | undefined): string | undefined => /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(word ?? "")?.slice(1).find((name) => name !== undefined);
+	// `$x`, `${x}`, and an element of a list (`${x[0]}`, `${x[@]}`): the variable is run whichever of its values is.
+	const named = (word: string | undefined): string | undefined => /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\}|([A-Za-z_][A-Za-z0-9_]*))$/.exec(word ?? "")?.slice(1).find((name) => name !== undefined);
 	const note = (word: string | undefined): void => {
 		const name = named(word);
 		if (name !== undefined) names.add(name);
@@ -2273,10 +2347,11 @@ function variablesRunOnTheLine(analysis: BashAnalysis): Set<string> {
 /**
  * The command lines a line hands a shell for certain, as text: where a shell or `eval` is a
  * word of a segment, each word that holds a command line; the word behind `-c`, whatever the
- * program is called; a value a variable or a setting of git holds, which the program may run
- * (an alias that starts with `!` among them); and what the line feeds a shell, by a pipe, a
- * substitution, a here-document or a here-string. What a program that is no shell is given
- * stays text: a message, a pattern to search for.
+ * program is called; the command line a builtin of bash is given by one of its options
+ * (`mapfile -C`, `compgen -C`); a value a variable or a setting of git holds, which the
+ * program may run (an alias that starts with `!` among them); and what the line feeds a
+ * shell, by a pipe, a substitution, a here-document or a here-string. What a program that is
+ * no shell is given stays text: a message, a pattern to search for.
  */
 export function scriptsHandedToAShell(analysis: BashAnalysis): string[] {
 	return [...scriptsOf(analysis).keys()];
@@ -2303,6 +2378,8 @@ function scriptsOf(analysis: BashAnalysis): Map<string, boolean> {
 		// What the commands inside its substitutions print is a word of the command too: a script, when its words are.
 		if (given.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1))) || mayBeAShell(words)) hand([...lines, ...analysis.substituted[index].flatMap(printed)]);
 		if (given.some((word) => word === "env" || word.endsWith("/env")) && given.some((word) => SPLITS_A_STRING.test(word))) hand(lines.map((word) => word.replace(/^--split-string=/, "")));
+		// A builtin of bash given a command line by one of its options runs it itself, or keeps it to run.
+		hand(commandLinesGivenToBuiltins(words));
 		// A value that only names a program holds no file: one that holds a command line is a script,
 		// where the variable is one a program is known to run.
 		hand(valuesThatMayBeRun(words, true, runOnTheLine).filter((value) => HOLDS_A_COMMAND_LINE.test(value)), false);
@@ -2368,16 +2445,168 @@ export function argumentsFromInput(analysis: BashAnalysis): string[][] {
 
 const isGitWord = (word: string): boolean => word === "git" || word.endsWith("/git");
 
+/** Builtins of bash that give a name what the line feeds them. */
+const BINDS_ITS_INPUT = new Set(["read", "mapfile", "readarray", "select"]);
+
+/** The name a word gives a variable by, without the element it may name of it: `NAME[0]` is `NAME`. */
+const withoutItsElement = (word: string): string => word.replace(/\[.*$/s, "");
+
+/** A word a program goes by: a name or a path, with nothing in it bash expands. */
+const PLAIN_NAME = /^[A-Za-z0-9_.+/@:%,-]+$/;
+
+/**
+ * Whether a command hands its words to a program and keeps none: an invocation of the tables
+ * this reads, or a command whose first word is a plain name (no assignment, no variable, no
+ * pattern) that is no builtin of bash and no reserved word. bash evaluates no word of such a
+ * command after it has read the line.
+ */
+function handsItsWordsToAProgram(words: readonly string[]): boolean {
+	if (runsNothingElse(words)) return true;
+	const [command] = words;
+	return command !== undefined && PLAIN_NAME.test(command) && !BASH_BUILTINS.has(command) && !BASH_RESERVED_WORDS.has(command);
+}
+
+/**
+ * The words of a command that are the text of a message git is told to write: of a commit, a
+ * tag, a note. git keeps such a text as it is, and no rule on a path reads it.
+ */
+function messagesGivenToGit(words: readonly string[]): string[] {
+	const command = words.findIndex((word) => !ASSIGNMENT.test(word));
+	if (command < 0 || words[command] !== "git") return [];
+	const args = words.slice(command + 1);
+	const subcommand = afterGitGlobals(args, 0);
+	const grammar = Object.hasOwn(GIT_WRITES_A_MESSAGE, args[subcommand] ?? "") ? GIT_WRITES_A_MESSAGE[args[subcommand]] : undefined;
+	const texts = new Set<number>();
+	if (grammar === undefined || !givesItsMessage(grammar, args.slice(subcommand + 1), texts)) return [];
+	return args.slice(subcommand + 1).filter((_, at) => texts.has(at));
+}
+
+/**
+ * The length of the longest name `RUN_BY_A_PROGRAM` takes whole, `GIT_EXTERNAL_DIFF`. A name
+ * it takes by its end (`GIT_SSH_COMMAND`) ends with a shorter one it takes too (`COMMAND`).
+ */
+const LONGEST_RUN_NAME = 17;
+
+/**
+ * The variables whose value is run (one a program is known to run, `RUN_BY_A_PROGRAM`, or one
+ * the line runs by its own word, `run`) that a builtin of a command is given the name of, as
+ * `setsVariable` reads a name: a word of its own, or behind the letters of an option
+ * (`-vNAME`), where the name starts at any of them. A name a program is known to run is
+ * looked for at the end of such a word, no further back than the longest of them goes.
+ */
+function runVariablesNamed(words: readonly string[], run: ReadonlySet<string>): string[] {
+	const known = words.flatMap((word) => {
+		const name = withoutItsElement(word);
+		return word.startsWith("-") ? Array.from({ length: Math.min(name.length - 1, LONGEST_RUN_NAME) }, (_, at) => name.slice(name.length - 1 - at)) : [name];
+	});
+	return [...new Set([...known.filter((name) => RUN_BY_A_PROGRAM.test(name)), ...run])].filter((name) => setsVariable([words], name, true));
+}
+
+/**
+ * The texts of a line that bash may evaluate after it has read the line, each read for the
+ * commands it holds.
+ *
+ * A text bash did not expand when it read the line (in single quotes, behind a backslash, in
+ * `$'…'`) still holds its `$(` and its backquotes. Handed back to bash as a prompt (`PS4`,
+ * `${x@P}`) or as a value it works a number out of (a subscript, an operand of `-eq`, an
+ * offset), it is expanded then, and the commands of its substitutions run. Which word of a
+ * line makes bash do so is not listed. Every word that holds one is such a text, and every
+ * value of an array and every target of a redirection; the text `echo` and `printf` make of
+ * their words; a here-document or a here-string, where a builtin gives a name what the line
+ * feeds it, or where a command that is no program for certain is given what a substitution
+ * prints. It is read as bash reads the body of a here-document: only a substitution in it is
+ * a command, a quote in it hides none, a backslash in front of the dollar or the backquote
+ * does.
+ *
+ * A variable whose value is run is given a line otherwise than by a value written in its
+ * assignment: by a builtin that is given its name (`read PROMPT_COMMAND`, `for step in`), by
+ * a substitution (`x=$(…); $x`); so is a command that runs its words (`eval "$(…)"`). What
+ * the builtin is given behind the name, the text `printf -v` makes of it, what the commands
+ * of the substitution print and what the line feeds them is a line that may be run: it is
+ * read whole.
+ *
+ * Not the message git is told to write, on a line that feeds nothing back to bash; not a text
+ * the line hands a shell (`handed`), which is read as the line it is, its words in their turn.
+ */
+function evaluatedLate(analysis: BashAnalysis, handed: ReadonlyMap<string, boolean>): BashAnalysis[] {
+	const expanded = new Set<string>();
+	const run = new Set<string>();
+	const holdsASubstitution = (text: string): boolean => text.includes("$(") || text.includes("`");
+	const readsItsInput = (words: readonly string[]): boolean => words.some((word) => BINDS_ITS_INPUT.has(word));
+	const prints = (words: readonly string[]): boolean => words.some((word) => PRINTS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)));
+	// Each command is the program its word names: the line defines no function and binds no name to another program.
+	const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);
+	// What a command prints comes back to bash through a pipe or a substitution.
+	const feedsBack = analysis.piped.some(Boolean) || analysis.substituted.some((inside) => inside.length > 0);
+	const runOnTheLine = variablesRunOnTheLine(analysis);
+	const isRun = (name: string): boolean => RUN_BY_A_PROGRAM.test(name) || runOnTheLine.has(name);
+	let kept = analysis.segments.some(readsItsInput);
+	for (const [index, words] of analysis.segments.entries()) {
+		const inside = analysis.substituted[index];
+		const messages = feedsBack ? [] : messagesGivenToGit(words);
+		for (const word of words) if (holdsASubstitution(word) && !messages.includes(word)) expanded.add(word);
+		if (prints(words)) for (const text of printedBy(words)) if (holdsASubstitution(text)) expanded.add(text);
+		// What a substitution prints is a word of a command bash itself may keep or evaluate.
+		if (inside.length > 0 && !(asNamed && handsItsWordsToAProgram(words))) kept = true;
+		const named = runVariablesNamed(words, runOnTheLine);
+		// What the builtin is given behind the name: the line its words make.
+		if (named.length > 0) run.add(words.slice(words.findIndex((word) => named.some((name) => withoutItsElement(word).endsWith(name))) + 1).join(" "));
+		// And the text `printf` makes of them for the variable: its format filled, its escapes read.
+		if (named.length > 0 && prints(words)) for (const text of printedBy(words)) run.add(text);
+		const assigned = inside.length > 0 && words.some((word) => ASSIGNMENT.test(word) && isRun(withoutItsElement(word.slice(0, word.indexOf("=")).replace(/\+$/, ""))));
+		const runsItsWords = inside.length > 0 && words.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)));
+		if (named.length === 0 && !assigned && !runsItsWords) continue;
+		for (const at of inside) for (const text of printedBy(analysis.segments[at])) run.add(text);
+		if (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);
+	}
+	for (const value of analysis.arrays.flat()) if (holdsASubstitution(value)) expanded.add(value);
+	// The target of a redirection is a word too, and a bash older than 5.3 expands the one behind `>&` a second time.
+	for (const target of [...analysis.redirections, ...analysis.inputs]) if (holdsASubstitution(target)) expanded.add(target);
+	if (kept) for (const text of analysis.embedded) if (holdsASubstitution(text)) expanded.add(text);
+	const holdsACommand = (read: BashAnalysis): boolean => read.segments.length > 0 || read.inputs.length > 0 || read.redirections.length > 0;
+	return [
+		...[...expanded].filter((text) => !handed.has(text)).map((text) => analyze(text, true, 0)),
+		...[...run].filter((text) => text !== "" && !handed.has(text)).map((text) => analyzeBash(text)),
+	].filter(holdsACommand);
+}
+
+/**
+ * A word bash reads as the variable of a redirection where it stands right in front of one,
+ * with a subscript (`{name[subscript]}>file`), whatever quotes the subscript is written in:
+ * bash works a number out of the subscript, and hands the command no such word.
+ */
+const VARIABLE_OF_A_REDIRECTION = /^\{[A-Za-z_][A-Za-z0-9_]*\[.*\]\}$/s;
+
+/** Whether a word of a line reads as the variable of a redirection with a subscript, which bash keeps for itself. */
+export function keepsAWordForARedirection(analysis: BashAnalysis): boolean {
+	return analysis.segments.some((words) => words.some((word) => VARIABLE_OF_A_REDIRECTION.test(word)));
+}
+
+/**
+ * Whether a line, read with its scripts, holds a text bash may evaluate after it has read the
+ * line: see `evaluatedLate`.
+ */
+export function holdsTextsEvaluatedLate(analysis: BashAnalysis): boolean {
+	return evaluatedLate(analysis, new Map()).length > 0;
+}
+
 /**
  * A line with the scripts it hands a shell, as if their commands were written on it: what
  * they name, where they go and what they move are the line's own. Deeper than a command line
- * inside a command line is read, the scripts are said to be unread.
+ * inside a command line is read, the scripts are said to be unread. With `evaluated`, the
+ * commands of the texts bash may evaluate after it has read the line stand among them too
+ * (`evaluatedLate`), as commands that may not run: a line is asked about for what they name,
+ * and is not refused on it.
  */
-export function withItsScripts(analysis: BashAnalysis, depth = 0): BashAnalysis {
+export function withItsScripts(analysis: BashAnalysis, depth = 0, evaluated = false): BashAnalysis {
 	const texts = scriptsOf(analysis);
-	if (texts.size === 0) return analysis;
+	const late = evaluated ? evaluatedLate(analysis, texts) : [];
+	if (texts.size === 0 && late.length === 0) return analysis;
 	if (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };
-	const scripts = [...texts].map(([text, certain]) => ({ certain, read: withItsScripts(analyzeBash(text), depth + 1) }));
+	const scripts = [
+		...[...texts].map(([text, certain]) => ({ certain, read: withItsScripts(analyzeBash(text), depth + 1, evaluated) })),
+		...late.map((read) => ({ certain: false, read: withItsScripts(read, depth + 1, evaluated) })),
+	];
 	const all = [analysis, ...scripts.map((script) => script.read)];
 	// A segment is named by its place among the segments: the ones of a script stand behind the ones before it.
 	let before = 0;

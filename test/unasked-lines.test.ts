@@ -2142,8 +2142,11 @@ describe("what the tenth review round proved about a shell line", () => {
 		assert.equal(action("bypass", "echo $(cat .env)"), "deny");
 		for (const line of ['echo "$(cat .env)"', "printf '%s\\n' \"$(head -n 1 deploy/secrets/token.txt)\"", 'x="$(cat .env)"; echo "$x"', 'echo "a $(cat .env) b"', 'echo "${x:-$(cat .env)}"', 'echo "${x:-\'$(cat .env)\'}"']) refusedEverywhere(line);
 		assert.deepEqual(analyzeBash('echo "a $(cat b) c" d').segments, [["cat", "b"], ["echo", "a  c", "d"]]);
-		// Single quotes outside a parameter in double quotes hide a substitution from bash too.
-		assert.equal(action("bypass", "echo ${x:-'$(cat .env)'} '$(cat .env)'"), "allow");
+		// Single quotes outside a parameter in double quotes hide a substitution from bash too: it is no command of the line,
+		// and a text bash may evaluate later, which the line is asked about and not refused for.
+		assert.deepEqual(analyzeBash("echo ${x:-'$(cat .env)'} '$(cat .env)'").segments, [["echo", "${x:-$(cat .env)}", "$(cat .env)"]]);
+		assert.equal(action("bypass", "echo ${x:-'$(cat .env)'} '$(cat .env)'"), "ask");
+		assert.equal(action("bypass", "echo ${x:-'$(cat data.txt)'} '$(cat data.txt)'"), "allow");
 	});
 
 	it("finds the backquote that ends a substitution before it reads the quotes in it, and the one a backslash puts inside", () => {

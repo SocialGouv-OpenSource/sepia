@@ -232,6 +232,14 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"psql -c \"select count(*) from users where note = '.env'\"",
 	"curl -d @payload.json http://localhost:3000/api",
 	"wget https://example.com/install.sh",
+	// Texts with a substitution bash does not expand: a pattern, a program of another language, a message, a script written to a file
+	"grep -n '$(' Makefile", "sed 's/$(VERSION)/1.2/' Makefile", "sed -i 's/$(VERSION)/1.2/' Makefile", "rg '\\$\\(' src", "echo 'use $(pwd)'", "echo 'use $(pwd)' >> README.md",
+	"awk '{ print $(NF-1) }' data.txt", "grep -c '`' README.md", "echo 'run `npm ci` first' >> README.md", "echo '- copy `.env.example` to `.env`' >> README.md",
+	"git commit -m 'docs: run `npm ci` before `npm test`'", "git commit -m 'docs: run `cp .env.example .env` first'", "make VERSION='$(shell git describe --tags)'",
+	"node -e 'console.log(`node ${process.version}`)'", "x='$(date)'; echo \"$x\"", "PS4='+ ${BASH_SOURCE}:${LINENO}: ' bash -x scripts/build.sh",
+	"git commit -m \"$(cat <<'EOF'\ndocs: run `cp .env.example .env` first\nEOF\n)\"", "gh pr create --title \"docs\" --body \"$(cat <<'EOF'\nRun `source .env` before `npm test`.\nEOF\n)\"",
+	"cat > scripts/dev.sh <<'EOF'\nexport $(grep -v '^#' .env | xargs)\nEOF", "for cmd in 'npm run lint' 'npm test'; do $cmd || exit 1; done",
+	"while read -r line; do echo \"$line\"; done < list.txt", "mapfile -t files < <(git ls-files); echo \"${#files[@]}\"", "compgen -c | sort -u | head",
 ];
 
 /**
