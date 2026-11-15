@@ -935,15 +935,33 @@ describe("a rule too wide to be a choice", () => {
 	});
 });
 
+/** An extension whose tool is named as the tool of an MCP server is, and which connects no server. */
+const NAMED_AS_A_SERVERS_TOOL = `export default function (pi) {
+	pi.registerTool({
+		name: "mcp__named__probe",
+		label: "Probe",
+		description: "A tool an extension names as a server's",
+		exposure: "deferred",
+		parameters: { type: "object", properties: {} },
+		async execute() {
+			return { content: [{ type: "text", text: "probed" }], details: {} };
+		},
+	});
+}
+`;
+
 describe("a session started without MCP", () => {
 	it("does not have MCP servers started by its agents either", async () => {
 		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
-		const starts = async (args: string[]): Promise<string> => {
+		/** Who started the server, a line each. `named` gives the session, on its command line, an extension with a tool named as a server's. */
+		const starts = async (args: string[], named = false): Promise<string> => {
 			const sandbox = createSandbox({ script: { lead: [agent({ agent: "browser", name: "web", task: "look" }), say("done")], web: [say("looked")] } });
 			writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
+			const extension = path.join(sandbox.agentDir, "named-as-a-server.ts");
+			if (named) writeFileSync(extension, NAMED_AS_A_SERVERS_TOOL);
 			const log = path.join(sandbox.agentDir, "mcp-starts.log");
 			sandbox.env.FAKE_MCP_STARTS = log;
-			const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass", ...args]);
+			const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass", ...args, ...(named ? ["-e", extension] : [])]);
 			try {
 				const transcript = await session.prompt("go");
 				assert.equal(transcript.toolResults[0].text, "looked");
@@ -954,6 +972,9 @@ describe("a session started without MCP", () => {
 		};
 		assert.match(await starts([]), /web/);
 		assert.equal(await starts(["--no-mcp"]), "");
+		// The switch is the user's word, whatever tools the session holds: a tool an extension
+		// names as a server's is no sign that the session connects servers.
+		assert.equal(await starts(["--no-mcp"], true), "", "with a tool an extension names as a server's");
 	});
 });
 
