@@ -506,6 +506,26 @@ describe("another agent", () => {
 		assert.doesNotMatch(starts("npm install @anthropic-ai/claude-code"), /another agent/);
 		assert.doesNotMatch(starts("cat > notes.md <<'EOF'\npi -p hi\nEOF"), /another agent/);
 	});
+
+	it("is not started by bash's `command` told to say what a name is, alone or in a script handed to a shell; told to run the name, it is", () => {
+		const says = ["command -v pi", "command -V pi", "command -pv claude", "command -v pi claude codex", "command -v -- pi", "FOO=1 command -v pi", "if command -v pi >/dev/null; then echo found; fi", "command -v pi >/dev/null 2>&1 || echo missing", "sh -c 'command -v pi'", "bash -c 'command -v pi claude'"];
+		for (const line of says) {
+			// The line is one of a command the tables do not describe, as it is for any other name.
+			const other = line.replace(/\bpi\b/g, "rg").replace(/\bclaude\b/g, "fd").replace(/\bcodex\b/g, "jq");
+			for (const mode of ["default", "acceptEdits", "plan", "auto", "bypass"] as const) {
+				const { action: answer, reason } = judge(mode, line);
+				assert.deepEqual({ answer, reason }, { answer: judge(mode, other).action, reason: judge(mode, other).reason }, `${mode}: ${line}`);
+			}
+			assert.doesNotMatch(starts(line), /another agent/, line);
+			assert.equal(action("auto", line), "classify", line);
+		}
+		// Told to run the name, or behind a command that says what it is, the agent is started.
+		for (const line of ["command pi -p hello", "command -- pi -p hello", "command -p pi -p hello", "command -v pi && pi -p hello", "command -v pi; claude -p hello", "sh -c 'command -v pi; pi -p hello'"]) assert.match(starts(line), /Starts another agent \((?:pi|claude)\)/, line);
+		// A rule on a command reads every word behind `command`, whatever it is told to do with the names.
+		const rules = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)"] });
+		for (const line of ["command -v pi auth print-api-key", "sh -c 'command -V pi auth print-api-key'"]) for (const mode of ["default", "plan", "auto", "bypass"] as const) assert.deepEqual(judge(mode, line, rules), { action: "deny", reason: "Denied by rule bash(pi auth:*)" }, `${mode}: ${line}`);
+		assert.equal(judge("auto", "command -v git push origin", rules).reason, "Matches ask rule bash(git push:*)");
+	});
 });
 
 describe("what the fourth review round proved about a shell line", () => {

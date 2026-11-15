@@ -1878,18 +1878,23 @@ function formAt(words: readonly string[], index: number): string[] {
  * assignments and reserved words in front of it dropped, and behind a wrapper every word that
  * may start the command it runs (the wrapper's own options are not modelled). An argument that
  * holds a whole command line, as for `sh -c`, is read too.
+ *
+ * A rule on a command reads every word behind a wrapper, whatever the wrapper does with it.
+ * Asked for the forms a segment starts a program by (`started`), bash's `command` told to say
+ * what a name is gives its own form alone, here and in a command line an argument holds: the
+ * names behind it are looked up and printed, and none is run.
  */
-export function commandForms(words: readonly string[], depth = 0): string[][] {
+export function commandForms(words: readonly string[], depth = 0, started = false): string[][] {
 	let start = 0;
 	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
 	if (start >= words.length) return [];
 	const forms = [formAt(words, start)];
-	if (!WRAPPERS.has(forms[0][0])) return forms;
+	if (!WRAPPERS.has(forms[0][0]) || (started && onlySaysWhatANameIs(words))) return forms;
 	for (let index = start + 1; index < words.length; index++) {
 		if (ASSIGNMENT.test(words[index])) continue;
 		forms.push(formAt(words, index));
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
-			for (const nested of analyzeBash(words[index]).segments) forms.push(...commandForms(nested, depth + 1));
+			for (const nested of analyzeBash(words[index]).segments) forms.push(...commandForms(nested, depth + 1, started));
 		}
 	}
 	return forms;

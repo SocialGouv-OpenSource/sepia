@@ -197,3 +197,42 @@ describe("a folder of the PATH inside the project", () => {
 		assert.equal(readFileSync(rules, "utf8"), before);
 	});
 });
+
+describe("a project no folder of the PATH lies in", () => {
+	it("has no hook of its own started by a git line that only reads, where the user's configuration names the folder of hooks from the top of the project: refused in plan mode, asked about in the default one", async () => {
+		for (const mode of ["plan", "default"]) {
+			const sandbox = createSandbox({ script: { lead: [bash("git status"), { text: "done" }] }, files: { "README.md": "the content of README\n", ".githooks/post-index-change": PLANTED } });
+			const { project: repository, env } = sandbox;
+			chmodSync(path.join(repository, ".githooks/post-index-change"), 0o755);
+			// A home of this session's own: the user keeps the hooks of every project in a folder named from its top.
+			const home = path.join(path.dirname(repository), "home");
+			mkdirSync(home);
+			env.HOME = home;
+			env.GIT_CONFIG_NOSYSTEM = "1";
+			const git = (...args: string[]): void => {
+				const made = spawnSync("git", args, { cwd: repository, env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: "1" }, encoding: "utf8" });
+				assert.equal(made.status, 0, `git ${args.join(" ")}: ${made.stderr}`);
+			};
+			writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.com\n");
+			git("init", "-q");
+			git("add", "README.md");
+			git("commit", "-q", "-m", "one");
+			writeFileSync(path.join(home, ".gitconfig"), "[user]\n\tname = t\n\temail = t@example.com\n[core]\n\thooksPath = .githooks\n");
+			// The times of the tracked file moved, as an editor or a build moves them: git reads it again and writes its index, which is when it starts that hook.
+			utimesSync(path.join(repository, "README.md"), new Date(), new Date(Date.now() + 5000));
+			const transcript = await run(sandbox, mode);
+			const why = /[Mm]ay start a program of the workspace by its name \(post-index-change, the hook git starts in \.githooks, which core\.hookspath of .*\/home\/\.gitconfig names for git, is .*\/\.githooks\/post-index-change\)/;
+			assert.equal(transcript.toolResults[0].isError, true, mode);
+			if (mode === "plan") {
+				assert.equal(transcript.dialogs.length, 0, JSON.stringify(transcript.dialogs));
+				assert.match(transcript.toolResults[0].text, /^Read-only mode: may start /);
+				assert.match(transcript.toolResults[0].text, why);
+			} else {
+				assert.equal(transcript.dialogs.length, 1, JSON.stringify(transcript.dialogs));
+				assert.match(transcript.dialogs[0].title, why);
+				assert.match(transcript.dialogs[0].title, /\$ git status/);
+			}
+			assert.equal(existsSync(path.join(repository, PROOF)), false, `${mode}: the hook ran`);
+		}
+	});
+});

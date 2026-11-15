@@ -26,8 +26,10 @@
  * what it names for git to start is the user's choice. The filter of Git LFS starts git-lfs
  * on a line that only reads, and git-lfs reads the `lfs` keys of the repository. Where such a
  * name leads is not the user's choice: git finds it through the PATH it inherits, where a
- * folder of the workspace may stand. `started-by-itself.ts` reads the words of that
- * configuration, and the engine looks each up as git does.
+ * folder of the workspace may stand, a relative path is read from the top of the work tree,
+ * and so is a relative folder of hooks. `started-by-itself.ts` reads the words of that
+ * configuration, and the engine looks each up as git does, from the places git works from
+ * (`workedFrom`).
  */
 import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import * as os from "node:os";
@@ -115,6 +117,15 @@ const MERGE_OPTIONS_THAT_START_NOTHING = new Set(["--ff", "--no-ff", "--ff-only"
 
 /** The one hook that a command which only reads may trigger: git refreshes the index when it looks at the work tree. */
 const HOOK_OF_A_READ = "post-index-change";
+
+/**
+ * The hook of a folder of hooks that a command which only reads triggers, where something
+ * stands under its name: the file git would start. A file that may not be run counts too:
+ * git starts it once it may, and a line that changes the rights of a file names no hook.
+ * Every folder of hooks is asked through here: the one of a repository, the one its
+ * configuration names, and the one the configuration git reads besides it names.
+ */
+const hookOfARead = (folder: string): string | undefined => (kind(`${folder}/${HOOK_OF_A_READ}`) === "missing" ? undefined : `${folder}/${HOOK_OF_A_READ}`);
 
 /** A configuration or a pointer larger than this is not one git was given by a person or a tool. */
 const LARGEST_TEXT = 1 << 20;
@@ -580,6 +591,51 @@ function parseGitlinks(data: Buffer): string[] | undefined {
 }
 
 /**
+ * The folder a folder of hooks a configuration names stands for from a base, as git reads
+ * the value: the home directory for a tilde, a relative folder from the base. git reads it
+ * from the top of the work tree it works in; from the git directory where there is none.
+ */
+const folderOfHooks = (named: string, base: string, home: string): string => from(base, inTheHome(named, home));
+
+/**
+ * The hook a command that only reads triggers in the folder of hooks a configuration besides
+ * a repository's names, for a place git works from: the file git would start. The
+ * repository's own configuration is asked the same way (`whatGitMayRun`).
+ */
+export function hookOfAReadIn(named: string, top: string, home: string): string | undefined {
+	return inOneLook(() => hookOfARead(folderOfHooks(named, top, home)));
+}
+
+/**
+ * The places git works from when it is started in a directory: the top of the work tree of
+ * the repository it finds from there, and the top of each repository checked out inside it,
+ * where a status or a diff starts another git. git goes there before it starts a program: a
+ * relative path a configuration besides the repository's names, an entry of the PATH that
+ * names no folder by itself and a relative folder of hooks are read from there, not from the
+ * directory the line runs in. Where a repository has no work tree, the place is its git
+ * directory. Repositories are followed as deep as the look at what git may run goes
+ * (`DEEPEST_SUBMODULE`). None where git finds no repository; none either where it finds one
+ * this cannot make out, a line of git being no line that only reads there (`whatGitMayRun`).
+ */
+export function workedFrom(directory: string): string[] {
+	return inOneLook(() => {
+		const tops: string[] = [];
+		const look = (start: string, depth: number): void => {
+			const found = discover(start);
+			if (typeof found === "string" || tops.includes(found.top)) return;
+			tops.push(found.top);
+			if (depth >= DEEPEST_SUBMODULE) return;
+			for (const link of gitlinksIn(path.join(found.gitDirectory, "index")) ?? []) {
+				const inside = path.join(found.top, link);
+				if (kind(path.join(inside, ".git")) !== "missing") look(inside, depth + 1);
+			}
+		};
+		look(directory, 0);
+		return tops;
+	});
+}
+
+/**
  * Why git, started in `directory`, may run something else than itself for a command that only
  * reads; undefined when it does not: the repository it discovers is under a `.git`, neither
  * its configuration nor its hooks make it start a program, and the same is true of every
@@ -626,15 +682,11 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		if (text === undefined) return "its configuration cannot be read";
 		const places = placesNamedBy(text);
 		if (typeof places === "string") return `its configuration holds ${places}`;
-		if (places.hooks !== undefined) {
-			// git reads a relative folder of hooks from the top of the work tree; from the git directory when there is none.
-			const named = inTheHome(places.hooks, home);
-			hookFolders.push(from(found.top, named), from(common, named));
-		}
+		if (places.hooks !== undefined) hookFolders.push(folderOfHooks(places.hooks, found.top, home), folderOfHooks(places.hooks, common, home));
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
 		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
 	}
-	if (!hookFolders.every((folder) => kind(`${folder}/${HOOK_OF_A_READ}`) === "missing")) return `it has a ${HOOK_OF_A_READ} hook`;
+	if (hookFolders.some((folder) => hookOfARead(folder) !== undefined)) return `it has a ${HOOK_OF_A_READ} hook`;
 	const out = whatLeadsOut(gitDirectory, common);
 	if (out !== undefined) return out;
 	// A status or a diff looks into every submodule that is checked out, with that repository's own configuration and hooks.
@@ -817,7 +869,7 @@ function whatAModuleMayRun(gitDirectory: string): string | undefined {
 		if (typeof places === "string") return `its configuration holds ${places}`;
 		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
 	}
-	if (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== "missing") return `it has a ${HOOK_OF_A_READ} hook`;
+	if (hookOfARead(`${real}/hooks`) !== undefined) return `it has a ${HOOK_OF_A_READ} hook`;
 	return whatLeadsOut(real, real);
 }
 

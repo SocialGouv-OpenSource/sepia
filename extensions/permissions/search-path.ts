@@ -11,6 +11,7 @@
  *
  *   shellEntries    the PATH pi gives a shell line (pi's `getShellEnv`)
  *   programOnPath   the file a name starts (execvp, and bash for a word without a slash)
+ *   sourcedOnPath   the file a shell reads as a script for a name (the dot command of sh)
  *   programsOfLine  the files a command word of a shell line may start (bash, in and out of its POSIX mode)
  *   programsOfTool  the rg or the fd pi starts for a tool (pi's `getToolPath`, which runs each name it tries, then the spawn of the tool)
  *   entriesInside   the entries of a PATH that may lead a name into a workspace at all
@@ -126,6 +127,32 @@ function lookedUp(name: string, entries: readonly string[], cwd: string, home?: 
  */
 export function programOnPath(name: string, entries: readonly string[], cwd: string, home?: string): string | undefined {
 	return lookedUp(name, entries, cwd, home).file;
+}
+
+/**
+ * The files a shell may read as a script when its dot command is given a name without a
+ * slash, as sh finds one: in the first entry of the PATH that holds a regular file of that
+ * name, links followed, whether or not the file may be run. A folder of that name is passed
+ * over, and an entry is read as execvp reads it. dash takes the first regular file, and
+ * fails on one it may not read; bash, in the POSIX mode it is in when started as sh, passes
+ * over such a file: every regular file up to the first that may be read is given. Outside
+ * that mode bash also looks in the directory it runs in for a name the PATH does not hold,
+ * which this does not follow: a script of `#!/bin/sh` is read by sh.
+ */
+export function sourcedOnPath(name: string, entries: readonly string[], cwd: string): string[] {
+	const files: string[] = [];
+	for (const entry of entries) {
+		const file = `${folderOf(entry, cwd)}/${name}`;
+		try {
+			if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) continue;
+			files.push(file);
+			accessSync(file, constants.R_OK);
+			return files;
+		} catch {
+			// Not to be looked at, or not to be read: the next entry is tried.
+		}
+	}
+	return files;
 }
 
 /** Whether an entry of the PATH names no folder by itself: execvp reads it from the directory a program is started in. */

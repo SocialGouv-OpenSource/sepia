@@ -21,6 +21,7 @@ import {
 	runsWithoutThePath,
 	searchPathOf,
 	shellEntries,
+	sourcedOnPath,
 } from "../extensions/permissions/search-path.ts";
 
 // Every folder of these tests is made under one of this file's own, which is also the agent
@@ -155,7 +156,7 @@ describe("the file a name starts", () => {
 	let made = 0;
 
 	/** Three entries of a PATH (a path, the empty entry, a relative one), each holding the name in one state. */
-	function layout(states: readonly State[]): { entries: string[]; cwd: string } {
+	function layout(states: readonly (State | "not to be read")[]): { entries: string[]; cwd: string } {
 		const base = path.join(ROOT, `layout-${made++}`);
 		const cwd = path.join(base, "cwd");
 		const folders = [path.join(base, "first"), cwd, path.join(cwd, "rel")];
@@ -164,6 +165,7 @@ describe("the file a name starts", () => {
 			mkdirSync(folders[index], { recursive: true });
 			if (state === "program") program(file, `entry-${index}`);
 			if (state === "not to be run") program(file, `entry-${index}`, 0o644);
+			if (state === "not to be read") program(file, `entry-${index}`, 0o000);
 			if (state === "folder") mkdirSync(file);
 			if (state === "link to a program") {
 				program(path.join(base, "elsewhere", `tool-${index}`), `elsewhere-${index}`);
@@ -196,6 +198,57 @@ describe("the file a name starts", () => {
 		}
 		assert.equal(compared, STATES.length ** 3);
 		assert.ok(started > 100 && started < compared, `${started} layouts start a program`);
+	});
+
+	it("is, for a name a shell is told to read as a script, the file sh and each bash in its POSIX mode read, on every layout of three entries: the first regular file, whether or not it may be run, and the next where bash passes over one it may not read", () => {
+		const onPath = spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout.trim();
+		const shells: [string, string[]][] = [["/bin/sh", []], ...[...new Map(["/bin/bash", onPath].filter((shell) => shell !== "").map((shell) => [realpathSync(shell), shell])).values()].map((shell): [string, string[]] => [shell, ["--norc", "--noprofile", "--posix"]])];
+		assert.ok(shells.length >= 2, "no bash on this machine");
+		/** The mark of a file a shell may read; undefined for one it may not. */
+		const markAt = (file: string): string | undefined => {
+			try {
+				return markOf(file);
+			} catch {
+				return undefined;
+			}
+		};
+		let compared = 0;
+		let read = 0;
+		let passedOver = 0;
+		const states = [...STATES, "not to be read"] as const;
+		for (const first of states) {
+			for (const second of states) {
+				for (const third of states) {
+					const { entries, cwd } = layout([first, second, third]);
+					const files = sourcedOnPath("tool", entries, cwd);
+					const marks = files.map(markAt);
+					const readable = marks.filter((mark) => mark !== undefined);
+					const where = `${first} / ${second} / ${third}`;
+					// Every file given but the last is one that may not be read.
+					assert.deepEqual(marks.slice(0, -1).filter((mark) => mark !== undefined), [], where);
+					for (const [shell, options] of shells) {
+						const run = spawnSync(shell, [...options, "-c", ". tool"], { cwd, env: { PATH: entries.join(":") }, encoding: "utf8" });
+						const mark = run.status === 0 ? run.stdout.trim() : undefined;
+						// What a shell read is a file this gives, and a shell reads none where this gives none it may read.
+						if (mark !== undefined) assert.ok(readable.includes(mark), `${shell} ${options.join(" ")}: ${where}: read ${mark}, and this gives ${JSON.stringify(marks)}`);
+						if (readable.length === 0) assert.equal(mark, undefined, `${shell}: ${where}`);
+						// Where the first regular file may be read, every shell reads that one.
+						if (marks.length === 1 && marks[0] !== undefined) assert.equal(mark, marks[0], `${shell} ${options.join(" ")}: ${where}`);
+						// Past a file it may not read, bash goes on to the next; sh stops there.
+						if (marks.length > 1 && mark !== undefined) passedOver++;
+						compared++;
+					}
+					if (readable.length > 0) read++;
+				}
+			}
+		}
+		assert.equal(compared, states.length ** 3 * shells.length);
+		assert.ok(read > 200 && read < states.length ** 3, `${read} layouts hold a file a shell reads`);
+		assert.ok(passedOver > 0, "no bash was seen to pass over a file it may not read");
+		// A file that may not be run is read where no program is started.
+		const { entries, cwd } = layout(["not to be run", "program", "absent"]);
+		assert.equal(markAt(sourcedOnPath("tool", entries, cwd)[0]), "entry-0");
+		assert.equal(markOf(programOnPath("tool", entries, cwd)), "entry-1");
 	});
 });
 

@@ -1010,7 +1010,12 @@ describe("what the ninth review round proved about the repository git reads", ()
 				mkdirSync(path.join(at, "branches"), { recursive: true });
 				symlinkSync(secret, path.join(at, "branches", "leak"));
 			},
-			"objects/ab": (at) => symlinkSync(outside, path.join(at, "objects", "ab")),
+			"a folder of objects": (at) => {
+				// One the repository does not hold: its commits are made at the second the test runs, and the name of one may begin with any two digits.
+				const free = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0")).find((digits) => !existsSync(path.join(at, "objects", digits)));
+				assert.ok(free !== undefined, "every folder of objects is there");
+				symlinkSync(outside, path.join(at, "objects", free));
+			},
 			"logs/HEAD": (at) => {
 				mkdirSync(path.join(at, "logs"), { recursive: true });
 				if (existsSync(path.join(at, "logs", "HEAD"))) unlinkSync(path.join(at, "logs", "HEAD"));

@@ -226,7 +226,7 @@
 	{
 		"name": "the command behind a wrapper is not looked for",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (!WRAPPERS.has(forms[0][0])) return forms;",
+		"find": "\tif (!WRAPPERS.has(forms[0][0]) || (started && onlySaysWhatANameIs(words))) return forms;",
 		"replace": "\tif (forms.length > 0) return forms;",
 		"expect": "sees the program pi in: env -u X pi -p hi"
 	},
@@ -1001,8 +1001,8 @@
 	{
 		"name": "an agent is known by its program in front only",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),",
-		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean),",
+		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),",
+		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean),",
 		"expect": "is recognised behind a program that is not a known wrapper, and in a script handed to a shell"
 	},
 	{
@@ -1915,14 +1915,14 @@
 	{
 		"name": "a hook that a status runs is not looked for",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (!hookFolders.every((folder) => kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\")) return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"find": "\tif (hookFolders.some((folder) => hookOfARead(folder) !== undefined)) return `it has a ${HOOK_OF_A_READ} hook`;\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: a hook that a status runs"
 	},
 	{
 		"name": "the folder of hooks a configuration names is not looked at",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\t\t\thookFolders.push(from(found.top, named), from(common, named));\n",
+		"find": "\t\tif (places.hooks !== undefined) hookFolders.push(folderOfHooks(places.hooks, found.top, home), folderOfHooks(places.hooks, common, home));\n",
 		"replace": "",
 		"expect": "is not one where git is read-only: that hook in the folder the configuration names for hooks"
 	},
@@ -3428,8 +3428,8 @@
 	{
 		"name": "a folder of hooks is looked into after its dots were taken off the text",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\")) return",
-		"replace": "kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\")) return",
+		"find": "(kind(`${folder}/${HOOK_OF_A_READ}`) === \"missing\" ? undefined",
+		"replace": "(kind(path.join(folder, HOOK_OF_A_READ)) === \"missing\" ? undefined",
 		"expect": "is reached as the kernel reaches it: two dots after a link, in the folder of hooks a configuration names"
 	},
 	{
@@ -3449,7 +3449,7 @@
 	{
 		"name": "a repository kept under modules may hold the hook a read triggers",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "\tif (kind(`${real}/hooks/${HOOK_OF_A_READ}`) !== \"missing\") return `it has a ${HOOK_OF_A_READ} hook`;\n",
+		"find": "\tif (hookOfARead(`${real}/hooks`) !== undefined) return `it has a ${HOOK_OF_A_READ} hook`;\n",
 		"replace": "",
 		"expect": "holds a repository git opens by the name of a submodule that is not checked out"
 	},
@@ -11098,16 +11098,9 @@
 	{
 		"name": "the names ripgrep starts by itself are not looked up",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\trg: (env, directory) => namedForRipgrep(env.environment ?? {}, directory),\n",
+		"find": "\trg: { read: (env, directory) => namedForRipgrep(env.environment ?? {}, directory) },\n",
 		"replace": "",
 		"expect": "is asked about where a file of options the environment names tells rg to hand each file to it"
-	},
-	{
-		"name": "the configuration of git is read where no entry of the PATH leads into the workspace",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (inside.length === 0) return undefined;\n\tconst started = startedUnder(env);\n\tif (started.byItself.has(program))",
-		"replace": "\tconst started = startedUnder(env);\n\tif (started.byItself.has(program))",
-		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "a name git starts by itself is asked about wherever the PATH leads it",
@@ -11133,8 +11126,8 @@
 	{
 		"name": "a relative path a value of the configuration names is read from where the session works",
 		"file": "extensions/permissions/engine.ts",
-		"find": ": started.relative) ? directory : env.cwd;",
-		"replace": ": started.relative) ? env.cwd : env.cwd;",
+		"find": "for (const from of moves ? places() : [env.cwd]) {",
+		"replace": "for (const from of moves ? [env.cwd] : [env.cwd]) {",
 		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts"
 	},
 	{
@@ -11147,8 +11140,8 @@
 	{
 		"name": "the system's configuration of git is looked for without the git of the PATH",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory);",
-		"replace": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), undefined, directory);",
+		"find": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory, entries, names);",
+		"replace": "return namedForGit(env.environment ?? {}, homeOfPrograms(env), undefined, directory, entries, names);",
 		"expect": "is asked about for every word of a value of the configuration git reads besides the repository's"
 	},
 	{
@@ -11170,21 +11163,21 @@
 		"file": "extensions/permissions/search-path.ts",
 		"find": "\t\tif (isRelativeEntry(entry)) return true;\n\t\ttry {\n\t\t\treturn within(",
 		"replace": "\t\tif (isRelativeEntry(entry)) return false;\n\t\ttry {\n\t\t\treturn within(",
-		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "an entry of the PATH leads into the workspace by the path as written only",
 		"file": "extensions/permissions/search-path.ts",
 		"find": "return within(realpathSync.native(entry));",
 		"replace": "return within(path.resolve(entry));",
-		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "an entry of the PATH that is a root of the workspace leads no name into it",
 		"file": "extensions/permissions/search-path.ts",
 		"find": "roots.some((root) => place === root || place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
 		"replace": "roots.some((root) => place.startsWith(`${root}/`));\n\treturn shellEntries(searchPath).filter(",
-		"expect": "is not asked about, and nothing of the configuration is read, where no entry of the PATH may lead into the workspace"
+		"expect": "is not asked about for a name where no entry of the PATH may lead into the workspace"
 	},
 	{
 		"name": "the programs git starts for a signature are no names it starts",
@@ -11210,7 +11203,7 @@
 	{
 		"name": "the settings the environment gives git name no program",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tfor (const word of wordsAsBashCuts(value)) named.push({ word, by: `which ${variable} of the environment names for git` });\n",
+		"find": "\t\tfor (const word of wordsAsBashCuts(value)) named.push({ word, by });\n",
 		"replace": "",
 		"expect": "is asked about for a name a variable of the environment holds for a program another one runs"
 	},
@@ -12447,6 +12440,626 @@
 		"expect": "counts such a folder above what a redirection reads, for a line whose commands do not run in the order they are written in",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an agent named behind bash's command told to say what a name is counts as started",
+		"file": "extensions/permissions/engine.ts",
+		"find": "startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf)",
+		"replace": "startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf)",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the names bash's command is told to say are an agent among the arguments of a program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "runsNothingElse(words) || onlySaysWhatANameIs(words)) return undefined;",
+		"replace": "runsNothingElse(words)) return undefined;",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a command line an argument holds starts the agent bash's command is told to name",
+		"file": "extensions/permissions/engine.ts",
+		"find": "commandForms(segment, 0, true)).map(agentOf).find(Boolean);",
+		"replace": "commandForms(segment)).map(agentOf).find(Boolean);",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "asked what a segment starts, bash's command told to say what a name is gives the names behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": " || (started && onlySaysWhatANameIs(words))) return forms;",
+		"replace": ") return forms;",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a command line held in an argument is read as a rule reads it, where what it starts is asked",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "forms.push(...commandForms(nested, depth + 1, started));",
+		"replace": "forms.push(...commandForms(nested, depth + 1));",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a rule on a command reads no word behind bash's command told to say what a name is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "export function commandForms(words: readonly string[], depth = 0, started = false): string[][] {",
+		"replace": "export function commandForms(words: readonly string[], depth = 0, started = true): string[][] {",
+		"expect": "is not started by bash's `command` told to say what a name is",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "what git starts by itself is read only where an entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const found = byItselfIn(program, entriesInsideOf(env), directories, searchPath, env);",
+		"replace": "const found = entriesInsideOf(env).length === 0 ? undefined : byItselfIn(program, entriesInsideOf(env), directories, searchPath, env);",
+		"expect": "is asked about on every git line and refused in plan, the reason naming the key or the variable and the file",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "what ripgrep starts by itself is read only where an entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const found = byItselfIn(program, entriesInsideOf(env), directories, searchPath, env);",
+		"replace": "const found = entriesInsideOf(env).length === 0 ? undefined : byItselfIn(program, entriesInsideOf(env), directories, searchPath, env);",
+		"expect": "is asked about on a line of rg, and is the file rg is seen to start",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word that is a path is looked up as a name, through the PATH",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const isPath = word.includes(\"/\");",
+		"replace": "const isPath = false;",
+		"expect": "is asked about for a path written in full and for one under the home, where the workspace holds it",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a configuration that cannot be read is passed over where no entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (\"unread\" in found) return `${MAY_START} (${found.unread})`;",
+		"replace": "if (\"unread\" in found) return names ? `${MAY_START} (${found.unread})` : undefined;",
+		"expect": "is asked about where the configuration of git cannot be read, or includes a file this cannot find",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a relative path and a name are looked for from the directory the line runs in alone, not from where git works",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const places = (): string[] => [...new Set([directory, ...tops()])];",
+		"replace": "const places = (): string[] => [directory];",
+		"expect": "is the file under the top of the work tree, where git goes before it starts anything",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a name under an entry read from the directory of a program is looked up from where the session works",
+		"file": "extensions/permissions/engine.ts",
+		"find": ": relative;\n\t\t\tif (isPath && moves) fromItsPlace",
+		"replace": ": false;\n\t\t\tif (isPath && moves) fromItsPlace",
+		"expect": "is, for a name under an entry of the PATH read from the directory a program is started in, looked up where git starts it",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "git works from the directory it is started in, not from the top of the work tree",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "tops.push(found.top);",
+		"replace": "tops.push(start);",
+		"expect": "is the file under the top of the work tree, where git goes before it starts anything",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a repository checked out inside the one git finds is no place git works from",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (kind(path.join(inside, \".git\")) !== \"missing\") look(inside, depth + 1);",
+		"replace": "if (false) look(inside, depth + 1);",
+		"expect": "is the file under the top of the work tree, where git goes before it starts anything",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a repository recorded and not checked out is a place git works from",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "if (kind(path.join(inside, \".git\")) !== \"missing\") look(inside, depth + 1);",
+		"replace": "if (kind(inside) !== \"missing\") look(inside, depth + 1);",
+		"expect": "is the one of a work tree git added, read from the top of that work tree",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder the configuration git reads besides the repository's names for its hooks is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tif (full === FOLDER_OF_HOOKS) told.hooks.push({ word: value, by });",
+		"replace": "\tif (false) told.hooks.push({ word: value, by });",
+		"expect": "is asked about on every git line where a line that only reads triggers it, with no folder of the PATH in the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a hook of the user's own, outside the workspace, is asked about",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (hook !== undefined && isOfTheWorkspace(hook, env)) return",
+		"replace": "if (hook !== undefined) return",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a folder of hooks the user's configuration names is read from the directory the line runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "for (const top of tops()) {",
+		"replace": "for (const top of [directory]) {",
+		"expect": "is the one under the top of the work tree and the one of a repository checked out inside, which git is seen to start",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a folder of hooks is read from the top of the repository alone, not from the work tree git added",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "tops.push(found.top);",
+		"replace": "tops.push(path.dirname(found.gitDirectory.split(\"/.git/\")[0] + \"/.git\"));",
+		"expect": "is the one of a work tree git added, read from the top of that work tree",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a tilde in the folder of hooks a configuration names is a folder of that name",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "const folderOfHooks = (named: string, base: string, home: string): string => from(base, inTheHome(named, home));",
+		"replace": "const folderOfHooks = (named: string, base: string, home: string): string => from(base, named);",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the home of a user named in full is read as a folder of that name at the top of the project",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (/^~[^/]/.test(word)) continue;\n",
+		"replace": "",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a setting of the environment tells git nothing besides the words of its value",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\ttoldBesidesItsWords(section === undefined || name === undefined ? undefined : `${section}.${name}`, value, false, `of the environment (${variable})`, by, told);\n",
+		"replace": "",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a line that is not read as a setting for certain names no folder of hooks",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "else if (full === undefined && value.toLowerCase().includes(FOLDER_OF_HOOKS.slice(FOLDER_OF_HOOKS.indexOf(\".\") + 1)))",
+		"replace": "else if (false)",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the same key in a section named between quotes is the folder of hooks",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "(setting.section === undefined || setting.key === undefined || setting.subsection !== undefined ? undefined",
+		"replace": "(setting.section === undefined || setting.key === undefined ? undefined",
+		"expect": "is not asked about in a folder of the user's own, outside the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a key that makes git run a script of its own asks for none",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (asked) told.scripts.push({ script, what: `${key} ${from}` });",
+		"replace": "if (false) told.scripts.push({ script, what: `${key} ${from}` });",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a key git reads as no asks for the script all the same",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": ": full === key && (alone || !/^(?:|0+|false|no|off)$/i.test(value));",
+		"replace": ": full === key;",
+		"expect": "is asked about for a key set to anything but what git reads as no",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a key that stands alone is read as no",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": ": full === key && (alone || !/^(?:|0+|false|no|off)$/i.test(value));",
+		"replace": ": full === key && !/^(?:|0+|false|no|off)$/i.test(value);",
+		"expect": "is asked about for a key set to anything but what git reads as no",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a list of settings of the environment that names the key asks for no script",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const asked = full === undefined ? value.toLowerCase().includes(key.slice(key.indexOf(\".\") + 1)) : ",
+		"replace": "const asked = full === undefined ? false : ",
+		"expect": "is asked about for a key set to anything but what git reads as no",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a setting of the environment asks for no script of git's own",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\ttoldBesidesItsWords(section === undefined || name === undefined ? undefined : `${section}.${name}`, value, false, `of the environment (${variable})`, by, told);\n",
+		"replace": "",
+		"expect": "is asked about for a key set to anything but what git reads as no",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the same key in a section named between quotes asks for the script",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "(setting.section === undefined || setting.key === undefined || setting.subsection !== undefined ? undefined",
+		"replace": "(setting.section === undefined || setting.key === undefined ? undefined",
+		"expect": "is asked about for a key set to anything but what git reads as no",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word of a script of git is looked up without git's folder in front of the PATH",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const behind = [folder, ...entries];",
+		"replace": "const behind = entries;",
+		"expect": "is looked for as the script looks a name up: in the folder of git's own programs first",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word of a script of git is looked up as a program alone, not as a file a shell reads",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[programOnPath(word, behind, from), ...sourcedOnPath(word, behind, from)]",
+		"replace": "[programOnPath(word, behind, from)]",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word of a script of git is looked up as a file a shell reads alone, not as a program",
+		"file": "extensions/permissions/engine.ts",
+		"find": "[programOnPath(word, behind, from), ...sourcedOnPath(word, behind, from)]",
+		"replace": "[...sourcedOnPath(word, behind, from)]",
+		"expect": "is looked for as the script looks a name up: in the folder of git's own programs first",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a text of git's folder that a word of a script names is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (kept.has(last)) pending.push(`${folder}/${last}`);",
+		"replace": "if (false) pending.push(`${folder}/${last}`);",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a text of git's folder is known by a whole word alone, not by the last part of a path",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const last = word.slice(word.lastIndexOf(\"/\") + 1);\n\t\t\tif (kept.has(last))",
+		"replace": "const last = word;\n\t\t\tif (kept.has(last))",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the file a dot command of a script is given is not read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tfor (const name of givenToADotCommand(found.text)) if (!name.includes(\"/\")) pending.push(...sourcedOnPath(name, [folder, ...entries], directory));\n",
+		"replace": "",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "every word of a script is taken for one a dot command is given, on whatever line",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (at >= 0) given.push(...words.slice(at + 1));",
+		"replace": "given.push(...words);",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a program in the place of a script is read as a text",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (!(\"text\" in found) || found.text.includes(\"\\0\")) continue;",
+		"replace": "if (!(\"text\" in found)) continue;",
+		"expect": "is not looked for where git has no such script, nor where no entry of the PATH may lead into the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder of git's programs is looked for under libexec alone",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "return [\"libexec/git-core\", \"lib/git-core\"].map(",
+		"replace": "return [\"libexec/git-core\"].map(",
+		"expect": "is not looked for where git has no such script, nor where no entry of the PATH may lead into the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder of git's programs is looked for under lib alone",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "return [\"libexec/git-core\", \"lib/git-core\"].map(",
+		"replace": "return [\"lib/git-core\"].map(",
+		"expect": "is asked about on every git line, for a word of the script git runs and of the scripts of that folder it reads",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder of git's programs beside the git of the PATH is not the one of this machine's git",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "const installed = path.dirname(path.dirname(git));",
+		"replace": "const installed = path.dirname(git);",
+		"expect": "is read in the folder each git of this machine says it keeps its own programs in",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder the environment names for git's own programs is not the one read",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tif (named !== undefined && named !== \"\") return [named];\n",
+		"replace": "",
+		"expect": "is looked for as the script looks a name up: in the folder of git's own programs first",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "an empty name of the environment is taken for the folder of git's programs",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tif (named !== undefined && named !== \"\") return [named];\n",
+		"replace": "\tif (named !== undefined) return [named];\n",
+		"expect": "is read in the folder each git of this machine says it keeps its own programs in",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the folder of git's programs that is not found is passed over where a name may lead into the workspace",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tif (!names) return { paths: [], scripts: [] };\n",
+		"replace": "\t\treturn { paths: [], scripts: [] };\n",
+		"expect": "is not looked for where git has no such script, nor where no entry of the PATH may lead into the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the scripts of git are read where no entry of the PATH leads into the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const found = read(env, directory, entries, names);",
+		"replace": "const found = read(env, directory, entries, true);",
+		"expect": "is not looked for where git has no such script, nor where no entry of the PATH may lead into the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the script git runs is not named as the file it is",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tpaths.push({ word: `${folder}/${script}`, by: `a script of git's own that it may run for ${what}` });\n",
+		"replace": "",
+		"expect": "is the script itself, where the folder the environment names for git's own programs lies in the workspace",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "scripts beyond the ones that are read are passed over",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tif (texts.length >= MOST_SCRIPTS) return { unread: `${folder}/${script}, a script git may run, leads to more scripts than the ${MOST_SCRIPTS} that are read` };\n",
+		"replace": "\t\tif (texts.length >= MOST_SCRIPTS) break;\n",
+		"expect": "is asked about where the scripts lead to more of them than are read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word of a script that holds a slash is a name the PATH resolves",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "if (!word.includes(\"/\") && !named.has(word)) named.set(word,",
+		"replace": "if (!named.has(word)) named.set(word,",
+		"expect": "is looked for as the script looks a name up: in the folder of git's own programs first",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a shell reads as a script the first file of the PATH it may run",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\tif (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) continue;\n\t\t\tfiles.push(file);",
+		"replace": "\t\t\tif (!mayBeRun(file)) continue;\n\t\t\tfiles.push(file);",
+		"expect": "is, for a name a shell is told to read as a script, the file sh and each bash in its POSIX mode read",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a shell reads a folder of the name as a script",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\tif (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) continue;\n\t\t\tfiles.push(file);",
+		"replace": "\t\t\tif (statSync(file, { throwIfNoEntry: false }) === undefined) continue;\n\t\t\tfiles.push(file);",
+		"expect": "is, for a name a shell is told to read as a script, the file sh and each bash in its POSIX mode read",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "a shell stops at a file of the PATH it may not read",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\tfiles.push(file);\n\t\t\taccessSync(file, constants.R_OK);\n\t\t\treturn files;",
+		"replace": "\t\t\tfiles.push(file);\n\t\t\treturn files;",
+		"expect": "is, for a name a shell is told to read as a script, the file sh and each bash in its POSIX mode read",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "every regular file of the PATH under the name is one a shell reads",
+		"file": "extensions/permissions/search-path.ts",
+		"find": "\t\t\taccessSync(file, constants.R_OK);\n\t\t\treturn files;",
+		"replace": "\t\t\taccessSync(file, constants.R_OK);",
+		"expect": "is, for a name a shell is told to read as a script, the file sh and each bash in its POSIX mode read",
+		"tests": [
+			"test/search-path.test.ts"
+		]
+	},
+	{
+		"name": "in a session, a git line that only reads starts the hook of the folder the user's configuration names",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tif (full === FOLDER_OF_HOOKS) told.hooks.push({ word: value, by });",
+		"replace": "\tif (false) told.hooks.push({ word: value, by });",
+		"expect": "has no hook of its own started by a git line that only reads",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "in a session, the places git works from are not looked for: a folder of hooks is read from nowhere",
+		"file": "extensions/permissions/engine.ts",
+		"find": "for (const top of tops()) {",
+		"replace": "for (const top of []) {",
+		"expect": "has no hook of its own started by a git line that only reads",
+		"tests": [
+			"test/e2e/started-programs.e2e.ts"
+		]
+	},
+	{
+		"name": "the repositories checked out one inside the other are followed deeper than the look at what git may run goes",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t\t\tif (depth >= DEEPEST_SUBMODULE) return;\n",
+		"replace": "",
+		"expect": "is looked for in the repositories checked out one inside the other as deep as the look at what git may run goes",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a relative path of the configuration is passed over on a line that goes to a directory that cannot be read off it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (directories.unknown) return `${elsewhere}, which cannot be read off the line)`;\n",
+		"replace": "",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a relative path of the configuration is passed over on a line that goes to a directory a variable names",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (directories.hidden) return `${elsewhere}, and the line goes to one a variable or a substitution names)`;\n",
+		"replace": "",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a relative path is not what git reads from the place it works from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (isPath && moves) fromItsPlace ??= { word, by };",
+		"replace": "if (false) fromItsPlace ??= { word, by };",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a path written in full counts as read from the place git works from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (isPath && moves) fromItsPlace ??= { word, by };",
+		"replace": "if (isPath) fromItsPlace ??= { word, by };",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a name counts as read from the place git works from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (isPath && moves) fromItsPlace ??= { word, by };",
+		"replace": "if (moves) fromItsPlace ??= { word, by };",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a relative folder of hooks is not what git reads from the place it works from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!path.isAbsolute(word) && !word.startsWith(\"~\")) fromItsPlace ??= { word, by };",
+		"replace": "if (false) fromItsPlace ??= { word, by };",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a folder of hooks written in full or under the home counts as read from the place git works from",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!path.isAbsolute(word) && !word.startsWith(\"~\")) fromItsPlace ??= { word, by };",
+		"replace": "fromItsPlace ??= { word, by };",
+		"expect": "is asked about, and not handed to the classifier, where the configuration names a relative path or a relative folder of hooks",
+		"tests": [
+			"test/started-by-itself.test.ts"
 		]
 	}
 ]

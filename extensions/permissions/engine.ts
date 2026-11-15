@@ -39,6 +39,7 @@ import {
 	linkTargets,
 	namesATableProgram,
 	neverRunsItsInput,
+	onlySaysWhatANameIs,
 	PASSES_OVER_PROGRAMS,
 	pathArguments,
 	possibleCommands,
@@ -53,7 +54,7 @@ import {
 	wordsOnlyRead,
 	wordsThatMayBeStarted,
 } from "./bash-analysis.ts";
-import { namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun } from "./git-repository.ts";
+import { hookOfAReadIn, namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun, workedFrom } from "./git-repository.ts";
 import { expandWord, isInside, isOrHolds, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, placeOf, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -84,6 +85,7 @@ import {
 	runsWithoutThePath,
 	type SearchPath,
 	shellEntries,
+	sourcedOnPath,
 	startsAProgram,
 } from "./search-path.ts";
 import { namedForGit, namedForRipgrep, type StartedByItself } from "./started-by-itself.ts";
@@ -837,55 +839,121 @@ function setsWhatALookupReads(segments: readonly (readonly string[])[], env: Eng
  */
 const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.home;
 
-/** The programs of the tables that start others by names no word of a line shows, each with how those names are read. */
-const STARTS_BY_ITSELF: Readonly<Record<string, (env: EngineEnv, directory: string) => StartedByItself>> = {
-	// The system's configuration is the one of the git the PATH resolves.
-	git: (env, directory) => {
-		const git = env.searchPath === undefined ? undefined : programOnPath("git", shellEntries(env.searchPath), directory);
-		return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory);
+/** A program of the tables that starts others by names no word of a line shows: how what it starts is read, and where it starts it. */
+interface StartsByItself {
+	/** What it may start, for a line run in a directory. `entries` are the entries of the PATH a name is looked up in; `names` says whether a name may lead into the workspace at all: what is read for names alone is left unread without it. */
+	read: (env: EngineEnv, directory: string, entries: readonly string[], names: boolean) => StartedByItself;
+	/** The places it works from when it is started in a directory, besides that directory: it goes there before it starts a program. */
+	worksFrom?: (directory: string) => readonly string[];
+}
+
+const STARTS_BY_ITSELF: Readonly<Record<string, StartsByItself>> = {
+	git: {
+		// The system's configuration and the folder of git's own programs are the ones of the git the PATH resolves.
+		read: (env, directory, entries, names) => {
+			const git = programOnPath("git", entries, directory);
+			return namedForGit(env.environment ?? {}, homeOfPrograms(env), git === undefined ? undefined : physicalPath(git), directory, entries, names);
+		},
+		worksFrom: workedFrom,
 	},
-	rg: (env, directory) => namedForRipgrep(env.environment ?? {}, directory),
+	rg: { read: (env, directory) => namedForRipgrep(env.environment ?? {}, directory) },
 };
 
 /**
- * A program of the workspace that a program of the tables may start by itself, under a name
- * no word of the line shows: what git starts for a filter, a signature or a diff, what
- * ripgrep is told to hand a file to. The names are read from the configuration and the
- * environment the program inherits, and looked up as that program looks them up: through the
- * PATH, from the directories the line runs in. Nothing is read, and nothing looked up, unless
- * an entry of the PATH may lead into the workspace at all; a name is looked up only where a
- * file of that name stands in such an entry. A word that is a path is the file it names, where
- * that is one the kernel starts. Said as the reason the line is asked about for.
+ * A program of the workspace that a program of the tables may start by itself, with no word
+ * of the line to show it: what git starts for a filter, a signature or a diff, a hook in the
+ * folder it is told to keep its hooks in, what a script of its own starts; what ripgrep is
+ * told to hand a file to. What it may start is read from the configuration and the
+ * environment the program inherits, on every line that starts it, and looked for as that
+ * program finds it. A word that is a path is the file it names, where that is one the kernel
+ * starts: no PATH leads there. A name leads into the workspace through the PATH alone: it is
+ * looked up only where an entry of the PATH may lead there at all, and where a file of that
+ * name stands in such an entry. Said as the reason the line is asked about for.
  */
 function startedByItself(program: string, directories: Directories, env: EngineEnv): string | undefined {
 	const searchPath = env.searchPath;
 	if (searchPath === undefined || !Object.hasOwn(STARTS_BY_ITSELF, program)) return undefined;
-	const inside = entriesInsideOf(env);
-	if (inside.length === 0) return undefined;
 	const started = startedUnder(env);
 	if (started.byItself.has(program)) return started.byItself.get(program);
-	const found = byItselfIn(program, inside, directories, searchPath, env);
+	const found = byItselfIn(program, entriesInsideOf(env), directories, searchPath, env);
 	started.byItself.set(program, found);
 	return found;
 }
 
+/**
+ * See `startedByItself`. Where a relative path and a name under an entry of the PATH read
+ * from the directory of a program lead depends on where the program starts them: the
+ * directory the line runs it in and, for git, each place it works from there (`workedFrom`),
+ * which is where git goes before it starts anything. A folder of hooks is read from each of
+ * those places, and from nowhere else. On a line that goes to a directory that cannot be read
+ * off it, what the program reads from the place it works from (a relative path, a relative
+ * folder of hooks) may be any file: the line may start a program of the workspace.
+ */
 function byItselfIn(program: string, inside: readonly string[], directories: Directories, searchPath: SearchPath, env: EngineEnv): string | undefined {
 	const entries = shellEntries(searchPath);
 	const started = startedUnder(env);
 	started.relative ??= entries.some(isRelativeEntry);
+	const relative = started.relative;
+	const names = inside.length > 0;
+	const home = homeOfPrograms(env);
+	const { read, worksFrom } = STARTS_BY_ITSELF[program];
 	const looked = new Set<string>();
+	/** The first thing the program reads from the place it works from. */
+	let fromItsPlace: { word: string; by: string } | undefined;
+	/** Whether a lookup is made for the first time. */
+	const first = (key: string): boolean => {
+		if (looked.has(key)) return false;
+		looked.add(key);
+		return true;
+	};
 	for (const directory of directories.known) {
-		const read = STARTS_BY_ITSELF[program](env, directory);
-		if ("unread" in read) return `${MAY_START} (${read.unread})`;
-		for (const { word, by } of read.named) {
-			// Where a name or a path leads depends on the directory only for a relative path, and for a name under an entry read from there.
-			const from = (word.includes("/") ? !path.isAbsolute(word) && !word.startsWith("~") : started.relative) ? directory : env.cwd;
-			if (looked.has(`${from}\n${word}`)) continue;
-			looked.add(`${from}\n${word}`);
-			const file = word.includes("/") ? fileNamed(word, from, homeOfPrograms(env)) : standsIn(word, inside, from) ? programOnPath(word, entries, from) : undefined;
-			if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+		const found = read(env, directory, entries, names);
+		if ("unread" in found) return `${MAY_START} (${found.unread})`;
+		// Where the program works from there: looked for when something it was told depends on it.
+		let worked: readonly string[] | undefined;
+		const tops = (): readonly string[] => {
+			worked ??= worksFrom?.(directory) ?? [];
+			return worked;
+		};
+		const places = (): string[] => [...new Set([directory, ...tops()])];
+		for (const { word, by } of found.named) {
+			const isPath = word.includes("/");
+			// Where it leads depends on the place only for a relative path, and for a name under an entry read from there.
+			const moves = isPath ? !path.isAbsolute(word) && !word.startsWith("~") : relative;
+			if (isPath && moves) fromItsPlace ??= { word, by };
+			for (const from of moves ? places() : [env.cwd]) {
+				if (!first(`${from}\n${word}`)) continue;
+				const file = isPath ? fileNamed(word, from, home) : standsIn(word, inside, from) ? programOnPath(word, entries, from) : undefined;
+				if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+			}
+		}
+		for (const { word, by } of found.hooks ?? []) {
+			// The home of a user named in full is not looked up, here as for a path.
+			if (/^~[^/]/.test(word)) continue;
+			if (!path.isAbsolute(word) && !word.startsWith("~")) fromItsPlace ??= { word, by };
+			for (const top of tops()) {
+				if (!first(`${top}\nhooks\n${word}`)) continue;
+				const hook = hookOfAReadIn(word, top, home);
+				if (hook !== undefined && isOfTheWorkspace(hook, env)) return `${MAY_START} (${path.basename(hook)}, the hook git starts in ${word}, ${by}, is ${hook})`;
+			}
+		}
+		for (const { folder, named } of found.scripts ?? []) {
+			// git puts the folder of its own programs in front of the PATH of what it starts. Which words of a script a shell
+			// starts and which it reads as a script is not told apart: each is looked up both ways.
+			const behind = [folder, ...entries];
+			for (const { word, by } of named) {
+				for (const from of relative ? places() : [env.cwd]) {
+					if (!first(`${from}\n${folder}\n${word}`) || !standsIn(word, inside, from)) continue;
+					const file = [programOnPath(word, behind, from), ...sourcedOnPath(word, behind, from)].find((candidate) => candidate !== undefined && isOfTheWorkspace(candidate, env));
+					if (file !== undefined) return `${MAY_START} (${word}, ${by}, is ${file})`;
+				}
+			}
 		}
 	}
+	if (fromItsPlace === undefined) return undefined;
+	const elsewhere = `${MAY_START} (${fromItsPlace.word}, ${fromItsPlace.by}, is read from the directory ${program} works from`;
+	if (directories.unknown) return `${elsewhere}, which cannot be read off the line)`;
+	if (directories.hidden) return `${elsewhere}, and the line goes to one a variable or a substitution names)`;
 	return undefined;
 }
 
@@ -1059,7 +1127,7 @@ function linkTargetPlaces(words: readonly string[], directories: readonly string
 	);
 }
 
-/** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. */
+/** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. The forms asked of a segment are the ones it starts a program by (`commandForms`, `started`). */
 function agentOf(form: readonly string[]): string | undefined {
 	const agent = AGENT_PROGRAMS.get(form[0]);
 	return agent !== undefined && !(form.length === 2 && (form[1] === "--version" || form[1] === "--help")) ? agent : undefined;
@@ -1068,18 +1136,19 @@ function agentOf(form: readonly string[]): string | undefined {
 /**
  * An agent named among the arguments of a program that may run them: the list of wrappers is
  * not closed, so behind any program that is not known to leave its arguments alone, an
- * agent's name followed by arguments counts, and so does a file of an agent's package.
+ * agent's name followed by arguments counts, and so does a file of an agent's package. bash's
+ * `command` told to say what a name is runs none of the names it is given.
  */
 function agentAmongArguments(words: readonly string[]): string | undefined {
 	const program = commandForms(words)[0]?.[0];
-	if (program === undefined || runsNothingElse(words)) return undefined;
+	if (program === undefined || runsNothingElse(words) || onlySaysWhatANameIs(words)) return undefined;
 	// A program that takes its arguments for data runs only what it is told to: what follows
 	// find's -exec, what an alias holds. Its other arguments are names.
 	const dataOnly = neverRunsItsInput(program);
 	for (let index = 1; index < words.length; index++) {
 		// An argument that holds a command line, as an alias or `-c` gives one.
 		if (/[ \t\n]/.test(words[index])) {
-			const nested = analyzeBash(words[index].replace(/^[^=\s]*=!?/, "")).segments.flatMap((segment) => commandForms(segment)).map(agentOf).find(Boolean);
+			const nested = analyzeBash(words[index].replace(/^[^=\s]*=!?/, "")).segments.flatMap((segment) => commandForms(segment, 0, true)).map(agentOf).find(Boolean);
 			if (nested) return nested;
 		}
 		const agent = AGENT_PROGRAMS.get(words[index].slice(words[index].lastIndexOf("/") + 1));
@@ -1486,7 +1555,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		fileCommandsOnly:
 			plain && segments.every((segment) => segment.fileCommand) && (segments.length === 1 || segments.every((segment) => segment.words[0] === "mkdir" || segment.words[0] === "touch")),
 		recursiveSearch: plain && segments.every((segment) => segment.readOnly || segment.searchesDirectory) && segments.some((segment) => segment.searchesDirectory),
-		startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
+		startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
 		// A path of the line that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads

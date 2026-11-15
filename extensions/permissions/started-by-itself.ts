@@ -18,12 +18,23 @@
  * and the ones ripgrep starts for a compressed file. `test/started-by-itself.test.ts` holds
  * the reading of the configuration against `git config --list --show-origin`, and both lists
  * against the programs.
+ *
+ * A word that is a path names its file with no PATH to lead there: the configuration and the
+ * environment are read on every line of git and of ripgrep. Two keys of git are read for
+ * what they are besides their words. The folder of hooks (`core.hookspath`) names a folder
+ * git starts a hook in when a line that only reads makes it write its index. And a key that
+ * makes git run a script of its own (`RUNS_A_SCRIPT_OF_GIT`) names no program at all: the
+ * names are the words of that script, read in the folder git keeps its own programs in, and
+ * of the scripts it reads in its turn, there or through the PATH.
  */
+import { statSync } from "node:fs";
 import * as path from "node:path";
+import { folderEntries } from "../shared/folder-entries.ts";
 import { readRegularFile } from "../shared/regular-file.ts";
 import { namesWhatAProgramRuns } from "./bash-analysis.ts";
 import { INERT, withoutGitBlanks } from "./git-repository.ts";
 import { ownAccount } from "./paths.ts";
+import { sourcedOnPath } from "./search-path.ts";
 
 /** The variables a program inherits. */
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -35,8 +46,19 @@ export interface Named {
 	by: string;
 }
 
-/** What a program starts by itself: the names read, or what could not be read, in which case any name may be one. */
-export type StartedByItself = { named: Named[] } | { unread: string };
+/** The names a script of git's own and the scripts it reads start, by the folder of git's programs the script is read in: a shell looks each up with that folder in front of the PATH, to start it or to read it as a script. */
+export interface ScriptsOfGit {
+	folder: string;
+	named: Named[];
+}
+
+/**
+ * What a program starts by itself, or what could not be read, in which case any name may be
+ * one. `named` are the words of its configuration and of its environment, each a name the
+ * PATH resolves or a path. For git, `hooks` are the folders it is told to keep its hooks in,
+ * each as git reads the value, and `scripts` the names the scripts of its own start.
+ */
+export type StartedByItself = { named: Named[]; hooks?: Named[]; scripts?: ScriptsOfGit[] } | { unread: string };
 
 /** The programs git starts to check or to make a signature where no key of its configuration names one: OpenPGP, X.509, SSH. */
 export const SIGNATURE_PROGRAMS: readonly string[] = ["gpg", "gpgsm", "ssh-keygen"];
@@ -44,8 +66,23 @@ export const SIGNATURE_PROGRAMS: readonly string[] = ["gpg", "gpgsm", "ssh-keyge
 /** The programs ripgrep starts to read a compressed file, each by its name, where its options tell it to search them. */
 export const DECOMPRESSION_PROGRAMS: readonly string[] = ["gzip", "bzip2", "xz", "lz4", "brotli", "zstd", "uncompress"];
 
-/** A configuration or a file of options larger than this is not one a person or a tool wrote. */
+/** The key by which a configuration tells git where its hooks are: a folder, which git reads from the top of the work tree when it is relative. */
+const FOLDER_OF_HOOKS = "core.hookspath";
+
+/**
+ * The keys that make git run a script of its own on a line that only reads, each with the
+ * name of that script in the folder of git's own programs. With `status.submodulesummary`, a
+ * status asks `git submodule` for a summary: a shell script, in a git that does not do that
+ * work itself. The family `keys` of the guarantee suite sets every key the installed git
+ * lists, each alone in the user's file, and runs the lines that only read: a key that
+ * belongs here shows there.
+ */
+export const RUNS_A_SCRIPT_OF_GIT: Readonly<Record<string, string>> = { "status.submodulesummary": "git-submodule" };
+
+/** A configuration, a file of options or a script larger than this is not one a person or a tool wrote. */
 const LARGEST_TEXT = 1 << 20;
+/** As many texts of git's folder of programs as are read for one script: the script, and the ones its words name. */
+const MOST_SCRIPTS = 16;
 /** As many files as git follows from one to the next it includes. */
 const DEEPEST_INCLUDE = 10;
 /** More files of configuration than this are not read: what the rest names is then unknown. */
@@ -113,6 +150,8 @@ interface Setting {
 	key: string | undefined;
 	/** The value as the line writes it, or the whole line where it is not read as a setting. */
 	value: string;
+	/** The key stands alone, with no `=`: git reads it as "yes". */
+	alone?: true;
 	/** For a line behind one that ends with a backslash: the setting it may be the rest of. */
 	restOf?: Setting;
 }
@@ -154,7 +193,7 @@ function settingsOf(text: string): Setting[] {
 		}
 		const setting = /^([A-Za-z][A-Za-z0-9-]*)[ \t]*(?:=[ \t]*(.*))?$/.exec(line);
 		if (setting === null || section === undefined) settings.push({ section, subsection, key: undefined, value: line });
-		else settings.push({ section, subsection, key: setting[1].toLowerCase(), value: setting[2] ?? "" });
+		else settings.push({ section, subsection, key: setting[1].toLowerCase(), value: setting[2] ?? "", ...(setting[2] === undefined ? { alone: true as const } : {}) });
 	}
 	return settings;
 }
@@ -174,6 +213,32 @@ const said = (setting: Setting): string => (setting.key === undefined || setting
 
 /** Whether git reads a variable of its environment as "yes": anything but what it reads as "no". A value it reads as neither ends git before it starts anything. */
 const saysYes = (value: string | undefined): boolean => value !== undefined && !/^(?:|0+|false|no|off)$/i.test(value);
+
+/** A key in full, as a configuration sets it outside a section named between quotes: `section.key`, in lower case. Undefined for a line that is not read as a setting for certain. */
+const inFull = (setting: Pick<Setting, "section" | "subsection" | "key">): string | undefined => (setting.section === undefined || setting.key === undefined || setting.subsection !== undefined ? undefined : `${setting.section}.${setting.key}`);
+
+/** A key git runs a script of its own for, with that script and the setting that asks for it, as it is said to the user. */
+interface RunsAScript {
+	script: string;
+	what: string;
+}
+
+/**
+ * What a setting tells git besides the words of its value: a folder to keep its hooks in,
+ * and a script of its own to run. `value` is the value as git reads it and `from` where the
+ * setting stands, as it is said to the user. A line that is not read as a setting for certain
+ * (no key) counts for whatever key it mentions: every word of it may be the folder, and the
+ * script may be asked for. A key that asks for a script counts unless git reads its value as
+ * "no": `false`, `no`, `off`, zero, or nothing behind the `=`.
+ */
+function toldBesidesItsWords(full: string | undefined, value: string, alone: boolean, from: string, by: string, told: { hooks: Named[]; scripts: RunsAScript[] }): void {
+	if (full === FOLDER_OF_HOOKS) told.hooks.push({ word: value, by });
+	else if (full === undefined && value.toLowerCase().includes(FOLDER_OF_HOOKS.slice(FOLDER_OF_HOOKS.indexOf(".") + 1))) for (const word of wordsAsBashCuts(value)) told.hooks.push({ word, by });
+	for (const [key, script] of Object.entries(RUNS_A_SCRIPT_OF_GIT)) {
+		const asked = full === undefined ? value.toLowerCase().includes(key.slice(key.indexOf(".") + 1)) : full === key && (alone || !/^(?:|0+|false|no|off)$/i.test(value));
+		if (asked) told.scripts.push({ script, what: `${key} ${from}` });
+	}
+}
 
 /**
  * The files of configuration git reads besides the repository's, as it finds them: the
@@ -227,11 +292,13 @@ function includedFile(named: string, from: string | undefined, home: string): st
  * inert, each with the key and the file that hold it, and the files read, the included ones
  * among them. A file is included whatever the condition of its section says: a superset.
  * `unread` when a file that is there cannot be read as a text, or when a file names one this
- * cannot follow: git may then be told to start any name.
+ * cannot follow: git may then be told to start any name. `hooks` are the folders the files
+ * tell git to keep its hooks in, and `scripts` the scripts of its own they make it run.
  */
-export function readConfigurationOfGit(files: readonly string[], home: string, directory: string): { named: Named[]; read: string[] } | { unread: string } {
+export function readConfigurationOfGit(files: readonly string[], home: string, directory: string): { named: Named[]; read: string[]; hooks: Named[]; scripts: RunsAScript[] } | { unread: string } {
 	const named: Named[] = [];
 	const read: string[] = [];
+	const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 	const pending = files.map((file) => ({ file: path.resolve(directory, file), depth: 0 }));
 	const seen = new Set<string>();
 	while (pending.length > 0) {
@@ -255,9 +322,10 @@ export function readConfigurationOfGit(files: readonly string[], home: string, d
 			}
 			const by = `which ${said(setting)} of ${file} names for git`;
 			for (const word of wordsAsBashCuts(asGitReads(setting.value))) named.push({ word, by });
+			toldBesidesItsWords(inFull(whole), asGitReads(whole.value), whole.alone === true, `of ${file}`, `which ${said(whole)} of ${file} names for git`, told);
 		}
 	}
-	return { named, read };
+	return { named, read, ...told };
 }
 
 /** The settings git takes from its environment: numbered pairs of a key and a value, and a list of them in quotes. Each is given as a key and a value, or as a text where it cannot be cut. */
@@ -275,18 +343,130 @@ function settingsOfTheEnvironment(environment: Environment): { variable: string;
 }
 
 /**
- * The names git may start by itself, for a line run in `directory`: the programs it starts
- * for a signature, every word of every value of the configuration it reads besides the
- * repository's whose key is not inert, and every word of each variable of its environment
- * that names a program another one runs. `git` is the file the PATH resolves that name to,
- * as the kernel reaches it.
+ * The folders git may keep its own programs in: the one its environment names
+ * (`GIT_EXEC_PATH`), which git takes as it stands; else the folder `git-core` under
+ * `libexec` or under `lib` beside the folder the git of the PATH is installed in, which is
+ * where a git is built to look. `git` is the file the PATH resolves that name to, as the
+ * kernel reaches it. None where no such folder is there.
  */
-export function namedForGit(environment: Environment, home: string, git: string | undefined, directory: string): StartedByItself {
+export function ownProgramsOfGit(environment: Environment, git: string | undefined): string[] {
+	const named = environment.GIT_EXEC_PATH;
+	if (named !== undefined && named !== "") return [named];
+	if (git === undefined) return [];
+	const installed = path.dirname(path.dirname(git));
+	return ["libexec/git-core", "lib/git-core"].map((kept) => path.join(installed, kept)).filter((folder) => {
+		try {
+			return statSync(folder, { throwIfNoEntry: false })?.isDirectory() === true;
+		} catch {
+			// Not to be looked at: no folder this reads a script in.
+			return false;
+		}
+	});
+}
+
+/** The words a dot command of a script may be given: on each line, every word behind a word that is `.` or `source`. */
+function givenToADotCommand(text: string): string[] {
+	const given: string[] = [];
+	for (const line of text.split("\n")) {
+		const words = wordsAsBashCuts(line);
+		const at = words.findIndex((word) => word === "." || word === "source");
+		if (at >= 0) given.push(...words.slice(at + 1));
+	}
+	return given;
+}
+
+/**
+ * The texts a shell reads when git runs a script of its own: the script, in a folder of
+ * git's own programs, then each text one of them leads to. A script of git reads another by
+ * a name the PATH resolves, with git's folder in front of it, or by a path into that folder:
+ * each text of the folder that a word names, by itself or as the last part of a path, is
+ * read, and so is the file a shell finds for a name a dot command is given (`sourcedOnPath`),
+ * which is how the library of another program is read. A file that is not there, and one
+ * that is a program of its own (larger than a text, or holding a byte no text holds), is
+ * nothing a shell reads: a git that does the work itself has no script. `entries` are the
+ * entries of the PATH, read from `directory`. `unread` when the folder cannot be listed, a
+ * text cannot be read, or the texts lead to more of them than are read.
+ */
+function textsOfAScript(folder: string, script: string, entries: readonly string[], directory: string): { file: string; text: string }[] | { unread: string } {
+	let kept: Set<string>;
+	try {
+		kept = new Set(folderEntries(folder).filter((entry) => entry.spelled && (entry.kind === "file" || entry.kind === "link")).map((entry) => entry.text));
+	} catch (error) {
+		return { unread: `${folder}, the folder git keeps its own programs in, cannot be listed: ${error instanceof Error ? error.message : String(error)}` };
+	}
+	const texts: { file: string; text: string }[] = [];
+	const pending = kept.has(script) ? [`${folder}/${script}`] : [];
+	const seen = new Set<string>();
+	while (pending.length > 0) {
+		const file = pending.shift() as string;
+		if (seen.has(file)) continue;
+		seen.add(file);
+		if (texts.length >= MOST_SCRIPTS) return { unread: `${folder}/${script}, a script git may run, leads to more scripts than the ${MOST_SCRIPTS} that are read` };
+		const found = readRegularFile(file, LARGEST_TEXT);
+		if ("problem" in found && found.problem === "unreadable") return { unread: `${file}, a script git may run or read, cannot be read: ${found.detail}` };
+		if (!("text" in found) || found.text.includes("\0")) continue;
+		texts.push({ file, text: found.text });
+		for (const word of wordsAsBashCuts(found.text)) {
+			const last = word.slice(word.lastIndexOf("/") + 1);
+			if (kept.has(last)) pending.push(`${folder}/${last}`);
+		}
+		for (const name of givenToADotCommand(found.text)) if (!name.includes("/")) pending.push(...sourcedOnPath(name, [folder, ...entries], directory));
+	}
+	return texts;
+}
+
+/**
+ * What the scripts of its own that git is told to run name: each script as a path, which is
+ * the file git starts, and, where a name may lead into the workspace at all (`names`), every
+ * word without a slash of its text and of the texts it reads, by the folder of git's
+ * programs they are read from. `entries` are the entries of the PATH a name is looked up
+ * in. A folder the environment names by a relative path is read from `directory`. `unread`
+ * where the folder of git's programs is not found while names matter, or a script cannot be
+ * read: the line may then start a name this does not know.
+ */
+function scriptsOfGit(run: readonly RunsAScript[], folders: readonly string[], git: string | undefined, directory: string, entries: readonly string[], names: boolean): { paths: Named[]; scripts: ScriptsOfGit[] } | { unread: string } {
+	if (folders.length === 0) {
+		if (!names) return { paths: [], scripts: [] };
+		return { unread: `git may run a script of its own for ${run[0].what}, and the folder it keeps its programs in is not found beside ${git ?? "a git the PATH does not hold"}` };
+	}
+	const paths: Named[] = [];
+	const scripts: ScriptsOfGit[] = [];
+	for (const folder of folders) {
+		const named = new Map<string, Named>();
+		for (const { script, what } of run) {
+			paths.push({ word: `${folder}/${script}`, by: `a script of git's own that it may run for ${what}` });
+			if (!names) continue;
+			const texts = textsOfAScript(path.resolve(directory, folder), script, entries, directory);
+			if ("unread" in texts) return texts;
+			for (const { file, text } of texts) {
+				for (const word of wordsAsBashCuts(text)) if (!word.includes("/") && !named.has(word)) named.set(word, { word, by: `a word of ${file}, a script git may run or read for ${what}` });
+			}
+		}
+		if (named.size > 0) scripts.push({ folder, named: [...named.values()] });
+	}
+	return { paths, scripts };
+}
+
+/**
+ * What git may start by itself, for a line run in `directory`: the programs it starts for a
+ * signature, every word of every value of the configuration it reads besides the
+ * repository's whose key is not inert, and every word of each variable of its environment
+ * that names a program another one runs; the folders that configuration tells it to keep its
+ * hooks in; and the scripts of its own it makes git run, each as a path, with the names
+ * those scripts start. `entries` are the entries of the PATH a name is looked up in.
+ * Without `names`, no name may lead into the workspace at all: what is read for names alone,
+ * the texts of those scripts, is left unread. `git` is the file the PATH resolves that name
+ * to, as the kernel reaches it.
+ */
+export function namedForGit(environment: Environment, home: string, git: string | undefined, directory: string, entries: readonly string[] = [], names = true): StartedByItself {
 	const named: Named[] = SIGNATURE_PROGRAMS.map((word) => ({ word, by: "git's own program for a signature" }));
+	const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 	for (const { variable, key, value } of settingsOfTheEnvironment(environment)) {
 		const { section, key: name } = keyOf(key);
 		if (isInert(section, name)) continue;
-		for (const word of wordsAsBashCuts(value)) named.push({ word, by: `which ${variable} of the environment names for git` });
+		const by = `which ${variable} of the environment names for git`;
+		for (const word of wordsAsBashCuts(value)) named.push({ word, by });
+		toldBesidesItsWords(section === undefined || name === undefined ? undefined : `${section}.${name}`, value, false, `of the environment (${variable})`, by, told);
 	}
 	const configured = readConfigurationOfGit(configurationFilesOfGit(environment, home, git), home, directory);
 	if ("unread" in configured) return configured;
@@ -295,7 +475,12 @@ export function namedForGit(environment: Environment, home: string, git: string 
 		if (value === undefined || value === "" || !namesWhatAProgramRuns(variable)) continue;
 		for (const word of wordsAsBashCuts(value)) named.push({ word, by: `which ${variable} of the environment names` });
 	}
-	return { named };
+	const hooks = [...told.hooks, ...configured.hooks];
+	const run = [...told.scripts, ...configured.scripts];
+	if (run.length === 0) return { named, hooks };
+	const own = scriptsOfGit(run, ownProgramsOfGit(environment, git), git, directory, entries, names);
+	if ("unread" in own) return own;
+	return { named: [...named, ...own.paths], hooks, scripts: own.scripts };
 }
 
 /**
