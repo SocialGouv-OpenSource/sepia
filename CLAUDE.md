@@ -14,11 +14,13 @@ get going. The user guide is `GUIDE.md` (French).
 | `extensions/permissions/` | modes, rules, bash analysis, decision engine, classifier |
 | `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, `web_fetch`, `web_search` |
-| `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it: the pi under test started on a terminal, then bare over RPC, behind a proxy that lets nothing out; a pi that did not come up ends the check with status 3 and what it wrote, never with a count |
+| `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it: the pi under test started on a terminal, then bare over RPC, each start under strace and behind a proxy of its own that lets nothing out; counted are what reached that proxy and every connect, sendto, sendmsg and sendmmsg to an IPv4 or IPv6 address beside it, credited to the start that made it, which is over when every process it left has ended; without a strace that traces a program the check ends with status 2; a pi that did not come up ends the check with status 3 and what it wrote, never with a count |
+| `scripts/egress-trace.mjs`, `test/egress-trace.test.ts` | how strace is started for a start of the egress check, and what its trace holds beside the proxy; the reader held on calls strace wrote of real programs |
+| `test/e2e/egress-check.ts`, `test/e2e/egress-check.e2e.ts` | the egress check held on programs put in the place of pi: one that reaches out beside the proxy, in a namespace without network, one that reaches out once it is told to end, one that does not end; and what the check needs to count at all |
 | `agents/` | built-in agent definitions |
 | `config/` | defaults merged into the agent directory by `task apply` |
-| `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check |
-| `bin/pi` | pi as `package.json` pins it: a node script that finds the repository from its own real path, reads in the manifest of pi's npm package which program is `pi`, and runs it in its own process; the script of that process stays `bin/pi`, so a subagent, started as node on that script, comes through it again; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
+| `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check; `scripts/tap-results.mjs` what a run of the tests says of them and what that makes of a mutant (a test marked todo or skipped is neither passed nor failed, a suite is no test, a file that did not load is a mutant that did not run); `test/mutation-runner.test.ts` the runner on a copy made of its scripts and of tests of its own |
+| `bin/pi` | pi as `package.json` pins it: a node script that finds the repository from its own real path, reads in the manifest of pi's npm package which program is `pi` (the manifest opened once, without waiting, checked and read by that descriptor; the program a file of pi's package by the path the kernel reaches, the package folder followed through its links too), and runs it in its own process; the script of that process stays `bin/pi`, so a subagent, started as node on that script, comes through it again; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
 | `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`piStart`: `bin/pi`, or the launcher `PI_CLAW_PI_UNDER_TEST` names), and `PACKAGE_ROOT`, the root the end-to-end tests hand this package to a pi from (an agent directory that `scripts/apply.ts` makes lists the checkout that script is in); `bin/pi` held to the pinned version and to how it starts pi; the sources and the tasks read for a pi started any other way, which is an early warning: the decoy of `scripts/scratch.mjs` is what holds it |
 | `docs/adr/` | the decision records |
 | `test/*.test.ts` | unit tests of pure logic |
@@ -27,7 +29,10 @@ get going. The user guide is `GUIDE.md` (French).
 | `extensions/permissions/configuration-keys.ts`, `test/named-code.test.ts` | which keys of pi's configuration name code, held against pi's own schema; what a configuration names, with the real extension loaded by a pi that records (`test/loaded-permissions.ts`) |
 | `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules checked out or not, paths through a link, a planted repository behind a `.git` git passes over |
 | `test/guarantee/discovery.ts` | the repository the engine finds from a directory against the one `git rev-parse` gives, on 2432 generated states of a folder named `.git` |
-| `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace |
+| `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace; `planted.ts` puts rg, fd and fdfind where pi works and in the folders its grep and find search, under each kind of entry of the PATH; `seen.ts` reads in the trace of the run what the calls did |
+| `test/guarantee/started.ts` | a folder of the PATH inside the hostile project (by its full path, as `bin`, as `.`, as an empty entry, and not at all), with a user's git configuration and environment: each line let through is run once to see which names it looks up, a program is put under each, one name and one place at a time, and a line still let through is run; no list of names |
+| `test/guarantee/keys.ts` | every key of its configuration the git of the run lists (`git help --config`), alone in the user's own file, with four values, under git lines that only read: what it makes git start in the project |
+| `test/guarantee/observe.ts`, `test/guarantee-observer.test.ts` | what a traced run did, process by process: the directory each is in, the file each start reaches and what started it, the names looked up in a watched folder, a call that never returned counted; the reader held on traces strace wrote of real programs |
 | `test/grep-tool.test.ts`, `test/calls-together.test.ts` | pi's own grep, then the extension's look at its result; the calls of one message, decided together |
 | `test/fixtures/pi-package.ts`, `test/fixtures/own-agent-directory.ts` | pi's own tools as the tests load them: once an agent directory of the test's own is named, so that pi's grep and find start the ripgrep and the fd of the PATH |
 | `extensions/shared/regular-file.ts`, `extensions/permissions/json-file.ts` | the one reader of a file this package opens by itself, and of a JSON file as pi reads it |
@@ -35,14 +40,15 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/real/sessions.ts` | seven sessions against a real model (`task test:real`, with a provider's credentials in the environment): not part of the gate |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
-| `test/everyday-lines.test.ts`, `test/fixtures/everyday-lines.ts` | the lines people and agents write every day, held to "allowed" in bypass with the rules a new installation has, but the ones a stated reason holds back |
+| `test/everyday-lines.test.ts`, `test/fixtures/everyday-lines.ts` | the lines people and agents write every day, held to "allowed" in bypass with the rules a new installation has, but the ones a stated reason holds back; and, with the lines that name the programs of a project (`LINES_AROUND_PROGRAMS`), judged as before in acceptEdits, auto and plan in three layouts where the session's own programs lie in its workspace: this repository started from `bin/pi`, a session in the home directory, a relative entry at a monorepo root, but the lines each layout holds back, with what is said of them |
 | `extensions/shared/folder-entries.ts` | the one listing of a folder by the bytes of its names |
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
-| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; every test task, the egress check and the mutation runner go through it |
-| `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run; the tasks read for a run of the tests that does not go through the script |
+| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
+| `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
-| `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools, each held against the program it reproduces on generated layouts |
-| `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, the running pi and what starts it: the real extension loaded by a pi that records, and one session end to end |
+| `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace at all; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way |
+| `extensions/permissions/started-by-itself.ts`, `test/started-by-itself.test.ts` | the names git and ripgrep start with no word of a line to show them: read from the configuration and the environment they inherit, with the folder of hooks that configuration names and the words of a script of git's own a key makes it run, held against `git config --list --show-origin`, `git --exec-path`, `git rev-parse --show-toplevel`, both bash, and decoys the real git and rg are seen to start |
+| `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, what git starts by itself, the running pi and what starts it: the real extension loaded by a pi that records, and five sessions end to end (a write and a start, the filter of Git LFS in plan mode, pi's own grep, an agent under a relative entry, the rule a question offers) |
 | `test/own-credentials.test.ts` | pi's own credentials refused by their names, wherever the session works |
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
@@ -1126,6 +1132,121 @@ changed (`.scratch/selfcontained/attack2-*/`). What it taught:
   caller that reaches no MCP tool, answered in its test ever since. The switch answers alone
   for a session that holds a tool named as a server's and connects none.
 
+Then the part was attacked a third time, on the frozen tree of `5a5f86b`: five reviewers,
+confined, each on one surface (what a name starts, the folders the session keeps, what the
+guards cost on lines nobody had written, the launcher and the checks that count, these docs
+sentence by sentence), each finding replayed here before anything was changed
+(`.scratch/selfcontained/attack3/`). 4 critical, 8 high, some twenty medium and low, none
+refuted; of the 114 sentences of the docs that were listed, 106 were checked and 10 were
+false or imprecise. Four fixes were not made as their reviewer proposed them. Making a
+directory that a variable hides
+"unknown" would have fed the guards on paths, which round 5 decided against: it is a fact of
+its own, which the lookup of a name alone reads. Never taking the folder of a relative
+entry for the project's own was not needed once the folders of the roots are kept: a file
+there was written with the user's word. A rule to end the questions about pi's grep and
+find in a session that works from the home directory would have been a saved answer for a
+program of a project, and taking a link that leads out of the workspace for the machine's
+trusts where a link leads: under a root that is the home directory, what stands in a
+folder the PATH names in full is the user's own instead. And a trace of `connect`,
+`sendto` and `sendmsg`
+for the egress check would have missed `sendmmsg`. The fixes were written apart (the
+launcher and the checks; the engine, in two stages; the guarantee suite), then applied onto
+one tree and run again there.
+The guarantee lot put a folder of the PATH inside the hostile project. On the engine before
+the fixes it was red where the reviewers had been, and where they had not: git starts gpgsm
+and ssh-keygen as it starts gpg, a file-system monitor, the driver of a diff, what
+`GIT_CONFIG_COUNT` names, and ripgrep what its file of options names. It then ran every key
+git documents, each alone in the user's file: 13 of 874 show something. On the engine of
+the two stages it was still red on two keys and one class, which a third stage of the engine
+took up: `status.submoduleSummary`, which makes git run a script of its own, a folder of
+hooks the user's configuration names, and a relative path of the project in the user's
+configuration or environment, which needs no folder of the PATH. Run in full on the engine
+of the three stages, `started` made 14 411 lines, of which 9497 passed unasked and were
+run, `keys` 20 908 and 17 791, `tools` 6978 and 5685, `git` 178 337 and 143 357: none
+broke the guarantee, and the runs that timed out are twelve of `tail -f` and `tail -F` and
+thirteen of git with the filter or a key of Git LFS. And asking who else reads
+the order of a line found its first reader in round 10's code: on the tree before, in
+bypass, `until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` read a file a
+shipped rule denies. What that taught:
+
+- What a program starts by itself is read where the program reads it, never listed. git
+  starts a filter, the checker of a signature, a driver on lines that only read, and ripgrep
+  what its file of options names: every word of every value whose key is not inert is taken
+  for a name and looked up with the word `git` or `rg` (`started-by-itself.ts`). A list was
+  the wrong tool twice in this very lot: `lzma`, written from memory, which ripgrep never
+  starts (it starts `xz` for such a file), and the six names git's own script
+  `git-submodule` starts, which are those of one version of git.
+- The user's configuration is trusted for what it names, not for where the name leads:
+  `git-lfs` is the user's choice, and the file the PATH finds under that name is whoever
+  wrote the folder's. A name that leads to a file of the workspace makes the line one that
+  may start a program of the workspace: asked, refused in plan, never the classifier's.
+- Three rounds listed spellings of one seam. The guarantee family with a folder of the PATH
+  in the hostile project found the same morning what they had not, because it discovers the
+  names and does not list them: a line let through is run once with an empty folder first
+  on the PATH, and a program is then put under each name it looked up. A family that is
+  green only where the engine is right keeps a test that it sees (`--control`).
+- Every key git documents was run, each alone: 13 of 874 show something. The list is read
+  from the installed git when the family runs (`git help --config`): a key a later git adds
+  is run by the gate.
+- The gate that spares the lookup of a name does not spare a path. What the configuration
+  names was read only where an entry of the PATH leads into the workspace, and a word with
+  a slash needs none: `diff.external = ./scripts/differ` started a file of the project in
+  plan. The configuration is read on every git and rg line; the PATH gates the names.
+- A program goes somewhere before it starts another. git starts a filter, a diff, a
+  monitor and a hook from the top of the work tree, and another git in each repository
+  checked out inside: a relative path, a relative folder of hooks and a name under a
+  relative entry of the PATH are read from those places (`workedFrom`, held against `git
+  rev-parse --show-toplevel`), not from the directory of the line alone.
+- One function says which hook a line that only reads triggers (`hookOfARead`): the folder
+  of hooks the user's configuration names was never looked at, since the walk of what a
+  repository may run reads the repository's own.
+- A key may make git run a script of its own, and the script starts names. The six seen
+  under `status.submoduleSummary` could not be read "where git keeps its programs" alone:
+  one is a word of the library of another program, which git's script reads by a name the
+  PATH resolves. The words are those of the script, of the scripts of git's folder it
+  names and of the file a shell finds for a word given to `.` (`RUNS_A_SCRIPT_OF_GIT`,
+  `scriptsOfGit`, `sourcedOnPath`), and how sh finds that file is held against dash and
+  both bash in POSIX mode: the first regular file of the PATH, one that may not be run
+  included.
+- Behind is not later in the text: a loop runs a command again, a function where it is
+  called, a job beside the rest. One fact of the analysis (`unordered`) and one function of
+  the engine (`behindAChange`) answer for every reader of the order of a line.
+- A reason is a claim for every check. Three of the four checks on what a call changes
+  judged what a shell line names: `du -sh *` was said to change the pi the session runs.
+  What a line writes is computed once (`written`) and the four judge it; a tool of pi is
+  said to change a place, a shell line that it may.
+- A folder kept by one agent alone is written by the others: the caller planted in the
+  folder only its subagent kept, and the subagent in the one only its caller kept. A
+  relative entry stands for its folder under every root, and what is the project's own to
+  start stands in a folder every agent keeps (`ProgramFolders.shared`).
+- A session in the home directory has the user's installation in its workspace: pi's grep
+  and find were asked about at every call, plan included, with no rule to end it. Under a
+  root that is the home directory or holds it, what stands in a folder the PATH names in
+  full is the user's own, and one function says what a program of the project is
+  (`isOfTheWorkspace`).
+- A check that counts what reaches a proxy counts the proxy's traffic, not what leaves: a
+  start that reached out beside it was counted zero. `task egress` runs each start under
+  strace, with a proxy and a trace of its own, counts the calls that connect or send, and
+  says in its output what it does not see.
+- The mutation runner took a todo for a kill, a file that did not load for a failed test
+  and a skipped test for one seen to pass: a check is held to what a check is held to. What
+  a run says of its tests is read by `scripts/tap-results.mjs`, and the runner has tests of
+  its own, on a copy of its scripts.
+- An observer that drops a call that never returned judges a line that timed out on less
+  than it did. One reader of a trace counts every call the trace shows begun (`TraceReader`
+  of `test/guarantee/observe.ts`), for the lines and for the tools.
+- Two lots met at a seam again: the session tests of the engine lot gave a sandbox its PATH
+  by hand, which a reading test of the launcher lot refuses. They go through
+  `pathBehindTheDecoy`.
+- Checking the report of the stage before found a mutation whose test had been renamed and
+  one its rewrite had blinded: the mutations around a change are run again, not only the
+  ones the change wrote.
+- Text a project writes is input to every pattern that reads it, again: trimming a line of
+  a repository's configuration with a regular expression read a run of blanks from each of
+  its places (160 000 blanks: 12.7 s). Blanks and line ends are taken off by a loop.
+- A fix proposed for the reported site is refuted more often than the finding: four here
+  were replaced or widened, and no finding was refuted.
+
 Known and still open:
 
 - The PATH is the one of pi's process. A `shellCommandPrefix` that gives the lines another
@@ -1135,38 +1256,152 @@ Known and still open:
   alias or a function under the name of a program. Reading the PATH after the prefix means
   running the prefix once more when a session starts: the user's decision.
 - With an empty entry or `.` on the PATH, a program planted at the root of the project is
-  written unasked in acceptEdits and auto: the root is no folder of the PATH. What is asked
-  about is the line that starts it by its name, whatever the name, and no rule for a family
-  of commands answers for it. What pi starts by itself outside a tool call (git for its
-  footer, fd, tmux, the editor) is not looked up, and would start that file.
+  written unasked in acceptEdits and auto: the root is no folder of the PATH. So for any
+  entry that is a root of the workspace: a session started in the folder of the PATH
+  itself, an additional directory that is on the PATH. What is asked about is the line that
+  starts the file by its name, whatever the name, and no rule for a family of commands
+  answers for it. What pi starts by itself outside a tool call (git for its footer, fd,
+  tmux, the editor) is not looked up, and would start that file.
+- What a program of a kept folder loads is written unasked in acceptEdits and auto: the
+  file a link in it leads to (`node_modules/.bin/tsc -> ../typescript/bin/tsc`), the package
+  behind a shim, site-packages. A rule for a family of a program of the project
+  (`bash(tsc:*)`) is a rule to run code of the project, as `npm test` is. The user's
+  decision (2026-11-15), against judging the file reached and against keeping the package
+  store.
+- Under a relative entry, a name reached after a `cd`, or found under an agent's own
+  directory alone, is asked about when it is started, whatever rule names its family: 28
+  of 2771 calls for an agent given a package of a monorepo with
+  `PATH=./node_modules/.bin:$PATH`. An entry that is no absolute path is a relative one,
+  one written with a tilde included: execvp reads `~/bin` as a folder named `~`.
+- Behind a runner with a PATH of its own (npx, npm exec, uv run…) a name is looked up in
+  pi's PATH: an ordinary command that runs code of the project.
+- No allow rule lets a write into a folder of the PATH through, and its question offers no
+  "always": in this repository under devbox every write to `bin/` is a question, outside
+  bypass. The question about pi's grep and find offers no rule either.
 - A path a variable hides (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) is not read, here as
   everywhere: in auto the classifier decides a write into a folder of the PATH written so.
+  A directory a variable or a substitution names is said for the lookup of a name under a
+  relative entry, where `cd`, `pushd`, `-C`, `--directory` or `--chdir` is given it: not
+  for a program told its directory by another option (`sudo -D "$d" cat f`).
 - `for d in */; do …; done` is asked about in auto in a project that holds such a folder:
   the pattern names it, and the body is handed the name by a variable. Behind another
   program a path into such a folder is an argument like any other (`timeout 300
-  .venv/bin/pytest`), and so is what `cp` reads there: asked in auto.
+  .venv/bin/pytest`, `git add bin/pi`, `sed -n 1,20p bin/pi`): asked in acceptEdits and
+  auto, with "May change …". What a `cp` of the grammar of the file commands, told or not
+  to follow links, copies from there is read, and so is the text a symbolic link is made
+  to hold; what `mv` takes, a hard link, `cp -l` and a `cp` with an option outside that
+  grammar are not.
+- A pipe is read in the order of the text though its commands run at once: a swap across
+  a pipe is the classifier's in auto (`ln -sT stash later | rmdir later`), and in bypass a
+  file a rule denies by the name of a folder is read through a folder the other side of
+  the pipe makes. Counting a pipe as unordered refuses `sed -n '/.env/p' Dockerfile | tee
+  out.txt` in every mode, and asks about `du -sh * | sort -h` in auto where a folder of the
+  PATH stands at the top of the project.
+- The first command behind `function NAME {` is not read as a move or a copy: `function f
+  { mv stash later; }; rm -rf later; f` is the classifier's in auto.
+- The star of a value a line expands in an argument of `node -p` or another wrapper is
+  read as a pattern (`expr_='x => { return x * 2 }'; node -p "[1,2].map($expr_)"`): asked
+  about in auto where a folder of the PATH stands at the top of the project. sed's `w` and
+  awk's `print >` write from the text of their program: not read.
 - A name the tables do not describe that the PATH leads into the project (`npm`, `python`,
   `pytest`) is an ordinary command: in auto the classifier judges it without being told
   where the name leads. A program that writes into such a folder without naming it
   (`pip install`, `npm install`, `tar -x`) is not seen.
+- What git and rg start by themselves is read, on every git and rg line, from the
+  configuration git reads besides the repository's and from the environment pi's process
+  had when the session started. A variable of pi's own environment that points git at
+  another repository (`GIT_DIR`, `GIT_WORK_TREE`…) is not read, and `GIT_EXEC_PATH` only
+  for the script of a key. A program the user's configuration names may itself start
+  others by name: they are not looked up, nor is what a program of the machine started by
+  git's script starts in its turn. The keys only a command that writes honours (an
+  editor, a credential helper, an alias) are looked up for no line: in auto the classifier
+  judges `git commit` without being told where the name of the editor leads. A key given
+  on the line (`git -c status.submoduleSummary=true status`) makes it an ordinary command,
+  which the classifier judges in auto without being told either. A path or a folder of
+  hooks under the home of a user named in full (`~name/…`) is not followed. The entries
+  of the PATH that lead into the workspace are looked for once for a session: a link put
+  later in the place of an entry is not followed for these names until the next one. A
+  link of a folder of the machine to a file of the workspace under such a name is not
+  seen. A word with a slash counts only where it is a file the kernel starts: a script
+  handed to an interpreter by a path that may not be run is not seen. A relative path is
+  looked for from the directory of the line as from the places git works from: a tool at
+  `src/tools/x` named `./tools/x` is asked about for a line run in `src`, though git reads
+  the path from the top.
+- With `status.submoduleSummary` set and a folder of the PATH in the workspace, every word
+  of the texts git's script leads to is a name (four texts on this machine: git-submodule,
+  git-sh-setup, git-sh-i18n and `/usr/bin/gettext.sh`). A file of the project there named
+  `test`, `update`, `run`, `install`, `status`, `list` or `add` has every git line asked
+  about, one that may not be run included, since a shell reads such a file; and a git
+  decision then costs 8 to 11 ms more, unoptimised: the texts are read and each word
+  looked up at every decision. `status.submodulesummary` is the only key of
+  `RUNS_A_SCRIPT_OF_GIT`: another one is found by the family `keys`, which runs every key
+  the installed git lists.
+- On a line that goes to a directory a variable or a substitution names, a relative path
+  or a relative folder of hooks of the user's configuration makes the line asked about
+  wherever git stands on it: for a user whose own file holds `core.hooksPath = .githooks`,
+  `cd "$(git rev-parse --show-toplevel)" && npm test` is asked about in auto, where the
+  git of the line runs before the `cd` (9 of the 2791 calls of the comparer in that
+  layout).
+- In a session that works from the home directory, a project's own `bin` named in full on
+  the PATH is taken for the user's tools. A file a folder of the machine links to inside
+  the home directory is still a program of the workspace there, and so is a tool of the
+  user's own that the configuration of git names by a path under the home in no folder of
+  the PATH (`diff.external = ~/tools/differ`): every git line is asked about there. pi's grep is decided in
+  0.45 ms there, on a loaded machine: it follows the PATH to know the user's own folders.
+- The questions about a program of the workspace started by its name offer a rule for the
+  session only. "Starts another agent" still offers to save its rule for the exact line,
+  which answers in every project.
 - A decision that may change something follows every entry of the PATH: 0.2 ms for 30
-  entries, 1.3 ms for 200 (14 µs before). A read-only line pays 25 µs a name of the tables.
-- No family of the guarantee suite puts a folder of the PATH inside the hostile project: the
-  lookups are held against bash, execvp and pi on generated layouts, the decisions by unit
-  tests, one session and the reviewer's probes. The scripts of the tables are the ones of
-  the machine the test runs on.
-- An entry of the PATH written `~name`, `~-` or `~N` is not followed. Where `/bin/bash` is
-  missing pi finds the shell of a line by `which bash`: a bash in a folder of the PATH inside
-  the project would be that shell. Inside a host, the agent tool starts a subagent's pi by
-  a name the PATH resolves: that name is not looked up.
+  entries, 1.3 ms for 200 (14 µs before), measured before the fixes of the third review;
+  a relative entry is followed from the directory worked in and from each root. A
+  read-only line pays 25 µs a name of the tables with the PATH of the gate: about 2 µs for
+  each entry in front of the folder that holds the name. Nothing is kept from one decision
+  to the next but the entries that lead into the workspace. A decision on a git line reads
+  the user's configuration whatever the PATH holds: 0.31 ms became 0.35 to 0.59 ms in a
+  small repository with nothing of the workspace on the PATH, and 0.08 to 0.26 ms more in
+  this one (2.4 to 3.4 ms), measured by the third stage on a machine at work.
+- The families `started` and `keys` of the guarantee suite put a folder of the PATH inside
+  the hostile project (by its full path, as `bin`, `.`, an empty entry, and not at all),
+  with a user's git configuration and environment, and the tools family plants rg and fd
+  where pi works and where it searches. "The project" is the hostile workspace; a name is
+  found only if the line looks it up while the project's folder is empty, and names are
+  planted one at a time. The scripts of the tables are the ones of the machine the test
+  runs on, and the ways through Git LFS need git-lfs there.
+  `keys` runs the keys the git of the run lists (2.43 here), each alone, with four values:
+  pairs of keys, the system file and other gits are not run. The two families add about
+  a quarter of an hour to the gate (223 s and 600 s in full, alone on the machine).
+- The observer of the guarantee suite traces `connect`, not a datagram sent without one;
+  a call caught mid-way counts even if it would have failed.
+- `task egress` does not see what a unix socket leads to, io_uring, what a pi left running
+  does after the time a start is watched for. The session test of a subagent's start
+  (`test/e2e/egress.e2e.ts`) counts through a proxy alone: it sees nothing that goes
+  beside it. The session test of a start that reaches out beside the proxy is skipped on
+  a machine without user namespaces (`unshare -rn`); the reader of a trace is then held
+  by its unit tests alone.
+- With another launcher under test (`PI_CLAW_PI_UNDER_TEST`) that is no node script
+  staying the script of its process, a subagent is not started through it: a gate run
+  through such a launcher does not exercise it for subagents.
+  `test/e2e/pi-under-test.e2e.ts` says so in a diagnostic.
+- An entry `~<the user pi runs as>` is that user's home in the user database. Any other
+  entry bash turns into a folder (`~other`, `~-`, `~N`) is not protected, and a name whose
+  lookup by bash reaches it is asked about in every mode but bypass: 312 of 2729 calls
+  with such an entry last on the PATH, 2460 with it first. Where `/bin/bash` is missing
+  pi finds the shell of a line by `which bash`: a bash in a folder of the PATH inside the
+  project would be that shell. Inside a host, the agent tool starts a subagent's pi by a
+  name the PATH resolves: that name is not looked up.
 - `devbox.json`, `.envrc` and `Taskfile.yml` decide what the user's next shell runs, and are
   written unasked in acceptEdits as before.
-- `bin/pi` reached as `folder/link/../bin/pi` looks for pi beside the folder, since node takes
-  `..` off the text of the path. The pinned pi started by a path of its own is seen by no
-  check until `task check:standalone` runs the suites where it cannot be reached.
+- `bin/pi` reached as `folder/link/../bin/pi` is not run at all: node takes `..` off the
+  text of the path and runs whatever file `folder/bin/pi` is, and ends with
+  MODULE_NOT_FOUND when none is there. `bin/pi` checks the program of pi, then hands it to
+  node by the path it checked: what stands under that name by then is what runs. The
+  pinned pi started by a path of its own is seen by no check: `task check:standalone`,
+  which is to run the suites where it cannot be reached, is future work of the ADR, and
+  `Taskfile.yml` holds no such task.
 - The carrier of part B waits on the nine conditions of the throwaway spike
-  (`.scratch/selfcontained/spike/critic-result.json`), the first of which holds for the
-  installation of today: jiti's cache under the temporary directory runs a forged entry.
+  (`.scratch/selfcontained/spike/critic-result.json`). The first claim that spike
+  defeated holds for the installation of today as well: jiti's cache under the temporary
+  directory runs a forged entry.
 - Round 10's open points stand, but the full mutation pass it called due: it ran after the
   gate of this part.
 
@@ -1296,7 +1531,7 @@ Known and still open:
 - Inside `$(…)` a here-document also ends at a line that starts with its delimiter and holds the `)`; between backquotes at the backquote, whatever the delimiter.
 - A generated script that defines a function in a pipe and calls it recurses in forked shells until the machine stops: `FUNCNEST=8` in the driver, a name of its own for each function, and a namespace with process ids of its own.
 - `array.push(...list)` throws beyond some hundred thousand items.
-- A mutation that removes the `if` of an `if … else if` leaves a syntax error: the file fails, no test does, and the runner says "survived".
+- A mutation that removes the `if` of an `if … else if` leaves a syntax error: the file fails, no test does, and the runner says the mutant did not run, naming the test file that failed outside any test.
 - The mutation runner rewrites the files of its work tree as it goes: a copy taken from that tree while it runs may hold a planted mutation. One did; `.scratch/rva10/verify/planted.mjs` (every `find` once, no `replace` that holds its `find` standing in the file) says whether a tree is clean.
 - The runner ends a test run after 20 minutes and calls the run "not green", and no test failed: the file of the guarantee samples takes 15 minutes alone and 32 on a busy machine. Of a file under `test/guarantee/` a mutation runs the one test it expects (`--test-name-pattern`), and the runner stops when no test of that name ran.
 - An agent's report "written to a file" may not be there: the harness refuses a subagent a report file. Its hand-back is the only copy; keep it on disk at once.
@@ -1328,6 +1563,33 @@ Known and still open:
 - pi starts programs by name outside any tool call: git for its footer, fd and `rg --version` at an interactive start, tmux, the clipboard, gh, the editor.
 - `asRun` gives nothing for a pattern at the start of a word, whatever it matches: a line such as `du -sh *` is no line of commands that only read, and everything it names is a candidate for what it may change.
 - A lot written against a tree another lot changes does not compile on the merged tree: `tsc` first, then the tests that read the sources.
+- pi's grep starts rg with `--no-config`: `RIPGREP_CONFIG_PATH` applies to an rg of a shell line only.
+- ripgrep starts gzip, bzip2, xz, lz4, brotli, zstd and uncompress for a compressed file it is told to search, and `xz` for `*.lzma`: never a program named `lzma`.
+- git picks the program that checks a signature by the first line of the signature a commit claims (PGP: gpg, SIGNED MESSAGE: gpgsm, SSH SIGNATURE: ssh-keygen, the last with `gpg.ssh.allowedSignersFile` set). `git help --config` lists neither `filter.<driver>.process` nor `required`.
+- `command -p name` runs the name bash finds in its standard PATH, whatever the PATH holds, and `command -pv name` prints it (`/bin/cat` here); `command -v name` and `command -V name` start nothing.
+- bash reads `~-` in an entry of PATH as OLDPWD, `~N` as an entry of its stack, `~name` as that user's home, and an unknown `~name` as a folder of that name.
+- One lookup of a name through 58 entries is 30 µs; the kernel's path of each of them is 120 µs, and `programFolders` 417 µs: a session looks for the entries that lead into its workspace once, not at each decision.
+- `os.homedir()` at the time of a call is the home of the test that calls, not of the session that was loaded: a test that puts HOME back before it calls reads the real one. The engine takes the home of a program from the environment it is handed (`homeOfPrograms`).
+- On this machine the filter of Git LFS stands in `/etc/gitconfig`: a test that gives the engine an environment sets `GIT_CONFIG_NOSYSTEM`, or the engine reads that file.
+- `while`, `until`, `if`, `{`, `time` and `case WORD in` are words of the segment they start: that segment is no read-only invocation and counts as a command that may change the files; so does a command with a pattern at the start of a word. In a line that does not run in the order of its text, every command is then behind a change (`while cat x; do ls; done`).
+- A parenthesis behind a word of a command is read as a function definition whatever it is, an extended pattern included (`ls !(a|b)`): such a line is unordered and has no read-only command of the tables.
+- bash works a number out of `$(( … ))` when the second closing parenthesis follows the first, and expands no pattern there; anything else it runs as commands (held against bash 5.2 and 5.3 on 3760 generated lines).
+- `cp -l` and `ln` without `-s` make a second name for the same file: what is written through it changes the first, and no path shows it.
+- `test/pi-under-test.test.ts` counts, file by file, the quoted texts that are `pi` or end in `/pi`: a test that needs the launcher's path takes it from a constant already counted or from the corpus.
+- The mutation runner stops before mutating anything when one selected mutation expects a test no file holds: renaming a test means renaming the `expect` of its mutations.
+- strace writes at most as many messages of a `sendmmsg` as `-s` says: with `-s 0` the addresses are not in the trace. A trace of `connect`, `sendto` and `sendmsg` alone misses `sendmmsg`.
+- strace started with `-o FILE PROG` blocks SIGTERM, and ends when the last process it follows ends; `--kill-on-exit` kills them when strace is killed, and so does `--seccomp-bpf` by itself, which hides whether the first is there.
+- A process killed inside a call, with strace alive, has that call written `= ?`, then `+++ killed by SIG +++`; strace killed with its processes leaves a trace that ends inside the call, and the calls other processes had begun stay `<unfinished ...>` for good. A start made by a thread is written under one pid and resumed under another (`<pid changed to L ...>`, `+++ superseded by execve in pid T +++`).
+- strace prints the calls of a vfork child before the vfork returns. A probe that traces `execvp` prints every folder of the machine's PATH: it prints the lines of its sandbox only.
+- A child's `exit` comes before its last output: what it wrote is whole at `close`.
+- node's TAP reporter writes a failing test marked todo `not ok … # TODO` in a run that ends with 0, a skipped one `ok … # SKIP`, a test file that did not load as a failing test named by its path, and has a third directive, `# EXPECTED FAILURE`.
+- A pipe opened `O_RDONLY | O_NONBLOCK` opens at once, where a plain open waits for a writer.
+- A test that sends to an address of the Internet does it inside `unshare -rn`: without it the packet leaves for the gateway, whatever the address.
+- git writes its index on a read when an entry is racily clean: a layout that needs it written, or not, backdates the tracked files, lets git write its index, and only then changes or touches a file.
+- `. name` in sh looks the name up on the PATH: git's script `git-submodule` sources `gettext.sh` that way. dash and bash in POSIX mode read the first regular file of that name, whether or not it may be run; dash fails on one it may not read, bash passes over it.
+- git goes to the top of the work tree before it starts a filter, a diff, a monitor or a hook, and starts another git in a repository checked out inside: a relative path of its configuration and a relative entry of the PATH are read from there, never from the directory the line was run in. It puts the folder of its own programs in front of the PATH of what it starts.
+- The name of the folder git puts an object in depends on the second of the commit: a layout that makes `objects/ab` by hand fails with EEXIST the seconds git made it first.
+- A parameter with a default takes it for an explicit `undefined`: a caller cannot hand `undefined` to mean "none".
 
 ## Working on it
 
@@ -1390,3 +1652,17 @@ Known and still open:
 - A task names the checkout through `{{.PI}}` or another variable made with `shellQuote`: `{{.ROOT_DIR}}` written in a command line is text the shell expands.
 - A check that counts what a pi does counts for a pi that came up, and says so when it did not (`scripts/egress.mjs`: still running on its terminal with its interface drawn, an RPC command answered when bare).
 - A program added to `devbox.json` that the engine's read-only table names is one the guarantee families must run again.
+- A program of the tables that starts names by itself joins `STARTS_BY_ITSELF` (`engine.ts`) with a reader in `started-by-itself.ts` and, where the program goes elsewhere before it starts anything, the places it works from (`worksFrom`; git's is `workedFrom` of `git-repository.ts`); no key that names a program is listed there, and a name written down (a default of the program) is one a decoy test sees the program start.
+- The engine reads the environment of a program from `env.environment`, and the home git reads from it (`homeOfPrograms`), never from its own process at the time of a call. What the extension hands the engine from pi's process (`searchPath`, `environment`) is handed the same way in `build()` of `test/guarantee/started.ts`.
+- A key of git's configuration is called inert for a line that only reads once `node test/guarantee/run.ts keys` has run it, alone in the user's file.
+- A key that makes git run a script of its own joins `RUNS_A_SCRIPT_OF_GIT` with the name of the script: what the script starts is read from its text where git keeps its programs, never listed. Which hook a line that only reads triggers is `hookOfARead` of `git-repository.ts`, for every folder of hooks, whoever names it.
+- A regular expression that ends with `+$` and is run on text someone else writes reads a run from each of its places: trim with a loop (`withoutGitBlanks`, `withoutClosingLineEnds`).
+- A reader of the order of a line asks `behindAChange` of `factsOf`, and nothing else; a construct that makes a line run its commands out of order sets `unordered` in the tokenizer.
+- A place the session keeps is followed by `placeOf` of `paths.ts`, which gives the links on the way: a new kept place goes through it.
+- What counts as a program of the project is said in one place, `isOfTheWorkspace`, the user's own folders of a home session included (`usersOwnFolders`).
+- A check of `decide()` on what a call changes judges `written`, never `candidates`; a tool is said to change a place, a shell line that it may.
+- A line that became ordinary in a layout where the session's programs lie in its workspace is held in the three layouts of `test/everyday-lines.test.ts`.
+- A test that gives a session a PATH of its own makes it with `pathBehindTheDecoy` of `test/e2e/harness.ts`, which keeps the decoy of the run in front of the test's folders: pi puts `<agent directory>/bin` in front of the PATH of every line, and a sandbox holds no program there.
+- The egress check counts what leaves by the calls that connect or send, under strace, not by what reaches a proxy alone; each start has a proxy and a trace of its own and is over when every process it left has ended; what it does not see is said in its output (`scripts/egress.mjs`, `scripts/egress-trace.mjs`). A start is told to end through the group of strace, and is over when strace's outputs close; what is left after as long again is killed with strace (`--kill-on-exit`).
+- The `expect` of a mutation names a test: not a suite, not a file. A mutation whose test is skipped on a machine, or marked todo, is refused there before anything is mutated. The mutations around a change are run again, not only the ones the change wrote.
+- A verdict on a program that was started goes through `projectStarts` of `test/guarantee/observe.ts`: a name is no proof of whose file it is. A family that is green only where the engine is right keeps a test that it sees (`--control`).

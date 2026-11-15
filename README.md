@@ -24,7 +24,7 @@ inside pi, next to its credentials, so none of them comes from a third-party pac
 | Exploration | pi's `grep`, `find` and `ls`, filtered by the deny rules; `web_fetch` and `web_search` under rules on sites; `/explore`, `/review` | `extensions/web/`, `prompts/` |
 | Task list, questions | `todo`, `ask_user` | `extensions/todo.ts`, `extensions/ask-user.ts` |
 | Browser | the `browser` agent drives Playwright over MCP | `config/mcp.json`, `agents/browser.md` |
-| No egress | pi makes no connection of its own at startup, and `task egress` shows it | `extensions/offline.ts`, `scripts/egress.mjs` |
+| No egress | pi makes no connection of its own at an interactive start, and `task egress` counts what leaves: each start under `strace`, behind a proxy that lets nothing out | `extensions/offline.ts`, `scripts/egress.mjs` |
 
 It also runs inside [pi-gui](https://github.com/minghinmatthewlam/pi-gui): the permission
 dialog, a mode per thread, subagents.
@@ -70,8 +70,8 @@ Which pi `pi` is:
 Both read the same agent directory and load pi-claw from this checkout, so a pi installed on
 the machine stays valid outside devbox; it may only be at another version than the one tested
 here. `pi update` follows the same table: in a devbox shell it is the pi of the repository,
-which asks pi.dev for the latest version and does not update itself (its version is moved by
-`task pin`); outside, it updates the pi installed on the machine.
+which asks pi.dev for the latest version and does not update itself (read in pi's code, not
+run; its version is moved by `task pin`); outside, it updates the pi installed on the machine.
 
 To have the pinned pi everywhere, put a symbolic link to `bin/pi` in a folder of the `PATH`
 (`ln -s /path/to/pi-claw/bin/pi ~/bin/pi`). It has to be a symbolic link: `bin/pi` looks for
@@ -125,12 +125,14 @@ runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end
 | End-to-end sessions | real `pi` processes driven by a scripted model, in throwaway agent directories; some read pi's own screen under tmux | `task test:e2e` |
 | Mutation check | each guard has a defect planted in its place, and a test of its own must fail on it | `task mutate` |
 | Real model | seven sessions against a provider (not part of `check`; needs credentials in the environment and spends a little quota) | `task test:real` |
-| Egress | which hosts pi contacts on its own at startup: none | `task egress` |
+| Egress | which hosts pi contacts on its own at startup: none at an interactive start; pi.dev, three times, at a bare RPC start, which pi decides before any package loads | `task egress` |
 
 The guarantee tests run generated commands, so they run inside a namespace that can write
 nowhere but scratch space and has no network (`bwrap`); the runner refuses to start outside
 it. `rg` and `fd` are devbox's own, pinned in `devbox.json`; `bwrap`, `strace`, `tmux` and
-`git` come from the host. pi's own grep and find take a ripgrep and an fd from
+`git` come from the host. `task egress` needs `strace` (one that knows `--kill-on-exit`; 6.8
+here) and `script`: without `strace` it ends with a sentence and status 2, never with a count
+by the proxy alone. pi's own grep and find take a ripgrep and an fd from
 `<agent directory>/bin` before the `PATH`'s, where pi downloads them when the `PATH` holds
 none: the tests name an agent directory of their own before pi loads, so that they run
 devbox's; a session of yours runs devbox's as long as your agent directory holds neither.

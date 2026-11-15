@@ -70,6 +70,11 @@ What shapes the options:
   that script, passes through the launcher again, and a shell handed the file stops at its
   first line of code. The tests take the pi they start from one definition; no test or script starts a bare
   `pi`, which each run of the tests holds by a decoy for that name first on its PATH.
+  A gate run through another launcher (`PI_CLAW_PI_UNDER_TEST`) holds that launcher for the
+  starts the tests make themselves. A subagent is started as node on the script of its
+  session's process, which a launcher that is no node script staying that script is not: such
+  a gate does not exercise the launcher for subagents, and `test/e2e/pi-under-test.e2e.ts`
+  says so in a diagnostic. How a carrier is entered again by a subagent is part B's.
 - **B1.** The embedded engine is the one the gate certifies. The carrier's words are
   `--pi=embedded|system` as its first argument and `self …`. The package is given to pi by
   `-e`; a path into the store is never persisted. `PI_OFFLINE` is set before pi starts.
@@ -125,10 +130,11 @@ repository for a manifest.
 - `task update` is replaced by two tasks: `task pin -- <version>` bumps the pin, and
   `task update:models` refreshes the model catalogs of the providers that have credentials.
   pi no longer updates itself for this repository.
-- A second gate, `task check:standalone`, runs the suites through the carrier, in a place
-  where the pi of the checkout cannot be reached: a test that starts the pinned pi by a path
-  of its own then fails, where the decoy of a run sees only the name `pi`. The guides call
-  the binary verified only after it.
+- A second gate, `task check:standalone`, is to run the suites through the carrier, in a
+  place where the pi of the checkout cannot be reached: a test that starts the pinned pi by a
+  path of its own then fails, where the decoy of a run sees only the name `pi`. The guides
+  call the binary verified only after it. It is future work (step 4 of the order of work):
+  `Taskfile.yml` holds no such task today.
 - Go enters the repository and devbox. The mutation runner covers it.
 - The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
   with a data directory that allows execution.
