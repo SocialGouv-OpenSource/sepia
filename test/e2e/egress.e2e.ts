@@ -1,34 +1,27 @@
 /**
- * What pi contacts without being asked. Its traffic is pointed at a local proxy that lets
- * nothing out and counts the attempts.
+ * What pi contacts without being asked, as scripts/egress.mjs counts it: each start under
+ * strace, behind a proxy of its own that lets nothing out. Here the check runs on the pi under
+ * test, and on launchers that are not a pi that came up; what it counts beside the proxy, and
+ * for which start, is held in test/e2e/egress-check.e2e.ts.
+ *
+ * The last test, of a subagent's start, counts otherwise: through a proxy of its own alone,
+ * with no trace. It sees the HTTP and HTTPS requests that follow the proxy of the environment,
+ * and nothing that goes beside it: a socket opened to an address, a lookup of a name, a
+ * program told to ignore the proxy.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { atMost, egressOf, launcherThat, SCRIPT } from "./egress-check.ts";
 import { createSandbox, Session } from "./harness.ts";
 
-const SCRIPT = path.join(REPO_ROOT, "scripts", "egress.mjs");
-const egress = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "6" } });
-
-/** The check run on a launcher a test makes, each start watched for some seconds. */
-function egressOf(launcher: string, seconds: number): { status: number | null; stdout: string; stderr: string } {
-	const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: String(seconds), PI_CLAW_PI_UNDER_TEST: launcher } });
-	return { status: run.status, stdout: run.stdout, stderr: run.stderr };
-}
-
-/** A program a test puts in the place of pi. */
-function launcherThat(does: string): string {
-	const launcher = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-launcher-")), "launcher");
-	writeFileSync(launcher, `#!/bin/sh\n${does}\n`);
-	chmodSync(launcher, 0o755);
-	return launcher;
-}
+const egress = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "6" }, ...atMost(6) });
 
 describe("what pi contacts on its own", () => {
 	it("is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare", () => {
@@ -86,11 +79,12 @@ describe("what pi contacts on its own", () => {
 	});
 
 	it("is not counted when a start cannot be made: no program gives pi a terminal", () => {
-		// A PATH that holds no program: `script`, which gives the interactive start its terminal, is not found.
-		const nowhere = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-no-programs-"));
-		const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "3", PATH: nowhere } });
+		// A PATH that holds strace and no other program: `script`, which gives the interactive start its terminal, is not found.
+		const only = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-strace-alone-"));
+		symlinkSync(spawnSync("sh", ["-c", "command -v strace"], { encoding: "utf8" }).stdout.trim(), path.join(only, "strace"));
+		const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "3", PATH: only }, ...atMost(3) });
 		assert.equal(run.status, 3, run.stdout + run.stderr);
-		assert.match(run.stderr, /did not come up at the interactive start: it could not be started: spawn script ENOENT/);
+		assert.match(run.stderr, /did not come up at the interactive start: it ended by itself after less than 3 s \(status 1\)\. Its output: ""; its error output: "strace: [^"]*script/);
 		assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
 	});
 
@@ -98,6 +92,9 @@ describe("what pi contacts on its own", () => {
 		const run = egress();
 		assert.equal(run.status, 0, run.stdout + run.stderr);
 		assert.match(run.stdout, /interactive: 0 connection attempts/);
+		// The check says what it counts, and what it does not see.
+		assert.match(run.stdout, /^Counted, for each start and until every process it left has ended: what reached the proxy its environment names, and each connect, sendto, sendmsg and sendmmsg to an IPv4 or IPv6 address beside that proxy, a loopback one included\.$/m);
+		assert.match(run.stdout, /^Not seen: what a pi that is left running does after the 6 s a start is watched for; what a unix socket leads to; a connection made through io_uring; what another program of the machine does for pi without being started by it; what a process that was killed would have done later\.$/m);
 	});
 
 	it("is pi's own behaviour again when the switch is turned off", () => {

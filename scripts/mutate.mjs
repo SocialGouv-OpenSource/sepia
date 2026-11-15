@@ -11,6 +11,12 @@
  * name holds its `expect` and no other: a pass is a thousand runs, and the whole unit suite
  * is a minute. Each such test is first seen to run and pass alone, before anything is mutated.
  *
+ * What a run says of its tests is read by scripts/tap-results.mjs. A mutant is killed by a
+ * test of the expected name that failed, in a run that ended with a failure status. A test
+ * marked todo or skipped is neither seen to pass nor failed, a suite is no test, and a test
+ * file that did not load is a mutant that did not run. A mutation whose test is skipped on
+ * this machine, or marked todo, is refused before anything is mutated.
+ *
  * Usage: node scripts/mutate.mjs [--whole] [filter]
  *        node scripts/mutate.mjs [--whole] --names FILE    the mutations a file names, one name a line
  *
@@ -22,6 +28,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mutations } from "../test/mutations.mjs";
+import { notGreen, resultsOf, verdictOf } from "./tap-results.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const given = process.argv.slice(2);
@@ -34,7 +41,7 @@ const unitTests = readdirSync(path.join(root, "test"))
 	.filter((name) => name.endsWith(".test.ts"))
 	.map((name) => path.join("test", name));
 
-/** The tests of some files that failed and that passed: all of them, or the ones whose name holds a text. */
+/** What a run of the tests of some files says of them, with its status and its output: all the tests, or the ones whose name holds a text. */
 function testsRun(testFiles, expected) {
 	// A name is text for the mutation and a pattern for node, which reads one that starts with a slash as written between slashes.
 	const only = expected === undefined ? [] : [`--test-name-pattern=(?:${expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`];
@@ -55,9 +62,7 @@ function testsRun(testFiles, expected) {
 		killSignal: "SIGKILL",
 		maxBuffer: 1024 * 1024 * 1024,
 	});
-	const failed = [...run.stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((match) => match[1]);
-	const passed = [...run.stdout.matchAll(/^\s*ok \d+ - (.*)$/gm)].map((match) => match[1]);
-	return { failed, passed, crashed: run.status !== 0 && failed.length === 0, output: run.stdout + run.stderr };
+	return { ...resultsOf(run.stdout, testFiles, root), status: run.status, output: run.stdout + run.stderr };
 }
 
 /** What a mutation runs: its files, and of them the tests it expects unless every test is asked for. */
@@ -75,24 +80,23 @@ for (const name of named ?? []) {
 
 // What a selected mutation relies on must be green before anything is mutated: its files, or
 // the test it expects, run alone as the mutant will be. A test that is run alone must be seen
-// to run: a name no test has selects nothing, and nothing fails. Every run that is not green
-// is told before the check stops.
+// to run and pass: a name no test has selects nothing, and nothing fails; a test that is
+// skipped on this machine, or marked todo, fails no run. Every run that is not green is told
+// before the check stops.
 const before = new Set(selected.map((mutation) => JSON.stringify([filesOf(mutation), expectedOf(mutation)])));
-let notGreen = 0;
+let refused = 0;
 for (const run of before) {
 	// A run of every test has no name to look for: JSON keeps that as null.
 	const [files, name] = JSON.parse(run);
 	const expected = name ?? undefined;
-	const baseline = testsRun(files, expected);
-	const ran = expected === undefined || baseline.passed.some((name) => name.includes(expected));
-	if (baseline.failed.length > 0 || baseline.crashed || !ran) {
+	const why = notGreen(testsRun(files, expected), expected);
+	if (why !== undefined) {
 		const what = expected === undefined ? JSON.stringify(files) : `"${expected}" of ${files.length > 3 ? `${files.length} files` : JSON.stringify(files)}`;
-		const why = baseline.failed.length > 0 ? baseline.failed.join("\n") : baseline.crashed ? baseline.output : "no test of that name ran";
 		console.error(`Not green before mutating (${what}):\n${why}`);
-		notGreen++;
+		refused++;
 	}
 }
-if (notGreen > 0) process.exit(2);
+if (refused > 0) process.exit(2);
 
 for (const mutation of selected) {
 	const file = path.join(root, mutation.file);
@@ -115,16 +119,16 @@ for (const mutation of selected) {
 		console.error(`✖ ${mutation.name}: ${mutation.file} was not restored. Stopping.`);
 		process.exit(2);
 	}
-	const killers = result.failed.filter((name) => name.includes(mutation.expect));
-	if (result.crashed) {
-		console.error(`✖ ${mutation.name}: the mutant did not run (syntax or import error), so it proves nothing`);
-		survivors++;
-	} else if (killers.length === 0) {
-		const instead = whole ? `Failed instead: ${result.failed.join(" | ") || "nothing"}` : "Run it with --whole to see what else the mutant breaks";
-		console.error(`✖ ${mutation.name}: survived. No failing test matches "${mutation.expect}". ${instead}`);
+	const verdict = verdictOf(result, mutation.expect);
+	if (verdict.killedBy !== undefined) {
+		console.log(`✔ ${mutation.name}: killed by "${verdict.killedBy}"`);
+	} else if (verdict.didNotRun !== undefined) {
+		console.error(`✖ ${mutation.name}: the mutant did not run (${verdict.didNotRun}), so it proves nothing`);
 		survivors++;
 	} else {
-		console.log(`✔ ${mutation.name}: killed by "${killers[0]}"`);
+		const instead = whole ? `Failed instead: ${result.failed.join(" | ") || "nothing"}` : "Run it with --whole to see what else the mutant breaks";
+		console.error(`✖ ${mutation.name}: survived. ${verdict.survived} ${instead}`);
+		survivors++;
 	}
 }
 

@@ -2,11 +2,13 @@
  * The temporary directory a run of the tests is given, and its removal: only the folder made
  * for a run is ever removed, and nothing outside it is changed, whatever the run left behind.
  * And the decoy a run finds for the name `pi`: a run in which it was started fails, whatever
- * its command made of it; the tasks that run the tests go through the script that gives both.
+ * its command made of it, and the decoy is made in the folder the run holds, whatever stands
+ * under a name by then; the tasks that run the tests go through the script that gives both.
+ * A run says which launcher its tests start when the environment names one.
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -295,14 +297,82 @@ describe("the name pi during a run", () => {
 	it("is the whole PATH of a run that had none: no empty entry stands behind it, which a shell reads as the working directory", () => {
 		const scratch = makeScratch();
 		try {
-			const { PATH: _none, ...without } = scratch.env;
-			const decoy = decoyPi({ ...scratch, env: without });
+			delete scratch.env.PATH;
+			const decoy = decoyPi(scratch);
 			assert.equal(decoy.env.PATH, decoy.env.PI_CLAW_BARE_PI_DECOY);
 			assert.equal(decoy.env.PATH, path.join(scratch.folder, "pi-claw-bare-pi"));
 			assert.deepEqual(decoy.started(), []);
 		} finally {
 			removeScratch(scratch);
 		}
+	});
+
+	it("is made in the folder the run holds, never in what stands under the name of the run: a link put there before the decoy is made receives nothing, and no command is started behind it", () => {
+		const theirs = mkdtempSync(path.join(os.tmpdir(), "pi-claw-not-a-run-"));
+		const scratch = makeScratch();
+		// What another process does once the folder of the run is made: it moves it aside and puts a link to a folder of its own under the name.
+		renameSync(scratch.folder, `${scratch.folder}.moved`);
+		symlinkSync(theirs, scratch.folder);
+		let said = "a decoy was made";
+		try {
+			decoyPi(scratch);
+		} catch (error) {
+			said = (error as Error).message;
+		}
+		assert.deepEqual(readdirSync(theirs), []);
+		// The folder that was held, moved aside, is the one that received the decoy.
+		assert.deepEqual(readdirSync(`${scratch.folder}.moved`), ["pi-claw-bare-pi"]);
+		assert.deepEqual(readdirSync(path.join(`${scratch.folder}.moved`, "pi-claw-bare-pi")).sort(), ["pi", "starts"]);
+		assert.match(said, /^The folder made for this run is no longer at .*: no command is started with names that lead elsewhere$/);
+	});
+
+	it("is made new, through its folder as the folder it is: a link put in the place of that folder, and a link put in it under the name of a file of the decoy, lead nowhere", () => {
+		const elsewhere = mkdtempSync(path.join(os.tmpdir(), "pi-claw-not-a-run-"));
+		const kept = path.join(elsewhere, "kept.txt");
+		writeFileSync(kept, "x\n");
+		const folderOf = (scratch: Scratch): string => path.join(scratch.folder, "pi-claw-bare-pi");
+		// What another process does once the folder of the decoy is made: it puts a link to a folder of its own in its place.
+		const first = makeScratch();
+		const putALinkThere = () => {
+			rmdirSync(folderOf(first));
+			symlinkSync(elsewhere, folderOf(first));
+		};
+		assert.throws(() => decoyPi(first, putALinkThere), /ENOTDIR/);
+		assert.deepEqual(readdirSync(elsewhere), ["kept.txt"]);
+		removeScratch(first);
+		// Or it puts in that folder, under the name of the file of starts, a link to a file of its own.
+		const second = makeScratch();
+		assert.throws(() => decoyPi(second, () => symlinkSync(kept, path.join(folderOf(second), "starts"))), /EEXIST/);
+		assert.equal(readFileSync(kept, "utf8"), "x\n");
+		removeScratch(second);
+		assert.deepEqual(readdirSync(elsewhere), ["kept.txt"]);
+	});
+
+	it("is made for a run this script made, and for nothing else: no object that names a folder gets one", () => {
+		const scratch = makeScratch();
+		try {
+			assert.throws(() => decoyPi({ folder: scratch.folder, env: scratch.env }), /^Error: Not a folder made for a run: no decoy is made for it$/);
+			assert.deepEqual(readdirSync(scratch.folder), []);
+		} finally {
+			removeScratch(scratch);
+		}
+	});
+});
+
+describe("the launcher PI_CLAW_PI_UNDER_TEST names", () => {
+	it("is said once by a run, on its error output: a run inside it does not say it again, and a run with no launcher named says nothing", () => {
+		// The environment of a run that is inside no other, and names no launcher.
+		const { PI_CLAW_BARE_PI_DECOY: _decoy, PI_CLAW_PI_UNDER_TEST: _launcher, ...plain } = process.env;
+		const launcher = "/a launcher/named for\nthis test";
+		const says = `PI_CLAW_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}\n`;
+		const command = ["sh", "-c", "exit 7"];
+		const named = spawnSync(process.execPath, [script, ...command], { encoding: "utf8", env: { ...plain, PI_CLAW_PI_UNDER_TEST: launcher } });
+		assert.deepEqual([named.status, named.stdout, named.stderr], [7, "", says]);
+		// The command of the run is a run of its own.
+		const inside = spawnSync(process.execPath, [script, process.execPath, script, ...command], { encoding: "utf8", env: { ...plain, PI_CLAW_PI_UNDER_TEST: launcher } });
+		assert.deepEqual([inside.status, inside.stdout, inside.stderr], [7, "", says]);
+		const none = spawnSync(process.execPath, [script, process.execPath, script, ...command], { encoding: "utf8", env: plain });
+		assert.deepEqual([none.status, none.stdout, none.stderr], [7, "", ""]);
 	});
 });
 

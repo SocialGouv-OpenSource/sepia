@@ -2,7 +2,14 @@
  * The pi the sessions of this suite start is the one test/pi-under-test.ts gives. With another
  * launcher named in the environment, a run to its end, a run in print mode, a session over RPC
  * and a terminal all go through it: that is what lets a gate run the suite through another
- * launcher. And a subagent is started as its session was: through the launcher again.
+ * launcher. A subagent is started as node on the script of its session's process
+ * (extensions/subagents/runner.ts). With the launcher of this repository that script is the
+ * launcher, and the subagent goes through it again: that is held here. With another launcher
+ * named in the environment, only "the same node on the same script" is held: a launcher that
+ * is no node script, or that does not stay the script of the process, is not the script a
+ * subagent is started on, and a gate run through it does not exercise it for subagents. The
+ * test says so in a diagnostic of its output. And a line of a session finds the decoy of the
+ * run for the name `pi` in front of a folder its test put on the PATH.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -11,7 +18,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
-import { createSandbox, Session } from "./harness.ts";
+import { createSandbox, pathBehindTheDecoy, Session } from "./harness.ts";
 
 describe("the pi a session of the suite starts", () => {
 	it("goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal", () => {
@@ -36,7 +43,7 @@ describe("the pi a session of the suite starts", () => {
 		]);
 	});
 
-	it("starts a subagent as it was started itself: the same node on the same script, which is the launcher and not pi's own entry", async () => {
+	it("starts a subagent as it was started itself: the same node on the same script, which with the launcher of this repository is that launcher and not pi's own entry", async (t) => {
 		const sandbox = createSandbox({ script: { lead: [{ tool: "agent", args: { agent: "explore", task: "look" } }, { text: "done" }], "explore-1": [{ text: "looked" }] } });
 		const root = path.dirname(sandbox.project);
 		// An extension that writes down how each pi of the session was started.
@@ -71,7 +78,25 @@ describe("the pi a session of the suite starts", () => {
 		assert.deepEqual([child.title, child.isPi, lead.title, lead.isPi], ["pi", "true", "pi", "true"]);
 		assert.deepEqual(child.argv.slice(0, 2), [lead.execPath, lead.argv[1]], "a subagent runs the node and the script of its session");
 		assert.deepEqual(child.argv.slice(2, 5), ["--mode", "rpc", "--no-session"]);
-		// The script of a pi started through the launcher of this repository is that launcher.
+		// The script of a pi started through the launcher of this repository is that launcher: the subagent goes through it.
 		if (process.env.PI_CLAW_PI_UNDER_TEST === undefined) assert.equal(lead.argv[1], piStart().program);
+		else t.diagnostic(`PI_CLAW_PI_UNDER_TEST names another launcher (${JSON.stringify(piStart().program)}): the start of a subagent is not held to it. This test holds that a subagent runs the node and the script of its session, which was ${JSON.stringify(lead.argv[1])} here`);
+	});
+
+	it("finds the decoy of the run for the name pi on a line of a session, and not a program of that name in a folder its test put in front of the PATH", async () => {
+		const decoy = process.env.PI_CLAW_BARE_PI_DECOY;
+		assert.ok(decoy, "this run does not go through scripts/scratch.mjs: it has no decoy for the name pi");
+		// A project whose bin folder holds a program named pi, in front of the programs of the machine.
+		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "command -v pi" } }, { text: "done" }] }, files: { "bin/pi": "#!/bin/sh\necho 'the pi of the project ran'\n" } });
+		chmodSync(path.join(sandbox.project, "bin", "pi"), 0o755);
+		sandbox.env.PATH = pathBehindTheDecoy(path.join(sandbox.project, "bin"));
+		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.deepEqual(transcript.dialogs, []);
+			assert.equal(transcript.toolResults[0]?.text.trim(), path.join(decoy, "pi"));
+		} finally {
+			await session.close();
+		}
 	});
 });

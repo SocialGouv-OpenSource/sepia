@@ -75,6 +75,21 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 	return { project, agentDir, env };
 }
 
+/**
+ * A PATH for the session of a sandbox with folders of a test's own in front of the programs of
+ * the machine. The decoy a run of the tests puts first for the name `pi` (scripts/scratch.mjs)
+ * stays first: a folder of a test that holds a program of that name does not hide it, and a
+ * line of the session that starts `pi` by its name alone still fails the run. pi itself puts
+ * the `bin` folder of its agent directory in front of the PATH of every line; a sandbox holds
+ * no program there.
+ */
+export function pathBehindTheDecoy(...folders: string[]): string {
+	const decoy = process.env.PI_CLAW_BARE_PI_DECOY;
+	const given = process.env.PATH;
+	if (decoy === undefined || given === undefined) throw new Error("This run has no decoy for the name pi on a PATH: a run of the tests goes through scripts/scratch.mjs, which gives both");
+	return [decoy, ...folders, ...given.split(path.delimiter).filter((entry) => entry !== decoy)].join(path.delimiter);
+}
+
 export interface ToolResult {
 	toolName: string;
 	isError: boolean;

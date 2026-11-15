@@ -24,7 +24,15 @@
  * and what it left running have ended: the files of a suite run side by side, none is the last.
  * The decoy is found by what looks the name up on that PATH. A program that is given another
  * PATH, or another `/tmp` (the namespace the guarantee tests run generated lines in), does not
- * find it.
+ * find it. The decoy is made through the descriptor that holds the folder of the run, and made
+ * new: a folder or a link another process put under a name receives nothing. What the command
+ * is handed are names all the same, the only thing a PATH and a `TMPDIR` hold: no command is
+ * started when the folder of the run is not what stands under its name, and the starts are read
+ * by that name when the run ends, where one that cannot be read counts as a start.
+ *
+ * With `PI_CLAW_PI_UNDER_TEST` set, the tests and the scripts of a run start the launcher it
+ * names (test/pi-under-test.ts): the run says so once, on its error output. A run started
+ * inside a run, which finds the decoy of the first in its environment, does not say it again.
  *
  * Usage: node scripts/scratch.mjs <command> [arguments...]
  * `PI_CLAW_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
@@ -179,18 +187,36 @@ export function removeScratch(scratch, between) {
 export const STARTED_A_BARE_PI = 3;
 
 /**
- * The decoy for the name `pi`, in a folder of a run: the environment that puts it first on
- * the PATH, and the starts it wrote down so far, one a line. `PI_CLAW_BARE_PI_DECOY` names its
- * folder, for a test that asks what the PATH holds behind it. A file of starts that cannot be
- * read is a start too: the run may not take away what tells of it.
+ * The decoy for the name `pi`, in the folder of a run `makeScratch` made: the environment
+ * that puts it first on the PATH, and the starts it wrote down so far, one a line.
+ * `PI_CLAW_BARE_PI_DECOY` names its folder, for a test that asks what the PATH holds behind it.
+ * A file of starts that cannot be read is a start too: the run may not take away what tells of
+ * it. `between` is called once the folder of the decoy is made and before it is opened: a
+ * test plays there the process that puts something else in its place, or in it.
  */
-export function decoyPi(scratch) {
+export function decoyPi(scratch, between) {
+	const known = made.get(scratch);
+	if (known === undefined) throw new Error("Not a folder made for a run: no decoy is made for it");
 	const folder = path.join(scratch.folder, "pi-claw-bare-pi");
 	const starts = path.join(folder, "starts");
-	mkdirSync(folder);
-	writeFileSync(starts, "");
-	writeFileSync(
-		path.join(folder, "pi"),
+	// Made in the folder that is held, whatever stands under the name of the run by now, and
+	// made new: mkdir makes nothing where a name is taken, the folder is opened as the folder it
+	// is, and a file is created through it, never written through a name found there.
+	const decoyPlace = `${through(known.fd)}/${path.basename(folder)}`;
+	mkdirSync(decoyPlace);
+	between?.();
+	const decoy = openSync(decoyPlace, AS_A_FOLDER);
+	const make = (name, text, mode) => {
+		try {
+			writeFileSync(`${through(decoy)}/${name}`, text, { mode, flag: "wx" });
+		} catch (error) {
+			closeSync(decoy);
+			throw error;
+		}
+	};
+	make("starts", "", 0o666);
+	make(
+		"pi",
 		[
 			"#!/bin/sh",
 			"# Stands for the name `pi` during a run of the tests: writes its start down and fails.",
@@ -199,8 +225,14 @@ export function decoyPi(scratch) {
 			"exit 99",
 			"",
 		].join("\n"),
-		{ mode: 0o755 },
+		0o755,
 	);
+	closeSync(decoy);
+	// The command is handed names: its temporary directory and the folder of the decoy. A run
+	// whose folder is not what stands under its name would be handed names that lead elsewhere.
+	const under = lstatSync(`${through(known.home.fd)}/${known.name}`, { throwIfNoEntry: false });
+	const held = fstatSync(known.fd);
+	if (under === undefined || under.ino !== held.ino || under.dev !== held.dev) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: no command is started with names that lead elsewhere`);
 	// An empty entry of a PATH is the working directory: none is made of a PATH that is not set.
 	const behind = scratch.env.PATH ? [scratch.env.PATH] : [];
 	return {
@@ -250,6 +282,9 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
 	for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => signalTheGroup(signal));
 	const scratch = makeScratch();
 	const decoy = decoyPi(scratch);
+	// Said once: a run started inside a run finds the decoy of the first in its environment.
+	const launcher = process.env.PI_CLAW_PI_UNDER_TEST;
+	if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(`PI_CLAW_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}`);
 	// A group of its own: what the command starts and leaves running is ended with it.
 	child = spawn(command, args, { stdio: "inherit", env: decoy.env, detached: true });
 	const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);

@@ -110,6 +110,6 @@ tasks:
       - env -u PI_OFFLINE -u PI_SKIP_VERSION_CHECK {{.PI}} update --models
 
   egress:
-    desc: Show which hosts the pi of this repository contacts on its own at startup (none expected); `-- --online` shows what the offline switch prevents
+    desc: Show what the pi of this repository connects to on its own at startup - each start under strace, behind a proxy that lets nothing out (nothing expected at the interactive start); `-- --online` shows what the offline switch prevents
     cmds:
       - node scripts/scratch.mjs node scripts/egress.mjs {{.CLI_ARGS}}

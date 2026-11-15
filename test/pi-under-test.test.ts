@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -269,11 +269,58 @@ describe("bin/pi, the pi of this repository,", () => {
 			const run = start(made.pi, [], { cwd: made.elsewhere });
 			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(made.manifest)} names for pi ${JSON.stringify(name)}, which is no file of pi's package. ${setUp(made.root)}.\n`], name);
 		}
+		// A name outside the package that is a link back to its program: a file of the package is named from inside it.
+		const back = repository("plain", { bin: { [path.basename(REPO_PI)]: "../back.js" } });
+		symlinkSync(back.entry, path.resolve(path.dirname(back.manifest), "../back.js"));
+		const led = start(back.pi, [], { cwd: back.elsewhere });
+		assert.deepEqual([led.status, led.stdout, led.stderr], [127, "", `pi: ${JSON.stringify(back.manifest)} names for pi "../back.js", which is no file of pi's package. ${setUp(back.root)}.\n`]);
 		const piped = repository("plain");
 		unlinkSync(piped.manifest);
 		assert.equal(spawnSync("mkfifo", [piped.manifest]).status, 0);
 		const run = start(piped.pi, [], { cwd: piped.elsewhere });
 		assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(piped.manifest)} is no file. ${setUp(piped.root)}.\n`]);
+	});
+
+	it("runs no file the kernel reaches outside pi's package: a link of the package that leads to a file outside it, a folder of the package that is a link out of it, end with 127", () => {
+		const says = 'process.stdout.write("a file outside the package ran");\n';
+		// The manifest names a link of the package, which leads to a script elsewhere.
+		const linked = repository("plain", { bin: { [path.basename(REPO_PI)]: "main/link.js" } });
+		writeFileSync(path.join(linked.elsewhere, "outside.mjs"), says);
+		symlinkSync(path.join(linked.elsewhere, "outside.mjs"), path.join(path.dirname(linked.entry), "link.js"));
+		// The manifest names a script through a folder of the package that is a link to a folder elsewhere.
+		const through = repository("plain", { bin: { [path.basename(REPO_PI)]: "out/outside.mjs" } });
+		writeFileSync(path.join(through.elsewhere, "outside.mjs"), says);
+		symlinkSync(through.elsewhere, path.join(path.dirname(through.manifest), "out"));
+		for (const [made, named] of [[linked, "main/link.js"], [through, "out/outside.mjs"]] as const) {
+			const run = start(made.pi, [], { cwd: made.elsewhere });
+			const outside = path.join(made.elsewhere, "outside.mjs");
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(made.manifest)} names for pi ${JSON.stringify(named)}, which leads out of pi's package, to ${JSON.stringify(outside)}. ${setUp(made.root)}.\n`], named);
+		}
+	});
+
+	it("runs pi where the package of pi, or the node_modules that holds it, is a link: the package is the folder the kernel reaches, as its files are", () => {
+		for (const moved of [PI_PACKAGE, PI_PACKAGE.split(path.sep)[0]]) {
+			const made = repository("plain");
+			const kept = path.join(made.base, "kept elsewhere");
+			renameSync(path.join(made.root, moved), kept);
+			symlinkSync(kept, path.join(made.root, moved));
+			const run = start(made.pi, [], { cwd: made.elsewhere });
+			assert.equal(reached(run), path.join(kept, path.relative(path.join(made.root, moved), made.entry)), moved);
+		}
+	});
+
+	it("looks at the manifest once: it opens it without waiting, and what it checks and reads is what that one look opened", { skip: spawnSync("strace", ["-V"]).error ? "strace is not on the PATH" : false }, () => {
+		const made = repository("plain");
+		const trace = path.join(made.base, "trace.txt");
+		// The calls of the launcher's own thread that name a file.
+		const run = start("strace", ["-qq", "-s", "4096", "-e", "trace=%file", "-o", trace, process.execPath, made.pi], { cwd: made.elsewhere });
+		assert.equal(reached(run), made.entry);
+		const calls = readFileSync(trace, "utf8").split("\n");
+		// Up to the first call that names the program of pi: node reads the manifest again by itself, as the package.json of a module it loads.
+		const first = calls.findIndex((call) => call.includes(JSON.stringify(made.entry)));
+		assert.ok(first > 0, `no call names the program of pi among ${calls.length}`);
+		const looks = calls.slice(0, first).filter((call) => call.includes(JSON.stringify(made.manifest))).map((call) => call.replace(/\) = .*$/, ")"));
+		assert.deepEqual(looks, [`openat(AT_FDCWD, ${JSON.stringify(made.manifest)}, O_RDONLY|O_NONBLOCK|O_CLOEXEC)`]);
 	});
 });
 
@@ -431,8 +478,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/embedding.test.ts": 9,
 			// The launcher of this repository, copied to a checkout where pi is not installed.
 			"test/e2e/egress.e2e.ts": 1,
-			// The title a pi gives its process.
-			"test/e2e/pi-under-test.e2e.ts": 2,
+			// The title a pi gives its process; a program of that name in the project of a session, and the decoy of the run, named and never started.
+			"test/e2e/pi-under-test.e2e.ts": 5,
 			// The launcher of this repository as a file a session is asked before it changes: named and copied, never started.
 			"test/e2e/started-programs.e2e.ts": 1,
 			"test/started-programs.test.ts": 1,
@@ -444,8 +491,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// lines its reading of the tasks is seen to refuse.
 			"test/pi-under-test.ts": 1,
 			"test/pi-under-test.test.ts": 4,
-			// A program of that name put on a PATH, for the decoy of a run to stand in front of.
-			"test/scratch.test.ts": 2,
+			// A program of that name put on a PATH, for the decoy of a run to stand in front of; the files of the decoy, listed.
+			"test/scratch.test.ts": 3,
 		});
 	});
 
@@ -472,6 +519,14 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 		assert.ok(calls.length >= 50, `${calls.length} lines that start a program were found: the sources are not read as they should be`);
 		assert.deepEqual(otherwise, [], "these reach the functions that start a program otherwise than by an import of their names: import them by name");
 		assert.deepEqual(given, [], "these start a pi of their own: start the one test/pi-under-test.ts gives");
+	});
+
+	it("is hidden behind no folder a test puts on the PATH of a session: every end-to-end source that gives a sandbox a PATH makes it with the function that keeps the decoy of the run in front", () => {
+		const giving = sources()
+			.filter((file) => file.startsWith(path.join("test", "e2e") + path.sep))
+			.flatMap((file) => code(file).split("\n").filter((line) => /\benv\.PATH\s*=(?!=)/.test(line)).map((line) => `${file}: ${line.trim()}`));
+		assert.ok(giving.length >= 1, "no end-to-end source gives a sandbox a PATH: the sources are not read as they should be");
+		assert.deepEqual(giving.filter((line) => !/\benv\.PATH = pathBehindTheDecoy\(/.test(line)), []);
 	});
 
 	it("is the launcher the environment names for this file alone: no other source asks the definition for a launcher by an environment of its own", () => {

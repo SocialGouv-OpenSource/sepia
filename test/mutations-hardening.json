@@ -9200,8 +9200,8 @@
 	{
 		"name": "the launcher looks for the program of pi from the folder pi is started in",
 		"file": "bin/pi",
-		"find": "\tconst entry = path.resolve(path.dirname(manifest), named);",
-		"replace": "\tconst entry = path.resolve(named);",
+		"find": "\tconst written = path.resolve(path.dirname(manifest), named);",
+		"replace": "\tconst written = path.resolve(named);",
 		"expect": "runs the program the manifest of pi names for pi",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -9360,7 +9360,7 @@
 	{
 		"name": "the launcher hands node a program of pi that is not there",
 		"file": "bin/pi",
-		"find": "\tif (missing !== undefined) stop(`${shown(entry)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);\n",
+		"find": "\tif (missing !== undefined) stop(`${shown(written)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);\n",
 		"replace": "",
 		"expect": "says what the manifest lacks, or which program it names is not there, and ends with 127",
 		"tests": [
@@ -9450,7 +9450,7 @@
 	{
 		"name": "the egress check goes on to the bare start when the interactive one did not come up",
 		"file": "scripts/egress.mjs",
-		"find": "if (interactive !== undefined) didNotComeUp(\"interactive\", interactive);\n",
+		"find": "if (interactive.reason !== undefined) didNotComeUp(\"interactive\", interactive.reason);\n",
 		"replace": "",
 		"expect": "is not counted for a pi that ended by itself",
 		"tests": [
@@ -9500,7 +9500,7 @@
 	{
 		"name": "the egress check gives a count when the bare start did not come up",
 		"file": "scripts/egress.mjs",
-		"find": "if (rpc !== undefined) didNotComeUp(\"bare RPC\", rpc);\n",
+		"find": "if (rpc.reason !== undefined) didNotComeUp(\"bare RPC\", rpc.reason);\n",
 		"replace": "",
 		"expect": "is not counted for a bare start that leaves an RPC command without a response",
 		"tests": [
@@ -9543,16 +9543,6 @@
 		"find": "\treturn record.type === \"response\" && record.id === command.id && record.success === true;",
 		"replace": "\treturn record.id === command.id && record.success === true;",
 		"expect": "takes for the response of a bare start a record that is one",
-		"tests": [
-			"test/e2e/egress.e2e.ts"
-		]
-	},
-	{
-		"name": "the egress check falls over when a start cannot be made",
-		"file": "scripts/egress.mjs",
-		"find": "\t\tchild.once(\"error\", (error) => {\n\t\t\tclearTimeout(timer);\n\t\t\tresolve(`could not be started: ${error.message}`);\n\t\t});\n",
-		"replace": "",
-		"expect": "is not counted when a start cannot be made",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
 		]
@@ -9750,14 +9740,14 @@
 	{
 		"name": "the launcher runs a program the manifest names outside pi's package",
 		"file": "bin/pi",
-		"find": "\tif (!entry.startsWith(`${path.dirname(manifest)}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which is no file of pi's package. ${setup}.`);\n",
+		"find": "\tif (!written.startsWith(`${path.dirname(manifest)}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which is no file of pi's package. ${setup}.`);\n",
 		"replace": "",
 		"expect": "runs a file of pi's package and no other"
 	},
 	{
 		"name": "the launcher reads whatever stands in the place of pi's manifest",
 		"file": "bin/pi",
-		"find": "\t\tif (!statSync(manifest).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);\n",
+		"find": "\t\tif (!fstatSync(opened).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);\n",
 		"replace": "",
 		"expect": "runs a file of pi's package and no other"
 	},
@@ -10375,5 +10365,470 @@
 		"find": "if (word === \"\" || word.includes(\"/\") || (byBash && runsWithoutThePath(word))) continue;",
 		"replace": "if (word === \"\" || (byBash && runsWithoutThePath(word))) continue;",
 		"expect": "lets neither a rule for a family of commands nor the classifier answer for a name the tables do not describe"
+	},
+	{
+		"name": "a failing test marked todo is one that failed, and kills a mutant",
+		"file": "scripts/tap-results.mjs",
+		"find": "(marked[2] === \"SKIP\" ? results.skipped : results.todo).push({ name: marked[1], reason: marked[3] ?? \"no reason given\" });\n\t\t\tcontinue;",
+		"replace": "(marked[2] === \"SKIP\" ? results.skipped : results.todo).push({ name: marked[1], reason: marked[3] ?? \"no reason given\" });\n\t\t\tif (marked[2] === \"SKIP\" || status === \"ok\") continue;",
+		"expect": "does not take a failing test marked todo for the death of a mutant"
+	},
+	{
+		"name": "a test marked todo that passes is one seen to pass",
+		"file": "scripts/tap-results.mjs",
+		"find": "const DIRECTIVE = /^(.*?) # (SKIP|TODO)(?: (.*))?$/;",
+		"replace": "const DIRECTIVE = /^(.*?) # (SKIP)(?: (.*))?$/;",
+		"expect": "refuses, before it mutates anything, a mutation whose test is marked todo"
+	},
+	{
+		"name": "a test skipped on this machine is one seen to pass",
+		"file": "scripts/tap-results.mjs",
+		"find": "const marked = DIRECTIVE.exec(rest);\n\t\tif (marked !== null) {",
+		"replace": "const marked = DIRECTIVE.exec(rest);\n\t\tif (marked !== null && marked[2] !== \"SKIP\") {",
+		"expect": "refuses, before it mutates anything, a mutation whose test is skipped on this machine"
+	},
+	{
+		"name": "the runner says of a test skipped on this machine that no test of that name ran",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (skipped !== undefined) return `the test of that name",
+		"replace": "if (skipped !== undefined && skipped.name === \"\") return `the test of that name",
+		"expect": "refuses, before it mutates anything, a mutation whose test is skipped on this machine"
+	},
+	{
+		"name": "the runner says of a test marked todo that no test of that name ran",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (todo !== undefined) return `the test of that name",
+		"replace": "if (todo !== undefined && todo.name === \"\") return `the test of that name",
+		"expect": "refuses, before it mutates anything, a mutation whose test is marked todo"
+	},
+	{
+		"name": "a test file that did not load is a test that failed",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (indent === \"\" && given.has(path.resolve(root, rest))) {",
+		"replace": "if (indent === \"\" && given.has(path.resolve(root, rest)) && status === \"ok\") {",
+		"expect": "says of a mutant that keeps a test file from loading that it did not run"
+	},
+	{
+		"name": "a suite is a test, and one that fails kills a mutant",
+		"file": "scripts/tap-results.mjs",
+		"find": "\t\tif (suite) continue;",
+		"replace": "\t\tif (suite && indent !== \"\") continue;",
+		"expect": "takes a suite for no test"
+	},
+	{
+		"name": "a mutant is killed in a run that ended with status 0",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (killers.length > 0 && run.status !== 0) return { killedBy: killers[0] };",
+		"replace": "if (killers.length > 0) return { killedBy: killers[0] };",
+		"expect": "kills no mutant in a run that ended with status 0"
+	},
+	{
+		"name": "the runner takes the results of a run from every line that says ok, as it stands",
+		"file": "scripts/mutate.mjs",
+		"find": "return { ...resultsOf(run.stdout, testFiles, root), status: run.status, output: run.stdout + run.stderr };",
+		"replace": "return { ...resultsOf(run.stdout, testFiles, root), failed: [...run.stdout.matchAll(/^\\s*not ok \\d+ - (.*)$/gm)].map((match) => match[1]), passed: [...run.stdout.matchAll(/^\\s*ok \\d+ - (.*)$/gm)].map((match) => match[1]), status: run.status, output: run.stdout + run.stderr };",
+		"expect": "refuses, before it mutates anything, a mutation whose test is skipped on this machine"
+	},
+	{
+		"name": "a mutation whose run is not green before it is mutated is run all the same",
+		"file": "scripts/mutate.mjs",
+		"find": "if (refused > 0) process.exit(2);",
+		"replace": "if (refused > 1) process.exit(2);",
+		"expect": "refuses, before it mutates anything, a mutation whose test is skipped on this machine"
+	},
+	{
+		"name": "the runner does not name the test file that kept a mutant from running",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (run.filesFailed.length > 0) return { didNotRun:",
+		"replace": "if (run.filesFailed.length > 0 && run.status === 0) return { didNotRun:",
+		"expect": "says of a mutant that keeps a test file from loading that it did not run"
+	},
+	{
+		"name": "the launcher judges a file of pi's package by the text of its path, whatever a link in it leads to",
+		"file": "bin/pi",
+		"find": "\t\tentry = realpathSync(written);",
+		"replace": "\t\tentry = written;",
+		"expect": "runs no file the kernel reaches outside pi's package",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher runs the file a link of pi's package leads to, wherever that file is",
+		"file": "bin/pi",
+		"find": "\tif (!entry.startsWith(`${pack}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which leads out of pi's package, to ${shown(entry)}. ${setup}.`);\n",
+		"replace": "",
+		"expect": "runs no file the kernel reaches outside pi's package",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher holds the file the kernel reaches against the folder of pi's package as it is written",
+		"file": "bin/pi",
+		"find": "\t\tpack = realpathSync(path.dirname(manifest));",
+		"replace": "\t\tpack = path.dirname(manifest);",
+		"expect": "runs pi where the package of pi, or the node_modules that holds it, is a link",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher waits for a writer when a pipe stands in the place of pi's manifest",
+		"file": "bin/pi",
+		"find": "openSync(manifest, constants.O_RDONLY | constants.O_NONBLOCK)",
+		"replace": "openSync(manifest, constants.O_RDONLY)",
+		"expect": "runs a file of pi's package and no other",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher checks pi's manifest by its name, then reads what it opened",
+		"file": "bin/pi",
+		"find": "if (!fstatSync(opened).isFile())",
+		"replace": "if (!statSync(manifest).isFile())",
+		"expect": "looks at the manifest once",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the launcher reads pi's manifest by its name, once it has checked what it opened",
+		"file": "bin/pi",
+		"find": "text = readFileSync(opened, \"utf8\");",
+		"replace": "text = readFileSync(manifest, \"utf8\");",
+		"expect": "looks at the manifest once",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the decoy for the name pi is made under the name of the run, wherever that name leads",
+		"file": "scripts/scratch.mjs",
+		"find": "const decoyPlace = `${through(known.fd)}/${path.basename(folder)}`;",
+		"replace": "const decoyPlace = folder;",
+		"expect": "is made in the folder the run holds, never in what stands under the name of the run",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a command is started behind a link that stands under the name of its run",
+		"file": "scripts/scratch.mjs",
+		"find": "if (under === undefined || under.ino !== held.ino || under.dev !== held.dev) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: no command",
+		"replace": "if (under === undefined) throw new Error(`The folder made for this run is no longer at ${scratch.folder}: no command",
+		"expect": "is made in the folder the run holds, never in what stands under the name of the run",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "the folder of the decoy is opened through a link put in its place",
+		"file": "scripts/scratch.mjs",
+		"find": "const decoy = openSync(decoyPlace, AS_A_FOLDER);",
+		"replace": "const decoy = openSync(decoyPlace, O_PATH | constants.O_DIRECTORY);",
+		"expect": "is made new, through its folder as the folder it is",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a file of the decoy is written through a link found under its name",
+		"file": "scripts/scratch.mjs",
+		"find": "{ mode, flag: \"wx\" }",
+		"replace": "{ mode, flag: \"w\" }",
+		"expect": "is made new, through its folder as the folder it is",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "any object that names a folder is given a decoy there",
+		"file": "scripts/scratch.mjs",
+		"find": "\tconst known = made.get(scratch);\n\tif (known === undefined) throw new Error(\"Not a folder made for a run: no decoy is made for it\");\n",
+		"replace": "\tconst known = made.get(scratch) ?? { fd: openSync(scratch.folder, AS_A_FOLDER), home: home(), name: path.basename(scratch.folder) };\n",
+		"expect": "is made for a run this script made, and for nothing else",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a run says nothing of the launcher its tests start",
+		"file": "scripts/scratch.mjs",
+		"find": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(",
+		"replace": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY !== undefined) console.error(",
+		"expect": "is said once by a run, on its error output",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a run inside a run says again which launcher its tests start",
+		"file": "scripts/scratch.mjs",
+		"find": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(",
+		"replace": "if (launcher !== undefined) console.error(",
+		"expect": "is said once by a run, on its error output",
+		"tests": [
+			"test/scratch.test.ts"
+		]
+	},
+	{
+		"name": "a folder a test puts on the PATH of a session stands in front of the decoy of the run",
+		"file": "test/e2e/harness.ts",
+		"find": "return [decoy, ...folders, ...given.split(path.delimiter).filter((entry) => entry !== decoy)].join(path.delimiter);",
+		"replace": "return [...folders, decoy, ...given.split(path.delimiter).filter((entry) => entry !== decoy)].join(path.delimiter);",
+		"expect": "finds the decoy of the run for the name pi on a line of a session",
+		"tests": [
+			"test/e2e/pi-under-test.e2e.ts"
+		]
+	},
+	{
+		"name": "a session of the suite is given a PATH with the bin folder of its project in front of the decoy of the run",
+		"file": "test/e2e/started-programs.e2e.ts",
+		"find": "sandbox.env.PATH = pathBehindTheDecoy(path.join(sandbox.project, \"bin\"));",
+		"replace": "sandbox.env.PATH = `${path.join(sandbox.project, \"bin\")}:${process.env.PATH ?? \"\"}`;",
+		"expect": "is hidden behind no folder a test puts on the PATH of a session",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a datagram sent to an address beside the proxy is no attempt: connections alone are read",
+		"file": "scripts/egress-trace.mjs",
+		"find": "if (![\"connect\", \"sendto\", \"sendmsg\", \"sendmmsg\"].includes(name)) continue;",
+		"replace": "if (name !== \"connect\") continue;",
+		"expect": "is every call that names an address of the Internet"
+	},
+	{
+		"name": "every line of a trace that holds an address is an attempt, whatever call it is",
+		"file": "scripts/egress-trace.mjs",
+		"find": "if (![\"connect\", \"sendto\", \"sendmsg\", \"sendmmsg\"].includes(name)) continue;",
+		"replace": "if (name === \"\") continue;",
+		"expect": "reads the calls that connect or send, and no other line of a trace"
+	},
+	{
+		"name": "an address over IPv6 beside the proxy is no attempt",
+		"file": "scripts/egress-trace.mjs",
+		"find": "|\\{sa_family=AF_INET6, sin6_port=htons\\((\\d+)\\), sin6_flowinfo=htonl\\(\\d+\\), inet_pton\\(AF_INET6, \"([^\"]*)\", &sin6_addr\\)/g;",
+		"replace": "|\\{sa_family=AF_INET6X, sin6_port=htons\\((\\d+)\\), sin6_flowinfo=htonl\\(\\d+\\), inet_pton\\(AF_INET6, \"([^\"]*)\", &sin6_addr\\)/g;",
+		"expect": "is every call that names an address of the Internet"
+	},
+	{
+		"name": "a loopback address is the proxy, whichever it is",
+		"file": "scripts/egress-trace.mjs",
+		"find": "const isTheProxy = port === proxyPort && (address4 === \"127.0.0.1\" || address6 === \"::ffff:127.0.0.1\");",
+		"replace": "const isTheProxy = (address4 ?? \"\").startsWith(\"127.\") || (port === proxyPort && address6 === \"::ffff:127.0.0.1\");",
+		"expect": "is a resolver on a loopback address, and any other port of the address the proxy listens on"
+	},
+	{
+		"name": "the port of the proxy is the proxy at any address",
+		"file": "scripts/egress-trace.mjs",
+		"find": "const isTheProxy = port === proxyPort && (address4 === \"127.0.0.1\" || address6 === \"::ffff:127.0.0.1\");",
+		"replace": "const isTheProxy = port === proxyPort;",
+		"expect": "is a resolver on a loopback address, and any other port of the address the proxy listens on"
+	},
+	{
+		"name": "the proxy reached inside an IPv6 address is an attempt beside it",
+		"file": "scripts/egress-trace.mjs",
+		"find": "const isTheProxy = port === proxyPort && (address4 === \"127.0.0.1\" || address6 === \"::ffff:127.0.0.1\");",
+		"replace": "const isTheProxy = port === proxyPort && address4 === \"127.0.0.1\";",
+		"expect": "is a resolver on a loopback address, and any other port of the address the proxy listens on"
+	},
+	{
+		"name": "a call that never returned is no call of a trace",
+		"file": "scripts/egress-trace.mjs",
+		"find": "\tfor (const text of unfinished.values()) add(text);\n",
+		"replace": "",
+		"expect": "puts back together a call that the output of another process cut in two"
+	},
+	{
+		"name": "a call cut in two is read from its second half alone",
+		"file": "scripts/egress-trace.mjs",
+		"find": "add((unfinished.get(pid) ?? \"\") + resumed[1]);",
+		"replace": "add(resumed[1]);",
+		"expect": "puts back together a call that the output of another process cut in two"
+	},
+	{
+		"name": "a unix socket that was not there is named as one a start reached",
+		"file": "scripts/egress-trace.mjs",
+		"find": "const socket = name === \"connect\" && / = 0$/.test(text) ? UNIX.exec(text) : null;",
+		"replace": "const socket = name === \"connect\" ? UNIX.exec(text) : null;",
+		"expect": "names the unix sockets a connection reached"
+	},
+	{
+		"name": "a unix socket is named once for each connection to it",
+		"file": "scripts/egress-trace.mjs",
+		"find": "if (socket !== null && !unix.includes(socket[1])) unix.push(socket[1]);",
+		"replace": "if (socket !== null) unix.push(socket[1]);",
+		"expect": "names the unix sockets a connection reached"
+	},
+	{
+		"name": "a sendmmsg of which strace left messages out sent what the trace holds and no more",
+		"file": "scripts/egress-trace.mjs",
+		"find": "if (name === \"sendmmsg\" && leavesMessagesOut(text)) attempts.push(",
+		"replace": "if (name === \"sendmsg\" && leavesMessagesOut(text)) attempts.push(",
+		"expect": "counts a sendmmsg of which strace left messages out"
+	},
+	{
+		"name": "the bytes a sendmmsg sends are read for messages left out",
+		"file": "scripts/egress-trace.mjs",
+		"find": "const bare = text.replace(/\"(?:[^\"\\\\]|\\\\.)*\"/g, \"\");",
+		"replace": "const bare = text;",
+		"expect": "counts a sendmmsg of which strace left messages out"
+	},
+	{
+		"name": "what strace leaves out of a list inside a message is taken for messages left out",
+		"file": "scripts/egress-trace.mjs",
+		"find": "else if (depth === 1 && bare.startsWith(\"...\", at)) return true;",
+		"replace": "else if (bare.startsWith(\"...\", at)) return true;",
+		"expect": "counts a sendmmsg of which strace left messages out"
+	},
+	{
+		"name": "what a start reaches beside its proxy is not counted: the proxy alone counts",
+		"file": "scripts/egress.mjs",
+		"find": "attempts: [...asked, ...beside.attempts], unix: beside.unix, killed };",
+		"replace": "attempts: [...asked], unix: beside.unix, killed };",
+		"expect": "is counted beside the proxy too, for every process of a start",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a start is traced without the processes it starts",
+		"file": "scripts/egress-trace.mjs",
+		"find": "export const TRACED = [\"-f\", \"-qq\",",
+		"replace": "export const TRACED = [\"-qq\",",
+		"expect": "is counted beside the proxy too, for every process of a start",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "the unix sockets a start reached are not named",
+		"file": "scripts/egress.mjs",
+		"find": "for (const socket of start.unix) console.log(",
+		"replace": "for (const socket of []) console.log(",
+		"expect": "is counted beside the proxy too, for every process of a start",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a pi that reached out at an interactive start ends the egress check as one that did not",
+		"file": "scripts/egress.mjs",
+		"find": "\tconsole.error(\"\\npi reached out on its own at an interactive start.\");\n\tprocess.exit(1);",
+		"replace": "\tconsole.error(\"\\npi reached out on its own at an interactive start.\");\n\tprocess.exit(0);",
+		"expect": "is counted beside the proxy too, for every process of a start",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a start is over as soon as it is told to end: what it does afterwards is nobody's",
+		"file": "scripts/egress.mjs",
+		"find": "const killed = await Promise.race([over.then(() => false), new Promise(",
+		"replace": "const killed = await Promise.race([Promise.resolve(false), new Promise(",
+		"expect": "is credited to the start that made it",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a connection to the proxy that sends no request is not counted",
+		"file": "scripts/egress.mjs",
+		"find": ".filter((requested) => !requested).map(() => \"a connection to the proxy that sent no request it could read\")",
+		"replace": ".filter(() => false).map(() => \"a connection to the proxy that sent no request it could read\")",
+		"expect": "is credited to the start that made it",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "what a start left when it does not end is left running behind the egress check",
+		"file": "scripts/egress.mjs",
+		"find": "\tif (killed) {\n\t\tchild.kill(\"SIGKILL\");\n\t\tawait over;\n\t}",
+		"replace": "\tif (killed) child.unref();",
+		"expect": "ends what a start left when it does not end once it is told to",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "the processes strace follows outlive it when it is killed",
+		"file": "scripts/egress-trace.mjs",
+		"find": "\"signal=none\", \"--kill-on-exit\", \"-e\", \"trace=connect,sendto,sendmsg,sendmmsg\"];",
+		"replace": "\"signal=none\", \"-e\", \"trace=connect,sendto,sendmsg,sendmmsg\"];",
+		"expect": "ends what a start left when it does not end once it is told to",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check does not say that it killed what a start left",
+		"file": "scripts/egress.mjs",
+		"find": "if (start.killed) console.log(",
+		"replace": "if (start.killed && start.attempts.length > 0) console.log(",
+		"expect": "ends what a start left when it does not end once it is told to",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check has no sentence of its own for a strace that is not there",
+		"file": "scripts/egress.mjs",
+		"find": "\tif (tried.error) {",
+		"replace": "\tif (tried.error && tried.error.code !== \"ENOENT\") {",
+		"expect": "is not counted without strace, by the proxy alone",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a strace that refuses its options is one the egress check starts a pi under",
+		"file": "scripts/egress.mjs",
+		"find": "if (tried.status !== 0 || !existsSync(trace)) {",
+		"replace": "if (!existsSync(trace) && tried.status === 0) {",
+		"expect": "is not counted without strace, by the proxy alone",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "a strace that leaves no trace is one the egress check starts a pi under",
+		"file": "scripts/egress.mjs",
+		"find": "if (tried.status !== 0 || !existsSync(trace)) {",
+		"replace": "if (tried.status !== 0) {",
+		"expect": "is not counted without strace, by the proxy alone",
+		"tests": [
+			"test/e2e/egress-check.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check does not say what it does not see",
+		"file": "scripts/egress.mjs",
+		"find": "console.log(`Not seen: what a pi that is left running does after",
+		"replace": "void (`Not seen: what a pi that is left running does after",
+		"expect": "is nothing at an interactive start with the shipped defaults",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "the egress check does not say what it counts",
+		"file": "scripts/egress.mjs",
+		"find": "console.log(\"\\nCounted, for each start and until every process it left has ended:",
+		"replace": "void (\"\\nCounted, for each start and until every process it left has ended:",
+		"expect": "is nothing at an interactive start with the shipped defaults",
+		"tests": [
+			"test/e2e/egress.e2e.ts"
+		]
+	},
+	{
+		"name": "a mutant whose run ended badly with no test that failed is said to have survived",
+		"file": "scripts/tap-results.mjs",
+		"find": "if (run.status !== 0 && run.failed.length === 0) return { didNotRun:",
+		"replace": "if (run.status !== 0 && run.failed.length === 0 && !run.passed.some((name) => name.includes(expect))) return { didNotRun:",
+		"expect": "says of a mutant whose run ended badly with no test that failed that it did not run"
 	}
 ]

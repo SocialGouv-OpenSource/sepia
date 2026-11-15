@@ -23,7 +23,15 @@ void (async () => {
 	// syntax of ES modules alone, in a package that says CommonJS, is one node 24 runs nothing of
 	// and ends with 0. One limit comes with the first line: a relative path that begins with a
 	// dash is an option for node.
-	const { readFileSync, realpathSync, statSync } = await import("node:fs");
+	//
+	// The manifest is looked at once: opened without waiting, so that a pipe in its place holds
+	// nothing, and what is checked and read is the file that one look opened. The program it
+	// names is a file of pi's package by the path the kernel reaches, every link followed, for
+	// the program and for the folder of the package alike: a link of the package that leads out
+	// of it is not run, and a package that is itself behind a link is. One window stays: the
+	// program is checked, then handed to node by the path that was checked: node imports a file
+	// by its name and by no descriptor. What stands under that name by then is what runs.
+	const { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } = await import("node:fs");
 	const path = await import("node:path");
 	const { pathToFileURL } = await import("node:url");
 
@@ -38,10 +46,16 @@ void (async () => {
 	const manifest = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", "package.json");
 	const setup = `If ${shown(root)} is the pi-claw repository, run \`task setup\` in it`;
 	let text;
+	let pack;
 	try {
-		// Only a file is read: a pipe in its place would hold the launcher for ever.
-		if (!statSync(manifest).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);
-		text = readFileSync(manifest, "utf8");
+		// Opened without waiting: a pipe opens at once, where a reader would wait for a writer for ever.
+		const opened = openSync(manifest, constants.O_RDONLY | constants.O_NONBLOCK);
+		// Only a file is read, and the one that was opened: no second look by its name.
+		if (!fstatSync(opened).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);
+		text = readFileSync(opened, "utf8");
+		closeSync(opened);
+		// The folder of pi's package as the kernel reaches it: node_modules, or the package, may be a link.
+		pack = realpathSync(path.dirname(manifest));
 	} catch (error) {
 		stop(`no pi is installed beside this launcher: ${shown(manifest)} cannot be read (${error.code}). ${setup}. A copy or a hard link of the launcher looks for pi where it lies: link to it with \`ln -s\`.`);
 	}
@@ -53,15 +67,20 @@ void (async () => {
 		named = undefined;
 	}
 	if (typeof named !== "string" || named === "") stop(`${shown(manifest)} names no program for pi. ${setup}.`);
-	const entry = path.resolve(path.dirname(manifest), named);
+	const written = path.resolve(path.dirname(manifest), named);
 	// The program is a file of pi's package, as npm takes it: a manifest does not send the launcher elsewhere.
-	if (!entry.startsWith(`${path.dirname(manifest)}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which is no file of pi's package. ${setup}.`);
+	if (!written.startsWith(`${path.dirname(manifest)}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which is no file of pi's package. ${setup}.`);
 	let missing;
+	let entry;
 	try {
+		// The file the kernel reaches for that name, every link followed.
+		entry = realpathSync(written);
 		missing = statSync(entry).isFile() ? undefined : "no file";
 	} catch (error) {
 		missing = error.code;
 	}
-	if (missing !== undefined) stop(`${shown(entry)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);
+	if (missing !== undefined) stop(`${shown(written)}, the program ${shown(manifest)} names for pi, cannot be run (${missing}). ${setup}.`);
+	// A link of the package is a name of the package, and the file it leads to may be anyone's.
+	if (!entry.startsWith(`${pack}${path.sep}`)) stop(`${shown(manifest)} names for pi ${shown(named)}, which leads out of pi's package, to ${shown(entry)}. ${setup}.`);
 	await import(pathToFileURL(entry).href);
 })();

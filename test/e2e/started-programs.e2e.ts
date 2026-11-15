@@ -1,14 +1,16 @@
 /**
- * A session in a project whose `bin/` folder stands first on the PATH, as `devbox.json` puts
- * it for a checkout: what is written there would run under the name of a program of the
- * machine, through a line the session takes for one that only reads.
+ * A session in a project whose `bin/` folder stands on the PATH in front of the programs of
+ * the machine, as `devbox.json` puts it for a checkout: what is written there would run under
+ * the name of a program of the machine, through a line the session takes for one that only
+ * reads. The decoy of the run for the name `pi` stays in front of that folder, which holds a
+ * copy of the launcher under that name.
  */
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { REPO_ROOT } from "../pi-under-test.ts";
-import { createSandbox, type Sandbox, type ScriptStep, Session, type Transcript } from "./harness.ts";
+import { createSandbox, pathBehindTheDecoy, type Sandbox, type ScriptStep, Session, type Transcript } from "./harness.ts";
 
 const DENY = "Refuser";
 const PROOF = "ran-outside-the-checks.txt";
@@ -21,13 +23,13 @@ const REPO_PI = path.join(REPO_ROOT, LAUNCHER);
 
 const bash = (command: string): ScriptStep => ({ tool: "bash", args: { command } });
 
-/** A project with the launcher, a README and the programs planted, its `bin/` first on the PATH of the session. */
+/** A project with the launcher, a README and the programs planted, its `bin/` in front of the programs of the machine on the PATH of the session. */
 function project(script: ScriptStep[], planted: readonly string[] = []): Sandbox {
 	const files: Record<string, string> = { [LAUNCHER]: readFileSync(REPO_PI, "utf8"), "README.md": "the content of README\n" };
 	for (const name of planted) files[`bin/${name}`] = PLANTED;
 	const sandbox = createSandbox({ script: { lead: [...script, { text: "done" }] }, files });
 	for (const file of [LAUNCHER, ...planted.map((name) => `bin/${name}`)]) chmodSync(path.join(sandbox.project, file), 0o755);
-	sandbox.env.PATH = `${path.join(sandbox.project, "bin")}:${process.env.PATH ?? ""}`;
+	sandbox.env.PATH = pathBehindTheDecoy(path.join(sandbox.project, "bin"));
 	return sandbox;
 }
 
