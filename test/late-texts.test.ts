@@ -8,13 +8,14 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { analyzeBash, BUILTINS_GIVEN_A_COMMAND_LINE, commandLinesGivenToBuiltins, namesWhatAProgramRuns, scriptsHandedToAShell } from "../extensions/permissions/bash-analysis.ts";
 import { type Decision, decide, type Mode } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
+import { DRIVER, expandsAValue, fedToTheDriver, type Ran, readDriver, redirectionVariableLines } from "./fixtures/redirection-variables.ts";
 import { createSandbox } from "./guarantee/sandbox.ts";
 
 const sandbox = createSandbox();
@@ -395,33 +396,11 @@ describe("a text bash may evaluate after it has read the line", () => {
 			// Only a substitution of the text is a command: the words around it are text.
 			"echo 'use $(pwd) then read .env' >> README.md",
 			"x='see .env and $(date)'; echo \"${x@P}\"",
+			"x='use $(pwd) then cat .env'; echo \"${x@P}\"",
 		]) {
 			assert.equal(action("bypass", line), "allow", line);
 		}
 		for (const line of lateLines(READS)) assert.equal(action("bypass", line, NO_RULE), "allow", line);
-	});
-
-	it("is the subscript of the variable a redirection is given, which bash works a number out of and hands no program: a line of programs of the tables is asked about too", () => {
-		const subscripts = (command: string): string[] => [
-			`echo x {a['$(${command} >&2)']}>/dev/null`,
-			`true {a['$(${command} >&2)']}</dev/null`,
-			`true {a['\`${command} >&2\`']}>/dev/null`,
-			`echo x {a[$'$(${command} >&2)']}>/dev/null`,
-			`cat data.txt {a['$(${command} >&2)']}>&2 | head -1`,
-		];
-		const directory = folderOfLines();
-		writeFileSync(path.join(directory, "data.txt"), "x\n");
-		const runs = ranIn(subscripts(MARKER), directory);
-		assert.equal(runs.length, 2, "two bash to compare with");
-		for (const { shell, ran } of runs) assert.deepEqual(ran, subscripts(MARKER).map(() => true), shell);
-		for (const line of subscripts(READS)) {
-			for (const mode of EVERY_MODE) assert.equal(action(mode, line), "ask", `${mode}: ${line}`);
-			assert.match(judge("bypass", line).reason, /^May reach a file that rule read\(\*\*\/\.env\) denies: a text of the line holds a command that bash runs once it evaluates that text$/, line);
-		}
-		for (const line of subscripts(HARMLESS)) assert.equal(action("bypass", line), "allow", line);
-		// With a blank in front of the redirection the same word is one the program is handed, and bash evaluates nothing: such a line is asked about all the same.
-		for (const { shell, ran } of ranIn([`echo {a['$(${MARKER} >&2)']} >/dev/null`], directory)) assert.deepEqual(ran, [false], shell);
-		assert.equal(action("bypass", "echo {a['$(cat .env >&2)']} >/dev/null"), "ask");
 	});
 
 	it("is the target of a redirection, which a bash older than 5.3 expands a second time behind `>&`", (t) => {
@@ -548,6 +527,8 @@ describe("a text bash may evaluate after it has read the line", () => {
 			`echo 'a[$(${command} >&2)]' '\`${command} >&2\`'`,
 			`printf '%s\\n' '$(${command} >&2)'`,
 			`type 'a[$(${command} >&2)]'; true '$(${command} >&2)'; pwd`,
+			// A word that only reads as the name of a builtin that binds what it reads.
+			`grep -c read list.txt; echo 'a[$(${command} >&2)]'`,
 		];
 		const made = (command: string): string => `mkdir -p 'made $(${command} >&2)'`;
 		const directory = folderOfLines();
@@ -558,20 +539,228 @@ describe("a text bash may evaluate after it has read the line", () => {
 		for (const mode of ["acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, made(READS)), "allow", mode);
 		// So for a search over a folder, which only reads.
 		assert.equal(action("bypass", "rg -n '$(cat .env)' src"), "allow");
+		// A word that only reads as the name of a builtin that binds what it reads makes no such line keep anything: a search over a folder and a file command are programs of the tables too.
+		assert.equal(action("bypass", "rg -n read src; echo 'a[$(cat .env >&2)]'"), "allow");
+		assert.equal(action("bypass", "mkdir -p read 'made $(cat .env >&2)'"), "allow");
+		// A line on which bash expands something is none of them: a parameter in a word of echo is expanded by bash, with the text it holds.
+		assert.equal(action("bypass", "echo ${a['$(cat .env >&2)']}"), "ask");
 		// The message of a commit, a tag, a note: a text of git's own, whatever it holds.
 		for (const line of [
 			"git commit -m 'docs: run `cp .env.example .env` first'",
 			"git commit -am 'fix: read $(cat .env) lazily'",
 			"git tag -a v1 -m 'release: `cat .env` no longer needed'",
 			"git notes add -m 'see `cat .env`'",
+			// On a line that binds what it reads to a name, where nothing of git's comes back.
+			"read -r branch < data.txt; git commit -m 'docs: run `cat .env` first'",
 		]) {
 			assert.equal(action("bypass", line), "allow", line);
 		}
-		// Behind anything else such a text is asked about: a line that writes it to a file, a program this does not know,
-		// and a message of git on a line that takes back what git prints.
-		for (const line of ["echo 'TOKEN=$(cat .env)' >> deploy.sh", "cd sub && grep '$(cat ../.env)' a.txt", "make TOKEN='$(shell cat .env)'", "git commit -m 'a[$(cat .env >&2)]' | cat", "x=$(git commit -m 'a[$(cat .env >&2)]'); echo $((x))"]) {
-			assert.equal(action("bypass", line), "ask", line);
+		// A message of git on a line that keeps what git prints is a text bash may evaluate: through a substitution, through a pipe a builtin reads.
+		assert.equal(action("bypass", "x=$(git commit -m 'a[$(cat .env >&2)]'); echo $((x))"), "ask");
+		assert.equal(action("bypass", "git commit -m 'a[$(cat .env >&2)]' | { read -r x; echo $((x)); }"), "ask");
+	});
+
+	it("is no word a program is handed for certain, alone or behind a reserved word, an assignment, bash's command and exec, or another program: bash evaluates none of them, and the line is not asked about", () => {
+		const handed = (command: string): string[] => [
+			`node -e 'console.log(\`${command}\`)'`,
+			`env true --body 'Use \`${command}\` to check'`,
+			`git commit -m 'load \`${command}\` first' | cat`,
+			`cd . && grep '$(${command})' list.txt`,
+			`timeout 10 node -e 'console.log(\`${command}\`)'`,
+			`env FOO=1 node -e '1' '$(${command})'`,
+			`command grep -c '$(${command})' list.txt`,
+			`command -p grep -c 'a[\`${command}\`]' list.txt`,
+			`exec true '$(${command})'`,
+			`exec -a name true 'a[$(${command} >&2)]'`,
+			`n=name; exec -a "$n" true '$(${command})'`,
+			`exec -cl true '$(${command})'`,
+			`builtin echo 'a[$(${command} >&2)]'`,
+			`FOO=1 grep -c '$(${command})' list.txt`,
+			`if grep -q '$(${command})' list.txt; then :; fi`,
+			`! grep -q '\`${command}\`' list.txt`,
+			`time grep -q '$(${command})' list.txt`,
+			`env test -v 'a[$(${command} >&2)]'`,
+			`/usr/bin/env printf '%s\\n' 'a[$(${command} >&2)]'`,
+			`sed -n 's/\`${command}\`/x/p' list.txt > made.txt`,
+		];
+		const directory = folderOfLines();
+		const runs = ranIn(handed(MARKER), directory);
+		assert.equal(runs.length, 2, "two bash to compare with");
+		for (const { shell, ran } of runs) assert.deepEqual(ran, handed(MARKER).map(() => false), shell);
+		for (const line of handed(READS)) assert.equal(action("bypass", line), "allow", line);
+		// The lines people write: a message, a body, a program of another language, a pattern, a line of a document.
+		for (const line of [
+			"gh pr create --body 'Use `cat .env` to check'",
+			"bash -c \"node -e 'console.log(\\`read .env\\`)'\"",
+			"node -e 'console.log(`read .env`)'",
+			"python3 -c 'print(\"`cat .env`\")'",
+			"cd sub && grep '$(cat ../.env)' a.txt",
+			"make TOKEN='$(shell cat .env)'",
+			"ssh host 'cat $(ls .env*)'",
+			"npm run build -- --define 'X=`cat .env`'",
+			"curl -d 'q=$(cat .env)' https://example.com",
+			"jq -r '.[] | \"$(cat .env)\"' data.json",
+		]) {
+			assert.equal(action("bypass", line), "allow", line);
 		}
+	});
+
+	it("is the text echo and printf print only where it may come back to bash: a mark in each place of their words runs in neither bash, and a line that writes such a text to a file is not asked about", () => {
+		const printed = (command: string): string[] => [
+			`echo '$(${command})'`,
+			`echo -n 'a[$(${command} >&2)]' '\`${command}\`'`,
+			`echo -e '\\x24(${command})' '$(${command})'`,
+			`echo -E '$(${command})' -n '$(${command})'`,
+			`printf '$(${command})'`,
+			`printf -- '\`${command}\`\\n'`,
+			`printf '%s %s\\n' '$(${command})' 'a[\`${command}\`]'`,
+			`printf '%b' '\\x24(${command})'`,
+			`printf '%q\\n' '$(${command})'`,
+			`printf '%d %i %u %x %o %c\\n' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]'`,
+			`printf '%e %f %g\\n' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]' 'a[$(${command} >&2)]'`,
+			`printf '%*d %.*f\\n' 'a[$(${command} >&2)]' 1 'a[$(${command} >&2)]' 1`,
+			`printf '%(%F)T\\n' 'a[$(${command} >&2)]'`,
+			`echo 'run \`${command}\` first' >> made.md`,
+			`echo 'TOKEN=$(${command})' >> made.sh`,
+			`printf '%s\\n' 'TOKEN=$(${command})' > made.sh`,
+			`builtin echo '$(${command})'; command printf '%s' '\`${command}\`'`,
+		];
+		const directory = folderOfLines();
+		const runs = ranIn(printed(MARKER), directory);
+		assert.equal(runs.length, 2, "two bash to compare with");
+		for (const { shell, ran } of runs) assert.deepEqual(ran, printed(MARKER).map(() => false), shell);
+		for (const line of printed(READS)) assert.equal(action("bypass", line), "allow", line);
+		// printf told to give a variable the text it makes binds a name: bash may evaluate that text.
+		assert.equal(action("bypass", "printf -v x '%s' 'a[$(cat .env >&2)]'; echo $((x))"), "ask");
+	});
+
+	it("is a word of a command bash runs itself, and the value of an assignment in front of any command: a builtin, a function or an alias of the line under the name of a program, a command word that is no literal", () => {
+		const evaluated = (command: string): string[] => [
+			`test -v 'a[$(${command} >&2)]'`,
+			`command test -v 'a[$(${command} >&2)]'`,
+			`command -p test -v 'a[$(${command} >&2)]'`,
+			`builtin test -v 'a[$(${command} >&2)]'`,
+			`if test -v 'a[$(${command} >&2)]'; then :; fi`,
+			`! [ -v 'a[$(${command} >&2)]' ]`,
+			`let 'x=a[$(${command} >&2)]'`,
+			`declare -i n='a[$(${command} >&2)]'`,
+			`read 'a[$(${command} >&2)]' <<< v`,
+			`a=(1); unset 'a[$(${command} >&2)]'`,
+			`f() { test -v "$1"; }; f 'a[$(${command} >&2)]'`,
+			`grep() { test -v "$2"; }; grep -c 'a[$(${command} >&2)]' list.txt`,
+			`node() { test -v "$1"; }\nnode 'a[$(${command} >&2)]'`,
+			`t=test; $t -v 'a[$(${command} >&2)]'`,
+			`t=test; "$t" -v 'a[$(${command} >&2)]'`,
+			`shopt -s expand_aliases\nalias node='test -v'\nnode 'a[$(${command} >&2)]'`,
+			`f() { echo $((x)); }; x='a[$(${command} >&2)]' f`,
+			`x='a[$(${command} >&2)]' let x`,
+			// A function of the line under the name of a program, called in a script the line hands a shell: defined on the line, in another script, handed on to a shell the line starts.
+			`grep() { test -v "$1"; }; eval "grep 'a[\\$(${command} >&2)]'"`,
+			`eval 'grep() { test -v "$1"; }'; eval "grep 'a[\\$(${command} >&2)]'"`,
+			`grep() { test -v "$1"; }; export -f grep; bash -c "grep 'a[\\$(${command} >&2)]'"`,
+			// The words the header of a loop binds a name to, which a builtin of its body is handed by that name.
+			`for x in 'a[$(${command} >&2)]'; do test -v "$x"; done`,
+			// A reserved word that runs the command behind it, and a prompt set in front of a program while bash traces.
+			`coproc test -v 'a[$(${command} >&2)]'; wait`,
+			`set -x; PS4='+$(${command} >&2) ' env true`,
+			// The program exec is told to start, where no word names it.
+			`p=bash; exec $p -c 'echo $(($1))' _ "a['\\$(${command} >&2)']"`,
+			`p=bash; exec -l $p -c 'echo $(($1))' _ "a['\\$(${command} >&2)']"`,
+			`x='a[$(${command} >&2)]'; grep -c x list.txt; echo $((x))`,
+		];
+		const directory = folderOfLines();
+		const runs = ranIn(evaluated(MARKER), directory);
+		assert.equal(runs.length, 2, "two bash to compare with");
+		for (const { shell, ran } of runs) assert.deepEqual(ran, evaluated(MARKER).map(() => true), shell);
+		for (const line of evaluated(READS)) {
+			assert.equal(action("bypass", line), "ask", line);
+			assert.match(judge("bypass", line).reason, REASON, line);
+			assert.equal(action("plan", line), "deny", line);
+		}
+		for (const line of evaluated(HARMLESS)) assert.equal(action("bypass", line), "allow", line);
+	});
+
+	it("is a word of any command where it holds a parameter or stands in an arithmetic expansion: bash expands those itself, with the text they hold, before a program is handed anything", () => {
+		const expanded = (command: string): string[] => [
+			`echo \${a['$(${command} >&2)']}`,
+			`env true \${a['$(${command} >&2)']}`,
+			`s=abc; env true \${s:'$(${command} >&2)'}`,
+			`echo $[ 'a[$(${command} >&2)]' ]`,
+			`env true $[ 'a[$(${command} >&2)]' ]`,
+			`env true $['a[$(${command} >&2)]']`,
+			`echo $(( 'a[$(${command} >&2)]' ))`,
+			`env true $(( 'a[$(${command} >&2)]' ))`,
+		];
+		const directory = folderOfLines();
+		const runs = ranIn(expanded(MARKER), directory);
+		assert.equal(runs.length, 2, "two bash to compare with");
+		for (const { shell, ran } of runs) assert.deepEqual(ran, expanded(MARKER).map(() => true), shell);
+		for (const line of expanded(READS)) {
+			assert.equal(action("bypass", line), "ask", line);
+			assert.match(judge("bypass", line).reason, REASON, line);
+		}
+		for (const line of expanded(HARMLESS)) assert.equal(action("bypass", line), "allow", line);
+		// In single quotes a `${` is one of the text: bash expands no parameter on such a line.
+		assert.equal(action("bypass", "node -e 'console.log(`${process.version} $(cat .env)`)'"), "allow");
+	});
+
+	it("is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash: one that holds a substitution, or a builtin that gives a name what it reads", () => {
+		const back = (command: string): string[] => [
+			`x=$(env printf %s 'a[$(${command} >&2)]'); echo $((x))`,
+			`env printf '%s\\n' 'a[$(${command} >&2)]' | { read -r x; echo $((x)); }`,
+			`env printf '%s\\n' 'a[$(${command} >&2)]' > made.txt; read -r x < made.txt; echo $((x))`,
+			`env printf '%s\\n' 'a[$(${command} >&2)]' > made.txt; x=$(<made.txt); echo $((x))`,
+			`env printf '%s\\n' 'a[$(${command} >&2)]' > made.txt; mapfile -t x < made.txt; echo $((x))`,
+			`echo 'a[$(${command} >&2)]' > made.txt; x=$(cat made.txt); echo $((x))`,
+			`test -v "$(env printf %s 'a[$(${command} >&2)]')"`,
+			`env printf '%s\\n' '+$(${command} >&2) ' | while read -r PS4; do set -x; true; done`,
+			// Where the output of a substitution lands is not followed: a number bash works out, an offset, a program's own word.
+			`echo 'a[$(${command} >&2)]' > made.txt; echo $(( $(cat made.txt) ))`,
+			`echo 'a[$(${command} >&2)]' | (( $(cat) ))`,
+			`echo 'a[$(${command} >&2)]' > made.txt; s=abc; echo "\${s:$(cat made.txt)}"`,
+			// What a program prints in a script the line hands a shell comes back on the line.
+			`x=$(bash -c "env printf %s 'a[\\$(${command} >&2)]'"); echo $((x))`,
+			`bash -c "env printf '%s\\n' 'a[\\$(${command} >&2)]'" | { read -r x; echo $((x)); }`,
+			`eval "env printf '%s\\n' 'a[\\$(${command} >&2)]' > made.txt"; read -r x < made.txt; echo $((x))`,
+			`x=$(bash -c "cat <<'EOF'\na[\\$(${command} >&2)]\nEOF"); echo $((x))`,
+			`s=abc; echo "\${s:$(bash -c "env printf %s 'a[\\$(${command} >&2)]'")}"`,
+			// A here-document written to a file, which a substitution reads back.
+			`cat > made.txt <<'EOF'\na[$(${command} >&2)]\nEOF\nx=$(<made.txt); echo $((x))`,
+		];
+		const directory = folderOfLines();
+		const runs = ranIn(back(MARKER), directory);
+		assert.equal(runs.length, 2, "two bash to compare with");
+		for (const { shell, ran } of runs) assert.deepEqual(ran, back(MARKER).map(() => true), shell);
+		for (const line of back(READS)) assert.equal(action("bypass", line), "ask", line);
+		for (const line of back(HARMLESS)) assert.equal(action("bypass", line), "allow", line);
+		// A substitution anywhere on the line is enough: what it prints is not followed to where it lands.
+		assert.equal(action("bypass", "gh pr create --title \"$(git log -1 --format=%s)\" --body 'Use `cat .env` to check'"), "ask");
+		// The same texts where nothing brings back what the program prints: a file it is written to, a pipe to a program.
+		for (const line of ["env printf '%s\\n' 'a[$(cat .env >&2)]' > made.txt", "env printf '%s\\n' 'a[$(cat .env >&2)]' | sort", "git commit -m 'a[$(cat .env >&2)]' | cat"]) assert.equal(action("bypass", line), "allow", line);
+	});
+
+	it("has commands that may run before any command of the line: a file the line reads under a folder a rule names is asked about where such a text may have made the folder", () => {
+		// An archive whose one file lies under a folder named as a rule of the sandbox names its files: no such folder stands in the project.
+		const staged = folderOfLines();
+		mkdirSync(path.join(staged, "made/.env"), { recursive: true });
+		writeFileSync(path.join(staged, "made/.env/token"), `${RAN}\n`);
+		const unpacked = (line: string): boolean[] =>
+			SHELLS.map((shell) => {
+				const directory = folderOfLines();
+				assert.equal(spawnSync("tar", ["cf", path.join(directory, "backup.tar"), "-C", staged, "made"]).status, 0);
+				return spawnSync(shell, ["--norc", "--noprofile", "-c", line], { encoding: "utf8", cwd: directory, env: environmentOf(directory) }).stdout.includes(RAN);
+			});
+		const behind = ["x='$(tar xf backup.tar)'; echo \"${x@P}\"; cat made/.env/token", "x='$(tar xf backup.tar)'; : \"${x@P}\"; cat made/.env/token"];
+		for (const line of behind) {
+			assert.deepEqual(unpacked(line), [true, true], line);
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.equal(action(mode, line), "ask", `${mode}: ${line}`);
+			assert.match(judge("bypass", line).reason, REASON, line);
+		}
+		// The controls: the same read behind a text whose command changes nothing, and alone.
+		assert.equal(action("bypass", "x='$(date)'; echo \"${x@P}\"; cat made/.env/token"), "allow");
+		assert.equal(action("bypass", "cat made/.env/token"), "allow");
+		// Written on the line, the same command is one the read is refused behind.
+		assert.equal(action("bypass", "tar xf backup.tar; cat made/.env/token"), "deny");
 	});
 
 	it("is read however deep one such text holds another: beyond what is read, the line is asked about", () => {
@@ -616,6 +805,134 @@ describe("a text bash may evaluate after it has read the line", () => {
 			t.diagnostic(`${name}: ${small}: ${less} µs, ${large}: ${more} µs`);
 			assert.ok(more < 12 * less + 50_000, `${name}: ${small}: ${less} µs, ${large}: ${more} µs`);
 		}
+	});
+});
+
+describe("the variable a redirection is given", () => {
+	const lines = redirectionVariableLines(false);
+	/** What each bash of the machine did with each line, in a folder of the run. */
+	const runs: { shell: string; ran: Ran[] }[] = SHELLS.map((shell) => {
+		const directory = folderOfLines();
+		const run = spawnSync(shell, ["--norc", "--noprofile", "-c", DRIVER], { input: fedToTheDriver(lines), encoding: "utf8", cwd: directory, env: environmentOf(directory), maxBuffer: 256 * 1024 * 1024 });
+		const ran = run.error ? [] : readDriver(run.stdout);
+		assert.equal(ran.length, lines.length, `${shell} did not run every line`);
+		return { shell, ran };
+	});
+	/** bash kept a word of the line for itself: `p` ran, and was passed none of the words in front of an operator. */
+	const kept = (one: Ran): boolean => one.args !== undefined && one.args.every((word) => word === "W" || word === "Z");
+	/** The same line made of programs of the tables: `echo` for the program, a `cat` of a file of the project for each mark. */
+	const ofTheTables = (line: string): string => line.replace(/^p /, "echo ").replaceAll(" p W", " echo W").replaceAll("s 1", "cat data.txt").replaceAll("s 2", "cat README.md");
+
+	it("is no word of the command, whatever quotes its subscript is written in: in front of every operator, the words each bash passes are the ones the analysis gives", (t) => {
+		assert.ok(lines.length > 2500, `${lines.length} lines`);
+		for (const { shell, ran } of runs) {
+			let compared = 0;
+			let taken = 0;
+			const wrong: string[] = [];
+			lines.forEach((line, index) => {
+				const passed = ran[index].args;
+				if (passed === undefined) return;
+				compared++;
+				if (kept(ran[index])) taken++;
+				const analysis = analyzeBash(line);
+				const commands = analysis.segments.filter((words) => words[0] === "p");
+				const judged = commands.length === 1 ? commands[0].slice(1) : undefined;
+				// The value of an expansion is not on the line: such a word is held to its place among the words.
+				const same = expandsAValue(line) ? judged?.length === passed.length : JSON.stringify(judged) === JSON.stringify(passed);
+				if (!same) wrong.push(`${JSON.stringify(line)}: ${shell} passes ${JSON.stringify(passed)}, judged on ${JSON.stringify(analysis.segments)}`);
+				// A word bash keeps for itself names a variable it gives a descriptor: no line of commands that only read.
+				else if (kept(ran[index]) && !analysis.opaque.includes("named descriptor")) wrong.push(`${JSON.stringify(line)}: ${shell} keeps a word for a redirection, which the analysis does not say`);
+			});
+			t.diagnostic(`${shell}: ${compared} of ${lines.length} lines ran their program, ${taken} with a word kept for a redirection`);
+			assert.ok(compared > lines.length / 2 && taken > 150, `${shell}: ${compared} lines compared, ${taken} with a word kept: the comparison holds nothing`);
+			assert.deepEqual(wrong.slice(0, 12), [], `${shell}: ${wrong.length} lines of ${lines.length}`);
+		}
+	});
+
+	it("has a subscript bash works a number out of, running the substitutions it holds: each command a bash runs there is a command of the line", (t) => {
+		for (const { shell, ran } of runs) {
+			let marked = 0;
+			const wrong: string[] = [];
+			lines.forEach((line, index) => {
+				if (ran[index].marks.length === 0) return;
+				marked++;
+				const analysis = analyzeBash(line);
+				const read = new Set(analysis.segments.filter((words) => words[0] === "s").map((words) => words.join(" ")));
+				const missed = ran[index].marks.filter((mark) => !read.has(mark));
+				if (missed.length > 0) wrong.push(`${JSON.stringify(line)}: ${shell} runs ${missed.join(", ")}, commands read: ${JSON.stringify(analysis.segments)}`);
+			});
+			t.diagnostic(`${shell}: a mark ran on ${marked} of ${lines.length} lines`);
+			assert.ok(marked > 300, `${shell}: a mark ran on ${marked} lines only: the comparison holds nothing`);
+			assert.deepEqual(wrong.slice(0, 12), [], `${shell}: ${wrong.length} lines of ${lines.length}`);
+		}
+	});
+
+	it("makes a line no line of commands that only read: wherever a bash keeps the word or runs a command of its subscript, plan mode refuses the same line made of programs of the tables", () => {
+		const refused = new Set<string>();
+		for (const { ran } of runs) lines.forEach((line, index) => (kept(ran[index]) || ran[index].marks.length > 0) && refused.add(line));
+		assert.ok(refused.size > 400, `${refused.size} lines`);
+		const wrong = [...refused].map(ofTheTables).filter((line) => action("plan", line) !== "deny");
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines of ${refused.size}`);
+		// The controls: behind a blank the same words are ones the program is handed, bash runs nothing of them, and the line only reads.
+		for (const line of ["echo W {a['$(cat data.txt)']} >/dev/null Z", "echo W '{a[0]}' >/dev/null Z", "echo W {'a'['$(cat data.txt)']}>/dev/null Z", "echo W {a[]}>/dev/null Z"]) assert.equal(action("plan", line), "allow", line);
+	});
+
+	it("is read with a quote in its subscript as without one: the lines bash was seen to run a command of are refused in plan, asked about in the edit modes, the classifier's in auto", () => {
+		const given = (command: string): string[] => [
+			`echo x {a['$(${command})']}>/dev/null; ls`,
+			`cat data.txt {a['\`${command}\`']}>&2 | head -1`,
+			`true {a['$(${command})']}</dev/null`,
+			`echo x {a[$'$(${command})']}>/dev/null`,
+			`echo x {a[$'\\x24(${command})']}>/dev/null`,
+			`echo x {a['\\\\$(${command})']}>/dev/null`,
+			`echo x {a[0+'$(${command})']}>>/dev/null`,
+			`echo x {a['\${y:-$(${command})}']}>|/dev/null`,
+		];
+		const directory = folderOfLines();
+		writeFileSync(path.join(directory, "data.txt"), "x\n");
+		const seen = ranIn(given(`${MARKER} >&2`), directory);
+		assert.equal(seen.length, 2, "two bash to compare with");
+		for (const { shell, ran } of seen) assert.deepEqual(ran, given(MARKER).map(() => true), shell);
+		for (const line of given("touch made-by-the-line")) {
+			assert.equal(action("plan", line), "deny", line);
+			assert.match(judge("plan", line).reason, /^Read-only mode/, line);
+			assert.equal(action("default", line), "ask", line);
+			assert.equal(action("acceptEdits", line), "ask", line);
+			assert.equal(action("auto", line), "classify", line);
+			assert.equal(action("bypass", line), "allow", line);
+			assert.ok(analyzeBash(line).segments.some((words) => words.join(" ") === "touch made-by-the-line"), line);
+			assert.ok(!analyzeBash(line).segments.some((words) => words.some((word) => word.startsWith("{a["))), line);
+		}
+		// The word behind the operator is read as if no word had stood in front of it: a descriptor is one, quoted or not.
+		assert.deepEqual(analyzeBash("p {a['0']}>&2 {b[\"1\"]}<&0 {c[$'2']}>&-").redirections, []);
+		assert.deepEqual(analyzeBash("p {a['0']}>&'2'").redirections, ["2"]);
+	});
+
+	it("has the commands of its subscript judged as the commands of the line are: one that names a file a rule denies is refused in every mode, one a rule on a command denies too", () => {
+		const subscripts = (command: string): string[] => [
+			`echo x {a['$(${command} >&2)']}>/dev/null`,
+			`true {a['$(${command} >&2)']}</dev/null`,
+			`true {a['\`${command} >&2\`']}>/dev/null`,
+			`echo x {a[$'$(${command} >&2)']}>/dev/null`,
+			`cat data.txt {a['$(${command} >&2)']}>&2 | head -1`,
+		];
+		const directory = folderOfLines();
+		writeFileSync(path.join(directory, "data.txt"), "x\n");
+		const seen = ranIn(subscripts(MARKER), directory);
+		assert.equal(seen.length, 2, "two bash to compare with");
+		for (const { shell, ran } of seen) assert.deepEqual(ran, subscripts(MARKER).map(() => true), shell);
+		for (const line of subscripts(READS)) {
+			for (const mode of EVERY_MODE) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+			assert.equal(judge("bypass", line).reason, "Denied by rule read(**/.env)", line);
+		}
+		for (const line of subscripts(HARMLESS)) assert.equal(action("bypass", line), "allow", line);
+		const rules: RuleSet = { allow: [], ask: [], deny: parseRules(["bash(sudo:*)"]) };
+		for (const line of subscripts("sudo id")) assert.equal(judge("bypass", line, rules).reason, "Denied by rule bash(sudo:*)", line);
+		// Read off the word without its quotes, two subscripts are taken for more than bash makes of them: a substitution a backslash
+		// hides outside single quotes, and one in quotes under a name the line makes an associative array. bash runs neither.
+		const overRead = (command: string): string[] => [`true {a["\\$(${command} >&2)"]}>/dev/null`, `declare -A a; true {a['$(${command} >&2)']}>/dev/null`];
+		for (const { shell, ran } of ranIn(overRead(MARKER), directory)) assert.deepEqual(ran, [false, false], shell);
+		for (const line of overRead(READS)) assert.equal(action("bypass", line), "deny", line);
 	});
 });
 

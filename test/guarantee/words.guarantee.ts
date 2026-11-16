@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { analyzeBash } from "../../extensions/permissions/bash-analysis.ts";
+import { DRIVER as VARIABLE_DRIVER, expandsAValue, fedToTheDriver, type Ran as RanWithMarks, readDriver, redirectionVariableLines } from "../fixtures/redirection-variables.ts";
 import { canConfine, runProgramConfined } from "./confined.ts";
 import { nestedScripts, nestedSoup } from "./lines.ts";
 
@@ -122,6 +123,80 @@ describe("a command line around a redirection", { skip }, () => {
 			return passed !== undefined && /\{(?:x|x1|_|a\[0\])\}/.test(line) && !passed.some((word) => /^\{(?:x|x1|_|a\[0\])\}$/.test(word)) && !/["\\]|y\{|\}y/.test(line) && analyzeBash(line).opaque.length === 0;
 		});
 		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines`);
+	});
+});
+
+/**
+ * The variable a redirection is given: `{name}` and `{name[subscript]}` in front of every
+ * operator, with quotes of each kind around the whole word, around the name and inside the
+ * subscript, a substitution, backquotes, an arithmetic expression and a parameter in the
+ * subscript, glued to the operator and behind a blank, at each place of a command and in front
+ * of a here-document (`test/fixtures/redirection-variables.ts`). Each bash says which words the
+ * program was passed and which commands of a subscript it ran.
+ */
+describe("the variable a redirection is given", { skip }, () => {
+	const all = redirectionVariableLines(true);
+	// The bash the gate finds first, and the one a session starts.
+	const shells = ["bash", "/bin/bash"];
+	const ran: RanWithMarks[][] = shells.map((shell) => {
+		const run = runProgramConfined(shell, ["-c", `cd "$(mktemp -d)" || exit 1\n${VARIABLE_DRIVER}`], fedToTheDriver(all));
+		assert.equal(run.status, 0, run.output.slice(-2000));
+		const read = readDriver(run.output);
+		assert.equal(read.length, all.length, `${shell} did not run every line`);
+		return read;
+	});
+	/** bash kept a word of the line for itself: the program ran, and was passed none of the words in front of an operator. */
+	const kept = (one: RanWithMarks): boolean => one.args !== undefined && one.args.every((word) => word === "W" || word === "Z");
+
+	it("is generated in thousands, and each bash runs most of the lines, keeps a word of hundreds and runs a command of a subscript in hundreds", () => {
+		assert.ok(all.length > 8000, `${all.length} lines`);
+		for (const [index, lines] of ran.entries()) {
+			assert.ok(lines.filter((line) => line.args).length > all.length / 2, `${shells[index]} ran ${lines.filter((line) => line.args).length} lines`);
+			assert.ok(lines.filter(kept).length > 600, `${shells[index]} kept a word of ${lines.filter(kept).length} lines`);
+			assert.ok(lines.filter((line) => line.marks.length > 0).length > 1000, `${shells[index]} ran a command of a subscript in ${lines.filter((line) => line.marks.length > 0).length} lines`);
+		}
+	});
+
+	it("is no word a program is passed, whatever quotes its subscript is written in: the words are the ones each bash passes", () => {
+		const wrong: string[] = [];
+		all.forEach((line, index) => {
+			const analysis = analyzeBash(line);
+			const commands = analysis.segments.filter((words) => words[0] === "p");
+			const judged = commands.length === 1 ? commands[0].slice(1) : undefined;
+			for (const [shell, lines] of ran.entries()) {
+				const passed = lines[index].args;
+				if (passed === undefined) continue;
+				// The value of an expansion is not on the line: such a word is held to its place among the words.
+				const same = expandsAValue(line) ? judged?.length === passed.length : JSON.stringify(judged) === JSON.stringify(passed);
+				if (!same) wrong.push(`${JSON.stringify(line)}\n    ${shells[shell]} passes ${JSON.stringify(passed)}, judged on ${JSON.stringify(analysis.segments)}`);
+			}
+		});
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines of ${all.length}`);
+	});
+
+	it("has a subscript whose commands are commands of the line: every one a bash runs is a command for the analysis", () => {
+		const wrong: string[] = [];
+		all.forEach((line, index) => {
+			const analysis = analyzeBash(line);
+			const read = new Set(analysis.segments.filter((words) => words[0] === "s").map((words) => words.join(" ")));
+			for (const [shell, lines] of ran.entries()) {
+				const missed = lines[index].marks.filter((mark) => !read.has(mark));
+				if (missed.length > 0) wrong.push(`${JSON.stringify(line)}\n    ${shells[shell]} runs ${missed.join(", ")}; read as commands: ${JSON.stringify(analysis.segments)}`);
+			}
+		});
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines of ${all.length}`);
+	});
+
+	it("is not taken for harmless: a line a bash keeps a word of for a redirection, or runs a command of a subscript in, is no plain line", () => {
+		const wrong: string[] = [];
+		all.forEach((line, index) => {
+			const analysis = analyzeBash(line);
+			for (const [shell, lines] of ran.entries()) {
+				if (kept(lines[index]) && !analysis.opaque.includes("named descriptor")) wrong.push(`${JSON.stringify(line)}\n    ${shells[shell]} keeps a word for a redirection; opaque: ${JSON.stringify(analysis.opaque)}`);
+				else if (lines[index].marks.length > 0 && analysis.opaque.length === 0) wrong.push(`${JSON.stringify(line)}\n    ${shells[shell]} runs ${lines[index].marks.join(", ")}`);
+			}
+		});
+		assert.deepEqual(wrong.slice(0, 12), [], `${wrong.length} lines of ${all.length}`);
 	});
 });
 

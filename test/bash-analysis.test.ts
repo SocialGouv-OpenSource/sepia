@@ -367,6 +367,76 @@ describe("the order a line runs its commands in", () => {
 		assert.equal(mayStartBefore("a <<EOF\n$(h; k)\nEOF\nc", "c", "h"), false);
 	});
 
+	it("puts the commands in the subscript of the variable a redirection is given in front of the command, and takes them, the substitutions of the command and the command itself for ones that may each start before any other has ended", () => {
+		for (const [line, segments] of [
+			["a {v['$(h)']}>f", [["h"], ["a"]]],
+			["a {v['`h`']}>>f b", [["h"], ["a", "b"]]],
+			["{v[$'$(h)']}<f a", [["h"], ["a"]]],
+			["x; a $(w) {v['$(h)']}>f; y", [["x"], ["w"], ["h"], ["a", "$"], ["y"]]],
+			["a {v['$(h; k)']}>f", [["h"], ["k"], ["a"]]],
+			["a {v['$(h)']}>f {u['$(k)']}>g", [["h"], ["k"], ["a"]]],
+			// The redirection of a compound command is performed before its first command runs.
+			["x; { a; b; } {v['$(h)']}>f", [["x"], ["h"], ["{", "a"], ["b"]]],
+			["while a; do b; done {v['$(h)']}>f", [["h"], ["while", "a"], ["do", "b"], ["done"]]],
+			// A subscript that holds no substitution, and a backslash in front of the dollar: no command.
+			["a {v[1+1]}>f", [["a"]]],
+			["a {v['\\$(h)']}>f", [["a"]]],
+			// Written without a quote, the substitution is read where it stands, as one among the words of the command.
+			["a {v[$(h)]}>f", [["h"], ["a"]]],
+			["a {v[\"$(h)\"]}>f", [["h"], ["a"]]],
+		] as [string, string[][]][]) {
+			assert.deepEqual(analyzeBash(line).segments, segments, line);
+		}
+		// In which order bash performs the redirections of a command among its expansions is not followed.
+		const line = "x; a $(w) {v['$(h)']}>f >$(t) <<EOF; y\n$(d)\nEOF";
+		assert.deepEqual(analyzeBash(line).segments, [["x"], ["w"], ["t"], ["h"], ["d"], ["a", "$"], ["y"]]);
+		for (const other of ["w", "t", "d", "a", "h"]) {
+			assert.equal(mayStartBefore(line, other, "h"), true, `${other} before h`);
+			assert.equal(mayStartBefore(line, "h", other), true, `h before ${other}`);
+		}
+		// What is written in front of the command runs before them, and what is written behind it after.
+		assert.equal(mayStartBefore(line, "x", "h"), true);
+		assert.equal(mayStartBefore(line, "h", "x"), false);
+		assert.equal(mayStartBefore(line, "h", "y"), true);
+		assert.equal(mayStartBefore(line, "y", "h"), false);
+		assert.equal(mayStartBefore("{ a; b; } {v['$(h)']}>f; y", "b", "h"), true);
+		assert.equal(mayStartBefore("{ a; b; } {v['$(h)']}>f; y", "y", "h"), false);
+		// A command with no such subscript keeps its order.
+		assert.equal(mayStartBefore("a $(w) {v[1]}>f >$(t)", "t", "w"), false);
+	});
+
+	it("takes the commands of a text bash may evaluate late for ones that may start before any command of the line has ended, and that run behind every command of the line and of each other", () => {
+		const line = "x='$(late one; late two)'; first; echo \"${x@P}\"; last";
+		assert.deepEqual(withItsScripts(analyzeBash(line)).segments, [["x=$(late one; late two)"], ["first"], ["echo", "${x@P}"], ["last"]]);
+		const read = withItsScripts(analyzeBash(line), 0, true);
+		assert.deepEqual(read.segments, [["x=$(late one; late two)"], ["first"], ["echo", "${x@P}"], ["last"], ["late", "one"], ["late", "two"]]);
+		assert.deepEqual(read.mayNotRun, [false, false, false, false, true, true]);
+		const only = (marked: number): boolean[] => read.segments.map((_, index) => index === marked);
+		// Behind a command of the text: every command of the line, and both commands of the text.
+		assert.deepEqual(behindOneOf(read, only(4)), [true, true, true, true, true, true]);
+		assert.deepEqual(behindOneOf(read, only(5)), [true, true, true, true, true, true]);
+		// Behind a command of the line: what is written behind it, and the commands of the text.
+		assert.deepEqual(behindOneOf(read, only(1)), [false, false, true, true, true, true]);
+		assert.deepEqual(behindOneOf(read, only(3)), [false, false, false, false, true, true]);
+		// A text inside a script the line hands a shell is evaluated where that script runs: its commands stand so among the
+		// commands of the script, and the rest of the line is behind the command that hands the script over.
+		const handed = withItsScripts(analyzeBash("bash -c \"x='\\$(late one)'; first\"; last"), 0, true);
+		assert.deepEqual(handed.segments, [["bash", "-c", "x='$(late one)'; first"], ["last"], ["x=$(late one)"], ["first"], ["late", "one"]]);
+		assert.deepEqual(behindOneOf(handed, handed.segments.map((words) => words[0] === "late")), [false, false, true, true, true]);
+		assert.deepEqual(behindOneOf(handed, handed.segments.map((words) => words[0] === "bash")), [false, true, true, true, true]);
+		// The commands of a script the line hands a shell keep their place, beside a text that has none.
+		const mixed = withItsScripts(analyzeBash("x='$(late one)'; bash -c 'inner one'; last"), 0, true);
+		assert.deepEqual(mixed.segments, [["x=$(late one)"], ["bash", "-c", "inner one"], ["last"], ["inner", "one"], ["late", "one"]]);
+		assert.deepEqual(behindOneOf(mixed, mixed.segments.map((words) => words[0] === "inner")), [false, false, false, false, true]);
+		// A text inside another text is one of the line.
+		const nested = withItsScripts(analyzeBash("x=\"\\$(y='\\$(late two)'; late one)\"; first"), 0, true);
+		assert.deepEqual(nested.segments.filter((words) => words[0] === "late").map((words) => words.join(" ")).sort(), ["late one", "late two"]);
+		assert.deepEqual(behindOneOf(nested, nested.segments.map((words) => words.join(" ") === "late two")), nested.segments.map(() => true));
+		// A line with no such text keeps its order.
+		const plain = withItsScripts(analyzeBash("first; echo x; last"), 0, true);
+		assert.deepEqual(behindOneOf(plain, [false, true, false]), [false, false, true]);
+	});
+
 	it("takes a program that runs the command it is given more than once for behind itself, and leaves the rest of the line in its order", () => {
 		for (const program of [
 			"watch -n 1 a", "xargs a", "env watch a", "stdbuf -o0 watch -x a", "nice xargs -n 1 a", "/usr/bin/watch a", "busybox xargs a", "xargs cat a", "watch cat a",

@@ -791,8 +791,8 @@
 	{
 		"name": "digits in front of &> are a descriptor",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "hasWord && !wordQuoted && !operator.startsWith(\"&\") ? descriptorIn(word)",
-		"replace": "hasWord && !wordQuoted ? descriptorIn(word)",
+		"find": "hasWord && !operator.startsWith(\"&\") ? descriptorIn(wordShape)",
+		"replace": "hasWord ? descriptorIn(wordShape)",
 		"expect": "takes digits in front of &> for a command, as bash does"
 	},
 	{
@@ -1733,8 +1733,8 @@
 	{
 		"name": "a descriptor written with leading zeros is an argument",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tconst digits = word.replace(/^0+(?=[0-9])/, \"\");",
-		"replace": "\tconst digits = word;",
+		"find": "\tconst digits = shape.replace(/^0+(?=[0-9])/, \"\");",
+		"replace": "\tconst digits = shape;",
 		"expect": "gives a program the words bash passes it",
 		"tests": [
 			"test/guarantee/words.guarantee.ts"
@@ -1743,14 +1743,14 @@
 	{
 		"name": "a variable that is to receive a descriptor is passed as a word",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (DESCRIPTOR_VARIABLE.test(word)) return \"variable\";\n",
+		"find": "\tif (variableIn(shape)) return \"variable\";\n",
 		"replace": "",
 		"expect": "passes no word for a variable that is to receive a descriptor, and does not take the line for read-only"
 	},
 	{
 		"name": "a variable in front of a redirection is among the words judged",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (DESCRIPTOR_VARIABLE.test(word)) return \"variable\";\n",
+		"find": "\tif (variableIn(shape)) return \"variable\";\n",
 		"replace": "",
 		"expect": "gives a program the words bash passes it",
 		"tests": [
@@ -7592,7 +7592,7 @@
 		"name": "a here-document has a body where bash counts the parentheses of the text",
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "if (!counting()) heredocs.push(",
-		"replace": "heredocs.push(",
+		"replace": "if (true) heredocs.push(",
 		"expect": "finds the end of `$((` and of an arithmetic command as bash does",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -15537,8 +15537,8 @@
 	{
 		"name": "a text bash may evaluate late is a script of the line, refused on what it names",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tconst late = evaluated ? evaluatedLate(analysis, texts) : [];",
-		"replace": "\tconst late = evaluatedLate(analysis, texts);",
+		"find": "\tconst late = evaluated ? evaluatedLate(analysis, texts, line) : [];",
+		"replace": "\tconst late = evaluatedLate(analysis, texts, line);",
 		"expect": "is asked about in every mode where its commands name a file a rule denies, and refused in none but plan",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -15547,7 +15547,7 @@
 	{
 		"name": "a text bash may evaluate late is not looked for in a script the line hands a shell",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "read: withItsScripts(analyzeBash(text), depth + 1, evaluated) })),",
+		"find": "read: withItsScripts(analyzeBash(text), depth + 1, evaluated, line) })),",
 		"replace": "read: withItsScripts(analyzeBash(text), depth + 1) })),",
 		"expect": "is asked about in every mode where its commands name a file a rule denies, and refused in none but plan",
 		"tests": [
@@ -15557,7 +15557,7 @@
 	{
 		"name": "a text bash may evaluate late is not looked for in the commands of another one",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "read: withItsScripts(read, depth + 1, evaluated) })),",
+		"find": "read: withItsScripts(read, depth + 1, evaluated, line) })),",
 		"replace": "read: withItsScripts(read, depth + 1) })),",
 		"expect": "is read however deep one such text holds another: beyond what is read, the line is asked about",
 		"tests": [
@@ -15627,8 +15627,8 @@
 	{
 		"name": "what the line feeds a builtin that gives it a name is no text bash may evaluate late",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tlet kept = analysis.segments.some(readsItsInput);",
-		"replace": "\tlet kept = false;",
+		"find": "\t\tanalysis.segments.some(bindsItsInput) ||\n",
+		"replace": "",
 		"expect": "is every text bash is seen to run a command of: a prompt, a value it expands as one, a subscript, however the text is quoted and whichever builtin hands it over",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -15687,7 +15687,7 @@
 	{
 		"name": "what a substitution prints is kept by no command",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (inside.length > 0 && !(asNamed && handsItsWordsToAProgram(words))) kept = true;\n",
+		"find": "\t\tanalysis.segments.some((words, index) => analysis.substituted[index].length > 0 && !(named && handsItsWordsToAProgram(words))) ||\n",
 		"replace": "",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
@@ -15697,8 +15697,8 @@
 	{
 		"name": "every command keeps what a substitution prints",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (inside.length > 0 && !(asNamed && handsItsWordsToAProgram(words))) kept = true;",
-		"replace": "if (inside.length > 0) kept = true;",
+		"find": "analysis.substituted[index].length > 0 && !(named && handsItsWordsToAProgram(words))",
+		"replace": "analysis.substituted[index].length > 0",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -15707,7 +15707,7 @@
 	{
 		"name": "a function of the line is the program its name is, for what a substitution hands it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "!(asNamed && handsItsWordsToAProgram(words))",
+		"find": "!(named && handsItsWordsToAProgram(words))",
 		"replace": "!handsItsWordsToAProgram(words)",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
@@ -15717,7 +15717,7 @@
 	{
 		"name": "a builtin of bash is a program that keeps nothing of its words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": " && !BASH_BUILTINS.has(command)",
+		"find": " && !BASH_BUILTINS.has(name)",
 		"replace": "",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
@@ -15727,9 +15727,9 @@
 	{
 		"name": "a reserved word of bash is a program that keeps nothing of its words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": " && !BASH_RESERVED_WORDS.has(command)",
+		"find": " && !BASH_RESERVED_WORDS.has(name)",
 		"replace": "",
-		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
 		"tests": [
 			"test/late-texts.test.ts"
 		]
@@ -15737,7 +15737,7 @@
 	{
 		"name": "a word bash expands is the name of a program that keeps nothing of its words",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "PLAIN_NAME.test(command) && ",
+		"find": "PLAIN_NAME.test(name) && ",
 		"replace": "",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
@@ -15747,8 +15747,8 @@
 	{
 		"name": "an invocation of the tables keeps what a substitution hands it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\tif (runsNothingElse(words)) return true;\n\tconst [command] = words;",
-		"replace": "\tconst [command] = words;",
+		"find": "\tif (runsNothingElse(run)) return true;\n\tconst [name] = run;",
+		"replace": "\tconst [name] = run;",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -15757,7 +15757,7 @@
 	{
 		"name": "the text echo and printf make of their words is none bash may evaluate late",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (prints(words)) for (const text of printedBy(words)) if (holdsASubstitution(text)) expanded.add(text);\n",
+		"find": "\t\tif (!data && prints(words)) for (const text of printedBy(words)) if (holdsASubstitution(text)) expanded.add(text);\n",
 		"replace": "",
 		"expect": "is a here-document a substitution hands a command that is no program for certain, and the text echo and printf make of their words",
 		"tests": [
@@ -15917,7 +15917,7 @@
 	{
 		"name": "what the line feeds is no line for a variable that is run",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tif (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);\n",
+		"find": "\t\tif (inside.length > 0 || bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);\n",
 		"replace": "",
 		"expect": "is a line that may be run: asked about where it names a file a rule denies, and one bash is seen to run",
 		"tests": [
@@ -15927,7 +15927,7 @@
 	{
 		"name": "a here-document is a line for any builtin given the name of a variable that is run",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
+		"find": "if (inside.length > 0 || bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
 		"replace": "for (const text of analysis.embedded) run.add(text);",
 		"expect": "is no text a variable that is not run is given, nor a word that only reads as the name of one, nor what the line feeds another command",
 		"tests": [
@@ -15937,8 +15937,8 @@
 	{
 		"name": "a here-document is no line where a substitution gives a variable that is run its value",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
-		"replace": "if (readsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
+		"find": "if (inside.length > 0 || bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
+		"replace": "if (bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
 		"expect": "is a line that may be run: asked about where it names a file a rule denies, and one bash is seen to run",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -15947,7 +15947,7 @@
 	{
 		"name": "a here-document is no line for a builtin that gives a variable that is run what the line feeds it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "if (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
+		"find": "if (inside.length > 0 || bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);",
 		"replace": "if (inside.length > 0) for (const text of analysis.embedded) run.add(text);",
 		"expect": "is a line that may be run: asked about where it names a file a rule denies, and one bash is seen to run",
 		"tests": [
@@ -16007,7 +16007,7 @@
 	{
 		"name": "a line of programs of the tables alone is asked about for the texts it hands them",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (tablesOnly && !keepsAWordForARedirection(written)) return undefined;\n",
+		"find": "\tif (tablesOnly) return undefined;\n",
 		"replace": "",
 		"expect": "is not what a line of programs of the tables alone is given, nor the message git is told to write: no word of those is evaluated by bash",
 		"tests": [
@@ -16100,26 +16100,6 @@
 		"find": "const LONGEST_RUN_NAME = 17;",
 		"replace": "const LONGEST_RUN_NAME = 16;",
 		"expect": "is what a builtin gives a variable a program is known to run, as the command of a prompt",
-		"tests": [
-			"test/late-texts.test.ts"
-		]
-	},
-	{
-		"name": "a word bash keeps as the variable of a redirection is text to a program of the tables",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (tablesOnly && !keepsAWordForARedirection(written)) return undefined;",
-		"replace": "\tif (tablesOnly) return undefined;",
-		"expect": "is the subscript of the variable a redirection is given, which bash works a number out of and hands no program: a line of programs of the tables is asked about too",
-		"tests": [
-			"test/late-texts.test.ts"
-		]
-	},
-	{
-		"name": "the variable of a redirection is one only without a subscript in quotes",
-		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const VARIABLE_OF_A_REDIRECTION = /^\\{[A-Za-z_][A-Za-z0-9_]*\\[.*\\]\\}$/s;",
-		"replace": "const VARIABLE_OF_A_REDIRECTION = /^\\{[A-Za-z_][A-Za-z0-9_]*\\[[A-Za-z0-9_]*\\]\\}$/s;",
-		"expect": "is the subscript of the variable a redirection is given, which bash works a number out of and hands no program: a line of programs of the tables is asked about too",
 		"tests": [
 			"test/late-texts.test.ts"
 		]
@@ -17822,6 +17802,476 @@
 		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
 		"tests": [
 			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "a quote in its subscript makes the variable a redirection is given an argument",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const names = hasWord && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"replace": "const names = hasWord && !wordQuoted && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"expect": "is read with a quote in its subscript as without one",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a quote in the subscript of the variable a redirection is given leaves a line of programs of the tables read-only",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const names = hasWord && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"replace": "const names = hasWord && !wordQuoted && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"expect": "makes a line no line of commands that only read",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the variable a redirection is given is a word the program is passed where its subscript holds a quote",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const names = hasWord && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"replace": "const names = hasWord && !wordQuoted && !operator.startsWith(\"&\") ? descriptorIn(wordShape) : undefined;",
+		"expect": "is no word a program is passed, whatever quotes its subscript is written in",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "the name of the variable a redirection is given may be written in quotes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const VARIABLE_NAME = /^\\{[A-Za-z_][A-Za-z0-9_]*/;",
+		"replace": "const VARIABLE_NAME = /^\\{['A-Za-z_]['A-Za-z0-9_]*/;",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the brace that closes the variable a redirection is given may be written behind a backslash",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (name === undefined || !shape.endsWith(\"}\")) return false;",
+		"replace": "if (name === undefined) return false;",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "an empty subscript makes a variable a redirection is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return at === shape.length - 2 && at > name + 1;",
+		"replace": "return at === shape.length - 2;",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the subscript of the variable a redirection is given may end anywhere in the word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return at === shape.length - 2 && at > name + 1;",
+		"replace": "return at > name + 1;",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "what stands behind the name of the variable a redirection is given need not be a subscript",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (shape[name] !== \"[\") return false;\n",
+		"replace": "",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a character written behind a backslash is one of the shape of a word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\twordShape += unquoted ? char : QUOTED;\n",
+		"replace": "\t\twordShape += char;\n",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a quote that opens and what a substitution gives leave no mark in the shape of a word",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\twordShape += QUOTED;\n",
+		"replace": "",
+		"expect": "is no word of the command, whatever quotes its subscript is written in",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the subscript of the variable a redirection is given holds no command of the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed });\n",
+		"replace": "",
+		"expect": "has a subscript bash works a number out of, running the substitutions it holds",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a command bash runs in the subscript of the variable a redirection is given is none the analysis reads",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed });\n",
+		"replace": "",
+		"expect": "has a subscript whose commands are commands of the line",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "a variable given a redirection with a quoted subscript leaves the line plain",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (names === \"variable\") opaque.add(\"named descriptor\");\n",
+		"replace": "",
+		"expect": "is not taken for harmless: a line a bash keeps a word of for a redirection",
+		"tests": [
+			"test/guarantee/words.guarantee.ts"
+		]
+	},
+	{
+		"name": "the word behind the operator of a named descriptor keeps the quotes of the word in front of it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tforgetWord();\n\t\t\t} else {",
+		"replace": "\t\t\t\tword = \"\";\n\t\t\t\thasWord = false;\n\t\t\t} else {",
+		"expect": "is read with a quote in its subscript as without one",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a subscript run where they are written among the redirections of their command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (blocks.length > read) again.push([compound ?? inner[0] ?? segments.length, behind]);\n",
+		"replace": "",
+		"expect": "puts the commands in the subscript of the variable a redirection is given in front of the command",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a subscript may start before the substitutions of their command have ended, and not the other way",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "again.push([compound ?? inner[0] ?? segments.length, behind])",
+		"replace": "again.push([compound ?? segments.length, behind])",
+		"expect": "puts the commands in the subscript of the variable a redirection is given in front of the command",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the subscript of the redirection of a compound command is read behind its commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "take(text, { before: compound ?? segments.length, compound: compound !== undefined });",
+		"replace": "take(text, { before: segments.length, compound: false });",
+		"expect": "puts the commands in the subscript of the variable a redirection is given in front of the command",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a subscript run again with the command written behind theirs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const behind = segments.length + (words.length > 0 ? 1 : 0);",
+		"replace": "const behind = segments.length + 1;",
+		"expect": "puts the commands in the subscript of the variable a redirection is given in front of the command",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a word a program is handed is a text bash may evaluate",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if ((!data || at < command || expandedByBash(word)) && holdsASubstitution(word) && !messages.includes(word)) expanded.add(word);",
+		"replace": "if (holdsASubstitution(word) && !messages.includes(word)) expanded.add(word);",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the text echo and printf print is one bash may evaluate wherever it goes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (!data && prints(words))",
+		"replace": "if (prints(words))",
+		"expect": "is the text echo and printf print only where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the value of an assignment in front of a program is data",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(!data || at < command || expandedByBash(word))",
+		"replace": "(!data || expandedByBash(word))",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a parameter in a word a program is handed is expanded by nobody",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const expandedByBash = (word: string): boolean => expands && word.includes(\"${\");",
+		"replace": "const expandedByBash = (_word: string): boolean => false;",
+		"expect": "is a word of any command where it holds a parameter or stands in an arithmetic expansion",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a parameter written in single quotes is one bash expands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const expandedByBash = (word: string): boolean => expands && word.includes(\"${\");",
+		"replace": "const expandedByBash = (word: string): boolean => word.includes(\"${\");",
+		"expect": "is a word of any command where it holds a parameter or stands in an arithmetic expansion",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the words around an arithmetic expansion in brackets are data to a program",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const data = handsOn[index] && !comesBack && !holdsANumber(words);",
+		"replace": "const data = handsOn[index] && !comesBack;",
+		"expect": "is a word of any command where it holds a parameter or stands in an arithmetic expansion",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "what a program is handed is data whatever may come back to bash",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const data = handsOn[index] && !comesBack && !holdsANumber(words);",
+		"replace": "const data = handsOn[index] && !holdsANumber(words);",
+		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "what a program prints comes back to bash only where the line keeps it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "comesBack: outer?.comesBack === true || kept || substitutes",
+		"replace": "comesBack: outer?.comesBack === true || kept",
+		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a substitution that reads a file keeps nothing of what the line wrote there",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(analysis.inputs.length > 0 && substitutes)",
+		"replace": "false",
+		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a reserved word in front of a program makes its words bash's own",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tconst command = commandBehindReservedWords(words);\n\tconst start = command.findIndex((word) => !ASSIGNMENT.test(word));\n\treturn start >= 0 && keepsNoWord(command.slice(start));",
+		"replace": "\tconst command = words;\n\tconst start = command.findIndex((word) => !ASSIGNMENT.test(word));\n\treturn start >= 0 && keepsNoWord(command.slice(start));",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "an assignment in front of a program makes its words bash's own",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return start >= 0 && keepsNoWord(command.slice(start));",
+		"replace": "return start >= 0 && keepsNoWord(command);",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the header of a loop hands the words it binds a name to to a program",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return start >= 0 && keepsNoWord(command.slice(start));",
+		"replace": "return keepsNoWord(command.slice(start));",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "bash's command told to run a builtin hands its words to a program",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return handed !== undefined && keepsNoWord(run.slice(handed.at));",
+		"replace": "return handed !== undefined;",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "bash's command keeps the words of the program it is told to run",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"command\" || name === \"builtin\") {",
+		"replace": "\tif (name === \"builtin\") {",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "bash's builtin keeps the words of the echo it is told to run",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"command\" || name === \"builtin\") {",
+		"replace": "\tif (name === \"command\") {",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "bash's exec keeps the words of the program it is told to start",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"exec\") {\n\t\tconst [program] = behindExec(run);\n\t\treturn program !== undefined && PLAIN_NAME.test(program);\n\t}\n",
+		"replace": "",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "bash's exec starts a program for certain whatever word names it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return program !== undefined && PLAIN_NAME.test(program);",
+		"replace": "return program !== undefined;",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the name exec gives a program is the program it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (/^-[A-Za-z]*a$/.test(words[at])) at++;",
+		"replace": ";",
+		"expect": "is no word a program is handed for certain, alone or behind a reserved word",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "an option of exec is the program it starts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "for (; at < words.length && words[at].startsWith(\"-\"); at++)",
+		"replace": "for (; at < 0; at++)",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a text bash may evaluate late start behind every command of the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (index < lateFrom) order.beside[index] = Math.min(order.beside[index], lateFrom);\n\t\telse order.until[index] = Number.POSITIVE_INFINITY;",
+		"replace": "\t\tif (index >= lateFrom) order.until[index] = Number.POSITIVE_INFINITY;",
+		"expect": "takes the commands of a text bash may evaluate late for ones that may start before any command of the line has ended",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read is not behind what a text bash may evaluate late changes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (index < lateFrom) order.beside[index] = Math.min(order.beside[index], lateFrom);\n\t\telse order.until[index] = Number.POSITIVE_INFINITY;",
+		"replace": "\t\tif (index >= lateFrom) order.until[index] = Number.POSITIVE_INFINITY;",
+		"expect": "has commands that may run before any command of the line",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a text bash may evaluate late run once, in the order they are read in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\telse order.until[index] = Number.POSITIVE_INFINITY;",
+		"replace": "",
+		"expect": "takes the commands of a text bash may evaluate late for ones that may start before any command of the line has ended",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of a script a line hands a shell have no place in its order beside a late text",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const evaluatedFrom = all.length - late.length;",
+		"replace": "const evaluatedFrom = late.length > 0 ? 1 : all.length;",
+		"expect": "takes the commands of a text bash may evaluate late for ones that may start before any command of the line has ended",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a function of the line is the program its name is, for the words it is handed",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "(words) => named && handsItsWordsToAProgram(words)",
+		"replace": "(words) => handsItsWordsToAProgram(words)",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a function another text of the line defines is none where a script calls it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const named = outer?.named !== false && !analysis.definesFunction",
+		"replace": "const named = !analysis.definesFunction",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a line is read without its scripts for what holds for its texts",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "around(withItsScripts(analysis, depth))",
+		"replace": "around(analysis)",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a script a line hands a shell is read without what the line says of its commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "read: withItsScripts(analyzeBash(text), depth + 1, evaluated, line)",
+		"replace": "read: withItsScripts(analyzeBash(text), depth + 1, evaluated)",
+		"expect": "is a word of a command bash runs itself, and the value of an assignment in front of any command",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "what a program prints in a script a line hands a shell stays in that script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "comesBack: outer?.comesBack === true || kept || substitutes",
+		"replace": "comesBack: kept || substitutes",
+		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a script keeps nothing of what the line around it keeps",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\touter?.kept === true ||\n",
+		"replace": "",
+		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
+		"tests": [
+			"test/late-texts.test.ts"
 		]
 	}
 ]

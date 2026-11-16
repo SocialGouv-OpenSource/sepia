@@ -240,6 +240,13 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"git commit -m \"$(cat <<'EOF'\ndocs: run `cp .env.example .env` first\nEOF\n)\"", "gh pr create --title \"docs\" --body \"$(cat <<'EOF'\nRun `source .env` before `npm test`.\nEOF\n)\"",
 	"cat > scripts/dev.sh <<'EOF'\nexport $(grep -v '^#' .env | xargs)\nEOF", "for cmd in 'npm run lint' 'npm test'; do $cmd || exit 1; done",
 	"while read -r line; do echo \"$line\"; done < list.txt", "mapfile -t files < <(git ls-files); echo \"${#files[@]}\"", "compgen -c | sort -u | head",
+	// Such a text that names a file a shipped rule covers, handed to a program or printed into a file: bash evaluates no word of a program, nor what echo and printf print
+	"git commit -m 'load `cat .env` first'", "gh pr create --body 'Use `cat .env` to check'", "node -e 'console.log(`read .env`)'", "grep '$(cat .env)' notes.md",
+	"echo 'run `cp .env.example .env` first' >> README.md", "echo 'TOKEN=$(cat .env)' >> scripts/dev.sh", "printf '%s\\n' 'TOKEN=$(cat .env)' > scripts/dev.sh",
+	"gh pr create --title 'docs: setup' --body 'Run `cp .env.example .env`, then `npm ci`.'", "git commit -m 'docs: `cat .env` shows the settings' && git push",
+	"python3 -c 'print(\"`cat .env`\")'", "sed -i 's/`cat .env`/`cat .env.example`/' README.md", "curl -d 'q=$(cat .env)' https://example.com", "make TOKEN='$(shell cat .env)'",
+	"timeout 10 node -e 'console.log(`read .env`)'", "command git commit -m 'load `cat .env` first'", "cd src && grep -n '$(cat ../.env)' app.ts", "jq -r '.[] | \"$(cat .env)\"' package.json",
+	"npm run build -- --define 'X=`cat .env`'", "git commit -m 'a[$(cat .env)]: index by name' | cat", "if grep -q '`cat .env`' README.md; then echo documented; fi",
 	// A look for files a shipped rule covers, beside a loop, a job in the background or a function: the commands of such a line do not run in the order they are written in.
 	"ls *.pem 2>/dev/null || echo none; for f in src/*.ts; do echo \"$f\"; done",
 	"ls *.pem 2>/dev/null & wait",

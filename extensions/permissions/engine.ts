@@ -37,7 +37,6 @@ import {
 	conditionFiles,
 	directorySearch,
 	holdsTextsEvaluatedLate,
-	keepsAWordForARedirection,
 	isFileCommand,
 	isReadOnlyInvocation,
 	linkTargets,
@@ -1933,15 +1932,14 @@ const onAPath = (rule: Rule): boolean => rule.pattern !== undefined && (rule.too
  * analysis): the commands such a text holds, judged as the commands of the line are. They are
  * not certain to run: the line is asked about, and not refused. A line of programs of the
  * tables alone, each in an invocation this reads, is given its words as text, and bash
- * evaluates none of them: but a word it keeps as the variable of a redirection, whose
- * subscript it works a number out of. Deeper than a text inside a text is read, what the
- * innermost one names is not known: any rule on a path may cover it.
+ * evaluates none of them. Deeper than a text inside a text is read, what the innermost one
+ * names is not known: any rule on a path may cover it.
  */
 function evaluatedLateMayBeDenied(command: string, facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
 	const kept = LINE_READ.get(env);
 	const written = kept?.command === command ? kept.written : analyzeBash(command);
 	const tablesOnly = facts.plain && facts.segments.every((segment) => segment.readOnly || segment.searchesDirectory || segment.fileCommand);
-	if (tablesOnly && !keepsAWordForARedirection(written)) return undefined;
+	if (tablesOnly) return undefined;
 	const whole = kept?.command === command ? kept.whole : withItsScripts(written);
 	if (!holdsTextsEvaluatedLate(whole)) return undefined;
 	const evaluated = withItsScripts(written, 0, true);

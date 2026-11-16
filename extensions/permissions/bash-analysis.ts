@@ -106,18 +106,45 @@ const OPERATOR_CHARACTER = /[|&<>;()]/;
 
 /** The largest number bash takes for a file descriptor: more digits than that are an argument like any other. */
 const LARGEST_DESCRIPTOR = 2147483647;
-/** `{name}` or `{name[subscript]}`: the variable bash assigns the number of a descriptor it opens. */
-const DESCRIPTOR_VARIABLE = /^\{[A-Za-z_][A-Za-z0-9_]*(?:\[.*\])?\}$/;
+/**
+ * Stands in the shape of a word for each part of it that is written in quotes, behind a
+ * backslash or as a substitution: a character no word holds outside quotes.
+ */
+const QUOTED = "'";
+/** The name of a variable, behind the brace that opens the word a redirection is given it by. */
+const VARIABLE_NAME = /^\{[A-Za-z_][A-Za-z0-9_]*/;
 
 /**
- * What an unquoted word glued in front of a redirection operator is to bash, when it is not
- * an argument: the number of the descriptor the redirection applies to, or the variable that
- * is to receive one. In both cases the program is not passed the word.
+ * Whether a word glued in front of `<` or `>` is the variable bash assigns the number of a
+ * descriptor it opens: `{name}` or `{name[subscript]}`, read off the shape of the word as bash
+ * reads it off the word as written. The braces, the name and the brackets around the subscript
+ * are written without a quote. The subscript holds anything but nothing, quotes of each kind
+ * and substitutions included: the bracket that closes it, counted among the ones written
+ * without a quote, stands right in front of the brace.
  */
-function descriptorIn(word: string): "number" | "variable" | undefined {
-	if (DESCRIPTOR_VARIABLE.test(word)) return "variable";
-	if (!/^[0-9]+$/.test(word)) return undefined;
-	const digits = word.replace(/^0+(?=[0-9])/, "");
+function variableIn(shape: string): boolean {
+	const name = VARIABLE_NAME.exec(shape)?.[0].length;
+	if (name === undefined || !shape.endsWith("}")) return false;
+	if (name === shape.length - 1) return true;
+	if (shape[name] !== "[") return false;
+	let depth = 0;
+	for (let at = name; at < shape.length - 1; at++) {
+		if (shape[at] === "[") depth++;
+		else if (shape[at] === "]" && --depth === 0) return at === shape.length - 2 && at > name + 1;
+	}
+	return false;
+}
+
+/**
+ * What a word glued in front of a redirection operator is to bash, when it is not an argument:
+ * the number of the descriptor the redirection applies to, written without a quote, or the
+ * variable that is to receive one. In both cases the program is not passed the word. `shape`
+ * is the word with `QUOTED` in the place of each part that is not written plainly.
+ */
+function descriptorIn(shape: string): "number" | "variable" | undefined {
+	if (variableIn(shape)) return "variable";
+	if (!/^[0-9]+$/.test(shape)) return undefined;
+	const digits = shape.replace(/^0+(?=[0-9])/, "");
 	return digits.length <= 10 && Number(digits) <= LARGEST_DESCRIPTOR ? "number" : undefined;
 }
 
@@ -296,6 +323,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	let wordBrackets: number[] = [];
 	/** Part of the word was quoted or escaped: it is then text, never a file descriptor number. */
 	let wordQuoted = false;
+	/** The word as it is written: its characters outside quotes, and `QUOTED` for each part in quotes, behind a backslash or made by a substitution. */
+	let wordShape = "";
 	/** The word holds a substitution: what its commands print is a part of it that is not on the line. */
 	let wordSubstituted = false;
 	/** Last character appended to the word outside quotes, for tilde expansion after `=` or `:`. */
@@ -309,18 +338,28 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	let pending: string | undefined;
 	/** Here-documents opened on the current line; their bodies start after its newline. */
 	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean; before: number | undefined; compound: boolean }[] = [];
+	/**
+	 * The subscripts of the variables the redirections of the command being read are given
+	 * (`{name[subscript]}>file`), each as the word holds it without its quotes: bash works a
+	 * number out of each when it performs the redirection, and runs the substitutions it holds.
+	 * `closed` is the compound command the redirection stands behind, when it does. Without the
+	 * quotes, a substitution a backslash hides from bash outside single quotes reads as one it
+	 * runs; so does one in quotes under a name the line makes an associative array, whose
+	 * subscript bash keeps as text.
+	 */
+	let subscripts: { text: string; closed: number | undefined }[] = [];
 
 	/** What the command being read is left with while a list of commands inside it is read. */
 	const save = () => ({
 		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-		pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+		pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 		compounds, listStart, closed, coproc, defining, ending,
 	});
 	type Saved = ReturnType<typeof save>;
 	const restore = (saved: Saved): void => {
 		({
 			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-			pending, heredocs, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+			pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 			compounds, listStart, closed, coproc, defining, ending,
 		} = saved);
 	};
@@ -476,6 +515,20 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		opaque.add("redirection");
 		redirections.push(target);
 	};
+	/** The word being read is done with, taken for a word of the command or kept by bash for a redirection: nothing of it is left for the next one. */
+	const forgetWord = () => {
+		word = "";
+		hasWord = false;
+		wordHasGlob = false;
+		wordBrackets = [];
+		wordQuoted = false;
+		wordShape = "";
+		wordSubstituted = false;
+		wordTilde = false;
+		wordBrace = false;
+		wordBraceRead = 0;
+		previousUnquoted = "";
+	};
 	const endWord = () => {
 		if (!hasWord) return;
 		// A word that is a substitution and nothing else still stands where it stands: the command, an operand.
@@ -586,12 +639,28 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			if (!assigns && !conditional && !inANumber() && pattern) for (const one of made) mark(globWords, one);
 			if (conditional && !wordQuoted && word === "]]") conditional = false;
 		}
-		word = "";
-		hasWord = false;
-		wordHasGlob = false;
-		wordBrackets = [];
-		wordQuoted = false;
-		previousUnquoted = "";
+		forgetWord();
+	};
+	/**
+	 * The subscripts of the variables the redirections of the command that ends here are given.
+	 * bash works a number out of each when it performs the redirection: it expands the text as it
+	 * expands the body of a here-document, running the substitutions it holds, behind the
+	 * expansion of the words of the command and before the command runs. Their commands are
+	 * commands of the line, put in front of the command as the ones of such a body are. Where
+	 * such a redirection stands among the other redirections of its command is not followed:
+	 * the commands of a subscript, the ones inside the substitutions of the command, the ones of
+	 * its here-documents and the command itself, or the compound command the redirection stands
+	 * behind, may each start before any other of them has ended.
+	 */
+	const takeSubscripts = (): void => {
+		// The place behind the command: the one of its own segment, when it has words.
+		const behind = segments.length + (words.length > 0 ? 1 : 0);
+		for (const { text, closed: compound } of subscripts) {
+			const read = blocks.length;
+			take(text, { before: compound ?? segments.length, compound: compound !== undefined });
+			if (blocks.length > read) again.push([compound ?? inner[0] ?? segments.length, behind]);
+		}
+		subscripts = [];
 	};
 	const endSegment = (nextIsPiped: boolean) => {
 		endWord();
@@ -606,6 +675,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (inPatterns() && words.length > label) cases[cases.length - 1].stage = "body";
 		// A here-document read with a command is expanded right before that command runs: behind the substitutions among its words.
 		for (const one of heredocs) one.before ??= segments.length;
+		takeSubscripts();
 		if (words.length > 0) {
 			const runs = whenItRuns(words);
 			segments.push(words);
@@ -661,9 +731,17 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	};
 	const append = (char: string, unquoted: boolean) => {
 		word += char;
+		wordShape += unquoted ? char : QUOTED;
 		hasWord = true;
 		previousUnquoted = unquoted ? char : "";
 		if (!unquoted) wordQuoted = true;
+	};
+	/** A part of the word that adds no character to it here: a quote that opens, what a substitution or an arithmetic expansion gives. The word is one all the same, and none that is written plainly. */
+	const quotedPart = () => {
+		wordShape += QUOTED;
+		hasWord = true;
+		wordQuoted = true;
+		previousUnquoted = "";
 	};
 	/** A list of commands inside the command being read: that one is set aside until the list closes. */
 	const open = (kind: "substitution" | "backquote" | "process" | "array", escaped = false) => {
@@ -672,8 +750,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (kind === "substitution" || kind === "process") opened.list++;
 		restore({
 			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
-			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
-			wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
+			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], subscripts: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
+			wordShape: "", wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
 			compounds: [], listStart: segments.length, closed: undefined, coproc: undefined, defining: undefined, ending: [],
 		});
 	};
@@ -737,10 +815,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		for (const one of inside) inner.push(one);
 		// What the commands print is not on the line, and may be nothing: the word is what stands around
 		// the substitution. For `<(…)` bash hands the command the name of a descriptor.
-		hasWord = true;
-		wordQuoted = true;
+		quotedPart();
 		wordSubstituted = true;
-		previousUnquoted = "";
 		// With no command in it, `<(…)` leaves no word either.
 		if (frame.kind === "process" && inside.length > 0) for (const char of "/dev/fd/N") append(char, false);
 	};
@@ -926,9 +1002,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				quote = "$'";
 				ansi = [];
 				ansiEnded = false;
-				hasWord = true;
-				wordQuoted = true;
-				previousUnquoted = "";
+				quotedPart();
 				index++;
 				continue;
 			}
@@ -947,10 +1021,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				const number = closing >= 0 && command[closing + 1] === ")";
 				// Made of names, numbers and operators alone, the expression runs nothing: no word of it is one of the line.
 				if (number && ARITHMETIC.test(command.slice(index + 3, closing))) {
-					hasWord = true;
-					wordQuoted = true;
+					quotedPart();
 					wordSubstituted = true;
-					previousUnquoted = "";
 					index = closing + 1;
 					continue;
 				}
@@ -998,9 +1070,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		}
 		if (char === "'" || char === '"') {
 			quote = char;
-			hasWord = true;
-			wordQuoted = true;
-			previousUnquoted = "";
+			quotedPart();
 			continue;
 		}
 		if (char === " " || char === "\t") {
@@ -1060,19 +1130,13 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// `2>file`: what stands right before the operator may be the descriptor it applies
 			// to, and then bash passes no word for it. Not before `&>`, which takes none:
 			// `1&>file` runs a command named `1`.
-			const names = hasWord && !wordQuoted && !operator.startsWith("&") ? descriptorIn(word) : undefined;
+			const names = hasWord && !operator.startsWith("&") ? descriptorIn(wordShape) : undefined;
 			if (names !== undefined) {
-				// `{name}>file` opens a descriptor and assigns its number to the variable; a
-				// subscript in the name is evaluated. Nothing of that is read-only.
+				// `{name}>file` opens a descriptor and assigns its number to the variable. Nothing of that is read-only.
 				if (names === "variable") opaque.add("named descriptor");
-				word = "";
-				hasWord = false;
-				wordHasGlob = false;
-				wordBrackets = [];
-				wordTilde = false;
-				wordBrace = false;
-				wordBraceRead = 0;
-				previousUnquoted = "";
+				// `{name[subscript]}>file`: bash works a number out of the subscript, whatever quotes it is written in.
+				if (names === "variable" && word.includes("[")) subscripts.push({ text: word.slice(word.indexOf("[") + 1, -2), closed });
+				forgetWord();
 			} else {
 				endWord();
 			}
@@ -3114,16 +3178,44 @@ const withoutItsElement = (word: string): string => word.replace(/\[.*$/s, "");
 /** A word a program goes by: a name or a path, with nothing in it bash expands. */
 const PLAIN_NAME = /^[A-Za-z0-9_.+/@:%,-]+$/;
 
+/** The words behind bash's `exec` and its options (`-c`, `-l`, `-a NAME`): the program it is told to start, and what that one is handed. */
+function behindExec(words: readonly string[]): readonly string[] {
+	let at = 1;
+	// The name `-a` gives the program is the next word.
+	for (; at < words.length && words[at].startsWith("-"); at++) if (/^-[A-Za-z]*a$/.test(words[at])) at++;
+	return words.slice(at);
+}
+
 /**
- * Whether a command hands its words to a program and keeps none: an invocation of the tables
- * this reads, or a command whose first word is a plain name (no assignment, no variable, no
- * pattern) that is no builtin of bash and no reserved word. bash evaluates no word of such a
- * command after it has read the line.
+ * Whether a command hands its words to a program and keeps none: bash evaluates no word of
+ * such a command after it has read the line. Behind the reserved words and the assignments in
+ * front of it, that is an invocation of the tables this reads (`echo` and `printf` print
+ * their words; `printf -v`, which binds a name, is none), or a command whose word is a plain
+ * name (no variable, no pattern) that is no builtin of bash and no reserved word; and what
+ * bash's `command`, `builtin` and `exec` are told to run, read the same way: `exec` starts a
+ * file, whatever builtin goes by its name. A shell is such a program: a word it is handed
+ * that holds a command line is a script of the line, which `scriptsOf` reads.
  */
 function handsItsWordsToAProgram(words: readonly string[]): boolean {
-	if (runsNothingElse(words)) return true;
-	const [command] = words;
-	return command !== undefined && PLAIN_NAME.test(command) && !BASH_BUILTINS.has(command) && !BASH_RESERVED_WORDS.has(command);
+	const command = commandBehindReservedWords(words);
+	const start = command.findIndex((word) => !ASSIGNMENT.test(word));
+	return start >= 0 && keepsNoWord(command.slice(start));
+}
+
+/** Whether the words of a command, the word it goes by first, are an invocation of the tables or go to a program that is no word of bash's own: see `handsItsWordsToAProgram`. */
+function keepsNoWord(run: readonly string[]): boolean {
+	if (runsNothingElse(run)) return true;
+	const [name] = run;
+	if (name === "exec") {
+		const [program] = behindExec(run);
+		return program !== undefined && PLAIN_NAME.test(program);
+	}
+	if (name === "command" || name === "builtin") {
+		// The command they are told to run is one bash reads as any other.
+		const handed = lookedUpInTheStandardPath(run, 0);
+		return handed !== undefined && keepsNoWord(run.slice(handed.at));
+	}
+	return PLAIN_NAME.test(name) && !BASH_BUILTINS.has(name) && !BASH_RESERVED_WORDS.has(name);
 }
 
 /**
@@ -3163,6 +3255,34 @@ function runVariablesNamed(words: readonly string[], run: ReadonlySet<string>): 
 }
 
 /**
+ * What a line says of every command of it and of the texts it holds, which a text read by
+ * itself does not show: a script the line hands a shell, a text bash may evaluate late.
+ */
+interface Around {
+	/** Each command is the program its word names: nothing of the line defines a function or binds a name to another program. */
+	named: boolean;
+	/** Something keeps what it is fed: a builtin gives a name what it reads; a command that is no program for certain is given what a substitution prints; a substitution reads a file. */
+	kept: boolean;
+	/** What a program is handed or prints may come back to bash: something keeps what it is fed, or a substitution stands there, whose output is not followed to where it lands (a word of a program, a number bash works out, the target of a redirection). */
+	comesBack: boolean;
+}
+
+/** Whether a word of a command is the name of a builtin of bash that gives a name what the line feeds it: the command itself, or what it hands on. */
+const bindsItsInput = (words: readonly string[]): boolean => words.some((word) => BINDS_ITS_INPUT.has(word));
+
+/** What a text says of its commands, by itself or inside a line that says more (`outer`): what holds for the line holds for the text. */
+function around(analysis: BashAnalysis, outer?: Around): Around {
+	const named = outer?.named !== false && !analysis.definesFunction && !bindsNamesToPrograms(analysis);
+	const substitutes = analysis.opaque.includes("command substitution");
+	const kept =
+		outer?.kept === true ||
+		analysis.segments.some(bindsItsInput) ||
+		analysis.segments.some((words, index) => analysis.substituted[index].length > 0 && !(named && handsItsWordsToAProgram(words))) ||
+		(analysis.inputs.length > 0 && substitutes);
+	return { named, kept, comesBack: outer?.comesBack === true || kept || substitutes };
+}
+
+/**
  * The texts of a line that bash may evaluate after it has read the line, each read for the
  * commands it holds.
  *
@@ -3170,11 +3290,26 @@ function runVariablesNamed(words: readonly string[], run: ReadonlySet<string>): 
  * `$'…'`) still holds its `$(` and its backquotes. Handed back to bash as a prompt (`PS4`,
  * `${x@P}`) or as a value it works a number out of (a subscript, an operand of `-eq`, an
  * offset), it is expanded then, and the commands of its substitutions run. Which word of a
- * line makes bash do so is not listed. Every word that holds one is such a text, and every
- * value of an array and every target of a redirection; the text `echo` and `printf` make of
- * their words; a here-document or a here-string, where a builtin gives a name what the line
- * feeds it, or where a command that is no program for certain is given what a substitution
- * prints. It is read as bash reads the body of a here-document: only a substitution in it is
+ * line makes bash do so is not listed: such a text is every word that holds one where bash
+ * itself may come to evaluate it.
+ *
+ * That is the value of an assignment, alone or in front of any command; a word of a command
+ * bash runs itself (a builtin, a reserved word, a function or an alias of the line, a command
+ * word that is no plain name); every value of an array and every target of a redirection.
+ *
+ * A word a program is handed for certain (`handsItsWordsToAProgram`) is data to bash, and so
+ * is the text `echo` and `printf` print. Three things make such a word a text bash may
+ * evaluate all the same. It holds a parameter (`${name[subscript]}`) on a line where bash
+ * expands one: bash expands it, with the text it holds, before the program is handed
+ * anything. Its command holds `$[`: bash works a number out of every word up to the bracket
+ * that closes it. Or what the program prints may come back to bash: the line holds a
+ * substitution, or a builtin that gives a name what it reads.
+ *
+ * A here-document and a here-string are such texts where the line keeps what it feeds a
+ * command: where a builtin gives a name what it reads, where a command that is no program for
+ * certain is given what a substitution prints, or where a substitution reads a file.
+ *
+ * Each text is read as bash reads the body of a here-document: only a substitution in it is
  * a command, a quote in it hides none, a backslash in front of the dollar or the backquote
  * does.
  *
@@ -3187,27 +3322,35 @@ function runVariablesNamed(words: readonly string[], run: ReadonlySet<string>): 
  *
  * Not the message git is told to write, on a line that feeds nothing back to bash; not a text
  * the line hands a shell (`handed`), which is read as the line it is, its words in their turn.
+ * `outer` is what the line such a text stands in says of its commands.
  */
-function evaluatedLate(analysis: BashAnalysis, handed: ReadonlyMap<string, boolean>): BashAnalysis[] {
+function evaluatedLate(analysis: BashAnalysis, handed: ReadonlyMap<string, boolean>, outer?: Around): BashAnalysis[] {
 	const expanded = new Set<string>();
 	const run = new Set<string>();
 	const holdsASubstitution = (text: string): boolean => text.includes("$(") || text.includes("`");
-	const readsItsInput = (words: readonly string[]): boolean => words.some((word) => BINDS_ITS_INPUT.has(word));
 	const prints = (words: readonly string[]): boolean => words.some((word) => PRINTS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)));
-	// Each command is the program its word names: the line defines no function and binds no name to another program.
-	const asNamed = !analysis.definesFunction && !bindsNamesToPrograms(analysis);
+	const { named, kept, comesBack } = around(analysis, outer);
+	// The commands whose words a program is handed for certain: bash evaluates none of them by itself.
+	const handsOn = analysis.segments.map((words) => named && handsItsWordsToAProgram(words));
 	// What a command prints comes back to bash through a pipe or a substitution.
 	const feedsBack = analysis.piped.some(Boolean) || analysis.substituted.some((inside) => inside.length > 0);
 	const runOnTheLine = variablesRunOnTheLine(analysis);
 	const isRun = (name: string): boolean => RUN_BY_A_PROGRAM.test(name) || runOnTheLine.has(name);
-	let kept = analysis.segments.some(readsItsInput);
+	// A parameter bash expands in a word (`${name[subscript]}`) is expanded before any program is handed the word, with the text it holds.
+	// So is the number `$[…]` stands for, which bash works out of every word up to the bracket that closes it.
+	const expands = analysis.opaque.includes("variable expansion");
+	const expandedByBash = (word: string): boolean => expands && word.includes("${");
+	const holdsANumber = (words: readonly string[]): boolean => expands && words.some((word) => word.includes("$["));
 	for (const [index, words] of analysis.segments.entries()) {
 		const inside = analysis.substituted[index];
 		const messages = feedsBack ? [] : messagesGivenToGit(words);
-		for (const word of words) if (holdsASubstitution(word) && !messages.includes(word)) expanded.add(word);
-		if (prints(words)) for (const text of printedBy(words)) if (holdsASubstitution(text)) expanded.add(text);
-		// What a substitution prints is a word of a command bash itself may keep or evaluate.
-		if (inside.length > 0 && !(asNamed && handsItsWordsToAProgram(words))) kept = true;
+		// What a program is handed is data to bash, and so is what it prints, unless it may come back.
+		const data = handsOn[index] && !comesBack && !holdsANumber(words);
+		// An assignment in front of the command is one bash makes, whatever the command is: its value is no word the program is handed.
+		const behind = commandBehindReservedWords(words);
+		const command = words.length - behind.length + behind.findIndex((word) => !ASSIGNMENT.test(word));
+		for (const [at, word] of words.entries()) if ((!data || at < command || expandedByBash(word)) && holdsASubstitution(word) && !messages.includes(word)) expanded.add(word);
+		if (!data && prints(words)) for (const text of printedBy(words)) if (holdsASubstitution(text)) expanded.add(text);
 		const named = runVariablesNamed(words, runOnTheLine);
 		// What the builtin is given behind the name: the line its words make.
 		if (named.length > 0) run.add(words.slice(words.findIndex((word) => named.some((name) => withoutItsElement(word).endsWith(name))) + 1).join(" "));
@@ -3217,7 +3360,7 @@ function evaluatedLate(analysis: BashAnalysis, handed: ReadonlyMap<string, boole
 		const runsItsWords = inside.length > 0 && words.some((word) => RUNS_ITS_WORDS.has(word.slice(word.lastIndexOf("/") + 1)));
 		if (named.length === 0 && !assigned && !runsItsWords) continue;
 		for (const at of inside) for (const text of printedBy(analysis.segments[at])) run.add(text);
-		if (inside.length > 0 || readsItsInput(words)) for (const text of analysis.embedded) run.add(text);
+		if (inside.length > 0 || bindsItsInput(words)) for (const text of analysis.embedded) run.add(text);
 	}
 	for (const value of analysis.arrays.flat()) if (holdsASubstitution(value)) expanded.add(value);
 	// The target of a redirection is a word too, and a bash older than 5.3 expands the one behind `>&` a second time.
@@ -3228,18 +3371,6 @@ function evaluatedLate(analysis: BashAnalysis, handed: ReadonlyMap<string, boole
 		...[...expanded].filter((text) => !handed.has(text)).map((text) => analyze(text, true, 0)),
 		...[...run].filter((text) => text !== "" && !handed.has(text)).map((text) => analyzeBash(text)),
 	].filter(holdsACommand);
-}
-
-/**
- * A word bash reads as the variable of a redirection where it stands right in front of one,
- * with a subscript (`{name[subscript]}>file`), whatever quotes the subscript is written in:
- * bash works a number out of the subscript, and hands the command no such word.
- */
-const VARIABLE_OF_A_REDIRECTION = /^\{[A-Za-z_][A-Za-z0-9_]*\[.*\]\}$/s;
-
-/** Whether a word of a line reads as the variable of a redirection with a subscript, which bash keeps for itself. */
-export function keepsAWordForARedirection(analysis: BashAnalysis): boolean {
-	return analysis.segments.some((words) => words.some((word) => VARIABLE_OF_A_REDIRECTION.test(word)));
 }
 
 /**
@@ -3256,31 +3387,46 @@ export function holdsTextsEvaluatedLate(analysis: BashAnalysis): boolean {
  * inside a command line is read, the scripts are said to be unread. With `evaluated`, the
  * commands of the texts bash may evaluate after it has read the line stand among them too
  * (`evaluatedLate`), as commands that may not run: a line is asked about for what they name,
- * and is not refused on it.
+ * and is not refused on it. They have no place of their own in the order of the line: each
+ * may start before any command of the line has ended, and runs behind every one of them.
+ * `outer` is what the line a text stands in says of its commands (`Around`).
  */
-export function withItsScripts(analysis: BashAnalysis, depth = 0, evaluated = false): BashAnalysis {
+export function withItsScripts(analysis: BashAnalysis, depth = 0, evaluated = false, outer?: Around): BashAnalysis {
 	const texts = scriptsOf(analysis);
-	const late = evaluated ? evaluatedLate(analysis, texts) : [];
+	// What holds for a line holds for each text of it: a function one script defines is one another script may call, and what
+	// a program prints in a script may come back on the line. The line is read once with its scripts to say so.
+	const line = evaluated ? (outer ?? around(withItsScripts(analysis, depth))) : undefined;
+	const late = evaluated ? evaluatedLate(analysis, texts, line) : [];
 	if (texts.size === 0 && late.length === 0) return analysis;
 	if (depth >= MAX_DEPTH) return { ...analysis, unreadScripts: true };
 	const scripts = [
-		...[...texts].map(([text, certain]) => ({ certain, read: withItsScripts(analyzeBash(text), depth + 1, evaluated) })),
-		...late.map((read) => ({ certain: false, read: withItsScripts(read, depth + 1, evaluated) })),
+		...[...texts].map(([text, certain]) => ({ certain, read: withItsScripts(analyzeBash(text), depth + 1, evaluated, line) })),
+		...late.map((read) => ({ certain: false, read: withItsScripts(read, depth + 1, evaluated, line) })),
 	];
 	const all = [analysis, ...scripts.map((script) => script.read)];
 	// A segment is named by its place among the segments: the ones of a script stand behind the ones before it.
 	let before = 0;
 	const processes: number[] = [];
 	const order: Order = { until: [], beside: [] };
-	const substituted = all.flatMap((one) => {
+	// The texts bash may evaluate late stand behind the line and the scripts it hands a shell.
+	const evaluatedFrom = all.length - late.length;
+	let lateFrom = Number.POSITIVE_INFINITY;
+	const substituted = all.flatMap((one, which) => {
 		const offset = before;
 		before += one.segments.length;
+		if (which === evaluatedFrom) lateFrom = offset;
 		for (const at of one.processes) processes.push(at + offset);
 		// A script runs behind every command written before it; its commands keep how they stand among each other.
 		for (const at of one.order.until) order.until.push(at + offset);
 		for (const at of one.order.beside) order.beside.push(at + offset);
 		return one.substituted.map((those) => those.map((at) => at + offset));
 	});
+	// Which command of a line makes bash evaluate such a text is not listed: its commands may start before any command has
+	// ended, and each runs behind every command of the line and of the texts, itself included, until the line ends.
+	for (let index = 0; index < order.until.length; index++) {
+		if (index < lateFrom) order.beside[index] = Math.min(order.beside[index], lateFrom);
+		else order.until[index] = Number.POSITIVE_INFINITY;
+	}
 	return {
 		segments: all.flatMap((one) => one.segments),
 		piped: all.flatMap((one) => one.piped),
