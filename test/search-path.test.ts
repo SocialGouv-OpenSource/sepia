@@ -10,7 +10,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { readOnlyCommands, STARTED_BY_A_SCRIPT_OF_THE_TABLES, tableOptions, tableProgramNames } from "../extensions/permissions/bash-analysis.ts";
+import { ranByBashItself, readOnlyCommands, STARTED_BY_A_SCRIPT_OF_THE_TABLES, tableOptions, tableProgramNames } from "../extensions/permissions/bash-analysis.ts";
 import {
 	BASH_BUILTINS,
 	BASH_RESERVED_WORDS,
@@ -19,7 +19,6 @@ import {
 	programOnPath,
 	programsOfLine,
 	programsOfTool,
-	runsWithoutThePath,
 	searchPathOf,
 	shellEntries,
 	sourcedOnPath,
@@ -99,15 +98,10 @@ describe("the names bash runs without looking at the PATH", () => {
 			const kinds = new Map(answer(shell, `for name in ${tables.join(" ")}; do echo "$name $(type -t -- "$name")"; done`).lines.map((line) => line.split(" ") as [string, string | undefined]));
 			assert.equal(kinds.size, tables.length, shell);
 			const own = tables.filter((name) => kinds.get(name) === "builtin" || kinds.get(name) === "keyword");
-			assert.deepEqual(tables.filter(runsWithoutThePath), own, shell);
+			// The one reader of the two lists, with no builtin turned off: what the engine asks before it looks a name up.
+			assert.deepEqual(tables.filter((name) => ranByBashItself(name, new Set())), own, shell);
 			assert.ok(own.includes("echo") && own.includes("pwd") && !own.includes("cat"), `${shell}: ${own.join(" ")}`);
 		}
-	});
-
-	it("are also every word with a slash: bash runs the file it names", () => {
-		assert.equal(runsWithoutThePath("./cat"), true);
-		assert.equal(runsWithoutThePath("bin/cat"), true);
-		assert.equal(runsWithoutThePath("cat"), false);
 	});
 });
 

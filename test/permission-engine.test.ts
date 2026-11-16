@@ -682,6 +682,54 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 		for (const line of ["cat certs/*.pem & ls", "cat certs/*.pem; deploy", "cat certs/*.pem | deploy"]) assert.equal(action("bypass", bash(line), env, rules), "allow", line);
 	});
 
+	it("takes a pattern without a match for no file where the program of the tables that is handed it stands behind a reserved word, in a loop or a branch of a line that changes nothing", () => {
+		const { env } = projectAt("code/app");
+		for (const line of [
+			"for f in a b; do ls *.pem 2>/dev/null; done",
+			"for f in a b; do ls *.pem; done",
+			"if true; then cat certs/*.pem; fi",
+			"while false; do cat certs/*.pem; done",
+			"! ls certs/*.pem",
+			"{ ls certs/*.pem; }",
+		]) {
+			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
+		}
+		// Where a command of the loop may have made a file of that name, the pattern is the name it is written as.
+		for (const line of ["for f in a b; do ls *.pem 2>/dev/null; deploy; done", "if deploy; then cat certs/*.pem; fi"]) {
+			assert.deepEqual(decide("bypass", bash(line), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*.pem)" }, line);
+		}
+	});
+
+	it("is asked about under a rule that asks as under one that denies, where a word only reads as a path under a folder a command of the line may make, with the reason that is true of it", () => {
+		const { env } = projectAt("code/app");
+		const asking = ruleSet({ ask: ["read(**/vault)", "edit(**/generated)"] });
+		const DOUBT = "reads as a path under a folder that is not there, which a command of the line may make";
+		for (const mode of ["default", "acceptEdits", "auto"] as const) {
+			// A file a program of the tables is handed matches the rule: a path for certain.
+			assert.deepEqual(decide(mode, bash("tar xf backup.tar; cat d/vault/key.txt"), {}, asking, env), { action: "ask", reason: "Matches ask rule read(**/vault)" }, mode);
+			assert.deepEqual(decide(mode, bash("mkdir -p src/generated/types"), {}, asking, env), { action: "ask", reason: "Matches ask rule edit(**/generated)" }, mode);
+			// The text of a script is not known to be one.
+			assert.deepEqual(decide(mode, bash("npm test && sed -n '/vault/p' Dockerfile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule read(**/vault) asks about: /vault/p ${DOUBT}` }, mode);
+			assert.deepEqual(decide(mode, bash("perl -pi -e 's/generated/built/g' Makefile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule edit(**/generated) asks about: s/generated/built/g ${DOUBT}` }, mode);
+		}
+		// In plan mode such a line is refused as any line that may write is, and in bypass nothing is asked for a rule that asks.
+		for (const line of ["npm test && sed -n '/vault/p' Dockerfile", "perl -pi -e 's/generated/built/g' Makefile"]) {
+			assert.equal(action("plan", bash(line), env, asking), "deny", line);
+			assert.equal(action("bypass", bash(line), env, asking), "allow", line);
+		}
+		// Without a command that may change the files in front, the text of the script names no folder: the classifier's in auto.
+		assert.equal(action("auto", bash("sed -n '/vault/p' Dockerfile"), env, asking), "classify");
+	});
+
+	it("is asked about for a text bash may evaluate late that holds such a word behind a command that may change the files", () => {
+		const { env } = projectAt("code/app");
+		const line = "PS4='$(npm test; sed -n /.env/p Dockerfile)'; set -x; true";
+		assert.deepEqual(decide("bypass", bash(line), {}, rules, env), {
+			action: "ask",
+			reason: "May reach a file that rule read(**/.env) denies: a text of the line holds a command that bash runs once it evaluates that text",
+		});
+	});
+
 	it("is seen by a shell line where it asks, as where it denies: the files the line names are tried against it", () => {
 		const { env } = projectAt("code/app", { "greffons/plugin.js": "x\n", "notes/a.txt": "x\n", "payload.js": "x\n" });
 		const asking = ruleSet({ ask: ["edit(greffons/**)", "read(notes/**)"] });
@@ -739,9 +787,21 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 	it("counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it", () => {
 		const { env } = projectAt("code/app");
 		const onWriting = ruleSet({ deny: ["edit(**/secret)"] });
-		// A program that writes where it is told makes the folders on the way.
-		for (const line of ["mkdir -p gen/secret/sub", "install -D README.md gen/secret/out.txt", "mkdir -p gen/secret/sub && cp README.md gen/secret/sub/out.txt", "mkdir -p gen/secret/sub; echo x > gen/secret/sub/out.txt"]) {
+		// A program of the tables that writes where it is told makes the folders on the way, and so does a redirection.
+		for (const line of ["mkdir -p gen/secret/sub", "touch gen/secret/out.txt", "mkdir -p gen/secret/sub && cp README.md gen/secret/sub/out.txt", "mkdir -p gen/secret/sub; echo x > gen/secret/sub/out.txt", "install -D README.md gen/x > gen/secret/log"]) {
 			for (const mode of MODES) assert.equal(action(mode, bash(line), env, onWriting), "deny", `${mode}: ${line}`);
+		}
+		// A program this does not know may write where its word leads, and may be handed a text that only reads as a path: the line is asked about, in bypass too.
+		for (const [line, word] of [
+			["install -D README.md gen/secret/out.txt", "gen/secret/out.txt"],
+			["perl -pi -e 's/secret/public/g' Makefile", "s/secret/public/g"],
+			["tsc --outFile gen/secret/app.js", "gen/secret/app.js"],
+			["args=(-e 's/secret/public/g'); perl -pi \"${args[@]}\" Makefile", "s/secret/public/g"],
+		]) {
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) {
+				assert.deepEqual(decide(mode, bash(line), {}, onWriting, env), { action: "ask", reason: `May reach a file that rule edit(**/secret) denies: ${word} reads as a path under a folder that is not there, which a command of the line may make` }, `${mode}: ${line}`);
+			}
+			assert.equal(action("plan", bash(line), env, onWriting), "deny", `plan: ${line}`);
 		}
 		// Beside that folder, the same lines are the project's own.
 		for (const line of ["mkdir -p gen/public/sub", "install -D README.md gen/public/out.txt"]) assert.equal(action("bypass", bash(line), env, onWriting), "allow", line);
@@ -2917,8 +2977,11 @@ describe("the commands of a line that may change the files", () => {
 			assert.equal(action("bypass", bash(line), env, rules), "allow", line);
 			refused(line, started);
 		}
-		// The limits that stay: a command that may write, written in front, and the loop that makes the folder a read is written in front of.
-		assert.deepEqual(decide("bypass", bash("npm test && sed -n '/.env/p' Dockerfile"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/.env)" });
+		// Behind a command that may write, the text of a script that reads as a path is asked about; a file a program of the tables is handed is refused, and so in the loop that makes the folder a read is written in front of.
+		assert.deepEqual(decide("bypass", bash("npm test && sed -n '/.env/p' Dockerfile"), {}, rules, env), {
+			action: "ask",
+			reason: "May reach a file that rule read(**/.env) denies: /.env/p reads as a path under a folder that is not there, which a command of the line may make",
+		});
 		assert.deepEqual(decide("bypass", bash("until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
 		assert.deepEqual(decide("bypass", bash("for f in a b; do tar xf backup.tar; done; cat d/kubeconfigs/prod.yaml"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
 	});

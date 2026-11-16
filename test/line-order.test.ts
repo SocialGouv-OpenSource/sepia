@@ -10,7 +10,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { decide, type EngineEnv } from "../extensions/permissions/engine.ts";
+import { decide, type EngineEnv, type Mode, MODES } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 
 /** The rules of `config/permissions.json`, with the deny on pi's own credentials that every session has. */
@@ -49,7 +49,10 @@ function projectWithAFolderOfThePath(): EngineEnv {
 	return { cwd: project, home: path.join(root, "home"), ruleBase: project, workspaceRoots: [project], readableRoots: [], protectedPaths: ["**/.git/**"], searchPath: { entries: [path.join(project, "later/bin"), machine] } } as EngineEnv;
 }
 
-const answer = (mode: "bypass" | "auto", line: string, rules: RuleSet, env: EngineEnv) => decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env);
+/** What is said of a word that is not known to name a file, and that a rule covers only by a folder a command of the line may make. */
+const UNDER_A_FOLDER_TO_MAKE = (word: string): string => `${word} reads as a path under a folder that is not there, which a command of the line may make`;
+
+const answer = (mode: Mode, line: string, rules: RuleSet, env: EngineEnv) => decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env);
 
 describe("a read behind a command that makes the folder a rule names", () => {
 	const env = ordinaryProject();
@@ -128,6 +131,7 @@ describe("a line that reads where nothing that may change the files runs before 
 			`${READ}; for f in a.txt b.txt; do wc -l "$f"; done`,
 			`${READ}; while read -r line; do echo "$line"; done < list.txt`,
 			`${READ} &`,
+			`${READ} & wait`,
 			`${READ}; npm run dev &`,
 			`${READ}; cat <<EOF\nbuilt on $(date)\nEOF`,
 			`${READ}; git ls-files '*.ts' | xargs wc -l`,
@@ -140,7 +144,7 @@ describe("a line that reads where nothing that may change the files runs before 
 		}
 	});
 
-	it("is refused where a command that may change the files may run before the read: written before it, in the loop it runs again in, beside the job it is", () => {
+	it("is asked about in bypass, and not refused, where a command that may change the files may run before the read: written before it, in the loop it runs again in, beside the job it is", () => {
 		for (const line of [
 			`npm test && ${READ}`,
 			`for f in a.txt b.txt; do ${READ}; npm test; done`,
@@ -150,8 +154,110 @@ describe("a line that reads where nothing that may change the files runs before 
 			`log() { ${READ}; }; log; npm test`,
 		]) {
 			const decision = answer("bypass", line, rules, env);
-			assert.deepEqual([decision.action, decision.reason], ["deny", "Denied by rule read(**/.env)"], line);
+			assert.deepEqual([decision.action, decision.reason], ["ask", `May reach a file that rule read(**/.env) denies: ${UNDER_A_FOLDER_TO_MAKE("/.env/p")}`], line);
 		}
+	});
+});
+
+describe("a word that reads as a path under a folder a rule names, which is not there and which a command of the line may make", () => {
+	const env = ordinaryProject();
+	const rules = installedRules();
+	const asked = (line: string, rule: string, word: string): void => {
+		for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) {
+			const decision = answer(mode, line, rules, env);
+			assert.deepEqual([decision.action, decision.reason], ["ask", `May reach a file that rule ${rule} denies: ${UNDER_A_FOLDER_TO_MAKE(word)}`], `${mode}: ${line}`);
+		}
+		assert.equal(answer("plan", line, rules, env).action, "deny", `plan: ${line}`);
+	};
+	const refused = (line: string, rule: string): void => {
+		for (const mode of MODES) {
+			const decision = answer(mode, line, rules, env);
+			assert.deepEqual([decision.action, decision.reason], ["deny", `Denied by rule ${rule}`], `${mode}: ${line}`);
+		}
+	};
+
+	it("is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know: the script of a sed, the line a watch is given", () => {
+		asked("find . -name Dockerfile -exec sed -n '/.env/p' {} \\;", "read(**/.env)", "/.env/p");
+		asked("git ls-files '*.yml' | xargs sed -n '/.env/p'", "read(**/.env)", "/.env/p");
+		asked("watch -n 5 \"grep -c '/.env/' Dockerfile\"", "read(**/.env)", "grep -c '/.env/' Dockerfile");
+		asked("timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build", "read(**/.env)", "/.env/p");
+		asked("npm test && sed -n '/.env/p' Dockerfile", "read(**/.env)", "/.env/p");
+		asked("npm test && awk '/.env/ {print FILENAME}' Dockerfile", "read(**/.env)", "/.env/ {print FILENAME}");
+		// A program that may open the file it is given, and that the tables do not describe: the word may be a path, and nothing says it is one.
+		asked("tar xf backup.tar; less d/kubeconfigs/prod.yaml", "read(**/*kubeconfig*)", "d/kubeconfigs/prod.yaml");
+		// A value put in the environment of such a program.
+		asked("npm test && API_PATH=/.env/p node server.js", "read(**/.env)", "/.env/p");
+		// What a program that takes its arguments from its input hands a program this does not know.
+		asked("npm test; echo /.env/p | xargs sed -n", "read(**/.env)", "/.env/p");
+	});
+
+	it("is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens: a path for certain", () => {
+		const RULE = "read(**/*kubeconfig*)";
+		const FILE = "d/kubeconfigs/prod.yaml";
+		for (const line of [
+			`tar xf backup.tar; cat ${FILE}`,
+			`until cat ${FILE}; do tar xf backup.tar; done`,
+			`tar xf backup.tar; head -n 3 ${FILE}`,
+			`tar xf backup.tar; grep -n token ${FILE}`,
+			// Behind a program that runs what follows it, and in what a find is told to run.
+			`tar xf backup.tar; timeout 5 cat ${FILE}`,
+			`tar xf backup.tar; env LC_ALL=C nice cat ${FILE}`,
+			`find . -maxdepth 0 -exec tar xf backup.tar \\; -exec cat ${FILE} \\;`,
+			`tar xf backup.tar; find . -maxdepth 0 -exec env cat ${FILE} \\;`,
+			// One find that runs the read first, in a grammar this reads up to the `;` that ends it; and what find found in a word of the read.
+			`find . -maxdepth 0 -exec wc -l ${FILE} \\; -exec tar xf backup.tar \\;`,
+			"find d -maxdepth 0 -exec wc -l {}/kubeconfigs/prod.yaml \\; -exec tar xf backup.tar \\;",
+			// More names of the tables on one segment than are each read: every word is then an operand.
+			`tar xf backup.tar; nice ${"wc --zzz ".repeat(16)}cat ${FILE}`,
+			// More words than a rule on a command names a command by.
+			`tar xf backup.tar; cat a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 ${FILE}`,
+			`tar xf backup.tar; timeout 5 cat a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 ${FILE}`,
+			// What a program of the tables is handed from its input.
+			`tar xf backup.tar; echo ${FILE} | xargs cat`,
+			// The operands of a copy, a move and a link, the program itself or behind another.
+			`tar xf backup.tar; cp ${FILE} copy.yaml`,
+			`tar xf backup.tar; env cp ${FILE} copy.yaml`,
+			`tar xf backup.tar; mv -b ${FILE} moved.yaml`,
+			`tar xf backup.tar; ln -s ${FILE} shown`,
+			// What bash itself opens or goes to: a redirection, a script it reads, a file it tests, a directory, a pattern it expands.
+			`tar xf backup.tar; cat < ${FILE}`,
+			`tar xf backup.tar; source d/kubeconfigs/env.sh`,
+			`tar xf backup.tar; test -f ${FILE} && echo yes`,
+			`tar xf backup.tar; [[ -f ${FILE} ]] && echo yes`,
+			`tar xf backup.tar; cd d/kubeconfigs/sub && ls`,
+			"tar xf backup.tar; ls d/kubeconfigs/*",
+			"tar xf backup.tar; less d/kubeconfigs/*",
+		]) {
+			refused(line, RULE);
+		}
+	});
+
+	it("is refused in every mode, whatever the program, where the folder is there", () => {
+		const there = ordinaryProject();
+		mkdirSync(path.join(there.cwd, "conf/.env"), { recursive: true });
+		for (const line of ["sed -n 'conf/.env/p' Dockerfile", "npm test && sed -n 'conf/.env/p' Dockerfile", "find . -name Dockerfile -exec sed -n 'conf/.env/p' {} \\;"]) {
+			for (const mode of MODES) {
+				const decision = answer(mode, line, rules, there);
+				assert.deepEqual([decision.action, decision.reason], ["deny", "Denied by rule read(**/.env)"], `${mode}: ${line}`);
+			}
+		}
+		// Beside that folder the same word is the script of a sed again.
+		assert.equal(answer("bypass", "sed -n 'docs/.env/p' Dockerfile", rules, there).action, "allow");
+	});
+
+	it("says which call may make the folder: a command of the line, or another call decided with this one", () => {
+		const together: EngineEnv = { ...env, foldersMayAppear: true };
+		const decision = answer("bypass", "sed -n '/.env/p' Dockerfile", rules, together);
+		assert.deepEqual([decision.action, decision.reason], ["ask", "May reach a file that rule read(**/.env) denies: /.env/p reads as a path under a folder that is not there, which another call decided with this one may make"]);
+		// An operand of a program of the tables is a path for certain there too, and so is a pattern bash expands among the values of an array.
+		assert.deepEqual(answer("bypass", "cat d/kubeconfigs/prod.yaml", rules, together), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
+		assert.deepEqual(answer("bypass", "files=(d/kubeconfigs/sub/*.yaml); wc -l a.txt", rules, together), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
+		// A value bash expands no pattern in is handed to a program this does not read.
+		assert.deepEqual(answer("bypass", "files=(d/kubeconfigs/prod.yaml); wc -l a.txt", rules, together), {
+			action: "ask",
+			reason: "May reach a file that rule read(**/*kubeconfig*) denies: d/kubeconfigs/prod.yaml reads as a path under a folder that is not there, which another call decided with this one may make",
+		});
+		assert.equal(answer("bypass", "sed -n '/.env/p' Dockerfile", rules, env).action, "allow");
 	});
 });
 
@@ -188,5 +294,77 @@ describe("a link made where a command of the line takes a folder of the PATH awa
 		}
 		// A program told to wait is no job. An ln behind a program is asked about whatever the order (which operand it writes is not told there): the control is a link made by ln itself.
 		leftToTheClassifier("ln -sT stash later; setsid -w rm -rf later");
+	});
+});
+
+describe("a move, a copy or a link that a find is told to run", () => {
+	const env = projectWithAFolderOfThePath();
+	const asked = (line: string): void => {
+		const decision = answer("auto", line, NO_RULES, env);
+		assert.equal(decision.action, "ask", line);
+		assert.match(String(decision.reason), /^May put another folder in the place of one the session starts programs from/, line);
+	};
+	const leftToTheClassifier = (line: string): void => assert.equal(answer("auto", line, NO_RULES, env).action, "classify", line);
+
+	it("is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found", () => {
+		for (const line of [
+			"find . -maxdepth 0 -exec rm -rf later \\; -exec ln -sT stash later \\;",
+			"find later -maxdepth 0 -exec rm -rf {} \\; -exec ln -sT stash {} \\;",
+			"find later -maxdepth 0 -exec mv {} old \\;",
+			"find . -maxdepth 0 -exec cp -r stash/bin later \\;",
+			// What find found, in each place a command takes it.
+			"find later -maxdepth 0 -exec cp -r stash/bin {} \\;",
+			"find later -maxdepth 0 -exec mv -t old {} +",
+			"find later -maxdepth 0 -execdir mv {} old \\;",
+			"find later -maxdepth 0 -ok mv {} old \\;",
+			// The find behind a program that runs it, and the command behind one that find runs.
+			"env find later -maxdepth 0 -exec mv {} old \\;",
+			"find later -maxdepth 0 -exec env mv {} old \\;",
+			"timeout 5 find later -maxdepth 0 -exec ln -sT stash {}.new \\; -exec mv -T {}.new {} \\;",
+			// Which operand a copy or a link behind a find writes is not told: the one it is handed first may be the one written, or the link.
+			"find later -maxdepth 0 -exec cp -r {} copy \\;",
+			"find later -maxdepth 0 -exec ln -s {} shown \\;",
+			// Two commands of one find, the second one read as the first is.
+			"find later -maxdepth 0 -exec echo {} \\; -exec mv {} old \\;",
+			// What find found lies at its starting point or below: from a folder above the one of the PATH, find may hand the command that one.
+			"find . -name bin -exec mv {} old \\;",
+		]) {
+			asked(line);
+		}
+	});
+
+	it("is left to the classifier where what find found is no folder the session keeps, and where find runs no move, copy or link", () => {
+		for (const line of ["find stash -maxdepth 0 -exec mv {} old \\;", "find stash -name npm -exec cp {} copy \\;", "find later -maxdepth 0 -exec echo {} \\;", "find . -name '*.log' -exec rm {} \\;"]) leftToTheClassifier(line);
+	});
+
+	it("is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place: the same command written without find is refused", () => {
+		const rules: RuleSet = { allow: [], ask: [], deny: parseRules(["read(later/bin/npm)"]) };
+		const refused = (line: string): void => assert.deepEqual(answer("bypass", line, rules, env), { action: "deny", reason: "Denied by rule read(later/bin/npm)" }, line);
+		const DOUBT = `May reach a file that rule read(later/bin/npm) denies: find is told to move, copy or link what reads as ${env.cwd}/later with its starting point in the place of {}, a folder above the files of the rule`;
+		for (const line of ["mv later old", "env mv later old", "cp -r later copy", "ln -s later shown"]) refused(line);
+		// The folder written out among the words of what find runs is an operand like any other.
+		for (const line of ["find . -maxdepth 0 -exec mv later old \\;", "find stash -maxdepth 0 -exec ln -s later shown \\;"]) refused(line);
+		for (const line of [
+			"find later -maxdepth 0 -exec mv {} old \\;",
+			"find later -maxdepth 0 -exec cp -r {} copy \\;",
+			"find later -maxdepth 0 -exec ln -s {} shown \\;",
+			"find later -maxdepth 0 -exec echo {} \\; -exec mv {} old \\;",
+			"env find later -maxdepth 0 -exec mv {} old \\;",
+			// What find finds below its starting point may have nothing to do with the rule: the line is one the user decides.
+			"find later -name '*.bak' -exec mv {} {}.old \\;",
+		]) {
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.deepEqual(answer(mode, line, rules, env), { action: "ask", reason: DOUBT }, `${mode}: ${line}`);
+			assert.equal(answer("plan", line, rules, env).action, "deny", `plan: ${line}`);
+		}
+		// A rule that asks says the same of such a line.
+		const asking: RuleSet = { allow: [], ask: parseRules(["read(stash/bin/npm)"]), deny: [] };
+		assert.deepEqual(answer("default", "find stash -maxdepth 0 -exec mv {} old \\;", asking, env), {
+			action: "ask",
+			reason: `May reach a file that rule read(stash/bin/npm) asks about: find is told to move, copy or link what reads as ${env.cwd}/stash with its starting point in the place of {}, a folder above the files of the rule`,
+		});
+		// Beside that folder, and where find runs a program that moves nothing, the line runs.
+		for (const line of ["find stash -maxdepth 0 -exec mv {} old \\;", "find later -maxdepth 0 -exec echo {} \\;"]) assert.equal(answer("bypass", line, rules, env).action, "allow", line);
+		// A word `find` that is no command of the line is told to run nothing.
+		assert.equal(answer("bypass", "echo find later -maxdepth 0 -exec mv {} old \\;", rules, env).action, "allow");
 	});
 });

@@ -60,6 +60,10 @@ function ordinaryProject(): EngineEnv {
 	} as EngineEnv;
 }
 
+/** The reason of the lines that are asked about in every mode but plan, and refused in none of them. */
+const ASKED_NOT_REFUSED =
+	"asked about, not refused: the text of a script reads as a path under a folder named .env, which a shipped rule covers, which is not there and which a command of the line may make before the program this does not know is handed that text";
+
 /** The lines of the corpus that are asked about or refused in bypass, each under the reason that holds for it. */
 const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 	"names a file a shipped rule hides (.env, the kube configuration, what ~/.ssh holds): naming it is refused, whatever the command": [
@@ -93,6 +97,13 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 	],
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
+	[ASKED_NOT_REFUSED]: [
+		"npm test && sed -n '/.env/p' Dockerfile",
+		"find . -name Dockerfile -exec sed -n '/.env/p' {} \\;",
+		"git ls-files '*.yml' | xargs sed -n '/.env/p'",
+		"watch -n 5 \"grep -c '/.env/' Dockerfile\"",
+		"timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build",
+	],
 	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [
 		"shopt -s globstar; ls src/**/*.ts",
 		'shopt -s nullglob; for f in *.md; do echo "$f"; done',
@@ -117,6 +128,17 @@ describe("the lines people and agents write every day", () => {
 	it("are refused outright in no other mode than plan, but the same ones", () => {
 		const refused = EVERYDAY_LINES.filter((line) => !excused.has(line) && (["default", "acceptEdits", "auto"] as const).some((mode) => judged(mode, line).action === "deny"));
 		assert.deepEqual(refused, []);
+	});
+
+	it("asks about the ones whose text only reads as a path under a folder to be made, in bypass as in the other modes, with a reason that names the text, and refuses them in plan mode alone", () => {
+		for (const line of NOT_UNASKED[ASKED_NOT_REFUSED]) {
+			for (const mode of ["bypass", "default", "acceptEdits", "auto"] as const) {
+				const decision = judged(mode, line);
+				assert.equal(decision.action, "ask", `${mode}: ${line}`);
+				assert.match(String(decision.reason), /^May reach a file that rule read\(\*\*\/\.env\) denies: .*\/\.env\/.* reads as a path under a folder that is not there, which a command of the line may make$/, `${mode}: ${line}`);
+			}
+			assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", `plan: ${line}`);
+		}
 	});
 
 	it("names only lines of the corpus that are still held back", () => {

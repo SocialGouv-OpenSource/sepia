@@ -13,8 +13,8 @@
  *   7. allow rules
  *   8. built-in defaults   by kind of tool and by mode
  *
- * A shell line that may run what a deny rule names, without that being certain, goes to the
- * user in every mode, bypass included.
+ * A shell line that may run what a deny rule names, or may reach a file one names, without
+ * that being certain, goes to the user in every mode, bypass included.
  *
  * "classify" is the auto-mode answer for a call that no rule or default settles: a model
  * judges it against what the user asked for.
@@ -50,6 +50,7 @@ import {
 	possibleCommands,
 	programOf,
 	ranByBashItself,
+	runByFind,
 	runsNothingElse,
 	runsNothingThatWrites,
 	scriptSegments,
@@ -78,6 +79,7 @@ import {
 	READ_TOOLS,
 	type Rule,
 	type RuleSet,
+	type Target,
 	type ToolCall,
 	targetLocation,
 	WRITE_TOOLS,
@@ -180,10 +182,12 @@ interface SegmentFacts {
 	/** A recognised content search that descends into a directory. */
 	searchesDirectory: boolean;
 	fileCommand: boolean;
-	/** Every argument that may name a file, as the shell and the kernel resolve it. */
-	paths: Location[];
+	/** Every argument that may name a file, as the shell and the kernel resolve it: one that is not known to name any says so (`Target.supposed`). */
+	paths: Target[];
 	/** For mv and cp: what is moved or copied, and where to. */
 	transfer: { sources: Location[]; destination: Location[] } | undefined;
+	/** What the moves, the copies and the links a find of the segment is told to run take from or link to, with what find found in the place of `{}`: see `BashFacts.takenByFind`. */
+	takenByFind: Location[];
 	/** The arguments that name a place relative to the directory the command runs in. */
 	relative: string[];
 	/** A program of the workspace the command starts, or may start, under a name of the line: see `startedInTheWorkspace`. */
@@ -211,8 +215,15 @@ interface BashFacts {
 	relativePatterns: string[];
 	/** What the line moves or copies, and where to. */
 	transfers: { sources: Location[]; destination: Location[] }[];
-	/** Every location the line names. */
-	paths: Location[];
+	/**
+	 * What the moves, the copies and the links a find of the line is told to run take from or
+	 * link to, read off their words with each starting point of the find in the place of `{}`.
+	 * What find hands such a command is an entry it found at that place or below: it may be the
+	 * folder itself, and it may be a file that has nothing to do with it.
+	 */
+	takenByFind: Location[];
+	/** Every location the line names: one read from a word that is not known to name a file says so (`Target.supposed`). */
+	paths: Target[];
 	readOnly: boolean;
 	fileCommandsOnly: boolean;
 	/** Read-only but for a content search over a directory. */
@@ -1256,6 +1267,66 @@ function linkOfOneOperand(link: Transfer | undefined, directories: readonly stri
 	return directories.flatMap((directory) => alone.map((operand) => entryAt(shellPath(`./${path.basename(operand)}`, directory, home))));
 }
 
+/**
+ * The commands a find a segment starts is told to run, each with what find found in the place
+ * of `{}` (`runByFind`): the find `commandForms` reads them from, the command of the segment
+ * or the first one behind a program that runs another. A find inside a script the segment
+ * hands on is one of that script, which is a line of its own.
+ */
+function toldToFind(words: readonly string[]): string[][] {
+	if (!commandForms(words).some((form) => form[0] === "find")) return [];
+	const at = words.findIndex((word) => /(?:^|\/)find$/.test(word));
+	return at < 0 ? [] : runByFind(words, at);
+}
+
+/** As many names of the tables in one segment as are each read for what the program so named is handed: beyond, every word of the segment is taken for an operand of one. */
+const MOST_TABLE_PROGRAMS_READ = 16;
+
+/** The builtins by which bash goes to the directory it is given. */
+const GOES_TO_A_DIRECTORY = new Set(["cd", "pushd"]);
+
+/**
+ * The words of a segment that name a file for certain, because a program whose invocation
+ * this reads is handed them as operands: a program of the tables in an invocation that only
+ * reads, a file command of an edit mode, and bash itself told to go to a directory. Such a
+ * program may stand anywhere among the words: behind a reserved word or an assignment, behind
+ * a program that runs what follows it, in a command a find is told to run, which is handed
+ * what find found in the place of `{}`. `reads` says that the segment holds a program of the
+ * tables so invoked: what it is handed from its input is an operand too. Any other word that
+ * may name a file is one of a program this does not know, or of an invocation it does not
+ * read. Undefined where the segment holds more such names than are read: every word then
+ * counts as an operand.
+ */
+function handedAsOperands(words: readonly string[]): { operands: ReadonlySet<string>; reads: boolean } | undefined {
+	const operands = new Set<string>();
+	let left = MOST_TABLE_PROGRAMS_READ;
+	/** Whether a command holds a program of the tables in an invocation this reads: undefined once more names stand on the segment than are read. */
+	const read = (command: readonly string[]): boolean | undefined => {
+		let reads = false;
+		for (let at = 0; at < command.length; at++) {
+			const name = command[at].slice(command[at].lastIndexOf("/") + 1);
+			const goes = GOES_TO_A_DIRECTORY.has(name);
+			if (!goes && !namesATableProgram(name)) continue;
+			if (left <= 0) return undefined;
+			left--;
+			const invocation = [name, ...command.slice(at + 1)];
+			const ofTheTables = isReadOnlyInvocation(invocation) || isFileCommand(invocation);
+			reads ||= ofTheTables;
+			if (ofTheTables || goes) for (const operand of pathArguments(invocation)) operands.add(operand);
+			if (name !== "find") continue;
+			// Where a command the find is told to run is of the tables, a word that holds `{}` is an operand of it, as it is written and with what find found in its place.
+			const told = runByFind(command, at).map(read);
+			if (told.includes(undefined)) return undefined;
+			if (!told.includes(true)) continue;
+			reads = true;
+			for (const word of command.slice(at + 1)) if (word.includes("{}")) operands.add(word);
+		}
+		return reads;
+	};
+	const reads = read(words);
+	return reads === undefined ? undefined : { operands, reads };
+}
+
 /** The mv or cp a segment runs, as the program is given it: its name and the words behind it. */
 function transferCommand(words: readonly string[]): string[] | undefined {
 	if (!commandForms(words).some((form) => form[0] === "mv" || form[0] === "cp")) return undefined;
@@ -1279,6 +1350,36 @@ function transferOf(transfer: Transfer | undefined, everywhere: (args: readonly 
 	if (operands.length < 2) return undefined;
 	const all = everywhere(operands);
 	return { sources: roles === undefined ? all : everywhere(roles.sources), destination: all };
+}
+
+/**
+ * The places a copy, a move and a link of one command may put something else at. `transfer`
+ * is what the copy or the move takes from and writes to (`transferOf`), `fileCommand` whether
+ * the command is one of the grammar of the file commands, `behind` whether it may run behind a
+ * command that changes the files.
+ */
+function putsSomethingElseAt(
+	moved: Transfer | undefined,
+	link: Transfer | undefined,
+	transfer: SegmentFacts["transfer"],
+	fileCommand: boolean,
+	behind: boolean,
+	directories: Directories,
+	env: EngineEnv,
+): Location[] {
+	// Looked for where the command may take a place away or write over what stands there, which is where they are read.
+	const entries = transfer !== undefined && (!fileCommand || behind || moved?.program === "mv") ? transferEntries(moved, directories.known, env.home) : { sources: [], destination: [] };
+	// What a move takes away is gone from its place, and a link stands where it is made: a folder there, or above, is another one afterwards.
+	// A move or a copy the grammar of the file commands does not read may write at the place it is given, whatever stands there;
+	// so may one behind a command that may have taken away the folder standing there, which the destination then is not put into.
+	// A copy puts nothing in the place of what it copies from: where the one operand it writes is told, that one alone counts;
+	// where it is not, each operand may be the one written.
+	// Each of them counts as the entry it is too: a link moved, or written over, is the link, by whichever name the line gives it.
+	return [
+		...(transfer !== undefined && moved?.program === "mv" ? [...transfer.sources, ...entries.sources] : []),
+		...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),
+		...linkPlaces(link, directories.known, env.home, behind),
+	];
 }
 
 /** Words as entries of the folders they stand in, from each directory a command may run in. */
@@ -1726,12 +1827,13 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const behind = behindAChange(index);
 		// A program of the table that only reads opens what it is given and matches nothing by
 		// itself: a pattern without a match names no file for it, unless a command it may run
-		// behind may have made one. git matches a pattern over its own files.
-		const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);
+		// behind may have made one. git matches a pattern over its own files. The program is the
+		// command of the segment, behind the reserved words bash reads in front of it.
+		const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(commandBehindReservedWords(words)) && !words.some(isGit);
 		const handed = handedTo[index];
 		// A command this one may run behind may have made a folder, or a link to one, by the time this
 		// one runs: for a rule on a name, a folder above a path then counts whether it is there or not.
-		const byThen = (places: Location[]): Location[] => (behind ? places.map((place) => ({ ...place, makesFolders: true })) : places);
+		const byThen = (places: Target[]): Target[] => (behind ? places.map((place) => ({ ...place, makesFolders: true })) : places);
 		// What a copy told to follow links takes besides what its words name, and where the text of a link `ln` makes leads from the folder of the link.
 		const followed = reachedByAFollowingCopy(judged, directories.known, env.home, walked);
 		if (followed.unknown) unlistedTree = true;
@@ -1752,7 +1854,34 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
 		const linked = linkTargetPlaces(link, directories.known, env.home);
 		const opensWhatItNames = local === undefined && asNamed && !words.some(isGit) && isReadOnlyInvocation(words) && listedNow !== undefined && isReadOnlyInvocation(listedNow) && !namesMayChange;
-		const namedPlaces = everywhere(named, isPattern, !opensOnlyWhatItIsGiven);
+		// What a find of the segment is told to run is a command of its own, handed what find found in the place of `{}`: its copy,
+		// its move and its link are read as those behind a program are, their roles not told. What find found is the entry at its
+		// starting point or one below it: that place counts as one the command may take from, link to or put something else at,
+		// which is asked about and never refused; the files of the tree below it are not listed, here as for any other command
+		// find hands what it found.
+		const told = toldToFind(judged).map((ran) => {
+			const movedByFind = transferRead(ran, ran, isPattern, false, false);
+			const linkByFind = transferRead(ran, ran, isPattern, true, false);
+			const transferByFind = transferOf(movedByFind, everywhere);
+			return {
+				// Each operand of the copy or the move, and what a link is made to.
+				taken: [...(transferByFind?.sources ?? []), ...linkTargetPlaces(linkByFind, directories.known, env.home)],
+				replaces: putsSomethingElseAt(movedByFind, linkByFind, transferByFind, false, behind, directories, env),
+			};
+		});
+		// A word is known to name a file where a program whose invocation this reads is handed it as an operand (`handedAsOperands`),
+		// where it is an operand of the copy, the move or the link of the segment, where bash itself opens it (a script it sources, a
+		// file it tests, a folder of a PATH set in front of the command) or expands it as a pattern, and between `[[` and `]]`. Any
+		// other word is taken for a path because it may be one, and says so: the script of a `sed`, an operand of a program this does
+		// not know, a value put in its environment.
+		const operands = analysis.conditions[index] ? undefined : handedAsOperands(judged);
+		const openedByBash = new Set(wordsOnlyRead(commandBehindReservedWords(judged)));
+		const transferred = new Set([...(moved?.operands ?? []), ...(link?.operands ?? [])]);
+		const namesAFile = (word: string): boolean => operands === undefined || operands.operands.has(word) || transferred.has(word) || openedByBash.has(word) || isPattern(word);
+		const supposedAt = (word: string, places: Location[]): Target[] => (namesAFile(word) ? places : places.map((place) => ({ ...place, supposed: word })));
+		const namedPlaces = named.flatMap((word) => supposedAt(word, everywhere([word], isPattern, !opensOnlyWhatItIsGiven)));
+		// What the segment is handed from its input is an operand of the program of the tables it runs, where it runs one in an invocation this reads.
+		const handedPlaces = handed.flatMap((word) => (operands === undefined || operands.reads ? everywhere([word], () => false) : supposedAt(word, everywhere([word], () => false))));
 		const copied = copyTargets(moved, fileCommand, env);
 		// A copy and a link write one of the places their words name, and read every other one: what is
 		// copied from, the text a link is made to hold. Which one is written is the one reading of the
@@ -1763,9 +1892,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const writtenByACopy = itself && moved?.program === "cp" && moved.told && onlyReadsWhatItCopies(run) ? moved.roles?.destination : undefined;
 		const madeByALink = itself && link?.told === true && linkTargets(link) !== undefined ? link.roles?.destination : undefined;
 		const writtenTo = writtenByACopy ?? madeByALink;
-		// Looked for where the command may take a place away or write over what stands there, which is where they are read.
-		const entries = transfer !== undefined && (!fileCommand || behind || moved?.program === "mv") ? transferEntries(moved, directories.known, env.home) : { sources: [], destination: [] };
-		const namedAndRead = (): Location[] => {
+		const namedAndRead = (): Target[] => {
 			const written = everywhere([writtenTo as string], () => false);
 			return namedPlaces.filter((place) => !written.some((other) => other.lexical === place.lexical && other.physical === place.physical));
 		};
@@ -1775,8 +1902,18 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			readOnly,
 			searchesDirectory: known && descends,
 			fileCommand,
-			paths: byThen([...namedPlaces, ...copied.written, ...copied.taken, ...everywhere(handed, () => false), ...everywhere(namesOfDownloads(judged), () => false), ...followed.places, ...linked, ...linkOfOneOperand(link, directories.known, env.home)]),
+			paths: byThen([
+				...namedPlaces,
+				...copied.written,
+				...copied.taken,
+				...handedPlaces,
+				...everywhere(namesOfDownloads(judged), () => false),
+				...followed.places,
+				...linked,
+				...linkOfOneOperand(link, directories.known, env.home),
+			]),
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
+			takenByFind: told.flatMap((ran) => ran.taken),
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 			local,
 			onlyRead: [
@@ -1790,17 +1927,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				// Where the text of a link leads from the folder the link is in.
 				...(madeByALink === undefined ? [] : linked),
 			],
-			// What a move takes away is gone from its place, and a link stands where it is made: a folder there, or above, is another one afterwards.
-			// A move or a copy the grammar of the file commands does not read may write at the place it is given, whatever stands there;
-			// so may one behind a command that may have taken away the folder standing there, which the destination then is not put into.
-			// A copy puts nothing in the place of what it copies from: where the one operand it writes is told, that one alone counts;
-			// where it is not, each operand may be the one written.
-			// Each of them counts as the entry it is too: a link moved, or written over, is the link, by whichever name the line gives it.
-			replaces: [
-				...(transfer !== undefined && moved?.program === "mv" ? [...transfer.sources, ...entries.sources] : []),
-				...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),
-				...linkPlaces(link, directories.known, env.home, behind),
-			],
+			// The places the copy, the move and the link of the segment may put something else at, and the ones a find of the segment is told to run.
+			replaces: [...putsSomethingElseAt(moved, link, transfer, fileCommand, behind, directories, env), ...told.flatMap((ran) => ran.replaces)],
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to. The
@@ -1812,7 +1940,11 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// The values of an array literal: none is a command, bash expands the patterns among them, and
 	// a later command of the line may be handed any of them. A pattern without a match is a text.
 	const values = analysis.arrays.flat().filter((value) => value !== "");
-	const listed = everywhere(values, isPattern, false);
+	// Which program is handed a value, and as what, is not read: one bash expands no pattern in is not known to name a file.
+	const listed = values.flatMap((value): Target[] => {
+		const places = everywhere([value], isPattern, false);
+		return isPattern(value) ? places : places.map((place) => ({ ...place, supposed: value }));
+	});
 	const relativeArguments = [...segments.flatMap((segment) => segment.relative), ...values.flatMap(fromWhereItRuns)];
 	const gitLine = lines.some((words) => possibleCommands(words).some((form) => form[0] === "git"));
 	// A git line that does more than read opens what the configuration of its repository names for
@@ -1838,6 +1970,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		relative: [...relativeArguments, ...targets.flatMap(fromWhereItRuns)],
 		relativePatterns: [...relativeArguments.filter(isPattern), ...targets.flatMap(fromWhereItRuns).filter(mayHoldAPattern)],
 		transfers: segments.flatMap((segment) => (segment.transfer === undefined ? [] : [segment.transfer])),
+		takenByFind: segments.flatMap((segment) => segment.takenByFind),
 		paths,
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
@@ -1887,9 +2020,31 @@ function touches(paths: readonly Location[], globs: readonly string[], env: Engi
 	return paths.find((candidate) => globs.some((glob) => pathRuleMatches(glob, candidate, env, false)))?.lexical;
 }
 
-/** A deny rule for files also applies to the paths a bash command names. Best effort. */
-function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
-	return rules.find((rule) => {
+/** How a rule on a path holds for a shell line: for certain, or by a doubt that is said. */
+interface HeldOnALine {
+	rule: Rule;
+	/** Why the line may reach what the rule names, where no place it names falls under the rule for certain. */
+	doubt?: string;
+}
+
+/**
+ * The rule on a path that a shell line falls under by the places it names, for the rules that
+ * deny and for the ones that ask. Best effort.
+ *
+ * For certain: a place of the line the rule covers, or a folder above the files of the rule
+ * that the line moves, copies or links to. A place read from a word that is not known to name
+ * a file (`Target.supposed`) counts so by the folders that are there, whatever the program.
+ *
+ * By a doubt: such a word leads under a folder the rule names that is not there, and that a
+ * command of the line, or another call decided with this one, may make; or a find of the line
+ * is told to move, copy or link what it finds at a folder above the files of the rule, or
+ * below that folder (`BashFacts.takenByFind`). The line may then reach what the rule names,
+ * and it may as well hold a text that only reads as a path, or move a file that has nothing
+ * to do with the rule: it is asked about, and not refused. A rule that holds for certain comes
+ * first, whichever it is.
+ */
+function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): HeldOnALine | undefined {
+	const certain = rules.find((rule) => {
 		const pattern = rule.pattern;
 		const read = rule.tool === "read";
 		const write = WRITE_TOOLS.has(rule.tool);
@@ -1898,12 +2053,35 @@ function bashPathDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv
 		// A command that may write may make the folders above what it writes: under a rule on writing, one
 		// that is not there yet counts. A rule on reading hides what is there.
 		const named = write && !facts.readOnly ? facts.paths.map((candidate) => ({ ...candidate, makesFolders: true })) : facts.paths;
-		if ((read || !facts.readOnly) && named.some((candidate) => pathRuleMatches(pattern, candidate, env, false))) return true;
+		if ((read || !facts.readOnly) && named.some((candidate) => pathRuleMatches(pattern, candidate, env, false, candidate.supposed !== undefined))) return true;
 		// Moving or copying a directory that holds the rule's files takes them out of its reach;
 		// copying onto one puts other files in the place of the ones it protects from change.
 		const above = (candidate: Location) => isAboveRule(pattern, candidate, env);
 		return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));
 	});
+	if (certain !== undefined) return { rule: certain };
+	for (const rule of rules) {
+		const pattern = rule.pattern;
+		const write = WRITE_TOOLS.has(rule.tool);
+		if (pattern === undefined || !(rule.tool === "read" || write)) continue;
+		for (const place of facts.paths) {
+			if (place.supposed === undefined) continue;
+			// The folder may be made by a command the word's own may run behind, by the line itself under a rule on writing, or by another call.
+			// Where none may, the folders that are there have answered: the rule is not asked again.
+			const byTheLine = place.makesFolders === true || write;
+			if (!byTheLine && env.foldersMayAppear !== true) continue;
+			if (pathRuleMatches(pattern, { ...place, makesFolders: byTheLine }, env, false)) {
+				return { rule, doubt: `${place.supposed} reads as a path under a folder that is not there, which ${byTheLine ? "a command of the line" : "another call decided with this one"} may make` };
+			}
+		}
+	}
+	for (const rule of rules) {
+		const pattern = rule.pattern;
+		if (pattern === undefined || !(rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) continue;
+		const from = facts.takenByFind.find((place) => isAboveRule(pattern, place, env));
+		if (from !== undefined) return { rule, doubt: `find is told to move, copy or link what reads as ${from.lexical} with its starting point in the place of {}, a folder above the files of the rule` };
+	}
+	return undefined;
 }
 
 /**
@@ -1944,7 +2122,8 @@ function evaluatedLateMayBeDenied(command: string, facts: BashFacts, rules: read
 	if (!holdsTextsEvaluatedLate(whole)) return undefined;
 	const evaluated = withItsScripts(written, 0, true);
 	if (evaluated.unreadScripts === true) return rules.find(onAPath);
-	return bashPathDenied(factsOf(evaluated, env), rules, env);
+	// For certain or by a doubt: such a text is asked about either way.
+	return bashPathRule(factsOf(evaluated, env), rules, env)?.rule;
 }
 
 /** What a call may change: nothing, the content of files (the file tools), or anything at all. */
@@ -2064,7 +2243,8 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 	const mayRun = (candidates: readonly Rule[]): Rule | undefined =>
 		bash && !bash.readOnly ? (findPossibleBashRule(candidates, command) ?? (bash.foreignGit ? candidates.find((rule) => rule.tool === "bash") : undefined)) : undefined;
 
-	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));
+	const onItsPaths = bash ? bashPathRule(bash, rules.deny, env) : undefined;
+	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (onItsPaths?.doubt === undefined ? onItsPaths?.rule : undefined);
 	if (denied) return { action: "deny", reason: `Denied by rule ${denied.raw}` };
 	const disguised = mayRun(rules.deny);
 	if (disguised) {
@@ -2084,6 +2264,8 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 				: "the directory the command runs in cannot be read off the line";
 		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
 	}
+	// A doubt on a path, as `bashPathRule` says it: what is certain is refused above, what only may be is asked about, in every mode.
+	if (onItsPaths?.doubt !== undefined) return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${onItsPaths.rule.raw} denies: ${onItsPaths.doubt}` };
 	// A copy told to follow the links of a tree that cannot be walked may take a file any rule on a path covers.
 	const unwalked = bash?.unlistedTree ? rules.deny.find((rule) => rule.pattern !== undefined && (rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) : undefined;
 	if (unwalked) return mode === "plan" ? planRefusal : { action: "ask", reason: `May reach a file that rule ${unwalked.raw} denies: the links of a tree the copy is told to follow cannot be listed` };
@@ -2166,9 +2348,11 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 		}
 	}
 
-	// A rule that asks on a path sees the files a shell line names, as one that denies does.
-	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask) ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);
+	// A rule that asks on a path sees the files a shell line names, as one that denies does: for certain, or by a doubt that is said.
+	const askedOnItsPaths = bash ? bashPathRule(bash, rules.ask, env) : undefined;
+	const asked = findMatchingRule(rules.ask, call, env, "ask") ?? mayRun(rules.ask) ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);
 	if (asked && !(mode === "plan" && mutating)) return { action: "ask", reason: `Matches ask rule ${asked.raw}` };
+	if (askedOnItsPaths?.doubt !== undefined && !(mode === "plan" && mutating)) return { action: "ask", reason: `May reach a file that rule ${askedOnItsPaths.rule.raw} asks about: ${askedOnItsPaths.doubt}` };
 
 	// A program of the workspace under a name of the line: in plan mode the refusal says so.
 	const started = bash?.workspaceProgram ?? bash?.possibleWorkspaceProgram;

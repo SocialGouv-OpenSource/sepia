@@ -257,8 +257,15 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"ls -d */ | while read -r d; do echo \"$d\"; done",
 	"ls *.pem 2>/dev/null; while read -r f; do echo \"$f\"; done < list.txt",
 	"ls *.pem 2>/dev/null || echo none; f() { :; }",
+	"for f in a b; do ls *.pem 2>/dev/null; done",
 	"sed -n '/.env/p' Dockerfile; for f in a.txt b.txt; do wc -l \"$f\"; done",
 	"sed -n '/.env/p' Dockerfile & wait",
+	// The same text of a script behind a command that may change the files, or in a command a program runs again or beside the rest of the line.
+	"npm test && sed -n '/.env/p' Dockerfile",
+	"find . -name Dockerfile -exec sed -n '/.env/p' {} \\;",
+	"git ls-files '*.yml' | xargs sed -n '/.env/p'",
+	"watch -n 5 \"grep -c '/.env/' Dockerfile\"",
+	"timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build",
 ];
 
 /**

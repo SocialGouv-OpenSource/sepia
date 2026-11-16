@@ -945,7 +945,7 @@
 	{
 		"name": "cp writes only the operands it names",
 		"file": "extensions/permissions/engine.ts",
-		"find": "...copied.written, ",
+		"find": "\t\t\t\t...copied.written,\n",
 		"replace": "",
 		"expect": "sees the entry cp writes inside a directory, which may be a link out of the project"
 	},
@@ -954,7 +954,10 @@
 		"file": "extensions/permissions/engine.ts",
 		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
 		"replace": "\t\treturn false;",
-		"expect": "refuses to move or copy a directory that holds the files of a deny rule"
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
+		]
 	},
 	{
 		"name": "copying onto a directory above an edit rule is free",
@@ -987,8 +990,8 @@
 	{
 		"name": "an ask rule is not looked for in disguise",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? mayRun(rules.ask) ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
-		"replace": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
+		"find": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? mayRun(rules.ask) ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);",
+		"replace": "\tconst asked = findMatchingRule(rules.ask, call, env, \"ask\") ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);",
 		"expect": "is asked as its ask rule says, whatever stands in front of it"
 	},
 	{
@@ -5011,8 +5014,8 @@
 	{
 		"name": "a pattern without a match is a file for a program that only opens what it is given",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const namedPlaces = everywhere(named, isPattern, !opensOnlyWhatItIsGiven);",
-		"replace": "const namedPlaces = everywhere(named, isPattern, true);",
+		"find": "everywhere([word], isPattern, !opensOnlyWhatItIsGiven)));",
+		"replace": "everywhere([word], isPattern, true)));",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5021,8 +5024,8 @@
 	{
 		"name": "git only opens what it is given",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);",
-		"replace": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words);",
+		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(commandBehindReservedWords(words)) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(commandBehindReservedWords(words));",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -5031,8 +5034,8 @@
 	{
 		"name": "a pattern without a match names no file whatever ran before it on the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);",
-		"replace": "const opensOnlyWhatItIsGiven = isReadOnlyInvocation(words) && !words.some(isGit);",
+		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(commandBehindReservedWords(words)) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = isReadOnlyInvocation(commandBehindReservedWords(words)) && !words.some(isGit);",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -6521,7 +6524,7 @@
 	{
 		"name": "a folder above a path counts whether it is there or not",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tconst mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;\n",
+		"find": "\tconst mayBeMade = !asTheFilesStand && (location.makesFolders === true || context.foldersMayAppear === true);\n",
 		"replace": "\tconst mayBeMade = true;\n",
 		"expect": "takes a folder above a path for one only where a folder is",
 		"tests": [
@@ -8151,7 +8154,7 @@
 	{
 		"name": "what xargs is handed is no file of the line",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...everywhere(handed, () => false)",
+		"find": "\t\t\t\t...handedPlaces,\n",
 		"replace": "",
 		"expect": "takes the words the line feeds a program that reads its arguments from its input for files",
 		"tests": [
@@ -8301,8 +8304,8 @@
 	{
 		"name": "what a link of a tree leads to is no place a following copy takes from",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...followed.places, ...linked, ...linkOfOneOperand(",
-		"replace": ", ...linked, ...linkOfOneOperand(",
+		"find": "\t\t\t\t...followed.places,\n\t\t\t\t...linked,\n",
+		"replace": "\t\t\t\t...linked,\n",
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8361,8 +8364,8 @@
 	{
 		"name": "the target of a link is read from where the command runs only",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...followed.places, ...linked, ...linkOfOneOperand(",
-		"replace": ", ...followed.places, ...linkOfOneOperand(",
+		"find": "\t\t\t\t...followed.places,\n\t\t\t\t...linked,\n",
+		"replace": "\t\t\t\t...followed.places,\n",
 		"expect": "reads the target of a symbolic link from the folder of the link",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8531,8 +8534,8 @@
 	{
 		"name": "a folder another call of the message may make is not there",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tconst mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;\n",
-		"replace": "\tconst mayBeMade = location.makesFolders === true;\n",
+		"find": "\tconst mayBeMade = !asTheFilesStand && (location.makesFolders === true || context.foldersMayAppear === true);\n",
+		"replace": "\tconst mayBeMade = !asTheFilesStand && location.makesFolders === true;\n",
 		"expect": "counts a folder that may be there by the time a command runs: one a command before it on the line may have made, or a link to one",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -8631,7 +8634,7 @@
 	{
 		"name": "a rule that asks on a path does not see a shell line",
 		"file": "extensions/permissions/engine.ts",
-		"find": " ?? (bash ? bashPathDenied(bash, rules.ask, env) : undefined);",
+		"find": " ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);",
 		"replace": ";",
 		"expect": "is seen by a shell line where it asks, as where it denies: the files the line names are tried against it",
 		"tests": [
@@ -8838,7 +8841,7 @@
 	{
 		"name": "a download kept under the name its address ends with writes no file",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...everywhere(namesOfDownloads(judged), () => false)",
+		"find": "\t\t\t\t...everywhere(namesOfDownloads(judged), () => false),\n",
 		"replace": "",
 		"expect": "takes an address for no path here, unless a folder is named as its scheme is; an address of a file for the path it gives",
 		"tests": [
@@ -9797,7 +9800,7 @@
 	{
 		"name": "a folder above one of the PATH is moved away unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...(transfer !== undefined && moved?.program === \"mv\" ? [...transfer.sources, ...entries.sources] : []),\n",
+		"find": "\t\t...(transfer !== undefined && moved?.program === \"mv\" ? [...transfer.sources, ...entries.sources] : []),\n",
 		"replace": "",
 		"expect": "asks before a folder above one of the PATH is moved away",
 		"tests": [
@@ -9807,7 +9810,7 @@
 	{
 		"name": "a link is made in the place of a folder above one of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...linkPlaces(link, directories.known, env.home, behind),\n",
+		"find": "\t\t...linkPlaces(link, directories.known, env.home, behind),\n",
 		"replace": "",
 		"expect": "asks before a link is made in the place of such a folder, or of one above it",
 		"tests": [
@@ -11890,8 +11893,8 @@
 	{
 		"name": "a link made by one operand is no entry of the directory the command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": ", ...linked, ...linkOfOneOperand(link, directories.known, env.home)]),",
-		"replace": ", ...linked]),",
+		"find": "\t\t\t\t...linkOfOneOperand(link, directories.known, env.home),\n",
+		"replace": "",
 		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -16399,7 +16402,7 @@
 		"file": "extensions/permissions/engine.ts",
 		"find": "\tif (env.foldersMayAppear !== true && commands.every((command) => !command.changes || command.byAPatternAlone)) for (const command of commands) command.changes = false;\n",
 		"replace": "",
-		"expect": "are the commands it runs, behind the reserved words bash reads in front of them",
+		"expect": "takes a pattern without a match for no file where the program of the tables that is handed it stands behind a reserved word",
 		"tests": [
 			"test/permission-engine.test.ts"
 		]
@@ -17619,7 +17622,7 @@
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "\t\t\tjobs.push([listStart, segments.length]);\n",
 		"replace": "",
-		"expect": "is refused where a command that may change the files may run before the read",
+		"expect": "is asked about in bypass, and not refused, where a command that may change the files may run before the read",
 		"tests": [
 			"test/line-order.test.ts"
 		]
@@ -18272,6 +18275,396 @@
 		"expect": "is a word handed to a program, and the text echo and printf print, on a line where it may come back to bash",
 		"tests": [
 			"test/late-texts.test.ts"
+		]
+	},
+	{
+		"name": "a word that is not known to name a file counts by a folder that is only to be made",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\tconst mayBeMade = !asTheFilesStand && (location.makesFolders === true || context.foldersMayAppear === true);\n",
+		"replace": "\tconst mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;\n",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a shell line is held to every place it names as the call may make its folders",
+		"file": "extensions/permissions/engine.ts",
+		"find": "pathRuleMatches(pattern, candidate, env, false, candidate.supposed !== undefined)",
+		"replace": "pathRuleMatches(pattern, candidate, env, false)",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a folder that is there holds nothing certain for a word that only reads as a path",
+		"file": "extensions/permissions/engine.ts",
+		"find": "named.some((candidate) => pathRuleMatches(pattern, candidate, env, false, candidate.supposed !== undefined))",
+		"replace": "named.some((candidate) => candidate.supposed === undefined && pathRuleMatches(pattern, candidate, env, false))",
+		"expect": "is refused in every mode, whatever the program, where the folder is there",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a doubt on a path is a refusal",
+		"file": "extensions/permissions/engine.ts",
+		"find": " ?? (onItsPaths?.doubt === undefined ? onItsPaths?.rule : undefined);",
+		"replace": " ?? onItsPaths?.rule;",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a word under a folder to be made is no question",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (onItsPaths?.doubt !== undefined) return mode === \"plan\" && mutating ? planRefusal : { action: \"ask\", reason: `May reach a file that rule ${onItsPaths.rule.raw} denies: ${onItsPaths.doubt}` };\n",
+		"replace": "",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "plan mode asks about a line that may write and may reach a file under a folder to be made",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (onItsPaths?.doubt !== undefined) return mode === \"plan\" && mutating ? planRefusal : {",
+		"replace": "if (onItsPaths?.doubt !== undefined) return {",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a folder another call may make is said to be made by a command of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "${byTheLine ? \"a command of the line\" : \"another call decided with this one\"}",
+		"replace": "a command of the line",
+		"expect": "says which call may make the folder: a command of the line, or another call decided with this one",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a rule on writing sees no folder the line may make above a word that only reads as a path",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const byTheLine = place.makesFolders === true || write;",
+		"replace": "const byTheLine = place.makesFolders === true;",
+		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a text evaluated late that may reach a file by a doubt is no question",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn bashPathRule(factsOf(evaluated, env), rules, env)?.rule;",
+		"replace": "\tconst held = bashPathRule(factsOf(evaluated, env), rules, env);\n\treturn held?.doubt === undefined ? held?.rule : undefined;",
+		"expect": "is asked about for a text bash may evaluate late that holds such a word behind a command that may change the files",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule that asks takes a doubt for a match",
+		"file": "extensions/permissions/engine.ts",
+		"find": " ?? (askedOnItsPaths?.doubt === undefined ? askedOnItsPaths?.rule : undefined);",
+		"replace": " ?? askedOnItsPaths?.rule;",
+		"expect": "is asked about under a rule that asks as under one that denies, where a word only reads as a path",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule that asks does not see a word that only reads as a path",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (askedOnItsPaths?.doubt !== undefined && !(mode === \"plan\" && mutating)) return { action: \"ask\", reason: `May reach a file that rule ${askedOnItsPaths.rule.raw} asks about: ${askedOnItsPaths.doubt}` };\n",
+		"replace": "",
+		"expect": "is asked about under a rule that asks as under one that denies, where a word only reads as a path",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a rule that asks is asked by a doubt in plan mode about a line that may write",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (askedOnItsPaths?.doubt !== undefined && !(mode === \"plan\" && mutating)) return",
+		"replace": "if (askedOnItsPaths?.doubt !== undefined) return",
+		"expect": "is asked about under a rule that asks as under one that denies, where a word only reads as a path",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an operand of a program of the tables is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const ofTheTables = isReadOnlyInvocation(invocation) || isFileCommand(invocation);",
+		"replace": "const ofTheTables = false;",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "an operand of a file command is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const ofTheTables = isReadOnlyInvocation(invocation) || isFileCommand(invocation);",
+		"replace": "const ofTheTables = isReadOnlyInvocation(invocation);",
+		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a program of the tables is read at the head of a segment alone",
+		"file": "extensions/permissions/engine.ts",
+		"find": "for (let at = 0; at < command.length; at++) {",
+		"replace": "for (let at = 0; at < Math.min(command.length, 1); at++) {",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a find is told to run holds no operand of a program of the tables",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const told = runByFind(command, at).map(read);",
+		"replace": "const told: (boolean | undefined)[] = [];",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a word that holds what find found is no operand of the program find runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tif (!told.includes(true)) continue;\n",
+		"replace": "\t\t\tcontinue;\n",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "beyond the names of the tables that are read, no word of a segment is an operand",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (left <= 0) return undefined;",
+		"replace": "if (left <= 0) return reads;",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a directory bash is told to go to is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const goes = GOES_TO_A_DIRECTORY.has(name);",
+		"replace": "const goes = false;",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a file bash tests between [[ and ]] is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const operands = analysis.conditions[index] ? undefined : handedAsOperands(judged);",
+		"replace": "const operands = handedAsOperands(judged);",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "an operand of a move, a copy or a link is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "operands.operands.has(word) || transferred.has(word) || openedByBash.has(word) || isPattern(word);",
+		"replace": "operands.operands.has(word) || openedByBash.has(word) || isPattern(word);",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a file bash itself opens is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "operands.operands.has(word) || transferred.has(word) || openedByBash.has(word) || isPattern(word);",
+		"replace": "operands.operands.has(word) || transferred.has(word) || isPattern(word);",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a pattern bash expands is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "operands.operands.has(word) || transferred.has(word) || openedByBash.has(word) || isPattern(word);",
+		"replace": "operands.operands.has(word) || transferred.has(word) || openedByBash.has(word);",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a program of the tables is handed from its input is no operand",
+		"file": "extensions/permissions/engine.ts",
+		"find": "handed.flatMap((word) => (operands === undefined || operands.reads ? everywhere",
+		"replace": "handed.flatMap((word) => (operands === undefined ? everywhere",
+		"expect": "is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a program this does not know is handed from its input is a path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "handed.flatMap((word) => (operands === undefined || operands.reads ? everywhere",
+		"replace": "handed.flatMap((word) => (true ? everywhere",
+		"expect": "is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a value of an array bash expands no pattern in names a file for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn isPattern(value) ? places : places.map((place) => ({ ...place, supposed: value }));\n",
+		"replace": "\t\treturn places;\n",
+		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern among the values of an array is no path for certain",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn isPattern(value) ? places : places.map((place) => ({ ...place, supposed: value }));\n",
+		"replace": "\t\treturn places.map((place) => ({ ...place, supposed: value }));\n",
+		"expect": "says which call may make the folder: a command of the line, or another call decided with this one",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a pattern without a match behind a reserved word is the name it is written as",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(commandBehindReservedWords(words)) && !words.some(isGit);",
+		"replace": "const opensOnlyWhatItIsGiven = !behind && isReadOnlyInvocation(words) && !words.some(isGit);",
+		"expect": "takes a pattern without a match for no file where the program of the tables that is handed it stands behind a reserved word",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what a find is told to run is read as no move, copy or link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const told = toldToFind(judged).map((ran) => {",
+		"replace": "const told = ([] as string[][]).map((ran) => {",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a word find that is no command of the segment is told to run what follows it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (!commandForms(words).some((form) => form[0] === \"find\")) return [];\n",
+		"replace": "",
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a move or a copy a find is told to run takes nothing a rule names by its place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "taken: [...(transferByFind?.sources ?? []), ...linkTargetPlaces(linkByFind, directories.known, env.home)],",
+		"replace": "taken: [...linkTargetPlaces(linkByFind, directories.known, env.home)],",
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a link a find is told to make gives no other name to a folder above the files of a rule",
+		"file": "extensions/permissions/engine.ts",
+		"find": "taken: [...(transferByFind?.sources ?? []), ...linkTargetPlaces(linkByFind, directories.known, env.home)],",
+		"replace": "taken: [...(transferByFind?.sources ?? [])],",
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a find is told to run puts nothing in the place of a folder the session keeps",
+		"file": "extensions/permissions/engine.ts",
+		"find": ", ...told.flatMap((ran) => ran.replaces)],",
+		"replace": "],",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a move or a copy a find is told to run is not read",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const movedByFind = transferRead(ran, ran, isPattern, false, false);",
+		"replace": "const movedByFind = undefined as Transfer | undefined;",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a link a find is told to make is not read",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const linkByFind = transferRead(ran, ran, isPattern, true, false);",
+		"replace": "const linkByFind = undefined as Transfer | undefined;",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "the roles of a move or a copy a find is told to run are told",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const movedByFind = transferRead(ran, ran, isPattern, false, false);",
+		"replace": "const movedByFind = transferRead(ran, ran, isPattern, false, true);",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "the roles of a link a find is told to make are told",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const linkByFind = transferRead(ran, ran, isPattern, true, false);",
+		"replace": "const linkByFind = transferRead(ran, ran, isPattern, true, true);",
+		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a find is told to move, copy or link from a folder above the files of a rule is no question",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const from = facts.takenByFind.find((place) => isAboveRule(pattern, place, env));",
+		"replace": "const from = undefined as Location | undefined;",
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "what a find found above the files of a rule is refused as a folder written out is",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
+		"replace": "\t\treturn facts.takenByFind.some(above) || facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
+		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"tests": [
+			"test/line-order.test.ts"
 		]
 	}
 ]

@@ -154,6 +154,15 @@ export function parseRules(raw: readonly string[]): Rule[] {
  */
 export interface Target extends Location {
 	makesFolders?: boolean;
+	/**
+	 * For a place a shell line names: the word it is read from, where nothing says that word
+	 * names a file. It is a word of a program the tables do not describe, or of an invocation
+	 * they do not read, and is taken for a path because it may be one: the script of a `sed`,
+	 * an operand of a program this does not know, a value put in its environment or kept in an
+	 * array. A rule on a path covers such a place for certain by the folders that are there; by
+	 * one that is only to be made, the line may reach what the rule names, and is asked about.
+	 */
+	supposed?: string;
 }
 
 /**
@@ -371,15 +380,19 @@ function isThereAlong(spelling: string, beginning: string, context: object): boo
  * nothing to read. It counts all the same when the call makes it, and when it cannot be
  * looked at. A rule that starts with a place (the root of the file system, the home
  * directory, a path of the project) covers what that place holds whether it is there or not.
+ *
+ * `asTheFilesStand` asks about the folders that are there and no other: what the call, or
+ * another one decided with it, may make does not count. It is asked for a word of a shell
+ * line that is not known to name a file (`Target.supposed`).
  */
-export function pathRuleMatches(pattern: string, location: Target, context: PathContext, strict: boolean): boolean {
+export function pathRuleMatches(pattern: string, location: Target, context: PathContext, strict: boolean, asTheFilesStand = false): boolean {
 	const globs = patternSpellings(pattern, context);
 	const physical = location.physical;
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
 	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
 	const roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
-	const mayBeMade = location.makesFolders === true || context.foldersMayAppear === true;
+	const mayBeMade = !asTheFilesStand && (location.makesFolders === true || context.foldersMayAppear === true);
 	// What the kernel reaches below its root. A spelling that ends the same way is the same
 	// path written through a link above that root: its root is where that ending starts.
 	const below = physical?.slice(rootOf(physical, roots).length);

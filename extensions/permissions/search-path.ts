@@ -70,11 +70,6 @@ export const BASH_RESERVED_WORDS: ReadonlySet<string> = new Set([
 	"if", "then", "else", "elif", "fi", "case", "esac", "for", "select", "while", "until", "do", "done", "in", "function", "time", "{", "}", "!", "[[", "]]", "coproc",
 ]);
 
-/** Whether bash runs a command word without looking at the PATH: a path, one of its builtins, a reserved word. */
-export function runsWithoutThePath(word: string): boolean {
-	return word.includes("/") || BASH_BUILTINS.has(word) || BASH_RESERVED_WORDS.has(word);
-}
-
 /**
  * The folder an entry of the PATH stands for, as execvp reads it: an entry that is empty or
  * relative is read from the directory the program is started in. Given a home directory, as

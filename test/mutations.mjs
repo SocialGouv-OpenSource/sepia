@@ -30,15 +30,15 @@ export const mutations = [
 	{
 		name: "bypass mode skips deny rules",
 		file: engine,
-		find: `	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));`,
+		find: `	const onItsPaths = bash ? bashPathRule(bash, rules.deny, env) : undefined;`,
 		replace: `	if (mode === "bypass") return { action: "allow", reason: "bypass mode" };
-	const denied = findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env));`,
+	const onItsPaths = bash ? bashPathRule(bash, rules.deny, env) : undefined;`,
 		expect: "win over allow rules and over every mode, bypass included",
 	},
 	{
 		name: "file deny rules ignore shell commands",
 		file: engine,
-		find: `findMatchingRule(rules.deny, call, env, "deny") ?? (bash && bashPathDenied(bash, rules.deny, env))`,
+		find: `findMatchingRule(rules.deny, call, env, "deny") ?? (onItsPaths?.doubt === undefined ? onItsPaths?.rule : undefined)`,
 		replace: `findMatchingRule(rules.deny, call, env, "deny")`,
 		expect: "apply a file deny to the paths a shell command names",
 	},
