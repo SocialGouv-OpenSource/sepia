@@ -646,6 +646,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		redirections.push(target);
 	};
 	/** The word being read is done with, taken for a word of the command or kept by bash for a redirection: nothing of it is left for the next one. */
+	let probeClosedAt = -1;
 	const forgetWord = () => {
 		word = "";
 		hasWord = false;
@@ -767,7 +768,18 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// behind it counts, a quoted one and one beyond a slash too: braces may bring them together.
 			// Between `[[` and `]]` bash matches a pattern against a text and expands none; nor does it in what it works a number out of.
 			if (!assigns && !conditional && !inANumber() && pattern) for (const one of made) mark(globWords, one);
-			if (conditional && !wordQuoted && word === "]]") conditional = false;
+			if (conditional && !wordQuoted && word === "]]") {
+				conditional = false;
+				// bash reads a reserved word in one more word than this one (`if [[ … ]] then …`): the
+				// segment of the condition ends at `]]`, `then`, `do`, `else`, `elif`, `fi` and the like
+				// are read behind it as bash reads them. A redirection written right behind the `]]` is
+				// performed in front of the condition, as one of a compound command is (see `redirectedFrom`).
+				probeClosedAt = words.length;
+				// The word is done with before the segment ends: `endSegment` ends the word being read first.
+				forgetWord();
+				endSegment(false);
+				segmentConditional = true;
+			}
 		}
 		forgetWord();
 	};
@@ -819,7 +831,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			const runs = whenItRuns(words);
 			segments.push(words);
 			piped.push(segmentPiped);
-			conditions.push(segmentConditional);
+			// A segment of a condition stays one past the `]]` it closed at, and one inside a number bash works out is no command either.
+			conditions.push((segmentConditional && (conditional || probeClosedAt === words.length)) || inANumber());
 			substituted.push(inner);
 			later.push(runs.again ? 1 : 0);
 			aside.push(runs.beside ? 1 : Number.POSITIVE_INFINITY);
@@ -842,6 +855,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		timed = false;
 		naming = undefined;
 		segmentConditional = conditional;
+		probeClosedAt = -1;
 		segmentPiped = nextIsPiped || stillFed;
 		label = 0;
 		labelMarks = [];
@@ -1074,12 +1088,17 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * drops a continuation before it reads operators, so the two are one operator for it:
 	 * `|`, a continuation and `|` is `||`, not two pipes.
 	 */
+	let runEnds = -1;
+	let runJoins = false;
 	const joinsOperators = (index: number): boolean => {
+		if (index < runEnds) return runJoins;
 		let before = index - 1;
 		while (before >= 1 && command[before] === "\n" && command[before - 1] === "\\") before -= 2;
 		let after = index + 2;
 		while (command[after] === "\\" && command[after + 1] === "\n") after += 2;
-		return OPERATOR_CHARACTER.test(command[before] ?? "") && OPERATOR_CHARACTER.test(command[after] ?? "");
+		runEnds = after;
+		runJoins = OPERATOR_CHARACTER.test(command[before] ?? "") && OPERATOR_CHARACTER.test(command[after] ?? "");
+		return runJoins;
 	};
 
 	for (let index = 0; index < command.length; index++) {
@@ -1273,6 +1292,10 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			index++;
 			continue;
 		}
+		if (inANumber() && (char === "<" || char === ">")) {
+			append(char, true);
+			continue;
+		}
 		if (char === "<" || char === ">" || (char === "&" && next === ">")) {
 			const operator = (REDIRECTION.exec(command.slice(index, index + 3)) as RegExpExecArray)[0];
 			// `2>file`: what stands right before the operator may be the descriptor it applies
@@ -1323,10 +1346,13 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// subshells otherwise, read as any other.
 			const second = next === "(" && !hasWord && (reserved || last(words) === "for") ? closingOf(index + 2) : -1;
 			const arithmetic = second >= 0 && command[second + 1] === ")";
+			if (second >= 0 && !hasWord && last(words) === "for") { const loop = last(compounds); if (loop?.kind === "loop") loop.header = false; }
 			// Made of names, numbers and operators alone, it is a number bash works out: no word of it is a command.
 			if (arithmetic && ARITHMETIC_STATEMENTS.test(command.slice(index + 2, second))) {
+				const header = !hasWord && last(words) === "for";
 				endWord();
 				index = second + 1;
+				if (header) endSegment(false);
 				continue;
 			}
 			// A parenthesis starts a list of commands: a subshell, the body of a function. What
@@ -1334,7 +1360,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			// the parenthesis of a function definition, of an extended pattern where bash is told to
 			// read one (`!(a|b)`), or one bash refuses the line for: a subshell stands where a command
 			// may start. Each of the three is read as a line that defines a function.
-			const named = hasWord || !reserved;
+			const named = (hasWord || !reserved) && !(next === "(" && !hasWord && last(words) === "for");
 			if (named) definesFunction = true;
 			// A parenthesis where a command may start opens the command of the `coproc` in front of it, or the body of the function named in front of it.
 			const runs = { job: coproc, body: !named && defining === "body" };

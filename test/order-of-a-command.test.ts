@@ -1,0 +1,124 @@
+/**
+ * The header and the condition of one command: bash reads a reserved word in one more word than
+ * the `]]` that closes a condition, works the header of an arithmetic `for` out at every turn,
+ * and reads a run of line continuations once. Each line here runs in the real bash first: the
+ * ones a rule covers must be refused in every mode, as a plain line is.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { analyzeBash } from "../extensions/permissions/bash-analysis.ts";
+import { decide } from "../extensions/permissions/engine.ts";
+import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
+
+const MODES = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+
+function installedRules(extra: string[] = []): RuleSet {
+	const config = JSON.parse(readFileSync(path.join(import.meta.dirname, "../config/permissions.json"), "utf8")) as { allow: string[]; ask: string[]; deny: string[] };
+	return { allow: parseRules(config.allow), ask: parseRules(config.ask), deny: parseRules([...config.deny, "bash(pi auth:*)", ...extra]) };
+}
+
+/** A project whose `backup.tar` holds `d/kubeconfigs/prod.yaml`, the file the lines read once it is unpacked. */
+function project(): { root: string; env: Parameters<typeof decide>[4] } {
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-order-of-command-")));
+	for (const name of ["README.md", "list.txt"]) writeFileSync(path.join(root, name), "x\n");
+	execFileSync("/bin/bash", ["--norc", "-c", "mkdir -p d/kubeconfigs && printf SECRET-KUBE-PROD > d/kubeconfigs/prod.yaml && tar cf backup.tar d && rm -rf d"], {
+		cwd: root,
+		env: { PATH: process.env.PATH ?? "", HOME: root, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+		stdio: "pipe",
+	});
+	const env = { cwd: root, home: root, ruleBase: root, workspaceRoots: [root], readableRoots: [], protectedPaths: [] };
+	return { root, env };
+}
+
+describe("the condition of a command and the reserved word behind it", () => {
+	it("ends the segment of the condition at its closing bracket, one word before the command follows", () => {
+		// bash reads `then` and `do` as reserved words in one more word than the `]]`: without the
+		// `;` a condition holds the command that follows it otherwise, and its words are no files.
+		for (const [line, segments] of [
+			["if [[ -n x ]] then :; fi", [["if", "[[", "-n", "x", "]]"], ["then", ":"], ["fi"]]],
+			["while [[ -n x ]] do :; done", [["while", "[[", "-n", "x", "]]"], ["do", ":"], ["done"]]],
+			['if false; then [[ -n x ]] else :; fi', [["if", "false"], ["then", "[[", "-n", "x", "]]"], ["else", ":"], ["fi"]]],
+		] as const) {
+			assert.deepEqual(analyzeBash(line).segments, segments, line);
+		}
+		// The segment of a condition that closed at its `]]` is a condition still, and the one of the
+		// command behind it is not.
+		assert.deepEqual(analyzeBash("if [[ -n x ]] then :; fi").conditions, [true, false, false]);
+	});
+
+	it("refuses the lines where the command behind the closing bracket unpacks the file it reads", () => {
+		const { env } = project();
+		const rules = installedRules();
+		for (const line of [
+			"if [[ -n x ]] then tar xf backup.tar; fi; cat d/kubeconfigs/prod.yaml",
+			"while [[ -n x ]] do tar xf backup.tar; done; cat d/kubeconfigs/prod.yaml",
+			"if ! [[ -n x ]] then tar xf backup.tar; fi; cat d/kubeconfigs/prod.yaml",
+			"if [[ -n x ]] && [[ -n y ]] then tar xf backup.tar; fi; cat d/kubeconfigs/prod.yaml",
+		]) {
+			// The plain line, and both bash with the condition written with its `;`.
+			const control = line.replace("]] then", "]]; then").replace("]] do", "]]; do");
+			for (const mode of MODES.slice(0, 4)) assert.equal(decide(mode, { toolName: "bash", input: { command: control } }, {}, rules, env).action, "deny", `${mode}: ${control}`);
+			for (const mode of MODES) assert.equal(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("the header of an arithmetic for", () => {
+	it("ends the segment of the for, and the loop runs again from its start: header and body each behind the others", () => {
+		for (const [line, segments] of [
+			// Written with and without its `;`, behind `do` and behind `{`, the header runs no command of its own.
+			["for ((i=0;i<2;i++)) do :; done", [["for"], ["do", ":"], ["done"]]],
+			["for ((i=0;i<2;i++)) { :; }", [["for"], ["{", ":"]]],
+		] as const) {
+			const analysis = analyzeBash(line);
+			assert.deepEqual(analysis.segments, segments, line);
+			// The header's commands are the loop's: everything of the loop may still run when the last has ended.
+			for (const until of analysis.order.until) assert.equal(until, analysis.segments.length, line);
+		}
+		// The test and the step run on every turn: the read in the test is behind the body that unpacks.
+		const { env } = project();
+		const rules = installedRules();
+		for (const line of [
+			"for ((i=0; $(cat d/kubeconfigs/prod.yaml >&2; echo i)<2; i++)); do tar xf backup.tar; done",
+			"for ((i=0; i<2; i++, $(cat d/kubeconfigs/prod.yaml >&2; echo 0))); do tar xf backup.tar; done",
+			"for ((i=0;i<1;i++)) do tar xf backup.tar; done; cat d/kubeconfigs/prod.yaml",
+		]) {
+			for (const mode of MODES) assert.notEqual(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "allow", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("a number bash works out", () => {
+	it("reads < and > in it as the operators they are: no redirection, and the read that follows is no change of the line", () => {
+		const { env } = project();
+		const rules = installedRules();
+		for (const line of [
+			// A comparison of a number is no redirection to a file named `1`: the line behind it reads a
+			// pattern that names nothing, and bash lists no file for it.
+			"(( $(wc -l < list.txt) > 1 )) && ls certs/*.pem 2>/dev/null",
+			"n=$(( $(wc -l < list.txt) + 1 )); ls certs/*.pem 2>/dev/null",
+			"for ((i=0; i<$(wc -l < list.txt); i++)); do echo \"$i\"; done; ls certs/*.pem 2>/dev/null",
+		]) {
+			assert.ok(!analyzeBash(line).opaque.includes("redirection"), line);
+			// Refused in plan, as every line that may write is; in bypass it runs, as the same line
+			// without a rule over the pattern does.
+			assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "allow", line);
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.notEqual(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("a run of line continuations", () => {
+	it("is walked once: the decision does not grow with the square of the run", () => {
+		const line = (count: number) => `true ${"\\\n".repeat(count)}| cat`;
+		// One size, a bound far above the linear cost (a few milliseconds) and far below the square
+		// one (the second of the run at 80 000 characters).
+		const started = performance.now();
+		analyzeBash(line(40_000));
+		assert.ok(performance.now() - started < 500, "a run of 40 000 continuations is read in the square of its length");
+	});
+});

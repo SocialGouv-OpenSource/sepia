@@ -4994,8 +4994,8 @@
 	{
 		"name": "double brackets never close",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (conditional && !wordQuoted && word === \"]]\") conditional = false;\n",
-		"replace": "",
+		"find": "\t\t\t\tconditional = false;\n\t\t\t\t// bash reads a reserved word in one more word",
+		"replace": "\t\t\t\t// bash reads a reserved word in one more word",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -11993,8 +11993,8 @@
 	{
 		"name": "a name right in front of a parenthesis defines no function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const named = hasWord || !reserved;",
-		"replace": "const named = !reserved;",
+		"find": "const named = (hasWord || !reserved) && !(next === \"(\" && !hasWord && last(words) === \"for\");",
+		"replace": "const named = !reserved && !(next === \"(\" && !hasWord && last(words) === \"for\");",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12003,8 +12003,8 @@
 	{
 		"name": "a name and a blank in front of a parenthesis define no function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const named = hasWord || !reserved;",
-		"replace": "const named = hasWord;",
+		"find": "const named = (hasWord || !reserved) && !(next === \"(\" && !hasWord && last(words) === \"for\");",
+		"replace": "const named = hasWord && !(next === \"(\" && !hasWord && last(words) === \"for\");",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -12013,8 +12013,8 @@
 	{
 		"name": "a subshell where a command may start defines a function",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const named = hasWord || !reserved;",
-		"replace": "const named = hasWord || !reserved || reserved;",
+		"find": "const named = (hasWord || !reserved) && !(next === \"(\" && !hasWord && last(words) === \"for\");",
+		"replace": "const named = ((hasWord || !reserved) && !(next === \"(\" && !hasWord && last(words) === \"for\")) || reserved;",
 		"expect": "says of a line whether it defines a function",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -19935,6 +19935,66 @@
 		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the segment of a condition that closed at its bracket is no condition",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "conditions.push((segmentConditional && (conditional || probeClosedAt === words.length)) || inANumber());",
+		"replace": "conditions.push(segmentConditional || inANumber());",
+		"expect": "ends the segment of the condition at its closing bracket",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "the segment of a condition goes on behind the bracket that closed it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tprobeClosedAt = words.length;\n\t\t\t\t// The word is done with before the segment ends",
+		"replace": "\t\t\t\tprobeClosedAt = words.length;\n\t\t\t\tif (false) // The word is done with before the segment ends",
+		"expect": "ends the segment of the condition at its closing bracket",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "the header of an arithmetic for goes on with the command that follows it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tif (header) endSegment(false);\n",
+		"replace": "",
+		"expect": "ends the segment of the for",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "the header of an arithmetic for is expanded once, as a plain one is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "{ const loop = last(compounds); if (loop?.kind === \"loop\") loop.header = false; }",
+		"replace": "{ }",
+		"expect": "ends the segment of the for",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "inside a number bash works out, < and > are a redirection",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (inANumber() && (char === \"<\" || char === \">\")) {\n\t\t\tappend(char, true);\n\t\t\tcontinue;\n\t\t}\n",
+		"replace": "",
+		"expect": "reads < and > in it as the operators they are",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "a run of line continuations is walked again for each of them",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (index < runEnds) return runJoins;\n",
+		"replace": "",
+		"expect": "is walked once",
+		"tests": [
+			"test/order-of-a-command.test.ts"
 		]
 	}
 ]
