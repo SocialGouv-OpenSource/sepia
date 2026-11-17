@@ -312,8 +312,8 @@ export const FAMILIES: Record<string, { about: string; run: (options: FamilyOpti
 	started: {
 		about: "a folder of the PATH inside the project: what a line starts there that no word of it shows",
 		run: (options) => checkStarted(options),
-		// Five lines of `tail` wait for ever (`-f` and `--follow`, alone and with a file, and `-F` with a file), under each of the two ways that run every option of the table's programs.
-		neverEnd: 10,
+		// Five lines of `tail` wait for ever (`-f` and `--follow`, alone and with a file, and `-F` with a file), under each of the two ways that run every option of the table's programs; and `rev src` under the same two, the `rev` of this machine (util-linux 2.39.3) blocking on a folder given as an operand, stdin at /dev/null too.
+		neverEnd: 12,
 	},
 	keys: {
 		about: "every key of its configuration git documents, alone in the user's own file: what it makes a read-only git line start in the project",
