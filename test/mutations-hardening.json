@@ -20290,5 +20290,15 @@
 		"find": "\t\tmerged = { ...merged, possibleWorkspaceProgram: factsOf(withItsScripts(written, 0, true), env).possibleWorkspaceProgram };",
 		"replace": "\t\tmerged = { ...merged, possibleWorkspaceProgram: undefined };",
 		"expect": "names commands of the line"
+	},
+	{
+		"name": "a file a server names that is not there yet is kept when the word is a file name",
+		"file": "extensions/permissions/index.ts",
+		"find": "\t\t\treturn word.includes(\"/\") || namesAFile(word) ? { place, directory: false, missing: true } : undefined;",
+		"replace": "\t\t\treturn word.includes(\"/\") ? { place, directory: false, missing: true } : undefined;",
+		"expect": "is kept where the word is a file name a runtime would complete",
+		"tests": [
+			"test/named-code.test.ts"
+		]
 	}
 ]

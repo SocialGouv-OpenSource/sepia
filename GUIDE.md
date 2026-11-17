@@ -240,7 +240,10 @@ pas lui parler.
   `--extension`, tout `node_modules` d'un projet qui configure pi, et les commandes git qui
   réécrivent la configuration du dépôt (`git config`, `git remote`, `git submodule`). Un
   nom est lu comme son chargeur le lit : `node outils/serveur` désigne `outils/serveur.js`,
-  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Une
+  `python3 -m a.b` désigne `a/b.py`, `${VARIABLE}` est remplacée comme pi la remplace. Un
+  fichier nommé qui n'existe pas encore est protégé de même quand le mot est un nom de
+  fichier — une barre oblique, ou une extension courte (`"args": ["serveur.js"]`, `"main":
+  "index.js"`) ; un drapeau (`-y`) et le nom d'un paquet n'en sont pas. Une
   entrée `pi.extensions` du `package.json` d'un paquet est lue comme pi la lit : un dossier
   vaut pour toutes les extensions qu'il contient et pour celles qu'on y ajouterait, un motif
   (`../src/plugins/*.ts`) pour ce qu'il désigne et désignerait. Quand un réglage nomme le

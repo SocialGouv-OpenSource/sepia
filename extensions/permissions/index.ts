@@ -478,6 +478,11 @@ export default function (pi: ExtensionAPI) {
 	 * every directory the file could mean it from. What exists is protected: a file with the
 	 * folder its neighbours are in, a directory with what it holds.
 	 */
+	/** A word that is a file name: its last segment holds a dot and a short extension, as `server.js` or `index.mjs` do. */
+	function namesAFile(word: string): boolean {
+		return /\.[A-Za-z][A-Za-z0-9]{0,5}$/.test(word);
+	}
+
 	function pathsMentionedIn(file: string, bases: readonly string[], root: string, kind: "settings" | "servers" | "commands"): string[] {
 		const config = kind === "commands" ? undefined : jsonObject(file);
 		const servers = config && kind === "servers" ? serversIn(config, file) : [];
@@ -539,7 +544,9 @@ export default function (pi: ExtensionAPI) {
 			].find((candidate) => isFile(candidate));
 			if (completed !== undefined) return { place: realOrSelf(completed), directory: false, missing: false };
 			// Written as a path and not there, or not to be looked at: the file that would be loaded once it is.
-			return word.includes("/") ? { place, directory: false, missing: true } : undefined;
+			// A word that is a file name — its own extension, which a runtime completes — is one too, where a flag
+			// and the name of a package are none.
+			return word.includes("/") || namesAFile(word) ? { place, directory: false, missing: true } : undefined;
 		};
 		const wide = (place: string): boolean => holdsTheProjectOrTheHome(place, root);
 		// A directory the file names (a `cwd`, a `--directory`) is protected with all it holds: what

@@ -2068,11 +2068,14 @@ Known and still open:
   in auto, as a command of the line is, instead of being handed to the classifier. The claim
   that a name leading to a file of the workspace makes the line one that may start a program of
   the workspace, never the classifier's, was false for them (round 3 of the closing review).
-- Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
-  is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
-  project's `package.json` not built yet for a server that starts the project itself, are
-  written unasked in acceptEdits and auto: `referencedResources` keeps a missing word only
-  when it holds a slash. A value of the repository's own `.git/config` continued over a line
+- A word a configuration names for what pi loads that is not there yet is kept when it is a
+  file name: one that holds a slash, or one whose last segment holds a dot and a short
+  extension (`"args": ["server.js"]`, `"main": "index.js"`), which a runtime completes the
+  same way. A word without either — `-y`, the name of a package, `node .` — is no file of the
+  project, and writing a file under that name is the project's own. What remains open, the
+  user's decision: a bare word with no extension that a runtime would complete by itself
+  (`"args": ["server"]` for `server.js`), which no reading of the word tells from a package's
+  name. A value of the repository's own `.git/config` continued over a line
   end is read cut by the reader of that file (`entriesOf` of `git-repository.ts`):
   `commit.template = .env` so written is not refused under a rule that denies the file; with
   the rules a session has, every git line of such a repository is asked about instead, bypass

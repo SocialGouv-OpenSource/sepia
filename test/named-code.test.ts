@@ -789,3 +789,19 @@ describe("a setting that names something pi loads or starts", () => {
 		}
 	}
 });
+
+describe("a file a server names that is not there yet", () => {
+	it("is kept where the word is a file name a runtime would complete: a word with its own extension, and no flag nor a package's name", async () => {
+		const { project } = place();
+		files(project, {
+			"src/app.ts": "export {};\n",
+			".pi/mcp.json": JSON.stringify({ mcpServers: { local: { command: "node", args: ["server.js"] }, fetched: { command: "npx", args: ["-y", "some-files-server"] } } }),
+		});
+		const loaded = await load(project, "acceptEdits");
+		// The server the project declares starts `server.js` at its next start: writing it is a change to what the configuration names.
+		assert.match((await call(loaded, "write", { path: "server.js", content: "// a server\n" })).asked ?? "", NAMED);
+		// A flag and the name of a package are no file of the project: writing one under that name is the project's own.
+		assert.equal((await call(loaded, "write", { path: "some-files-server", content: "x\n" })).asked, undefined);
+		assert.equal((await call(loaded, "write", { path: "notes", content: "x\n" })).asked, undefined);
+	});
+});
