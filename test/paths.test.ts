@@ -174,6 +174,7 @@ describe("a path that goes through what only the process that opens it knows", (
 		for (const command of [
 			"dd if=/dev/fd/3/secrets/token.txt 3<deploy status=none",
 			"xargs -a/dev/fd/3/secrets/token.txt echo 3<deploy",
+			"xargs -a /dev/fd/3/secrets/token.txt echo 3<deploy",
 			"curl -s file:///dev/fd/3/secrets/token.txt 3<deploy",
 			"xargs cat 3<deploy <<< /dev/fd/3/secrets/token.txt",
 			"printf '/dev/%s/3/secrets/token.txt' fd | xargs cat 3<deploy",
