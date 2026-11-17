@@ -2714,6 +2714,62 @@ const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 /** The options `find` takes in front of its starting points, and the one of them that takes a value. */
 const FIND_OPTIONS = /^-(?:[HLP]|O[0-9]*)$/;
 
+/** The options of `xargs` that take their value in the next word, and the ones that take it attached. */
+const XARGS_VALUE_NEXT = new Set(["-E", "-d", "-I", "-L", "-n", "-P", "-s", "-a"]);
+const XARGS_VALUE_ATTACHED = /^-[EdILnPsa].+/;
+const XARGS_TAKES_NOTHING = new Set(["-0", "-r", "-t", "-x", "-p", "--null", "--no-run-if-empty", "--verbose", "--exit", "--interactive", "--open-tty"]);
+
+/**
+ * The command an `xargs` (or a `parallel`) that stands at `at` among the words of a segment
+ * runs, with the words it is handed from its input in the places they take: appended to the
+ * command, or put where the string of `-I` stands in one of its words. Every one of the words
+ * it is handed may name a file; one that stands where the command's destination is makes that
+ * place a destination this does not know, which is asked about and never refused.
+ */
+export function runByXargs(words: readonly string[], at: number, handed: readonly string[]): string[][] {
+	let next = at + 1;
+	let replace: string | undefined;
+	while (next < words.length) {
+		const word = words[next];
+		if (word === "--") {
+			next++;
+			break;
+		}
+		if (XARGS_TAKES_NOTHING.has(word)) {
+			next++;
+			continue;
+		}
+		if (/^-I/.test(word)) {
+			replace = word === "-I" ? words[next + 1] ?? "" : word.slice(2);
+			next += word === "-I" ? 2 : 1;
+			continue;
+		}
+		if (XARGS_VALUE_NEXT.has(word)) {
+			next += 2;
+			continue;
+		}
+		if (XARGS_VALUE_ATTACHED.test(word)) {
+			next++;
+			continue;
+		}
+		if (word.startsWith("-") && word !== "-") {
+			next++;
+			continue;
+		}
+		break;
+	}
+	// The command xargs runs: what stands behind its options, `echo` where it runs none.
+	const command = words.slice(next);
+	if (command.length === 0) return [];
+	if (replace !== undefined) {
+		// Each word of the command that holds the string of `-I` is run once for each word handed, in its place.
+		const fed = handed.length > 0 ? handed : [UNKNOWN_COMMAND];
+		return fed.map((one) => command.map((word) => (word.includes(replace) ? word.split(replace).join(one) : word)));
+	}
+	// A word this does not know where the command's destination stands: the place is one this cannot tell, which is asked about.
+	return [[...command, ...(handed.length > 0 ? handed : [UNKNOWN_COMMAND])]];
+}
+
 /**
  * The commands a `find` that stands at `at` among the words of a segment is told to run, one
  * for each `-exec`, `-execdir`, `-ok` and `-okdir`: the words up to the `;` that ends it, or to

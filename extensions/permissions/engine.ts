@@ -51,6 +51,7 @@ import {
 	programOf,
 	ranByBashItself,
 	runByFind,
+	runByXargs,
 	runsNothingElse,
 	runsNothingThatWrites,
 	scriptSegments,
@@ -188,6 +189,8 @@ interface SegmentFacts {
 	transfer: { sources: Location[]; destination: Location[] } | undefined;
 	/** What the moves, the copies and the links a find of the segment is told to run take from or link to, with what find found in the place of `{}`: see `BashFacts.takenByFind`. */
 	takenByFind: Location[];
+	/** The same for what an xargs of the segment is told to run, with the words it is handed from its input: see `BashFacts.takenByXargs`. */
+	takenByXargs: Location[];
 	/** The arguments that name a place relative to the directory the command runs in. */
 	relative: string[];
 	/** A program of the workspace the command starts, or may start, under a name of the line: see `startedInTheWorkspace`. */
@@ -224,6 +227,12 @@ interface BashFacts {
 	 * folder itself, and it may be a file that has nothing to do with it.
 	 */
 	takenByFind: Location[];
+	/**
+	 * What the moves, the copies and the links an `xargs` of a segment is told to run take from or
+	 * link to (`runByXargs`): the words it is handed from its input may name the place it writes.
+	 * One of them this cannot read is a place the command may write at, which is asked about.
+	 */
+	takenByXargs: Location[];
 	/** Every location the line names: one read from a word that is not known to name a file says so (`Target.supposed`). */
 	paths: Target[];
 	readOnly: boolean;
@@ -1316,6 +1325,17 @@ function linkPlaces(link: Transfer | undefined, directories: readonly string[], 
  * or the first one behind a program that runs another. A find inside a script the segment
  * hands on is one of that script, which is a line of its own.
  */
+/**
+ * The commands an `xargs` (or a `parallel`) of the segment runs, with the words it is handed
+ * from its input in the places they take (`runByXargs`): a `cp`, an `mv` or an `ln` given them
+ * writes where they say, and what it writes is no word of the line.
+ */
+function toldToXargs(words: readonly string[], handed: readonly string[]): string[][] {
+	return commandForms(words)
+		.filter((form) => form[0] === "xargs" || form[0] === "parallel")
+		.flatMap((form) => runByXargs(form, 0, handed));
+}
+
 function toldToFind(words: readonly string[]): string[][] {
 	if (!commandForms(words).some((form) => form[0] === "find")) return [];
 	const at = words.findIndex((word) => /(?:^|\/)find$/.test(word));
@@ -1906,7 +1926,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// starting point or one below it: that place counts as one the command may take from, link to or put something else at,
 		// which is asked about and never refused; the files of the tree below it are not listed, here as for any other command
 		// find hands what it found.
-		const told = toldToFind(judged).map((ran) => {
+		const toldFrom = (runs: string[][]) =>
+		runs.map((ran) => {
 			const movedByFind = transferRead(ran, ran, isPattern, false, false);
 			const linkByFind = transferRead(ran, ran, isPattern, true, false);
 			const transferByFind = transferOf(movedByFind, everywhere);
@@ -1917,7 +1938,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				linkedAt: linkPlaces(linkByFind, directories.known, env.home, behind, meanwhile, true),
 			};
 		});
-		// A word is known to name a file where a program whose invocation this reads is handed it as an operand (`handedAsOperands`),
+	const toldByFind = toldFrom(toldToFind(judged));
+	const toldByXargs = toldFrom(toldToXargs(judged, handed));
+	const told = [...toldByFind, ...toldByXargs];
+	// A word is known to name a file where a program whose invocation this reads is handed it as an operand (`handedAsOperands`),
 		// where it is an operand of the copy, the move or the link of the segment, where bash itself opens it (a script it sources, a
 		// file it tests, a folder of a PATH set in front of the command) or expands it as a pattern, and between `[[` and `]]`. Any
 		// other word is taken for a path because it may be one, and says so: the script of a `sed`, an operand of a program this does
@@ -1961,7 +1985,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				...madeByTheLink,
 			]),
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
-			takenByFind: told.flatMap((ran) => ran.taken),
+			takenByFind: toldByFind.flatMap((ran) => ran.taken),
+			takenByXargs: toldByXargs.flatMap((ran) => ran.taken),
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 			local,
 			onlyRead: [
@@ -2020,6 +2045,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		relativePatterns: [...relativeArguments.filter(isPattern), ...targets.flatMap(fromWhereItRuns).filter(mayHoldAPattern)],
 		transfers: segments.flatMap((segment) => (segment.transfer === undefined ? [] : [segment.transfer])),
 		takenByFind: segments.flatMap((segment) => segment.takenByFind),
+		takenByXargs: segments.flatMap((segment) => segment.takenByXargs),
 		paths,
 		readOnly: plain && segments.every((segment) => segment.readOnly),
 		// mv and cp can move a link: what a later command of the same line reaches would then
@@ -2128,8 +2154,17 @@ function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv):
 	for (const rule of rules) {
 		const pattern = rule.pattern;
 		if (pattern === undefined || !(rule.tool === "read" || WRITE_TOOLS.has(rule.tool))) continue;
-		const from = facts.takenByFind.find((place) => isAboveRule(pattern, place, env));
-		if (from !== undefined) return { rule, doubt: `find is told to move, copy or link what reads as ${from.lexical} with its starting point in the place of {}, a folder above the files of the rule` };
+		for (const [program, taken] of [["find", facts.takenByFind], ["xargs", facts.takenByXargs]] as const) {
+			const from = taken.find((place) => isAboveRule(pattern, place, env));
+			if (from === undefined) continue;
+			return {
+				rule,
+				doubt:
+					program === "find"
+						? `find is told to move, copy or link what reads as ${from.lexical} with its starting point in the place of {}, a folder above the files of the rule`
+						: `xargs is told to move, copy or link what reads as ${from.lexical}, a word it is handed, a folder above the files of the rule`,
+			};
+		}
 	}
 	return undefined;
 }

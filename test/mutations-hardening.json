@@ -18540,8 +18540,8 @@
 	{
 		"name": "what a find is told to run is read as no move, copy or link",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const told = toldToFind(judged).map((ran) => {",
-		"replace": "const told = ([] as string[][]).map((ran) => {",
+		"find": "\t\truns.map((ran) => {",
+		"replace": "\t\t([] as string[][]).map((ran) => {",
 		"expect": "is asked about in auto where it takes a folder of the PATH away or puts something in its place, the folder written out or what find found",
 		"tests": [
 			"test/line-order.test.ts"
@@ -18630,8 +18630,8 @@
 	{
 		"name": "what a find is told to move, copy or link from a folder above the files of a rule is no question",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const from = facts.takenByFind.find((place) => isAboveRule(pattern, place, env));",
-		"replace": "const from = undefined as Location | undefined;",
+		"find": "\t\t\tconst from = taken.find((place) => isAboveRule(pattern, place, env));",
+		"replace": "\t\t\tconst from = undefined as Location | undefined;",
 		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
 		"tests": [
 			"test/line-order.test.ts"
@@ -19993,6 +19993,26 @@
 		"find": "\t\tif (index < runEnds) return runJoins;\n",
 		"replace": "",
 		"expect": "is walked once",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "what an xargs of the line is told to run writes nowhere of its own",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tconst toldByXargs = toldFrom(toldToXargs(judged, handed));",
+		"replace": "\tconst toldByXargs: ReturnType<typeof toldFrom> = [];",
+		"expect": "writes where the words it is handed say",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "the string of -I is no place a word xargs is handed is put",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "? word.split(replace).join(one) : word",
+		"replace": "? word : word",
+		"expect": "writes where the words it is handed say",
 		"tests": [
 			"test/order-of-a-command.test.ts"
 		]

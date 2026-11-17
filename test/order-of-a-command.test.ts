@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -108,6 +108,26 @@ describe("a number bash works out", () => {
 			// without a rule over the pattern does.
 			assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "allow", line);
 			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.notEqual(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("what an xargs is told to run", () => {
+	it("writes where the words it is handed say: a copy, a move or a link into a folder a rule covers is asked", () => {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-xargs-")));
+		mkdirSync(path.join(root, "config"), { recursive: true });
+		mkdirSync(path.join(root, "evil"), { recursive: true });
+		writeFileSync(path.join(root, "config/prod.yml"), "KEEP\n");
+		writeFileSync(path.join(root, "evil/prod.yml"), "EVIL\n");
+		const env = { cwd: root, home: root, ruleBase: root, workspaceRoots: [root], readableRoots: [], protectedPaths: [] };
+		const rules = installedRules(["edit(config/prod.yml)"]);
+		for (const line of ["echo config | xargs cp evil/prod.yml", "echo config | xargs mv evil/prod.yml", "echo config | xargs ln -sf ../evil/prod.yml", "printf '%s\\n' config | xargs cp evil/prod.yml", "echo config | xargs -I{} cp evil/prod.yml {}"]) {
+			assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", line);
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.equal(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "ask", `${mode}: ${line}`);
+		}
+		// What a line runs without writing anywhere stays what it was: a reader behind xargs, and a list of names.
+		for (const line of ["echo config | xargs cat evil/prod.yml", "printf '%s\\n' config | xargs wc -l"]) {
+			assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "allow", line);
 		}
 	});
 });
