@@ -70,6 +70,20 @@ get going. The user guide is `GUIDE.md` (French).
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
 
+Verified on `3629bb0`, the closing review of part A with all its fixes (the eleven lots, the
+five of the lead, the four cost findings, the texts bash evaluates late, the word a
+configuration names that is not there yet), with nothing else on the machine: `task check`
+green in 2 h 36 min — types, 1767 unit tests, the 48 tests of the guarantee suite (a sample,
+then the 12 families in full: 178 337 lines of git, 239 670 of `denied`, 81 118 of `pairs`,
+15 701 of `started`, 7 050 calls of pi's own file tools, none broken), 211 real pi sessions of
+which 12 on a terminal under tmux; 12 lines of `started` never ended (ten `tail -f`, two
+`rev src`, the `rev` of this machine blocking on a folder) and each was judged on what it
+did; a re-review of these fixes, bounded, found nothing high or critical; 26 mutations of the
+fixes killed on this tree, and the 2 293 of `test/mutations.mjs` each with its line, none
+planted or stale. Not run on this tree: the mutation passes of the sessions and of the
+guarantee files, the comparers from `15812f7` to here, `task test:real`, `task egress`, and
+the review of these docs.
+
 Verified on `fe9405e`, the eleven fix lots of the closing review of part A, with the docs of
 the round on top: types; the 1751 unit tests; the 211 real pi sessions (`task test:e2e`);
 the 2253 mutations of `test/mutations.mjs` (2207 of them in `test/mutations-hardening.json`)
