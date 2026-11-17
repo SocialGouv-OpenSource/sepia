@@ -156,6 +156,20 @@ describe("what an xargs is told to run", () => {
 	});
 });
 
+describe("a rule on writing, and a rule on reading", () => {
+	it("only a rule on writing holds a line against the folder a copy lands in: a read rule hides files, it does not forbid writing next to them", () => {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-write-rule-")));
+		mkdirSync(path.join(root, "archive"), { recursive: true });
+		writeFileSync(path.join(root, "archive/notes.txt"), "x\n");
+		const env = { cwd: root, home: root, ruleBase: root, workspaceRoots: [root], readableRoots: [], protectedPaths: [] };
+		const read = { allow: parseRules([]), ask: parseRules([]), deny: parseRules(["read(config/prod/**)"]) };
+		const edit = { allow: parseRules([]), ask: parseRules([]), deny: parseRules(["edit(config/prod/**)"]) };
+		// `config` does not stand: a tree copied onto it would put what it brings in its place.
+		assert.notEqual(decide("bypass", { toolName: "bash", input: { command: "cp -r archive config" } }, {}, read, env).action, "deny");
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "cp -r archive config" } }, {}, edit, env).action, "deny");
+	});
+});
+
 describe("a run of line continuations", () => {
 	it("is walked once: the decision does not grow with the square of the run", () => {
 		const line = (count: number) => `true ${"\\\n".repeat(count)}| cat`;

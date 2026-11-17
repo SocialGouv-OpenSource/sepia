@@ -952,8 +952,8 @@
 	{
 		"name": "a directory above a deny rule may be moved",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
-		"replace": "\t\treturn false;",
+		"find": "return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate))));",
+		"replace": "return false;",
 		"expect": "refuses to move or copy a directory above the place a deny rule names where none of the files of the rule stands there",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -962,16 +962,19 @@
 	{
 		"name": "copying onto a directory above an edit rule is free",
 		"file": "extensions/permissions/engine.ts",
-		"find": "transfer.sources.some(above) || (write && transfer.destination.some(above))",
+		"find": "transfer.sources.some(above) || (write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate)))",
 		"replace": "transfer.sources.some(above)",
 		"expect": "refuses to copy onto a directory that holds files protected from change, and only those"
 	},
 	{
 		"name": "a read rule forbids copying next to its files",
 		"file": "extensions/permissions/engine.ts",
-		"find": "(write && transfer.destination.some(above))",
-		"replace": "transfer.destination.some(above)",
-		"expect": "refuses to copy onto a directory that holds files protected from change, and only those"
+		"find": "(write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate)))",
+		"replace": "transfer.destination.some((candidate) => replacesAFolder(transfer, candidate))",
+		"expect": "only a rule on writing holds a line against the folder",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
 	},
 	{
 		"name": "a command a deny rule names passes in disguise",
@@ -6674,8 +6677,8 @@
 	{
 		"name": "a folder a writing shell line would make is no folder of a rule on writing",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const named = write && !facts.readOnly ? facts.paths.map((candidate) => ({ ...candidate, makesFolders: true })) : facts.paths;",
-		"replace": "const named = facts.paths;",
+		"find": "const named =\n\t\t\twrite && !facts.readOnly\n\t\t\t\t? facts.paths.filter((candidate) => !isRead(candidate)).map((candidate) => ({ ...candidate, makesFolders: true }))\n\t\t\t\t: facts.paths;",
+		"replace": "\t\tconst named = facts.paths;",
 		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -6684,8 +6687,8 @@
 	{
 		"name": "a folder a writing shell line would make counts under a rule on reading too",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const named = write && !facts.readOnly ?",
-		"replace": "const named = !facts.readOnly ?",
+		"find": "\t\tconst named =\n\t\t\twrite && !facts.readOnly\n",
+		"replace": "\t\tconst named =\n\t\t\t!facts.readOnly\n",
 		"expect": "counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -8314,8 +8317,8 @@
 	{
 		"name": "what a link of a tree leads to is no source of a following copy",
 		"file": "extensions/permissions/engine.ts",
-		"find": "{ sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination }",
-		"replace": "{ sources: [...transfer.sources, ...linked], destination: transfer.destination }",
+		"find": "{ sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination, recursive: moved?.trees === true }",
+		"replace": "{ sources: [...transfer.sources, ...linked], destination: transfer.destination, recursive: moved?.trees === true }",
 		"expect": "follows the links of the trees a copy is told to follow",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -8624,8 +8627,8 @@
 	{
 		"name": "what a symbolic link is made to gets no other name by it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination }",
-		"replace": "transfer === undefined ? undefined : { sources: [...transfer.sources, ...followed.places], destination: transfer.destination }",
+		"find": "\t\t\t\ttransfer === undefined\n\t\t\t\t\t? linked.length > 0\n\t\t\t\t\t\t? { sources: linked, destination: [], recursive: false }\n\t\t\t\t\t\t: undefined",
+		"replace": "\t\t\t\ttransfer === undefined\n\t\t\t\t\t? undefined",
 		"expect": "refuses a link the line makes to a folder above the files of a rule, as it refuses to move that folder: the files would be read under another name",
 		"tests": [
 			"test/paths.test.ts"
@@ -18640,8 +18643,8 @@
 	{
 		"name": "what a find found above the files of a rule is refused as a folder written out is",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
-		"replace": "\t\treturn facts.takenByFind.some(above) || facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
+		"find": "return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate))));",
+		"replace": "return facts.takenByFind.some(above) || facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate))));",
 		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
 		"tests": [
 			"test/line-order.test.ts"

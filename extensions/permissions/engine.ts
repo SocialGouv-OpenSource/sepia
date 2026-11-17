@@ -185,8 +185,8 @@ interface SegmentFacts {
 	fileCommand: boolean;
 	/** Every argument that may name a file, as the shell and the kernel resolve it: one that is not known to name any says so (`Target.supposed`). */
 	paths: Target[];
-	/** For mv and cp: what is moved or copied, and where to. */
-	transfer: { sources: Location[]; destination: Location[] } | undefined;
+	/** For mv and cp: what is moved or copied, and where to; `recursive` where it brings a tree. */
+	transfer: { sources: Location[]; destination: Location[]; recursive?: boolean } | undefined;
 	/** A pattern of the segment read where a command of the line, or another call, may have made names: what it stands for is not what is listed now. */
 	behindPatterns: string[];
 	/** What the moves, the copies and the links a find of the segment is told to run take from or link to, with what find found in the place of `{}`: see `BashFacts.takenByFind`. */
@@ -221,7 +221,7 @@ interface BashFacts {
 	/** Those of them bash expands as a pattern. */
 	relativePatterns: string[];
 	/** What the line moves or copies, and where to. */
-	transfers: { sources: Location[]; destination: Location[] }[];
+	transfers: { sources: Location[]; destination: Location[]; recursive?: boolean }[];
 	/**
 	 * What the moves, the copies and the links a find of the line is told to run take from or
 	 * link to, read off their words with each starting point of the find in the place of `{}`.
@@ -2002,7 +2002,12 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				...linked,
 				...madeByTheLink,
 			]),
-			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
+			transfer:
+				transfer === undefined
+					? linked.length > 0
+						? { sources: linked, destination: [], recursive: false }
+						: undefined
+					: { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination, recursive: moved?.trees === true },
 			takenByFind: toldByFind.flatMap((ran) => ran.taken),
 			takenByXargs: toldByXargs.flatMap((ran) => ran.taken),
 			behindPatterns,
@@ -2145,15 +2150,26 @@ function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv):
 		const read = rule.tool === "read";
 		const write = WRITE_TOOLS.has(rule.tool);
 		if (pattern === undefined || !(read || write)) return false;
-		// A read deny hides the file from every command; an edit deny only matters when the command may write.
-		// A command that may write may make the folders above what it writes: under a rule on writing, one
-		// that is not there yet counts. A rule on reading hides what is there.
-		const named = write && !facts.readOnly ? facts.paths.map((candidate) => ({ ...candidate, makesFolders: true })) : facts.paths;
+		// A read deny hides the file from every command; an edit deny only matters when the command may write,
+		// and only for what it writes: what it reads is no change of the file (as decide's own checks read
+		// `written`). A command that may write may make the folders above what it writes: under a rule on
+		// writing, one that is not there yet counts. A rule on reading hides what is there.
+		const readOnlyPlace = new Set(facts.onlyRead.map((place) => `${place.lexical}\u0000${place.physical}`));
+		const isRead = (candidate: Location): boolean => readOnlyPlace.has(`${candidate.lexical}\u0000${candidate.physical}`);
+		const named =
+			write && !facts.readOnly
+				? facts.paths.filter((candidate) => !isRead(candidate)).map((candidate) => ({ ...candidate, makesFolders: true }))
+				: facts.paths;
 		if ((read || !facts.readOnly) && named.some((candidate) => pathRuleMatches(pattern, candidate, env, false, candidate.supposed !== undefined))) return true;
-		// Moving or copying a directory that holds the rule's files takes them out of its reach;
-		// copying onto one puts other files in the place of the ones it protects from change.
+		// Moving or copying a directory that holds the rule's files takes them out of its reach, under
+		// another name a later read reaches them by; a link gives it that other name. A copy INTO a folder
+		// that stands replaces nothing of it — its entries are refused by their own names, where the rule
+		// covers them — and one onto a folder that does not stand puts what it brings in its place.
 		const above = (candidate: Location) => isAboveRule(pattern, candidate, env);
-		return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));
+		// A tree copied onto a folder puts what it brings in the place of what stands there; a single file
+		// adds an entry, which is judged by its name.
+		const replacesAFolder = (transfer: { recursive?: boolean }, candidate: Location): boolean => above(candidate) && (transfer.recursive === true || !isDirectory(candidate.lexical));
+		return facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some((candidate) => replacesAFolder(transfer, candidate))));
 	});
 	if (certain !== undefined) return { rule: certain };
 	for (const rule of rules) {
