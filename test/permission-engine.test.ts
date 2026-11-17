@@ -782,6 +782,10 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 			for (const mode of ["acceptEdits", "bypass"] as const) assert.equal(action(mode, bash(line), other, byItsFolder), "deny", `${mode}: ${line}`);
 		}
 		assert.equal(action("acceptEdits", bash("cp -r src out"), other, byItsFolder), "allow");
+		// So for what a line changes: a tree moved away takes each file it holds from the name it has there, and the reason names that place.
+		const { env: kept, workspace } = projectAt("code/app", { "top/conf/rules.json": "{}\n", "top/notes.txt": "x\n" });
+		const own: EngineEnv = { ...kept, protectedPaths: [`${workspace}/top/conf/**`] };
+		for (const mode of ["acceptEdits", "auto"] as const) assert.match(decide(mode, bash("mv top aside"), {}, NO_RULES, own).reason, new RegExp(`^May change the agent's own configuration \\(${workspace}/top/conf`), mode);
 	});
 
 	it("counts a folder that is not there yet for a shell line that may write, under a rule on writing: the line may make it", () => {
@@ -947,6 +951,30 @@ describe("the rules of a project that is not trusted, each as long as a rule may
 		symlinkSync(path.join(workspace, "real"), path.join(workspace, "through"));
 		const linked = ruleSet({ deny: ["read(through/vault/**)"] });
 		for (const target of ["through/vault/key.txt", "real/vault/key.txt"]) assert.equal(action("bypass", readFile(target), here, linked), "deny", target);
+	});
+
+	it("leave a line that moves, copies or links a folder decided in a time that follows the rules: which folders are above the files of each is read off its beginnings, as many as are tried", (t) => {
+		const shapes: [string, (index: number) => string][] = [
+			["directories by the thousand", (index) => long("read(", "a/", `*.secret${index})`)],
+			["directories by the thousand under any other", (index) => long("read(**/", "a/", `x${index})`)],
+			["a star in every directory", (index) => long("read(", "a*/", `x${index})`)],
+			["two stars at every step", (index) => long("read(", "**/", `x${index})`)],
+			["two stars in every directory", (index) => long("read(top/", "a**b/", `x${index})`)],
+			["a name between two stars at every step", (index) => long("read(", "**/a/", `x${index})`)],
+		];
+		// A folder the rules name nothing of, by a short path and by one as deep as a tree gets.
+		const deep = `src/${"components/".repeat(30)}button`;
+		for (const [name, shape] of shapes) {
+			for (const line of ["mv src aside", `ln -s ${deep} shortcut`, `cp -r ${deep} src/copy`]) {
+				held(t, `${name}, ${line.split(" ")[0]} over ${line.length} characters`, (rules) => fastest(() => assert.equal(action("bypass", bash(line), env, rules), "allow")), shape);
+			}
+		}
+		// A folder a beginning of such a rule names, with as many folders of that name below it as the rule is read for, is refused in the same time.
+		mkdirSync(path.join(env.cwd, "a/".repeat(60)), { recursive: true });
+		const named = `${"a/".repeat(20)}a`;
+		held(t, "directories by the thousand under any other, a folder they name", (rules) => fastest(() => assert.equal(action("bypass", bash(`ln -s ${named} shortcut`), env, rules), "deny")), shapes[1][1]);
+		// So where each name of the folder may be read by a part or by the `**` in front of it: the ways of reading it are kept by the part they have reached, as many as the rule has parts.
+		held(t, "a name between two stars at every step, a folder they name", (rules) => fastest(() => assert.equal(action("bypass", bash(`ln -s ${named} shortcut`), env, rules), "deny")), shapes[5][1]);
 	});
 
 	it("leave a shell line whose directory is not on it decided in a time that follows the rules: a rule deeper than any tree is not followed down", (t) => {
@@ -1589,6 +1617,8 @@ describe("the programs a session starts by name", () => {
 		const lines = [
 			`ln -sfn ../../../evil ${HOP}`,
 			`ln -sfT ../../../evil ${HOP}`,
+			// Behind another program, whether the `ln` is told to take the link for the entry is not read: the link may be the entry.
+			`env ln -sfn ../../../evil ${HOP}`,
 			`rm ${HOP} && ln -s ../../../evil ${HOP}`,
 			`rm ${HOP}; mv evil ${HOP}`,
 			`mv ${HOP} aside`,
@@ -1726,9 +1756,10 @@ describe("the programs a session starts by name", () => {
 		mkdirSync(path.join(workspace, "later"));
 		mkdirSync(path.join(workspace, "stash/bin"), { recursive: true });
 		const given: EngineEnv = { ...env, searchPath: { entries: ["later/bin", "venv/bin"].map((entry) => path.join(workspace, entry)).concat(machine) } };
-		for (const line of ["ln -s stash venv", "ln -s ../stash/bin later"]) {
+		// A link at the place of a folder above one of the PATH that is not there, and a link made inside a folder that is there, under the name of the folder of the PATH: that entry is the folder itself.
+		for (const [line, reason] of [["ln -s stash venv", SWAPPED], ["ln -s ../stash/bin later", OF_THE_PATH]] as const) {
 			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
-			assert.match(reasonOf("auto", bash(line), given), SWAPPED, line);
+			assert.match(reasonOf("auto", bash(line), given), reason, line);
 		}
 		// A link elsewhere, and one made inside a folder that is there, take the place of nothing above.
 		assert.equal(action("auto", bash("ln -s src/app.ts shortcut"), given), "classify");
@@ -2549,22 +2580,28 @@ describe("the programs a session starts by name", () => {
 				{ what: OF_RIPGREP, places: [path.join(workspace, "rg/options")], links: [] },
 			],
 		};
-		const swaps = (what: string, place: string) => `May put something else in the place of ${what}, or of a folder or a link on the way to it (${path.join(workspace, place)})`;
-		for (const [line, what, place] of [
-			// `ln` makes the link in the folder it is given last, or by `-t`, under the name its other operand ends with.
-			["ln -sf ../evil/gitconfig dotfiles", OF_GIT, "dotfiles/gitconfig"],
-			["ln -sf ../evil/gitconfig dotfiles/", OF_GIT, "dotfiles/gitconfig"],
-			["ln -s -t dotfiles evil/gitconfig", OF_GIT, "dotfiles/gitconfig"],
-			["ln -sf evil/gitconfig --target-directory=dotfiles", OF_GIT, "dotfiles/gitconfig"],
-			["ln -f evil/gitconfig dotfiles", OF_GIT, "dotfiles/gitconfig"],
-			["ln -sf ../evil/gitconfig real-settings", OF_GIT, "real-settings/gitconfig"],
-			["ln -s ../evil/options rg", OF_RIPGREP, "rg/options"],
-			// Through the link to that folder, the link is the first place the line may put something else at.
-			["ln -sf ../evil/gitconfig settings", OF_GIT, "settings"],
-		]) {
-			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
-			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given), swaps(what, place), `${mode}: ${line}`);
-			assert.equal(reasonOf("plan", bash(line), given), "Plan mode is read-only", line);
+		const changes = (what: string, place: string) => `May change ${what}, where it is told what to start by itself (${path.join(workspace, place)})`;
+		// The same file two folders down, for a link a find is told to make.
+		mkdirSync(path.join(workspace, "nested/dotfiles"), { recursive: true });
+		writeFileSync(path.join(workspace, "nested/dotfiles/gitconfig"), "[user]\n");
+		const nested: EngineEnv = { ...given, programConfigurations: [{ what: OF_GIT, places: [path.join(workspace, "nested/dotfiles/gitconfig")], links: [] }] };
+		for (const [line, said, env] of [
+			// `ln` makes the link in the folder it is given last, or by `-t`, under the name its other operand ends with: the entry is a place the line writes.
+			["ln -sf ../evil/gitconfig dotfiles", changes(OF_GIT, "dotfiles/gitconfig"), given],
+			["ln -sf ../evil/gitconfig dotfiles/", changes(OF_GIT, "dotfiles/gitconfig"), given],
+			["ln -s -t dotfiles evil/gitconfig", changes(OF_GIT, "dotfiles/gitconfig"), given],
+			["ln -sf evil/gitconfig --target-directory=dotfiles", changes(OF_GIT, "dotfiles/gitconfig"), given],
+			["ln -f evil/gitconfig dotfiles", changes(OF_GIT, "dotfiles/gitconfig"), given],
+			["ln -sf ../evil/gitconfig real-settings", changes(OF_GIT, "real-settings/gitconfig"), given],
+			["ln -s ../evil/options rg", changes(OF_RIPGREP, "rg/options"), given],
+			// Through the link to that folder, the entry is made in the folder the link leads to.
+			["ln -sf ../evil/gitconfig settings", changes(OF_GIT, "settings/gitconfig"), given],
+			// A link a find is told to make in the folder it is handed: the command may run in that folder, and the entry is one of an `ln` given one operand there.
+			["find nested/dotfiles -maxdepth 0 -exec ln -sf ../../evil/gitconfig {} ';'", changes(OF_GIT, "nested/dotfiles/gitconfig"), nested],
+		] as const) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), env), ASKED[index], `${mode}: ${line}`));
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), env), said, `${mode}: ${line}`);
+			assert.equal(reasonOf("plan", bash(line), env), "Plan mode is read-only", line);
 		}
 		// A link made in that folder under another name, and one made elsewhere under the name of the file, stand in the place of nothing the program reads.
 		for (const line of ["ln -s ../evil/gitconfig dotfiles/other.cfg", "ln -s ../dist/keep.txt dotfiles", "ln -s ../dotfiles/gitconfig dist", "ln -s ../evil/options dist"]) {
@@ -2573,6 +2610,164 @@ describe("the programs a session starts by name", () => {
 		}
 		// Without such files, the same line is the mode's.
 		assert.equal(action("auto", bash("ln -sf ../evil/gitconfig dotfiles"), env), "classify");
+	});
+
+	it("asks before a link is made in a folder under a name the agent's own configuration is kept by, the folder of the project's own settings included: no word of the line names that entry, and a rule for the family of the command does not answer for it", () => {
+		const { env, workspace } = started();
+		for (const [name, content] of [["evil/.pi/settings.json", "{}\n"], ["evil/AGENTS.md", "instructions\n"], ["evil/notes.txt", "x\n"], ["AGENTS.md", "instructions\n"], ["notes/readme.txt", "x\n"], ["data.txt", "x\n"]]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), content);
+		}
+		// The places kept by their names, written from the root of the file system as the extension writes them.
+		const given: EngineEnv = { ...env, protectedPaths: [...env.protectedPaths, "/**/.pi/**", "/**/AGENTS.md"] };
+		const own = (place: string) => `May change the agent's own configuration (${path.join(workspace, place)})`;
+		const family = ruleSet({ allow: ["bash(ln:*)"] });
+		for (const [line, place] of [
+			["ln -s evil/.pi .", ".pi"],
+			["ln -s ../evil/.pi src", "src/.pi"],
+			["ln -sf ../evil/AGENTS.md src", "src/AGENTS.md"],
+			["ln -sf evil/AGENTS.md .", "AGENTS.md"],
+			["ln -sf -t src evil/AGENTS.md", "src/AGENTS.md"],
+			["ln -s --target-directory=src ../evil/AGENTS.md", "src/AGENTS.md"],
+			["ln -s ../evil/AGENTS.md ../data.txt src", "src/AGENTS.md"],
+			["ln -st src ../data.txt ../evil/AGENTS.md", "src/AGENTS.md"],
+		]) {
+			for (const rules of [NO_RULES, family]) {
+				MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given, rules), ASKED[index], `${mode}: ${line}`));
+				for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given, rules), own(place), `${mode}: ${line}`);
+				assert.equal(reasonOf("plan", bash(line), given, rules), "Plan mode is read-only", line);
+			}
+		}
+		// A link made elsewhere to such a file, and a link made in a folder under a name nothing is kept by, are left to the mode and to a rule that allows the command.
+		for (const line of ["ln -s ../AGENTS.md notes/agents-link", "ln -s ../src/app.ts notes", "ln -s ../evil/notes.txt src", "ln -sf -t notes ../evil/notes.txt ../data.txt"]) {
+			assert.equal(action("auto", bash(line), given), "classify", line);
+			assert.equal(reasonOf("default", bash(line), given), "Shell command", line);
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given, family), "Allowed by rule bash(ln:*)", `${mode}: ${line}`);
+		}
+	});
+
+	it("holds the entry a link is made at inside a folder to each check on what a line changes, by the file that entry is: the agent's configuration, code it names, what starts the running pi, a file that tells a program what to start", () => {
+		const { env, workspace } = started();
+		for (const name of ["conf/other.json", "ext/other.ts", "launch/other", "dotfiles/notes.txt", "evil/rules.json", "evil/index.ts", "evil/start", "evil/gitconfig", "evil/notes.txt"]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), "x\n");
+		}
+		// Each place is one file: the folder it stands in is kept by no check.
+		const given: EngineEnv = {
+			...env,
+			protectedPaths: [...env.protectedPaths, `${workspace}/conf/rules.json`],
+			namedPaths: [`${workspace}/ext/index.ts`],
+			agentPlaces: [path.join(workspace, "launch/start")],
+			programConfigurations: [{ what: "the configuration git reads", places: [path.join(workspace, "dotfiles/gitconfig")], links: [] }],
+		};
+		for (const [folder, name, reason] of [
+			["conf", "rules.json", "the agent's own configuration"],
+			["ext", "index.ts", "what the agent's configuration names, which it may load or start next time"],
+			["launch", "start", "the pi this session runs, or what starts it"],
+			["dotfiles", "gitconfig", "the configuration git reads, where it is told what to start by itself"],
+		]) {
+			for (const line of [`ln -s ../evil/${name} ${folder}`, `ln -sf -t ${folder} ../evil/${name}`, `ln evil/${name} ${folder}`, `ln -s ../evil/notes.txt ../evil/${name} ${folder}`]) {
+				MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
+				assert.equal(reasonOf("auto", bash(line), given), `May change ${reason} (${path.join(workspace, folder, name)})`, line);
+			}
+			// A link made in the same folder under another name changes none of them.
+			assert.equal(action("auto", bash(`ln -s ../evil/notes.txt ${folder}`), given), "classify", folder);
+		}
+	});
+
+	it("reads where a link is made as the program makes it: at its last operand where it is told to enter no folder or to take a link to one for the entry, inside a folder that a command before it or another call may have made, and beside the entry, where what stood there is kept under the suffix given", () => {
+		const { env, workspace } = started();
+		for (const name of ["evil/AGENTS.md", "data.txt", "real/inner.txt", "AGENTS"]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), "x\n");
+		}
+		symlinkSync("real", path.join(workspace, "current"));
+		const given: EngineEnv = { ...env, protectedPaths: [...env.protectedPaths, "/**/AGENTS.md"] };
+		const asked = (line: string, place: string, judged: EngineEnv = given): void => {
+			assert.equal(action("auto", bash(line), judged), "ask", line);
+			assert.equal(reasonOf("auto", bash(line), judged), `May change the agent's own configuration (${path.join(workspace, place)})`, line);
+		};
+		const left = (line: string): void => {
+			assert.equal(action("auto", bash(line), given), "classify", line);
+			assert.equal(reasonOf("default", bash(line), given), "Shell command", line);
+		};
+		// A link to a folder standing at the last operand is entered.
+		asked("ln -sf ../evil/AGENTS.md current", "current/AGENTS.md");
+		// Told to take such a link for the entry, or to enter no folder, the program puts the link at the last operand itself.
+		for (const line of ["ln -sfn ../evil/AGENTS.md current", "ln -sf --no-dereference ../evil/AGENTS.md current", "ln -sfT ../evil/AGENTS.md current", "ln -sf --no-target-directory ../evil/AGENTS.md current"]) left(line);
+		// A last operand that is not there is the entry itself, and so is one that cannot be looked at: a name longer than a name may be.
+		left("ln -s ../evil/AGENTS.md made");
+		left(`ln -s ../evil/AGENTS.md ${"n".repeat(300)}`);
+		// Behind a command that may have made a folder there, and with another call that may, the entry may be inside it.
+		asked("mkdir made && ln -s ../evil/AGENTS.md made", "made/AGENTS.md");
+		asked("ln -s ../evil/AGENTS.md made", "made/AGENTS.md", { ...given, foldersMayAppear: true });
+		// Several targets are made inside the last operand, there or not, and so is the target of a link told its directory.
+		asked("mkdir made && ln -s ../data.txt ../evil/AGENTS.md made", "made/AGENTS.md");
+		asked("mkdir made && ln -s -t made ../evil/AGENTS.md", "made/AGENTS.md");
+		// What stood at the entry is kept beside it under the suffix given: a file named `AGENTS` becomes a context file.
+		asked("ln -s -S .md ../data.txt AGENTS", "AGENTS.md");
+		asked("ln -sb --suffix=.md ../data.txt AGENTS", "AGENTS.md");
+		for (const line of ["ln -sb ../data.txt AGENTS", "ln -sf ../data.txt AGENTS", "ln -s -S .txt ../data.txt AGENTS"]) left(line);
+	});
+
+	it("asks before something else is put at a folder above a place of the agent's own configuration, or of what it names: a link made there keeps the other name of what it leads to, and what is written under that name is read under this one", () => {
+		const { env, workspace } = started();
+		for (const name of ["evil/.agents/skills/x/SKILL.md", "evil/skills/x/SKILL.md", "stash/notes.txt", "held/notes.txt"]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), "x\n");
+		}
+		// A place kept by its name, written from the root of the file system as the extension writes it, and places kept by their paths, two folders down;
+		// what a configuration names as the extension writes it for a project with settings of its own: every `node_modules` below the root.
+		const given: EngineEnv = {
+			...env,
+			protectedPaths: [...env.protectedPaths, "/**/.agents/skills/**", `${workspace}/top/conf/**`, `${workspace}/held/conf/**`, `${workspace}/kept/v*/**/conf/**`],
+			namedPaths: [`${workspace}/later/ext/**`, `${workspace}/**/node_modules/**`, `${workspace}/node_modules/**`, `${workspace}/pkgs/**/vendor/code/**`],
+		};
+		const above = (what: string, place: string) => `May put another folder in the place of one above ${what} (${path.join(workspace, place)})`;
+		const OWN = "the agent's own configuration";
+		for (const [line, said] of [
+			["ln -s evil/.agents .", above(OWN, ".agents")],
+			["ln -sT evil/.agents .agents", above(OWN, ".agents")],
+			["ln -s stash .agents", above(OWN, ".agents")],
+			["ln -s stash top", above(OWN, "top")],
+			["ln -s stash later", above("what the agent's configuration names", "later")],
+			// A link made inside a folder a command before it makes, under a name such a place is kept by.
+			["mkdir aside && ln -s ../evil/.agents aside", above(OWN, "aside/.agents")],
+			// A link a find is told to make at the place it is handed.
+			["find .agents -maxdepth 0 -exec ln -sfn ../stash {} ';'", above(OWN, ".agents")],
+			// A folder a part of the pattern names, in front of a `**` and behind one.
+			["ln -s stash kept/v1", above(OWN, "kept/v1")],
+			["ln -s stash pkgs/a/vendor", above("what the agent's configuration names", "pkgs/a/vendor")],
+		]) {
+			for (const rules of [NO_RULES, ruleSet({ allow: ["bash(ln:*)", "bash(mv:*)"] })]) {
+				MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given, rules), ASKED[index], `${mode}: ${line}`));
+				for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given, rules), said, `${mode}: ${line}`);
+				assert.equal(reasonOf("plan", bash(line), given, rules), "Plan mode is read-only", line);
+			}
+		}
+		// A folder made there is none put in the place of another, and a link or a move elsewhere is above none of those places.
+		for (const line of ["mkdir .agents", "mkdir top", "mv stash aside"]) assert.equal(action("acceptEdits", bash(line), given), "allow", line);
+		// A move and a copy give what they bring no other name: a folder above such a place moved away, where nothing of the place stands below it, and a copy
+		// onto such a folder behind another command, are the mode's.
+		for (const mode of ["acceptEdits", "auto"] as const) assert.equal(action(mode, bash("mv held aside"), given), "allow", mode);
+		assert.equal(action("auto", bash("mkdir out && cp -r stash held"), given), "classify");
+		assert.equal(reasonOf("acceptEdits", bash("mkdir out && cp -r stash held"), given), "Shell command");
+		// A folder that stands where a link is told to be made is taken to stay, behind another command too: the link is made inside it, or the program
+		// refuses to put it in the place of the folder, and a link made into a folder above such a place under a name nothing is kept by is a link like another.
+		for (const line of ["mkdir out && ln -s ../stash/notes.txt held", "mkdir out && ln -sfT stash/notes.txt held", "cd stash && ln -s ../data.txt ../held"]) {
+			assert.equal(action("auto", bash(line), given), "classify", line);
+			assert.equal(reasonOf("acceptEdits", bash(line), given), "Shell command", line);
+		}
+		assert.doesNotMatch(reasonOf("auto", bash("mkdir out && find held -maxdepth 0 -exec ln -sf ../stash/notes.txt {} ';'"), given), /above the agent's own configuration/);
+		// So is a link at a place only a `**` of such a pattern reads: a `**` names no folder, and every folder of the project lies where one stands.
+		for (const line of ["ln -s stash elsewhere", "ln -s ../src/app.ts stash", "ln -s ../evil/skills stash", "ln -s stash pkgs/a", "ln -s stash kept/v1/q", "ln -sfn stash current"]) {
+			assert.equal(action("auto", bash(line), given), "classify", line);
+			assert.equal(reasonOf("default", bash(line), given), "Shell command", line);
+			assert.equal(reasonOf("acceptEdits", bash(line), given, ruleSet({ allow: ["bash(ln:*)"] })), "Allowed by rule bash(ln:*)", line);
+		}
+		// Without such places, the same lines are the mode's.
+		assert.equal(action("auto", bash("ln -s evil/.agents ."), env), "classify");
+		assert.equal(action("acceptEdits", bash("mv held aside"), env), "allow");
 	});
 
 	it("takes the target a link is made to, and what a copy within its grammar copies from, for read: the place is named and nothing of it is changed", () => {

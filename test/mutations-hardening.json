@@ -6474,8 +6474,8 @@
 	{
 		"name": "the home directory is no root a rule on a name is read from",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\tconst roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map(",
-		"replace": "\tconst roots = [...(context.workspaceRoots ?? [context.ruleBase])].map(",
+		"find": "\treturn [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map(",
+		"replace": "\treturn [...(context.workspaceRoots ?? [context.ruleBase])].map(",
 		"expect": "reads a path under the home directory from there",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -6534,8 +6534,8 @@
 	{
 		"name": "a link to a folder is no folder a rule on a name covers",
 		"file": "extensions/permissions/rules.ts",
-		"find": "import { statSync } from \"node:fs\";",
-		"replace": "import { lstatSync as statSync } from \"node:fs\";",
+		"find": "import { lstatSync, statSync } from \"node:fs\";",
+		"replace": "import { lstatSync, lstatSync as statSync } from \"node:fs\";",
 		"expect": "takes a link to a folder for the folder it leads to",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -6544,8 +6544,8 @@
 	{
 		"name": "a folder that cannot be looked at holds nothing",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t} catch {\n\t\treturn true;\n\t}",
-		"replace": "\t} catch {\n\t\treturn false;\n\t}",
+		"find": "\t\treturn statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;\n\t} catch {\n\t\treturn true;\n\t}",
+		"replace": "\t\treturn statSync(place, { throwIfNoEntry: false })?.isDirectory() === true;\n\t} catch {\n\t\treturn false;\n\t}",
 		"expect": "counts a folder that cannot be looked at",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -8959,16 +8959,6 @@
 		]
 	},
 	{
-		"name": "pi's credentials leave their name with a copy of the folder that holds them",
-		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\ttaken.push(...brought.map((below) => ({ lexical: path.join(source, below), physical: path.join(source, below) })));\n",
-		"replace": "",
-		"expect": "are not taken out of their names by a copy or a move of the folder that holds them",
-		"tests": [
-			"test/own-credentials.test.ts"
-		]
-	},
-	{
 		"name": "a closing brace at the start of a word is taken off it",
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "\t\tif (char === \"}\" && !hasWord && (next === undefined || /[ \\t\\n;&|)<>]/.test(next))) {\n",
@@ -9810,7 +9800,7 @@
 	{
 		"name": "a link is made in the place of a folder above one of the PATH unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t...linkPlaces(link, directories.known, env.home, behind),\n",
+		"find": "\t\t...links,\n",
 		"replace": "",
 		"expect": "asks before a link is made in the place of such a folder, or of one above it",
 		"tests": [
@@ -10297,8 +10287,8 @@
 	{
 		"name": "a folder a command of the line may have taken away is still one for the link made behind it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "let itself = gone && (roles === undefined ? operands.length > 1 : !roles.into);",
-		"replace": "let itself = false;",
+		"find": "const gone = later && !staying && (roles !== undefined || operands.length > 1);",
+		"replace": "const gone = false;",
 		"expect": "asks before a link, a move or a copy is made where a command before it on the line may have taken such a folder away",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -11893,7 +11883,7 @@
 	{
 		"name": "a link made by one operand is no entry of the directory the command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\t\t\t...linkOfOneOperand(link, directories.known, env.home),\n",
+		"find": "\t\t\t\t...madeByTheLink,\n",
 		"replace": "",
 		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
 		"tests": [
@@ -11903,8 +11893,8 @@
 	{
 		"name": "a link told where to be made is an entry of the directory the command runs in",
 		"file": "extensions/permissions/engine.ts",
-		"find": "roles.into && roles.destination === \".\" ? roles.sources : [];",
-		"replace": "roles.into ? roles.sources : [];",
+		"find": "entryAt(`${written}/${path.basename(other)}`)",
+		"replace": "entryAt(`${directory}/${path.basename(other)}`)",
 		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
 		"tests": [
 			"test/permission-engine.test.ts"
@@ -18658,16 +18648,6 @@
 		]
 	},
 	{
-		"name": "a link made in the folder of a configuration a program reads, under the name of the file, puts nothing in its place",
-		"file": "extensions/permissions/engine.ts",
-		"find": "(bash?.replaces ?? []).filter((place) => [...files, ...links]",
-		"replace": "(bash?.replaces ?? []).filter((place) => [...files.map((file) => path.dirname(file)), ...links]",
-		"expect": "asks before a link is made in the folder of such a file under the name of the file",
-		"tests": [
-			"test/permission-engine.test.ts"
-		]
-	},
-	{
 		"name": "the commands in the target of a redirection run where they are written",
 		"file": "extensions/permissions/bash-analysis.ts",
 		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
@@ -19125,6 +19105,836 @@
 		"expect": "run unasked in bypass with the rules a new installation has",
 		"tests": [
 			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "the entry a link is made at inside a folder is no place the line writes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...madeByTheLink,\n",
+		"replace": "",
+		"expect": "asks before a link is made in a folder under a name the agent's own configuration is kept by",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the entry a link is made at inside a folder is held to no check on what a line changes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...madeByTheLink,\n",
+		"replace": "",
+		"expect": "holds the entry a link is made at inside a folder to each check on what a line changes",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the entry a link is made at inside a folder is held to no rule on a path",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...madeByTheLink,\n",
+		"replace": "",
+		"expect": "holds the entry a link is made at inside a folder to a rule on a path",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "an entry the installed ln makes inside a folder is no place the line writes",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...madeByTheLink,\n",
+		"replace": "",
+		"expect": "makes, replaces or renames, for a rule on writing that place",
+		"tests": [
+			"test/link-entries.test.ts"
+		]
+	},
+	{
+		"name": "a link that makes the folder of the project's own settings is made unasked in a session",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t...madeByTheLink,\n",
+		"replace": "",
+		"expect": "is asked about in auto under a rule that allows the family of the command",
+		"tests": [
+			"test/e2e/link-entry.e2e.ts"
+		]
+	},
+	{
+		"name": "a link to a folder at the last operand is entered though the program is told to take it for the entry",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(stands === \"link to a folder\" && !given(\"-n\", \"--no-dereference\"))",
+		"replace": "stands === \"link to a folder\"",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link told to enter no folder is made inside the folder a link at its last operand leads to",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (given(\"-T\", \"--no-target-directory\")) return { itself: (later && !staying) || stands !== \"folder\", inside: false };\n",
+		"replace": "",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link told to enter no folder takes a folder standing at its last operand for the entry",
+		"file": "extensions/permissions/engine.ts",
+		"find": "itself: (later && !staying) || stands !== \"folder\", inside: false",
+		"replace": "itself: true, inside: false",
+		"expect": "is asked about in auto where the folder may be gone by the time the link is made, and left to the classifier where the link is made first",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a folder a command before it may have made is none the link is made inside",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const later = behind || meanwhile;",
+		"replace": "const later = meanwhile;",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder another call may make is none the link is made inside",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const later = behind || meanwhile;",
+		"replace": "const later = behind;",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder a command before it made is none the installed ln makes its link inside",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const later = behind || meanwhile;",
+		"replace": "const later = meanwhile;",
+		"expect": "makes, replaces or renames, for a rule on writing that place",
+		"tests": [
+			"test/link-entries.test.ts"
+		]
+	},
+	{
+		"name": "a directory a link is told to be made in is taken for the link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(entry || gone) && roles?.into !== true",
+		"replace": "(entry || gone)",
+		"expect": "takes a link made by one operand for an entry of the directory the command runs in",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "what stood at an entry is kept under no name of the program's own",
+		"file": "extensions/permissions/engine.ts",
+		"find": "new Set([\"~\", ",
+		"replace": "new Set([",
+		"expect": "makes, replaces or renames, for a rule on writing that place",
+		"tests": [
+			"test/link-entries.test.ts"
+		]
+	},
+	{
+		"name": "what stood at an entry is given another name though the program is told to keep nothing",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const suffixes = given(\"-b\", \"--backup\", \"-S\", \"--suffix\") ? ",
+		"replace": "const suffixes = true ? ",
+		"expect": "makes, replaces or renames, for a rule on writing that place",
+		"tests": [
+			"test/link-entries.test.ts"
+		]
+	},
+	{
+		"name": "an operand of an ln whose roles are not told is never the one it is given alone",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t...(roles === undefined ? operands.map((operand) => shellPath(`./${path.basename(operand)}`, directory, home)).filter((written) => !(staying && standingAt(written) === \"folder\")).map(entryAt) : []),\n",
+		"replace": "",
+		"expect": "holds the entry a link is made at inside a folder to a rule on a path",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "the suffix a link is given by its short option is not read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "flag === \"-S\" || flag === \"--suffix\"",
+		"replace": "flag === \"--suffix\"",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the suffix a link is given by its long option is not read",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "flag === \"-S\" || flag === \"--suffix\"",
+		"replace": "flag === \"-S\"",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the folder that holds the files of a rule written with a pattern is no folder above them",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (spelling === \"/\" || spelling === literal || literal.startsWith(`${spelling}/`)) return true;",
+		"replace": "if (spelling === \"/\" || literal.startsWith(`${spelling}/`)) return true;",
+		"expect": "counts the folder that holds the files of a rule written with a pattern in its last part",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "the folder that holds the files of a rule written with a pattern may be moved where none of them stands there",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (spelling === \"/\" || spelling === literal || literal.startsWith(`${spelling}/`)) return true;",
+		"replace": "if (spelling === \"/\" || literal.startsWith(`${spelling}/`)) return true;",
+		"expect": "counts such a folder for a move and a copy where none of the files of the rule stands there",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder a beginning of a pattern names below the part written in clear is no folder above its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\treturn read(spelling, namesOf(spelling.slice(literal.length)), parts, true);\n",
+		"replace": "\t\t\treturn false;\n",
+		"expect": "counts each folder a beginning of the pattern names below the part written in clear",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a file a part of a pattern matches is a folder above the files of the rule",
+		"file": "extensions/permissions/rules.ts",
+		"find": ": standsBelow(place, below.left, context));",
+		"replace": ": true);",
+		"expect": "counts each folder a beginning of the pattern names below the part written in clear",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "what lies below the place of a rule from two stars on is above none of its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (part === \"**\") add(next, { ...way, named: false });\n",
+		"replace": "\t\t\tif (part === \"**\") continue;\n",
+		"expect": "counts whatever lies below the place of a rule from a `**` on",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule written from two stars names no folder above its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\treturn spellings.some((spelling) => read(spelling, [\"\", ...namesOf(spelling.slice(rootOf(spelling, roots).length))], parts, false));\n",
+		"replace": "\t\treturn false;\n",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule written from the root of the file system with two stars behind it has every path for a folder above its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (literal === \"\") return spellings.some((spelling) => read(spelling, namesOf(spelling), parts, parts[0] !== \"**\"));\n",
+		"replace": "",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule written from the root of the file system with two stars behind it names no folder above its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (literal === \"\") return spellings.some((spelling) => read(spelling, namesOf(spelling), parts, parts[0] !== \"**\"));\n",
+		"replace": "\t\tif (literal === \"\") return false;\n",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a beginning of a pattern made of stars alone names every folder",
+		"file": "extensions/permissions/rules.ts",
+		"find": ".filter((way) => (counted[way.at] || way.rest) && way.at < parts.length)",
+		"replace": ".filter((way) => way.at < parts.length)",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule written from two stars is read from the root of the file system, the name of the project held against it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "namesOf(spelling.slice(rootOf(spelling, roots).length))",
+		"replace": "namesOf(spelling)",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule read wherever it stands is read without a bound for the folders it names",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (parts.length > MOST_BEGINNINGS_TRIED) return [...parts, THE_REST];\n",
+		"replace": "",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder above the agent's own configuration is given another one in its place unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const aboveOwn = above(env.protectedPaths);",
+		"replace": "const aboveOwn = undefined as string | undefined;",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder above what the agent's configuration names is given another one in its place unasked",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const aboveNamed = aboveOwn === undefined ? above(env.namedPaths ?? []) : undefined;",
+		"replace": "const aboveNamed = undefined as string | undefined;",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link to a folder standing at an operand of an ln whose roles are not told is never the entry",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const entry = !entered || (roles === undefined && stands === \"link to a folder\");",
+		"replace": "const entry = !entered;",
+		"expect": "takes for another folder in the place of one of the PATH a link, a move or a copy at any symbolic link the kernel goes through on its way to that folder",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder standing at the last operand of a link is taken for the link",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const entered = stands === \"folder\" || ",
+		"replace": "const entered = ",
+		"expect": "asks before a link is made in a folder under a name the agent's own configuration is kept by",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link to a folder standing at the last operand of a link is no folder the link is made inside",
+		"file": "extensions/permissions/engine.ts",
+		"find": "return statSync(written, { throwIfNoEntry: false })?.isDirectory() === true ? \"link to a folder\" : \"other\";",
+		"replace": "return \"other\";",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a last operand of a link that cannot be looked at is a folder the link is made inside",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t} catch {\n\t\treturn undefined;\n\t}\n}\n\n/**\n * The entries an `ln` of a segment makes",
+		"replace": "\t} catch {\n\t\treturn \"folder\";\n\t}\n}\n\n/**\n * The entries an `ln` of a segment makes",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the suffix a link is given is kept for no name what stood at its entry gets",
+		"file": "extensions/permissions/engine.ts",
+		"find": "...(roles?.suffixes ?? [])",
+		"replace": "",
+		"expect": "reads where a link is made as the program makes it",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the root of the file system is above the files of no rule written with a pattern",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (spelling === \"/\" || spelling === literal || literal.startsWith(`${spelling}/`)) return true;",
+		"replace": "if (spelling === literal || literal.startsWith(`${spelling}/`)) return true;",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder the part of a rule written in clear goes through is above none of its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (spelling === \"/\" || spelling === literal || literal.startsWith(`${spelling}/`)) return true;",
+		"replace": "if (spelling === \"/\" || spelling === literal) return true;",
+		"expect": "counts the folder that holds the files of a rule written with a pattern in its last part",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder beside the place of a rule is read as one below it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (!spelling.startsWith(`${literal}/`)) return false;\n",
+		"replace": "",
+		"expect": "counts the folder that holds the files of a rule written with a pattern in its last part",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder a rule read wherever it stands names is above its files whatever it holds",
+		"file": "extensions/permissions/rules.ts",
+		"find": "(byItsName ? below.named && mayBeAFolder(place) : standsBelow(place, below.left, context))",
+		"replace": "(below.named && mayBeAFolder(place))",
+		"expect": "counts the agent directory that holds pi's own credentials",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder named as one of a rule read wherever it stands is above its files where none of them stands below it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "(byItsName ? below.named && mayBeAFolder(place) : standsBelow(place, below.left, context))",
+		"replace": "(below.named && mayBeAFolder(place))",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a place a line makes is no folder a pattern names until a file of the pattern stands below it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "(byItsName ? below.named && mayBeAFolder(place) : standsBelow(place, below.left, context))",
+		"replace": "(standsBelow(place, below.left, context))",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a file named as the folder of a rule read wherever it stands is listed as a folder",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tfolders = folders.filter(isDirectory);\n",
+		"replace": "",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a name of a rule that stands nowhere below a folder is taken to stand there",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\treturn next.some((place) => {\n",
+		"replace": "\t\t\treturn next.length > 0 || next.some((place) => {\n",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "the folders a pattern is matched in below a folder a rule names are listed without a bound",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (++listed > MOST_FOLDERS_LISTED) return true;\n",
+		"replace": "",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder that cannot be listed holds no file of a rule",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\t} catch {\n\t\t\t\treturn true;\n\t\t\t}\n\t\t\tfor (const entry of entries) {",
+		"replace": "\t\t\t} catch {\n\t\t\t\treturn false;\n\t\t\t}\n\t\t\tfor (const entry of entries) {",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a name that is no text is no file of a rule",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\t\tif (!entry.spelled) return true;\n",
+		"replace": "",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a name of a rule that cannot be looked up stands nowhere",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\t\t} catch {\n\t\t\t\t\treturn true;\n\t\t\t\t}\n\t\t\t});",
+		"replace": "\t\t\t\t} catch {\n\t\t\t\t\treturn false;\n\t\t\t\t}\n\t\t\t});",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "from two stars on, a folder a rule names holds a file of the rule whatever lies below it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "return below === undefined || below.some((entry) => matchesPathGlob(deeper, entry));",
+		"replace": "return true;",
+		"expect": "counts whatever lies below the place of a rule from a `**` on",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "what lies however deep below a folder a rule names is no file of the rule",
+		"file": "extensions/permissions/rules.ts",
+		"find": "return below === undefined || below.some((entry) => matchesPathGlob(deeper, entry));",
+		"replace": "return below === undefined;",
+		"expect": "counts, for a rule with `**` in its middle, the folders the `**` stands for and the ones the parts behind it read",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a tree larger than is read below a folder a rule names holds no file of the rule",
+		"file": "extensions/permissions/rules.ts",
+		"find": "return below === undefined || below.some((entry) => matchesPathGlob(deeper, entry));",
+		"replace": "return below !== undefined && below.some((entry) => matchesPathGlob(deeper, entry));",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "everything below a folder a rule names is read without a bound",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (!entry.spelled || found.length >= MOST_ENTRIES_WALKED) {",
+		"replace": "if (!entry.spelled) {",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a name that is no text below a folder a rule names is read as the text node makes of it",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (!entry.spelled || found.length >= MOST_ENTRIES_WALKED) {",
+		"replace": "if (found.length >= MOST_ENTRIES_WALKED) {",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder that cannot be listed below a folder a rule names holds nothing",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t} catch {\n\t\t\testablished = false;\n\t\t\tbreak;\n\t\t}\n",
+		"replace": "\t\t} catch {\n\t\t\tcontinue;\n\t\t}\n",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "the parts behind two stars read no name of a folder: the stars read them all",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (parts[way.at] === \"**\") add(ways, { ...way, at: way.at + 1 });\n",
+		"replace": "",
+		"expect": "counts, for a rule with `**` in its middle, the folders the `**` stands for and the ones the parts behind it read",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a part that holds two stars beside other characters reads one name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (part.includes(\"**\") && part !== \"**\" && slash !== -1) {\n",
+		"replace": "\t\tif (part.includes(\"***\")) {\n",
+		"expect": "counts, for a rule with `**` in its middle, the folders the `**` stands for and the ones the parts behind it read",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "by its name, whatever lies where two stars stand is a folder the pattern names",
+		"file": "extensions/permissions/rules.ts",
+		"find": "byItsName ? below.named && mayBeAFolder(place)",
+		"replace": "byItsName ? mayBeAFolder(place)",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a name two stars read is read by a part of its own",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (part === \"**\") add(next, { ...way, named: false });\n",
+		"replace": "\t\t\tif (part === \"**\") add(next, way);\n",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a pattern written from the root of the file system with a star first starts at no place",
+		"file": "extensions/permissions/rules.ts",
+		"find": "parts[0] !== \"**\"));",
+		"replace": "false));",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "two stars behind two stars are parts of their own, as many as are read",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (part === \"**\" && parts[parts.length - 1] === \"**\") continue;\n",
+		"replace": "",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "what a rule holds beyond the parts read is nothing",
+		"file": "extensions/permissions/rules.ts",
+		"find": "if (parts.length > MOST_BEGINNINGS_TRIED) return [...parts, THE_REST];",
+		"replace": "if (parts.length > MOST_BEGINNINGS_TRIED) return parts;",
+		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a part without a mark reads any name",
+		"file": "extensions/permissions/rules.ts",
+		"find": ": part === name) add(",
+		"replace": ": true) add(",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a place the whole of a pattern reads is a folder above its files",
+		"file": "extensions/permissions/rules.ts",
+		"find": ".filter((way) => (counted[way.at] || way.rest) && way.at < parts.length)",
+		"replace": ".filter((way) => counted[way.at] || way.rest)",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "two stars stand for one folder at most",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\tif (part === \"**\") add(next, { ...way, named: false });\n",
+		"replace": "\t\t\tif (part === \"**\") add(next, { ...way, at: way.at + 1, named: false });\n",
+		"expect": "counts, for a rule with `**` in its middle, the folders the `**` stands for and the ones the parts behind it read",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "more than two names read by stars alone are found again under any other name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "counted.push(counted[counted.length - 1] || own || byStars > 2);",
+		"replace": "counted.push(counted[counted.length - 1] || own);",
+		"expect": "counts a folder a rule read wherever it stands reads by stars alone only where more names are read so",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "two names read by stars alone are a folder above the files of a rule read wherever it stands",
+		"file": "extensions/permissions/rules.ts",
+		"find": "counted.push(counted[counted.length - 1] || own || byStars > 2);",
+		"replace": "counted.push(counted[counted.length - 1] || own || byStars > 1);",
+		"expect": "counts a folder a rule read wherever it stands reads by stars alone only where more names are read so",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a name read by a character of its own is found again under any other name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "counted.push(counted[counted.length - 1] || own || byStars > 2);",
+		"replace": "counted.push(counted[counted.length - 1] || byStars > 2);",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "no part of a pattern names a folder by its name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "add(next, { at: way.at + 1, named: true, rest: false });",
+		"replace": "add(next, { at: way.at + 1, named: false, rest: false });",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a path of a root is read without the empty name it starts with",
+		"file": "extensions/permissions/rules.ts",
+		"find": "[\"\", ...namesOf(",
+		"replace": "[...namesOf(",
+		"expect": "counts a folder a rule read wherever it stands reads by stars alone only where more names are read so",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "what the rest of a pattern reads is found again under any other name",
+		"file": "extensions/permissions/rules.ts",
+		"find": ".filter((way) => (counted[way.at] || way.rest) && way.at < parts.length)",
+		"replace": ".filter((way) => counted[way.at] && way.at < parts.length)",
+		"expect": "counts the folders a part with `**` beside other characters may stand for",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "the last part of a pattern, with two stars beside other characters, stands for every folder",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\tif (part.includes(\"**\") && part !== \"**\" && slash !== -1) {\n",
+		"replace": "\t\tif (part.includes(\"**\") && part !== \"**\") {\n",
+		"expect": "counts the folders a part with `**` beside other characters may stand for",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "the rest of a pattern reads no name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "\t\t\telse if (part === THE_REST) add(next, { at: way.at, named: false, rest: true });\n",
+		"replace": "\t\t\telse if (part === THE_REST) continue;\n",
+		"expect": "counts, for a rule with `**` in its middle, the folders the `**` stands for and the ones the parts behind it read",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "of two ways of reading a folder, the last one tried says whether a part of its own read its name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "named: known.named || way.named, rest: known.rest || way.rest }",
+		"replace": "named: way.named, rest: known.rest || way.rest }",
+		"expect": "says of a place, for each shape of pattern, whether it is a folder above the files of the rule",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "of two ways of reading a folder, the first one kept says whether the rest of the pattern read a name",
+		"file": "extensions/permissions/rules.ts",
+		"find": "named: known.named || way.named, rest: known.rest || way.rest }",
+		"replace": "named: known.named || way.named, rest: known.rest }",
+		"expect": "counts the folders a part with `**` beside other characters may stand for",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule that starts at a place is read as one read wherever it stands",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const counted = [placed];",
+		"replace": "const counted = [false];",
+		"expect": "counts whatever lies below the place of a rule from a `**` on",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a rule read wherever it stands is read as one that starts at a place",
+		"file": "extensions/permissions/rules.ts",
+		"find": "const counted = [placed];",
+		"replace": "const counted = [true];",
+		"expect": "counts the folder a rule written from `**` names in front of its files",
+		"tests": [
+			"test/above-rule.test.ts"
+		]
+	},
+	{
+		"name": "a folder above the agent's own configuration counts for whatever a line may put something else at, a move and a copy included",
+		"file": "extensions/permissions/engine.ts",
+		"find": "bash?.linkedAt.find(",
+		"replace": "bash?.replaces.find(",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a link a find is told to make is made at no place of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tlinkedAt: [...linkPlaces(link, directories.known, env.home, behind, meanwhile, true), ...told.flatMap((ran) => ran.linkedAt)],\n",
+		"replace": "\t\t\tlinkedAt: linkPlaces(link, directories.known, env.home, behind, meanwhile, true),\n",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the link of a command is made at no place of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tlinkedAt: [...linkPlaces(link, directories.known, env.home, behind, meanwhile, true), ...told.flatMap((ran) => ran.linkedAt)],\n",
+		"replace": "\t\t\tlinkedAt: told.flatMap((ran) => ran.linkedAt),\n",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder that stands where a link is told to be made may be gone by then, for a link above the agent's own configuration",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\tlinkedAt: [...linkPlaces(link, directories.known, env.home, behind, meanwhile, true), ...told.flatMap((ran) => ran.linkedAt)],\n",
+		"replace": "\t\t\tlinkedAt: [...madeByTheLink, ...told.flatMap((ran) => ran.linkedAt)],\n",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder that stands where a find tells a link to be made may be gone by then, for a link above the agent's own configuration",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tlinkedAt: linkPlaces(linkByFind, directories.known, env.home, behind, meanwhile, true),\n",
+		"replace": "\t\t\t\tlinkedAt: linkPlaces(linkByFind, directories.known, env.home, behind, meanwhile),\n",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder taken to stay may be gone by the time a link is made at its place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "const gone = later && !staying && (roles !== undefined || operands.length > 1);",
+		"replace": "const gone = later && (roles !== undefined || operands.length > 1);",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "a folder taken to stay may be gone by the time a link told to enter no folder is made at its place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "itself: (later && !staying) || stands !== \"folder\", inside: false",
+		"replace": "itself: later || stands !== \"folder\", inside: false",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "an ln given one operand alone makes its link where a folder that is taken to stay stands",
+		"file": "extensions/permissions/engine.ts",
+		"find": ".filter((written) => !(staying && standingAt(written) === \"folder\"))",
+		"replace": "",
+		"expect": "asks before something else is put at a folder above a place of the agent's own configuration",
+		"tests": [
+			"test/permission-engine.test.ts"
 		]
 	}
 ]

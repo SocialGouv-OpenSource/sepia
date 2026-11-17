@@ -10,8 +10,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import * as path from "node:path";
+import { type FolderEntry, folderEntries } from "../shared/folder-entries.ts";
 import {
 	analyzeBash,
 	bindsNamesToPrograms,
@@ -234,19 +235,267 @@ function patternSpellings(pattern: string, context: PathContext): string[] {
 	return globs;
 }
 
+/** As many parts of a pattern as are followed over the names of a path, behind its first: what lies beyond is taken for anything. */
+const MOST_BEGINNINGS_TRIED = 32;
+/** As many folders as are listed to match a part of a pattern against the names they hold: beyond, something it names may stand there. */
+const MOST_FOLDERS_LISTED = 16;
+/** As many entries as are read below a folder to find what a pattern names however deep: a larger tree may hold it. */
+const MOST_ENTRIES_WALKED = 2000;
+
 /**
- * Whether a location is a directory above the files a rule names: a parent of the part of
- * the pattern that comes before its first glob character. Moving or copying such a directory
- * takes the files out of the rule's reach, or puts others in their place. A rule that starts
- * with `**` names files wherever they are and has no such directory.
+ * Whether a folder may stand at a place: one does, or nothing does, where one may be made by
+ * the time a command runs, or what stands there cannot be looked at. A file standing there
+ * holds no file of a rule.
  */
-export function isAboveRule(pattern: string, location: Location, context: PathContext): boolean {
-	if (pattern.startsWith("**")) return false;
+function mayBeAFolder(place: string): boolean {
+	try {
+		return statSync(place, { throwIfNoEntry: false })?.isDirectory() !== false;
+	} catch {
+		return true;
+	}
+}
+
+/** What one look at the trees found, kept under the context it was made for: a decision. */
+const WALKED = new WeakMap<object, Map<string, readonly string[] | undefined>>();
+
+/**
+ * The path of everything below a folder, from it, links not followed. Undefined where that is
+ * not established: the tree holds more entries than are read, a folder of it cannot be
+ * listed, or a name is no text. Kept for the context it is asked for: every rule of one
+ * decision asks about the same folders.
+ */
+function everythingBelow(folder: string, context: object): readonly string[] | undefined {
+	let walked = WALKED.get(context);
+	if (walked === undefined) {
+		walked = new Map();
+		WALKED.set(context, walked);
+	}
+	if (walked.has(folder)) return walked.get(folder);
+	const found: string[] = [];
+	const pending = [""];
+	let established = true;
+	while (established && pending.length > 0) {
+		const current = pending.pop() as string;
+		let entries: FolderEntry[];
+		try {
+			entries = folderEntries(current === "" ? folder : `${folder}/${current}`);
+		} catch {
+			established = false;
+			break;
+		}
+		for (const entry of entries) {
+			if (!entry.spelled || found.length >= MOST_ENTRIES_WALKED) {
+				established = false;
+				break;
+			}
+			const below = current === "" ? entry.text : `${current}/${entry.text}`;
+			found.push(below);
+			if (entry.kind === "directory") pending.push(below);
+		}
+	}
+	const result = established ? found : undefined;
+	walked.set(folder, result);
+	return result;
+}
+
+/** What stands for the rest of a pattern that is not followed part by part: anything, as `**`, of parts that may hold characters of their own. */
+const THE_REST = "***";
+
+/**
+ * The parts of a pattern as they are followed over the names of a path: what it holds between
+ * its slashes, cut where no more of them are tried. What lies beyond is read as anything
+ * (`THE_REST`); so is a part in front of the last that holds `**` beside other characters,
+ * from its `**` on (`di**` is read as `di*` followed by anything). Each part in front of the
+ * last is then one name, `**`, or the rest, and no `**` stands behind another.
+ */
+function partsTried(pattern: string): string[] {
+	const parts: string[] = [];
+	for (let from = 0; from <= pattern.length; ) {
+		const slash = pattern.indexOf("/", from);
+		const part = pattern.slice(from, slash === -1 ? pattern.length : slash);
+		from = slash === -1 ? pattern.length + 1 : slash + 1;
+		// A `**` behind a `**` reads what one of them reads.
+		if (part === "**" && parts[parts.length - 1] === "**") continue;
+		if (parts.length > MOST_BEGINNINGS_TRIED) return [...parts, THE_REST];
+		// The last part names the files, and is no folder to follow.
+		if (part.includes("**") && part !== "**" && slash !== -1) {
+			const front = part.slice(0, part.indexOf("**"));
+			return front === "" ? [...parts, THE_REST] : [...parts, `${front}*`, THE_REST];
+		}
+		parts.push(part);
+	}
+	return parts;
+}
+
+/**
+ * Whether something stands below a folder that the rest of a pattern names, as the files are:
+ * `parts` are the parts of the pattern below the folder. A part without `*` or `?` is one
+ * name, looked up; one with a mark is matched against the names the folder holds; from a `**`
+ * on, what the pattern names may lie however deep, and everything below is tried. What is not
+ * established counts as standing there: a tree larger than is read, a folder that cannot be
+ * listed, more folders than are listed, a name that is no text or cannot be looked up.
+ */
+function standsBelow(folder: string, parts: readonly string[], context: object): boolean {
+	let folders = [folder];
+	let listed = 0;
+	for (const [index, part] of parts.entries()) {
+		folders = folders.filter(isDirectory);
+		if (folders.length === 0) return false;
+		if (part.includes("**")) {
+			const deeper = parts.slice(index).join("/");
+			return folders.some((top) => {
+				const below = everythingBelow(top, context);
+				return below === undefined || below.some((entry) => matchesPathGlob(deeper, entry));
+			});
+		}
+		const next: string[] = [];
+		for (const current of folders) {
+			if (!/[*?]/.test(part)) {
+				next.push(`${current}/${part}`);
+				continue;
+			}
+			if (++listed > MOST_FOLDERS_LISTED) return true;
+			let entries: FolderEntry[];
+			try {
+				entries = folderEntries(current);
+			} catch {
+				return true;
+			}
+			for (const entry of entries) {
+				if (!entry.spelled) return true;
+				if (matchesPathGlob(part, entry.text)) next.push(`${current}/${entry.text}`);
+			}
+		}
+		// The last part names the files: one of them stands there, a link that leads nowhere included, or cannot be looked at.
+		if (index === parts.length - 1) {
+			return next.some((place) => {
+				try {
+					return lstatSync(place, { throwIfNoEntry: false }) !== undefined;
+				} catch {
+					return true;
+				}
+			});
+		}
+		folders = next;
+	}
+	return false;
+}
+
+/** What a pattern holds below a path that a beginning of it reads as a folder. */
+interface Below {
+	/** The parts of the pattern still to be read below the path. */
+	left: string[];
+	/** Whether a part without `**` reads the last name of the path: the pattern names that folder, and not only whatever lies at its place. */
+	named: boolean;
+}
+
+/**
+ * What a pattern holds below a path, once for each way a beginning of the pattern reads the
+ * path as a folder above what it names: `names` are the names of the path from where the
+ * pattern is read, `parts` the parts of the pattern (`partsTried`). The parts are followed
+ * over the names, one name at a time: a part without `**` reads one name, which it has to
+ * match; a `**`, and the rest of a pattern that is not followed further, reads any number of
+ * them, none included. Where every name is read and parts are left, those parts are what the
+ * pattern holds below the path.
+ *
+ * A way counts where giving the folder another name, at another place, takes what lies below
+ * it out of the pattern. Where the pattern starts at a place (`placed`), any way does. Where
+ * it is read wherever it stands, one whose parts read a name by a character of their own
+ * (`sub`, `a?`), one where the rest of the pattern reads a name, and one whose parts read
+ * more than two names by stars alone: a link made in a root a rule is read from has two names
+ * in front of what it leads to, the empty one the path starts with there and its own, and
+ * what `**` and two `*` read is found again under them.
+ */
+function belowBeginnings(names: readonly string[], parts: readonly string[], placed: boolean): Below[] {
+	const readsOneName = (part: string): boolean => part !== "**" && part !== THE_REST;
+	// For each part, whether a way that has read the parts in front of it counts: one of them reads a name by a character of its own, or more than two do by stars alone.
+	const counted = [placed];
+	let byStars = 0;
+	for (const part of parts) {
+		const own = readsOneName(part) && /[^*]/.test(part);
+		if (readsOneName(part) && !own) byStars++;
+		counted.push(counted[counted.length - 1] || own || byStars > 2);
+	}
+	/** A way of reading the names so far: the part to be read next, whether a part without `**` read the last name, whether the rest of the pattern read one. */
+	type Way = { at: number; named: boolean; rest: boolean };
+	// Two ways that are to read the same part next read the same names from there on: they are kept as one.
+	const add = (ways: Map<number, Way>, way: Way): void => {
+		const known = ways.get(way.at);
+		ways.set(way.at, known === undefined ? way : { at: way.at, named: known.named || way.named, rest: known.rest || way.rest });
+		// A `**` may read no name at all: the part behind it is to be read next too.
+		if (parts[way.at] === "**") add(ways, { ...way, at: way.at + 1 });
+	};
+	let ways = new Map<number, Way>();
+	add(ways, { at: 0, named: false, rest: false });
+	for (const name of names) {
+		const next = new Map<number, Way>();
+		for (const way of ways.values()) {
+			const part = parts[way.at];
+			if (part === "**") add(next, { ...way, named: false });
+			else if (part === THE_REST) add(next, { at: way.at, named: false, rest: true });
+			else if (/[*?]/.test(part) ? matchesPathGlob(part, name) : part === name) add(next, { at: way.at + 1, named: true, rest: false });
+		}
+		ways = next;
+	}
+	return [...ways.values()].filter((way) => (counted[way.at] || way.rest) && way.at < parts.length).map((way) => ({ left: parts.slice(way.at), named: way.named }));
+}
+
+/**
+ * Whether a location is a directory above the files a rule names: one a beginning of its
+ * pattern reads as a folder, where the pattern goes on below it. Moving or copying such a
+ * directory, or giving it another name by a link, takes the files out of the rule's reach, or
+ * puts others in their place.
+ *
+ * For a rule that starts with a place, the folders the part of the pattern in front of its
+ * first `*` or `?` goes through are above its files, that part included (`sub` for
+ * `sub/*.txt`), whether or not a file of the rule stands there: a command of the line may put
+ * one there before the folder is given another name. A rule without `*` or `?` names one
+ * place: the folders above it are the ones its text goes through.
+ *
+ * Below that part, a folder a beginning of the pattern reads (`sub/dir1` for a rule on a file
+ * in each `sub/dir*`; behind a `**`, whatever folder lies there, and the folders the parts
+ * behind the `**` read below it) is above the files of the rule where one of them stands
+ * below it as the files are (`standsBelow`): a pattern reads many folders, and one that holds
+ * none of the files is moved, copied and linked to as any other.
+ *
+ * A rule that starts with `**` names its files by their names alone, and is read from the
+ * deepest root a path is in, of the directories the session works in and the home directory;
+ * one written from the root of the file system with `**` behind it is read from there. A file
+ * such a rule names by one name is found under that name wherever it lies, and no folder is
+ * above it. Where the rule names a folder too (`agent` for a file `auth.json` in any folder
+ * `agent`), a folder so named, and what the pattern reads below it, is above its files where
+ * one of them stands below it (`belowBeginnings`).
+ *
+ * `byItsName` asks whether the pattern names the place as a folder, whatever it holds and
+ * whether or not it is there: for a place a line makes, which holds nothing yet. A part
+ * without `**` has to read the last name of the place: a `**` names no folder.
+ */
+export function isAboveRule(pattern: string, location: Location, context: PathContext, byItsName = false): boolean {
 	const spellings = [location.lexical, ...(location.physical === undefined ? [] : [location.physical])];
+	const namesOf = (below: string): string[] => below.split("/").filter((name) => name !== "");
+	/** Whether a place the pattern reads as a folder is above some file of the rule, given what the pattern holds below it. */
+	const holds = (place: string, below: Below): boolean => (byItsName ? below.named && mayBeAFolder(place) : standsBelow(place, below.left, context));
+	/** Whether a beginning of the parts of the pattern reads a place as such a folder, the place given by its names from where the pattern is read. */
+	const read = (place: string, names: readonly string[], parts: readonly string[], placed: boolean): boolean => belowBeginnings(names, parts, placed).some((below) => holds(place, below));
+	if (pattern.startsWith("**")) {
+		const roots = rootsOfNames(context);
+		const parts = partsTried(pattern);
+		// A rule is handed a path of a root from the slash behind the root on: the path starts there with a name that is empty, which a `*` reads.
+		return spellings.some((spelling) => read(spelling, ["", ...namesOf(spelling.slice(rootOf(spelling, roots).length))], parts, false));
+	}
 	return patternSpellings(pattern, context).some((glob) => {
-		const firstGlob = glob.search(/[*?[]/);
-		const literal = firstGlob === -1 ? glob : glob.slice(0, glob.lastIndexOf("/", firstGlob));
-		return spellings.some((spelling) => literal.startsWith(spelling === "/" ? "/" : `${spelling}/`));
+		const firstMark = glob.search(/[*?]/);
+		if (firstMark === -1) return spellings.some((spelling) => glob.startsWith(spelling === "/" ? "/" : `${spelling}/`));
+		const literal = glob.slice(0, glob.lastIndexOf("/", firstMark));
+		const parts = partsTried(glob.slice(literal.length + 1));
+		// Written from the root of the file system with `**` first, the pattern starts at no place: it is read wherever what stands behind the `**` does.
+		if (literal === "") return spellings.some((spelling) => read(spelling, namesOf(spelling), parts, parts[0] !== "**"));
+		return spellings.some((spelling) => {
+			// A folder the part written in clear goes through, and the one it ends at.
+			if (spelling === "/" || spelling === literal || literal.startsWith(`${spelling}/`)) return true;
+			if (!spelling.startsWith(`${literal}/`)) return false;
+			return read(spelling, namesOf(spelling.slice(literal.length)), parts, true);
+		});
 	});
 }
 
@@ -290,6 +539,11 @@ export function pathRuleMayMatch(pattern: string, relative: string, context: Pat
 			return globs.some((spelling) => !(within && spelling === glob) && pathGlobCovers(spelling, candidate));
 		});
 	});
+}
+
+/** The roots a rule that starts with `**` is read from: the directories the session works in, and the home directory. */
+function rootsOfNames(context: PathContext): string[] {
+	return [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
 }
 
 /** The deepest of some directories a path is in, as it is written; the empty text when it is in none. */
@@ -391,7 +645,7 @@ export function pathRuleMatches(pattern: string, location: Target, context: Path
 	if (strict) return physical !== undefined && globs.some((glob) => matchesPathGlob(glob, physical));
 	const spellings = physical === undefined || physical === location.lexical ? [location.lexical] : [location.lexical, physical];
 	if (!pattern.startsWith("**")) return globs.some((glob) => spellings.some((spelling) => pathGlobCovers(glob, spelling)));
-	const roots = [...(context.workspaceRoots ?? [context.ruleBase]), context.home].map((root) => root.replace(/\/+$/, ""));
+	const roots = rootsOfNames(context);
 	const mayBeMade = !asTheFilesStand && (location.makesFolders === true || context.foldersMayAppear === true);
 	// What the kernel reaches below its root. A spelling that ends the same way is the same
 	// path written through a link above that root: its root is where that ending starts.

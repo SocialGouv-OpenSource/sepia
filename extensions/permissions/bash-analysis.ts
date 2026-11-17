@@ -2259,6 +2259,8 @@ export interface TransferRoles {
 	into: boolean;
 	/** The options given, in canonical form: `-r`, `--no-target-directory`. */
 	flags: ReadonlySet<string>;
+	/** The suffixes given for the name under which what stood at an entry is kept (`-S`, `--suffix`): the program takes the last of them. */
+	suffixes: readonly string[];
 }
 
 /**
@@ -2325,8 +2327,9 @@ export function transferRead(words: readonly string[], passed: readonly string[]
 	const { operands, flags } = asPassed;
 	const trees = program === "mv" || (program === "cp" && (expanded || ["-r", "-R", "-a", "--recursive", "--archive"].some((flag) => flags.has(flag))));
 	// A destination bash expands may be no word at all: the operand in front of it is then the one written.
+	const suffixes = asPassed.values.filter(([flag]) => flag === "-S" || flag === "--suffix").map(([, value]) => value);
 	const withRoles = (sources: string[], destination: string, into: boolean): Transfer =>
-		expands(destination) ? unread : { program, operands: [...operands, ...directories], roles: { sources, destination, into, flags }, told: !expanded, trees, last: [destination] };
+		expands(destination) ? unread : { program, operands: [...operands, ...directories], roles: { sources, destination, into, flags, suffixes }, told: !expanded, trees, last: [destination] };
 	if (directories.length === 1 && operands.length > 0) return withRoles(operands, directories[0], true);
 	// With two directories to write into, or none and no second operand, `cp` and `mv` refuse the line; an `ln` given one operand alone makes its link in the directory it runs in.
 	if (directories.length > 0) return unread;

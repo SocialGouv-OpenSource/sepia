@@ -281,6 +281,9 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"test -f Dockerfile && sed -n '/.env/p' Dockerfile", "[ \"$(git branch --show-current)\" = main ] && ls *.pem 2>/dev/null", "command -v jq >/dev/null 2>&1 && ls certs/*.pem",
 	"command -v rg > /dev/null || sed -n '/.env/p' Dockerfile", "export NODE_ENV=test; ls certs/*.pem 2>/dev/null", "unset NODE_OPTIONS; ls certs/*.pem 2>/dev/null || echo none",
 	"declare -a files=(src/app.ts src/util.ts); wc -l \"${files[@]}\"; ls *.pem 2>/dev/null || true", "let n=1+1; sed -n '/.env/p' Dockerfile", "readonly ROOT=$PWD; ls \"$ROOT\"/certs/*.pem 2>/dev/null",
+	// A link made inside a folder, where the entry has the name its target ends with; a link put in the place of another; a folder moved, copied and linked to.
+	"ln -s ../README.md src", "ln -sf ../data.txt dist", "ln -sfn dist current", "ln -s ../../node_modules/.bin/tsc scripts", "ln -sf -t dist ../src/app.ts ../src/util.ts", "ln -s ../Makefile ../VERSION dist",
+	"mkdir -p build && ln -s ../src build", "ln -sb ../README.md dist/README.md", "ln -sT src source", "mv src lib && ln -s lib src", "ln -s scripts tools", "cp -r scripts tools && mv tools bin-tools",
 ];
 
 /**

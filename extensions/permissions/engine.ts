@@ -200,6 +200,8 @@ interface SegmentFacts {
 	onlyRead: Location[];
 	/** The places the command may put something else at: see `BashFacts`. */
 	replaces: Location[];
+	/** The places a link of the command is made at: see `BashFacts`. */
+	linkedAt: Location[];
 }
 
 interface BashFacts {
@@ -260,6 +262,13 @@ interface BashFacts {
 	 * listed, and what a move or a copy outside the grammar of the file commands may write to.
 	 */
 	replaces: Location[];
+	/**
+	 * The places a link of the line is made at (`linkPlaces`), the ones a find of the line is told
+	 * to make included, a folder that stands at the last operand taken to stay: the links are
+	 * then made inside it. What stands at such a place afterwards has another name too, the one
+	 * the link leads to: the files below it are not the line's to list.
+	 */
+	linkedAt: Location[];
 }
 
 /**
@@ -1215,56 +1224,90 @@ function entryAt(written: string): Location {
 	return { lexical: path.resolve(written), physical: folder === undefined ? undefined : path.join(folder, path.basename(written)) };
 }
 
+/** What stands at a place, as the files are: nothing, a folder, a symbolic link to a folder, or anything else. Undefined where the place cannot be looked at. */
+function standingAt(written: string): "nothing" | "folder" | "link to a folder" | "other" | undefined {
+	try {
+		const found = lstatSync(written, { throwIfNoEntry: false });
+		if (found === undefined) return "nothing";
+		if (found.isDirectory()) return "folder";
+		if (!found.isSymbolicLink()) return "other";
+		return statSync(written, { throwIfNoEntry: false })?.isDirectory() === true ? "link to a folder" : "other";
+	} catch {
+		return undefined;
+	}
+}
+
 /**
- * Where an `ln` of a segment may make a link. An operand that is no folder is the link
- * itself, there or not; in an operand that is a folder, or a link to one, a link is made
- * under the name of each other operand. `ln` puts a link in the place of nothing that is a
- * folder itself: a folder a command it may run behind may have taken away (`gone`) is no
- * longer one by the time `ln` runs, and its last operand is then the link. Given one operand
- * alone, `ln` makes the link in the directory it runs in (`linkOfOneOperand`).
+ * The entries an `ln` of a segment makes, or may make: the one reading of where such a command
+ * writes. Whoever asks what a line writes by a link asks this: the places of the line the rules
+ * on a path and the checks on what a call changes are held against, and the places the line may
+ * put something else at.
  *
- * Where the roles of the `ln` are told, the place written is the one they name: what the
- * links are made to is written nowhere, and a directory `-t` names is written into or the
- * line fails. Where they are not, any operand may be the link, the last one or not, and each
- * that may be the last the program is handed a folder links are made in (`Transfer.last`).
+ * `ln` makes a link at its last operand, or inside it under the name each other operand ends
+ * with where a folder stands there, or a link to one; inside the directory `-t` names; and,
+ * given one operand alone, inside the directory it runs in. No word of the line names an entry
+ * made inside a folder.
+ *
+ * Where the roles of the `ln` are told, the place written is the one they name, and the
+ * entries are the ones the program makes there:
+ * - told that this place is no folder to write into (`-T`), the entry is the place itself,
+ *   unless a folder stands there, which the program refuses to put a link in the place of;
+ * - otherwise the entries are made inside it where a folder stands there, or a link to one that
+ *   the program is not told to take for the entry (`-n`), and the entry is the place itself
+ *   where nothing stands there, or something that is no such folder, unless the place is a
+ *   directory the program is told to write into (`-t`, the one it runs in): the line then fails;
+ * - what stands there may be something else by the time the command runs: behind a command
+ *   that may change the files (`behind`), and with another call decided with this one that
+ *   may (`meanwhile`), a folder may be gone and one may have been made. The place is then an
+ *   entry, and so are the names inside it. `staying` takes a folder that stands for one that
+ *   is still there by then: the entries are then made inside it;
+ * - told to keep what stood at an entry (`-b`, `--backup`, `-S`, `--suffix`), the program gives
+ *   that another name in the same folder: the entry followed by `~`, or by a suffix given. A
+ *   numbered name (`.~1~`) and a suffix the environment of the program gives are not listed.
+ * Where they are not told, any operand may be the link, the last one or not, and each that may
+ * be the last the program is handed a folder links are made in (`Transfer.last`); a link to a
+ * folder standing at an operand may be entered or be the entry; and any operand may be the one
+ * of an `ln` given no other, which makes its link in the directory it runs in, under the name
+ * that operand ends with.
  */
-function linkPlaces(link: Transfer | undefined, directories: readonly string[], home: string, gone: boolean): Location[] {
+function linkPlaces(link: Transfer | undefined, directories: readonly string[], home: string, behind: boolean, meanwhile: boolean, staying = false): Location[] {
 	if (link === undefined || link.program !== "ln") return [];
 	const { operands } = link;
 	const roles = link.told ? link.roles : undefined;
 	const places = roles === undefined ? operands : [roles.destination];
 	const last = link.last.slice(0, MOST_LAST_OPERANDS_OF_A_LINK);
-	return directories.flatMap((directory) => [
-		...linkOfOneOperand(link, [directory], home),
-		...places.flatMap((place) => {
-			const written = shellPath(place, directory, home);
-			let itself = gone && (roles === undefined ? operands.length > 1 : !roles.into);
-			try {
-				itself ||= !lstatSync(written).isDirectory();
-			} catch {
-				// Nothing there, or nothing that can be looked at: the link would be the entry.
-				itself = true;
-			}
-			const reached = physicalPath(written);
-			const others = roles === undefined ? (last.includes(place) ? operands.filter((other) => other !== place) : []) : roles.sources;
-			const inside = reached !== undefined && isDirectory(reached) ? others.map((other) => entryAt(`${written}/${path.basename(other)}`)) : [];
-			return itself ? [entryAt(written), ...inside] : inside;
-		}),
-	]);
-}
-
-/**
- * Where an `ln` given one operand alone makes its link: in the directory the command runs in,
- * under the name its operand ends with. No word of the line names that entry. So for each
- * operand of one told to make its links in that directory (`-t .`). Where the roles of the
- * `ln` are not told, any of its operands may be that one.
- */
-function linkOfOneOperand(link: Transfer | undefined, directories: readonly string[], home: string): Location[] {
-	if (link === undefined || link.program !== "ln") return [];
-	const { operands } = link;
-	const roles = link.told ? link.roles : undefined;
-	const alone = roles === undefined ? operands : roles.into && roles.destination === "." ? roles.sources : [];
-	return directories.flatMap((directory) => alone.map((operand) => entryAt(shellPath(`./${path.basename(operand)}`, directory, home))));
+	const given = (...flags: string[]): boolean => roles !== undefined && flags.some((flag) => roles.flags.has(flag));
+	/** Whether a link is made at a place itself, and whether links are made inside it. */
+	// What stands at a place may be something else by the time the command runs: behind a command that may change the files, and with another call that may.
+	const later = behind || meanwhile;
+	const madeAt = (written: string): { itself: boolean; inside: boolean } => {
+		const stands = standingAt(written);
+		if (given("-T", "--no-target-directory")) return { itself: (later && !staying) || stands !== "folder", inside: false };
+		const entered = stands === "folder" || (stands === "link to a folder" && !given("-n", "--no-dereference"));
+		// The place is the link where no such folder stands there; where the roles are not told, a link to a folder standing there may be the entry too.
+		const entry = !entered || (roles === undefined && stands === "link to a folder");
+		// A folder standing there may be gone by then, unless it is taken to stay. One operand alone, where the roles are not told, is what the link is made to.
+		const gone = later && !staying && (roles !== undefined || operands.length > 1);
+		// A directory the program is told to write into (`-t`, the one it runs in) is never the link: the line fails where no folder stands there.
+		// And a folder may have been made by then where none stands.
+		return { itself: (entry || gone) && roles?.into !== true, inside: entered || later };
+	};
+	// What stood at an entry is kept beside it, under the suffix the program takes by itself or under one it is given.
+	const suffixes = given("-b", "--backup", "-S", "--suffix") ? [...new Set(["~", ...(roles?.suffixes ?? [])])] : [];
+	const kept = (entry: Location): Location[] => suffixes.map((suffix) => ({ lexical: `${entry.lexical}${suffix}`, physical: entry.physical === undefined ? undefined : `${entry.physical}${suffix}` }));
+	return directories.flatMap((directory) => {
+		const entries = [
+			// Any operand of an `ln` whose roles are not told may be the one it is given alone: the link is made under its name, where no folder stands that is taken to stay.
+			...(roles === undefined ? operands.map((operand) => shellPath(`./${path.basename(operand)}`, directory, home)).filter((written) => !(staying && standingAt(written) === "folder")).map(entryAt) : []),
+			...places.flatMap((place) => {
+				const written = shellPath(place, directory, home);
+				const { itself, inside } = madeAt(written);
+				const others = roles === undefined ? (last.includes(place) ? operands.filter((other) => other !== place) : []) : roles.sources;
+				return [...(itself ? [entryAt(written)] : []), ...(inside ? others.map((other) => entryAt(`${written}/${path.basename(other)}`)) : [])];
+			}),
+		];
+		return [...entries, ...entries.flatMap(kept)];
+	});
 }
 
 /**
@@ -1354,13 +1397,13 @@ function transferOf(transfer: Transfer | undefined, everywhere: (args: readonly 
 
 /**
  * The places a copy, a move and a link of one command may put something else at. `transfer`
- * is what the copy or the move takes from and writes to (`transferOf`), `fileCommand` whether
- * the command is one of the grammar of the file commands, `behind` whether it may run behind a
- * command that changes the files.
+ * is what the copy or the move takes from and writes to (`transferOf`), `links` the entries
+ * the link makes (`linkPlaces`), `fileCommand` whether the command is one of the grammar of
+ * the file commands, `behind` whether it may run behind a command that changes the files.
  */
 function putsSomethingElseAt(
 	moved: Transfer | undefined,
-	link: Transfer | undefined,
+	links: readonly Location[],
 	transfer: SegmentFacts["transfer"],
 	fileCommand: boolean,
 	behind: boolean,
@@ -1378,7 +1421,7 @@ function putsSomethingElseAt(
 	return [
 		...(transfer !== undefined && moved?.program === "mv" ? [...transfer.sources, ...entries.sources] : []),
 		...(transfer !== undefined && (!fileCommand || behind) ? [...transfer.destination, ...entries.destination] : []),
-		...linkPlaces(link, directories.known, env.home, behind),
+		...links,
 	];
 }
 
@@ -1853,6 +1896,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const transfer = transferOf(moved, everywhere);
 		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
 		const linked = linkTargetPlaces(link, directories.known, env.home);
+		// Another call decided with this one may change the files before the command runs.
+		const meanwhile = env.foldersMayAppear === true;
+		// The entries the link is made at: places the line writes, an entry made inside a folder under a name no word of the line holds among them.
+		const madeByTheLink = linkPlaces(link, directories.known, env.home, behind, meanwhile);
 		const opensWhatItNames = local === undefined && asNamed && !words.some(isGit) && isReadOnlyInvocation(words) && listedNow !== undefined && isReadOnlyInvocation(listedNow) && !namesMayChange;
 		// What a find of the segment is told to run is a command of its own, handed what find found in the place of `{}`: its copy,
 		// its move and its link are read as those behind a program are, their roles not told. What find found is the entry at its
@@ -1866,7 +1913,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			return {
 				// Each operand of the copy or the move, and what a link is made to.
 				taken: [...(transferByFind?.sources ?? []), ...linkTargetPlaces(linkByFind, directories.known, env.home)],
-				replaces: putsSomethingElseAt(movedByFind, linkByFind, transferByFind, false, behind, directories, env),
+				replaces: putsSomethingElseAt(movedByFind, linkPlaces(linkByFind, directories.known, env.home, behind, meanwhile), transferByFind, false, behind, directories, env),
+				linkedAt: linkPlaces(linkByFind, directories.known, env.home, behind, meanwhile, true),
 			};
 		});
 		// A word is known to name a file where a program whose invocation this reads is handed it as an operand (`handedAsOperands`),
@@ -1910,7 +1958,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				...everywhere(namesOfDownloads(judged), () => false),
 				...followed.places,
 				...linked,
-				...linkOfOneOperand(link, directories.known, env.home),
+				...madeByTheLink,
 			]),
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
 			takenByFind: told.flatMap((ran) => ran.taken),
@@ -1928,7 +1976,8 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 				...(madeByALink === undefined ? [] : linked),
 			],
 			// The places the copy, the move and the link of the segment may put something else at, and the ones a find of the segment is told to run.
-			replaces: [...putsSomethingElseAt(moved, link, transfer, fileCommand, behind, directories, env), ...told.flatMap((ran) => ran.replaces)],
+			replaces: [...putsSomethingElseAt(moved, madeByTheLink, transfer, fileCommand, behind, directories, env), ...told.flatMap((ran) => ran.replaces)],
+			linkedAt: [...linkPlaces(link, directories.known, env.home, behind, meanwhile, true), ...told.flatMap((ran) => ran.linkedAt)],
 		};
 	});
 	// Every file the line names in clear text: arguments, and what it redirects from or to. The
@@ -1999,6 +2048,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			mayStartInTheWorkspace(mayRunTheirWords, patternForACommand, directories, env, builtinsOff),
 		onlyRead: segments.flatMap((segment) => segment.onlyRead),
 		replaces: [...segments.flatMap((segment) => segment.replaces), ...paths.filter((place) => place.replaced === true)],
+		linkedAt: segments.flatMap((segment) => segment.linkedAt),
 		rewritesGitConfig: lines
 			.flatMap((words) => possibleCommands(words))
 			.some((form) => form[0] === "git" && (GIT_CONFIGURATION_COMMANDS.has(form[1] ?? "") || form[1] === UNKNOWN_GIT_SUBCOMMAND)),
@@ -2339,13 +2389,25 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs (${swapped})` };
 		}
-		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target,
-		// and the file itself where no word of the line names the entry put in its place: a link made in its folder under its name.
-		// What a link is told to be made to is none of the places the line may put something else at (`linkPlaces`): a link made elsewhere to the file changes nothing of it.
+		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target.
+		// The file itself is a place the line writes, an entry a link is made at in its folder under its name included (`linkPlaces`): the check above answers for it.
+		// What a link is told to be made to is none of the places the line may put something else at: a link made elsewhere to the file changes nothing of it.
 		const moved = configurations.flatMap(({ what, places: files, links }) => (bash?.replaces ?? []).filter((place) => [...files, ...links].some((one) => atOrAbove(place, one))).map((place) => ({ what, at: place.lexical })))[0];
 		if (moved) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `May put something else in the place of ${moved.what}, or of a folder or a link on the way to it (${moved.at})` };
+		}
+		// So for the agent's own configuration and what it names: a link made at a folder above one of those places, as their patterns name them. What
+		// stands there afterwards keeps the other name the link leads to: what is written under that name is then read under this one. The folder counts
+		// by its name, whatever it holds: the place a link is made at holds nothing yet. A folder that stands where the link is told to be made is taken to
+		// stay, and the link to be made inside it: a line that makes a link into the home directory behind another command replaces nothing of it. A move
+		// and a copy give no other name, and the files they bring are places the line writes.
+		const above = (globs: readonly string[]): string | undefined => bash?.linkedAt.find((place) => globs.some((glob) => isAboveRule(glob, place, env, true)))?.lexical;
+		const aboveOwn = above(env.protectedPaths);
+		const aboveNamed = aboveOwn === undefined ? above(env.namedPaths ?? []) : undefined;
+		if (aboveOwn !== undefined || aboveNamed !== undefined) {
+			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
+			return { action: "ask", reason: `May put another folder in the place of one above ${aboveOwn !== undefined ? "the agent's own configuration" : "what the agent's configuration names"} (${aboveOwn ?? aboveNamed})` };
 		}
 	}
 

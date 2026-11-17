@@ -268,6 +268,27 @@ describe("moving and copying", () => {
 		for (const command of ["mv src d2", "mv sub/a.txt d2"]) assert.equal(action("acceptEdits", command, rules), "allow", command);
 	});
 
+	it("holds the entry a link is made at inside a folder to a rule on a path, as the entry a copy or a move makes there: no word of the line names it", () => {
+		// The last of them behind another program: the roles of such an `ln` are not told, and its operand may be the one it is given alone.
+		const LINKS = ["ln -sf ../data.txt sub", "ln -s ../data.txt sub", "ln -f data.txt sub", "ln -sf -t sub ../data.txt", "ln -s --target-directory=sub ../data.txt", "ln -s ../README.md ../data.txt sub", "cd sub && ln -s ../data.txt", "cd sub && env ln -s ../data.txt"];
+		// A rule that denies writing the file by its place, and one that hides it: the link would stand in its place.
+		for (const rule of ["edit(sub/data.txt)", "read(sub/data.txt)"]) {
+			const denies = rulesWith({ deny: [rule] });
+			for (const command of [...LINKS, "cp data.txt sub", "mv data.txt sub"]) {
+				for (const mode of ["plan", "default", "acceptEdits", "auto", "bypass"] as const) assert.deepEqual(judge(mode, command, denies), { action: "deny", reason: `Denied by rule ${rule}` }, `${mode}: ${command}`);
+			}
+			// A link made in that folder under another name, and under that name in another folder, is a link like another.
+			for (const command of ["ln -sf ../src/app.ts sub", "ln -sf ../data.txt src", "ln -s ../README.md sub/other.txt", "ln -sf -t src ../data.txt ../README.md"]) assert.equal(action("bypass", command, denies), "allow", `${rule}: ${command}`);
+		}
+		// A rule that asks is asked.
+		const asks = rulesWith({ ask: ["edit(sub/data.txt)"] });
+		for (const command of LINKS) {
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.deepEqual(judge(mode, command, asks), { action: "ask", reason: "Matches ask rule edit(sub/data.txt)" }, `${mode}: ${command}`);
+			assert.equal(action("bypass", command, asks), "allow", command);
+		}
+		assert.equal(action("auto", "ln -sf ../src/app.ts sub", asks), "classify");
+	});
+
 	it("refuses to copy onto a directory that holds files protected from change, and only those", () => {
 		const rules = rulesWith({ deny: ["edit(config/prod/**)"] });
 		assert.equal(action("acceptEdits", "cp -r sub/. config", rules), "deny");
@@ -2660,6 +2681,9 @@ describe("what the tenth review round proved about moves, copies and links", () 
 		symlinkSync("../plain", path.join(directory, "src", "sub", "again"));
 		mkdirSync(path.join(directory, "hop"));
 		symlinkSync("../src", path.join(directory, "hop", "first"));
+		// A tree whose link leads to a file a rule covers, and to no folder above one.
+		mkdirSync(path.join(directory, "filed"));
+		symlinkSync("../secrets/token.txt", path.join(directory, "filed", "token"));
 		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory], ruleBase: directory };
 		const linked: RuleSet = { allow: [], ask: [], deny: parseRules(["read(~/.aws/**)", "read(~/.ssh/**)", "read(secrets/**)"]) };
 		return { directory, there: (mode, command) => decide(mode, { toolName: "bash", input: { command } }, {}, linked, env).action };
@@ -2670,7 +2694,7 @@ describe("what the tenth review round proved about moves, copies and links", () 
 		// The control: the link named by itself, and the tree copied with its links as links.
 		for (const mode of every) assert.equal(there(mode, "cp -r src/aws out"), "deny", mode);
 		assert.equal(there("bypass", "cp -r src out"), "allow");
-		for (const line of ["cp -rL src out", "cp -R -L src out", "cp -aL src out", "cp -r --dereference src out", "cp -r --deref src out", "cp -rH src out", "cp -rL -t out src", "cp -rL deep out", "cp -rL hop out", "cp -rL . ../copy"]) {
+		for (const line of ["cp -rL src out", "cp -R -L src out", "cp -aL src out", "cp -r --dereference src out", "cp -r --deref src out", "cp -rH src out", "cp -rL -t out src", "cp -rL deep out", "cp -rL hop out", "cp -rL . ../copy", "cp -rL filed out"]) {
 			for (const mode of every) assert.equal(there(mode, line), "deny", `${mode}: ${line}`);
 		}
 		// A tree whose links lead nowhere a rule covers is copied as before.
