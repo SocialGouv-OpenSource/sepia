@@ -112,6 +112,30 @@ describe("a number bash works out", () => {
 	});
 });
 
+describe("a pattern read where names may have been made", () => {
+	it("is asked about: a link the line makes, a build it runs, may give it a name a rule covers", () => {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-behind-pattern-")));
+		mkdirSync(path.join(root, "certs"), { recursive: true });
+		mkdirSync(path.join(root, "conf"), { recursive: true });
+		writeFileSync(path.join(root, "certs/server.pem"), "FIXTURE-PEM\n");
+		writeFileSync(path.join(root, "conf/.env"), "FIXTURE-ENV\n");
+		const env = { cwd: root, home: root, ruleBase: root, workspaceRoots: [root], readableRoots: [], protectedPaths: [] };
+		const rules = installedRules();
+		// Both bash print the file through the link the line made.
+		for (const line of ["ln -s certs c2; cat c2/*", "ln -s conf c3; cat c3/.e*", "ln -s certs c2 && head -c 999 c2/s*", "npm run build && ls dist/*"]) {
+			assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, rules, env).action, "deny", line);
+			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.equal(decide(mode, { toolName: "bash", input: { command: line } }, {}, rules, env).action, "ask", `${mode}: ${line}`);
+		}
+		// What a pattern stands for that a rule covers in no way stays what it was.
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "ls dist/*.js" } }, {}, rules, env).action, "allow");
+		// Another call decided with this one may make the folder a pattern lists: the same question, with no change of the line.
+		const later = { ...env, foldersMayAppear: true };
+		for (const mode of MODES) assert.notEqual(decide(mode, { toolName: "bash", input: { command: "cat c2/*.pem" } }, {}, rules, later).action, "allow", mode);
+		// A plain read of a pattern over a folder that is not there names nothing: bash lists no file for it.
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: "cat c2/*.pem" } }, {}, rules, env).action, "allow");
+	});
+});
+
 describe("what an xargs is told to run", () => {
 	it("writes where the words it is handed say: a copy, a move or a link into a folder a rule covers is asked", () => {
 		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-xargs-")));

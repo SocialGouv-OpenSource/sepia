@@ -187,6 +187,8 @@ interface SegmentFacts {
 	paths: Target[];
 	/** For mv and cp: what is moved or copied, and where to. */
 	transfer: { sources: Location[]; destination: Location[] } | undefined;
+	/** A pattern of the segment read where a command of the line, or another call, may have made names: what it stands for is not what is listed now. */
+	behindPatterns: string[];
 	/** What the moves, the copies and the links a find of the segment is told to run take from or link to, with what find found in the place of `{}`: see `BashFacts.takenByFind`. */
 	takenByFind: Location[];
 	/** The same for what an xargs of the segment is told to run, with the words it is handed from its input: see `BashFacts.takenByXargs`. */
@@ -249,6 +251,8 @@ interface BashFacts {
 	unknownPlace: boolean;
 	/** A pattern of the line stands for names that cannot be listed: too many of them, or one that is no valid text. */
 	unlistedPattern: boolean;
+	/** Patterns of the line read where a command of it, or another call, may have made names: what each stands for may be a file a rule covers. */
+	behindPatterns: string[];
 	/** A copy of the line is told to follow the links of a tree that cannot be walked: what it takes is not known. */
 	unlistedTree: boolean;
 	/** The line runs git where it reads a repository or a configuration that is not the project's own, protected one: what it runs is not known. */
@@ -1914,6 +1918,20 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// A pattern for the place an `ln` writes that stands for more names than are each taken for that place: which folder the links are made in is not listed.
 		if (link !== undefined && link.last.length > MOST_LAST_OPERANDS_OF_A_LINK) unlistedPattern = true;
 		const transfer = transferOf(moved, everywhere);
+		// A pattern read behind a change, or with another call of the message, stands for names that are
+		// not the ones listed now: a command of the line may make one that a rule covers. It is held
+		// against each rule as a pattern (`pathRuleMayMatch`), and asked about, which no listing answers.
+		// The folder a pattern lists, as it is written: where it does not stand, the pattern names nothing
+		// that is there now, and a command of the line (or another call) may make what it stands for.
+		const listsAFolderNotThere = (word: string): boolean => {
+			const first = word.search(/[*?[]/);
+			const cut = first < 0 ? word.length : word.lastIndexOf("/", first);
+			const folder = cut <= 0 ? (first === 0 ? "" : ".") : word.slice(0, cut);
+			if (folder === "") return true;
+			const at = path.isAbsolute(folder) ? folder : path.resolve(directories.known[0] ?? env.cwd, folder);
+			return !isDirectory(at);
+		};
+		const behindPatterns = namesMayChange ? words.filter((word) => isPattern(word) && listsAFolderNotThere(word)) : [];
 		// What a symbolic link is made to gets another name by it: a folder above the files of a rule is held to what moving it is.
 		const linked = linkTargetPlaces(link, directories.known, env.home);
 		// Another call decided with this one may change the files before the command runs.
@@ -1987,6 +2005,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			transfer: transfer === undefined ? (linked.length > 0 ? { sources: linked, destination: [] } : undefined) : { sources: [...transfer.sources, ...followed.places, ...linked], destination: transfer.destination },
 			takenByFind: toldByFind.flatMap((ran) => ran.taken),
 			takenByXargs: toldByXargs.flatMap((ran) => ran.taken),
+			behindPatterns,
 			relative: [...named, ...handed].flatMap(fromWhereItRuns),
 			local,
 			onlyRead: [
@@ -2060,6 +2079,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		// where only that process knows: whichever way the line names it, as a word, a part of one, or what it feeds a program.
 		unknownPlace: leadsToAnUnknownPlace(analysis, env) || paths.some((place) => place.unnamed === true),
 		unlistedPattern,
+		behindPatterns: segments.flatMap((segment) => segment.behindPatterns),
 		unlistedTree,
 		// For a git line that does more than read: an alias, an editor or a helper of the repository's own configuration is a program too.
 		foreignGit:
@@ -2175,14 +2195,21 @@ function bashPathRule(facts: BashFacts, rules: readonly Rule[], env: EngineEnv):
  * the rule covers; or a pattern of the line stands for names that cannot be listed.
  */
 function bashPathMayBeDenied(facts: BashFacts, rules: readonly Rule[], env: EngineEnv): Rule | undefined {
-	if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;
+	if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern && facts.behindPatterns.length === 0) return undefined;
 	const patterns = new Set(facts.relativePatterns);
 	return rules.find((rule) => {
 		const pattern = rule.pattern;
 		const applies = rule.tool === "read" || (WRITE_TOOLS.has(rule.tool) && !facts.readOnly);
 		// A word that leads to a place this cannot name may be under any rule on a path. So may a
 		// pattern whose names cannot be listed, and one named from a directory that is not known.
-		return pattern !== undefined && applies && (facts.unknownPlace || facts.unlistedPattern || facts.relative.some((arg) => patterns.has(arg) || pathRuleMayMatch(pattern, arg, env)));
+		return (
+			pattern !== undefined &&
+			applies &&
+			(facts.unknownPlace ||
+				facts.unlistedPattern ||
+				facts.behindPatterns.some((word) => pathRuleMayMatch(pattern, word, env)) ||
+				facts.relative.some((arg) => patterns.has(arg) || pathRuleMayMatch(pattern, arg, env)))
+		);
 	});
 }
 
@@ -2346,7 +2373,9 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 			? "where a word of the line leads cannot be read off it"
 			: bash?.unlistedPattern
 				? "the names a pattern of the line stands for cannot be listed"
-				: "the directory the command runs in cannot be read off the line";
+				: bash?.unknownDirectory
+					? "the directory the command runs in cannot be read off the line"
+					: "a pattern of the line is read where a command of the line, or another call, may have made one of the names it stands for";
 		return mode === "plan" && mutating ? planRefusal : { action: "ask", reason: `May reach a file that rule ${elsewhere.raw} denies: ${why}` };
 	}
 	// A doubt on a path, as `bashPathRule` says it: what is certain is refused above, what only may be is asked about, in every mode.

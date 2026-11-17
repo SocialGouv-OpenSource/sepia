@@ -2648,15 +2648,15 @@
 	{
 		"name": "a place this cannot name is under no rule",
 		"file": "extensions/permissions/engine.ts",
-		"find": "applies && (facts.unknownPlace || facts.unlistedPattern || facts.relative.some(",
-		"replace": "applies && (facts.unlistedPattern || facts.relative.some(",
+		"find": "facts.unknownPlace ||\n\t\t\t\tfacts.unlistedPattern ||\n\t\t\t\tfacts.behindPatterns.some((word) => pathRuleMayMatch(pattern, word, env)) ||",
+		"replace": "facts.unlistedPattern || facts.behindPatterns.some((word) => pathRuleMayMatch(pattern, word, env)) ||",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
 		"name": "a line is asked about for a place this cannot name only when its directory is unknown too",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\tif (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;\n",
-		"replace": "\tif (!facts.unknownDirectory && !facts.unlistedPattern) return undefined;\n",
+		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern && facts.behindPatterns.length === 0) return undefined;",
+		"replace": "if (!facts.unknownDirectory && !facts.unlistedPattern && facts.behindPatterns.length === 0) return undefined;",
 		"expect": "reads a tilde at the start of a word as bash does: where it is, where it came from, a user's home"
 	},
 	{
@@ -4390,15 +4390,15 @@
 	{
 		"name": "a pattern that cannot be listed is under no rule unless it is relative",
 		"file": "extensions/permissions/engine.ts",
-		"find": "facts.unknownPlace || facts.unlistedPattern || facts.relative.some",
-		"replace": "facts.unknownPlace || facts.relative.some",
+		"find": "facts.unknownPlace ||\n\t\t\t\tfacts.unlistedPattern ||\n\t\t\t\tfacts.behindPatterns.some((word) => pathRuleMayMatch(pattern, word, env)) ||",
+		"replace": "facts.unknownPlace || facts.behindPatterns.some((word) => pathRuleMayMatch(pattern, word, env)) ||",
 		"expect": "are any file of the directory when they cannot be listed"
 	},
 	{
 		"name": "a pattern that cannot be listed is looked at only where the directory is not known",
 		"file": "extensions/permissions/engine.ts",
-		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;",
-		"replace": "if (!facts.unknownDirectory && !facts.unknownPlace) return undefined;",
+		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern && facts.behindPatterns.length === 0) return undefined;",
+		"replace": "if (!facts.unknownDirectory && !facts.unknownPlace && facts.behindPatterns.length === 0) return undefined;",
 		"expect": "are any file of the directory when they cannot be listed"
 	},
 	{
@@ -20013,6 +20013,16 @@
 		"find": "? word.split(replace).join(one) : word",
 		"replace": "? word : word",
 		"expect": "writes where the words it is handed say",
+		"tests": [
+			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "a pattern read behind a change stands for the names listed now",
+		"file": "extensions/permissions/engine.ts",
+		"find": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern && facts.behindPatterns.length === 0) return undefined;",
+		"replace": "if (!facts.unknownDirectory && !facts.unknownPlace && !facts.unlistedPattern) return undefined;",
+		"expect": "is asked about: a link the line makes",
 		"tests": [
 			"test/order-of-a-command.test.ts"
 		]
