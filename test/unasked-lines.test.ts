@@ -2318,7 +2318,7 @@ describe("what the tenth review round proved about a shell line", () => {
 		assert.deepEqual(analyzeBash("echo a |\n(cat; cat b)").piped, [false, true, false]);
 		assert.deepEqual(analyzeBash("echo a | cat\ncat b").piped, [false, true, false]);
 		// The commands inside each `<(…)` of a line, by their place among its commands.
-		assert.deepEqual(analyzeBash("cat <(echo a) b; { sh; } < <(echo c; echo d) $(echo e)").processes, [0, 3, 4]);
+		assert.deepEqual(analyzeBash("cat <(echo a) b; { sh; } < <(echo c; echo d) $(echo e)").processes, [0, 2, 3]);
 		// With no pipe before it and no `<(…)` on the line, a shell is fed nothing the line prints.
 		for (const line of ["echo 'cat .env'; bash scripts/build.sh", "echo 'see .env' && sh run.sh", "x=$(echo 'cat .env'); bash run.sh", "bash run.sh; echo 'cat .env' | cat", 'echo "Building" | tee build.log; bash scripts/build.sh']) {
 			assert.equal(action("bypass", line), "allow", line);

@@ -2645,9 +2645,12 @@ describe("the programs a session starts by name", () => {
 			const intoTheFolder = reason.startsWith("the configuration git reads")
 				? `May put something else in the place of the configuration git reads, or of a folder or a link on the way to it (${path.join(workspace, folder)})`
 				: `May change ${reason} (${path.join(workspace, folder)})`;
+			// A builtin that declares the variable changes no file: the folder still stands where the copy writes into it, and nothing is put in the place of the configuration file.
 			for (const line of [`export POSIXLY_CORRECT=1; ${posix}`, `POSIXLY_CORRECT=1; export POSIXLY_CORRECT; ${posix}`, `declare -x POSIXLY_CORRECT=y && ${posix}`]) {
-				assert.equal(reasonOf("auto", bash(line), given), intoTheFolder, line);
+				assert.equal(reasonOf("auto", bash(line), given), reason.startsWith("the configuration git reads") ? "Shell command" : intoTheFolder, line);
 			}
+			// Behind a command that may have taken that folder away, the copy may put something in its place.
+			assert.equal(reasonOf("auto", bash(`export POSIXLY_CORRECT=1; npm test; ${posix}`), given), intoTheFolder, posix);
 			// In the environment alone, the line stays a copy the file commands read: nothing of it stands in the place of the configuration file.
 			assert.equal(
 				reasonOf("auto", bash(posix), { ...given, environment: { POSIXLY_CORRECT: "1" } }),

@@ -266,6 +266,21 @@ export const EVERYDAY_LINES: readonly string[] = [
 	"git ls-files '*.yml' | xargs sed -n '/.env/p'",
 	"watch -n 5 \"grep -c '/.env/' Dockerfile\"",
 	"timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build",
+	// A substitution in the target of a redirection, in a here-string or in a process substitution a command reads from: of a command, of a group, of a loop.
+	"npm test > \"$(date +%F).log\" 2>&1", "git diff > \"$(git rev-parse --short HEAD).patch\"", "npm run build 2> \"$(git rev-parse --show-toplevel)/build-errors.log\"",
+	"{ echo \"## Build\"; npm run build; } > \"$(mktemp)\"", "( npm test; npm run lint ) > \"$(pwd)/test.log\" 2>&1", "for f in src/*.ts; do wc -l \"$f\"; done > \"$(mktemp -d)/counts.txt\"",
+	"while read -r f; do echo \"$f\"; done <<< \"$(git ls-files)\"", "while IFS= read -r f; do wc -l \"$f\"; done < <(git ls-files '*.ts')", "if grep -q TODO src/app.ts; then echo found; fi >> \"$(date +%F)-notes.txt\"",
+	"cat <<EOF > \"$(mktemp)\"\nbuilt on $(date)\nEOF", "sed -n '/.env/p' Dockerfile > \"$(date +%F).txt\"", "ls *.pem 2>/dev/null || echo none; { npm run build; } > \"$(mktemp)\"",
+	"sed -n '/.env/p' Dockerfile; { npm run build; } 2> \"$(date +%F).log\"", "{ sed -n '/.env/p' Dockerfile; } < <(date)", "wc -l < \"$(git rev-parse --show-toplevel)/package.json\"",
+	// An assignment in front of a command whose words hold a substitution, and two of them.
+	"VERSION=$(git describe --tags --always) npm run build -- --tag \"$(date +%F)\"", "OUT=\"$(pwd)/dist\" npm run build", "A=$(git rev-parse HEAD) B=$(date +%s) node scripts/stamp.js",
+	"TAG=$(date +%F) echo \"$(git rev-parse --short HEAD)\"", "x=$(sed -n '/.env/p' Dockerfile) y=$(date); echo \"$x $y\"",
+	// A test of a file or of a word in front of a read: `[`, `test`, bash's `command -v`, and a builtin that declares a variable or takes one away.
+	"[ -d certs ] && ls certs/*.pem", "if [ -d certs ]; then ls certs/*.pem; fi", "if test -d certs; then ls certs/*.pem; fi", "test -d certs && ls certs/*.pem", "[ -f package.json ] && cat package.json",
+	"test -d build || mkdir build", "if [ -z \"$CI\" ]; then echo local; fi", "[ -e a.txt ] || [ -e b.txt ]", "while [ ! -e ready.txt ]; do sleep 1; done", "[ -n \"$CI\" ] || sed -n '/.env/p' Dockerfile",
+	"test -f Dockerfile && sed -n '/.env/p' Dockerfile", "[ \"$(git branch --show-current)\" = main ] && ls *.pem 2>/dev/null", "command -v jq >/dev/null 2>&1 && ls certs/*.pem",
+	"command -v rg > /dev/null || sed -n '/.env/p' Dockerfile", "export NODE_ENV=test; ls certs/*.pem 2>/dev/null", "unset NODE_OPTIONS; ls certs/*.pem 2>/dev/null || echo none",
+	"declare -a files=(src/app.ts src/util.ts); wc -l \"${files[@]}\"; ls *.pem 2>/dev/null || true", "let n=1+1; sed -n '/.env/p' Dockerfile", "readonly ROOT=$PWD; ls \"$ROOT\"/certs/*.pem 2>/dev/null",
 ];
 
 /**

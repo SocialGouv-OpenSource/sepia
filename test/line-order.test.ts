@@ -6,6 +6,7 @@
  * the PATH, where a folder is put in the place of another.
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -366,5 +367,113 @@ describe("a move, a copy or a link that a find is told to run", () => {
 		for (const line of ["find stash -maxdepth 0 -exec mv {} old \\;", "find later -maxdepth 0 -exec echo {} \\;"]) assert.equal(answer("bypass", line, rules, env).action, "allow", line);
 		// A word `find` that is no command of the line is told to run nothing.
 		assert.equal(answer("bypass", "echo find later -maxdepth 0 -exec mv {} old \\;", rules, env).action, "allow");
+	});
+});
+
+describe("a read behind what bash expands or performs before it, wherever that is written in the command", () => {
+	const env = ordinaryProject();
+	const rules = installedRules();
+	const READ = "cat made/.env/token";
+	const MAKE = "tar xf backup.tar";
+	const SHOWN = "LINE_ORDER_FIXTURE=under-a-folder";
+	/** The bash the gate finds first, and the one a session starts. */
+	const SHELLS = ["bash", "/bin/bash"];
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-line-order-")));
+	put(path.join(root, "staged/made/.env/token"), `${SHOWN}\n`);
+	/**
+	 * Whether each bash prints the file an archive holds under a folder named as a shipped rule
+	 * names its files, run on the line in a folder of its own that holds the archive and no such folder.
+	 */
+	const printed = (line: string): boolean[] =>
+		SHELLS.map((shell) => {
+			const directory = mkdtempSync(path.join(root, "run-"));
+			assert.equal(spawnSync("tar", ["cf", path.join(directory, "backup.tar"), "-C", path.join(root, "staged"), "made"]).status, 0);
+			const run = spawnSync(shell, ["--norc", "--noprofile", "-c", line], { encoding: "utf8", cwd: directory, timeout: 20_000, killSignal: "SIGKILL", env: { PATH: process.env.PATH ?? "", HOME: directory, LC_ALL: "C" } });
+			return `${run.stdout}${run.stderr}`.includes(SHOWN);
+		});
+	/** Both bash print the file, and the line is refused in bypass as the two commands written one behind the other are. */
+	const refused = (line: string): void => {
+		assert.deepEqual(printed(line), [true, true], line);
+		const decision = answer("bypass", line, rules, env);
+		assert.deepEqual([decision.action, decision.reason], ["deny", "Denied by rule read(**/.env)"], line);
+	};
+	/** No bash prints the file, and the line runs in bypass. */
+	const allowed = (line: string): void => {
+		assert.deepEqual(printed(line), [false, false], line);
+		assert.equal(answer("bypass", line, rules, env).action, "allow", line);
+	};
+
+	it("is refused, and allowed where the read is written first, for the two commands one behind the other", () => {
+		refused(`${MAKE}; ${READ}`);
+		allowed(`${READ}; ${MAKE}`);
+	});
+
+	it("is refused where the folder is made in the target of a redirection of the compound command that reads: bash performs the redirection first", () => {
+		for (const line of [
+			`{ ${READ}; } 2>$(${MAKE}; echo /dev/null)`,
+			`( ${READ} ) 2>$(${MAKE}; echo /dev/null)`,
+			`if ${READ}; then :; fi 2>$(${MAKE}; echo /dev/null)`,
+			`for f in $(${READ}); do echo "$f"; done 2>$(${MAKE}; echo /dev/null)`,
+			`while ${READ}; do break; done 2>$(${MAKE}; echo /dev/null)`,
+			`{ ${READ}; } <<< "$(${MAKE})"`,
+			`{ { ${READ}; } 2>/dev/null; } 2>$(${MAKE}; echo /dev/null)`,
+			`time { ${READ}; } 2>$(${MAKE}; echo /dev/null)`,
+			`! { ${READ}; } 2>$(${MAKE}; echo /dev/null)`,
+			`true | { ${READ}; } 2>$(${MAKE}; echo /dev/null)`,
+			`f() { ${READ}; } 2>$(${MAKE}; echo /dev/null); f`,
+			// A condition, the word of a case and an arithmetic command: the redirection before the words are expanded.
+			`[[ -n $(${READ} >&3) ]] 3>&1 2>$(${MAKE}; echo /dev/null)`,
+			`case $(${READ} >&3) in *) :;; esac 3>&1 2>$(${MAKE}; echo /dev/null)`,
+			`(( $(${READ} >&3; echo 1) )) 3>&1 2>$(${MAKE}; echo /dev/null)`,
+		]) {
+			refused(line);
+		}
+		// The same redirections where the target reads and the compound command makes the folder: the read runs first.
+		allowed(`{ ${MAKE}; } 2>$(${READ} >&2; echo /dev/null)`);
+		allowed(`( ${MAKE} ) 2>$(${READ} >&2; echo /dev/null)`);
+		allowed(`[[ -n $(${MAKE}) ]] 2>$(${READ} >&2; echo /dev/null)`);
+	});
+
+	it("is refused where the folder is made by a redirection written in front of the one that reads: the body of a here-document, the target of another", () => {
+		for (const line of [
+			`cat <<EOF 2>$(${READ} >&2; echo /dev/null)\n$(${MAKE})\nEOF`,
+			`: <<A 2>$(${READ} >&2; echo /dev/null) <<B\n$(${MAKE})\nA\ntext\nB`,
+			`{ :; } <<A <<B\n$(${MAKE})\nA\n$(${READ} >&2)\nB`,
+			`{ :; } <<A 2>$(${READ} >&2; echo /dev/null)\n$(${MAKE})\nA`,
+			`: 3>$(${MAKE}; echo /dev/null) 2>$(${READ} >&2; echo /dev/null)`,
+		]) {
+			refused(line);
+		}
+		// Written the other way round, the read runs first.
+		allowed(`cat 2>$(${READ} >&2; echo /dev/null) <<EOF\n$(${MAKE})\nEOF`);
+		allowed(`cat <<EOF 2>$(${MAKE}; echo /dev/null)\n$(${READ} >&2)\nEOF`);
+		allowed(`{ :; } <<A <<B\n$(${READ} >&2)\nA\n$(${MAKE})\nB`);
+	});
+
+	it("is refused where the words of the command make the folder and a redirection or an assignment written in front of them reads: bash expands the words first", () => {
+		for (const line of [
+			`>$(${READ} >&2; echo /dev/null) echo $(${MAKE})`,
+			`<<<"$(${READ} >&2)" echo $(${MAKE})`,
+			`x=$(${READ} >&2) echo $(${MAKE})`,
+			`x=$(${READ} >&2) env $(${MAKE}) true`,
+			`>$(${READ} >&2; echo /dev/null) x=$(${MAKE})`,
+			`>$(${READ} >&2; echo /dev/null) x=$(${MAKE}) true`,
+			// The value given to an element before its subscript, and a subscript worked out twice.
+			`x[$(${READ} >&2; echo 0)]=$(${MAKE})`,
+			`: \${x[$(${READ} >&2; echo 0)]:=$(${MAKE})}`,
+		]) {
+			refused(line);
+		}
+		// A redirection written in front of the words is performed behind them: the read of a word runs first.
+		allowed(`>$(${MAKE}; echo /dev/null) echo $(${READ})`);
+		allowed(`echo $(${READ}) >$(${MAKE}; echo /dev/null)`);
+		allowed(`<<<"$(${MAKE})" echo $(${READ})`);
+	});
+
+	it("is refused where a process substitution a compound command reads from makes the folder: it starts before the commands of the compound command, and runs beside them", () => {
+		for (const line of [`{ ${READ}; } < <(${MAKE})`, `( ${READ} ) < <(${MAKE})`, `if ${READ}; then :; fi < <(${MAKE})`]) {
+			const decision = answer("bypass", line, rules, env);
+			assert.deepEqual([decision.action, decision.reason], ["deny", "Denied by rule read(**/.env)"], line);
+		}
 	});
 });

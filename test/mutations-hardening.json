@@ -7774,7 +7774,7 @@
 	{
 		"name": "a here-document is text whatever its delimiter",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, rank });\n",
 		"replace": "",
 		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
 		"tests": [
@@ -7784,8 +7784,8 @@
 	{
 		"name": "a here-document with a quoted delimiter is expanded",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
-		"replace": "\t\t\ttake(body.join(\"\\n\"), { before: before ?? segments.length, compound });\n",
+		"find": "\t\t\tif (!literal) take(body.join(\"\\n\"), { before: before ?? segments.length, rank });\n",
+		"replace": "\t\t\ttake(body.join(\"\\n\"), { before: before ?? segments.length, rank });\n",
 		"expect": "runs the substitutions a here-document holds unless its delimiter is quoted",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -16310,8 +16310,8 @@
 	{
 		"name": "a builtin of bash that replaces the shell by a program is one that changes no file",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "new Set([\":\", \"true\", \"false\", \"break\", \"continue\", \"wait\", \"shift\", \"return\", \"read\"]);",
-		"replace": "new Set([\":\", \"true\", \"false\", \"break\", \"continue\", \"wait\", \"shift\", \"return\", \"read\", \"exec\"]);",
+		"find": "\"export\", \"declare\", \"typeset\", \"local\", \"readonly\",\n]);",
+		"replace": "\"export\", \"declare\", \"typeset\", \"local\", \"readonly\", \"exec\",\n]);",
 		"expect": "finds a bash to run them in, and a line for each builtin of the list",
 		"tests": [
 			"test/changes-no-file.test.ts"
@@ -17070,8 +17070,8 @@
 	{
 		"name": "the body of the here-document of a compound command runs behind it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "literal: quoted, before: closed, compound: closed !== undefined });",
-		"replace": "literal: quoted, before: undefined, compound: closed !== undefined });",
+		"find": "literal: quoted, before: redirectedFrom(), rank: rankHere() });",
+		"replace": "literal: quoted, before: undefined, rank: rankHere() });",
 		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17080,8 +17080,8 @@
 	{
 		"name": "the body of the here-document of a command runs before the one of the compound command around it",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });",
-		"replace": "rank: blocks.length + 1 });",
+		"find": "return around * (command.length + 1) + performed++;",
+		"replace": "return performed++;",
 		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17090,8 +17090,8 @@
 	{
 		"name": "of two compound commands, the here-document of the inner one runs first",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });",
-		"replace": "rank: document.compound ? blocks.length - 1000000 : blocks.length + 1 });",
+		"find": "return around * (command.length + 1) + performed++;",
+		"replace": "return -around * (command.length + 1) + performed++;",
 		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17130,8 +17130,8 @@
 	{
 		"name": "a command is handed the segments that stood in its substitutions before the bodies were put in place",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "substituted.push(line.substituted[old].map((other) => place[other]));",
-		"replace": "substituted.push(line.substituted[old]);",
+		"find": "...line.substituted[old].map((other) => place[other]), ...(own.get(old) ?? [])",
+		"replace": "...line.substituted[old], ...(own.get(old) ?? [])",
 		"expect": "puts the commands in the body of a here-document in front of the command it feeds, behind the substitutions among its words",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17900,7 +17900,7 @@
 	{
 		"name": "the subscript of the variable a redirection is given holds no command of the line",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed });\n",
+		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed, rank: rankHere() });\n",
 		"replace": "",
 		"expect": "has a subscript bash works a number out of, running the substitutions it holds",
 		"tests": [
@@ -17910,7 +17910,7 @@
 	{
 		"name": "a command bash runs in the subscript of the variable a redirection is given is none the analysis reads",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed });\n",
+		"find": "\t\t\t\tif (names === \"variable\" && word.includes(\"[\")) subscripts.push({ text: word.slice(word.indexOf(\"[\") + 1, -2), closed, rank: rankHere() });\n",
 		"replace": "",
 		"expect": "has a subscript whose commands are commands of the line",
 		"tests": [
@@ -17960,8 +17960,8 @@
 	{
 		"name": "the subscript of the redirection of a compound command is read behind its commands",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "take(text, { before: compound ?? segments.length, compound: compound !== undefined });",
-		"replace": "take(text, { before: segments.length, compound: false });",
+		"find": "take(text, { before: compound ?? segments.length, rank });",
+		"replace": "take(text, { before: segments.length, rank });",
 		"expect": "puts the commands in the subscript of the variable a redirection is given in front of the command",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -18665,6 +18665,466 @@
 		"expect": "asks before a link is made in the folder of such a file under the name of the file",
 		"tests": [
 			"test/permission-engine.test.ts"
+		]
+	},
+	{
+		"name": "the commands in the target of a redirection run where they are written",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
+		"replace": "if (false) performedWithTheRedirection(frame);",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read in a compound command is not behind what the target of its redirection makes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
+		"replace": "if (false) performedWithTheRedirection(frame);",
+		"expect": "is refused where the folder is made in the target of a redirection of the compound command that reads",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a read in a compound command is not behind the process substitution it reads from",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
+		"replace": "if (false) performedWithTheRedirection(frame);",
+		"expect": "is refused where a process substitution a compound command reads from makes the folder",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash performs the redirection of a compound command behind its commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
+		"replace": "if (false) performedWithTheRedirection(frame);",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the redirection of a compound command is performed where the one of a simple command is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "closed ?? (segmentConditional && !conditional ? conditionFrom : undefined);",
+		"replace": "segmentConditional && !conditional ? conditionFrom : undefined;",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the redirection of a condition is performed behind the expansion of its words",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "closed ?? (segmentConditional && !conditional ? conditionFrom : undefined);",
+		"replace": "closed;",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "bash expands the words of a condition before it performs its redirections",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "closed ?? (segmentConditional && !conditional ? conditionFrom : undefined);",
+		"replace": "closed;",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the target of a redirection written in front of the words of a command runs before them",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!settled) block.before = segments.length;\n",
+		"replace": "",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read in the target of a redirection is not behind what the words written behind it make",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!settled) block.before = segments.length;\n",
+		"replace": "",
+		"expect": "is refused where the words of the command make the folder and a redirection or an assignment written in front of them reads",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash performs a redirection written in front of the words of a command before it expands them",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (!settled) block.before = segments.length;\n",
+		"replace": "",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the body of a here-document runs behind the targets written behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "literal: quoted, before: redirectedFrom(), rank: rankHere() });",
+		"replace": "literal: quoted, before: redirectedFrom(), rank: Number.MAX_SAFE_INTEGER });",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read in a target is not behind what the body of a here-document written in front of it makes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "literal: quoted, before: redirectedFrom(), rank: rankHere() });",
+		"replace": "literal: quoted, before: redirectedFrom(), rank: Number.MAX_SAFE_INTEGER });",
+		"expect": "is refused where the folder is made by a redirection written in front of the one that reads",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash expands the body of a here-document behind the targets written behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "literal: quoted, before: redirectedFrom(), rank: rankHere() });",
+		"replace": "literal: quoted, before: redirectedFrom(), rank: Number.MAX_SAFE_INTEGER });",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "the commands in the target of a redirection stand in the substitutions of no command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (words.length > 0) block.inner = segments.length;\n",
+		"replace": "",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a loop in the target of a redirection runs its commands once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "{ again: runsFrom(again, read.again), jobs: runsFrom(jobs, read.jobs), bodies: runsFrom(bodies, read.bodies) },",
+		"replace": "{ again: runsFrom(again, again.length), jobs: runsFrom(jobs, read.jobs), bodies: runsFrom(bodies, read.bodies) },",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what a process substitution a group reads from runs has ended before the group runs",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "{ again: runsFrom(again, read.again), jobs: runsFrom(jobs, read.jobs), bodies: runsFrom(bodies, read.bodies) },",
+		"replace": "{ again: runsFrom(again, read.again), jobs: runsFrom(jobs, jobs.length), bodies: runsFrom(bodies, read.bodies) },",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what a process substitution in a target runs is not told from the other commands",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "processes: processes.splice(read.processes).map((at) => at - first),",
+		"replace": "processes: [],",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a command is not handed the segments inside the targets of its redirections",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": ", ...(own.get(old) ?? [])].sort(",
+		"replace": "].sort(",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands inside the process substitutions of a line are named in the order they were read in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tprocesses.sort((one, other) => one - other);\n",
+		"replace": "",
+		"expect": "takes what stands before a pipe, and inside a `<(…)`, for what any command behind it may be fed",
+		"tests": [
+			"test/unasked-lines.test.ts"
+		]
+	},
+	{
+		"name": "a body whose end is not followed ends with the target it is read in",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (endless) bodies.push([first, Number.POSITIVE_INFINITY]);\n",
+		"replace": "",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the redirection of a subshell is performed behind the ones of the commands in it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "around += frame.saved.compounds.length + (frame.kind === \"group\" ? 1 : 0);",
+		"replace": "around += frame.saved.compounds.length;",
+		"expect": "puts the commands in the target of a redirection where bash performs it",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the assignment in front of a command runs before the words of the command",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "else if (assigned >= 0 && assigned !== words.length && !follows && unordered === false) unordered = \"parts\";",
+		"replace": "else if (false) unordered = \"parts\";",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read in an assignment is not behind what the words of its command make",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "else if (assigned >= 0 && assigned !== words.length && !follows && unordered === false) unordered = \"parts\";",
+		"replace": "else if (false) unordered = \"parts\";",
+		"expect": "is refused where the words of the command make the folder and a redirection or an assignment written in front of them reads",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash expands the assignments in front of a command before its words",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "else if (assigned >= 0 && assigned !== words.length && !follows && unordered === false) unordered = \"parts\";",
+		"replace": "else if (false) unordered = \"parts\";",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "a name with a subscript written behind an assignment is an assignment where that one is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const follows = assignment !== undefined && assignment !== \"[\" && assigned === words.length - 1;",
+		"replace": "const follows = assignment !== undefined && assigned === words.length - 1;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "an assignment behind the word of a command is one where the assignment in front of it is",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const follows = assignment !== undefined && assignment !== \"[\" && assigned === words.length - 1;",
+		"replace": "const follows = assignment !== undefined && assignment !== \"[\" && assigned >= 0;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "two assignments in a row may run in either order",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const follows = assignment !== undefined && assignment !== \"[\" && assigned === words.length - 1;",
+		"replace": "const follows = false && assignment !== undefined;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a script given to a program in the first of two assignments is behind itself",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const follows = assignment !== undefined && assignment !== \"[\" && assigned === words.length - 1;",
+		"replace": "const follows = false && assignment !== undefined;",
+		"expect": "run unasked in bypass with the rules a new installation has",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "the subscript of an element is worked out before the value it is given",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (assignment !== undefined) assigned = assignment === \"[\" ? Number.POSITIVE_INFINITY : words.length;",
+		"replace": "if (assignment !== undefined) assigned = words.length;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "bash works the subscript of an element out before it expands the value",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (assignment !== undefined) assigned = assignment === \"[\" ? Number.POSITIVE_INFINITY : words.length;",
+		"replace": "if (assignment !== undefined) assigned = words.length;",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "a value added to a variable is no assignment",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=|\\[)/;",
+		"replace": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(=|\\[)/;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a name with a subscript is no assignment",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=|\\[)/;",
+		"replace": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=)/;",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands inside a parameter that names an element run once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (inAnElement()) unordered = \"whole\";",
+		"replace": "if (false) unordered = \"whole\";",
+		"expect": "takes the commands inside a parameter that names an element for ones that may run twice",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "a read in the subscript of a parameter runs once, before what its value makes",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (inAnElement()) unordered = \"whole\";",
+		"replace": "if (false) unordered = \"whole\";",
+		"expect": "is refused where the words of the command make the folder and a redirection or an assignment written in front of them reads",
+		"tests": [
+			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "bash works the subscript of a parameter out once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (inAnElement()) unordered = \"whole\";",
+		"replace": "if (false) unordered = \"whole\";",
+		"expect": "is claimed for the expansions of one command",
+		"tests": [
+			"test/guarantee/order.guarantee.ts"
+		]
+	},
+	{
+		"name": "a parameter inside one that names an element is read by itself",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "return top.element || ELEMENT_OF_A_PARAMETER.test(word);",
+		"replace": "return ELEMENT_OF_A_PARAMETER.test(word);",
+		"expect": "takes the commands inside a parameter that names an element for ones that may run twice",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of an element in the target of a redirection run once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);",
+		"replace": "if (pending !== undefined && !deep) performedWithTheRedirection(frame);",
+		"expect": "takes the commands inside a parameter that names an element for ones that may run twice",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "what may run twice in a command runs apart from its redirections and from the compound command it stands behind",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (unordered === \"whole\") again.push([closed ?? inner[0] ?? segments.length, segments.length + (words.length > 0 ? 1 : 0)]);",
+		"replace": "if (unordered === \"whole\") again.push([inner[0] ?? segments.length, segments.length]);",
+		"expect": "takes the commands inside a parameter that names an element for ones that may run twice",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the commands of an element in the body of a here-document run once",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\telse if (unordered) again.push([inner[0], segments.length]);\n",
+		"replace": "",
+		"expect": "takes the commands inside a parameter that names an element for ones that may run twice",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "the command runs among the parts of it that may run in either order",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "if (unordered === \"parts\") again.push([inner[0], segments.length]);",
+		"replace": "if (unordered === \"parts\") again.push([inner[0], segments.length + 1]);",
+		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
+		"tests": [
+			"test/bash-analysis.test.ts"
+		]
+	},
+	{
+		"name": "bash's command told to say what a name is may change the files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (onlySaysWhatANameIs(command.slice(at))) return true;\n",
+		"replace": "",
+		"expect": "are the forms the analysis reads so",
+		"tests": [
+			"test/changes-no-file.test.ts"
+		]
+	},
+	{
+		"name": "bash's command told to run a name changes no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (onlySaysWhatANameIs(command.slice(at))) return true;\n",
+		"replace": "\tif (command[at] === \"command\") return true;\n",
+		"expect": "are the forms the analysis reads so",
+		"tests": [
+			"test/changes-no-file.test.ts"
+		]
+	},
+	{
+		"name": "a builtin that changes what a pattern stands for is one that changes no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"[\", \"test\", \"let\", \"unset\",",
+		"replace": "\"[\", \"test\", \"let\", \"unset\", \"shopt\",",
+		"expect": "leaves out the builtins that write no file and change what the line behind them means",
+		"tests": [
+			"test/changes-no-file.test.ts"
+		]
+	},
+	{
+		"name": "a builtin that makes a name another program is one that changes no file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\":\", \"true\", \"false\", \"break\",",
+		"replace": "\":\", \"true\", \"false\", \"break\", \"hash\",",
+		"expect": "leaves out the builtins that write no file and change what the line behind them means",
+		"tests": [
+			"test/changes-no-file.test.ts"
+		]
+	},
+	{
+		"name": "a test of a file in front of a read is a command that may change the files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"read\", \"[\", \"test\", \"let\",",
+		"replace": "\"read\", \"let\",",
+		"expect": "run unasked in bypass with the rules a new installation has",
+		"tests": [
+			"test/everyday-lines.test.ts"
+		]
+	},
+	{
+		"name": "a variable declared in front of a read is a command that may change the files",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\"unset\", \"export\", \"declare\", \"typeset\",",
+		"replace": "\"unset\", \"typeset\",",
+		"expect": "run unasked in bypass with the rules a new installation has",
+		"tests": [
+			"test/everyday-lines.test.ts"
 		]
 	}
 ]

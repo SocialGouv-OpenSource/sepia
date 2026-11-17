@@ -278,6 +278,33 @@ const CONSTRUCTS: Construct[] = [
 		const [n, end] = [line.name("n"), line.name("E")];
 		return `${n}=0; while [ $((${n} += 1)) -le 2 ] <<${end}\n$(${list()}\n)\n${end}\ndo ${m(line)}; done`;
 	} },
+	// The expansions of one command: its words, its assignments, the targets of its redirections, the bodies of its here-documents; a compound command against its redirections.
+	{ name: "a redirection in front of the words of its command", write: (line, list) => `> /dev/null$(${m(line)}) ${m(line)} $(${list()}\n)` },
+	{ name: "an assignment in front of a command whose words hold a substitution", write: (line, list) => `${line.name("x")}=$(${m(line)}) ${m(line)} $(${list()}\n)` },
+	{ name: "a redirection in front of an assignment", write: (line, list) => `> /dev/null$(${m(line)}) ${line.name("x")}=$(${list()}\n)\n${m(line)}` },
+	{ name: "a here-document in front of the target of a redirection", write: (line, list) => {
+		const end = line.name("E");
+		return `${m(line)} <<${end} 2> /dev/null$(${m(line)})\n$(${list()}\n)\n${end}`;
+	} },
+	{ name: "a group with a substitution in the target of its redirection", write: (line, list) => `{ ${m(line)}; ${list()}\n} 2> /dev/null$(${list()}\n)\n${m(line)}` },
+	{ name: "a subshell with a substitution in the target of its redirection", write: (line, list) => `( ${list()}\n) 2> /dev/null$(${m(line)})` },
+	{ name: "a branch with a substitution in the target of its redirection", write: (line, list) => `if ${m(line)}; then ${list()}\nfi > /dev/null$(${m(line)})\n${m(line)}` },
+	{ name: "a loop with a substitution in the target of its redirection", write: (line, list) => `for ${line.name("i")} in 1 2; do ${list()}\ndone > /dev/null$(${m(line)})` },
+	{ name: "a group fed a here-string", write: (line, list) => `{ ${m(line)}; } <<< "$(${list()}\n)"` },
+	{ name: "a group fed a process substitution", write: (line, list) => `{ ${m(line)}; } < <(${list()}\n)\n${m(line)}` },
+	{ name: "a group with a here-document in front of the target of a redirection", write: (line, list) => {
+		const end = line.name("E");
+		return `{ ${m(line)}; } <<${end} 2> /dev/null$(${m(line)})\n$(${list()}\n)\n${end}`;
+	} },
+	{ name: "two here-documents of one group", write: (line, list) => {
+		const [first, second] = [line.name("E"), line.name("E")];
+		return `{ ${m(line)}; } <<${first} <<${second}\n$(${m(line)})\n${first}\n$(${list()}\n)\n${second}`;
+	} },
+	{ name: "a condition with a substitution in the target of its redirection", write: (line, list) => `[[ -n $(${m(line)}; echo x) ]] 2> /dev/null$(${list()}\n)\n${m(line)}` },
+	{ name: "a function whose definition has a substitution in the target of its redirection", write: (line, list) => {
+		const f = line.name("f");
+		return `${f}() { ${m(line)}; } 2> /dev/null$(${list()}\n)\n${f}; ${m(line)}; ${f}`;
+	} },
 	// Builtins that run a text later, or wait.
 	{ name: "eval", write: (line, list) => `${m(line)}; eval ${quote(list())}; ${m(line)}` },
 	{ name: "eval of two words", write: (line) => `eval ${quote(m(line))} ${quote(`; ${m(line)}`)}` },
@@ -323,6 +350,195 @@ function atRandom(seed: number, count: number): Generated[] {
 		const outer = pick(CONSTRUCTS);
 		lines.push({ text: outer.write(line, () => listOf(line, 2, pick, next), () => m(line)), marks: line.marks, constructs: [outer.name] });
 	}
+	return lines;
+}
+
+/**
+ * A part of a command that holds a command of its own, which bash runs when it expands the
+ * part: the value of an assignment in front of the command, a word, the target of a
+ * redirection, the body of a here-document, a here-string, a process substitution a
+ * redirection reads from.
+ */
+type Piece = "assignment" | "word" | "target" | "document" | "string" | "process";
+
+/** The pieces of the commands of one line of a script, a marker in each, and the bodies of the here-documents among them, which follow that line. */
+class Pieces {
+	private bodies: string[] = [];
+	private readonly line: Line;
+
+	constructor(line: Line) {
+		this.line = line;
+	}
+
+	piece(kind: Piece): string {
+		const mark = m(this.line);
+		if (kind === "assignment") return `${this.line.name("x")}=$(${mark})`;
+		if (kind === "word") return `$(${mark})`;
+		if (kind === "target") return `2> /dev/null$(${mark})`;
+		if (kind === "string") return `<<< "$(${mark})"`;
+		if (kind === "process") return `< <(${mark})`;
+		const end = this.line.name("E");
+		this.bodies.push(`$(${mark})\n${end}\n`);
+		return `<<${end}`;
+	}
+
+	written(kinds: readonly Piece[]): string {
+		return kinds.map((kind) => this.piece(kind)).join(" ");
+	}
+
+	/** The bodies of the here-documents written since the last line break, each with the line that ends it. */
+	behind(): string {
+		const text = this.bodies.join("");
+		this.bodies = [];
+		return text;
+	}
+}
+
+/** Every sequence of at most `most` of the items, one item more than once too. */
+function sequences<Item>(items: readonly Item[], most: number): Item[][] {
+	const found: Item[][] = [[]];
+	let last: Item[][] = [[]];
+	for (let length = 1; length <= most; length++) {
+		last = last.flatMap((sequence) => items.map((item) => [...sequence, item]));
+		found.push(...last);
+	}
+	return found;
+}
+
+/** The pieces that may stand in front of the word of a command, and behind it. */
+const IN_FRONT: readonly Piece[] = ["assignment", "target", "document", "string", "process"];
+const BEHIND: readonly Piece[] = ["word", "target", "document", "string", "process"];
+/** The redirections a compound command may be given. */
+const REDIRECTIONS: readonly Piece[] = ["target", "document", "string", "process"];
+
+/**
+ * Each compound command, a marker for each command it runs and in each word bash expands for
+ * it, with redirections behind it: `redirected` writes them where it is called, and the bodies
+ * of their here-documents follow the line they stand on.
+ */
+const COMPOUNDS: { name: string; write: (line: Line, text: Pieces, redirected: () => string) => string }[] = [
+	{ name: "a group", write: (line, text, redirected) => `{ ${m(line)}; } ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a subshell", write: (line, text, redirected) => `( ${m(line)} ) ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "if", write: (line, text, redirected) => `if ${m(line)}; then ${m(line)}; fi ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "while", write: (line, text, redirected) => {
+		const n = line.name("n");
+		return `${n}=0; while ${m(line)}; [ $((${n} += 1)) -le 1 ]; do ${m(line)}; done ${redirected()}\n${text.behind()}${m(line)}`;
+	} },
+	{ name: "until", write: (line, text, redirected) => {
+		const n = line.name("n");
+		return `${n}=0; until ${m(line)}; [ $((${n} += 1)) -gt 1 ]; do ${m(line)}; done ${redirected()}\n${text.behind()}${m(line)}`;
+	} },
+	{ name: "for over the words a substitution prints", write: (line, text, redirected) => `for ${line.name("i")} in $(${m(line)}; echo 1 2); do ${m(line)}; done ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "for with three expressions", write: (line, text, redirected) => {
+		const i = line.name("i");
+		return `for ((${i} = 0; ${i} < 2; ${i}++)); do ${m(line)}; done ${redirected()}\n${text.behind()}${m(line)}`;
+	} },
+	{ name: "select", write: (line, text, redirected) => `select ${line.name("i")} in a; do ${m(line)}; break; done ${redirected()} <<< 1\n${text.behind()}${m(line)}` },
+	{ name: "case", write: (line, text, redirected) => `case $(${m(line)}; echo x) in x) ${m(line)};; esac ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a condition", write: (line, text, redirected) => `[[ -n $(${m(line)}; echo x) ]] ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a condition of two tests", write: (line, text, redirected) => `[[ -n $(${m(line)}; echo x) && -n $(${m(line)}; echo x) ]] ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a condition behind if", write: (line, text, redirected) => `if [[ -n $(${m(line)}; echo x) ]] ${redirected()}\n${text.behind()}then ${m(line)}; fi` },
+	{ name: "an arithmetic command", write: (line, text, redirected) => `(( $(${m(line)}; echo 1) + 1 )) ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a function", write: (line, text, redirected) => {
+		const f = line.name("f");
+		return `${f}() { ${m(line)}; } ${redirected()}\n${text.behind()}${m(line)}; ${f}; ${m(line)}; ${f}`;
+	} },
+	{ name: "a function whose body is a subshell", write: (line, text, redirected) => {
+		const f = line.name("f");
+		return `${f}() ( ${m(line)} ) ${redirected()}\n${text.behind()}${f}; ${m(line)}; ${f}`;
+	} },
+	{ name: "a function named by the reserved word", write: (line, text, redirected) => {
+		const f = line.name("f");
+		return `function ${f} { ${m(line)}; } ${redirected()}\n${text.behind()}${f}; ${m(line)}`;
+	} },
+	{ name: "a function whose body is a condition", write: (line, text, redirected) => {
+		const f = line.name("f");
+		return `${f}() [[ -n $(${m(line)}; echo x) ]] ${redirected()}\n${text.behind()}${f}; ${m(line)}; ${f}`;
+	} },
+	{ name: "coproc", write: (line, text, redirected) => `coproc { ${line.mark("ms")}; } ${redirected()}\n${text.behind()}${m(line)}; ${m(line)}` },
+	{ name: "time", write: (line, text, redirected) => `time { ${m(line)}; } ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "!", write: (line, text, redirected) => `! { ${m(line)}; } ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "the last command of a pipe", write: (line, text, redirected) => `${line.piped([() => m(line), () => `{ ${m(line)}; } ${redirected()}`])}\n${text.behind()}${m(line)}` },
+	{ name: "a job", write: (line, text, redirected) => `{ ${line.mark("ms")}; } ${redirected()} &\n${text.behind()}${m(line)}; ${m(line)}` },
+	{ name: "a group inside a group, each with its own", write: (line, text, redirected) => `{ { ${m(line)}; } ${redirected()}; ${m(line)}; } ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "the condition of a loop", write: (line, text, redirected) => {
+		const n = line.name("n");
+		return `${n}=0; while { ${m(line)}; } ${redirected()}; [ $((${n} += 1)) -le 1 ]\n${text.behind()}do ${m(line)}; done`;
+	} },
+	{ name: "a group around a command with pieces of its own", write: (line, text, redirected) => `{ ${text.written(["assignment"])} ${m(line)} ${text.written(["word", "target"])}; } ${redirected()}\n${text.behind()}${m(line)}` },
+	{ name: "a group in the target of the redirection of a group", write: (line, text, redirected) => `{ ${m(line)}; } 2> /dev/null$({ ${m(line)}; } ${redirected()}\n${text.behind()})\n${m(line)}` },
+];
+
+/**
+ * Words bash may or may not take for an assignment, a marker in each, in front of a word that
+ * holds one more: a name with a subscript, `+=`, the values of an array, a word that only
+ * starts as an assignment and is the command, an assignment behind the word of a command,
+ * alone and where `set -k` makes one of it, and what a builtin that declares variables is given.
+ */
+const ASSIGNMENTS: { name: string; write: (line: Line) => string }[] = [
+	{ name: "two assignments in front of a command", write: (line) => `${line.name("x")}=$(${m(line)}) ${line.name("x")}=$(${m(line)}) ${m(line)}` },
+	{ name: "two assignments and no command", write: (line) => `${line.name("x")}=$(${m(line)}) ${line.name("x")}=$(${m(line)})\n${m(line)}` },
+	{ name: "an assignment with two substitutions", write: (line) => `${line.name("x")}=$(${m(line)})$(${m(line)}) ${m(line)}` },
+	{ name: "an assignment to an element", write: (line) => `${line.name("x")}[$(${m(line)}; echo 0)]=$(${m(line)}); ${m(line)} $(${m(line)})` },
+	{ name: "an assignment that adds to a value", write: (line) => `${line.name("x")}+=$(${m(line)}) ${m(line)} $(${m(line)})` },
+	{ name: "the values of an array in front of a word", write: (line) => `${line.name("x")}=($(${m(line)}) $(${m(line)})) ${m(line)} $(${m(line)})` },
+	{ name: "the values of an array and no command", write: (line) => `${line.name("x")}=($(${m(line)}) $(${m(line)})); ${m(line)}` },
+	{ name: "the keyed values of an array", write: (line) => `${line.name("x")}=([$(${m(line)}; echo 0)]=$(${m(line)}) [$(${m(line)}; echo 1)]=$(${m(line)})); ${m(line)}` },
+	{ name: "the keyed values of an array a builtin that declares variables is given", write: (line) => `declare -A ${line.name("x")}=([$(${m(line)}; echo k)]=$(${m(line)}) [$(${m(line)}; echo l)]=$(${m(line)})); ${m(line)}` },
+	{ name: "an element a builtin that declares variables is given", write: (line) => `declare ${line.name("x")}[$(${m(line)}; echo 0)]=$(${m(line)}); ${m(line)}` },
+	{ name: "an element added to, in front of a command", write: (line) => `${line.name("x")}[$(${m(line)}; echo 0)]+=$(${m(line)})\n${m(line)}` },
+	{ name: "an assignment in front of a word that is a name and a subscript", write: (line) => `${line.name("x")}=$(${m(line)}) ${line.name("x")}[$(${m(line)})]\n${m(line)}` },
+	{ name: "a value an element is given where it is not set", write: (line) => `: \${${line.name("x")}[$(${m(line)}; echo 0)]:=$(${m(line)})} $(${m(line)}); ${m(line)}` },
+	{ name: "a value an element is given where it is not set, in the target of a redirection", write: (line) => `${m(line)} > /dev/null\${${line.name("x")}[$(${m(line)}; echo 0)]:=$(${m(line)})}; ${m(line)}` },
+	{ name: "a value an element is given where it is not set, in the body of a here-document", write: (line) => {
+		const end = line.name("E");
+		return `${m(line)} <<${end}\n\${${line.name("x")}[$(${m(line)}; echo 0)]:=$(${m(line)})}\n${end}\n${m(line)}`;
+	} },
+	{ name: "a value an element is given where it is not set, inside the parameter of another", write: (line) => `: \${${line.name("x")}[\${${line.name("u")}:-$(${m(line)}; echo 0)}]:=$(${m(line)})}; ${m(line)}` },
+	{ name: "an element in an arithmetic command", write: (line) => `(( ${line.name("x")}[$(${m(line)}; echo 0)] = $(${m(line)}; echo 1) )); ${m(line)}` },
+	{ name: "an assignment in front of a word whose name is written in quotes", write: (line) => `${line.name("x")}=$(${m(line)}) "${line.name("x")}"=$(${m(line)})\n${m(line)}` },
+	{ name: "an assignment behind the word of a command", write: (line) => `${m(line)} ${line.name("x")}=$(${m(line)}) $(${m(line)})` },
+	{ name: "an assignment behind the word of a command, where set -k makes one of it", write: (line) => `set -k; ${m(line)} ${line.name("x")}=$(${m(line)}) $(${m(line)})\nset +k; ${m(line)}` },
+	{ name: "two assignments, where set -k makes one of the second too", write: (line) => `set -k; ${line.name("x")}=$(${m(line)}) ${m(line)} $(${m(line)}) ${line.name("x")}=$(${m(line)})\nset +k; ${m(line)}` },
+	{ name: "what a builtin that declares variables is given", write: (line) => `declare ${line.name("x")}=$(${m(line)}) ${line.name("x")}=$(${m(line)}); ${m(line)}` },
+	{ name: "what export is given, behind an assignment", write: (line) => `${line.name("x")}=$(${m(line)}) export ${line.name("x")}=$(${m(line)}) ${line.name("x")}=$(${m(line)}); ${m(line)}` },
+	{ name: "an array a builtin that declares variables is given, in front of a value", write: (line) => `declare -a ${line.name("x")}=($(${m(line)})) ${line.name("x")}=$(${m(line)}); ${m(line)}` },
+	{ name: "an assignment in front of a condition's word", write: (line) => `if ${line.name("x")}=$(${m(line)}) ${m(line)} $(${m(line)}); then ${m(line)}; fi` },
+	{ name: "an assignment in front of the command of a coprocess", write: (line) => `coproc ${line.name("x")}=$(${m(line)}) ${line.mark("ms")} $(${m(line)}); ${m(line)}` },
+];
+
+/**
+ * The expansions of one command against each other and against the command: a simple command
+ * with every sequence of two pieces in front of its word and behind it, as a function of the
+ * line, as a program, and with no word at all; each compound command with every sequence of two
+ * redirections behind it; and the words bash may take for an assignment.
+ */
+function expansionsOfOneCommand(): Generated[] {
+	const lines: Generated[] = [];
+	const add = (name: string, write: (line: Line, text: Pieces) => string): void => {
+		const line = new Line();
+		lines.push({ text: write(line, new Pieces(line)), marks: line.marks, constructs: [name] });
+	};
+	const listed = (pieces: readonly Piece[]): string => (pieces.length === 0 ? "nothing" : pieces.join(", "));
+	for (const front of sequences(IN_FRONT, 2)) {
+		for (const behind of sequences(BEHIND, 2)) {
+			add(`a command with ${listed(front)} in front of its word and ${listed(behind)} behind it`, (line, text) => `${[text.written(front), m(line), text.written(behind)].filter((part) => part !== "").join(" ")}\n${text.behind()}${m(line)}`);
+		}
+	}
+	for (const front of sequences(IN_FRONT, 1)) {
+		for (const behind of sequences(BEHIND, 1)) {
+			add(`a program with ${listed(front)} in front of its word and ${listed(behind)} behind it`, (line, text) => `${[text.written(front), `command ${m(line)}`, text.written(behind)].filter((part) => part !== "").join(" ")}\n${text.behind()}${m(line)}`);
+		}
+	}
+	for (const pieces of sequences(IN_FRONT, 3).filter((sequence) => sequence.length > 0)) {
+		add(`${listed(pieces)} and no word`, (line, text) => `${text.written(pieces)}\n${text.behind()}${m(line)}`);
+	}
+	for (const compound of COMPOUNDS) {
+		for (const redirections of sequences(REDIRECTIONS, 2).filter((sequence) => sequence.length > 0)) {
+			add(`${compound.name} with ${listed(redirections)} behind it`, (line, text) => compound.write(line, text, () => text.written(redirections)));
+		}
+	}
+	for (const assignment of ASSIGNMENTS) add(assignment.name, (line) => assignment.write(line));
 	return lines;
 }
 
@@ -542,6 +758,16 @@ describe("the order a line runs its commands in, against the real bash", { skip 
 		assert.deepEqual(verdict.wrong.slice(0, 12), [], `${verdict.wrong.length} pairs (${wrongIn(verdict)}); ${said(verdict)}`);
 		for (const [index, shell] of SHELLS.entries()) assert.ok(verdict.ran[index] > lines.length * 0.95, `${shell} ran markers of ${verdict.ran[index]} of ${lines.length} lines`);
 		assert.ok(verdict.unread < lines.length * 0.05, `${verdict.unread} lines not read`);
+	});
+
+	it("is claimed for the expansions of one command, each piece in every place among its words, its assignments and its redirections, and each compound command against its redirections", (t) => {
+		const lines = expansionsOfOneCommand();
+		const verdict = compare(lines);
+		t.diagnostic(said(verdict));
+		assert.deepEqual(verdict.wrong.slice(0, 12), [], `${verdict.wrong.length} pairs (${wrongIn(verdict)}); ${said(verdict)}`);
+		for (const [index, shell] of SHELLS.entries()) assert.ok(verdict.ran[index] > lines.length * 0.95, `${shell} ran markers of ${verdict.ran[index]} of ${lines.length} lines`);
+		assert.equal(verdict.unread, 0, `${verdict.unread} lines not read`);
+		assert.ok(verdict.shown > lines.length, `${verdict.shown} pairs shown`);
 	});
 
 	it("has one exception it names: the commands of a pipe run at once, and are read in the order of the text", (t) => {

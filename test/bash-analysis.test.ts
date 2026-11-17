@@ -387,9 +387,9 @@ describe("the order a line runs its commands in", () => {
 		] as [string, string[][]][]) {
 			assert.deepEqual(analyzeBash(line).segments, segments, line);
 		}
-		// In which order bash performs the redirections of a command among its expansions is not followed.
+		// The redirections stand in the order they are written in, behind the words; where the subscript is worked out among them is not followed.
 		const line = "x; a $(w) {v['$(h)']}>f >$(t) <<EOF; y\n$(d)\nEOF";
-		assert.deepEqual(analyzeBash(line).segments, [["x"], ["w"], ["t"], ["h"], ["d"], ["a", "$"], ["y"]]);
+		assert.deepEqual(analyzeBash(line).segments, [["x"], ["w"], ["h"], ["t"], ["d"], ["a", "$"], ["y"]]);
 		for (const other of ["w", "t", "d", "a", "h"]) {
 			assert.equal(mayStartBefore(line, other, "h"), true, `${other} before h`);
 			assert.equal(mayStartBefore(line, "h", other), true, `h before ${other}`);
@@ -403,6 +403,145 @@ describe("the order a line runs its commands in", () => {
 		assert.equal(mayStartBefore("{ a; b; } {v['$(h)']}>f; y", "y", "h"), false);
 		// A command with no such subscript keeps its order.
 		assert.equal(mayStartBefore("a $(w) {v[1]}>f >$(t)", "t", "w"), false);
+	});
+
+	it("puts the commands in the target of a redirection where bash performs it: behind the words of a simple command, in the order written with the bodies of its here-documents, and in front of a compound command or a condition", () => {
+		for (const [line, segments] of [
+			// A simple command: its words first, wherever the redirection is written.
+			["a $(w) > $(r)", [["w"], ["r"], ["a", "$"]]],
+			["> $(r) a $(w)", [["w"], ["r"], ["a", "$"]]],
+			["a > $(r) $(w)", [["w"], ["r"], ["a", "$"]]],
+			['<<< "$(s)" a $(w)', [["w"], ["s"], ["a", "$"]]],
+			["a < <(p) $(w)", [["w"], ["p"], ["a", "$"]]],
+			["> $(r) x=$(v)", [["v"], ["r"], ["x="]]],
+			["> $(r) x=$(v) a", [["v"], ["r"], ["x=", "a"]]],
+			["a > $(r)$(s) 2> $(t)", [["r"], ["s"], ["t"], ["a"]]],
+			["a > $(b > $(c))", [["c"], ["b"], ["a"]]],
+			// The redirections in the order written, the body of a here-document where its operator stands.
+			["a <<E 2> $(r)\n$(h)\nE", [["h"], ["r"], ["a"]]],
+			["a 2> $(r) <<E\n$(h)\nE", [["r"], ["h"], ["a"]]],
+			["a <<E 2> $(r) <<F\n$(h)\nE\n$(k)\nF", [["h"], ["r"], ["k"], ["a"]]],
+			['a <<< "$(s)" <<E > $(r)\n$(h)\nE', [["s"], ["h"], ["r"], ["a"]]],
+			["<<E > $(r)\n$(h)\nE", [["h"], ["r"]]],
+			// A compound command: its redirections before any command of it.
+			["x; { a; b; } 2> $(r); y", [["x"], ["r"], ["{", "a"], ["b"], ["y"]]],
+			["( a; b ) > $(r; s)", [["r"], ["s"], ["a"], ["b"]]],
+			["if a; then b; fi > $(r)", [["r"], ["if", "a"], ["then", "b"], ["fi"]]],
+			["while a; do b; done > $(r)", [["r"], ["while", "a"], ["do", "b"], ["done"]]],
+			["for i in $(w); do b; done > $(r)", [["r"], ["w"], ["for", "i", "in", "$"], ["do", "b"], ["done"]]],
+			["case $(w) in v) a;; esac > $(r)", [["r"], ["w"], ["case", "$", "in"], ["a"], ["esac"]]],
+			["(( $(w) + 1 )) > $(r)", [["r"], ["w"], ["$", "+", "1"]]],
+			['{ a; } <<< "$(s)"', [["s"], ["{", "a"]]],
+			["{ a; } < <(p)", [["p"], ["{", "a"]]],
+			["time { a; } 2> $(r)", [["r"], ["time", "{", "a"]]],
+			["x | { a; } 2> $(r)", [["x"], ["r"], ["{", "a"]]],
+			["{ a; } <<E 2> $(r) <<F\n$(h)\nE\n$(k)\nF", [["h"], ["r"], ["k"], ["{", "a"]]],
+			["{ a; } <<E <<F\n$(h)\nE\n$(k)\nF", [["h"], ["k"], ["{", "a"]]],
+			// The ones of the command around first, then the ones of what it holds.
+			["{ { a; } 2> $(r); } 2> $(s)", [["s"], ["r"], ["{", "{", "a"]]],
+			["{ { a; } <<E 2> $(r); } <<F 2> $(s)\n$(h)\nE\n$(k)\nF", [["k"], ["s"], ["h"], ["r"], ["{", "{", "a"]]],
+			["{ a <<E; } 2> $(r)\n$(h)\nE", [["r"], ["h"], ["{", "a"]]],
+			["( <<E\n$(h)\nE\n) 2> $(r)", [["r"], ["h"]]],
+			["<<E\n$(h)\nE\n( a ) 2> $(r)", [["h"], ["r"], ["a"]]],
+			// A condition: its redirections before it expands its words.
+			["[[ -n $(w) ]] > $(r)", [["r"], ["w"], ["[[", "-n", "$", "]]"]]],
+			["[[ -n $(w) && -n $(v) ]] <<E\n$(h)\nE", [["h"], ["w"], ["[[", "-n", "$"], ["v"], ["-n", "$", "]]"]]],
+			["if [[ -n $(w) ]] > $(r); then a; fi", [["r"], ["w"], ["if", "[[", "-n", "$", "]]"], ["then", "a"], ["fi"]]],
+			["{ [[ -n $(w) ]] > $(r); } > $(s)", [["s"], ["r"], ["w"], ["{", "[[", "-n", "$", "]]"]]],
+		] as [string, string[][]][]) {
+			assert.deepEqual(analyzeBash(line).segments, segments, line);
+		}
+		// What may start before what: the words before the target, the target before the commands of the compound command.
+		assert.equal(mayStartBefore("> $(r) a $(w)", "w", "r"), true);
+		assert.equal(mayStartBefore("> $(r) a $(w)", "r", "w"), false);
+		assert.equal(mayStartBefore("{ a; b; } 2> $(r); y", "r", "a"), true);
+		assert.equal(mayStartBefore("{ a; b; } 2> $(r); y", "a", "r"), false);
+		assert.equal(mayStartBefore("{ a; b; } 2> $(r); y", "b", "a"), false);
+		assert.equal(mayStartBefore("( a ) 2> $(r)", "r", "a"), true);
+		assert.equal(mayStartBefore("if a; then b; fi > $(r)", "r", "a"), true);
+		assert.equal(mayStartBefore("a <<E 2> $(r)\n$(h)\nE", "h", "r"), true);
+		assert.equal(mayStartBefore("a <<E 2> $(r)\n$(h)\nE", "r", "h"), false);
+		// The target of the redirection of a loop is expanded once, in front of it: with the words of a for, not with what runs again.
+		assert.equal(mayStartBefore("for i in 1 2; do b; done > $(r)", "b", "r"), false);
+		assert.equal(mayStartBefore("for i in 1 2; do b; done > $(r)", "r", "r"), false);
+		assert.equal(mayStartBefore("for i in 1 2; do b; done > $(r)", "b", "b"), true);
+		// The one of a function is expanded each time the function is called, the one of a job in the job.
+		assert.equal(mayStartBefore("f() { a; } > $(r); c; f", "c", "r"), true);
+		assert.equal(mayStartBefore("f() ( a ) > $(r); c; f", "c", "r"), true);
+		assert.equal(mayStartBefore("{ a; } > $(r) & c", "c", "r"), true);
+		assert.equal(mayStartBefore("{ a; } > $(r); c", "c", "r"), false);
+		assert.equal(mayStartBefore("coproc { a; } > $(r); c", "c", "r"), true);
+		// What a process substitution runs for the input of a group starts in front of the group and runs beside it.
+		assert.equal(mayStartBefore("{ a; } < <(p); c", "p", "a"), true);
+		assert.equal(mayStartBefore("{ a; } < <(p); c", "a", "p"), true);
+		assert.equal(mayStartBefore("{ a; } < <(p); c", "c", "p"), true);
+		// The runs of the commands in a target keep to them: a loop in there runs nothing of the line again.
+		assert.equal(mayStartBefore("x; { a; } > $(for i in 1 2; do r; done; s)", "r", "r"), true);
+		assert.equal(mayStartBefore("x; { a; } > $(for i in 1 2; do r; done; s)", "s", "r"), false);
+		assert.equal(mayStartBefore("x; { a; } > $(for i in 1 2; do r; done; s)", "a", "a"), false);
+		assert.equal(mayStartBefore("x; { a; } > $(for i in 1 2; do r; done; s)", "a", "r"), false);
+		// A function whose body is a condition, defined in a target: where that body ends is not followed, and what is read behind it is read as the body.
+		assert.equal(mayStartBefore("a > $(f() [[ -n x ]]; y); c", "c", "a"), true);
+		assert.equal(mayStartBefore("a > $(f() { k; }; y); c", "c", "a"), false);
+		// The segments a command is handed keep naming the ones inside the targets of its redirections, and a process substitution its own.
+		const read = analyzeBash('x; sh <<< "$(s)" $(w) < <(p)');
+		assert.deepEqual(read.segments, [["x"], ["w"], ["s"], ["p"], ["sh", "$"]]);
+		assert.deepEqual(read.substituted, [[], [], [], [], [1, 2, 3]]);
+		assert.deepEqual(read.processes, [3]);
+		const loop = analyzeBash('while a; do b; done <<< "$(s)" < <(p)');
+		assert.deepEqual(loop.segments, [["s"], ["p"], ["while", "a"], ["do", "b"], ["done"]]);
+		assert.deepEqual(loop.substituted, [[], [], [], [], [0, 1]]);
+		assert.deepEqual(loop.processes, [1]);
+		const nested = analyzeBash("y; a > $(k $(h) <(p) > $(r))");
+		assert.deepEqual(nested.segments, [["y"], ["h"], ["p"], ["r"], ["k", "$", "/dev/fd/N"], ["a"]]);
+		assert.deepEqual(nested.substituted, [[], [], [], [], [1, 2, 3], [1, 2, 3, 4]]);
+		assert.deepEqual(nested.processes, [2]);
+	});
+
+	it("takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word: bash expands the assignments in front of a command last, and the value of an element before its subscript", () => {
+		// The words of the command run before the assignment in front of it.
+		for (const line of ["x=$(v) a $(w)", "x=$(v) $(w)", "x+=$(v) a $(w)", "x=($(v)) a $(w)", "x[1]=$(v) a $(w)", "if x=$(v) a $(w); then b; fi"]) {
+			assert.equal(mayStartBefore(line, "w", "v"), true, line);
+			assert.equal(mayStartBefore(line, "v", "w"), true, line);
+		}
+		// The command itself runs once, behind them.
+		assert.equal(mayStartBefore("x=$(v) a $(w); y", "a", "v"), false);
+		assert.equal(mayStartBefore("x=$(v) a $(w); y", "y", "w"), false);
+		assert.equal(mayStartBefore("z; x=$(v) a $(w)", "v", "z"), false);
+		// Which words bash takes for assignments is not followed: `set -k` makes one of a word behind the command, and a name with a subscript may be the command.
+		for (const line of ["a x=$(v) $(w)", "x=$(v) y[$(w)]", "x=$(v) y[1]=$(w)", "x=$(v) a y=$(w)", "x=$(v) export y=$(w)", 'x=$(v) "y"=1 z=$(w)', "x=$(v) y=1 z=$(w)"]) assert.equal(mayStartBefore(line, "w", "v"), true, line);
+		// A plain assignment written right behind another is one where the first is, and no other: the two keep the order written.
+		for (const line of ["x=$(v) y=$(w)", "x=$(v) y=$(w) a", "x=$(v) y+=$(w)", "x=($(v)) y=$(w)", "declare x=$(v) y=$(w)", "export x=$(v) y=$(w)", "if x=$(v) y=$(w) a; then b; fi"]) {
+			assert.equal(mayStartBefore(line, "w", "v"), false, line);
+			assert.equal(mayStartBefore(line, "v", "v"), false, line);
+		}
+		// An assignment alone, one behind the words that hold commands, and two substitutions of one value keep the order written.
+		for (const line of ["x=$(w); a $(v)", "a $(w) x=$(v)", "x=$(w)$(v) a", 'x="$(w)/$(v)" a', "a $(w) $(v)", '"x"=$(w) $(v)', "x\\=$(w) $(v)", "$(w)=1 $(v)"]) {
+			assert.equal(mayStartBefore(line, "v", "w"), false, line);
+			assert.equal(mayStartBefore(line, "w", "w"), false, line);
+		}
+		assert.equal(mayStartBefore("x=$(v) a", "a", "v"), false);
+		// The value given to an element runs before its subscript.
+		assert.equal(mayStartBefore("x[$(w)]=$(v)", "v", "w"), true);
+		assert.equal(mayStartBefore("x[$(w)]+=$(v); y", "v", "w"), true);
+		assert.equal(mayStartBefore("x[$(w)]=1; y", "w", "w"), false);
+		// The redirections of such a command are performed behind both.
+		assert.deepEqual(analyzeBash("> $(r) x=$(v) a $(w)").segments, [["v"], ["w"], ["r"], ["x=", "a", "$"]]);
+		assert.equal(mayStartBefore("> $(r) x=$(v) a $(w)", "r", "w"), false);
+		assert.equal(mayStartBefore("> $(r) x=$(v) a $(w)", "r", "v"), false);
+	});
+
+	it("takes the commands inside a parameter that names an element for ones that may run twice: bash works the subscript out again to give the element the value it lacks", () => {
+		for (const line of [": ${x[$(w)]:=$(v)}", ": ${x[$(w)]=$(v)}", ': "${x[$(w)]:=$(v)}"', ": ${x[${u:-$(w)}]:=$(v)}", "a > ${x[$(w)]:=$(v)}", "{ a; } > ${x[$(w)]:=$(v)}", "a <<E\n${x[$(w)]:=$(v)}\nE"]) {
+			assert.equal(mayStartBefore(line, "w", "w"), true, line);
+			assert.equal(mayStartBefore(line, "v", "w"), true, line);
+		}
+		assert.equal(mayStartBefore(": ${x[${u:-$(w)}]:=1}", "w", "w"), true);
+		// With the redirections of the command, the command and the compound command a target stands behind.
+		assert.equal(mayStartBefore("a > ${x[$(w)]:=1} <<E\n$(h)\nE", "h", "w"), true);
+		assert.equal(mayStartBefore("{ a; } > ${x[$(w)]:=1}", "w", "a"), true);
+		// A parameter that names no element, and a substitution beside one that does, run once.
+		for (const line of [": ${x:=$(w)}", ": ${x:-$(w)} $(v)", ": ${x[1]} $(w)", ": $(w) ${x[1]:=2}"]) assert.equal(mayStartBefore(line, "w", "w"), false, line);
 	});
 
 	it("takes the commands of a text bash may evaluate late for ones that may start before any command of the line has ended, and that run behind every command of the line and of each other", () => {

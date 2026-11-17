@@ -111,6 +111,14 @@ const LARGEST_DESCRIPTOR = 2147483647;
  * backslash or as a substitution: a character no word holds outside quotes.
  */
 const QUOTED = "'";
+/**
+ * The shape of a word bash may take for an assignment: a name written plainly, then `=`, `+=`
+ * or the bracket of a subscript, which is what the expression keeps. Wider than what bash
+ * takes for one, which is the safe side: see `holdsCommands`.
+ */
+const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\+?=|\[)/;
+/** A parameter that names an element of an array, from the `${` that opens it: `${name[`, `${!name[`, `${#name[`. Held to one place of a word by `lastIndex`. */
+const ELEMENT_OF_A_PARAMETER = /\$\{[!#]?[A-Za-z_][A-Za-z0-9_]*\[/y;
 /** The name of a variable, behind the brace that opens the word a redirection is given it by. */
 const VARIABLE_NAME = /^\{[A-Za-z_][A-Za-z0-9_]*/;
 
@@ -223,16 +231,26 @@ interface Compound {
 	body: boolean;
 }
 
+/** The segments of a list of commands as bash starts them, and when each may run among the others. */
+type Placed = Pick<BashAnalysis, "segments" | "piped" | "conditions" | "substituted" | "processes" | "order">;
+
 /**
- * The commands inside the body of a here-document bash expands, with the segment they run in
- * front of: bash expands the body right before it runs the command the document feeds, or
- * the first command of the compound command it feeds. Of two bodies in front of one segment,
- * the one with the lower rank runs first.
+ * Commands of a line that run where bash performs a redirection, not where they are written:
+ * the ones inside the body of a here-document bash expands, and the ones inside the target of
+ * a redirection or inside a here-string (a substitution, a process substitution). bash
+ * performs the redirections of a command in the order they are written in: the ones of a
+ * simple command behind the expansion of its words and of the assignments in front of it,
+ * right before it runs the command; the ones of a compound command, and of a condition
+ * between `[[` and `]]`, before it runs or expands anything of it. `before` is the segment the
+ * commands run in front of. Of two blocks in front of one segment, the one with the lower rank
+ * runs first: the one of a command that stands around the other, then the one written first.
+ * `inner` is the segment of the line whose own substitutions the commands stand in.
  */
 interface Block {
-	inside: BashAnalysis;
+	inside: Placed;
 	before: number;
 	rank: number;
+	inner?: number;
 }
 
 /**
@@ -337,7 +355,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** A redirection operator whose target is the next word. */
 	let pending: string | undefined;
 	/** Here-documents opened on the current line; their bodies start after its newline. */
-	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean; before: number | undefined; compound: boolean }[] = [];
+	let heredocs: { delimiter: string; stripTabs: boolean; literal: boolean; before: number | undefined; rank: number }[] = [];
 	/**
 	 * The subscripts of the variables the redirections of the command being read are given
 	 * (`{name[subscript]}>file`), each as the word holds it without its quotes: bash works a
@@ -347,20 +365,34 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * runs; so does one in quotes under a name the line makes an associative array, whose
 	 * subscript bash keeps as text.
 	 */
-	let subscripts: { text: string; closed: number | undefined }[] = [];
+	let subscripts: { text: string; closed: number | undefined; rank: number }[] = [];
+	/**
+	 * The lists of commands taken out of the targets of the redirections of the command being
+	 * read (see `Block`). The ones of a simple command get their place where the command ends
+	 * (`settled` is false until then): behind every substitution among its words.
+	 */
+	let taken: { block: Block; settled: boolean }[] = [];
+	/** How many redirections that may hold commands were read: see `rankHere`. */
+	let performed = 0;
+	/**
+	 * How many words the command being read had when a word of it shaped as an assignment held
+	 * commands, or -1; and whether another word of it held commands behind that one. See `holdsCommands`.
+	 */
+	let assigned = -1;
+	let unordered: false | "parts" | "whole" = false;
 
 	/** What the command being read is left with while a list of commands inside it is read. */
 	const save = () => ({
 		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
 		pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
-		compounds, listStart, closed, coproc, defining, ending,
+		compounds, listStart, closed, coproc, defining, ending, taken, assigned, unordered,
 	});
 	type Saved = ReturnType<typeof save>;
 	const restore = (saved: Saved): void => {
 		({
 			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
 			pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
-			compounds, listStart, closed, coproc, defining, ending,
+			compounds, listStart, closed, coproc, defining, ending, taken, assigned, unordered,
 		} = saved);
 	};
 	/**
@@ -370,7 +402,16 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * a parenthesis of a condition and the braces of a parameter open no list.
 	 */
 	type Frame = (
-		| { kind: "substitution" | "backquote" | "process" | "array"; saved: Saved; first: number; escaped?: boolean; counted?: boolean; from?: number }
+		| {
+				kind: "substitution" | "backquote" | "process" | "array";
+				saved: Saved;
+				first: number;
+				/** How many blocks, runs of each kind and segments of a `<(…)` the line had where this opened: the ones read since stand inside it. */
+				read: { blocks: number; again: number; jobs: number; bodies: number; processes: number };
+				escaped?: boolean;
+				counted?: boolean;
+				from?: number;
+		  }
 		| {
 				kind: "group";
 				saved: Pick<Saved, "conditional" | "conditionFrom" | "cases" | "label" | "labelMarks" | "compounds" | "listStart">;
@@ -382,7 +423,13 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				body: boolean;
 		  }
 		| { kind: "condition" }
-		| { kind: "parameter"; quote: Quote }
+		| {
+				kind: "parameter";
+				quote: Quote;
+				/** Where its `${` stands in the word, and whether a parameter around it names an element: see `inAnElement`. */
+				at: number;
+				element: boolean;
+		  }
 	) & {
 		/** How bash finds the end of what is read while this frame is the innermost: see `counted`. */
 		under: "substitution" | "arithmetic" | undefined;
@@ -493,6 +540,89 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		settle();
 	};
 
+	/**
+	 * The segment the redirection read here is performed in front of, where it is one of a
+	 * compound command that has ended or of a condition between `[[` and `]]`: bash performs
+	 * those before it runs any command of the compound command, and before it expands the words
+	 * of the condition. None for the redirection of a simple command, which is performed once
+	 * the words of the command are expanded: its place is known where the command ends.
+	 */
+	const redirectedFrom = (): number | undefined => closed ?? (segmentConditional && !conditional ? conditionFrom : undefined);
+	/**
+	 * The rank of the redirection read here among the ones performed in front of one segment
+	 * (see `Block`): by how many compound commands are open around it, then by where it is
+	 * written. The redirections of a compound command are read once it has ended, the ones of
+	 * what it holds before: the fewer commands around, the further out.
+	 */
+	const rankHere = (): number => {
+		let around = compounds.length;
+		for (const frame of frames) if ("saved" in frame) around += frame.saved.compounds.length + (frame.kind === "group" ? 1 : 0);
+		return around * (command.length + 1) + performed++;
+	};
+	/**
+	 * Whether the word is being read inside the braces of a parameter that names an element
+	 * (`${name[subscript]…}`), or of one inside such a parameter. bash works the subscript out
+	 * once to see whether the element is set, and once more to give it the value it lacks
+	 * (`${name[subscript]:=value}`): the commands in there may run twice, and the ones of the
+	 * value between the two.
+	 */
+	const inAnElement = (): boolean => {
+		const top = last(frames);
+		if (top?.kind !== "parameter") return false;
+		ELEMENT_OF_A_PARAMETER.lastIndex = top.at;
+		return top.element || ELEMENT_OF_A_PARAMETER.test(word);
+	};
+	/**
+	 * A word of the command being read holds commands: a substitution, the values of an array.
+	 * `shape` is the word as it is written up to them. bash expands the assignments in front of
+	 * a command behind its other words, wherever they are written, and which words it takes for
+	 * assignments is not followed here (`set -k` makes one of a word behind the command). Once a
+	 * word shaped as an assignment holds commands, the ones another word of the command holds
+	 * may run before them, unless that word is a plain assignment written right behind it. And bash expands the value given to an element before it works out
+	 * the subscript: the commands of the value run before the ones of the subscript, in one
+	 * word. Such a command is `unordered`: the parts among its words are read as able to start
+	 * each before any other has ended. Inside a parameter that names an element they may run
+	 * more than once (see `inAnElement`), in a word or in the target of a redirection: the
+	 * command is then read `whole` that way, with its redirections and itself.
+	 */
+	const holdsCommands = (shape: string): void => {
+		const assignment = MAY_BE_AN_ASSIGNMENT.exec(shape)?.[1];
+		// A plain assignment right behind another: bash takes both for assignments or neither, and expands them in the order written.
+		const follows = assignment !== undefined && assignment !== "[" && assigned === words.length - 1;
+		if (inAnElement()) unordered = "whole";
+		else if (assigned >= 0 && assigned !== words.length && !follows && unordered === false) unordered = "parts";
+		// An element is behind any other part, one of its own word included.
+		if (assignment !== undefined) assigned = assignment === "[" ? Number.POSITIVE_INFINITY : words.length;
+	};
+	/**
+	 * The commands inside the target of a redirection, which a substitution that closes here
+	 * holds: taken out of the line with the runs and the blocks read with them, placed among
+	 * each other as a line of their own, and put where bash performs the redirection (see `Block`).
+	 */
+	const performedWithTheRedirection = (frame: { first: number; read: { blocks: number; again: number; jobs: number; bodies: number; processes: number } }): void => {
+		const { first, read } = frame;
+		const runsFrom = (runs: Run[], from: number): Run[] => runs.splice(from).map(([start, behind]) => [start - first, behind - first]);
+		// A body whose end is not followed runs until the line ends: what is read from here on is read as that body too.
+		const endless = bodies.slice(read.bodies).some(([, behind]) => behind === Number.POSITIVE_INFINITY);
+		const inside = inOrder(
+			{
+				segments: segments.splice(first),
+				piped: piped.splice(first),
+				conditions: conditions.splice(first),
+				substituted: substituted.splice(first).map((those) => those.map((at) => at - first)),
+				processes: processes.splice(read.processes).map((at) => at - first),
+				later: later.splice(first),
+				aside: aside.splice(first),
+			},
+			blocks.splice(read.blocks).map((block) => ({ ...block, before: block.before - first, ...(block.inner === undefined ? {} : { inner: block.inner - first }) })),
+			{ again: runsFrom(again, read.again), jobs: runsFrom(jobs, read.jobs), bodies: runsFrom(bodies, read.bodies) },
+		);
+		if (endless) bodies.push([first, Number.POSITIVE_INFINITY]);
+		const before = redirectedFrom();
+		const block: Block = { inside, before: before ?? first, rank: rankHere() };
+		blocks.push(block);
+		taken.push({ block, settled: before !== undefined });
+	};
 	const takeRedirection = (operator: string, target: string, quoted: boolean) => {
 		const descriptor = !quoted && /^(?:[0-9]+|-)$/.test(target);
 		if (operator === "<<<") {
@@ -502,7 +632,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (operator === "<<" || operator === "<<-") {
 			opaque.add("here-document");
 			// Where bash counts parentheses in the text, the lines behind the operator are no body: they are text like the rest.
-			if (!counting()) heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted, before: closed, compound: closed !== undefined });
+			if (!counting()) heredocs.push({ delimiter: target, stripTabs: operator === "<<-", literal: quoted, before: redirectedFrom(), rank: rankHere() });
 			else unplaced = true;
 			return;
 		}
@@ -655,9 +785,9 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	const takeSubscripts = (): void => {
 		// The place behind the command: the one of its own segment, when it has words.
 		const behind = segments.length + (words.length > 0 ? 1 : 0);
-		for (const { text, closed: compound } of subscripts) {
+		for (const { text, closed: compound, rank } of subscripts) {
 			const read = blocks.length;
-			take(text, { before: compound ?? segments.length, compound: compound !== undefined });
+			take(text, { before: compound ?? segments.length, rank });
 			if (blocks.length > read) again.push([compound ?? inner[0] ?? segments.length, behind]);
 		}
 		subscripts = [];
@@ -675,6 +805,15 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (inPatterns() && words.length > label) cases[cases.length - 1].stage = "body";
 		// A here-document read with a command is expanded right before that command runs: behind the substitutions among its words.
 		for (const one of heredocs) one.before ??= segments.length;
+		// So are the commands inside the targets of its redirections. What they print is a word or an input of the command.
+		for (const { block, settled } of taken) {
+			if (!settled) block.before = segments.length;
+			if (words.length > 0) block.inner = segments.length;
+		}
+		// The parts of a command whose assignments may run behind its words: each may start before any other has ended.
+		if (unordered === "parts") again.push([inner[0], segments.length]);
+		// What may run more than once in a word or a target of the command: so may each part of it, its redirections, the command or the compound command they stand behind.
+		if (unordered === "whole") again.push([closed ?? inner[0] ?? segments.length, segments.length + (words.length > 0 ? 1 : 0)]);
 		takeSubscripts();
 		if (words.length > 0) {
 			const runs = whenItRuns(words);
@@ -694,6 +833,9 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		const stillFed = words.length === 0 && segmentPiped;
 		words = [];
 		inner = [];
+		taken = [];
+		assigned = -1;
+		unordered = false;
 		commandRead = false;
 		declares = false;
 		reserved = true;
@@ -745,14 +887,15 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	};
 	/** A list of commands inside the command being read: that one is set aside until the list closes. */
 	const open = (kind: "substitution" | "backquote" | "process" | "array", escaped = false) => {
-		frames.push({ kind, saved: save(), first: segments.length, escaped, under: kind === "array" ? counted() : undefined, number: kind === "array" && inANumber() });
+		const read = { blocks: blocks.length, again: again.length, jobs: jobs.length, bodies: bodies.length, processes: processes.length };
+		frames.push({ kind, saved: save(), first: segments.length, read, escaped, under: kind === "array" ? counted() : undefined, number: kind === "array" && inANumber() });
 		if (kind === "backquote") opened.backquote++;
 		if (kind === "substitution" || kind === "process") opened.list++;
 		restore({
 			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
 			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], subscripts: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
 			wordShape: "", wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
-			compounds: [], listStart: segments.length, closed: undefined, coproc: undefined, defining: undefined, ending: [],
+			compounds: [], listStart: segments.length, closed: undefined, coproc: undefined, defining: undefined, ending: [], taken: [], assigned: -1, unordered: false,
 		});
 	};
 	/** Close what was opened last, at the parenthesis that closes it when one does. Every word read inside it stays a word of a command. */
@@ -772,6 +915,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			restore(frame.saved);
 			arrays.push(values);
 			inner.push(...inside);
+			if (inside.length > 0) holdsCommands(wordShape);
 			return;
 		}
 		// The command being read ends where the list it stands in closes, before anything around it is taken up again.
@@ -812,7 +956,12 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		const inside = deep ? [] : Array.from({ length: segments.length - frame.first }, (_, made) => frame.first + made);
 		if (frame.kind === "process") for (const one of inside) processes.push(one);
 		restore(frame.saved);
-		for (const one of inside) inner.push(one);
+		// The commands in the target of a redirection run where bash performs it; any other where bash expands the word they stand in.
+		if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);
+		else {
+			for (const one of inside) inner.push(one);
+			if (inside.length > 0) holdsCommands(wordShape);
+		}
 		// What the commands print is not on the line, and may be nothing: the word is what stands around
 		// the substitution. For `<(…)` bash hands the command the name of a descriptor.
 		quotedPart();
@@ -834,7 +983,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * here-document whose delimiter is not quoted (`document`), which bash expands, running the
 	 * substitutions in it; what stands in `$((`, once its end is known.
 	 */
-	const take = (text: string, document?: { before: number; compound: boolean }) => {
+	const take = (text: string, document?: { before: number; rank: number }) => {
 		if (document !== undefined && !/[$`]/.test(text)) return;
 		if (depth >= MAX_DEPTH) {
 			unreadScripts = true;
@@ -857,9 +1006,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		definesFunction ||= inside.definesFunction;
 		unreadScripts ||= inside.unreadScripts === true;
 		if (document !== undefined) {
-			// The commands of a body are put in front of the command it feeds once the line is read: of two bodies in front of
-			// one segment, the one of a compound command comes first, the outermost first, then the ones of the command in the order they are written in.
-			if (inside.segments.length > 0) blocks.push({ inside, before: document.before, rank: document.compound ? -blocks.length - 1 : blocks.length + 1 });
+			// The commands of a body are put in front of the command it feeds once the line is read: see `Block`.
+			if (inside.segments.length > 0) blocks.push({ inside, before: document.before, rank: document.rank });
 			return;
 		}
 		const offset = segments.length;
@@ -885,7 +1033,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		let position = newline + 1;
 		const substitution = opened.list > 0;
 		const backquoted = inBackquotes();
-		for (const { delimiter, stripTabs, literal, before, compound } of heredocs) {
+		for (const { delimiter, stripTabs, literal, before, rank } of heredocs) {
 			const body: string[] = [];
 			let code = false;
 			const nextLine = (): string => {
@@ -913,7 +1061,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				body.push(line);
 			}
 			embedded.push(body.join("\n"));
-			if (!literal) take(body.join("\n"), { before: before ?? segments.length, compound });
+			if (!literal) take(body.join("\n"), { before: before ?? segments.length, rank });
 			// What follows is code: the other here-documents of the line have no body this can tell from it.
 			if (code) break;
 		}
@@ -1041,7 +1189,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				// `${…}`: the braces of a parameter, which bash reads to the brace that closes them: no blank,
 				// operator or parenthesis in there is one of the line.
 				append(next, false);
-				frames.push({ kind: "parameter", quote, under: counted() });
+				frames.push({ kind: "parameter", quote, at: word.length - 2, element: inAnElement(), under: counted() });
 				quote = undefined;
 				index++;
 			}
@@ -1135,7 +1283,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 				// `{name}>file` opens a descriptor and assigns its number to the variable. Nothing of that is read-only.
 				if (names === "variable") opaque.add("named descriptor");
 				// `{name[subscript]}>file`: bash works a number out of the subscript, whatever quotes it is written in.
-				if (names === "variable" && word.includes("[")) subscripts.push({ text: word.slice(word.indexOf("[") + 1, -2), closed });
+				if (names === "variable" && word.includes("[")) subscripts.push({ text: word.slice(word.indexOf("[") + 1, -2), closed, rank: rankHere() });
 				forgetWord();
 			} else {
 				endWord();
@@ -1266,8 +1414,9 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		close();
 	}
 	leaveCondition();
-	// The text of a here-document is no command: only what its substitutions hold is.
+	// The text of a here-document is no command: only what its substitutions hold is. They are the parts of one text bash expands.
 	if (!document) endSegment(false);
+	else if (unordered) again.push([inner[0], segments.length]);
 	leaveCompounds();
 	const placed = inOrder({ segments, piped, conditions, substituted, processes, later, aside }, blocks, { again, jobs, bodies });
 	return { ...placed, opaque: [...opaque], redirections, inputs, embedded, globWords, tildeWords, braceWords, unlistedBraces, arrays, uncertain, definesFunction, ...(unreadScripts ? { unreadScripts } : {}) };
@@ -1295,7 +1444,7 @@ function inOrder(
 	line: { segments: string[][]; piped: boolean[]; conditions: boolean[]; substituted: number[][]; processes: number[]; later: number[]; aside: number[] },
 	blocks: readonly Block[],
 	runs: { again: readonly Run[]; jobs: readonly Run[]; bodies: readonly Run[] },
-): Pick<BashAnalysis, "segments" | "piped" | "conditions" | "substituted" | "processes" | "order"> {
+): Placed {
 	const count = line.segments.length;
 	const sorted = [...blocks].sort((one, other) => one.before - other.before || one.rank - other.rank);
 	const segments: string[][] = [];
@@ -1307,12 +1456,19 @@ function inOrder(
 	/** The place each segment of the line gets, and the place of the first segment put in front of it. */
 	const place: number[] = [];
 	const front: number[] = [];
+	/** For a segment of the line, the places of the commands put in front of it that stand in its own substitutions. */
+	const own = new Map<number, number[]>();
 	let next = 0;
 	for (let old = 0; old <= count; old++) {
 		front.push(segments.length);
 		for (; next < sorted.length && sorted[next].before <= old; next++) {
-			const { inside } = sorted[next];
+			const { inside, inner } = sorted[next];
 			const base = segments.length;
+			if (inner !== undefined) {
+				const those = own.get(inner) ?? [];
+				for (let at = 0; at < inside.segments.length; at++) those.push(base + at);
+				own.set(inner, those);
+			}
 			inside.segments.forEach((words, at) => {
 				segments.push(words);
 				piped.push(inside.piped[at]);
@@ -1330,11 +1486,12 @@ function inOrder(
 		piped.push(line.piped[old]);
 		conditions.push(line.conditions[old]);
 		// The segments inside the substitutions of a command are read before it.
-		substituted.push(line.substituted[old].map((other) => place[other]));
+		substituted.push([...line.substituted[old].map((other) => place[other]), ...(own.get(old) ?? [])].sort((one, other) => one - other));
 		order.until.push(at + line.later[old]);
 		order.beside.push(at + line.aside[old]);
 	}
 	for (const at of line.processes) processes.push(place[at]);
+	processes.sort((one, other) => one - other);
 	const size = segments.length;
 	const placed = (given: readonly Run[]): Run[] => given.map(([first, behind]) => [front[Math.min(first, count)], behind >= count ? size : front[behind]]);
 	covered(placed(runs.again), size, (index, behind) => {
@@ -2491,24 +2648,35 @@ export function commandBehindReservedWords(words: readonly string[]): readonly s
 /**
  * The builtins of bash, beside the names of the read-only table, that open no file to write
  * and start nothing, whatever they are given: what ends a loop or a function, what waits for
- * a job, what does nothing, what binds names to a line of its input. No other one is listed
- * from memory: `test/changes-no-file.test.ts` runs each of them in both bash and looks for a
- * file written.
+ * a job, what does nothing, what binds names to a line of its input, what tests a file or
+ * compares two words, what works a number out, and what declares a variable or takes one
+ * away. No other one is listed from memory: `test/changes-no-file.test.ts` runs each of them
+ * in both bash and looks for a file written. None changes which program a name of the line
+ * runs, nor what a pattern of the line stands for: `hash`, `enable`, `alias`, `set` and
+ * `shopt` write no file either, and a read behind one of them is no read of the files as
+ * they stand.
  */
-export const BUILTINS_THAT_CHANGE_NO_FILE: ReadonlySet<string> = new Set([":", "true", "false", "break", "continue", "wait", "shift", "return", "read"]);
+export const BUILTINS_THAT_CHANGE_NO_FILE: ReadonlySet<string> = new Set([
+	":", "true", "false", "break", "continue", "wait", "shift", "return", "read", "[", "test", "let", "unset", "export", "declare", "typeset", "local", "readonly",
+]);
 
 /**
  * Whether what a segment runs changes no file by itself, as its words alone tell: it runs no
  * command (a header, the end of a block, assignments alone), or a builtin of
- * `BUILTINS_THAT_CHANGE_NO_FILE`, behind the assignments made for the time it runs. `read`
- * told which descriptor to read from (`-u`) is not taken for one. A redirection that stands with such a segment writes all the same: that is
- * the caller's to know, the analysis hands the redirections of a line apart from its commands.
+ * `BUILTINS_THAT_CHANGE_NO_FILE`, behind the assignments made for the time it runs, or bash's
+ * `command` told to say what a name is. `read` told which descriptor to read from (`-u`) is
+ * not taken for one. A redirection that stands with such a segment writes all the same: that
+ * is the caller's to know, the analysis hands the redirections of a line apart from its
+ * commands. So are the commands inside a substitution among its words, each a segment of its
+ * own, and the ones in a text bash works a number out of (`test -v 'a[$(…)]'`), which
+ * `evaluatedLate` reads.
  */
 export function runsNothingThatWrites(words: readonly string[]): boolean {
 	const command = commandBehindReservedWords(words);
 	// What stands in front of a builtin as NAME=value is set for the time it runs: `IFS= read -r line`.
 	const at = command.findIndex((word) => !ASSIGNMENT.test(word));
 	if (at < 0) return true;
+	if (onlySaysWhatANameIs(command.slice(at))) return true;
 	return BUILTINS_THAT_CHANGE_NO_FILE.has(command[at]) && !(command[at] === "read" && command.slice(at + 1).some((word) => /^-[A-Za-z]*u/.test(word)));
 }
 
