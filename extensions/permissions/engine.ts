@@ -2339,9 +2339,10 @@ export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSe
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `May put another folder in the place of one the session starts programs from: a folder of the PATH, or the pi it runs (${swapped})` };
 		}
-		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target.
-		// The file itself is judged above, on what the line writes: a link made elsewhere to it names it, and changes nothing of it.
-		const moved = configurations.flatMap(({ what, places: files, links }) => (bash?.replaces ?? []).filter((place) => [...files.map((file) => path.dirname(file)), ...links].some((one) => atOrAbove(place, one))).map((place) => ({ what, at: place.lexical })))[0];
+		// So for such a configuration: a folder above it moved away or given another one in its place, a link on the way to it given another target,
+		// and the file itself where no word of the line names the entry put in its place: a link made in its folder under its name.
+		// What a link is told to be made to is none of the places the line may put something else at (`linkPlaces`): a link made elsewhere to the file changes nothing of it.
+		const moved = configurations.flatMap(({ what, places: files, links }) => (bash?.replaces ?? []).filter((place) => [...files, ...links].some((one) => atOrAbove(place, one))).map((place) => ({ what, at: place.lexical })))[0];
 		if (moved) {
 			if (mode === "plan") return { action: "deny", reason: "Plan mode is read-only" };
 			return { action: "ask", reason: `May put something else in the place of ${moved.what}, or of a folder or a link on the way to it (${moved.at})` };

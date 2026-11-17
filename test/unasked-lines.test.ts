@@ -248,11 +248,24 @@ describe("moving and copying", () => {
 		assert.equal(action("acceptEdits", "cp -r . d2"), "deny");
 		assert.equal(action("bypass", "mv deploy d2"), "deny");
 		assert.equal(action("acceptEdits", "mv sub d2"), "allow");
-		// Where mv and cp are read by their grammar the files such a directory brings are refused one by one.
-		// Started by another program, by a path, or with an option outside the grammar, the directory itself is.
+		// The files such a directory brings are refused one by one, however the move or the copy is started:
+		// by another program, by a path, with an option outside the grammar of the file commands.
 		for (const command of ["env mv deploy d2", "nice cp -r deploy d2", "/bin/mv deploy d2", "mv --backup=numbered deploy d2"]) {
 			assert.equal(action("bypass", command), "deny", command);
 		}
+	});
+
+	it("refuses to move or copy a directory above the place a deny rule names where none of the files of the rule stands there: the directory itself is refused, not only the files it brings", () => {
+		// Nothing stands under sub/private as the line is judged: the tree of `sub` brings no file the rule covers.
+		// What a command of the line or another call puts there before the move runs would be read under the other name.
+		const rules = rulesWith({ deny: ["read(sub/private/**)"] });
+		for (const command of ["mv sub d2", "cp -r sub d2", "cp -r sub/. d2", "env mv sub d2", "tar xf vault.tar -C sub && mv sub d2"]) {
+			for (const mode of ["acceptEdits", "auto", "bypass"] as const) assert.deepEqual(judge(mode, command, rules), { action: "deny", reason: "Denied by rule read(sub/private/**)" }, `${mode}: ${command}`);
+		}
+		// So for a rule on writing: the directory moved away takes the place with it.
+		assert.deepEqual(judge("bypass", "mv sub d2", rulesWith({ deny: ["edit(sub/private/**)"] })), { action: "deny", reason: "Denied by rule edit(sub/private/**)" });
+		// A directory beside that place, and a file of the directory, are moved as any other.
+		for (const command of ["mv src d2", "mv sub/a.txt d2"]) assert.equal(action("acceptEdits", command, rules), "allow", command);
 	});
 
 	it("refuses to copy onto a directory that holds files protected from change, and only those", () => {
@@ -557,6 +570,21 @@ describe("what the fourth review round proved about a shell line", () => {
 		assert.match(judge("default", "find . -name x -exec pi -p task ';'", allowed).reason, /Starts another agent \(pi\)/);
 		assert.match(judge("default", "git -c alias.x='!pi -p' x task", allowed).reason, /Starts another agent \(pi\)/);
 		assert.equal(action("default", "git add pi src", allowed), "allow");
+		// The path of a program that holds a blank is kept whole where the commands find is told to run are read, and is the name of no agent there:
+		// the word behind -exec is read by its last part.
+		assert.deepEqual(commandForms(words("find . -name x -exec 'my tools/pi' -p task ';'"), 0, true).slice(1), [["my tools/pi", "-p", "task"]]);
+		for (const [line, agent] of [
+			["find . -name x -exec 'my tools/pi' -p task ';'", "(pi)"],
+			["find . -name '*.md' -exec '/opt/AI Tools/claude' -p {} ';'", "(claude)"],
+			["find . -name x -execdir /opt/my\\ tools/claude -p task ';'", "(claude)"],
+		]) {
+			for (const mode of ["default", "auto"] as const) {
+				const decision = judge(mode, line, allowed);
+				assert.deepEqual([decision.action, decision.reason], ["ask", `Starts another agent ${agent}`], `${mode}: ${line}`);
+			}
+		}
+		// A file named as an agent among the names find looks for is no program it runs.
+		assert.equal(action("default", "find . -name pi", allowed), "allow");
 	});
 
 	it("does not know what git runs when its configuration comes from somewhere else", () => {

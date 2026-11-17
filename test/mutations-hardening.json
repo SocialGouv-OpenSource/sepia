@@ -954,9 +954,9 @@
 		"file": "extensions/permissions/engine.ts",
 		"find": "\t\treturn facts.transfers.some((transfer) => transfer.sources.some(above) || (write && transfer.destination.some(above)));",
 		"replace": "\t\treturn false;",
-		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
+		"expect": "refuses to move or copy a directory above the place a deny rule names where none of the files of the rule stands there",
 		"tests": [
-			"test/line-order.test.ts"
+			"test/unasked-lines.test.ts"
 		]
 	},
 	{
@@ -13899,19 +13899,9 @@
 	{
 		"name": "a link on the way to a configuration a program reads is given another target unasked",
 		"file": "extensions/permissions/engine.ts",
-		"find": "[...files.map((file) => path.dirname(file)), ...links]",
-		"replace": "[...files.map((file) => path.dirname(file))]",
+		"find": "[...files, ...links].some((one) => atOrAbove(place, one))",
+		"replace": "[...files].some((one) => atOrAbove(place, one))",
 		"expect": "asks before a file that tells a program the session starts what to start by itself is changed",
-		"tests": [
-			"test/permission-engine.test.ts"
-		]
-	},
-	{
-		"name": "a link made elsewhere to a configuration a program reads is taken to put something in its place",
-		"file": "extensions/permissions/engine.ts",
-		"find": "[...files.map((file) => path.dirname(file)), ...links]",
-		"replace": "[...files, ...links]",
-		"expect": "takes the target a link is made to, and what a copy within its grammar copies from, for read",
 		"tests": [
 			"test/permission-engine.test.ts"
 		]
@@ -18665,6 +18655,16 @@
 		"expect": "is asked about, and not refused, where find is told to move, copy or link what it finds at a folder above the files a rule names by their place",
 		"tests": [
 			"test/line-order.test.ts"
+		]
+	},
+	{
+		"name": "a link made in the folder of a configuration a program reads, under the name of the file, puts nothing in its place",
+		"file": "extensions/permissions/engine.ts",
+		"find": "(bash?.replaces ?? []).filter((place) => [...files, ...links]",
+		"replace": "(bash?.replaces ?? []).filter((place) => [...files.map((file) => path.dirname(file)), ...links]",
+		"expect": "asks before a link is made in the folder of such a file under the name of the file",
+		"tests": [
+			"test/permission-engine.test.ts"
 		]
 	}
 ]

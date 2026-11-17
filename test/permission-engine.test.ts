@@ -2531,6 +2531,50 @@ describe("the programs a session starts by name", () => {
 		assert.equal(action("auto", bash("ln -sfn evil settings"), env), "classify");
 	});
 
+	it("asks before a link is made in the folder of such a file under the name of the file, whether or not the file is there: no word of the line names that entry, and the link stands in the place of the file", () => {
+		const { env, workspace } = started();
+		const OF_GIT = "the configuration git reads";
+		const OF_RIPGREP = "the options ripgrep reads";
+		for (const [name, content] of [["dotfiles/gitconfig", "[user]\n"], ["real-settings/gitconfig", "[user]\n"], ["evil/gitconfig", "[diff]\n"], ["evil/options", "--pre=sh\n"], ["dist/keep.txt", "x\n"]]) {
+			mkdirSync(path.dirname(path.join(workspace, name)), { recursive: true });
+			writeFileSync(path.join(workspace, name), content);
+		}
+		symlinkSync("real-settings", path.join(workspace, "settings"));
+		// The folder of the options of ripgrep is there, the file is not.
+		mkdirSync(path.join(workspace, "rg"));
+		const given: EngineEnv = {
+			...env,
+			programConfigurations: [
+				{ what: OF_GIT, places: [path.join(workspace, "dotfiles/gitconfig"), path.join(workspace, "settings/gitconfig"), path.join(workspace, "real-settings/gitconfig")], links: [path.join(workspace, "settings")] },
+				{ what: OF_RIPGREP, places: [path.join(workspace, "rg/options")], links: [] },
+			],
+		};
+		const swaps = (what: string, place: string) => `May put something else in the place of ${what}, or of a folder or a link on the way to it (${path.join(workspace, place)})`;
+		for (const [line, what, place] of [
+			// `ln` makes the link in the folder it is given last, or by `-t`, under the name its other operand ends with.
+			["ln -sf ../evil/gitconfig dotfiles", OF_GIT, "dotfiles/gitconfig"],
+			["ln -sf ../evil/gitconfig dotfiles/", OF_GIT, "dotfiles/gitconfig"],
+			["ln -s -t dotfiles evil/gitconfig", OF_GIT, "dotfiles/gitconfig"],
+			["ln -sf evil/gitconfig --target-directory=dotfiles", OF_GIT, "dotfiles/gitconfig"],
+			["ln -f evil/gitconfig dotfiles", OF_GIT, "dotfiles/gitconfig"],
+			["ln -sf ../evil/gitconfig real-settings", OF_GIT, "real-settings/gitconfig"],
+			["ln -s ../evil/options rg", OF_RIPGREP, "rg/options"],
+			// Through the link to that folder, the link is the first place the line may put something else at.
+			["ln -sf ../evil/gitconfig settings", OF_GIT, "settings"],
+		]) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, bash(line), given), ASKED[index], `${mode}: ${line}`));
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.equal(reasonOf(mode, bash(line), given), swaps(what, place), `${mode}: ${line}`);
+			assert.equal(reasonOf("plan", bash(line), given), "Plan mode is read-only", line);
+		}
+		// A link made in that folder under another name, and one made elsewhere under the name of the file, stand in the place of nothing the program reads.
+		for (const line of ["ln -s ../evil/gitconfig dotfiles/other.cfg", "ln -s ../dist/keep.txt dotfiles", "ln -s ../dotfiles/gitconfig dist", "ln -s ../evil/options dist"]) {
+			assert.equal(action("auto", bash(line), given), "classify", line);
+			assert.equal(reasonOf("default", bash(line), given), "Shell command", line);
+		}
+		// Without such files, the same line is the mode's.
+		assert.equal(action("auto", bash("ln -sf ../evil/gitconfig dotfiles"), env), "classify");
+	});
+
 	it("takes the target a link is made to, and what a copy within its grammar copies from, for read: the place is named and nothing of it is changed", () => {
 		const { given, workspace, CHECKS } = dependedOn();
 		for (const { place } of CHECKS) {
@@ -2923,6 +2967,10 @@ describe("the commands of a line that may change the files", () => {
 			"n=0; ls *.pem 2>/dev/null; for f in src/*.ts; do n=$((n+1)); done",
 			"ls *.pem 2>/dev/null; function g { echo x; return 1; }",
 			"ls *.pem 2>/dev/null; function g { shift; wait; }",
+			// A function written in front of the read: the read is judged behind its body, and the command of the body is the one behind `function NAME {`.
+			"function g { echo x; return 1; }; ls *.pem 2>/dev/null",
+			"function g { shift; wait; }; ls *.pem 2>/dev/null",
+			"function g { wc -l a.txt; }; ls *.pem 2>/dev/null",
 			"cat d/kubeconfigs/prod.yaml 2>/dev/null; for f in a b; do :; done",
 		];
 		for (const line of lines) {
@@ -2946,6 +2994,10 @@ describe("the commands of a line that may change the files", () => {
 			"for f in a b; do if deploy; then :; fi; done; ls *.pem 2>/dev/null",
 			"for f in a b; do time make; done; ls *.pem 2>/dev/null",
 			"function g { make; }; ls *.pem 2>/dev/null",
+			// The name a function is given is no command of the line: one that reads as a builtin that changes no file hides nothing of the body.
+			"function wait { make; }; ls *.pem 2>/dev/null",
+			"function read { tar xf backup.tar; }; ls *.pem 2>/dev/null",
+			"function true { tar xf backup.tar; }; ls *.pem 2>/dev/null",
 			"tar xf backup.tar & ls *.pem; wait",
 			// A redirection to a file may stand with any command of the line: with a header, a builtin, an assignment.
 			'while read -r l; do :; done < list.txt > out.txt; ls *.pem 2>/dev/null',
