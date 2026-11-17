@@ -180,3 +180,21 @@ describe("a run of line continuations", () => {
 		assert.ok(performance.now() - started < 500, "a run of 40 000 continuations is read in the square of its length");
 	});
 });
+
+describe("a here-document of many substitutions", () => {
+	it("is walked once: the analysis does not grow with the square of its length", () => {
+		// The shape of the word grows with the body, and what it says of an assignment is settled
+		// by its first characters: a line that doubles must not cost its square.
+		const line = (count: number) => `cat > notes.md <<EOF\n${Array.from({ length: count }, (_, index) => `line ${index} src/x${index}.ts \`date\``).join("\n")}\nEOF`;
+		const time = (count: number): number => {
+			const text = line(count);
+			const started = performance.now();
+			analyzeBash(text);
+			return performance.now() - started;
+		};
+		time(2000);
+		const small = Math.max(time(4000), 5);
+		const large = time(8000);
+		assert.ok(large < small * 3, `the analysis cost ${(large / small).toFixed(1)} times as much when the line doubled`);
+	});
+});

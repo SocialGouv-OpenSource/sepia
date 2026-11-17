@@ -558,9 +558,10 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 			assert.equal(action("bypass", readFile(target), env, rules), "allow", `read ${target}`);
 			assert.equal(action("default", bash(`cat ${target}`), env, rules), "allow", `cat ${target}`);
 		}
-		// The words of the script, once a folder stands where they lead: a path, for all the line shows.
+		// The program a perl is given is text, whatever folder stands where its pattern reads: the file it is given is a path.
 		mkdirSync(path.join(workspace, "s", ".env"), { recursive: true });
-		assert.equal(action("bypass", bash("perl -pi -e 's/.env/.env.local/g' Makefile"), env, rules), "deny");
+		assert.equal(action("bypass", bash("perl -pi -e 's/.env/.env.local/g' Makefile"), env, rules), "allow");
+		assert.equal(action("bypass", bash("perl -pi -e 's/a/b/g' s/.env/token"), env, rules), "deny");
 	});
 
 	it("takes a link to a folder for the folder it leads to, as the kernel does: what is read through a link named as a secret is hidden", () => {
@@ -708,12 +709,12 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 			// A file a program of the tables is handed matches the rule: a path for certain.
 			assert.deepEqual(decide(mode, bash("tar xf backup.tar; cat d/vault/key.txt"), {}, asking, env), { action: "ask", reason: "Matches ask rule read(**/vault)" }, mode);
 			assert.deepEqual(decide(mode, bash("mkdir -p src/generated/types"), {}, asking, env), { action: "ask", reason: "Matches ask rule edit(**/generated)" }, mode);
-			// The text of a script is not known to be one.
-			assert.deepEqual(decide(mode, bash("npm test && sed -n '/vault/p' Dockerfile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule read(**/vault) asks about: /vault/p ${DOUBT}` }, mode);
-			assert.deepEqual(decide(mode, bash("perl -pi -e 's/generated/built/g' Makefile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule edit(**/generated) asks about: s/generated/built/g ${DOUBT}` }, mode);
+			// The program an awk is given is not known to be one: its word may be a path.
+			assert.deepEqual(decide(mode, bash("npm test && awk '/vault/p' Dockerfile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule read(**/vault) asks about: /vault/p ${DOUBT}` }, mode);
+			assert.deepEqual(decide(mode, bash("npm test && awk 'generated/types' Makefile"), {}, asking, env), { action: "ask", reason: `May reach a file that rule edit(**/generated) asks about: generated/types ${DOUBT}` }, mode);
 		}
 		// In plan mode such a line is refused as any line that may write is, and in bypass nothing is asked for a rule that asks.
-		for (const line of ["npm test && sed -n '/vault/p' Dockerfile", "perl -pi -e 's/generated/built/g' Makefile"]) {
+		for (const line of ["npm test && awk '/vault/p' Dockerfile", "npm test && awk 'generated/types' Makefile"]) {
 			assert.equal(action("plan", bash(line), env, asking), "deny", line);
 			assert.equal(action("bypass", bash(line), env, asking), "allow", line);
 		}
@@ -798,9 +799,8 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 		// A program this does not know may write where its word leads, and may be handed a text that only reads as a path: the line is asked about, in bypass too.
 		for (const [line, word] of [
 			["install -D README.md gen/secret/out.txt", "gen/secret/out.txt"],
-			["perl -pi -e 's/secret/public/g' Makefile", "s/secret/public/g"],
 			["tsc --outFile gen/secret/app.js", "gen/secret/app.js"],
-			["args=(-e 's/secret/public/g'); perl -pi \"${args[@]}\" Makefile", "s/secret/public/g"],
+			["args=(-e 'gen/secret/x'); awk \"${args[@]}\" Makefile", "gen/secret/x"],
 		]) {
 			for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) {
 				assert.deepEqual(decide(mode, bash(line), {}, onWriting, env), { action: "ask", reason: `May reach a file that rule edit(**/secret) denies: ${word} reads as a path under a folder that is not there, which a command of the line may make` }, `${mode}: ${line}`);
@@ -2038,12 +2038,14 @@ describe("the programs a session starts by name", () => {
 
 	it("looks up the name a program that runs another is given, as the name of a command: behind env, command, nice, xargs, a shell, and a builtin of bash too", () => {
 		const { env, workspace, tools } = started();
-		const lines = ["env cat README.md", "command cat README.md", "nice -n 5 cat README.md", "xargs cat < README.md", "time cat README.md", "sh -c 'cat README.md'", "env echo hi", "FOO=1 cat README.md", "if cat README.md; then echo yes; fi"];
+		const lines = ["env cat README.md", "command cat README.md", "nice -n 5 cat README.md", "xargs cat < README.md", "sh -c 'cat README.md'", "env echo hi", "FOO=1 cat README.md", "if cat README.md; then echo yes; fi"];
 		// Nothing planted: a line of a program this does not know, which the classifier is handed in auto mode.
 		for (const line of lines) {
 			assert.equal(action("default", bash(line), env), "ask", line);
 			assert.equal(action("auto", bash(line), env), "classify", line);
 		}
+		// What `time` is given is the command of the segment: a program of the tables that only reads runs unasked.
+		assert.equal(action("default", bash("time cat README.md"), env), "allow");
 		for (const name of ["cat", "echo"]) executable(path.join(tools, name));
 		for (const line of lines) {
 			assert.equal(action("auto", bash(line), env), "ask", line);
@@ -3228,10 +3230,12 @@ describe("the commands of a line that may change the files", () => {
 			refused(line, started);
 		}
 		// Behind a command that may write, the text of a script that reads as a path is asked about; a file a program of the tables is handed is refused, and so in the loop that makes the folder a read is written in front of.
-		assert.deepEqual(decide("bypass", bash("npm test && sed -n '/.env/p' Dockerfile"), {}, rules, env), {
+		assert.deepEqual(decide("bypass", bash("npm test && awk '/.env/p' Dockerfile"), {}, rules, env), {
 			action: "ask",
 			reason: "May reach a file that rule read(**/.env) denies: /.env/p reads as a path under a folder that is not there, which a command of the line may make",
 		});
+		// The program of a sed or a perl is text: no word of it names a path, whatever a command of the line may make.
+		assert.equal(action("bypass", bash("npm test && sed -n '/.env/p' Dockerfile"), env, rules), "allow");
 		assert.deepEqual(decide("bypass", bash("until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
 		assert.deepEqual(decide("bypass", bash("for f in a b; do tar xf backup.tar; done; cat d/kubeconfigs/prod.yaml"), {}, rules, env), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
 	});

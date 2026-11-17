@@ -754,6 +754,8 @@ interface Started {
 	programs: Map<string, { file: string | undefined; unnamed: string | undefined }>;
 	/** For a program of the tables: the program of the workspace it may start by itself, said as a reason. Looked for once in a decision. */
 	byItself: Map<string, string | undefined>;
+	/** Whether the user's configuration keeps the text of a diff driver, which makes a `reference-transaction` hook one a read starts. */
+	keepsText?: boolean;
 }
 
 /** Kept under the environment of one decision, and gone with it. */
@@ -836,6 +838,16 @@ function isOfTheWorkspace(file: string, env: EngineEnv): boolean {
 /** What is said of a line that starts a program of the workspace under a name, and of one that may. */
 const STARTS = "Starts a program of the workspace by its name";
 const MAY_START = "May start a program of the workspace by its name";
+
+/**
+ * The words a segment is read as a command from: those behind the reserved words bash reads in
+ * front of a command, and every word for the header of a `for`, a `select` or a `case`, whose
+ * list binds names a command of its body may open as files.
+ */
+function commandWords(words: readonly string[]): readonly string[] {
+	const behind = commandBehindReservedWords(words);
+	return behind.length === 0 ? words : behind;
+}
 
 /**
  * What a segment starts in the workspace under a name, said as the reason the line is asked
@@ -995,6 +1007,11 @@ function setsWhatALookupReads(segments: readonly (readonly string[])[], env: Eng
  */
 const homeOfPrograms = (env: EngineEnv): string => env.environment?.HOME ?? env.home;
 
+/** Whether the configuration git reads keeps the text of a diff driver, read with it in the decision: a `reference-transaction` hook runs on a read where one does. */
+function keepsTextOfTheUser(env: EngineEnv): boolean {
+	return startedUnder(env).keepsText === true;
+}
+
 /** A program of the tables that starts others by names no word of a line shows: how what it starts is read, and where it starts it. */
 interface StartsByItself {
 	/**
@@ -1125,6 +1142,8 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 	for (const directory of directories.known) {
 		const found = read(directory);
 		if ("unread" in found) return `${MAY_START} (${found.unread})`;
+		// What the configuration of git keeps of the text of a driver, for the hooks a read may start.
+		if (program === "git") started.keepsText ??= found.keepsText === true;
 		// Where the program works from there: looked for when something it was told depends on it.
 		let worked: readonly string[] | undefined;
 		const tops = (): readonly string[] => {
@@ -1179,7 +1198,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			if (!path.isAbsolute(word) && !word.startsWith("~")) fromItsPlace ??= { word, by };
 			for (const top of tops()) {
 				if (!first(`${top}\nhooks\n${word}`)) continue;
-				const hook = hookOfAReadIn(word, top, home);
+				const hook = hookOfAReadIn(word, top, home, keepsTextOfTheUser(env));
 				if (hook !== undefined && isOfTheWorkspace(hook, env)) return `${MAY_START} (${path.basename(hook)}, the hook git starts in ${word}, ${by}, is ${hook})`;
 			}
 		}
@@ -1810,7 +1829,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	let looked = false;
 	let foreign: string | undefined;
 	const ownRepository = (): boolean => {
-		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home, 0, env.workspaceRoots)).find((why) => why !== undefined);
+		if (!looked) foreign = directories.known.map((directory) => whatGitMayRun(directory, env.home, 0, env.workspaceRoots, keepsTextOfTheUser(env))).find((why) => why !== undefined);
 		looked = true;
 		return foreign === undefined;
 	};
@@ -1861,7 +1880,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const elsewhere = (directories.known.length > 1 || directories.unknown) && words.some((word) => globs.has(word));
 		const run = elsewhere ? undefined : asRun(words, globs, env, hidden);
 		const judged = run ?? words;
-		const search = directorySearch(judged, analysis.piped[index]);
+		const search = directorySearch(commandWords(judged), analysis.piped[index]);
 		const descends = search === "working directory" || (search !== undefined && everywhere(search).some((place) => place.physical === undefined || isDirectory(place.physical)));
 		// A name of the tables that the PATH resolves to a file of the workspace is a program of
 		// the project: the command is then one of a program this does not know, and reads no more
@@ -1869,7 +1888,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const local = startedInTheWorkspace(words, directories, env, analysis.mayNotRun?.[index] === true, rebound, builtinsOff);
 		// Both the line as written and the words bash passes must be a recognised invocation:
 		// what selects a subcommand is then never a file name.
-		const known = run !== undefined && local === undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);
+		const known = run !== undefined && local === undefined && isReadOnlyInvocation(commandWords(words)) && isReadOnlyInvocation(commandWords(run));
 		// What a program of the tables is handed as the files stand, a pattern at the start of a word listed too: see `opensWhatItNames`.
 		const listedNow = run ?? (elsewhere ? undefined : asRun(words, globs, env, hidden, true));
 		// What may change the files is the command the segment runs, behind the reserved words bash reads in front of it.
@@ -1910,10 +1929,10 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	const readsOptionsAnywhere = (env.environment ?? process.env).POSIXLY_CORRECT === undefined && !setsVariable(analysis.segments, "POSIXLY_CORRECT");
 	const segments = lineSegments.map((words, index): SegmentFacts => {
 		const { run, judged, descends, local, known, listedNow } = commands[index];
-		const fileCommand = run !== undefined && isFileCommand(words) && isFileCommand(run);
+		const fileCommand = run !== undefined && isFileCommand(commandWords(words)) && isFileCommand(commandWords(run));
 		// Bash reads the directories of a glob itself, whatever the program does with the names.
 		// Inside `[[ … ]]` only what a test of a file is given names one.
-		const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];
+		const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(commandWords(judged)), ...words.filter((word) => globs.has(word))];
 		const behind = behindAChange(index);
 		// A program of the table that only reads opens what it is given and matches nothing by
 		// itself: a pattern without a match names no file for it, unless a command it may run
@@ -1961,7 +1980,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		const meanwhile = env.foldersMayAppear === true;
 		// The entries the link is made at: places the line writes, an entry made inside a folder under a name no word of the line holds among them.
 		const madeByTheLink = linkPlaces(link, directories.known, env.home, behind, meanwhile);
-		const opensWhatItNames = local === undefined && asNamed && !words.some(isGit) && isReadOnlyInvocation(words) && listedNow !== undefined && isReadOnlyInvocation(listedNow) && !namesMayChange;
+		const opensWhatItNames = local === undefined && asNamed && !words.some(isGit) && isReadOnlyInvocation(commandWords(words)) && listedNow !== undefined && isReadOnlyInvocation(commandWords(listedNow)) && !namesMayChange;
 		// What a find of the segment is told to run is a command of its own, handed what find found in the place of `{}`: its copy,
 		// its move and its link are read as those behind a program are, their roles not told. What find found is the entry at its
 		// starting point or one below it: that place counts as one the command may take from, link to or put something else at,

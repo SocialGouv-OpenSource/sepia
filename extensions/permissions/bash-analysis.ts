@@ -111,12 +111,6 @@ const LARGEST_DESCRIPTOR = 2147483647;
  * backslash or as a substitution: a character no word holds outside quotes.
  */
 const QUOTED = "'";
-/**
- * The shape of a word bash may take for an assignment: a name written plainly, then `=`, `+=`
- * or the bracket of a subscript, which is what the expression keeps. Wider than what bash
- * takes for one, which is the safe side: see `holdsCommands`.
- */
-const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\+?=|\[)/;
 /** A parameter that names an element of an array, from the `${` that opens it: `${name[`, `${!name[`, `${#name[`. Held to one place of a word by `lastIndex`. */
 const ELEMENT_OF_A_PARAMETER = /\$\{[!#]?[A-Za-z_][A-Za-z0-9_]*\[/y;
 /** The name of a variable, behind the brace that opens the word a redirection is given it by. */
@@ -343,6 +337,14 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	let wordQuoted = false;
 	/** The word as it is written: its characters outside quotes, and `QUOTED` for each part in quotes, behind a backslash or made by a substitution. */
 	let wordShape = "";
+	/**
+	 * How far the word being read may still be an assignment, worked out as it is written: a
+	 * name, then `=`, `+=` or `[`. Asking the whole shape at every substitution a here-document
+	 * holds costs the square of its length; a character at a time costs one step.
+	 */
+	let shapeRead: "start" | "name" | "plus" | "settled" = "start";
+	/** The `=`, `+=` or `[` behind the name of the word being read, once the shape of it settles that: see `shapeRead`. */
+	let wordAssignment: string | undefined;
 	/** The word holds a substitution: what its commands print is a part of it that is not on the line. */
 	let wordSubstituted = false;
 	/** Last character appended to the word outside quotes, for tilde expansion after `=` or `:`. */
@@ -384,14 +386,14 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	/** What the command being read is left with while a list of commands inside it is read. */
 	const save = () => ({
 		words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-		pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+		pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, shapeRead, wordAssignment, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 		compounds, listStart, closed, coproc, defining, ending, taken, assigned, unordered,
 	});
 	type Saved = ReturnType<typeof save>;
 	const restore = (saved: Saved): void => {
 		({
 			words, commandRead, declares, segmentPiped, segmentConditional, reserved, timed, naming, inner, cases, label, labelMarks, conditional, conditionFrom,
-			pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
+			pending, heredocs, subscripts, word, hasWord, wordHasGlob, wordBrackets, wordQuoted, wordShape, shapeRead, wordAssignment, wordSubstituted, wordTilde, wordBrace, wordBraceRead, previousUnquoted, quote,
 			compounds, listStart, closed, coproc, defining, ending, taken, assigned, unordered,
 		} = saved);
 	};
@@ -585,8 +587,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 	 * more than once (see `inAnElement`), in a word or in the target of a redirection: the
 	 * command is then read `whole` that way, with its redirections and itself.
 	 */
-	const holdsCommands = (shape: string): void => {
-		const assignment = MAY_BE_AN_ASSIGNMENT.exec(shape)?.[1];
+	const holdsCommands = (): void => {
+		const assignment = wordAssignment;
 		// A plain assignment right behind another: bash takes both for assignments or neither, and expands them in the order written.
 		const follows = assignment !== undefined && assignment !== "[" && assigned === words.length - 1;
 		if (inAnElement()) unordered = "whole";
@@ -654,6 +656,8 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		wordBrackets = [];
 		wordQuoted = false;
 		wordShape = "";
+		shapeRead = "start";
+		wordAssignment = undefined;
 		wordSubstituted = false;
 		wordTilde = false;
 		wordBrace = false;
@@ -885,16 +889,40 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		segmentConditional = false;
 		conditions.fill(false, conditionFrom);
 	};
+	/**
+	 * Adds characters to the shape of the word being read, and settles what kind of assignment
+	 * the word may be as soon as its first characters say: a name, then `=`, `+=` or `[`.
+	 * `QUOTED` stands for a part in quotes or made by a substitution, which is in no name.
+	 */
+	const growShape = (characters: string): void => {
+		wordShape += characters;
+		if (shapeRead === "settled") return;
+		if (shapeRead === "start") {
+			shapeRead = /^[A-Za-z_]$/.test(characters) ? "name" : "settled";
+			return;
+		}
+		if (shapeRead === "name") {
+			if (/^[A-Za-z0-9_]$/.test(characters)) return;
+			if (characters === "=" || characters === "[") {
+				wordAssignment = characters;
+				shapeRead = "settled";
+			} else shapeRead = characters === "+" ? "plus" : "settled";
+			return;
+		}
+		// A `+` behind the name belongs to `+=` alone.
+		wordAssignment = characters === "=" ? "+=" : undefined;
+		shapeRead = "settled";
+	};
 	const append = (char: string, unquoted: boolean) => {
 		word += char;
-		wordShape += unquoted ? char : QUOTED;
+		growShape(unquoted ? char : QUOTED);
 		hasWord = true;
 		previousUnquoted = unquoted ? char : "";
 		if (!unquoted) wordQuoted = true;
 	};
 	/** A part of the word that adds no character to it here: a quote that opens, what a substitution or an arithmetic expansion gives. The word is one all the same, and none that is written plainly. */
 	const quotedPart = () => {
-		wordShape += QUOTED;
+		growShape(QUOTED);
 		hasWord = true;
 		wordQuoted = true;
 		previousUnquoted = "";
@@ -908,7 +936,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		restore({
 			words: [], commandRead: false, declares: false, segmentPiped: false, segmentConditional: false, reserved: true, timed: false, naming: undefined, inner: [], cases: [], label: 0, labelMarks: [],
 			conditional: false, conditionFrom: segments.length, pending: undefined, heredocs: [], subscripts: [], word: "", hasWord: false, wordHasGlob: false, wordBrackets: [], wordQuoted: false,
-			wordShape: "", wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
+			wordShape: "", shapeRead: "start", wordAssignment: undefined, wordSubstituted: false, wordTilde: false, wordBrace: false, wordBraceRead: 0, previousUnquoted: "", quote: undefined,
 			compounds: [], listStart: segments.length, closed: undefined, coproc: undefined, defining: undefined, ending: [], taken: [], assigned: -1, unordered: false,
 		});
 	};
@@ -929,7 +957,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 			restore(frame.saved);
 			arrays.push(values);
 			inner.push(...inside);
-			if (inside.length > 0) holdsCommands(wordShape);
+			if (inside.length > 0) holdsCommands();
 			return;
 		}
 		// The command being read ends where the list it stands in closes, before anything around it is taken up again.
@@ -974,7 +1002,7 @@ function analyze(command: string, document: boolean, depth: number): BashAnalysi
 		if (pending !== undefined && !deep && !inAnElement()) performedWithTheRedirection(frame);
 		else {
 			for (const one of inside) inner.push(one);
-			if (inside.length > 0) holdsCommands(wordShape);
+			if (inside.length > 0) holdsCommands();
 		}
 		// What the commands print is not on the line, and may be nothing: the word is what stands around
 		// the substitution. For `<(…)` bash hands the command the name of a descriptor.
@@ -2520,9 +2548,55 @@ const longOption = (word: string, name: string, least: number): boolean => word.
  * `find` told to run a program. `parallel` leaves its command in the background when used as
  * a semaphore; which of its words make it one is not read, so it always counts.
  */
+/**
+ * The programs that start their command in a process of its own rather than exec it: told
+ * `--foreground`, `timeout` ends the program it started and leaves what that one forked running.
+ */
+const FORKS_ITS_COMMAND: ReadonlySet<string> = new Set([...SHELLS, "xargs", "find", "watch", "parallel"]);
+/** The signal `timeout` is told to send: `-s NAME`, `-sNAME`, `--signal=NAME`, or `--signal NAME`. */
+const signalOfTimeout = (options: readonly string[]): string | undefined => {
+	for (let at = 0; at < options.length; at++) {
+		const option = options[at];
+		if (option === "-s" || option === "--signal") return options[at + 1];
+		if (option.startsWith("--signal=")) return option.slice("--signal=".length);
+		const attached = /^-[A-Za-z]*s([A-Za-z0-9]+)$/.exec(option);
+		if (attached !== null) return attached[1];
+	}
+	return undefined;
+};
+/**
+ * The options of a `timeout` and the command behind its duration, read off its words from `from`:
+ * `-k`, `-s`, `--kill-after` and `--signal` take a word of their own.
+ */
+const partsOfTimeout = (words: readonly string[], from: number): { options: string[]; command: string[] } | undefined => {
+	const options: string[] = [];
+	let at = from;
+	while (at < words.length) {
+		const word = words[at];
+		if (word === "--") {
+			at++;
+			break;
+		}
+		if (!word.startsWith("-") || word === "-") break;
+		options.push(word);
+		const takesTheNext = /^-[A-Za-z]*[ks]$/.test(word) || word === "--signal" || word === "--kill-after";
+		if (takesTheNext) options.push(words[at + 1] ?? "");
+		at += takesTheNext ? 2 : 1;
+	}
+	// The word at `at` is the duration, which timeout reads.
+	return at >= words.length ? undefined : { options, command: words.slice(at + 1) };
+};
 const RETURNS_EARLY: Readonly<Record<string, (words: readonly string[], from: number) => boolean>> = {
 	parallel: () => true,
-	timeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),
+	timeout: (words, from) => {
+		const parts = partsOfTimeout(words, from);
+		if (parts === undefined) return false;
+		// With `--foreground` timeout ends the program it started and no other: one that forked its command leaves it running.
+		if (parts.options.some((option) => longOption(option, "--foreground", 4))) return parts.command.some((word) => FORKS_ITS_COMMAND.has(programNamed(word)));
+		// Without it the whole group is signalled, and only a program that left that group, or that ignores the signal, goes on.
+		if (parts.command.some((word) => programNamed(word) === "setsid")) return true;
+		return /^(?:HUP|SIGHUP|1)$/i.test(signalOfTimeout(parts.options) ?? "") && parts.command.some((word) => programNamed(word) === "nohup");
+	},
 	setsid: (words, from) => !toldInFront(words, from, (word) => /^-[A-Za-z]*w/.test(word) || longOption(word, "--wait", 3)),
 	sudo: (words, from) => words.some((word, at) => at >= from && (/^-[A-Za-z]*b/.test(word) || longOption(word, "--background", 4))),
 	"systemd-run": (words, from) => !toldInFront(words, from, (word) => longOption(word, "--wait", 4) || longOption(word, "--scope", 4)),
@@ -2664,7 +2738,9 @@ const ENDS_A_BLOCK = new Set(["done", "fi", "esac"]);
 export function commandBehindReservedWords(words: readonly string[]): readonly string[] {
 	let start = words[0] === "function" ? Math.min(2, words.length) : 0;
 	for (;;) {
-		if (RESERVED.has(words[start])) start++;
+		// bash reads a reserved word behind `coproc`, as behind `time`: the words after it are the command the job runs.
+		if (words[start] === "coproc") start++;
+		else if (RESERVED.has(words[start])) start++;
 		else if (words[start] === "time") {
 			start++;
 			while (words[start] === "-p" || words[start] === "--") start++;
@@ -3872,7 +3948,156 @@ const afterColon = (text: string): string[] => (text.includes(":") ? [text.slice
  * The files an invocation names, for a command whose grammar is known: its operands, minus the
  * one that is a search pattern. Undefined when the command or this use of it is not known.
  */
+/**
+ * The options of sed that take the next word for their own value, and the letters of its short
+ * options that do: `sed --help` lists them.
+ */
+const SED_TAKES_A_WORD: ReadonlySet<string> = new Set(["--expression", "--file", "--line-length"]);
+const SED_LETTERS_WITH_A_WORD = "efl";
+/** The short options of sed, which may stand in a cluster. */
+const SED_SHORT_OPTIONS = /^[nefilErsuz]+$/;
+/** The long options of sed that take no value of their own; `--in-place` takes one attached. */
+const SED_LONG_OPTIONS: ReadonlySet<string> = new Set(["--quiet", "--silent", "--debug", "--follow-symlinks", "--posix", "--regexp-extended", "--separate", "--sandbox", "--unbuffered", "--null-data", "--help", "--version"]);
+
+/** One address of a sed command, and the range a second one makes: `3`, `$`, `/re/`, `3,5`, `/a/,/b/`. */
+const AN_ADDRESS = /^(?:\d+|\$|\/(?:[^/\\]|\\.)*\/)(?:[ \t]*,[ \t]*(?:\d+|\$|\/(?:[^/\\]|\\.)*\/))?/;
+
+/**
+ * The files a sed script names: the words of its `r`, `R`, `w` and `W` commands, and of the `w`
+ * or `W` flag of an `s`. Everything else in a script is text — a pattern, a replacement — and
+ * names no file, so `s/server.pem/tls.pem/` opens neither of the two. Read from each command
+ * alone: at the start of a line, behind a `;` or a `}`, and behind the addresses of the command.
+ */
+function filesOfASedScript(script: string): string[] {
+	const files: string[] = [];
+	for (const line of script.split("\n")) {
+		for (const part of line.split(";")) {
+			let command = part.trim();
+			// A comment runs to the end of the line.
+			if (command.startsWith("#")) continue;
+			// One address, or the two of a range, stands in front of the command.
+			let stripped = AN_ADDRESS.exec(command);
+			if (stripped !== null) {
+				command = command.slice(stripped[0].length).trimStart();
+				stripped = AN_ADDRESS.exec(command);
+				if (stripped !== null) command = command.slice(stripped[0].length).trimStart();
+			}
+			command = command.replace(/^[{}\s]+/, "");
+			const letter = command[0];
+			if (letter === undefined) continue;
+			if (letter === "r" || letter === "R" || letter === "w" || letter === "W") {
+				const named = /^[ \t]+(.+)$/.exec(command.slice(1));
+				if (named !== null) files.push(named[1].trim());
+				continue;
+			}
+			if (letter === "s" || letter === "y") {
+				const delimiter = command[1];
+				if (delimiter === undefined || delimiter === "\\") continue;
+				// The two parts the delimiter sets apart, its escapes honoured; what follows them are the flags.
+				let at = 2;
+				for (let part = 0; part < 2 && at < command.length; part++) {
+					while (at < command.length && command[at] !== delimiter) at += command[at] === "\\" ? 2 : 1;
+					at++;
+				}
+				const flags = /^[0-9gpiImM]*[wW][ \t]*(.+)$/.exec(command.slice(at));
+				if (flags !== null) files.push(flags[1].trim());
+			}
+		}
+	}
+	return files;
+}
+
+/**
+ * The files a sed invocation opens, as sed's own grammar reads them: the script files `-f` and
+ * `--file` give, and the files a command of the script names (`filesOfASedScript`). The script
+ * itself is text. Undefined where an option is none of the ones `sed --help` lists: the words
+ * are then read as any program's, which names at most what a rule may cover.
+ */
+function filesOfSed(args: readonly string[]): string[] | undefined {
+	const files: string[] = [];
+	const scripts: string[] = [];
+	let toldAScript = false;
+	let operands = false;
+	for (let at = 0; at < args.length; at++) {
+		const arg = args[at];
+		if (operands) {
+			files.push(arg);
+			continue;
+		}
+		if (arg === "--") {
+			operands = true;
+			continue;
+		}
+		if (arg.startsWith("--")) {
+			const equals = arg.indexOf("=");
+			const name = equals < 0 ? arg : arg.slice(0, equals);
+			if (name === "--in-place" || SED_LONG_OPTIONS.has(name)) continue;
+			if (!SED_TAKES_A_WORD.has(name)) return undefined;
+			const value = equals < 0 ? args[++at] : arg.slice(equals + 1);
+			if (value === undefined) return undefined;
+			if (name === "--file") {
+				files.push(value);
+				toldAScript = true;
+			} else if (name === "--expression") {
+				scripts.push(value);
+				toldAScript = true;
+			}
+			continue;
+		}
+		if (arg.startsWith("-") && arg !== "-") {
+			for (let letter = 1; letter < arg.length; letter++) {
+				const option = arg[letter];
+				if (!SED_SHORT_OPTIONS.test(option)) return undefined;
+				// The suffix of `-i` is the rest of its word, when one is there: `-i.bak`.
+				if (option === "i") break;
+				if (!SED_LETTERS_WITH_A_WORD.includes(option)) continue;
+				const attached = arg.slice(letter + 1);
+				const value = attached === "" ? args[++at] : attached;
+				if (value === undefined) return undefined;
+				if (option === "f") {
+					files.push(value);
+					toldAScript = true;
+				} else if (option === "e") {
+					scripts.push(value);
+					toldAScript = true;
+				}
+				break;
+			}
+			continue;
+		}
+		// The first operand is the script when no `-e`, `-f`, `--expression` or `--file` gave one.
+		if (!toldAScript) {
+			scripts.push(arg);
+			toldAScript = true;
+			continue;
+		}
+		files.push(arg);
+	}
+	for (const script of scripts) files.push(...filesOfASedScript(script));
+	return files;
+}
+
+/**
+ * The files a perl invocation is given: every word as any program's, but the program `-e` and
+ * `-E` hold, which is text and names no file by what it holds. The program stands behind the
+ * letter in its own word (`-pe'…'`) or in the next one (`-e '…'`), as perl reads it: a word
+ * whose letters before the `e` are no option letter (`-Idir/e`) is no option of perl's.
+ */
+function filesOfPerl(args: readonly string[]): string[] {
+	const programs = new Set<string>();
+	for (let at = 0; at < args.length; at++) {
+		const arg = args[at];
+		if (arg === "--") break;
+		const given = /^-([A-Za-z]*)[eE](.*)$/.exec(arg);
+		if (given === null) continue;
+		programs.add(given[2] === "" ? (args[at + 1] ?? "") : given[2]);
+	}
+	return possibleFiles(args).filter((word) => !programs.has(word));
+}
+
 function knownFiles(name: string, args: readonly string[]): string[] | undefined {
+	if (name === "sed") return filesOfSed(args);
+	if (name === "perl") return filesOfPerl(args);
 	const search = Object.hasOwn(PATTERN_FIRST, name) ? PATTERN_FIRST[name] : undefined;
 	if (search) {
 		const parsed = parse(search.grammar, args);
@@ -3886,7 +4111,17 @@ function knownFiles(name: string, args: readonly string[]): string[] | undefined
 		return files;
 	}
 	if (name === "find") {
-		if (!args.every((arg) => !arg.startsWith("-") || isFindWord(arg))) return undefined;
+		// The words of a command find is told to run are that command's, judged as one: the guard below reads the expression alone.
+		const insideARun = new Set<number>();
+		for (let at = 0; at < args.length; at++) {
+			if (!FIND_RUNS.has(args[at])) continue;
+			let end = at + 1;
+			insideARun.add(at);
+			while (end < args.length && args[end] !== ";" && args[end] !== "+") insideARun.add(end++);
+			insideARun.add(end);
+			at = end;
+		}
+		if (!args.every((arg, at) => insideARun.has(at) || !arg.startsWith("-") || isFindWord(arg))) return undefined;
 		// After the link options, the starting points come first; in the expression only a few
 		// tests take a file.
 		let first = 0;
@@ -3896,7 +4131,30 @@ function knownFiles(name: string, args: readonly string[]): string[] | undefined
 		const files = args.slice(first, expression);
 		for (let index = expression; index < args.length - 1; index++) {
 			if (FIND_FILE_TESTS.test(args[index])) files.push(args[index + 1]);
+			// What a find is told to run is a command of its own, judged as one: its words are the operands of its program, `{}` aside.
+			if (FIND_RUNS.has(args[index])) {
+				let end = index + 1;
+				while (end < args.length && args[end] !== ";" && args[end] !== "+") end++;
+				files.push(...pathArguments(args.slice(index + 1, end).filter((word) => word !== "{}")));
+				index = end;
+			}
 		}
+		return files;
+	}
+	if (name === "xargs") {
+		// The file `-a` gives xargs to read, and what the command it runs is given: a command of its own.
+		const files: string[] = [];
+		for (let at = 0; at < args.length; at++) {
+			const arg = args[at];
+			if (arg === "-a" || arg === "--arg-file") files.push(args[at + 1] ?? "");
+			else if (arg.startsWith("--arg-file=")) files.push(arg.slice("--arg-file=".length));
+			// `-a` may stand in a cluster of xargs's options: the rest of its word names the file, or the next word where it ends it.
+			else if (arg.startsWith("-") && !arg.startsWith("--") && arg.includes("a", 1)) {
+				const atTheA = arg.indexOf("a", 1);
+				files.push(atTheA === arg.length - 1 ? (args[at + 1] ?? "") : arg.slice(atTheA + 1));
+			}
+		}
+		for (const run of runByXargs(args, 0, [])) files.push(...pathArguments(run.filter((word) => word !== UNKNOWN_COMMAND)));
 		return files;
 	}
 	if (name === "git") {

@@ -2740,3 +2740,47 @@ describe("what the tenth review round proved about moves, copies and links", () 
 		for (const line of ["ln -s ../plain/a.txt src/a", "ln -sr plain/a.txt src/a", "ln -sr ../secrets/token.txt src/t", "ln plain/a.txt src/a", "ln -s sub/plain.txt src/p"]) assert.equal(there("bypass", line), "allow", line);
 	});
 });
+
+describe("the command behind a reserved word", () => {
+	const every = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+
+	it("is the command the segment runs, so its words are what it reads: a look for a name a rule covers is text, and the list of a for, a select or a case is not", () => {
+		// bash runs grep here, and what grep is handed is a pattern and a file it reads: nothing names `.env`.
+		for (const line of ["if grep -q '.env' .gitignore; then echo ignored; fi", "{ echo .env; }", "! echo .env", "time echo .env", "coproc grep -q '.env' .gitignore", "while grep -q '.env' .gitignore; do break; done", "until grep -q '.env' .gitignore; do sleep 1; done"]) {
+			assert.equal(action("bypass", line), "allow", line);
+		}
+		// Every one of these is a command of the tables, read: the line runs, in plan too.
+		for (const line of ["! echo .env", "time echo .env", "coproc grep -q '.env' .gitignore"]) assert.equal(action("plan", line), "allow", line);
+		// The header of a `for`, a `select` or a `case` binds names a command of the body opens: its words stay, and so does a command behind `then`.
+		for (const line of ["for f in .env; do cat \"$f\"; done", "select f in .env; do cat \"$f\"; break; done <<< 1", "for p in .env '*.pem'; do cp \"$p\" /tmp/; done", "if true; then cat .env; fi", "{ cat .env; }", "coproc NAME { cat .env; }"]) {
+			for (const mode of every) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+	});
+});
+
+describe("the script a program is given as a word", () => {
+	const every = ["plan", "default", "acceptEdits", "auto", "bypass"] as const;
+
+	it("is text for sed and for perl: a word of it that reads as a path under a folder that is not there names no file, and what those programs are told to read or write is a file of the line", () => {
+		// The script of a sed holds patterns and replacements: `s/server.pem/tls.pem/` opens neither, and the line is what the mode makes of a program that only reads.
+		for (const line of ["sed -n '/.env/p' Dockerfile", "sed 's/id_rsa/id_ed25519/' docs/ssh.md", "sed -E 's|server.pem|tls.pem|' nginx.conf", "perl -e 'print \"id_rsa\"' docs/ssh.md"]) {
+			assert.equal(action("bypass", line), "allow", line);
+			// Neither is a program of the tables that only reads: outside bypass the mode is asked, and plan refuses it.
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.notEqual(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+		// The program of a perl is text even where it reads as a path under a folder a shipped rule hides.
+		for (const line of ["perl -pe 'secrets/token.txt' Makefile", "xargs sed -n 'secrets/token.txt' < list.txt", "npm test && git ls-files | xargs sed -n '/.env/p'"]) assert.equal(action("bypass", line), "allow", line);
+		// The file `-a` gives xargs is a file of the line: a doubt about it is asked about, in bypass too.
+		assert.notEqual(action("bypass", "npm test && xargs -a /.env/p echo"), "allow");
+		// A sed told to write in place, like a perl, is a program that changes a file, and not the file its script reads as.
+		for (const line of ["sed -i 's/server.pem/tls.pem/' nginx.conf", "sed -i 's/\\.env\\b/.env.local/' README.md", "perl -pi -e 's/id_rsa/id_ed25519/' docs/ssh.md"]) {
+			assert.equal(action("bypass", line), "allow", line);
+			assert.equal(action("plan", line), "deny", line);
+			for (const mode of ["default", "acceptEdits", "auto"] as const) assert.notEqual(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+		// The commands of a sed that name a file do: `r`, `R`, `w`, `W` and the `w` flag of an `s`. So is the file a perl is given.
+		for (const line of ["sed '1r .env' README.md", "sed -n '1r .env' README.md", "sed '$r .env' README.md", "sed -e '1R .env' README.md", "sed 's/a/b/w .env' README.md", "sed -i 's/a/b/' .env", "perl -i -pe 'print' .env", "xargs -a secrets/token.txt echo", "xargs --arg-file=secrets/token.txt echo"]) {
+			for (const mode of every) assert.equal(action(mode, line), "deny", `${mode}: ${line}`);
+		}
+	});
+});

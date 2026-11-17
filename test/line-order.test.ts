@@ -123,8 +123,8 @@ describe("a read behind a command that makes the folder a rule names", () => {
 describe("a line that reads where nothing that may change the files runs before the read", () => {
 	const env = ordinaryProject();
 	const rules = installedRules();
-	// A text sed is given, which reads as a path under a folder a shipped rule names.
-	const READ = "sed -n '/.env/p' Dockerfile";
+	// The program an awk is given, which reads as a path under a folder a shipped rule names: a script of a program this does not describe directly is no path (see the sed above).
+	const READ = "awk '/.env/p' Dockerfile";
 
 	it("runs in bypass with the rules a new installation has, a loop, a job or a here-document behind it", () => {
 		for (const line of [
@@ -178,11 +178,8 @@ describe("a word that reads as a path under a folder a rule names, which is not 
 	};
 
 	it("is asked about in every mode but plan, which refuses the line, where the word is one of a program this does not know: the script of a sed, the line a watch is given", () => {
-		asked("find . -name Dockerfile -exec sed -n '/.env/p' {} \\;", "read(**/.env)", "/.env/p");
-		asked("git ls-files '*.yml' | xargs sed -n '/.env/p'", "read(**/.env)", "/.env/p");
 		asked("watch -n 5 \"grep -c '/.env/' Dockerfile\"", "read(**/.env)", "grep -c '/.env/' Dockerfile");
-		asked("timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build", "read(**/.env)", "/.env/p");
-		asked("npm test && sed -n '/.env/p' Dockerfile", "read(**/.env)", "/.env/p");
+		asked("npm test && awk '/.env/p' Dockerfile", "read(**/.env)", "/.env/p");
 		asked("npm test && awk '/.env/ {print FILENAME}' Dockerfile", "read(**/.env)", "/.env/ {print FILENAME}");
 		// A program that may open the file it is given, and that the tables do not describe: the word may be a path, and nothing says it is one.
 		asked("tar xf backup.tar; less d/kubeconfigs/prod.yaml", "read(**/*kubeconfig*)", "d/kubeconfigs/prod.yaml");
@@ -190,6 +187,17 @@ describe("a word that reads as a path under a folder a rule names, which is not 
 		asked("npm test && API_PATH=/.env/p node server.js", "read(**/.env)", "/.env/p");
 		// What a program that takes its arguments from its input hands a program this does not know.
 		asked("npm test; echo /.env/p | xargs sed -n", "read(**/.env)", "/.env/p");
+	});
+
+	it("is not asked of a line whose timeout ends the program it started, and is of one that leaves a program it forked running", () => {
+		// `timeout` ends the program it started when the time is out: a wrapper that execs its program leaves nothing behind.
+		assert.equal(answer("bypass", "timeout 10 env LC_ALL=C mytool /.env/p Dockerfile; npm run build", rules, env).action, "allow");
+		// Nothing of the line may have made the folder: the classifier is handed it, as any line this does not know.
+		assert.equal(answer("auto", "timeout 10 env LC_ALL=C mytool /.env/p Dockerfile; npm run build", rules, env).action, "classify");
+		// Told `--foreground` it ends that program alone, and one that forked its command goes on; a `HUP` is a signal `nohup` behind it ignores.
+		for (const line of ["timeout --foreground 10 xargs -n 1 mytool /.env/p < list.txt; npm run build", "timeout -s HUP 10 xargs -n 1 nohup mytool /.env/p < list.txt; npm run build"]) {
+			for (const mode of ["bypass", "auto"] as const) assert.notEqual(answer(mode, line, rules, env).action, "allow", `${mode}: ${line}`);
+		}
 	});
 
 	it("is refused in every mode where the word is an operand of a program of the tables in an invocation this reads, or a file bash itself opens: a path for certain", () => {
@@ -236,19 +244,19 @@ describe("a word that reads as a path under a folder a rule names, which is not 
 	it("is refused in every mode, whatever the program, where the folder is there", () => {
 		const there = ordinaryProject();
 		mkdirSync(path.join(there.cwd, "conf/.env"), { recursive: true });
-		for (const line of ["sed -n 'conf/.env/p' Dockerfile", "npm test && sed -n 'conf/.env/p' Dockerfile", "find . -name Dockerfile -exec sed -n 'conf/.env/p' {} \\;"]) {
+		for (const line of ["awk 'conf/.env/p' Dockerfile", "npm test && awk 'conf/.env/p' Dockerfile", "find . -name Dockerfile -exec awk 'conf/.env/p' {} \\;"]) {
 			for (const mode of MODES) {
 				const decision = answer(mode, line, rules, there);
 				assert.deepEqual([decision.action, decision.reason], ["deny", "Denied by rule read(**/.env)"], `${mode}: ${line}`);
 			}
 		}
 		// Beside that folder the same word is the script of a sed again.
-		assert.equal(answer("bypass", "sed -n 'docs/.env/p' Dockerfile", rules, there).action, "allow");
+		assert.equal(answer("bypass", "awk 'docs/.env/p' Dockerfile", rules, there).action, "allow");
 	});
 
 	it("says which call may make the folder: a command of the line, or another call decided with this one", () => {
 		const together: EngineEnv = { ...env, foldersMayAppear: true };
-		const decision = answer("bypass", "sed -n '/.env/p' Dockerfile", rules, together);
+		const decision = answer("bypass", "awk '/.env/p' Dockerfile", rules, together);
 		assert.deepEqual([decision.action, decision.reason], ["ask", "May reach a file that rule read(**/.env) denies: /.env/p reads as a path under a folder that is not there, which another call decided with this one may make"]);
 		// An operand of a program of the tables is a path for certain there too, and so is a pattern bash expands among the values of an array.
 		assert.deepEqual(answer("bypass", "cat d/kubeconfigs/prod.yaml", rules, together), { action: "deny", reason: "Denied by rule read(**/*kubeconfig*)" });
@@ -258,7 +266,7 @@ describe("a word that reads as a path under a folder a rule names, which is not 
 			action: "ask",
 			reason: "May reach a file that rule read(**/*kubeconfig*) denies: d/kubeconfigs/prod.yaml reads as a path under a folder that is not there, which another call decided with this one may make",
 		});
-		assert.equal(answer("bypass", "sed -n '/.env/p' Dockerfile", rules, env).action, "allow");
+		assert.equal(answer("bypass", "awk '/.env/p' Dockerfile", rules, env).action, "allow");
 	});
 });
 

@@ -2028,6 +2028,39 @@ Known and still open:
   `1000`, `5000`, `abc`, an empty value and a value that is no number. Not followed: a name
   a bashrc sources without a slash (bash looks it up in the PATH), and a dot command whose
   word a variable hides.
+- A command behind a reserved word is read as the command the segment runs, so what the
+  segment names is what the program is handed: `if grep -q '.env' .gitignore; then …`,
+  `{ echo .env; }`, `! echo .env`, `time echo .env` and `coproc grep -q '.env' .gitignore` are
+  no longer refused under a rule that hides `.env`, and run in plan where every one of their
+  commands only reads. The header of a `for`, a `select` or a `case` keeps its words, since
+  its list binds names a command of the body may open as files: `for p in .env; do echo
+  "$p"; done` stays refused, and `coproc NAME { … }` is read as `coproc NAME`, which is no
+  command of its own.
+- The script of a sed and the program of a perl are read by the grammar each has: a sed names
+  a file by its `r`, `R`, `w` and `W` commands and by the `w` or `W` flag of an `s`, and every
+  other word of its script is text (`sed -i 's/server.pem/tls.pem/' nginx.conf` is no longer
+  refused under `read(**/*.pem)`); a perl names none by the program `-e` and `-E` hold. What a
+  `find -exec` or an `xargs` runs is judged as the command it is, its words through the grammar
+  of its program, `{}` aside, and the file `-a` gives xargs is a file of the line. An awk
+  program is still read as a word that may be a path, as the argument of a program this does
+  not know.
+- The time a `timeout` gives is a job of its own only where something it started may outlive
+  it: behind `--foreground`, a program that forked its command (`xargs`, `find -exec`, `watch`,
+  a shell); without it, a `setsid` that left the group, or a `nohup` told a `HUP`. A wrapper
+  that execs its program (`env`, `nice`) leaves nothing behind, and `timeout 10 env LC_ALL=C
+  sed …; npm run build` is no longer asked about.
+- The shape of a word that may be an assignment is read one character at a time as the word is
+  written (`shapeRead`, `wordAssignment`), not asked of the whole shape at every substitution:
+  a here-document of a hundred thousand characters that held substitutions cost its square
+  since 62e170c, and is linear again.
+- A `reference-transaction` hook is a hook of a read only where the configuration keeps the text
+  of a driver (`diff.<driver>.cachetextconv`, read with the configuration of each decision, the
+  files it includes too): git writes a ref under `refs/notes/textconv` on a diff, a log, a show
+  or a blame, and on no other line. The layout `git branchless init` installs — its seven hooks,
+  `reference-transaction` among them — no longer makes every git line of that repository a
+  question, which the real git confirms on the lines that only read. A repository whose own
+  configuration names a driver is refused whole, as a configuration that runs something
+  (`diff.x.cachetextconv` is not on the list of keys known to run nothing).
 - Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
   is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
   project's `package.json` not built yet for a server that starts the project itself, are

@@ -125,6 +125,7 @@ const MERGE_OPTIONS_THAT_START_NOTHING = new Set(["--ff", "--no-ff", "--ff-only"
  */
 const HOOKS_OF_A_READ: readonly string[] = ["post-index-change", "reference-transaction"];
 
+
 /**
  * A hook of a folder of hooks that a command which only reads triggers, where something
  * stands under its name: the file git would start. A file that may not be run counts too:
@@ -132,7 +133,8 @@ const HOOKS_OF_A_READ: readonly string[] = ["post-index-change", "reference-tran
  * Every folder of hooks is asked through here: the one of a repository, the one its
  * configuration names, and the one the configuration git reads besides it names.
  */
-const hookOfARead = (folder: string): string | undefined => HOOKS_OF_A_READ.map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== "missing");
+const hookOfARead = (folder: string, keepsText: boolean): string | undefined =>
+	(keepsText ? HOOKS_OF_A_READ : ["post-index-change"]).map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== "missing");
 
 /** Why git is not read-only where a folder of hooks holds such a hook, said by the name of the hook. */
 const hasAHookOfARead = (hook: string): string => `it has a ${hook.slice(hook.lastIndexOf("/") + 1)} hook`;
@@ -612,8 +614,8 @@ const folderOfHooks = (named: string, base: string, home: string): string => fro
  * a repository's names, for a place git works from: the file git would start. The
  * repository's own configuration is asked the same way (`whatGitMayRun`).
  */
-export function hookOfAReadIn(named: string, top: string, home: string): string | undefined {
-	return inOneLook(() => hookOfARead(folderOfHooks(named, top, home)));
+export function hookOfAReadIn(named: string, top: string, home: string, keepsText = false): string | undefined {
+	return inOneLook(() => hookOfARead(folderOfHooks(named, top, home), keepsText));
 }
 
 /**
@@ -655,11 +657,11 @@ export function workedFrom(directory: string): string[] {
  * a link named `.git` may name any other repository of the user's, whose history git would
  * then print.
  */
-export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory]): string | undefined {
-	return inOneLook(() => whatItMayRun(directory, home, depth, roots));
+export function whatGitMayRun(directory: string, home = os.homedir(), depth = 0, roots: readonly string[] = [directory], userKeepsText = false): string | undefined {
+	return inOneLook(() => whatItMayRun(directory, home, depth, roots, userKeepsText));
 }
 
-function whatItMayRun(directory: string, home: string, depth: number, roots: readonly string[]): string | undefined {
+function whatItMayRun(directory: string, home: string, depth: number, roots: readonly string[], userKeepsText: boolean): string | undefined {
 	const found = discover(directory);
 	if (found === "none") return undefined;
 	if (found === "unknown") return "the repository it would use cannot be made out";
@@ -685,6 +687,9 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		common = shared;
 	}
 	const hookFolders = [path.join(common, "hooks")];
+	// A driver whose text git keeps makes the `reference-transaction` hook one a read starts. Only the user's
+	// configuration can keep one here: a repository whose own configuration names a driver is refused below.
+	const keepsText = userKeepsText;
 	for (const file of [path.join(common, "config"), path.join(gitDirectory, "config.worktree")]) {
 		const present = kind(file);
 		if (present === "missing") continue;
@@ -696,7 +701,7 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		// A work tree named by the configuration is the one git was found from, as git writes it for a submodule, or it is another place.
 		if (places.workTree !== undefined && !samePlace(from(gitDirectory, places.workTree), found.top)) return "its configuration names another work tree";
 	}
-	const started = hookFolders.map(hookOfARead).find((file) => file !== undefined);
+	const started = hookFolders.map((folder) => hookOfARead(folder, keepsText)).find((file) => file !== undefined);
 	if (started !== undefined) return hasAHookOfARead(started);
 	const out = whatLeadsOut(gitDirectory, common);
 	if (out !== undefined) return out;
@@ -707,14 +712,14 @@ function whatItMayRun(directory: string, home: string, depth: number, roots: rea
 		const inside = path.join(found.top, link);
 		const checkedOut = kind(path.join(inside, ".git"));
 		if (checkedOut === "missing") continue;
-		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1, [...roots, found.top]);
+		const within = checkedOut === "unknown" || depth >= DEEPEST_SUBMODULE ? "it cannot be looked into" : whatGitMayRun(inside, home, depth + 1, [...roots, found.top], keepsText);
 		if (within !== undefined) return `the repository checked out at ${link}: ${within}`;
 	}
 	// A submodule that is not checked out still has its repository here, which git opens by the submodule's name.
 	const kept = repositoriesUnder(path.join(common, "modules"));
 	if (kept === undefined) return "the repositories of its submodules cannot be listed";
 	for (const module of kept) {
-		const within = whatAModuleMayRun(module);
+		const within = whatAModuleMayRun(module, keepsText);
 		if (within !== undefined) return `the repository of a submodule at ${path.relative(common, module)}: ${within}`;
 	}
 	return undefined;
@@ -869,7 +874,7 @@ function repositoriesUnder(folder: string): string[] | undefined {
  * matter until it is checked out, and it is then looked into from there as well. The
  * repositories kept below it are not its business: the listing that found it finds them too.
  */
-function whatAModuleMayRun(gitDirectory: string): string | undefined {
+function whatAModuleMayRun(gitDirectory: string, keepsText: boolean): string | undefined {
 	const real = underDotGit(gitDirectory);
 	if (real === undefined) return "its git directory is not under a .git";
 	const config = kind(`${real}/config`);
@@ -880,7 +885,7 @@ function whatAModuleMayRun(gitDirectory: string): string | undefined {
 		if (typeof places === "string") return `its configuration holds ${places}`;
 		if (places.hooks !== undefined) return "its configuration names a folder of hooks";
 	}
-	const own = hookOfARead(`${real}/hooks`);
+	const own = hookOfARead(`${real}/hooks`, keepsText);
 	if (own !== undefined) return hasAHookOfARead(own);
 	return whatLeadsOut(real, real);
 }

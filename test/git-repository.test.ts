@@ -1728,13 +1728,24 @@ describe("the hooks a git line that only reads may start", () => {
 		t.diagnostic(`${reads.length} of ${LINES.length} lines only read, each run twice in a repository of its own; hooks seen to start: ${JSON.stringify([...seen])}`);
 		assert.deepEqual([...seen.keys()].sort(), ["post-index-change", "reference-transaction"], JSON.stringify([...seen]));
 		// The engine's answer for a repository that holds one hook, each in its turn: the ones seen to start, and no other.
+		// `reference-transaction` runs on a read only where a driver of the configuration keeps its text: the key is written there for it.
+		const WRITES_A_REF = "reference-transaction";
 		for (const hook of DOCUMENTED) {
 			const file = path.join(made.repository, ".git/hooks", hook);
 			writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
-			assert.equal(whatGitMayRun(made.repository), seen.has(hook) ? `it has a ${hook} hook` : undefined, `${hook}${seen.has(hook) ? `, which "${seen.get(hook)}" starts` : ""}`);
+			const starts = seen.has(hook) && hook !== WRITES_A_REF;
+			assert.equal(whatGitMayRun(made.repository), starts ? `it has a ${hook} hook` : undefined, `${hook}${seen.has(hook) ? `, which "${seen.get(hook)}" starts` : ""}`);
 			unlinkSync(file);
 		}
 		assert.equal(whatGitMayRun(made.repository), undefined);
+		// The hook of the text a driver keeps is one a read starts, and where the key is in the user's configuration alone:
+		// a repository whose own configuration names a driver is refused as a configuration that runs something.
+		writeFileSync(path.join(made.repository, ".git/hooks", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
+		assert.equal(whatGitMayRun(made.repository), undefined);
+		assert.equal(whatGitMayRun(made.repository, made.home, 0, [made.repository], true), `it has a ${WRITES_A_REF} hook`);
+		const config = path.join(made.repository, ".git/config");
+		writeFileSync(config, `${readFileSync(config, "utf8")}[diff "x"]\n\tcachetextconv = true\n`);
+		assert.match(whatGitMayRun(made.repository) ?? "", /^its configuration holds diff\.x\.cachetextconv, which is not known to run nothing$/);
 	});
 
 	it("are looked for in every folder of hooks, whatever a configuration says of a driver: the one the repository's own configuration names, the one of a repository kept for a submodule, the one the user's configuration names", () => {
@@ -1746,7 +1757,9 @@ describe("the hooks a git line that only reads may start", () => {
 		writeFileSync(path.join(husky, ".husky/_/pre-commit"), "#!/bin/sh\n", { mode: 0o755 });
 		assert.equal(gitRunsOnlyItself(husky), true);
 		writeFileSync(path.join(husky, ".husky/_", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
-		assert.equal(whatGitMayRun(husky), `it has a ${WRITES_A_REF} hook`);
+		// A hook of the text a driver keeps is one a read starts only where the user's configuration keeps one: the flag says so.
+		assert.equal(whatGitMayRun(husky), undefined);
+		assert.equal(whatGitMayRun(husky, path.dirname(husky), 0, [husky], true), `it has a ${WRITES_A_REF} hook`);
 		// The repository git keeps for a submodule, checked out or not.
 		const holder = project();
 		mkdirSync(path.join(holder, ".git/modules/lib/hooks"), { recursive: true });
@@ -1754,7 +1767,8 @@ describe("the hooks a git line that only reads may start", () => {
 		writeFileSync(path.join(holder, ".git/modules/lib/HEAD"), "ref: refs/heads/main\n");
 		assert.equal(whatGitMayRun(holder), undefined);
 		writeFileSync(path.join(holder, ".git/modules/lib/hooks", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
-		assert.match(whatGitMayRun(holder) ?? "", new RegExp(`modules/lib: it has a ${WRITES_A_REF} hook$`));
+		assert.equal(whatGitMayRun(holder), undefined);
+		assert.match(whatGitMayRun(holder, path.dirname(holder), 0, [holder], true) ?? "", new RegExp(`modules/lib: it has a ${WRITES_A_REF} hook$`));
 		// The folder the user's own configuration names, read from the top of the work tree: no key of a driver stands in that configuration.
 		const dir = project();
 		const home = path.join(path.dirname(dir), "home");
@@ -1766,6 +1780,10 @@ describe("the hooks a git line that only reads may start", () => {
 		writeFileSync(path.join(dir, ".githooks/pre-commit"), "#!/bin/sh\n", { mode: 0o755 });
 		for (const line of ["git show", "git log -p", "git status"]) assert.deepEqual(judged("plan", line), { action: "allow", reason: "read-only command" }, line);
 		writeFileSync(path.join(dir, ".githooks", WRITES_A_REF), "#!/bin/sh\n", { mode: 0o755 });
+		// No driver in that configuration keeps its text: git starts no `reference-transaction` on a line that only reads.
+		for (const line of ["git show", "git log -p", "git status"]) assert.deepEqual(judged("plan", line), { action: "allow", reason: "read-only command" }, line);
+		// One that does makes the hook one a read starts, as the real git is seen to.
+		writeFileSync(path.join(home, ".gitconfig"), "[core]\n\thooksPath = .githooks\n[diff \"x\"]\n\tcachetextconv = true\n");
 		const why = `ay start a program of the workspace by its name (${WRITES_A_REF}, the hook git starts in .githooks, which core.hookspath of ${home}/.gitconfig names for git, is ${dir}/.githooks/${WRITES_A_REF})`;
 		for (const line of ["git show", "git log -p", "git log -S two", "git diff HEAD~1", "git blame a.txt", "git status"]) {
 			assert.deepEqual(judged("plan", line), { action: "deny", reason: `Read-only mode: m${why}` }, line);

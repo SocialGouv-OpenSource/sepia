@@ -931,8 +931,8 @@
 	{
 		"name": "a glob is a path only for a program that opens files",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
-		"replace": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged)];",
+		"find": "\t\tconst named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(commandWords(judged)), ...words.filter((word) => globs.has(word))];",
+		"replace": "\t\tconst named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(commandWords(judged))];",
 		"expect": "counts the directories bash lists to expand a glob, for a command that opens no file"
 	},
 	{
@@ -3446,8 +3446,8 @@
 	{
 		"name": "a folder of hooks is looked into after its dots were taken off the text",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "HOOKS_OF_A_READ.map((hook) => `${folder}/${hook}`)",
-		"replace": "HOOKS_OF_A_READ.map((hook) => path.join(folder, hook))",
+		"find": "(keepsText ? HOOKS_OF_A_READ : [\"post-index-change\"]).map((hook) => `${folder}/${hook}`)",
+		"replace": "(keepsText ? HOOKS_OF_A_READ : [\"post-index-change\"]).map((hook) => path.join(folder, hook))",
 		"expect": "is reached as the kernel reaches it: two dots after a link, in the folder of hooks a configuration names"
 	},
 	{
@@ -4687,8 +4687,8 @@
 	{
 		"name": "the repository of a submodule checked out is looked for in the folder of the session only",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "whatGitMayRun(inside, home, depth + 1, [...roots, found.top]);",
-		"replace": "whatGitMayRun(inside, home, depth + 1, roots);",
+		"find": "whatGitMayRun(inside, home, depth + 1, [...roots, found.top], keepsText);",
+		"replace": "whatGitMayRun(inside, home, depth + 1, roots, keepsText);",
 		"expect": "is the project's own where git itself keeps it elsewhere",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4697,8 +4697,8 @@
 	{
 		"name": "git is asked about the folder a command runs in, not the project of the session",
 		"file": "extensions/permissions/engine.ts",
-		"find": "whatGitMayRun(directory, env.home, 0, env.workspaceRoots)",
-		"replace": "whatGitMayRun(directory, env.home)",
+		"find": "whatGitMayRun(directory, env.home, 0, env.workspaceRoots, keepsTextOfTheUser(env))",
+		"replace": "whatGitMayRun(directory, env.home, 0, [env.cwd], keepsTextOfTheUser(env))",
 		"expect": "is the project's own where git itself keeps it elsewhere",
 		"tests": [
 			"test/git-repository.test.ts"
@@ -4987,8 +4987,8 @@
 	{
 		"name": "every word between double brackets may name a file",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
-		"replace": "const named = [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"find": "\t\tconst named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(commandWords(judged)), ...words.filter((word) => globs.has(word))];",
+		"replace": "\t\tconst named = [...pathArguments(commandWords(judged)), ...words.filter((word) => globs.has(word))];",
 		"expect": "takes the words of a double bracket for what bash makes of them",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -9865,8 +9865,8 @@
 	{
 		"name": "a name the PATH resolves into the workspace is the program a table describes",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const known = run !== undefined && local === undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);",
-		"replace": "const known = run !== undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(run);",
+		"find": "\t\tconst known = run !== undefined && local === undefined && isReadOnlyInvocation(commandWords(words)) && isReadOnlyInvocation(commandWords(run));",
+		"replace": "\t\tconst known = run !== undefined && isReadOnlyInvocation(commandWords(words)) && isReadOnlyInvocation(commandWords(run));",
 		"expect": "does not take a name the PATH resolves to a file of the workspace for the program a table describes"
 	},
 	{
@@ -10344,7 +10344,7 @@
 	{
 		"name": "a reading program only reads whatever the names listed now make of it",
 		"file": "extensions/permissions/engine.ts",
-		"find": "listedNow !== undefined && isReadOnlyInvocation(listedNow) && !namesMayChange",
+		"find": "listedNow !== undefined && isReadOnlyInvocation(commandWords(listedNow)) && !namesMayChange",
 		"replace": "listedNow !== undefined && !namesMayChange",
 		"expect": "does not take for a change of a folder of the PATH what a program of the tables only reads there"
 	},
@@ -14573,8 +14573,8 @@
 	{
 		"name": "more distinct words than are kept are given short by the reader of the files",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\tif (kept.over()) return { unread: TOO_MANY_NAMES };\n\t}\n\tconst unspelled = kept.unspelled();\n\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told };",
-		"replace": "\t}\n\tconst unspelled = kept.unspelled();\n\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told };",
+		"find": "\t\tif (kept.over()) return { unread: TOO_MANY_NAMES };\n\t}\n\tconst unspelled = kept.unspelled();\n\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told, keepsText };",
+		"replace": "\t}\n\tconst unspelled = kept.unspelled();\n\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told, keepsText };",
 		"expect": "is read without an error whatever it holds within a megabyte",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -15273,8 +15273,8 @@
 	{
 		"name": "a word the files of a configuration name that cannot be spelled is left out",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told };",
-		"replace": "\treturn { named: kept.list(), read, ...told };",
+		"find": "\tif (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };\n\treturn { named: kept.list(), read, ...told, keepsText };",
+		"replace": "\treturn { named: kept.list(), read, ...told, keepsText };",
 		"expect": "holds a byte that is no text, as a file written in another encoding does",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -17733,8 +17733,8 @@
 	{
 		"name": "a timeout waits for what the program it ended had started",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\ttimeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),\n",
-		"replace": "",
+		"find": "\t\tconst parts = partsOfTimeout(words, from);\n\t\tif (parts === undefined) return false;",
+		"replace": "\t\tconst parts = partsOfTimeout(words, from);\n\t\tif (true) return false;",
 		"expect": "takes a timeout over a program that runs another for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17743,8 +17743,8 @@
 	{
 		"name": "a timeout over a find told to run a program waits for that program",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word)",
-		"replace": "WRAPPERS.has(programNamed(word))",
+		"find": "const FORKS_ITS_COMMAND: ReadonlySet<string> = new Set([...SHELLS, \"xargs\", \"find\", \"watch\", \"parallel\"]);",
+		"replace": "const FORKS_ITS_COMMAND: ReadonlySet<string> = new Set([...SHELLS, \"xargs\", \"watch\", \"parallel\"]);",
 		"expect": "takes a timeout over a program that runs another for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17753,8 +17753,8 @@
 	{
 		"name": "a timeout over a find that runs nothing is a job",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word)",
-		"replace": "WRAPPERS.has(programNamed(word)) || programNamed(word) === \"find\"",
+		"find": "const FORKS_ITS_COMMAND: ReadonlySet<string> = new Set([...SHELLS, \"xargs\", \"find\", \"watch\", \"parallel\"]);",
+		"replace": "const FORKS_ITS_COMMAND: ReadonlySet<string> = new Set([...SHELLS, \"xargs\", \"find\", \"parallel\"]);",
 		"expect": "takes a timeout over a program that runs another for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17763,8 +17763,8 @@
 	{
 		"name": "a timeout is a program that runs another by its own name",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "at >= from && (WRAPPERS.has(programNamed(word))",
-		"replace": "(WRAPPERS.has(programNamed(word))",
+		"find": "\t\tif (parts.options.some((option) => longOption(option, \"--foreground\", 4))) return parts.command.some((word) => FORKS_ITS_COMMAND.has(programNamed(word)));",
+		"replace": "\t\tif (parts.options.length >= 0) return parts.command.some((word) => FORKS_ITS_COMMAND.has(programNamed(word)));",
 		"expect": "takes a timeout over a program that runs another for a job",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -17783,8 +17783,8 @@
 	{
 		"name": "the real timeout waits for what its command started",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\ttimeout: (words, from) => words.some((word, at) => at >= from && (WRAPPERS.has(programNamed(word)) || FIND_RUNS.has(word))),\n",
-		"replace": "",
+		"find": "\t\tconst parts = partsOfTimeout(words, from);\n\t\tif (parts === undefined) return false;",
+		"replace": "\t\tconst parts = partsOfTimeout(words, from);\n\t\tif (true) return false;",
 		"expect": "runs its command once and ends behind it, or is read as one that runs it again or beside the line",
 		"tests": [
 			"test/guarantee/order.guarantee.ts"
@@ -17873,8 +17873,8 @@
 	{
 		"name": "a character written behind a backslash is one of the shape of a word",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\twordShape += unquoted ? char : QUOTED;\n",
-		"replace": "\t\twordShape += char;\n",
+		"find": "\t\tgrowShape(unquoted ? char : QUOTED);",
+		"replace": "\t\tgrowShape(char);",
 		"expect": "is no word of the command, whatever quotes its subscript is written in",
 		"tests": [
 			"test/late-texts.test.ts"
@@ -17883,7 +17883,7 @@
 	{
 		"name": "a quote that opens and what a substitution gives leave no mark in the shape of a word",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\twordShape += QUOTED;\n",
+		"find": "\t\tgrowShape(QUOTED);\n",
 		"replace": "",
 		"expect": "is no word of the command, whatever quotes its subscript is written in",
 		"tests": [
@@ -18953,8 +18953,8 @@
 	{
 		"name": "a value added to a variable is no assignment",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=|\\[)/;",
-		"replace": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(=|\\[)/;",
+		"find": "\t\t\t} else shapeRead = characters === \"+\" ? \"plus\" : \"settled\";",
+		"replace": "\t\t\t} else shapeRead = \"settled\";",
 		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -18963,8 +18963,8 @@
 	{
 		"name": "a name with a subscript is no assignment",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=|\\[)/;",
-		"replace": "const MAY_BE_AN_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\\+?=)/;",
+		"find": "\t\t\tif (characters === \"=\" || characters === \"[\") {",
+		"replace": "\t\t\tif (characters === \"=\") {",
 		"expect": "takes the parts of a command for ones that may each start before any other has ended where an assignment may run behind a word",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -20168,6 +20168,113 @@
 		"expect": "is the bashrc of the home and the system's where a connection started bash",
 		"tests": [
 			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the command behind the reserved words in front of it, and every word of the header of a for, a select or a case",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn behind.length === 0 ? words : behind;",
+		"replace": "\treturn behind;",
+		"expect": "is the command the segment runs, so its words are what it reads"
+	},
+	{
+		"name": "the words a segment is read as a command from are the ones its command is handed",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(commandWords(judged)), ...words.filter((word) => globs.has(word))];",
+		"replace": "\t\tconst named = analysis.conditions[index] ? conditionFiles(words) : [...pathArguments(judged), ...words.filter((word) => globs.has(word))];",
+		"expect": "is the command the segment runs, so its words are what it reads"
+	},
+	{
+		"name": "a command of the tables behind a reserved word is the command the segment runs",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tconst known = run !== undefined && local === undefined && isReadOnlyInvocation(commandWords(words)) && isReadOnlyInvocation(commandWords(run));",
+		"replace": "\t\tconst known = run !== undefined && local === undefined && isReadOnlyInvocation(words) && isReadOnlyInvocation(commandWords(run));",
+		"expect": "is the command the segment runs, so its words are what it reads"
+	},
+	{
+		"name": "a coproc is a reserved word the command of its job stands behind",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (words[start] === \"coproc\") start++;",
+		"replace": "\t\tif (false) start++;",
+		"expect": "is the command the segment runs, so its words are what it reads"
+	},
+	{
+		"name": "the script of a sed is text, and the files of its own commands are the files of the line",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"sed\") return filesOfSed(args);",
+		"replace": "\tif (name === \"sed\" && args.length < 0) return filesOfSed(args);",
+		"expect": "is text for sed and for perl"
+	},
+	{
+		"name": "a command of a sed script names a file: r, R, w and W",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (letter === \"r\" || letter === \"R\" || letter === \"w\" || letter === \"W\") {",
+		"replace": "\t\t\tif (false) {",
+		"expect": "is text for sed and for perl"
+	},
+	{
+		"name": "the w flag of an s in a sed script names a file",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tconst flags = /^[0-9gpiImM]*[wW][ \\t]*(.+)$/.exec(command.slice(at));",
+		"replace": "\t\t\t\tconst flags = /^$/.exec(command.slice(at));",
+		"expect": "is text for sed and for perl"
+	},
+	{
+		"name": "the program a perl is given is text, and names no file by what it holds",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"perl\") return filesOfPerl(args);",
+		"replace": "\tif (name === \"perl\" && args.length < 0) return filesOfPerl(args);",
+		"expect": "is text for sed and for perl"
+	},
+	{
+		"name": "what a find is told to run is a command of its own, read as one",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\t\tfiles.push(...pathArguments(args.slice(index + 1, end).filter((word) => word !== \"{}\")));",
+		"replace": "\t\t\t\tfiles.push(...args.slice(index + 1, end));",
+		"expect": "run unasked in bypass with the rules a new installation has"
+	},
+	{
+		"name": "what an xargs is told to run is a command of its own, read as one",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (name === \"xargs\") {",
+		"replace": "\tif (name === \"xargs\" && args.length < 0) {",
+		"expect": "run unasked in bypass with the rules a new installation has"
+	},
+	{
+		"name": "the file an xargs is given to read by -a is a file of the line, attached to its letter too",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\tif (arg === \"-a\" || arg === \"--arg-file\") files.push(args[at + 1] ?? \"\");",
+		"replace": "\t\t\tif (arg === \"-a\" || arg === \"--arg-file\") files.push();",
+		"expect": "is text for sed and for perl"
+	},
+	{
+		"name": "a hook of the text a driver keeps is one a read starts only where the configuration keeps one",
+		"file": "extensions/permissions/git-repository.ts",
+		"find": "\t(keepsText ? HOOKS_OF_A_READ : [\"post-index-change\"]).map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== \"missing\");",
+		"replace": "\tHOOKS_OF_A_READ.map((hook) => `${folder}/${hook}`).find((file) => kind(file) !== \"missing\");",
+		"expect": "are looked for in every folder of hooks",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "a driver whose text git keeps is read off the configuration, as git reads it",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tif (saysYes(value) && KEEPS_A_TEXT.test(name)) keepsText = true;\n\t\t\tif (isInert(name)) continue;",
+		"replace": "\t\t\tif (saysYes(value) && name === \"\") keepsText = true;\n\t\t\tif (isInert(name)) continue;",
+		"expect": "are looked for in every folder of hooks",
+		"tests": [
+			"test/git-repository.test.ts"
+		]
+	},
+	{
+		"name": "the configuration of git is read with the decision, and what it keeps of a text is kept with it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tif (program === \"git\") started.keepsText ??= found.keepsText === true;",
+		"replace": "\t\tif (false) started.keepsText ??= found.keepsText === true;",
+		"expect": "are looked for in every folder of hooks",
+		"tests": [
+			"test/git-repository.test.ts"
 		]
 	}
 ]

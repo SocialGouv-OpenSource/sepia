@@ -79,7 +79,13 @@ export interface ScriptsOfGit {
  * its hooks in, each as git reads the value, and `scripts` the names the scripts of its own
  * start.
  */
-export type StartedByItself = { named: Named[]; hooks?: Named[]; scripts?: ScriptsOfGit[] } | { unread: string };
+export type StartedByItself = {
+	named: Named[];
+	hooks?: Named[];
+	scripts?: ScriptsOfGit[];
+	/** Whether the configuration keeps the text of a driver (`diff.<driver>.cachetextconv`): git then writes a ref on a diff, a log, a show or a blame, which starts the `reference-transaction` hook. */
+	keepsText?: boolean;
+} | { unread: string };
 
 /** The programs git starts to check or to make a signature where no key of its configuration names one: OpenPGP, X.509, SSH. */
 export const SIGNATURE_PROGRAMS: readonly string[] = ["gpg", "gpgsm", "ssh-keygen"];
@@ -414,6 +420,8 @@ function isInert(name: string): boolean {
 
 /** Whether a key in full names a file of configuration to read with this one: `include.path`, and `includeif.<condition>.path` whatever the condition. */
 const includesAFile = (name: string): boolean => name === "include.path" || (name.startsWith("includeif.") && name.endsWith(".path") && name.length >= "includeif.".length + ".path".length);
+/** The key of a diff driver whose text git keeps, which makes a `reference-transaction` hook one a read starts. */
+const KEEPS_A_TEXT = /^diff\..+\.cachetextconv$/i;
 
 /** Whether git reads a variable of its environment as "yes": anything but what it reads as "no". A value it reads as neither ends git before it starts anything. */
 const saysYes = (value: string | undefined): boolean => value !== undefined && !/^(?:|0+|false|no|off)$/i.test(value);
@@ -681,9 +689,11 @@ function includedFile(named: string, from: string | undefined, home: string): st
  * `hooks` are the folders the files tell git to keep its hooks in, and `scripts` the scripts
  * of its own they make it run.
  */
-export function readConfigurationOfGit(files: readonly string[], home: string, directory: string): { named: Named[]; read: string[]; hooks: Named[]; scripts: RunsAScript[] } | { unread: string } {
+export function readConfigurationOfGit(files: readonly string[], home: string, directory: string): { named: Named[]; read: string[]; hooks: Named[]; scripts: RunsAScript[]; keepsText: boolean } | { unread: string } {
 	const kept = names();
 	const read: string[] = [];
+	// A driver whose text git keeps makes the `reference-transaction` hook one a read starts.
+	let keepsText = false;
 	const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 	const pending = files.map((file) => ({ file: path.resolve(directory, file), depth: 0 }));
 	const seen = new Set<string>();
@@ -713,6 +723,7 @@ export function readConfigurationOfGit(files: readonly string[], home: string, d
 				pending.push({ file: included, depth: depth + 1 });
 				continue;
 			}
+			if (saysYes(value) && KEEPS_A_TEXT.test(name)) keepsText = true;
 			if (isInert(name)) continue;
 			const by = `which ${name} of ${file} names for git`;
 			if (value !== undefined) namedByAValue(value, by, kept);
@@ -722,7 +733,7 @@ export function readConfigurationOfGit(files: readonly string[], home: string, d
 	}
 	const unspelled = kept.unspelled();
 	if (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };
-	return { named: kept.list(), read, ...told };
+	return { named: kept.list(), read, ...told, keepsText };
 }
 
 /**
@@ -904,15 +915,17 @@ type GivenByTheEnvironment = { settings: (GitSetting & { variable: string })[] }
 export function readerForGit(environment: Environment, home: string, entries: readonly string[] = [], byName = true): (git: string | undefined, directory: string) => StartedByItself {
 	let given: GivenByTheEnvironment | undefined;
 	/** What the configuration and the environment name, by the files of that configuration: all but what the scripts of git start. */
-	const configured = new Map<string, { named: Named[]; hooks: Named[]; run: RunsAScript[] } | { unread: string }>();
+	const configured = new Map<string, { named: Named[]; hooks: Named[]; run: RunsAScript[]; keepsText: boolean } | { unread: string }>();
 	const readings = new Map<string, StartedByItself>();
 	/** Whether where a script of git is read, or a name it reads is looked up, depends on the directory. */
 	const scriptsMove = entries.some((entry) => !path.isAbsolute(entry)) || (environment.GIT_EXEC_PATH !== undefined && environment.GIT_EXEC_PATH !== "" && !path.isAbsolute(environment.GIT_EXEC_PATH));
-	const withoutScripts = (settings: (GitSetting & { variable: string })[], files: readonly string[], directory: string): { named: Named[]; hooks: Named[]; run: RunsAScript[] } | { unread: string } => {
+	const withoutScripts = (settings: (GitSetting & { variable: string })[], files: readonly string[], directory: string): { named: Named[]; hooks: Named[]; run: RunsAScript[]; keepsText: boolean } | { unread: string } => {
 		const kept = names();
+		let keepsText = false;
 		for (const word of SIGNATURE_PROGRAMS) kept.add(word, "git's own program for a signature");
 		const told: { hooks: Named[]; scripts: RunsAScript[] } = { hooks: [], scripts: [] };
 		for (const { name, value, variable } of settings) {
+			if (saysYes(value) && KEEPS_A_TEXT.test(name)) keepsText = true;
 			if (includesAFile(name) || isInert(name)) continue;
 			const by = `which ${variable} of the environment names for git`;
 			if (value !== undefined) namedByAValue(value, by, kept);
@@ -928,7 +941,7 @@ export function readerForGit(environment: Environment, home: string, entries: re
 		if (kept.over()) return { unread: TOO_MANY_NAMES };
 		const unspelled = kept.unspelled();
 		if (unspelled !== undefined) return { unread: cannotBeSpelled(unspelled) };
-		return { named: kept.list(), hooks: [...told.hooks, ...read.hooks], run: [...told.scripts, ...read.scripts] };
+		return { named: kept.list(), hooks: [...told.hooks, ...read.hooks], run: [...told.scripts, ...read.scripts], keepsText: keepsText || read.keepsText };
 	};
 	return (git, directory) => {
 		given ??= settingsOfTheEnvironment(environment);
@@ -944,10 +957,10 @@ export function readerForGit(environment: Environment, home: string, entries: re
 		const place = `${key}\n${told.run.length > 0 && scriptsMove ? directory : ""}`;
 		let found = readings.get(place);
 		if (found === undefined) {
-			if (told.run.length === 0) found = { named: told.named, hooks: told.hooks };
+			if (told.run.length === 0) found = { named: told.named, hooks: told.hooks, keepsText: told.keepsText };
 			else {
 				const own = scriptsOfGit(told.run, ownProgramsOfGit(environment, git), git, directory, entries, byName);
-				found = "unread" in own ? own : { named: [...told.named, ...own.paths], hooks: told.hooks, scripts: own.scripts };
+				found = "unread" in own ? own : { named: [...told.named, ...own.paths], hooks: told.hooks, scripts: own.scripts, keepsText: told.keepsText };
 			}
 			readings.set(place, found);
 		}

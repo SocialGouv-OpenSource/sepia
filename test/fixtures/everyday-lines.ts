@@ -284,6 +284,11 @@ export const EVERYDAY_LINES: readonly string[] = [
 	// A link made inside a folder, where the entry has the name its target ends with; a link put in the place of another; a folder moved, copied and linked to.
 	"ln -s ../README.md src", "ln -sf ../data.txt dist", "ln -sfn dist current", "ln -s ../../node_modules/.bin/tsc scripts", "ln -sf -t dist ../src/app.ts ../src/util.ts", "ln -s ../Makefile ../VERSION dist",
 	"mkdir -p build && ln -s ../src build", "ln -sb ../README.md dist/README.md", "ln -sT src source", "mv src lib && ln -s lib src", "ln -s scripts tools", "cp -r scripts tools && mv tools bin-tools",
+	// The closing review: a command behind a reserved word is the command the segment runs, so its words are what it reads, not files a rule covers.
+	"if grep -q '.env' .gitignore; then echo ignored; fi", "{ echo .env; }", "! echo .env", "time echo .env", "if echo .env; then :; fi",
+	"while grep -q '.env' .gitignore; do break; done", "until grep -q '.env' .gitignore; do sleep 1; done", "coproc grep -n '.env' README.md",
+	"f() { grep -n '.env' README.md; }", "{ grep -n id_rsa docs/ssh.md; }", "for f in docs/*.md; do grep -n 'id_rsa' \"$f\"; done",
+	"if true; then grep -n kubeconfig docs/deploy.md; fi", "if ! grep -q '^\\.env$' .gitignore; then echo '.env' >> .gitignore; fi",
 ];
 
 /**

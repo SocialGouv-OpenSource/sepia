@@ -953,14 +953,21 @@ Ce refus vaut pour un mot qui nomme un fichier à coup sûr : ce que reçoit com
 programme que pi-claw sait lire (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`,
 `mv`, `ln`), la cible d'une redirection, ce que bash ouvre lui-même (`source`, `test -f`, `cd`,
 un motif, un mot entre `[[` et `]]`) : `tar xf backup.tar; cat d/kubeconfigs/prod.yaml` est
-refusé. Un mot dont rien ne dit qu'il nomme un fichier (le script d'un `sed`, d'un `awk` ou
-d'un `perl`, l'argument d'un programme que pi-claw ne connaît pas, une valeur passée dans son
-environnement, ce que `xargs` lui donne) n'est refusé que si le dossier existe (`sed -n 1p
-envdir/.env/URL` quand `envdir/.env/` existe). S'il n'existe pas mais que la ligne, ou un autre
-appel du même message, peut le créer, la règle ne tient que par un doute : la ligne t'est
-demandée dans tous les modes, `bypass` compris, et refusée en mode `plan`. C'est le cas de `npm
-test && sed -n '/.env/p' Dockerfile`, de `npm test && KUBECONFIG=d/kubeconfigs/prod.yaml
-kubectl get pods`, ou de `perl -pi -e 's/secret/public/g' Makefile` sous `edit(**/secret)`. La
+refusé. Le script d'un `sed` et le programme d'un `perl` (`-e`, `-E`) sont lus : un `sed`
+nomme un fichier par ses commandes `r`, `R`, `w` et `W` et par le drapeau `w` ou `W` d'un `s`
+(`sed '1r .env' README.md`, `sed 's/a/b/w .env' README.md`, `perl -pi -e '…' .env` sont
+refusés), et rien d'autre de son script n'est un chemin : `sed -i 's/server.pem/tls.pem/'
+nginx.conf` n'est pas refusé sous `read(**/*.pem)`, ni `perl -pi -e 's/secret/public/g'
+Makefile` sous `edit(**/secret)`. La commande qu'un `xargs` ou un `find -exec` lancent est
+jugée comme une ligne, et son script de `sed` y est du texte aussi. Un mot dont rien ne dit
+qu'il nomme un fichier (le programme d'un `awk`, l'argument d'un programme que pi-claw ne
+connaît pas, une valeur passée dans son environnement, ce que `xargs` lui donne) n'est refusé
+que si le dossier existe (`awk 'envdir/.env/URL' Makefile` quand `envdir/.env/` existe). S'il
+n'existe pas mais que la ligne, ou un autre appel du même message, peut le créer, la règle ne
+tient que par un doute : la ligne t'est demandée dans tous les modes, `bypass` compris, et
+refusée en mode `plan`. C'est le cas de `npm test && awk '/.env/p' Dockerfile`, de `npm test
+&& KUBECONFIG=d/kubeconfigs/prod.yaml kubectl get pods`, ou de `tsc --outFile
+gen/secret/app.js` sous `edit(**/secret)`. La
 question nomme le mot (« May reach a file that rule read(**/.env) denies: /.env/p reads as a
 path under a folder that is not there, which a command of the line may make ») et revient à
 chaque fois : elle ne propose pas de règle, et une règle `allow` pour la ligne exacte ne
@@ -987,8 +994,9 @@ et `echo $(cat made/.env/token) >$(tar xf backup.tar; echo /dev/null)` ne le son
 lecture y passe la première. Un programme qui relance la commande qu'on lui donne (`watch`,
 `xargs`, `parallel`, `find -exec`) compte comme une boucle ; un programme qui rend la main
 avant la fin de sa commande (`setsid` sans `-w`, `sudo -b`, `systemd-run` sans `--wait` ni
-`--scope`, `timeout` devant un programme qui en lance un autre) compte comme une tâche en
-arrière-plan. `until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` est refusé, comme
+`--scope`, `timeout` devant un programme qui en lance un autre — là seulement avec
+`--foreground`, ou sans lui quand ce programme quitte le groupe (`setsid`) ou ignore le signal
+(`nohup` et un `HUP`)) compte comme une tâche en arrière-plan. `until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` est refusé, comme
 `cat d/kubeconfigs/prod.yaml & tar xf backup.tar` et `setsid cat d/kubeconfigs/prod.yaml; tar
 xf backup.tar` ; `cat d/kubeconfigs/prod.yaml; tar xf backup.tar` ne l'est pas, ni `sed -n
 '/.env/p' Dockerfile; for f in *.txt; do wc -l "$f"; done`.

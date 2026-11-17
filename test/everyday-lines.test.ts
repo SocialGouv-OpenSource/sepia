@@ -98,11 +98,7 @@ const NOT_UNASKED: Readonly<Record<string, readonly string[]>> = {
 	"a pattern that stands for more than 500 names": ["ls node_modules/*"],
 	"a pattern without quotes in the value of an option, whose text a rule covers": ["grep -rn --exclude=*.pem TODO ."],
 	[ASKED_NOT_REFUSED]: [
-		"npm test && sed -n '/.env/p' Dockerfile",
-		"find . -name Dockerfile -exec sed -n '/.env/p' {} \\;",
-		"git ls-files '*.yml' | xargs sed -n '/.env/p'",
 		"watch -n 5 \"grep -c '/.env/' Dockerfile\"",
-		"timeout 10 env LC_ALL=C sed -n '/.env/p' Dockerfile; npm run build",
 	],
 	"sets an option of bash, then uses a pattern: every option is taken for one that changes the names a pattern stands for": [
 		"shopt -s globstar; ls src/**/*.ts",

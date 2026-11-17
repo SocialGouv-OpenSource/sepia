@@ -622,14 +622,20 @@ describe("the order a line runs its commands in", () => {
 	});
 
 	it("takes a timeout over a program that runs another for a job: what that program started may run on once the time is out", () => {
-		for (const program of ["timeout 9 env a", "timeout 4 watch -x a", "timeout --foreground 9 nice a", "timeout -k 1 9 flock lock a", "env timeout 9 strace a", "/usr/bin/timeout 9 /usr/bin/env a", "timeout 9 find . -exec a \\;", "timeout 9 find . -name b -execdir a {} +"]) {
+		// `--foreground` ends the program it started alone, so what that one forked goes on; without it the whole group is signalled.
+		for (const program of ["timeout --foreground 4 watch -x a", "timeout --foreground 9 xargs a", "timeout --foreground 9 sh -c a", "timeout --foreground 9 find . -exec a \\;", "env timeout --foreground 9 bash a", "/usr/bin/timeout --foreground 9 /usr/bin/xargs a"]) {
 			const line = `x; ${program}; c`;
 			assert.equal(mayStartBefore(line, "c", "a"), true, line);
 			assert.equal(mayStartBefore(line, "a", "x"), false, line);
 			assert.equal(mayStartBefore(line, "c", "x"), false, line);
 		}
+		// A signal a program behind ignores is no signal for it: `nohup` and a HUP, told either way.
+		for (const program of ["timeout -s HUP 9 nohup a", "timeout -sHUP 9 nohup a", "timeout --signal=HUP 9 nohup a", "timeout --signal HUP 9 xargs nohup a"]) {
+			const line = `x; ${program}; c`;
+			assert.equal(mayStartBefore(line, "c", "a"), true, line);
+		}
 		// A program that starts no other is ended by the time the timeout returns; `find` starts one only where it is told to.
-		for (const program of ["timeout 9 a", "timeout --foreground 9 a", "timeout -k 1 -s KILL 9 a b", "timeout 9 find a -name b", "echo timeout env a", "nice a"]) {
+		for (const program of ["timeout 9 a", "timeout --foreground 9 a", "timeout -k 1 -s KILL 9 a b", "timeout 9 find a -name b", "timeout 9 env a", "timeout --foreground 9 env a", "timeout 4 watch -x a", "timeout -k 1 9 flock lock a", "timeout -s KILL 9 nohup a", "echo timeout env a", "nice a"]) {
 			const line = `x; ${program}; c`;
 			assert.equal(mayStartBefore(line, "c", "a"), false, line);
 		}
