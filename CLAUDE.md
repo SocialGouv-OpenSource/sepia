@@ -29,14 +29,24 @@ get going. The user guide is `GUIDE.md` (French).
 | `extensions/permissions/configuration-keys.ts`, `test/named-code.test.ts` | which keys of pi's configuration name code, held against pi's own schema; what a configuration names, with the real extension loaded by a pi that records (`test/loaded-permissions.ts`) |
 | `test/guarantee/git.ts` | repositories built to make a read-only git command do something else: every key called inert, every hook, a partial clone, submodules checked out or not, paths through a link, a planted repository behind a `.git` git passes over |
 | `test/guarantee/discovery.ts` | the repository the engine finds from a directory against the one `git rev-parse` gives, on 2432 generated states of a folder named `.git` |
-| `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace; `planted.ts` puts rg, fd and fdfind where pi works and in the folders its grep and find search, under each kind of entry of the PATH; `seen.ts` reads in the trace of the run what the calls did |
-| `test/guarantee/started.ts` | a folder of the PATH inside the hostile project (by its full path, as `bin`, as `.`, as an empty entry, and not at all), with a user's git configuration and environment: each line let through is run once to see which names it looks up, a program is put under each, one name and one place at a time, and a line still let through is run; no list of names |
-| `test/guarantee/keys.ts` | every key of its configuration the git of the run lists (`git help --config`), alone in the user's own file, with four values, under git lines that only read: what it makes git start in the project |
-| `test/guarantee/observe.ts`, `test/guarantee-observer.test.ts` | what a traced run did, process by process: the directory each is in, the file each start reaches and what started it, the names looked up in a watched folder, a call that never returned counted; the reader held on traces strace wrote of real programs |
+| `test/guarantee/tools/` | pi's own file tools under the real extension: generated calls of read, write, edit, grep, find and ls, judged in the five modes, those let through run by pi's code under strace; `planted.ts` puts rg, fd and fdfind where pi works and in the folders its grep and find search, under each kind of entry of the PATH and in a folder made after the session's first decision; `seen.ts` reads in the trace of the run what the calls did |
+| `test/guarantee/started.ts` | a folder of the PATH inside the hostile project (by its full path, as `bin`, as `.`, as an empty entry, not at all, and, by its full path and through a link beside the project, made after the session's first decision), with a user's git configuration and environment; the entries that lead into the project are looked for once, when the case is built, and handed to every decision, as a session does; each line let through is run once to see which names it looks up (a first run that does not end is given three times as long once, and a line that never ends is counted as not judged), a program is put under each, one name and one place at a time, and a line still let through is run; no list of names |
+| `test/guarantee/keys.ts` | every key of its configuration the git of the run lists (`git help --config`), alone in the user's own file, with four values, under git lines that only read: what it makes git start in the project; a key written for one of a set git knows is set for members of it (every kind of signature, a `gitdir:` condition true for the case), and a run tells the keys it set under a name nothing of the project gives |
+| `test/guarantee/observe.ts`, `test/guarantee-observer.test.ts` | what a traced run did, process by process: the directory each is in, shared by the processes made with CLONE_FS, the file each start names and what started it, the names looked up in a watched folder, a call that never returned counted; a start by a name through /proc counted as one of the project, a name the kernel reaches nothing at judged where it stood; the reader held on traces strace wrote of real programs |
+| `test/guarantee-harness.test.ts` | the families `started` and `keys` without a line run: a case judged as the real extension judges it in the same project, a first run that does not end, the status a run ends with, the keys as they are set, held against git |
 | `test/grep-tool.test.ts`, `test/calls-together.test.ts` | pi's own grep, then the extension's look at its result; the calls of one message, decided together |
 | `test/fixtures/pi-package.ts`, `test/fixtures/own-agent-directory.ts` | pi's own tools as the tests load them: once an agent directory of the test's own is named, so that pi's grep and find start the ripgrep and the fd of the PATH |
 | `extensions/shared/regular-file.ts`, `extensions/permissions/json-file.ts` | the one reader of a file this package opens by itself, and of a JSON file as pi reads it |
 | `test/guarantee/words.guarantee.ts` | the analysis against the real bash, on generated lines: the words a program is passed around a redirection, where a here-document ends |
+| `test/guarantee/order.guarantee.ts`, `test/line-order.test.ts` | which command of a line may start before which has ended: the claim of the analysis against both bash on generated lines (107 constructs of bash's manual, alone, inside each other and at random; the expansions of one command, each piece in every place among its words, its assignments and its redirections, and each compound command against its redirections: 14 556 lines in the whole file), and each program that runs the command it is given against itself; what `decide()` answers by the order of a line, with a real archive unpacked by both bash where the order decides what is read |
+| `extensions/permissions/bash-analysis.ts` | the analysis of a shell line: its words as bash cuts them, the shape of each word beside the word (`wordShape`: each quoted, escaped or substituted part one placeholder), by which the variable a redirection is given is told (`variableIn`), which segment may start before which has ended (`order`, read by `behindOneOf`), which operand a copy, a move or a link writes and when that cannot be told (`transferRead`), what changes no file (`runsNothingThatWrites`), the texts bash itself evaluates and the words that are data to it (`evaluatedLate`, `handsItsWordsToAProgram`, `BUILTINS_GIVEN_A_COMMAND_LINE`), what bash runs with no lookup (`ranByBashItself`) |
+| `test/late-texts.test.ts` | the texts bash itself evaluates, each list held against both bash: the builtins given a command line by an option, the texts evaluated late and the words that are data because a program is handed them, the lines a variable that is run is given; the variable a redirection is given, on generated words in front of every operator |
+| `test/fixtures/redirection-variables.ts` | the words in front of a redirection operator that bash may take for the variable it stores a descriptor in (98 words, 14 operators and targets), the lines made of them and the driver that says what bash passed and ran: shared by `test/late-texts.test.ts` and `test/guarantee/words.guarantee.ts` |
+| `test/transfer-grammar.test.ts`, `test/e2e/written-operand.e2e.ts` | which operand a `cp`, an `mv` or an `ln` writes, by the grammar of the program held against the installed ones (each option of their `--help`, each beginning of a long option); a session in which one pattern names the folder of the PATH with another folder |
+| `test/link-entries.test.ts` | where an `ln` makes its links, held against the installed programs: 35 lines run by the `ln` of the PATH and by the host's, every entry made, replaced or renamed held to a rule on writing that place, and the entries a wider reading would name held to run |
+| `test/above-rule.test.ts` | the folders above the files of a rule, shape of pattern by shape, held against both bash: a link to the folder then a read through it, refused where both print the file and let through where neither does; a move and a copy where no file of the rule stands yet; the bounds of the look below a folder |
+| `test/e2e/link-entry.e2e.ts` | four sessions: `ln -s evil/.pi .` in acceptEdits and auto, each also under a rule that allows `ln`: one dialog with the reason and the entry, the link made neither before the answer nor after a refusal |
+| `test/changes-no-file.test.ts`, `test/looked-up-names.test.ts` | the forms of a line and the builtins that change no file, each run in both bash with the folders listed before and after and under strace; which words of a line are looked up in the PATH: none for a builtin of bash and its words, git under each name a line gives it, a line that goes to a directory that is no folder |
 | `test/guarantee/` | lines the engine lets run unasked, run in the real bash under strace in a hostile project, inside a namespace that can write nowhere (`task test:guarantee` a sample, `task guarantee` every line) |
 | `test/real/sessions.ts` | seven sessions against a real model (`task test:real`, with a provider's credentials in the environment): not part of the gate |
 | `test/e2e/` | real `pi` processes driven by `test/fixtures/fake-provider.ts`; `terminal.e2e.ts` reads pi's own screen under tmux |
@@ -46,19 +56,28 @@ get going. The user guide is `GUIDE.md` (French).
 | `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
-| `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace at all; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way |
-| `extensions/permissions/started-by-itself.ts`, `test/started-by-itself.test.ts` | the names git and ripgrep start with no word of a line to show them: read from the configuration and the environment they inherit, with the folder of hooks that configuration names and the words of a script of git's own a key makes it run, held against `git config --list --show-origin`, `git --exec-path`, `git rev-parse --show-toplevel`, both bash, and decoys the real git and rg are seen to start |
-| `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, what git starts by itself, the running pi and what starts it: the real extension loaded by a pi that records, and five sessions end to end (a write and a start, the filter of Git LFS in plan mode, pi's own grep, an agent under a relative entry, the rule a question offers) |
+| `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
+| `extensions/permissions/started-by-itself.ts`, `test/started-by-itself.test.ts` | the names git and ripgrep start with no word of a line to show them: the user's configuration read as git reads it (a port of git's own reader, held against `git config --list --show-origin -z` on the generated texts of `test/fixtures/git-configurations.ts`), each value read the two ways git starts a program, ripgrep's file by ripgrep's grammar, with the folder of hooks that configuration names and the words of a script of git's own a key makes it run, held against `git --exec-path`, `git rev-parse --show-toplevel`, both bash, and decoys the real git and rg are seen to start; the files that tell git, ripgrep and bash what to start, there or not (`configurationCandidates`); what a decision on a git line costs, counted in looks at the disk in a process of its own (`test/fixtures/git-decisions.ts`) |
+| `test/started-programs.test.ts`, `test/e2e/started-programs.e2e.ts` | a folder of the PATH inside the project, the rg and the fd of pi, what git starts by itself, the running pi and what starts it: the real extension loaded by a pi that records, the configuration git and ripgrep read besides a repository's and the file bash reads before each line included, where they lie in the workspace, and nine sessions end to end (a write and a start, the filter of Git LFS in plan and in default mode, a folder of the PATH made after the first decision, the user's configuration of git in the project, the file `BASH_ENV` names, pi's own grep, an agent under a relative entry, the rule a question offers, a hook of the user's folder of hooks on a git line that only reads) |
 | `test/own-credentials.test.ts` | pi's own credentials refused by their names, wherever the session works |
 | `README.md` | the front page: what the package adds, how to install it, how it is tested and reviewed |
 | `.repos/pi` | pi's source at the installed tag, for reference only (gitignored) |
 
-## State (2026-11-15)
+## State (2026-11-17)
 
 - pi 1.5.2, pinned in `package.json` and installed by `task setup`: `bin/pi` runs it, the tests start it, and it is the `pi` of a devbox shell. Outside devbox `pi` is the machine's managed install (`~/.pi/agent/install`, launcher `~/.local/bin/pi`), which this repository no longer updates: `task pin` moves the pin, `task update:models` refreshes the model catalogs of the providers that have credentials.
 - ripgrep 15.0.0 and fd 10.4.2 come from devbox (`devbox.json`), no longer from the host: they are what the PATH of a devbox shell holds. pi's own grep and find take `<agent directory>/bin/rg` and `bin/fd` before the PATH's when that folder holds them (pi downloads them there when the PATH holds none), and look there once, when pi's tools load. The tests that run those tools name an agent directory of their own before pi loads (`test/fixtures/pi-package.ts`), so they run devbox's; a session of the user's runs devbox's as long as `~/.pi/agent/bin` holds neither, which was not looked at on this machine.
 - `task apply` has been run on `~/.pi/agent`. The package is loaded from this checkout.
 - No provider is logged in yet. That is the user's step (`/login`).
+
+Verified on `fe9405e`, the eleven fix lots of the closing review of part A, with the docs of
+the round on top: types; the 1751 unit tests; the 211 real pi sessions (`task test:e2e`);
+the 2253 mutations of `test/mutations.mjs` (2207 of them in `test/mutations-hardening.json`)
+each with its line, none planted or stale. Each lot ran its own mutations and the ones
+around its change on its own tree. Not run yet on this tree: the gate, the guarantee suite
+and its families in full, a full mutation pass, the comparers from `15812f7` to here,
+`task test:real`, `task egress`. A re-review of these fixes is at work. What follows is the
+last gate, on part A before its closing review.
 
 Verified here: `task check` green on `268e8c0`, part A of the self-contained distribution,
 with nothing else on the machine, in 1 h 22 min (types, 1353 unit tests, the 23 tests of the
@@ -962,15 +981,19 @@ that taught:
   the gate, the runner said "not green" where no test had failed, and none of the ten
   mutations that name that file could run. Of a file of the guarantee suite a mutation now
   runs the test it expects and no other, and the runner stops if no test of that name ran.
-- A mutation that is not run is one nobody knows the state of. The 17 that name a file of
-  the guarantee suite then ran: 16 killed, and the survivor was right. Moving a folder
-  above a rule was refused, in its own test and in every line of the `files` family, by the
-  files the folder brings (round 9; this round, where they are read): a fix of this round
-  had blinded a mutation of round 3, and nothing said so. The guard still answers alone for
-  mv and cp started by another program, by a path or with an option outside their grammar,
-  and for a link: its test holds those lines now. Its twin "in the real bash" went, since no
-  line of an edit mode shows the guard any more. The 26 mutations of the functions that
-  judge a move, a copy and a link were run again after that: all killed.
+- A mutation that is not run is one nobody knows the state of. The 17 that name a file of the
+  guarantee suite then ran: 16 killed, and the survivor was right. Moving a folder above a
+  rule was refused, in its own test and in every line of the `files` family, by the files the
+  folder brings (round 9; this round, where they are read): a fix of this round had blinded a
+  mutation of round 3, and nothing said so. The guard then still answered alone for mv and cp
+  started by another program, by a path or with an option outside their grammar, and for a
+  link, and its test held those lines. Since part A the trees of every operand are read,
+  however the move is started: those lines are refused by the files the folder brings as
+  well. What the guard answers alone is a link, a copy that reads no tree, a copy onto such a
+  folder under a rule on writing, and a folder above the place of a rule none of whose files
+  stands there when the line is judged, which a test of its own holds. Its twin "in the real
+  bash" went, since no line of an edit mode shows the guard any more. The 26 mutations of the
+  functions that judge a move, a copy and a link were run again after that: all killed.
 - A test that fails once in a hundred runs is a finding, not noise. The test of the signals
   failed once in the unit suite, after the gate: the script that gives a run its folder
   started its command, then listened, and a signal that came in between ended the script
@@ -994,10 +1017,12 @@ Known and still open:
   the whole result unchecked.
 - pi's notice under a result is known by the keys pi sets in the details: a pi that cuts a
   result under another key loses its notice, and the tests of the notices fail.
-- A rule on writing that names a folder by its name alone (`edit(**/dist)`) refuses, in
-  every mode, a writing line whose words only look like a path under such a folder
-  (`perl -pi -e 's/dist/out/g' Makefile`). The shipped rules are rules on reading: under
-  them a folder counts only where it is.
+- A rule on writing that names a folder by its name alone (`edit(**/dist)`) has a writing
+  line asked about in every mode, bypass included, and refused in plan, where a word of a
+  program this does not know only reads as a path under such a folder that is not there
+  (`perl -pi -e 's/dist/out/g' Makefile`, `tsc --outFile dist/app.js`); an operand of a
+  program of the tables is refused (`mkdir -p build/dist/x`). The shipped rules are rules on
+  reading: under them a folder counts only where it is.
 - `skills`, `prompts` and `themes` settings that name the project or a folder that holds
   it: what pi loads from the project through them is written unasked.
 - A monorepo of 200 packages named in the settings costs 100 to 150 ms at the start of a
@@ -1051,8 +1076,10 @@ Known and still open:
 - A link another program makes, in another call of the same message, to a folder above an
   anchored rule, then a read through it, runs in bypass (`ln -s` itself is refused): the
   calls of a message come alone in the other modes only. Behind a command that may write, a
-  word that only looks like a path under a folder a rule names is refused again
-  (`npm test && sed -n '/.env/p' Dockerfile`).
+  word that only looks like a path under a folder a rule names is asked about in every mode,
+  bypass included, and refused in plan (`npm test && sed -n '/.env/p' Dockerfile`); a file a
+  program of the tables is handed is refused (`tar xf backup.tar; cat
+  d/kubeconfigs/prod.yaml`).
 - A download kept under the name of its address is held to the rules as a write is:
   `curl -O …/ca.pem` and `wget …/.env.example` are refused with the shipped rules.
 - Asked about in bypass: `git commit -S`, `git tag -s`, a git line that defines an alias
@@ -1136,7 +1163,8 @@ Then the part was attacked a third time, on the frozen tree of `5a5f86b`: five r
 confined, each on one surface (what a name starts, the folders the session keeps, what the
 guards cost on lines nobody had written, the launcher and the checks that count, these docs
 sentence by sentence), each finding replayed here before anything was changed
-(`.scratch/selfcontained/attack3/`). 4 critical, 8 high, some twenty medium and low, none
+(`.scratch/selfcontained/attack3/`). 4 critical, 8 high (one found by two reviewers), some
+thirty medium and low, none
 refuted; of the 114 sentences of the docs that were listed, 106 were checked and 10 were
 false or imprecise. Four fixes were not made as their reviewer proposed them. Making a
 directory that a variable hides
@@ -1156,7 +1184,8 @@ The guarantee lot put a folder of the PATH inside the hostile project. On the en
 the fixes it was red where the reviewers had been, and where they had not: git starts gpgsm
 and ssh-keygen as it starts gpg, a file-system monitor, the driver of a diff, what
 `GIT_CONFIG_COUNT` names, and ripgrep what its file of options names. It then ran every key
-git documents, each alone in the user's file: 13 of 874 show something. On the engine of
+git documents, each alone in the user's file: of the 874 spellings explored for the 868 keys
+git 2.43 lists, 13 show something. On the engine of
 the two stages it was still red on two keys and one class, which a third stage of the engine
 took up: `status.submoduleSummary`, which makes git run a script of its own, a folder of
 hooks the user's configuration names, and a relative path of the project in the user's
@@ -1171,8 +1200,9 @@ shipped rule denies. What that taught:
 
 - What a program starts by itself is read where the program reads it, never listed. git
   starts a filter, the checker of a signature, a driver on lines that only read, and ripgrep
-  what its file of options names: every word of every value whose key is not inert is taken
-  for a name and looked up with the word `git` or `rg` (`started-by-itself.ts`). A list was
+  what its file of options names: what each value whose key is not inert names is looked up
+  with the word `git` or `rg` (`started-by-itself.ts`; every word of it then, the two ways
+  its program starts another since the closing review, below). A list was
   the wrong tool twice in this very lot: `lzma`, written from memory, which ripgrep never
   starts (it starts `xz` for such a file), and the six names git's own script
   `git-submodule` starts, which are those of one version of git.
@@ -1185,7 +1215,8 @@ shipped rule denies. What that taught:
   names and does not list them: a line let through is run once with an empty folder first
   on the PATH, and a program is then put under each name it looked up. A family that is
   green only where the engine is right keeps a test that it sees (`--control`).
-- Every key git documents was run, each alone: 13 of 874 show something. The list is read
+- Every key git documents was run, each alone: 13 of 874 spellings show something (the
+  family runs 872: git refuses one, and a pager is set for five subcommands). The list is read
   from the installed git when the family runs (`git help --config`): a key a later git adds
   is run by the gate.
 - The gate that spares the lookup of a name does not spare a path. What the configuration
@@ -1197,9 +1228,10 @@ shipped rule denies. What that taught:
   checked out inside: a relative path, a relative folder of hooks and a name under a
   relative entry of the PATH are read from those places (`workedFrom`, held against `git
   rev-parse --show-toplevel`), not from the directory of the line alone.
-- One function says which hook a line that only reads triggers (`hookOfARead`): the folder
-  of hooks the user's configuration names was never looked at, since the walk of what a
-  repository may run reads the repository's own.
+- One function says which hooks a line that only reads triggers (`hookOfARead`, two of
+  them since the closing review, below): the folder of hooks the user's configuration names
+  was never looked at, since the walk of what a repository may run reads the repository's
+  own.
 - A key may make git run a script of its own, and the script starts names. The six seen
   under `status.submoduleSummary` could not be read "where git keeps its programs" alone:
   one is a word of the library of another program, which git's script reads by a name the
@@ -1209,8 +1241,9 @@ shipped rule denies. What that taught:
   both bash in POSIX mode: the first regular file of the PATH, one that may not be run
   included.
 - Behind is not later in the text: a loop runs a command again, a function where it is
-  called, a job beside the rest. One fact of the analysis (`unordered`) and one function of
-  the engine (`behindAChange`) answer for every reader of the order of a line.
+  called, a job beside the rest. One function of the engine (`behindAChange`) answers for
+  every reader of the order of a line; what it read of the analysis was one bit for the
+  line, and is a relation between its commands since the closing review, below.
 - A reason is a claim for every check. Three of the four checks on what a call changes
   judged what a shell line names: `du -sh *` was said to change the pi the session runs.
   What a line writes is computed once (`written`) and the four judge it; a tool of pi is
@@ -1247,6 +1280,332 @@ shipped rule denies. What that taught:
 - A fix proposed for the reported site is refuted more often than the finding: four here
   were replaced or widened, and no finding was refuted.
 
+Then the fixes of the third review were attacked before the merge, on the frozen tree of
+`15812f7`: six reviewers, confined, each on one surface (what a name starts, the order of a
+line and what it writes, what the guards cost, the launcher and the checks that count, the
+guides sentence by sentence, this file and the commit messages), each finding proven by a run
+(`.scratch/selfcontained/attack3/final/`). As they counted them: 14 critical (one found by
+two reviewers), 4 high, 14 medium and 9 low; of the 66 sentences of the guides that were
+listed, 64 were checked and 7 were false or true in part, and of the 72 claims of this file
+and of the commit messages, 2 were false and 6 imprecise. Five skeptics then replayed 28 of
+the findings, each against three trees (main, the tree before the fixes, the tree of the
+fixes), dated it and attacked the fix its reviewer proposed (`verify/verdicts.json`): 27
+confirmed and one in part, none refuted; 11 regressions of the fixes, 8 of part A and older
+than the fixes, 9 older than part A; of the 28 fixes proposed, 3 sound, 20 incomplete, 5
+unsound. The lead decided, finding by finding, what is fixed and how far. Six lots were
+written apart, each by an agent in a work tree of its own cut from `15812f7`, and applied one
+by one onto one tree, each run again there before its commit: the entries of the PATH, the
+files of configuration and the hooks (`config`), the guarantee suite (`tests`), the user's
+configuration as git reads it (`values`), the texts bash itself evaluates (`late`), which
+operand a copy writes and what changes no file (`written`), the order of a line (`order`).
+
+What met at the seams. `config` made `reference-transaction` a hook of a read, and the git
+family of `tests` planted it among the hooks that must not start: it left that list, and
+`test/git-repository.test.ts` holds the two hooks against the real git. The function of
+`config` that lists the files of configuration reads a file through the reader `values`
+wrote. `values` kept the guard for a directory that cannot be read off a line for the folder
+of hooks alone, and `written` tested such a directory with a relative path: its tests use a
+relative folder of hooks, the reason says which kind of hidden directory it is, and the
+folder a configuration file stands in is no kept place itself. `written` held back three
+lines of the corpus that `order` let pass in bypass: they left the held-back list with it.
+And `late` found, by its own probes, what no reviewer had: a quote in the subscript of the
+variable a redirection is given (`echo x {a['$(touch made)']}>/dev/null; ls`) makes the word
+an argument for the analysis and the line a read-only one in every mode, plan included, while
+both bash run the command: critical, and older than part A.
+
+Two more lots followed, by the lead, each written by an agent in a work tree of its own and
+applied in its turn onto the tree of the six. `subscript` (`ff6b6a8`) closed that hole and
+narrowed what the lot `late` had made a late text: red on `6a0f7ec` in 13 unit tests and 3 of
+the guarantee file, each on its own assertion; by the comparers nothing of the corpora as
+they stood moved, and the 17 lines that did (18 in one layout) are lines the lot added to the
+corpus, from a question to the classifier in auto and to a pass in bypass. `doubt`
+(`32918be`) took up what the lot `order` had stated as its cost: red on `6a0f7ec` in 5 tests
+of `test/line-order.test.ts`, 4 of `test/permission-engine.test.ts` and 3 of
+`test/everyday-lines.test.ts`; the lines it names go from a refusal to a question, nothing
+becomes a refusal, no call that ran is asked about, and with a folder of the PATH in the
+project four find lines that move, copy or link go from the classifier to a question in auto.
+
+Two more lots, by the lead again. `redirections` (`62e170c`) took the two lines `subscript`
+had found allowed in bypass while both bash print a file a rule denies (`{ cat
+made/.env/token; } 2>$(tar xf backup.tar; echo /dev/null)`, and a here-document whose body
+unpacks in front of a target that reads), fixed them at their class, the order of the
+expansions of one command, and made a test and a declaration commands that change no file:
+red on `32918be` in 14 unit tests and in the new guarantee test, each on its own assertion.
+`survivors` (`8823655`) took the six mutations of the full pass.
+
+That pass ran on the tree of the six lots (`6a0f7ec`), before these four: 1784 of the 1790
+unit mutations were killed, and the 170 of the sessions. Each lot had killed its own in its
+own tree; the six are what the merge made. One did not run (its mutant made
+`test/unasked-lines.test.ts` fail to load, which the runner tells from a kill): a
+here-document has a body where bash counts the parentheses of the text. It had never
+compiled, and the lot `subscript` repaired it. Five survived: a directory above a deny rule
+moved, an agent behind `-exec`, a link made elsewhere to a configuration a program reads, the
+name a function is given by the reserved word, a pattern at the start of a word on a line
+nothing of which can write. The lot `survivors` replayed each on lines, the same ones judged
+by the tree and by a copy with the mutant planted. Three were blinded by the merge, and their
+guards answer alone for lines their tests did not hold, which they got: a move or a copy of a
+folder above the place a rule names where none of the rule's files stands when the line is
+judged (`mv sub d2` under `read(sub/private/**)`); an agent a find is told to run by a path
+that holds a blank; a function written in front of a read, where the mutant let `function
+wait { make; }; ls *.pem` through, the name read as a builtin that changes no file. The
+pattern at the start of a word is held since by the loop lines of the lot `doubt`. And the
+fifth was dead, and its mutant was right. Taking the folder of a file that tells git, ripgrep
+or bash what to start in the place of the file spared a link made elsewhere to that file,
+which the reading of a link's roles spares by itself, and kept a link made in that folder
+under the name of the file (`ln -sf ../evil/gitconfig dotfiles`) from being asked about: it
+was the classifier's in auto, and allowed under `bash(ln:*)`. The guard went with its
+mutation, the check reads the files and the links on the way as its sibling does, and that
+line has a test; its mutation went with the next lot.
+
+The last lot, by the lead, took up what the lot `survivors` had found while it replayed its
+mutations: `links` (`fe9405e`), written by an agent in a work tree of its own and applied
+onto `62e170c`. A regression of part A against main: `ln TARGET FOLDER` and `ln -t FOLDER
+TARGET` make `FOLDER/<last name of TARGET>`, an entry no word of the line names, and since
+`15812f7`, where the target of a link came to be taken for read, nothing named it. `ln -s
+evil/.pi .` and `ln -sf ../evil/AGENTS.md src`, asked about on main by the name of their
+target, were the classifier's in auto and allowed under `bash(ln:*)`; under a rule that
+denies writing `sub/data.txt`, `ln -sf ../data.txt sub` ran in bypass, on main as well. Older
+than part A too: a link made at a folder above the agent's own configuration where no folder
+stands (`ln -s evil/.agents .`, allowed on main under `bash(ln:*)`), and the folder that
+holds the files of a rule written with a pattern, which was no folder above them (`ln -s sub
+s2 && cat s2/a.txt` ran in bypass under `read(sub/*.txt)`, on main the same). Red on
+`51cd8cb`: 26 tests, each on its own assertion (7 of `test/permission-engine.test.ts`, 1 of
+`test/unasked-lines.test.ts`, 2 of the 3 of `test/link-entries.test.ts`, the 12 of
+`test/above-rule.test.ts`, the 4 sessions of `test/e2e/link-entry.e2e.ts`). By the comparers
+between `51cd8cb` and the lot, eight lines moved, all of them the lot's own, from the
+classifier to a question in auto, and no line of the corpora; one that hands the engine the
+paths a project's settings name moved the same eight lines and 24 reasons. The 90 mutations
+of the lot and the 289 of other lots around the change were killed on the lot's tree, which
+holds 2207 in `test/mutations-hardening.json`. Two entries of other lots went. "pi's
+credentials leave their name with a copy of the folder that holds them" had the find and the
+replace of "a tree copied or moved is judged under the names it gets only", which stays and
+got a scenario of its own, and its test was no witness once the folder is refused as one
+above the rule. "a link made in the folder of a configuration a program reads, under the name
+of the file, puts nothing in its place", the lot `survivors`' own, survived: that entry is a
+place the line writes, and the check on the file answers for it. Three more were pointed at
+the same defect in the new text. Of the probes these docs rest on, eight answers moved, by
+their reason alone: a link made in the folder of a file that tells git, ripgrep or bash what
+to start, under its name, is said to change that file ("May change the configuration git
+reads, where it is told what to start by itself"). What that taught:
+
+- One bit for the order of a line was wrong on both sides. `unordered` put every command of a
+  line with a loop, a function or a job behind every change of that line. Too little: the
+  substitutions of a here-document's body run before the command it feeds, one find runs its
+  second program behind its first, `setsid -f` and `watch` run a command beside the line or
+  again. Too much: a command was behind itself and behind what runs after it, and `sed -n
+  '/.env/p' Dockerfile; for f in a.txt b.txt; do wc -l "$f"; done` was refused in every mode,
+  bypass included. The analysis says for each segment which segments may start before it has
+  ended (`BashAnalysis.order`, read by `behindOneOf`; the engine still asks `behindAChange`),
+  and the comparison with both bash on generated lines is what holds the relation
+  (`test/guarantee/order.guarantee.ts`, as that lot left it: 11 742 lines, 112 948 pairs seen
+  out of order, none not claimed, where on a sample of 1054 lines the bit of the tree before
+  left 303 unclaimed, all in here-documents). A pipe is the one exception, named by a test of
+  its own.
+- A program moves its command in time too, and bash's manual does not list it: `watch`,
+  `xargs`, `parallel` and a find told to run a program that is no read-only invocation run it
+  again; `setsid` unless told to wait, `sudo -b`, `systemd-run` without `--wait` and a
+  `timeout` over a program that runs another return before their command has ended
+  (`RUNS_AGAIN`, `RETURNS_EARLY`). Each name of `WRAPPERS` is run against a marker, or the
+  test says why it cannot be; that test is what found `timeout`, which no report held.
+- The order of a line is also the order inside one command: bash expands its words, then the
+  assignments in front of it, then its redirections as written (a target, the body of a
+  here-document, a here-string), and performs the redirections of a compound command before
+  anything of it. Two spellings had been reported; the generator of
+  `test/guarantee/order.guarantee.ts`, given every piece in every place, found the class (on
+  `32918be`, 1891 pairs a bash shows and the analysis does not claim, on the 1698 lines of
+  its new test) and three facts nobody had listed: the value given to an element runs before
+  its subscript, `${name[sub]:=value}` works the subscript out twice on an element that is
+  not set, `set -k` makes an assignment of a word behind the command. The analysis takes the
+  commands of a redirection target out of the line where its substitution closes and places
+  them as a block, as the body of a here-document is (`performedWithTheRedirection`). Which
+  words bash takes for assignments is not followed: an assignment and a word that both hold
+  commands are read without an order between them. The whole file: 14 556 lines, 146 176
+  pairs shown, none not claimed but across a pipe.
+- An answer may rest on a command counting as a change for no reason of its own: `if true;
+  then cat made/.env/token; fi 2>$(tar xf backup.tar; echo /dev/null)` was refused because a
+  redirection stood on the line, not by its order, and `export POSIXLY_CORRECT=1; cp …` was
+  asked about because `export` counted as a command that may have taken a folder away. A test
+  (`[`, `test`), `let`, `unset`, `export`, `declare`, `typeset`, `local`, `readonly` and
+  bash's `command` told to say what a name is change no file, each by its lines of
+  `test/changes-no-file.test.ts` run in both bash (every operator of `test`); `hash`,
+  `alias`, `enable`, `set` and `shopt` are left out, each with the run that shows why: they
+  change the program a name runs or what a pattern stands for.
+- A reader of another program's syntax patched by shapes is wrong on the next shape. The line
+  reader of the user's git configuration read a comment that ends with a backslash, a byte
+  order mark, a value continued in the middle of a word and an escaped backslash at the end
+  of a value otherwise than git, and each hid a program git then started on a line let
+  through in plan; on generated texts it disagreed with git on 4483 of 7374.
+  `settingsAsGitReads` is a port of git 2.43's own reader, one character at a time, held
+  against `git config --list --show-origin -z` on those 7374 texts and on 2026 environments;
+  a text git refuses is unread, and asked about.
+- "Every word of every value is a name" was too narrow and too wide at once. Too narrow: what
+  git hands to exec with no shell is the value as it stands (a path with a blank, a tilde
+  that is a folder named `~`, ripgrep's `--pre=./my tools/pre`). Too wide: with the filter
+  `git lfs install` writes, a file named `clean` in a folder of the PATH had every git line
+  asked about. A value is read both ways (what a shell starts when it runs the value as a
+  line, by the engine's own analysis, and the value whole and literal), and ripgrep's file by
+  ripgrep's grammar: the options that take a command are read from `rg --help` in a test.
+- The harnesses were harsher than the session, so they proved a guarantee the session did not
+  give. Every family let the engine look for the entries of the PATH that lead into the
+  workspace at each decision, where a session read them once and dropped an entry whose
+  folder was not there: `git status` then started the project's `bin/git-lfs`, in plan too,
+  in a real session. The session keeps the entries the kernel reached inside a root and the
+  ones it reached nowhere, and the engine looks at those again at each decision
+  (`leadingInside`); `build()` of `test/guarantee/started.ts` hands `searchPath.inside` as
+  `index.ts` does, taken before the folders of a case are made, and
+  `test/guarantee-harness.test.ts` compares a family with the real extension.
+- A file that tells a program what to start is a place to keep when it lies in the project.
+  What the user's configuration names was "the user's own choice", and a dotfiles checkout
+  linked into the home, an include or a session in the home directory made that file one the
+  session wrote unasked. The candidates, there or not, are places the session keeps
+  (`programConfigurations`, listed by `configurationCandidates`), with a reason that names
+  the file for what it is; what such a file names stays the user's word. Asking which file a
+  program the session starts unasked reads for what to run, and not which file the report
+  named, found bash itself: pi hands every line to `bash -c` with its own environment, and
+  bash reads the file `BASH_ENV` names first.
+- The order of a pattern's names is the locale's. bash sorts them with the collation of the
+  session and the engine listed them in byte order: with fr_FR, "the last operand" of `cp -r
+  evil ./?i*` was another folder, and the copy planted a program in `bin/` unasked in
+  acceptEdits and auto, in a session. Sorting as the locale does was not the fix (`GLOBSORT`
+  and the locale variables move the order again). One reading gives the operands and their
+  roles by the whole grammar of cp, mv and ln, held against the installed programs
+  (`transferRead`, `test/transfer-grammar.test.ts`), and says when the roles cannot be told;
+  the order of a pattern's names is read nowhere.
+- A superset used as a refusal, once more: a loop header counted as a command that may change
+  the files, and lines on which nothing can write were refused in every mode (`ls *.pem
+  2>/dev/null || echo none; for f in src/*.ts; do echo "$f"; done`). What may change the
+  files is the command behind the reserved words bash reads (`commandBehindReservedWords`);
+  headers, assignments alone and the builtins that open no file to write change nothing, each
+  run in both bash with the folders listed before and after and under strace
+  (`test/changes-no-file.test.ts`).
+- A rule on a path was held on the scripts a shell is handed for certain, and bash evaluates
+  other texts with no shell handed them: in bypass each printed the `.env` a shipped rule
+  denies. A builtin given a command line by an option is a script for certain, refused on
+  what it names (a test reads `help -s` of every builtin of both bash and fails for an option
+  that takes a command the list lacks). A text bash may evaluate late is a possible script,
+  asked about in every mode and never refused (`evaluatedLate`), with no list of the contexts
+  that evaluate: each such list left a neighbour open.
+- A word handed to a program is data to bash. What the lot `late` asked about for every word
+  that held `$(` is asked about where bash itself may evaluate the word (the value of an
+  assignment, a word of a builtin, of a function or of a command a variable names, the target
+  of a redirection), or where what the program prints may come back: the line holds a command
+  substitution or a builtin that binds what it reads (`handsItsWordsToAProgram`). Making it
+  data without condition would have reopened `x=$(prog 'a[$(cmd)]'); echo $((x))`, and a
+  first version reopened `echo $[ 'a[$(cmd)]' ]`: the replay of the line files of the lot
+  before on both trees, and probes of one's own, showed it.
+- bash decides what a word in front of a redirection is by the word as written, and the
+  analysis read it off the word without its quotes: `{a['$(touch x)']}>f` was an argument of
+  a read-only command, in plan mode too, and both bash ran the command of the subscript. The
+  shape of a word is kept beside the word, by the tokenizer's own reading of quotes
+  (`wordShape`, read by `variableIn` and `descriptorIn`); the substitutions of the subscript
+  are commands of the line, put in front of the command, and such a line is never read-only.
+  The 98 words of `test/fixtures/redirection-variables.ts` in front of 14 operators and
+  targets are held against both bash (2744 lines in the unit test, 8232 in
+  `test/guarantee/words.guarantee.ts`); the two bash differ on ten of them, all `{_}>&-` or
+  `{_}<&-`.
+- A late text has no place in the order of a line: its commands may start before any command
+  has ended and run behind every one. `x='$(tar xf backup.tar)'; echo "${x@P}"; cat
+  made/.env/token` printed a file under a folder a rule names, in bypass, on `6a0f7ec`.
+- What holds for a line holds for every script and late text of it, and a text read by itself
+  does not show it: a function one script defines is one another calls, and what a program
+  prints in a script comes back on the line (`x=$(bash -c "prog '…'"); echo $((x))`). Whether
+  each command is the program its word names, whether the line keeps what it is fed and
+  whether an output may come back are said once for the line with its scripts (`around`), not
+  text by text.
+- A fix that makes fewer lines asked about is attacked as the hole it may open: the line
+  files of the lot before were replayed on both trees, every line that got looser was run in
+  both bash, and the older mutations around the change were run again, which showed tests
+  that were no longer witnesses once a program's word was data.
+- What is certain is refused, what only may be is asked. A rule on a path counted a folder
+  that is not there for every word of a line behind a command that may change the files: `npm
+  test && sed -n '/.env/p' Dockerfile` was refused in every mode, bypass included. A place of
+  a shell line says when the word it is read from is not known to name a file
+  (`Target.supposed`: the script of a sed, the argument of a program this does not know, a
+  value in its environment, what xargs hands such a program); what a find is told to move,
+  copy or link is what it found (`BashFacts.takenByFind`, through `toldToFind`); and one
+  function says for a rule on a path whether it holds for certain or by a doubt
+  (`bashPathRule`), a doubt being asked about in every mode, bypass included, and refused in
+  plan. The cost of the stricter reading was measured before it was written: read as the same
+  command without the find, any find that moves what it finds from a home directory was
+  refused under the shipped rules.
+- What a program starts on a read is seen, not reasoned: with the 28 hooks git documents
+  planted under 47 read-only lines, the real git started two, `post-index-change` and, where
+  a driver keeps the text it makes, `reference-transaction` (`HOOKS_OF_A_READ`). The list of
+  builtins that start nothing, the grammar of cp, mv and ln and the members of a set git
+  knows in the family `keys` are held the same way, against the program.
+- A fix proposed is refuted more often than the finding: of 28, three were sound. Counting an
+  entry of the PATH that is not there "by where it would be" left a link outside the project
+  to a folder not made yet; treating what a configuration file of the workspace names as
+  untrusted had every git line of a home session asked about; judging the links on the way in
+  the check on a write moved eight lines of every day to a question with a false reason; a
+  list of the contexts in which bash evaluates left `read PS4` and `compgen -C` open. A
+  finding is replayed against three trees and dated, and its fix is attacked before it is
+  written.
+- Two lots that decide the same thing differently are found by the unit suite of the merged
+  tree, not by either lot: each was green in its own tree. The lots are applied one by one,
+  and types, the unit tests and the check for mutations without their line run on the merged
+  tree before each commit; the full mutation pass on that tree then shows what neither lot's
+  run could, a guard of one lot that another lot's change answers for in its test.
+- A mutation that survives is replayed on lines, not only on tests: the lines whose answer
+  moves under the mutant are the guard's own, and where the mutant answers better the
+  survivor is a finding. One of five was.
+- An observer that judges in its own process judges another run: the observer of the
+  guarantee suite resolved the name of a start after the run, so a start through
+  `/proc/self/fd`, `/dev/fd` or `/proc/<pid>/cwd`, and one in a folder the line removed
+  before the verdict, were not seen, and each thread had a directory of its own. Such a name
+  counts as a start of the project, a name the kernel reaches nothing at is judged on its
+  text, and a thread made with CLONE_FS shares its maker's directory. A line whose first run
+  never ended was judged on what it had looked up by then, and the family stayed green: such
+  a line is counted, named, and a family ends with a status of its own when the count is not
+  the one stated.
+- A bound on what is kept does not bound what is read, and a time is no measure under load. A
+  configuration of 900 000 characters made `decide()` throw on every git line, bypass
+  included, and files that repeat their values name few words and cost their whole length: no
+  list whose length someone else chooses is spread, and past a megabyte of files together or
+  16 384 names the configuration is unread. A ratio of processor times failed once at a load
+  average of 41: what a decision costs is counted in looks at the disk, by a fixture in a
+  process of its own (`test/fixtures/git-decisions.ts`). And the pattern that reads a run
+  from each of its places was at one more site, the slashes at the end of a link's target
+  (12.8 s at 160 000 characters, a loop since).
+- An agent cut by the end of a session resumes from its notes: four of the six lots were cut
+  once and went on from their `progress.md`, the work found in the tree checked again (types,
+  the unit tests) before anything was added. A copy made for a mutation run held a planted
+  mutant at the resume, and was overwritten from the work tree before any run.
+- An entry a program makes inside a folder is named by no word of the line. `ln TARGET
+  FOLDER` makes `FOLDER/<last name of TARGET>`: once the target of a link was taken for read,
+  nothing named the entry, and `ln -s evil/.pi .` made the project's own `.pi` unasked under
+  a rule for the family of `ln`. One reading says which entries an `ln` makes or may make
+  (`linkPlaces`), held against the installed `ln` line by line (`test/link-entries.test.ts`),
+  and every reader of what a line writes takes them from it: the rules on a path, the checks
+  on the agent's configuration, on what it names, on the running pi, on a folder of the PATH
+  and on the files that tell git, ripgrep and bash what to start.
+- The folder that holds the files of a rule is above them. `read(sub/*.txt)` had the parents
+  of `sub` for folders above its files and not `sub` itself, and the rule on pi's credentials
+  by name, written from the root with `**` (`read(/**/agent/auth.json)`), had none: under the
+  rules a session has, a link to a folder `agent` of the project that holds an `auth.json`
+  was the classifier's in auto and ran in bypass (the session's own agent directory was kept
+  by the rule written from it). Which folders a pattern reads is one function that follows
+  its parts over the names of a path (`belowBeginnings`), held against both bash shape by
+  shape (`test/above-rule.test.ts`): the folders the part written in clear goes through, that
+  part included, whatever they hold; below it, and for a rule read wherever it stands, a
+  folder the pattern reads where a file of the rule stands below it.
+- Two descriptions of one pattern drift, in one evening: the lot's first run read a rule that
+  starts at a place and a rule read wherever it stands by two functions, and each lost what a
+  `**` in the middle of a pattern stands for (3 holes in 12 lines against bash, by the lot's
+  runs). Found on resuming the lot, by asking of each the question the other answered; one
+  reading replaced both.
+- A cost is measured with the values the extension really writes. Counting every folder a
+  pattern stands for as a folder above what the agent's configuration names made every `mv
+  folder other` a question in a project that holds `.pi/settings.json`, where the extension
+  names every `node_modules` below the root; the probes and the three comparers hand the
+  engine no such path and saw nothing, a comparer that hands it did
+  (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`). And a superset
+  used as a refusal, once more, caught before the merge: counting every folder a pattern
+  names refused `mv src/agent src/assistant` under the built-in rule on `agent/auth.json`.
+- A rule read from a root is handed the path from the slash behind the root on: the path
+  starts with an empty name, which a `*` reads, and `read(**/*/*/a.txt)` covers `s2/a.txt`.
+  What a pattern reads is said by running it, not by reading it.
+
 Known and still open:
 
 - The PATH is the one of pi's process. A `shellCommandPrefix` that gives the lines another
@@ -1269,36 +1628,222 @@ Known and still open:
   decision (2026-11-15), against judging the file reached and against keeping the package
   store.
 - Under a relative entry, a name reached after a `cd`, or found under an agent's own
-  directory alone, is asked about when it is started, whatever rule names its family: 28
-  of 2771 calls for an agent given a package of a monorepo with
-  `PATH=./node_modules/.bin:$PATH`. An entry that is no absolute path is a relative one,
-  one written with a tilde included: execvp reads `~/bin` as a folder named `~`.
+  directory alone, is asked about when it is started, whatever rule names its family: 28 of
+  2771 calls for an agent given a package of a monorepo with
+  `PATH=./node_modules/.bin:$PATH`. An entry that is no absolute path is a relative one, one
+  written with a tilde included: execvp reads `~/bin` as a folder named `~`. A line that goes
+  to a folder of the project that is not there, and that no `mkdir` of the line makes, is
+  asked about in auto under such an entry (`cd packages/web && tsc --noEmit`, `git -C
+  packages/web status`): 35 calls in the five layouts of the comparer whose project lacks the
+  folder, none where it stands.
 - Behind a runner with a PATH of its own (npx, npm exec, uv run…) a name is looked up in
   pi's PATH: an ordinary command that runs code of the project.
 - No allow rule lets a write into a folder of the PATH through, and its question offers no
   "always": in this repository under devbox every write to `bin/` is a question, outside
-  bypass. The question about pi's grep and find offers no rule either.
+  bypass. The question about pi's grep and find offers no rule either. Nor does the question
+  about a file that tells git, ripgrep or bash what to start.
 - A path a variable hides (`"$PWD/bin/cat"`, `$(pwd)/bin/cat`) is not read, here as
-  everywhere: in auto the classifier decides a write into a folder of the PATH written so.
-  A directory a variable or a substitution names is said for the lookup of a name under a
-  relative entry, where `cd`, `pushd`, `-C`, `--directory` or `--chdir` is given it: not
-  for a program told its directory by another option (`sudo -D "$d" cat f`).
-- `for d in */; do …; done` is asked about in auto in a project that holds such a folder:
-  the pattern names it, and the body is handed the name by a variable. Behind another
-  program a path into such a folder is an argument like any other (`timeout 300
-  .venv/bin/pytest`, `git add bin/pi`, `sed -n 1,20p bin/pi`): asked in acceptEdits and
-  auto, with "May change …". What a `cp` of the grammar of the file commands, told or not
-  to follow links, copies from there is read, and so is the text a symbolic link is made
-  to hold; what `mv` takes, a hard link, `cp -l` and a `cp` with an option outside that
-  grammar are not.
-- A pipe is read in the order of the text though its commands run at once: a swap across
-  a pipe is the classifier's in auto (`ln -sT stash later | rmdir later`), and in bypass a
-  file a rule denies by the name of a folder is read through a folder the other side of
-  the pipe makes. Counting a pipe as unordered refuses `sed -n '/.env/p' Dockerfile | tee
-  out.txt` in every mode, and asks about `du -sh * | sort -h` in auto where a folder of the
-  PATH stands at the top of the project.
-- The first command behind `function NAME {` is not read as a move or a copy: `function f
-  { mv stash later; }; rm -rf later; f` is the classifier's in auto.
+  everywhere: in auto the classifier decides a write into a folder of the PATH written so. A
+  directory a variable or a substitution names is said for the lookup of a name under a
+  relative entry, where `cd`, `pushd`, `-C`, `--directory` or `--chdir` is given it: not for
+  a program told its directory by another option (`sudo -D "$d" cat f`). So is a folder under
+  a root of the workspace that is not there as the files stand and that no `mkdir` of the
+  line makes, where `cd` or `pushd` is given it, or an option of a program that runs another
+  or of git in front of its subcommand (`Directories.hiddenAs`); nothing is hidden outside
+  every root, and `make -C`, `grep -C` and `ssh -C` name no directory of that kind.
+- `for d in */; do …; done` is asked about in auto in a project that holds such a folder: the
+  pattern names it, and the body is handed the name by a variable. Behind another program a
+  path into such a folder is an argument like any other (`timeout 300 .venv/bin/pytest`, `git
+  add bin/pi`, `sed -n 1,20p bin/pi`): asked in acceptEdits and auto, with "May change …".
+  What a `cp` of the grammar of the file commands, told or not to follow links, copies from
+  there is read, and so is the text a symbolic link is made to hold, while the entry the link
+  is made at is a place the line writes, one made inside a folder included (`ln -s
+  ../evil/notes.md bin` is asked about as a change of the folder of the PATH); what `mv`
+  takes, a hard link, `cp -l` and a `cp` with an option outside that grammar are not. A copy
+  is read so where the operand written is told (`transferRead`): no word of the segment holds
+  `$` or a backquote, the destination is no pattern, no pattern starts a word,
+  POSIXLY_CORRECT is not set. Elsewhere every operand may be the one written: `cp bin/npm
+  "$tmp"` is asked about again, as on `5a5f86b`, and so are `cp *.md docs/` and `cp -r *
+  ../backup/` in auto where a name at the top is protected or kept.
+- A pipe is read in the order of the text though its commands run at once: a swap across a
+  pipe is the classifier's in auto (`mv autre a | rm -rf a` where `a/outils` is an entry of
+  the PATH; a line that names the folder of the PATH itself is asked about whatever its
+  order), and in bypass a file a rule denies by the name of a folder is read through a folder
+  the other side of the pipe makes (`cat d/kubeconfigs/prod.yaml | tar xf backup.tar`).
+  Counting the commands of a pipe as running beside each other asks about `sed -n '/.env/p'
+  Dockerfile | tee out.txt` in every mode, bypass included, as `sed -n '/.env/p' Dockerfile &
+  tee out.txt </dev/null` is (a refusal before the lot `doubt`), and about `du -sh * | sort
+  -h` in auto where a folder of the PATH stands at the top of the project. The comparison
+  with both bash sees such pairs, and a test of its own names the exception.
+- The first command behind `function NAME {` is not read as a move or a copy: `function f {
+  mv autre a; }; f`, where `a/outils` is an entry of the PATH and `a` is not there, is the
+  classifier's in auto (written `f() { … }`, it is asked about). The body of a function
+  counts as behind the whole line, since a call needs no word of the line: a line that
+  defines a function and reads in its body is held to every change of the line. The name of a
+  function written `NAME()` still counts as a command that may change the files (`f() { :; };
+  ls *.pem` is refused under the shipped rules, `function f { :; }; ls *.pem 2>/dev/null` is
+  not), and a word in quotes that spells a reserved word is read as the reserved word (`ls
+  *.pem 2>/dev/null & 'done'` passes in bypass).
+- A program the engine does not know may run its command again or leave it running when it
+  returns (`sem`, `entr`): the line is read in the order of its text. `sudo -b`,
+  `systemd-run` and `parallel` are read from their manuals, `parallel` from memory since it
+  is not installed here: unit tests hold them, no run. The stated cost of what is followed is
+  a question since the lot `doubt`: a program that is no read-only invocation of the tables,
+  run again or beside the line, with a word that reads as a path under a folder a rule names,
+  is asked about in every mode, bypass included, and refused in plan (`find . -name
+  Dockerfile -exec sed -n '/.env/p' {} \;`, `git ls-files '*.yml' | xargs sed -n '/.env/p'`,
+  `watch -n 5 "grep -c '/.env/' Dockerfile"`). `test/guarantee/order.guarantee.ts` in full,
+  11 742 lines then, took about ten minutes on a loaded machine, inside `task
+  test:guarantee`; alone on the machine it was not timed.
+- A rule on a path that holds by a doubt: the question names the word, offers no rule, and an
+  allow rule for the exact line does not end it. A shell handed a script by its path is a
+  program the engine does not know, as `less`, `python3 FILE` and `git add` are: `tar xf
+  backup.tar; bash d/kubeconfigs/run.sh` is asked about, not refused. What a find is told to
+  run with its placeholder is read as a move, a copy or a link; what `xargs -I{}` hands, a
+  shell a find starts (`-exec sh -c 'mv "$1" old' sh {} \;`) and `-delete` are not, and stay
+  the classifier's in auto above a folder of the PATH. The files of the tree below what a
+  find found are not listed: `find conf -maxdepth 0 -exec cp -r {} out \;` takes
+  `conf/.secrets/token` in bypass, where `cp -r conf out` is refused. The cost: with a folder
+  of the PATH in the project, a find from the root that moves, copies or links what it finds
+  is asked about in auto (`find . -name '*.bak' -exec mv {} {}.old \;`); with its starting
+  point above the files of a rule written by their place, so from the home directory under
+  the shipped rules, it is asked about in bypass where it ran. A copy or a move whose roles
+  are not told, into a folder above the files of a rule, is refused, its destination taken
+  for what it takes from: `env cp a.txt ~`, `timeout 5 cp a.txt ~` and `find . -name '*.md'
+  -exec cp {} ~ \;` under `read(~/.ssh/**)`, where `cp a.txt ~` runs. A supposed place is
+  tried twice for each rule: by the lot's measure, an unknown program handed 20 000 words
+  behind a command that may write went from 1.1 to 1.2 s of processor to 1.5 to 1.6 s.
+- For a rule on a path, of the texts bash itself evaluates: a text made of several variables
+  (`z=$x$y; echo $((z))`) and a builtin named through a variable or a function (`m=mapfile;
+  $m -C '…'`) are not read, as `e=eval; $e '…'` already was not; a run variable reached
+  through a reference is asked about by the rule on a command alone. A word handed to a
+  program is data, but on a line that holds any command substitution, wherever its output
+  lands, or a builtin that binds what it reads: ``gh pr create --title "$(git log -1
+  --format=%s)" --body 'Use `cat .env` to check'`` is asked about in every mode, bypass
+  included; `$((1+1))` counts as a substitution; a commit message kept in a variable is asked
+  about too. A value in front of a program is always asked about (`FOO='$(cat .env)' node
+  x.js`). What a program does with its words by itself is not read (`ssh host '…'`, `make
+  VAR='$(shell …)'`). The commands of a late text have no place in the order: a read under a
+  folder a rule names is asked about wherever such a text may change the files, written
+  before the text or after.
+- The subscript of the variable a redirection is given is read off the word without its
+  quotes: `{a["\$(cat .env)"]}>f` (a backslash in front of the dollar) and `declare -A a;
+  true {a['$(cat .env)']}>f` (an associative array) are refused though bash runs nothing.
+  Where such a redirection stands among the others of its command is not followed: its
+  commands, the substitutions of the command, its here-documents and the command are read as
+  able to start before each other. A word made of an expansion whose value is not on the line
+  is held to its place among the words, not to its text.
+- The order inside one command: which words bash takes for assignments is not followed (`set
+  -k`, a name with a subscript that is the command), so where a word shaped as an assignment
+  and another word both hold a substitution they are read without an order between them.
+  `TOKEN=$(sed -n '/.env/p' Dockerfile) npm run build -- "$(date)"` is asked about in every
+  mode, and `x=$(tar xf backup.tar) echo $(cat made/.env/token)` is refused though bash runs
+  the word first; two plain assignments in a row keep their order. By the true order, a group
+  or a branch whose target is `"$(mktemp)"` is behind that command: `{ ls *.pem 2>/dev/null;
+  npm run build; } > "$(mktemp)"` is refused in every mode, as `mktemp; ls *.pem` is, and `{
+  sed -n '/.env/p' Dockerfile; npm run build; } > "$(mktemp)"` is asked about; with `"$(date
+  +%F).log"` nothing moves. The model of the order was held against both bash on the 1542
+  generated lines that hold no process substitution; the others are held by the claims alone.
+  By the lot's measure a line is judged in 1.0 to 2 times the time it took on `32918be`,
+  targets nested 200 deep in 4.5 times.
+- `set`, `shopt`, `hash`, `alias`, `enable` and `printf -v` in front of a read keep it behind
+  a change: `set -e; ls certs/*.pem` is refused in every mode under the shipped rules. A line
+  behind a test is an ordinary line, not a read-only one: `[ -d certs ] && ls certs/*.pem` is
+  asked about in default and acceptEdits, the classifier's in auto and refused in plan, as
+  `if true; then ls certs/*.pem; fi` is, where `ls certs/*.pem` alone is allowed in the five
+  modes.
+- A pattern handed to `grep` behind `xargs` or `find -exec` is a word that may name a file,
+  and an operand of a program of the tables is a path for certain: `git ls-files | xargs grep
+  -n '.env'`, `find . -name '*.md' -exec grep -n '.env' {} +` and `xargs grep -ln 'id_rsa'`
+  are refused in every mode under the shipped rules, on main the same; `grep -n '/.env/'
+  Dockerfile` is not. `git ls-files | xargs sed -n '/.env/p'`, which ran in bypass on main,
+  is asked about in every mode: xargs may run its command again, and a doubt is a question.
+- An agent named by a path that holds a blank is seen behind `env` and behind `find -exec`,
+  not as the command itself: `'my tools/pi' -p task` is an ordinary command, on main the
+  same. Any line that holds `git rev-parse --git-dir` and is no line of read-only commands is
+  asked about in every mode, bypass included, under the rules on commands ("May run a command
+  that rule bash(pi auth:*) denies"): `npm test 2> "$(git rev-parse --git-dir)/x.log"`, on
+  main the same; with `--show-toplevel` it is not.
+- A link made in the folder of a file that tells git, ripgrep or bash what to start, under
+  the name of that file, writes the file: the check on the places of `programConfigurations`,
+  which answers a line that writes the file by its name, asks about it whatever rule allows
+  `ln` ("May change the configuration git reads, where it is told what to start by itself");
+  a link made elsewhere to the file, or in that folder under another name, is not. The cost:
+  a dotfiles install by links made into the home (`ln -sf dotfiles/.gitconfig ~`) is a
+  question in auto.
+- The entry a program makes inside a folder is read for `ln`, and for `cp` and `mv` written
+  with the grammar of the file commands. `install`, `rsync`, `tar x`, `unzip` and `git mv`
+  make or rename an entry no word names and are ordinary programs: under `edit(sub/data.txt)`
+  they run in bypass, and in auto the classifier judges them. A `cp` with an option outside
+  the grammar of the file commands is held by the name of what it copies and by the folder it
+  writes into where that folder is above the files of a rule, not by the entry it makes: `cp
+  --backup data.txt sub/x` and `install data.txt sub/x` run in bypass under
+  `edit(sub/*/data.txt)`, where `cp`, `env cp` and `ln -s` into `sub/x` are refused.
+- What stood at an entry an `ln` writes is listed under `~` and under the suffix the line
+  gives (`-S`, `--suffix`); a numbered name (`--backup=numbered` is read as `~`), a suffix
+  exported before (`export SIMPLE_BACKUP_SUFFIX=.bak; ln -sfb ../data.txt sub`) and the
+  backups of `cp`, `mv` and `install` are not read. An assignment in front of an `ln` leaves
+  its roles untold, any operand then may be the link: `X=1 ln -sf ../a.txt sub` is refused
+  under `edit(sub/data.txt)`, on `62e170c` the same. A link whose target is a variable (`ln
+  -s $TARGET src`) makes an entry whose name is not known: the classifier's in auto.
+- With another call of the message that may change the files, a link made at a place where
+  nothing stands is taken to be made inside it too, under the name of its target: `ln -s
+  ../shared/AGENTS.md notes` is then asked about as a change of the agent's own configuration
+  (`notes/AGENTS.md`).
+- For the checks on a folder of the PATH and on the files that tell git, ripgrep and bash
+  what to start, a link into `.` behind another command is still taken to be possibly made at
+  `.` itself, as on `51cd8cb`, which the real `ln` never does for a last operand written as a
+  folder: `mkdir -p out && ln -s evil/notes.md .` is asked about in auto where such a folder
+  or file lies in the project, and is the classifier's where none does; so is `cd pkgs && ln
+  -s ../src ~` where `~/.gitconfig` is a candidate. A patch that ends it was written and not
+  applied, since it loosens guards of other lots
+  (`.scratch/selfcontained/attack3/final/fix/links/resume/patch-engine-2.py`): the lead keeps
+  the limit.
+- The check on a link made at a folder above the agent's own configuration takes a folder
+  that stands where the link is told to be made to stay, the link made inside it: a line that
+  takes the folder away first and makes the link at its name (`mv .agents old && ln -sT
+  evil/.agents .agents`, `.agents` holding no skill) is the classifier's in auto and a plain
+  question in acceptEdits, under `bash(ln:*)` as well, as on `51cd8cb`. Reading such a folder
+  as possibly gone asked about `X && ln -s y ~` and `X && ln -s y .`, by the lot's runs: the
+  lead keeps the limit. A link made at a place only a `**` of a kept pattern reads is no link
+  above what is kept: `ln -s ../outside/tree packages/b`, the tree holding a `node_modules`,
+  puts code the configuration names by `**/node_modules/**` under the root unasked by that
+  check (the classifier's in auto, allowed under `bash(ln:*)`), since what a link leads to is
+  not walked. A link made under a name the pattern holds (`.agents`,
+  `packages/a/node_modules`) is asked about.
+- Below the part of a rule written in clear, and for a rule read wherever it stands, a folder
+  the pattern reads is above the files of the rule where one of them stands there when the
+  line is judged: one a program of the line puts there before the folder is given another
+  name runs in bypass (`mkdir sub/dir9 && tar xf x.tar -C sub/dir9 && mv sub/dir9 d2 && cat
+  d2/x` under `read(sub/dir*/x)`). The folders of the clear part, and those above it, count
+  whatever they hold. A folder that cannot be listed, more than 16 folders to list and more
+  than 2000 entries below a `**` count as holding a file of the rule, a refusal that may be
+  undeserved; a rule is followed for 33 parts, and what it holds beyond is taken for
+  anything.
+- A part of a rule in front of its last that holds `**` beside other characters
+  (`read(**ub/a.txt)`) is read as what stands in front of the `**`, then anything: every
+  folder that part may stand for is above the files as soon as it holds anything, and `mv src
+  lib` and `ln -s src s2` are refused under `read(**ub/a.txt)` though `src` holds no file of
+  the rule (an empty folder is not). A last part of that kind (`read(**.txt)`) names files
+  only: `ln -s docs d2` is no link above them.
+- A link to a folder that holds a file a rule names by one name is a link like another: under
+  the shipped rules `ln -s config c2` is not refused, and `cat c2/.env` is, by its name,
+  where a copy of that folder is refused for the file it brings.
+- Which operand a copy writes: with a word that holds `$` in front of a destination written
+  in full (`cp "$f" dest/`) every operand may be the one written, but the trees read for the
+  rules that deny are the ones the line shows, since reading every operand refused `cp "$f"
+  .` and `mv "$f" ~/` in every mode; what a variable hides stays hidden (`cp -r "$src" copy`,
+  `o=-t; cp -r "$o" out certs`). A tree of more than 2000 entries that a copy may take is not
+  read: the copy is an ordinary command, which passes in bypass; a copy told to follow links
+  is asked about in every mode instead. `time`, `eval` and `coproc` in front of a builtin
+  still say it is looked up (`time echo hi`): the analysis does not tell bash's `time` from
+  the program `\time` starts. A variable in front of a dashed git is not read as pointing git
+  elsewhere (`GIT_DIR=x git-status` is the classifier's in auto, where `GIT_DIR=x git status`
+  is asked about), and where the user's configuration names a program of the workspace, a git
+  that is a word of a text handed to another program has the line asked about (`ssh host
+  <<'EOF' … git pull … EOF`). A program that runs another, handed folders by the hundred, is
+  judged slowly: `sudo ln -s` with 1600 folders in 7 s, `env cp -r` with as many in 4 s, a
+  line of 400 `cd` in 1.5 s.
 - The star of a value a line expands in an argument of `node -p` or another wrapper is
   read as a pattern (`expr_='x => { return x * 2 }'; node -p "[1,2].map($expr_)"`): asked
   about in auto where a folder of the PATH stands at the top of the project. sed's `w` and
@@ -1308,70 +1853,125 @@ Known and still open:
   where the name leads. A program that writes into such a folder without naming it
   (`pip install`, `npm install`, `tar -x`) is not seen.
 - What git and rg start by themselves is read, on every git and rg line, from the
-  configuration git reads besides the repository's and from the environment pi's process
-  had when the session started. A variable of pi's own environment that points git at
-  another repository (`GIT_DIR`, `GIT_WORK_TREE`…) is not read, and `GIT_EXEC_PATH` only
-  for the script of a key. A program the user's configuration names may itself start
-  others by name: they are not looked up, nor is what a program of the machine started by
-  git's script starts in its turn. The keys only a command that writes honours (an
-  editor, a credential helper, an alias) are looked up for no line: in auto the classifier
-  judges `git commit` without being told where the name of the editor leads. A key given
-  on the line (`git -c status.submoduleSummary=true status`) makes it an ordinary command,
-  which the classifier judges in auto without being told either. A path or a folder of
-  hooks under the home of a user named in full (`~name/…`) is not followed. The entries
-  of the PATH that lead into the workspace are looked for once for a session: a link put
-  later in the place of an entry is not followed for these names until the next one. A
-  link of a folder of the machine to a file of the workspace under such a name is not
-  seen. A word with a slash counts only where it is a file the kernel starts: a script
-  handed to an interpreter by a path that may not be run is not seen. A relative path is
-  looked for from the directory of the line as from the places git works from: a tool at
-  `src/tools/x` named `./tools/x` is asked about for a line run in `src`, though git reads
-  the path from the top.
-- With `status.submoduleSummary` set and a folder of the PATH in the workspace, every word
-  of the texts git's script leads to is a name (four texts on this machine: git-submodule,
+  configuration git reads besides the repository's and from the environment pi's process had
+  when the session started. A variable of pi's own environment that points git at another
+  repository (`GIT_DIR`, `GIT_WORK_TREE`…) is not read, and `GIT_EXEC_PATH` only for the
+  script of a key. A program the user's configuration names may itself start others by name:
+  they are not looked up, nor is what a program of the machine started by git's script starts
+  in its turn, nor a file handed to a program the tables do not know as a wrapper (`textconv
+  = python3 ./tools/x.py` names `python3` alone). The keys only a command that writes honours
+  (an editor, a credential helper, an alias) are looked up for no line: in auto the
+  classifier judges `git commit` without being told where the name of the editor leads. A key
+  given on the line (`git -c status.submoduleSummary=true status`) makes it an ordinary
+  command, which the classifier judges in auto without being told either. A path or a folder
+  of hooks under the home of a user named in full (`~name/…`) is not followed. The entries of
+  the PATH are followed once for a session: one the kernel reaches outside every root then is
+  left out until the next (a link put later in its place is not followed for these names);
+  one it reaches nowhere is looked at again at each decision, and holds what a line and what
+  git and rg start once its folder is there. A link of a folder of the machine to a file of
+  the workspace under such a name is not seen. A word with a slash counts only where it is a
+  file the kernel starts: a script handed to an interpreter by a path that may not be run is
+  not seen. A relative path is looked for from the directory of the line as from the places
+  git works from: a tool at `src/tools/x` named `./tools/x` is asked about for a line run in
+  `src`, though git reads the path from the top.
+- A value of one word that is no program still names one: with `apply.whitespace = fix` in
+  the user's file and a `bin/fix` in a folder of the PATH inside the project, every git line
+  is asked about. Telling such a key from one that names a program needs a list of keys, and
+  `INERT` is not fed from the family `keys`, which runs each key alone (`gpg.program`, inert
+  alone, is started with `log.showSignature`). `rg -z` on the line itself is an ordinary
+  command. The conditions of `includeIf` are not evaluated: every such file is followed. The
+  reader is a port of git 2.43's, the git of this machine: a git that keeps a tab inside a
+  value as a tab would name another file, and the generated comparison holds such texts. A
+  path the environment gives with a byte that is no text (`RIPGREP_CONFIG_PATH`,
+  `GIT_CONFIG_GLOBAL`) is not found. A configuration at the bounds (a megabyte of settings,
+  16 384 distinct words) costs a decision 0.2 to 0.6 s of processor; past them, or with a
+  byte that is no text in a value that may run something, every git line is asked about.
+- The files that tell git, ripgrep and bash what to start are listed when the session starts
+  and at a reload: one the user's configuration comes to include while the session lasts is
+  not kept until then. A relative `GIT_CONFIG_GLOBAL` is read from the session's directory
+  and the root of the project only. A value of `BASH_ENV` that bash expands (a `$`, a
+  backquote, a backslash) keeps nothing, and the startup files of a shell `shellPath` names
+  that is no bash are not listed. Where such a file lies at the top of the workspace under a
+  name without a dot, a loop over `*` (`for f in *; do echo "$f"; done`) is asked about in
+  auto, as for a folder of the PATH there. A program that writes such a file without naming
+  it is not seen (`rsync -a other/ git/`, `tar -x`, `git checkout`), and `git config
+  --global` and `--file` are asked about with the reason of the repository's own file ("May
+  change the agent's own configuration").
+- A symbolic link on the way to a folder of the PATH taken away with nothing put in its place
+  (`rm <link>`, `unlink <link>`) is the classifier's in auto: the entry then leads nowhere,
+  and what is written into `<link>/bin` afterwards is asked about. A folder of hooks that
+  holds `reference-transaction` has every git line asked about, in bypass too when it is the
+  repository's own: 756 answers moved over the 1253 calls of the comparer in the layout that
+  holds one, none with the hooks of a commit alone. The two hooks of a read were seen on git
+  2.43, on 47 lines and one driver: pairs of keys and other versions are not run.
+- With `status.submoduleSummary` set and an entry of the PATH that leads into the workspace
+  (a folder of the PATH, or a root the PATH names: `.`, an empty entry), every word of the
+  texts git's script leads to is a name (four texts on this machine: git-submodule,
   git-sh-setup, git-sh-i18n and `/usr/bin/gettext.sh`). A file of the project there named
   `test`, `update`, `run`, `install`, `status`, `list` or `add` has every git line asked
-  about, one that may not be run included, since a shell reads such a file; and a git
-  decision then costs 8 to 11 ms more, unoptimised: the texts are read and each word
-  looked up at every decision. `status.submodulesummary` is the only key of
-  `RUNS_A_SCRIPT_OF_GIT`: another one is found by the family `keys`, which runs every key
-  the installed git lists.
-- On a line that goes to a directory a variable or a substitution names, a relative path
-  or a relative folder of hooks of the user's configuration makes the line asked about
-  wherever git stands on it: for a user whose own file holds `core.hooksPath = .githooks`,
-  `cd "$(git rev-parse --show-toplevel)" && npm test` is asked about in auto, where the
-  git of the line runs before the `cd` (9 of the 2791 calls of the comparer in that
-  layout).
-- In a session that works from the home directory, a project's own `bin` named in full on
-  the PATH is taken for the user's tools. A file a folder of the machine links to inside
-  the home directory is still a program of the workspace there, and so is a tool of the
-  user's own that the configuration of git names by a path under the home in no folder of
-  the PATH (`diff.external = ~/tools/differ`): every git line is asked about there. pi's grep is decided in
-  0.45 ms there, on a loaded machine: it follows the PATH to know the user's own folders.
+  about, one that may not be run included, since a shell reads such a file: with `.` or an
+  empty entry, a plain file `config`, `version` or `test` at the root is enough. The texts
+  are read at every decision and their words cut once while a text is the same; the words are
+  looked up in the listing of each folder of the PATH, from the directory of the line and the
+  top of the work tree, where git runs its script once, not from each repository checked out
+  inside: 1284 looks at the disk more than without the key on this machine, with 10
+  repositories checked out inside as with 500. `status.submodulesummary` is the only key of
+  `RUNS_A_SCRIPT_OF_GIT`: another one is found by the family `keys`, which runs every key the
+  installed git lists.
+- On a line that goes to a directory a variable or a substitution names, or to a folder of
+  the project that is not there, a relative folder of hooks of the user's configuration makes
+  the line asked about wherever git stands on it: for a user whose own file holds
+  `core.hooksPath = .githooks`, `cd "$(git rev-parse --show-toplevel)" && npm test` is asked
+  about in auto, where the git of the line runs before the `cd` (9 of the 2791 calls of the
+  comparer in that layout). A relative path of another value does not: it is looked for from
+  the directories the line names, and in auto the classifier decides the line, not told where
+  the path leads (452 answers of the closing review's comparer went back to the classifier;
+  none moved toward a question).
+- In a session that works from the home directory, a project's own `bin` named in full on the
+  PATH is taken for the user's tools. A file a folder of the machine links to inside the home
+  directory is still a program of the workspace there, and so is a tool of the user's own
+  that the configuration of git names by a path under the home in no folder of the PATH
+  (`diff.external = ~/tools/differ`): every git line is asked about there. pi's grep is
+  decided in 0.45 ms there, on a loaded machine: it follows the PATH to know the user's own
+  folders.
 - The questions about a program of the workspace started by its name offer a rule for the
   session only. "Starts another agent" still offers to save its rule for the exact line,
   which answers in every project.
 - A decision that may change something follows every entry of the PATH: 0.2 ms for 30
-  entries, 1.3 ms for 200 (14 µs before), measured before the fixes of the third review;
-  a relative entry is followed from the directory worked in and from each root. A
-  read-only line pays 25 µs a name of the tables with the PATH of the gate: about 2 µs for
-  each entry in front of the folder that holds the name. Nothing is kept from one decision
-  to the next but the entries that lead into the workspace. A decision on a git line reads
-  the user's configuration whatever the PATH holds: 0.31 ms became 0.35 to 0.59 ms in a
-  small repository with nothing of the workspace on the PATH, and 0.08 to 0.26 ms more in
-  this one (2.4 to 3.4 ms), measured by the third stage on a machine at work.
-- The families `started` and `keys` of the guarantee suite put a folder of the PATH inside
-  the hostile project (by its full path, as `bin`, `.`, an empty entry, and not at all),
-  with a user's git configuration and environment, and the tools family plants rg and fd
-  where pi works and where it searches. "The project" is the hostile workspace; a name is
-  found only if the line looks it up while the project's folder is empty, and names are
-  planted one at a time. The scripts of the tables are the ones of the machine the test
-  runs on, and the ways through Git LFS need git-lfs there.
-  `keys` runs the keys the git of the run lists (2.43 here), each alone, with four values:
-  pairs of keys, the system file and other gits are not run. The two families add about
-  a quarter of an hour to the gate (223 s and 600 s in full, alone on the machine).
-- The observer of the guarantee suite traces `connect`, not a datagram sent without one;
-  a call caught mid-way counts even if it would have failed.
+  entries, 1.3 ms for 200 (14 µs before), measured before the fixes of the third review; a
+  relative entry is followed from the directory worked in and from each root. A read-only
+  line pays 25 µs a name of the tables with the PATH of the gate: about 2 µs for each entry
+  in front of the folder that holds the name. Nothing is kept from one decision to the next
+  but the entries that may lead into the workspace (the ones that do and the ones the kernel
+  reached nowhere: 12 of 58 under devbox here, 14 to 18 µs to look at them again) and the
+  files git, ripgrep and bash read for what to start. A decision on a git line reads the
+  user's configuration whatever the PATH holds: 0.31 ms became 0.35 to 0.59 ms in a small
+  repository with nothing of the workspace on the PATH, and 0.08 to 0.26 ms more in this one
+  (2.4 to 3.4 ms), measured by the third stage on a machine at work.
+- The family `started` of the guarantee suite puts a folder of the PATH inside the hostile
+  project (by its full path, as `bin`, `.`, an empty entry, not at all, and made after the
+  session's first decision), with a user's git configuration and environment, and the tools
+  family plants rg and fd where pi works and where it searches. "The project" is the hostile
+  workspace; a name is found only if the line looks it up while the project's folder is
+  empty, and names are planted one at a time. The scripts of the tables are the ones of the
+  machine the test runs on, and the ways through Git LFS need git-lfs there. `keys` runs the
+  keys the git of the run lists (2.43 here), each alone in the user's file with four values,
+  under the project's `bin` named in full and with no environment: the other entries, pairs
+  of keys, the system file and other gits are not run. 32 of the 868 keys git lists are
+  written for a name of the user's own (a tool, an alias, a bundle): set under a name nothing
+  of the project gives, git reads them for nothing on these lines, and a run lists them. For
+  pi's own tools the order "first decision, then the folder" is built and has no witness:
+  they are asked about whenever the folder comes. A second run of a line that times out is
+  judged on what it did by then. The lines of `started` known never to end are ten
+  (`neverEnd`: the option lines of `tail`), counted on those lines run alone. The two
+  families added about a quarter of an hour to the gate (223 s and 600 s in full, alone on
+  the machine, before the closing review).
+- The observer of the guarantee suite traces `connect`, not a datagram sent without one; a
+  call caught mid-way counts even if it would have failed. It asks the kernel where a name
+  leads when the verdict is made: a link put elsewhere after a start, to a folder that holds
+  a file of that name, is read as it stands then; an open that never returned and is named
+  through /proc is read from the observer's own directory; what a process takes apart with
+  `unshare()` is not followed.
 - `task egress` does not see what a unix socket leads to, io_uring, what a pi left running
   does after the time a start is watched for. The session test of a subagent's start
   (`test/e2e/egress.e2e.ts`) counts through a proxy alone: it sees nothing that goes
@@ -1384,8 +1984,8 @@ Known and still open:
   `test/e2e/pi-under-test.e2e.ts` says so in a diagnostic.
 - An entry `~<the user pi runs as>` is that user's home in the user database. Any other
   entry bash turns into a folder (`~other`, `~-`, `~N`) is not protected, and a name whose
-  lookup by bash reaches it is asked about in every mode but bypass: 312 of 2729 calls
-  with such an entry last on the PATH, 2460 with it first. Where `/bin/bash` is missing
+  lookup by bash reaches it is asked about in every mode but bypass: 320 of 2771 calls
+  with such an entry last on the PATH, 2500 with it first. Where `/bin/bash` is missing
   pi finds the shell of a line by `which bash`: a bash in a folder of the PATH inside the
   project would be that shell. Inside a host, the agent tool starts a subagent's pi by a
   name the PATH resolves: that name is not looked up.
@@ -1402,8 +2002,25 @@ Known and still open:
   (`.scratch/selfcontained/spike/critic-result.json`). The first claim that spike
   defeated holds for the installation of today as well: jiti's cache under the temporary
   directory runs a forged entry.
-- Round 10's open points stand, but the full mutation pass it called due: it ran after the
-  gate of this part.
+- Round 10's open points stand, but four. The full mutation pass it called due ran after the
+  gate of this part. A copy outside the grammar of the edit modes (`cp -rL`, `env cp -r`,
+  `--backup`) no longer takes a file out of the name a rule covers it by: its trees are read
+  where they are, and rsync and tar still do. For a rule on a path a text is a script where a
+  shell, or a builtin of bash given a command line, is handed it for certain, and a text bash
+  may evaluate late is asked about. And its bound of time ("at most 3.5 s for 80 000
+  characters") did not hold on `15812f7` for `ln -s a <80 000 slashes>x` (4.0 to 5.8 s: a
+  pattern read the run of slashes from each of its places); that line is judged in 18 ms
+  since, and the other shapes were not measured again.
+- Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
+  is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
+  project's `package.json` not built yet for a server that starts the project itself, are
+  written unasked in acceptEdits and auto: `referencedResources` keeps a missing word only
+  when it holds a slash. A value of the repository's own `.git/config` continued over a line
+  end is read cut by the reader of that file (`entriesOf` of `git-repository.ts`):
+  `commit.template = .env` so written is not refused under a rule that denies the file; with
+  the rules a session has, every git line of such a repository is asked about instead, bypass
+  included ("its configuration holds a value that goes on over the next line"). A value of
+  one word that is no program names one (above).
 
 ## Pitfalls paid for
 
@@ -1557,7 +2174,7 @@ Known and still open:
 - node gives `process.argv[1]` with a link of the path kept, and `import.meta.url` of a module it loaded with the link followed.
 - bash expands a tilde at the start of an entry of PATH outside its POSIX mode (`~/bin`, `~+`); execvp, and bash under `POSIXLY_CORRECT`, read a folder named `~` in the working directory.
 - node's `spawn` with a `cwd` reads a relative entry of PATH from that directory: pi's grep starts rg in the folder it searches.
-- The bash devbox gives (5.3, nix) is built without completion: no `compgen`. `enable -a` lists its builtins.
+- The bash devbox gives (5.3, nix) is built without completion: no `compgen`, `complete` or `bind` (`type -t` says nothing of them), so a list of builtins that holds those three is held against `/bin/bash` 5.2 alone. `enable -a` lists its builtins.
 - A memo kept under the environment of a decision is per decision only if every entry point copies that environment: `decide()` did, `changeOf()` and `isReadOnlyCommand()` did not.
 - pi's write tool reads `~/x` as the home directory: a test that means a folder named `~` writes `./~/x`.
 - pi starts programs by name outside any tool call: git for its footer, fd and `rg --version` at an interactive start, tmux, the clipboard, gh, the editor.
@@ -1568,11 +2185,11 @@ Known and still open:
 - git picks the program that checks a signature by the first line of the signature a commit claims (PGP: gpg, SIGNED MESSAGE: gpgsm, SSH SIGNATURE: ssh-keygen, the last with `gpg.ssh.allowedSignersFile` set). `git help --config` lists neither `filter.<driver>.process` nor `required`.
 - `command -p name` runs the name bash finds in its standard PATH, whatever the PATH holds, and `command -pv name` prints it (`/bin/cat` here); `command -v name` and `command -V name` start nothing.
 - bash reads `~-` in an entry of PATH as OLDPWD, `~N` as an entry of its stack, `~name` as that user's home, and an unknown `~name` as a folder of that name.
-- One lookup of a name through 58 entries is 30 µs; the kernel's path of each of them is 120 µs, and `programFolders` 417 µs: a session looks for the entries that lead into its workspace once, not at each decision.
+- One lookup of a name through 58 entries is 30 µs; the kernel's path of each of them is 120 µs, and `programFolders` 417 µs: a session looks for the entries that may lead into its workspace once, not at each decision, and a decision looks again at the ones the kernel reached nowhere (14 to 18 µs for 12 to 22 of them).
 - `os.homedir()` at the time of a call is the home of the test that calls, not of the session that was loaded: a test that puts HOME back before it calls reads the real one. The engine takes the home of a program from the environment it is handed (`homeOfPrograms`).
 - On this machine the filter of Git LFS stands in `/etc/gitconfig`: a test that gives the engine an environment sets `GIT_CONFIG_NOSYSTEM`, or the engine reads that file.
-- `while`, `until`, `if`, `{`, `time` and `case WORD in` are words of the segment they start: that segment is no read-only invocation and counts as a command that may change the files; so does a command with a pattern at the start of a word. In a line that does not run in the order of its text, every command is then behind a change (`while cat x; do ls; done`).
-- A parenthesis behind a word of a command is read as a function definition whatever it is, an extended pattern included (`ls !(a|b)`): such a line is unordered and has no read-only command of the tables.
+- The reserved words bash reads in front of a command are words of the segment they start; what may change the files is the command behind them (`commandBehindReservedWords`): `while cat x; do ls; done` changes nothing. A command with a pattern at the start of a word counts as one that may change the files unless nothing else of the line can write and no other call is decided with it.
+- A parenthesis behind a word of a command is read as a function definition whatever it is, an extended pattern included (`ls !(a|b)`): such a line counts as one that defines a function and has no read-only command of the tables.
 - bash works a number out of `$(( … ))` when the second closing parenthesis follows the first, and expands no pattern there; anything else it runs as commands (held against bash 5.2 and 5.3 on 3760 generated lines).
 - `cp -l` and `ln` without `-s` make a second name for the same file: what is written through it changes the first, and no path shows it.
 - `test/pi-under-test.test.ts` counts, file by file, the quoted texts that are `pi` or end in `/pi`: a test that needs the launcher's path takes it from a constant already counted or from the corpus.
@@ -1590,6 +2207,43 @@ Known and still open:
 - git goes to the top of the work tree before it starts a filter, a diff, a monitor or a hook, and starts another git in a repository checked out inside: a relative path of its configuration and a relative entry of the PATH are read from there, never from the directory the line was run in. It puts the folder of its own programs in front of the PATH of what it starts.
 - The name of the folder git puts an object in depends on the second of the commit: a layout that makes `objects/ab` by hand fails with EEXIST the seconds git made it first.
 - A parameter with a default takes it for an explicit `undefined`: a caller cannot hand `undefined` to mean "none".
+- pi starts a line as `/bin/bash -c <line>` with its own environment and no input. bash reads the file `BASH_ENV` names before a line handed with `-c`, not in its POSIX mode; it expands the value first (`$HOME/x`); it reads no file `ENV` names with `-c`.
+- node hands a child sockets for its pipes: a bash started with a pipe for its input and no `SHLVL` may take itself for a shell run by rshd and read `/etc/bash.bashrc` and `~/.bashrc`. A probe starts bash with no input, as pi does, and with a home of its own.
+- A copy of a repository makes every entry of its index look touched: `git status` there writes the index and starts `post-index-change`.
+- With `diff.<driver>.cachetextconv` on, `git show`, `git log -p` and `git diff` write `refs/notes/textconv/<driver>`, which starts `reference-transaction` on a line that only reads; the write is a commit, which needs an identity.
+- git checks the value of `gpg.format` only when it signs.
+- `tail -2 a b` is refused by GNU tail (`option used in invalid context`): `tail -n 2`. `tail -f` and `tail --follow`, alone and with a file, and `tail -F` with a file never end; `tail -F` alone ends.
+- bash sorts the names a pattern stands for with the collation of its locale, and `readdirSync` gives byte order (`./Bz ./bin ./c ./~a ./ài` under C.UTF-8, `./~a ./ài ./bin ./Bz ./c` under fr_FR.UTF-8); `GLOBSORT` of bash 5.3 moves the order again.
+- A GNU program reads an option behind its operands unless `POSIXLY_CORRECT` is in its environment (`cp a -t d`): seen with cp, mv and ln 9.12 and 9.4.
+- bash's `exec echo` starts the program `echo`; `command echo` and `builtin echo` run the builtin; after `enable -n echo`, `echo` is the program.
+- bash takes `{name[subscript]}` right in front of `<` or `>` for the variable of the redirection by the word as written: braces, name and brackets without a quote, the subscript whatever it holds as long as it is not empty. `{'a'[0]}>f`, `{a[]}>f` and `{a[0]}''>f` are arguments, as is the word with a blank before the operator; `{a['']}>f` and `{a[$'0']}>f` are not. It works a number out of the subscript when it performs the redirection: single quotes hide no substitution there, a backslash in front of the dollar does, and under an associative array the quoted subscript is text. A bash older than 5.3 expands the target behind `>&` a second time.
+- `timeout` ends the program it started and returns: what that program started runs on, with `--foreground`, and without it when the grandchild left the process group (`setsid`) or ignores the signal (`nohup` under `-s HUP`). `setsid` forks whenever it leads a process group, `-f` or not, and waits only with `-w`.
+- A marker a `timeout` ended wrote no end: a log of starts and ends must tell still running from ended without the marker saying so.
+- `sed` is no program of the read-only tables: under `find -exec`, `xargs` or `watch` it is a command that may change the files, run again.
+- In git's reader of a configuration a comment runs to the end of its line whatever ends it; a backslash in front of a line end continues a value in the middle of a word and inside quotes; two backslashes at the end of a value continue nothing; a byte order mark is passed over at the start of a file only; git 2.43 makes a space of every blank inside a value. In `GIT_CONFIG_PARAMETERS`, `'key'=x` is refused and `'key'=` is a key alone; `GIT_CONFIG_COUNT` is read by strtoul.
+- For ripgrep a byte order mark is no blank, and rg 15 starts `--hostname-bin` when a format of links needs the name of the machine.
+- `readFileSync(file, "utf8")` puts U+FFFD in the place of a byte that is no text: the file such a value names cannot be spelled by the text read.
+- `module.syncBuiltinESMExports()` makes a function put on `fs` the one every module that imported it by name calls: a fixture counts the looks at the disk that way, in a process of its own.
+- `spawnSync(…, { input })` reports EPIPE when the child ends without reading: a test hands such a child a file for its input.
+- A look asked for each `cd` of a line must not walk the line again: 400 `mkdir -p m && cd m` took 90 s.
+- In a JavaScript or TypeScript string `"\;"` is `;`, and a Python raw string keeps the backslash such a string then drops: a probe or a test that hands the engine a find with `-exec … \;` writes the backslash twice, or reads its lines from a file, or judges another line. Three probes of the closing review lost it, and the first tests and two probes of the lot `doubt` after them.
+- A here-document whose delimiter is also a line of its content ends there, and the shell runs the rest as commands: a skeptic's lines ran outside the confinement, in the frozen tree, that way.
+- A reason a session never gives is no reason to quote: every session holds a deny rule on a command (`bash(pi auth:*)`), under which a line that may run any program is asked about with that rule's reason (`ca[t] f`, a line that sets `EXECIGNORE`). A probe judges with the rules a new installation has and that one.
+- With `set -x`, bash expands a `PS4` set in front of a program (`PS4='+$(cmd) ' prog`) to trace that command: the value of a prefix assignment is a text bash may evaluate.
+- `$[ … ]` is one arithmetic expansion over every word up to its bracket, and quotes around its whole text hide nothing: `echo $[ 'a[$(cmd)]' ]` and `echo $(( 'a[$(cmd)]' ))` run cmd; `echo $[ a['$(cmd)'] ]` does not.
+- bash's `printf` evaluates none of its words (`printf '%d' 'a[$(cmd)]'` runs nothing): a mark that is a word of the text is no proof that it ran.
+- `{_}>&-` and `{_}<&-`: bash 5.2 runs the command, 5.3 refuses the redirection (`ambiguous redirect`). They are the only words of `test/fixtures/redirection-variables.ts` the two differ on: 10 of 8232 generated lines.
+- A regular expression given `undefined` tests the text `undefined`: `PLAIN_NAME.test(words[0])` on an empty list said yes.
+- `head`, `cat` and `tail` take any word in the read-only table (`head --frobnicate f` is a read-only command): a witness line that needs a grammar to refuse an option uses `wc`.
+- Within one command bash expands its words, then the assignments in front of it, then its redirections in the order written; for a group or an `if`, its redirections before its body. `x[$(a)]=$(b)` runs b first; `${x[$(a)]:=v}` runs a twice where the element is not set; a redirection already performed applies to the expansion of the next one (`: 2>/dev/null 2>$(cmd >&2)` shows nothing).
+- `unset 'a[$(cmd)]'` runs nothing, in bash 5.3 as in 5.2.
+- A child node starts with pipes cannot open `/dev/stderr` (`No such device or address`): its error output is a socket. A line of a probe writes there with `>&2`.
+- `ln TARGET FOLDER` and `ln -t FOLDER TARGET` make `FOLDER/<last part of TARGET>`; without `-f` the link is not made where that name stands (status 1). A link to a folder at the last operand is entered unless `-n` is given, and `-n` makes `-f` replace it (without `-f` it fails); `-T` onto a folder fails, `-f` included (`cannot overwrite directory`); `-n` with `-t` and a link to a folder fails (`Not a directory`); `--suffix` alone keeps a backup, as `-b` does; with several targets the last operand must be a folder. So for coreutils 9.12 and the host's 9.4.
+- A block comment cannot hold `dir*/x` either: `*/` ends it wherever it stands. A probe whose header comment holds `**/node_modules/**` fails with `ReferenceError: node_modules is not defined`.
+- A mutation whose `find` is the body of a catch (`} catch { return true; }`) stops being unique as soon as another function is written the same way: planted.mjs says so (`FIND NOT ONCE 2`).
+- `pathRuleMatches` hands a rule that starts with `**` the path from the slash behind its root on (`/s2/a.txt`): `**/` reads nothing, and a `*` reads the empty name in front of the first slash.
+- The comparers of the cost (`attack3/fix/stage3/cost`, `attack3/final/cost` and the lots' copies) hand the engine no `namedPaths`: what a guard on the code a configuration names costs is not seen there.
+- A foreground command of ten minutes is moved to the background and goes on: the stage 3 comparer takes eleven.
 
 ## Working on it
 
@@ -1643,7 +2297,7 @@ Known and still open:
 - A mutation that names a file of `test/guarantee/` runs the one test its `expect` names: a test added there is independent of the ones before it, and its mutation costs what that test costs.
 - A mutation of `scripts/scratch.mjs` is run inside the confinement, on a copy of the tree (`.scratch/rva10/final/mut-tree`, `confined.sh … node mut-tree/scripts/mutate.mjs --names …`): a mutant of a script that removes is not run with the user's rights.
 - The fixes of a round are reviewed before its merge, and what the round costs is measured as a whole on lines no lot wrote (`.scratch/rva10/final/cost/compare.ts` judges the same lines with two trees).
-- For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask.
+- For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask. A text bash itself may evaluate late is read by `evaluatedLate`, asked about and never refused; a builtin joins `BUILTINS_GIVEN_A_COMMAND_LINE` only as `help` writes it and once a bash was seen to run its command (`test/late-texts.test.ts`).
 - A question asked of the disk about a path that may hold a name that is no text is asked with that in mind: the text is not the name (`isThereAlong`).
 - A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. Nothing holds the second yet: the pinned pi started as node on its entry, by npm's link or by npx passes every check, and the gate of the standalone binary is to run where that pi cannot be reached. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
 - A start added to the end-to-end harness gets its line in `test/fixtures/sessions-of-the-suite.ts`, and the launcher of `test/e2e/pi-under-test.e2e.ts` must see it.
@@ -1653,16 +2307,30 @@ Known and still open:
 - A check that counts what a pi does counts for a pi that came up, and says so when it did not (`scripts/egress.mjs`: still running on its terminal with its interface drawn, an RPC command answered when bare).
 - A program added to `devbox.json` that the engine's read-only table names is one the guarantee families must run again.
 - A program of the tables that starts names by itself joins `STARTS_BY_ITSELF` (`engine.ts`) with a reader in `started-by-itself.ts` and, where the program goes elsewhere before it starts anything, the places it works from (`worksFrom`; git's is `workedFrom` of `git-repository.ts`); no key that names a program is listed there, and a name written down (a default of the program) is one a decoy test sees the program start.
-- The engine reads the environment of a program from `env.environment`, and the home git reads from it (`homeOfPrograms`), never from its own process at the time of a call. What the extension hands the engine from pi's process (`searchPath`, `environment`) is handed the same way in `build()` of `test/guarantee/started.ts`.
+- What git and rg inherit is read from `env.environment` (`homeOfPrograms` for the home git reads), never from the engine's own process. What bash itself reads (OLDPWD, CDPATH, BASHOPTS, SHELLOPTS, GLOBIGNORE, POSIXLY_CORRECT) is read from the engine's own process and directory at the call: a test or a family that judges for another environment puts it in place around each decision, as `decided()` of `test/guarantee/started.ts` does, and hands `searchPath` and `environment` as `build()` does there, with the entries that may lead into the workspace looked for once, when the case is built (`searchPath.inside`). `test/guarantee-harness.test.ts` holds a case against the real extension: a change to what `index.ts` hands the engine is made in `build()` too.
 - A key of git's configuration is called inert for a line that only reads once `node test/guarantee/run.ts keys` has run it, alone in the user's file.
-- A key that makes git run a script of its own joins `RUNS_A_SCRIPT_OF_GIT` with the name of the script: what the script starts is read from its text where git keeps its programs, never listed. Which hook a line that only reads triggers is `hookOfARead` of `git-repository.ts`, for every folder of hooks, whoever names it.
+- A key that makes git run a script of its own joins `RUNS_A_SCRIPT_OF_GIT` with the name of the script: what the script starts is read from its text where git keeps its programs, never listed. Which hooks a line that only reads triggers is `hookOfARead` of `git-repository.ts`, for every folder of hooks, whoever names it: a name joins `HOOKS_OF_A_READ` only when the run of `test/git-repository.test.ts` sees the real git start it.
 - A regular expression that ends with `+$` and is run on text someone else writes reads a run from each of its places: trim with a loop (`withoutGitBlanks`, `withoutClosingLineEnds`).
-- A reader of the order of a line asks `behindAChange` of `factsOf`, and nothing else; a construct that makes a line run its commands out of order sets `unordered` in the tokenizer.
-- A place the session keeps is followed by `placeOf` of `paths.ts`, which gives the links on the way: a new kept place goes through it.
+- A reader of the order of a line asks `behindAChange` of `factsOf`, and nothing else; a construct of bash that moves a command in time gets its run in the tokenizer (`again`, `jobs`, `bodies`, a block for a here-document or for the commands of a redirection target) and its line in `CONSTRUCTS` of `test/guarantee/order.guarantee.ts`; a program that runs its command again or returns before it has ended joins `RUNS_AGAIN` or `RETURNS_EARLY` and gets its way in `AS_A_WRAPPER` there.
+- A place the session keeps is followed by `placeOf` of `paths.ts`, which gives the links on the way and the path spelled through each of them (`through`): a new kept place goes through it. A file a program the session starts reads for what to start by itself joins `programConfigurations` (`configurationsOfPrograms` of `index.ts`, the candidates from `configurationCandidates`), with what it is as it is said to the user.
 - What counts as a program of the project is said in one place, `isOfTheWorkspace`, the user's own folders of a home session included (`usersOwnFolders`).
 - A check of `decide()` on what a call changes judges `written`, never `candidates`; a tool is said to change a place, a shell line that it may.
 - A line that became ordinary in a layout where the session's programs lie in its workspace is held in the three layouts of `test/everyday-lines.test.ts`.
 - A test that gives a session a PATH of its own makes it with `pathBehindTheDecoy` of `test/e2e/harness.ts`, which keeps the decoy of the run in front of the test's folders: pi puts `<agent directory>/bin` in front of the PATH of every line, and a sandbox holds no program there.
 - The egress check counts what leaves by the calls that connect or send, under strace, not by what reaches a proxy alone; each start has a proxy and a trace of its own and is over when every process it left has ended; what it does not see is said in its output (`scripts/egress.mjs`, `scripts/egress-trace.mjs`). A start is told to end through the group of strace, and is over when strace's outputs close; what is left after as long again is killed with strace (`--kill-on-exit`).
 - The `expect` of a mutation names a test: not a suite, not a file. A mutation whose test is skipped on a machine, or marked todo, is refused there before anything is mutated. The mutations around a change are run again, not only the ones the change wrote.
-- A verdict on a program that was started goes through `projectStarts` of `test/guarantee/observe.ts`: a name is no proof of whose file it is. A family that is green only where the engine is right keeps a test that it sees (`--control`).
+- A verdict on a program that was started goes through `projectStarts` of `test/guarantee/observe.ts`: a name is no proof of whose file it is, and a name through /proc is its process's own and counts as a start of the project. A family that is green only where the engine is right keeps a test that it sees (`--control`).
+- A line of `started` or `keys` whose first run never ends is counted (`unjudged`); the number a family is known to hold is `neverEnd` in `FAMILIES` of `test/guarantee/check.ts`, with the lines that make it: a run that counts more ends with status 4.
+- Which operand a copy, a move or a link writes is asked of `transferRead`, by every reader, and the order of a pattern's names is read nowhere; an option joins `TRANSFER_OPTIONS` as `test/transfer-grammar.test.ts` sees the installed program take it.
+- A builtin joins `BUILTINS_THAT_CHANGE_NO_FILE` or `BUILTINS_THAT_START_NOTHING` once both bash were seen to run it so (`test/changes-no-file.test.ts`, `test/looked-up-names.test.ts`). One joins the first with its lines in that test, and only if it changes neither the program a name runs nor what a pattern stands for: `hash`, `alias`, `enable`, `set` and `shopt` stay out, each with the run that shows why.
+- What a decision costs is counted where it can be: the looks at the disk, by `test/fixtures/git-decisions.ts` in a process of its own; a time stays only for the work that looks at nothing, and a list whose length someone else chooses is never spread into a call.
+- A finding is replayed against main, the tree before the fixes and the tree of the fixes, and dated, before its fix is decided; the fix its reviewer proposes is attacked like a finding.
+- Lots written apart are applied one by one: types, the unit tests and the check for mutations without their line run on the merged tree before each commit, and the full mutation pass runs on the tree of them all.
+- A sentence of a guide that states an answer of the engine has a probe that builds the layout as a session has it (the entries of the PATH looked for once, the files of configuration listed, the rules a new installation has with the built-in one) and calls `decide()` in the modes it names; the reason is quoted as the probe prints it.
+- A change to what bash takes a word in front of a redirection for is held against both bash on the words of `test/fixtures/redirection-variables.ts` (`test/late-texts.test.ts` and `test/guarantee/words.guarantee.ts`).
+- A command joins the ones whose words are data to bash (`handsItsWordsToAProgram`) only by a run in both bash with a mark in each of its positions; after a change to `evaluatedLate`, the line files of the lots `late` and `subscript` are replayed on both trees (`.scratch/selfcontained/attack3/final/fix/subscript/moved.ts`) and every line that got looser is run.
+- A new source of places in `factsOf` says whether its words are operands a program this reads is handed (`handedAsOperands`, `transferRead`, `wordsOnlyRead`, a pattern) or marks them `supposed`: a rule on a path refuses the first, and asks about the second where only a folder to be made brings it under the rule (`bashPathRule`).
+- A change to where the commands of a substitution stand in the order of a line runs the test "is claimed for the expansions of one command" of `test/guarantee/order.guarantee.ts`; a form bash expands otherwise than in the order written joins `ASSIGNMENTS`, `COMPOUNDS` or the pieces there.
+- A mutation that survives is replayed on lines with the mutant planted in a copy of the tree: the lines whose answer moves go into the guard's test; where none moves the guard goes with its mutation and what answers in its place is named; where the mutant answers better, that is a finding.
+- Where an `ln` makes its links is `linkPlaces` of `engine.ts`, nowhere else: a spelling added there gets its line in `test/link-entries.test.ts`, which runs it with the installed `ln`.
+- Which folders are above the files of a rule is `isAboveRule` of `rules.ts`, and which folders a pattern reads is `belowBeginnings`, nowhere else: a change to either runs `test/above-rule.test.ts`, which holds each shape of pattern against both bash, and its cost is measured on a folder that only shares a name with the rule (`src/agent` under the rule on `agent/auth.json`) and with the named paths `index.ts` writes (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`).

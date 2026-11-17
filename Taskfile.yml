@@ -56,7 +56,7 @@ tasks:
       - node scripts/scratch.mjs node --test "test/guarantee/*.guarantee.ts"
 
   guarantee:
-    desc: The guarantee tests at full size, part of check (a quarter of an hour) - a family name, --seed N, --count N, --only PROGRAM after --
+    desc: The guarantee tests at full size, part of check - a family name, --seed N, --count N, --only PROGRAM after --
     cmds:
       - node scripts/scratch.mjs node test/guarantee/run.ts {{.CLI_ARGS}}
 

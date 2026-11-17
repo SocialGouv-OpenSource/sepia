@@ -131,7 +131,8 @@ The guarantee tests run generated commands, so they run inside a namespace that 
 nowhere but scratch space and has no network (`bwrap`); the runner refuses to start outside
 it. `rg` and `fd` are devbox's own, pinned in `devbox.json`; `bwrap`, `strace`, `tmux` and
 `git` come from the host. `task egress` needs `strace` (one that knows `--kill-on-exit`; 6.8
-here) and `script`: without `strace` it ends with a sentence and status 2, never with a count
+here) and `script`: without `strace` `scripts/egress.mjs` ends with a sentence and status 2
+(`task egress` then ends with 201 and says `exit status 2`), never with a count
 by the proxy alone. pi's own grep and find take a ripgrep and an fd from
 `<agent directory>/bin` before the `PATH`'s, where pi downloads them when the `PATH` holds
 none: the tests name an agent directory of their own before pi loads, so that they run

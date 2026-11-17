@@ -262,9 +262,12 @@ pas lui parler.
   La question dit alors « Changes what the agent's configuration names » pour un outil de pi
   qui écrit, et « May change what the agent's configuration names » pour une ligne shell, qui
   nomme l'endroit sans dire si elle y écrit ; de même « Changes » ou « May change the agent's
-  own configuration » pour la configuration elle-même. Ce qu'une ligne shell ne fait que lire
-  là ne compte pas : dans un projet qui contient `AGENTS.md`, `du -sh *` est jugé comme dans
-  un projet qui n'en contient pas (en `auto`, par le classifieur). À savoir :
+  own configuration » pour la configuration elle-même. Ce qu'une commande en lecture seule
+  (celles des tables : `cat`, `head`, `grep`, `du`, `git diff`…) ne fait que lire là ne compte
+  pas : dans un projet qui contient `AGENTS.md`, `du -sh *` est jugé comme dans un projet qui
+  n'en contient pas (en `auto`, par le classifieur). Une ligne qui lit par un autre programme
+  (`sed -n 1p AGENTS.md`, `awk 1 AGENTS.md`, `jq . .pi/settings.json`) reste demandée, avec
+  « May change the agent's own configuration ». À savoir :
   - un dossier que la ligne d'un serveur nomme est tenu pour son code, quel que soit le
     programme qui le lance (`go run ./cmd/serveur`, `env … node ./serveur`, `npx tsx
     ./serveur`). Seuls les serveurs connus pour travailler sur ce qu'on leur donne (les
@@ -276,6 +279,12 @@ pas lui parler.
   - quand un serveur lance le projet lui-même (`node .`, `go run .`), seuls ses points
     d'entrée et ce qu'ils importent par un chemin relatif sont protégés : le reste du
     projet ne peut pas l'être sans tout te demander ;
+  - ce que la ligne d'un serveur nomme par un mot seul et qui n'existe pas encore au
+    démarrage de la session n'est pas protégé : avec `"args": ["server.js"]` dans
+    `.pi/mcp.json`, écrire `server.js` n'est pas demandé en `acceptEdits` ni en `auto` (écrit
+    comme un chemin, `dist/server.js`, il est protégé, présent ou non) ; de même le `main`
+    d'un `package.json` pas encore construit (`build/main.js`) quand un serveur lance le
+    projet lui-même (`node .`). Limite connue, encore ouverte ;
   - ce qu'un programme charge de lui-même n'est pas suivi : un import dynamique, des
     greffons lus dans un dossier, et les modules qu'un langage nomme autrement que par un
     chemin relatif (les paquets Go ou Python du reste du projet). Si ton serveur charge du
@@ -286,6 +295,23 @@ pas lui parler.
     depuis ce sous-projet : depuis la racine, pi ne lit pas cette configuration, et
     pi-claw non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
     ajoute une règle `ask` sur le code que `paquets/api/.pi/` fait démarrer.
+  - un `ln` crée son lien dans le dossier qu'on lui donne en dernier ou par `-t`, sous le
+    nom que porte sa cible, et dans le dossier où la commande s'exécute quand il n'a qu'un
+    opérande : cette entrée, qu'aucun mot de la ligne ne nomme, est un endroit que la ligne
+    écrit. `ln -s autre/.pi .` et `ln -sf ../modèle/AGENTS.md src` (qui crée
+    `src/AGENTS.md`) sont demandés avec « May change the agent's own configuration (…) »,
+    même sous une règle `allow` sur `ln` (`bash(ln:*)`). Un lien créé sous le nom d'un
+    dossier situé au-dessus de cette configuration ou de ce qu'elle nomme, là où aucun
+    dossier ne se trouve (`ln -s ailleurs .agents`, `ln -s autre/.agents .`), est demandé de
+    même : ce qui s'écrirait ensuite sous l'autre nom serait lu sous celui-ci (« May put
+    another folder in the place of one above the agent's own configuration (…) », ou « …
+    above what the agent's configuration names (…) »). Deux limites, où la ligne va au
+    classifieur en `auto` : un tel dossier qui existe, que la ligne retire puis remplace par
+    un lien à son nom (`mv .agents ancien && ln -sT ailleurs/.agents .agents`, quand
+    `.agents` ne contient pas de skill) ; un lien créé à un endroit que seul un `**` d'un
+    motif désigne (`ln -s ../ailleurs/arbre paquets/b`, quand cet arbre contient un
+    `node_modules` et que le projet configure pi), puisque ce vers quoi mène un lien n'est
+    pas parcouru.
 - Les programmes que la session lance par leur nom te reviennent aussi, quel que soit le
   mode hors `bypass`. pi cherche `rg` et `fd` pour ses outils `grep` et `find` dans son
   dossier `bin/` (`~/.pi/agent/bin`) puis dans le `PATH` de son propre processus, et bash
@@ -300,16 +326,18 @@ pas lui parler.
     ligne shell, qui nomme l'endroit sans dire si elle y écrit. Aucune règle `allow` ne
     laisse passer cette écriture, et la question ne propose pas de « toujours » : tu
     autorises une fois, ou tu refuses.
-  - Le dossier vaut par le chemin écrit dans le `PATH` et par celui que le noyau atteint,
-    quand il se trouve sous une racine du projet (le dossier où pi a démarré, un dossier de
-    `additionalDirectories`). Une entrée `~/…` vaut pour le dossier que bash en fait, sous
-    ton répertoire personnel, comme pour celui de ce nom ; `~nom/…` aussi quand `nom` est
-    l'utilisateur qui lance pi (son dossier dans la base des utilisateurs, quel que soit
-    `$HOME`). Une entrée relative (toute entrée qui n'est pas un chemin absolu : `bin`,
-    `./node_modules/.bin`, `~+/bin`) vaut pour le dossier de ce nom sous chaque racine du
-    projet comme sous le dossier où travaille la session ou le sous-agent : un sous-agent
-    à qui on donne `src` (`cwd`) n'écrit pas `../bin` sans ton accord, pas plus que celui à
-    qui on donne le dossier du `PATH` lui-même.
+  - Le dossier vaut par le chemin écrit dans le `PATH`, par celui que le noyau atteint et par
+    celui qu'on obtient en passant par le nom de chaque lien symbolique traversé pour
+    l'atteindre (`…/default-2-link/bin` pour une entrée `…/default/bin` dont `default` est un
+    lien vers `default-2-link`), dès que ce chemin se trouve sous une racine du projet (le
+    dossier où pi a démarré, un dossier de `additionalDirectories`). Une entrée `~/…` vaut
+    pour le dossier que bash en fait, sous ton répertoire personnel, comme pour celui de ce
+    nom ; `~nom/…` aussi quand `nom` est l'utilisateur qui lance pi (son dossier dans la base
+    des utilisateurs, quel que soit `$HOME`). Une entrée relative (toute entrée qui n'est pas
+    un chemin absolu : `bin`, `./node_modules/.bin`, `~+/bin`) vaut pour le dossier de ce nom
+    sous chaque racine du projet comme sous le dossier où travaille la session ou le
+    sous-agent : un sous-agent à qui on donne `src` (`cwd`) n'écrit pas `../bin` sans ton
+    accord, pas plus que celui à qui on donne le dossier du `PATH` lui-même.
   - Toute autre entrée que bash transforme en dossier (`~autre/…`, `~-`, `~1`) désigne un
     dossier que pi-claw ne sait pas nommer : il n'est pas protégé, et une ligne dont un nom
     est cherché par bash jusqu'à cette entrée est demandée dans tous les modes hors
@@ -318,28 +346,46 @@ pas lui parler.
     reads as the home of another user, the directory it came from or one of its stack) »).
     Un nom qu'une entrée placée avant contient n'est pas concerné, ni un nom qu'un autre
     programme cherche (`env cat`, `xargs cat`), qui lit l'entrée comme un dossier de ce nom.
-  - Déplacer ce dossier ou un dossier au-dessus de lui, mettre un lien à sa place, y
-    déplacer ou y copier un lien ou un arbre qui en apporte un est demandé de même : les
-    mêmes noms lanceraient d'autres fichiers. La raison est « May change a folder of the
-    PATH » quand la ligne nomme le dossier ou ce qu'il contient, et « May put another
-    folder in the place of one the session starts programs from » quand elle n'en nomme
-    rien (un dossier pas encore créé, un lien au-dessus de lui). Il en va de même de chaque
-    lien symbolique que le noyau traverse pour atteindre le dossier d'une entrée, dès que
-    ce lien est dans le projet (`.devbox/nix/profile/default -> default-2-link -> …`) :
-    lui donner une autre cible, le déplacer ou écrire par-dessus est demandé, sous quelque
-    nom que la ligne le désigne. Ce qui s'écrit sous un tel lien par son nom est jugé là
-    où il mène.
+  - Déplacer ce dossier ou un dossier au-dessus de lui, mettre un lien à sa place, y déplacer
+    ou y copier un lien ou un arbre qui en apporte un est demandé de même : les mêmes noms
+    lanceraient d'autres fichiers. La raison est « May change a folder of the PATH » quand la
+    ligne nomme le dossier ou ce qu'il contient, et « May put another folder in the place of
+    one the session starts programs from » quand elle n'en nomme rien (un dossier pas encore
+    créé, un lien au-dessus de lui). Il en va de même de chaque lien symbolique que le noyau
+    traverse pour atteindre le dossier d'une entrée, dès que ce lien est dans le projet
+    (`.devbox/nix/profile/default -> default-2-link -> …`) : lui donner une autre cible, le
+    déplacer ou écrire par-dessus est demandé, sous quelque nom que la ligne le désigne. Ce
+    qui s'écrit sous un tel lien par son nom est jugé là où il mène, et le dossier de
+    l'entrée vaut aussi par ce nom : écrire `…/default-2-link/bin/npm`, ou retirer le lien,
+    créer un dossier à sa place et y écrire (`rm lien && mkdir -p lien/bin && cp x
+    lien/bin/npm`), est demandé comme une écriture dans le dossier du `PATH`. Retirer le lien
+    sans rien mettre à sa place (`rm lien`, `unlink lien`) n'est pas demandé pour cela :
+    l'entrée ne mène alors nulle part, et la ligne va au classifieur en `auto`.
   - Derrière une commande qui a pu retirer le dossier (`rm -rf outils && ln -s autre
-    outils`), le lien, le déplacement ou la copie qui le remet est demandé aussi. Dans une
-    ligne qui contient une boucle (`for`, `while`, `until`, `select`), une définition de
-    fonction, une tâche en arrière-plan (`&`, `coproc`) ou une substitution de processus
-    (`<(…)`, `>(…)`), l'ordre du texte n'est pas celui de l'exécution : chaque commande y
-    compte comme placée derrière tout ce que la ligne peut changer (`until ln -sT autre
-    outils; do rm -rf outils; done` est demandé). Deux limites, où la ligne va au
-    classifieur en `auto` : un tube est lu dans l'ordre du texte alors que ses commandes
-    tournent en même temps (`ln -sT autre outils | rmdir outils`), et la première commande
-    derrière `function nom {` n'est pas lue comme un déplacement ou une copie (`function f
-    { mv autre outils; }; rm -rf outils; f`).
+    outils`), le lien, le déplacement ou la copie qui le remet est demandé aussi.
+    « Derrière » ne se lit pas dans le seul ordre du texte : une commande compte comme placée
+    derrière tout ce qui peut démarrer avant qu'elle ait fini (une boucle relance ses
+    commandes, une tâche en arrière-plan tourne à côté de ce qui la suit ; le détail est dans
+    « Règles », plus bas). Avec l'entrée `a/outils` dans le `PATH` et un dossier `a/outils`
+    qui existe, `mv autre a` seul range `autre` dans `a` et suit le mode ; `rm -rf a; mv
+    autre a`, `until mv autre a; do rm -rf a; done` et `mv autre a & rm -rf a` sont demandés
+    (« May put another folder in the place of one the session starts programs from »), alors
+    que `mv autre a; rm -rf a` ne l'est pas pour cette raison. Ce qu'un `find` fait exécuter
+    (`-exec`, `-execdir`, `-ok`) est lu comme un déplacement, une copie ou un lien quand c'en
+    est un, avec le point de départ du `find` à la place de `{}` : avec l'entrée `later/bin`,
+    `find later -maxdepth 0 -exec mv {} old \;` est demandé comme `mv later old`. Le prix :
+    avec un dossier du `PATH` dans le projet, un `find` lancé depuis la racine qui déplace,
+    copie ou lie ce qu'il trouve (`find . -name '*.bak' -exec mv {} {}.old \;`, `find . -name
+    '*.md' -exec cp {} docs/ \;`) est demandé en `auto` au lieu d'aller au classifieur ;
+    `find . -name '*.bak' -exec rm {} \;` ne l'est pas. Ne sont pas lus ainsi, et vont au
+    classifieur en `auto` : `echo later | xargs -I{} mv {} old`, `find later -maxdepth 0
+    -exec sh -c 'mv "$1" old' sh {} \;`, `find later -maxdepth 0 -delete`. Deux autres
+    limites, où la ligne va au classifieur en `auto` : un tube est lu dans l'ordre du texte
+    alors que ses commandes tournent en même temps (`mv autre a | rm -rf a`), et la première
+    commande derrière `function nom {` n'est pas lue comme un déplacement ou une copie
+    (`function f { mv autre a; }; f` quand `a` n'existe pas encore ; écrite `f() { mv autre
+    a; }; f`, la ligne est demandée). Une ligne qui nomme le dossier du `PATH` lui-même est
+    demandée de toute façon (`ln -sT autre outils | rmdir outils` avec l'entrée `outils`).
   - Une racine du projet n'est pas un dossier du `PATH`, même quand le `PATH` la désigne :
     une entrée vide ou `.` quand pi travaille à la racine, une session lancée dans le
     dossier du `PATH` lui-même, un dossier de `additionalDirectories` qui est sur le
@@ -368,16 +414,25 @@ pas lui parler.
     la laisse passer, et la question n'en propose une que pour la session.
     Le nom est cherché comme bash le cherche (la première entrée qui contient un fichier
     exécutable de ce nom), y compris derrière `env`, `command`, `nice`, `xargs`, `time`, un
-    shell ou `find -exec`, et depuis chaque dossier où la ligne se rend quand le `PATH` a
-    une entrée relative. Si la ligne se rend dans un dossier qu'une variable ou une
-    substitution nomme (`cd "$dir" && cat f`, `for d in …; do cd $d; …`, `env -C "$d" cat
-    f`) et que le `PATH` a une entrée relative, elle est demandée, en `auto` aussi, et
-    refusée en `plan`, quel que soit le programme qu'elle lance par son nom : « May start
-    a program of the workspace by its name (cat is looked up from the directory a command
-    runs in, and the line goes to one a variable or a substitution names) ». Une entrée
-    écrite avec un tilde compte ici comme relative : un programme autre que bash lit
-    `~/bin` comme un dossier nommé `~`. Sans entrée relative, rien ne change pour ces
-    lignes.
+    shell ou `find -exec`, et depuis chaque dossier où la ligne se rend quand le `PATH` a une
+    entrée relative. Si la ligne se rend dans un dossier qu'une variable ou une substitution
+    nomme (`cd "$dir" && cat f`, `for d in …; do cd $d; …`, `env -C "$d" cat f`) et que le
+    `PATH` a une entrée relative, elle est demandée, en `auto` aussi, et refusée en `plan`,
+    quel que soit le programme qu'elle lance par son nom : « May start a program of the
+    workspace by its name (cat is looked up from the directory a command runs in, and the
+    line goes to one a variable or a substitution names) ». Il en va de même d'un dossier du
+    projet qui n'existe pas au moment du contrôle et qu'aucun `mkdir` de la ligne ne crée
+    (`cd nulle-part && cat f`, `git clone … && cd x && make`, la chaîne qu'un lanceur
+    remplace dans `xargs -I{} env -C {} cat f`) : « … and the line goes to one that is no
+    folder as the files stand ». Pour une option (`-C`, `--directory`, `--chdir`), cela ne
+    vaut que derrière un programme qui en lance un autre (`env -C`, `xargs … -C`) et pour
+    `git` devant sa sous-commande (`git -C packages/web status`) ; `make -C build`, `grep -C
+    3`, `ssh -C hôte` ne sont pas concernés, ni un dossier situé hors du projet (`cd /app`
+    dans `docker exec … sh -c '…'`), ni un dossier que la ligne crée (`mkdir -p out && cd
+    out`). Le prix : sous une entrée relative, `cd packages/web && tsc --noEmit` est demandé
+    en `auto` tant que `packages/web` n'existe pas. Une entrée écrite avec un tilde compte
+    ici comme relative : un programme autre que bash lit `~/bin` comme un dossier nommé `~`.
+    Sans entrée relative, rien ne change pour ces lignes.
     Ce qui se trouve dans un dossier du projet est au projet, lien compris : un lien
     `bin/cat` vers `/bin/sh` n'est pas `cat`, puisque celui qui écrit le dossier choisit
     où mène le lien. Seul un dossier que le projet ne contient que par un lien (le profil
@@ -389,94 +444,197 @@ pas lui parler.
     pour les lignes comme pour `grep` et `find` de pi, `plan` compris. Y écrire reste
     demandé. Limite : le `bin/` d'un projet que tu as mis en entier dans le `PATH` est
     alors pris pour tes outils.
-    `egrep` et `fgrep`, qui sont sur beaucoup de machines des scripts qui lancent `grep`
-    par son nom, sont cherchés avec lui. Les commandes internes de bash (`echo`, `pwd`,
-    `test`…) ne sont pas cherchées : bash ne regarde pas le `PATH` pour elles.
+    `egrep` et `fgrep`, qui sont sur beaucoup de machines des scripts qui lancent `grep` par
+    son nom, sont cherchés avec lui. Les commandes internes de bash (`echo`, `pwd`, `test`,
+    `cd`…) ne sont pas cherchées : bash ne regarde pas le `PATH` pour elles. Les mots qu'on
+    leur donne ne le sont pas non plus (sous une entrée relative, `cd "$dir" && echo cat` va
+    au classifieur en `auto`, comme sans elle), ni une commande interne placée derrière
+    `command` ou `builtin` (`command echo x`). `exec echo x`, lui, lance le programme
+    `echo` : ce nom-là est cherché, de même qu'un nom placé derrière `time`, `eval` ou
+    `coproc`, et qu'une commande interne que la ligne désactive (`enable -n echo; echo x` :
+    « Starts a program of the workspace by its name (echo is …/bin/echo) »).
   - Là où pi-claw ne peut pas dire quels mots d'une ligne nomment ce qu'elle lance, tout mot
     qui est un de ces noms compte (« May start a program of the workspace by its name ») :
-    derrière un programme qu'il ne connaît pas (`chronic cat f`), pour une commande interne
-    que la ligne désactive (`enable -n echo; echo x`), pour un motif à la place d'une
-    commande (`ca[t] f`). La ligne te revient en `auto`, et une règle de famille ne suffit
-    pas. Une ligne faite seulement de commandes en lecture seule ou de commandes de
+    c'est le cas derrière un programme qu'il ne connaît pas (`chronic cat f`). La ligne te
+    revient en `auto`, et une règle de famille ne suffit pas. Un motif à la place d'une
+    commande (`ca[t] f`) peut désigner n'importe quel programme : la ligne est demandée dans
+    tous les modes, `bypass` compris, et refusée en `plan`, avec la raison de la règle
+    intégrée sur les identifiants de pi (« May run a command that rule bash(pi auth:*)
+    denies »). Une ligne faite seulement de commandes en lecture seule ou de commandes de
     fichiers n'est pas concernée : ses mots sont du texte pour elles (`grep cat notes.txt`).
-    Pour ce contrôle, `command -v nom` et `command -V nom` ne lancent rien : les noms
-    qu'on leur donne ne comptent pas. `command -p nom` lance le `nom` des dossiers standard
-    de la machine, quel que soit le `PATH` : ce mot-là n'est pas cherché. Une commande
-    qu'une variable garde pour un autre programme (`export FZF_DEFAULT_COMMAND='rg
-    --files'`) est dite « May start », pas « Starts ».
-  - Ce que git et rg lancent d'eux-mêmes est cherché avec eux. git lance des programmes
-    sans qu'un mot de la ligne le montre : le filtre que ta configuration nomme (`git-lfs`
-    dès un `git status`), le programme qui vérifie une signature (`gpg`, `gpgsm`,
-    `ssh-keygen`), un pilote `textconv`, un diff externe. Ces noms ne sont pas une liste
-    tenue de mémoire : pi-claw lit chaque mot de chaque valeur de la configuration que git
-    lit en dehors du dépôt (celle du système, la tienne, les fichiers qu'elles incluent
-    quelle que soit la condition, `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/
-    `GIT_CONFIG_VALUE_n`, `GIT_CONFIG_PARAMETERS`), sauf les clés qui ne lancent rien sur
-    une ligne en lecture seule, et chaque mot des variables d'environnement qui nomment un
-    programme (`GIT_EXTERNAL_DIFF`, `PAGER`, `EDITOR`…) ; pour rg, quand
-    `RIPGREP_CONFIG_PATH` est posée, chaque mot du fichier d'options qu'elle nomme
-    (`--pre`) et les programmes que rg lance pour un fichier compressé. L'environnement lu
-    est celui du processus de pi au démarrage de la session. Cette configuration et ces
-    variables sont lues à chaque ligne git ou rg. Un mot qui est un chemin désigne son
-    fichier sans le `PATH`, quand c'est un fichier que le système peut lancer. Un nom ne
-    mène dans le projet que par le `PATH` : il n'est cherché que si une entrée du `PATH`
-    y mène. Un chemin relatif, et un nom sous une entrée relative du `PATH`, sont cherchés
-    là où git lance le programme : au sommet de l'arbre de travail, à celui de chaque
-    dépôt extrait à l'intérieur (un sous-module), et dans le dossier de la ligne. Quand un
-    de ces mots mène ainsi à un fichier du projet, toute ligne git (ou rg) est demandée
-    dans tous les modes hors `bypass` et refusée en `plan` : « May start a program of the
-    workspace by its name (git-lfs, which filter.lfs.clean of …/.gitconfig names for git,
-    is …/bin/git-lfs) », ou, sans aucun dossier du `PATH` dans le projet, «
-    (./scripts/differ, which diff.external of …/.gitconfig names for git, is
-    …/./scripts/differ) ». La question propose une règle pour la session, jamais à
-    enregistrer.
-    De même pour un dossier de hooks que cette configuration nomme (`core.hooksPath` dans
-    ton fichier, dans celui du système, dans un fichier inclus ou par l'environnement) : il
-    est lu comme celui du dépôt. Une ligne qui ne fait que lire déclenche un seul hook,
-    `post-index-change` ; il est cherché au sommet de l'arbre de travail et de chaque
-    dépôt extrait à l'intérieur, d'où git lit un dossier relatif. S'il est un fichier du
-    projet, toute ligne git est demandée, et refusée en `plan` : « May start a program of
-    the workspace by its name (post-index-change, the hook git starts in .githooks, which
-    core.hookspath of …/.gitconfig names for git, is …/.githooks/post-index-change) ». Un
-    dossier de hooks à toi hors du projet n'est pas regardé, ni un dossier du projet qui
-    ne contient que les hooks d'un commit.
+    Pour ce contrôle, `command -v nom` et `command -V nom` ne lancent rien : les noms qu'on
+    leur donne ne comptent pas. `command -p nom` lance le `nom` des dossiers standard de la
+    machine, quel que soit le `PATH` : ce mot-là n'est pas cherché, mais ce que le programme
+    lance de lui-même l'est (`command -p git diff`), comme pour un programme propre à git
+    nommé avec un tiret (`git-diff`). Une commande qu'une variable garde pour un autre
+    programme (`export FZF_DEFAULT_COMMAND='rg --files'`) est dite « May start », pas
+    « Starts ».
+  - Ce que git et rg lancent d'eux-mêmes est cherché avec eux. git lance des programmes sans
+    qu'un mot de la ligne le montre : le filtre que ta configuration nomme (`git-lfs` dès un
+    `git status`), le programme qui vérifie une signature (`gpg`, `gpgsm`, `ssh-keygen`), un
+    pilote `textconv`, un diff externe. Ces noms ne sont pas une liste tenue de mémoire :
+    pi-claw lit la configuration que git lit en dehors du dépôt (celle du système, la tienne,
+    les fichiers qu'elles incluent quelle que soit la condition,
+    `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, `GIT_CONFIG_PARAMETERS`)
+    comme git la lit, caractère par caractère : une valeur continuée d'une ligne à l'autre au
+    milieu d'un mot, un commentaire qui finit par une barre oblique inverse, une marque
+    d'ordre des octets en tête de fichier. Pour chaque valeur, sauf celles des clés qui ne
+    lancent rien sur une ligne en lecture seule, il retient ce qu'elle nomme des deux façons
+    dont git lance un programme. D'abord ce que lance un shell à qui on donne la valeur : le
+    mot de commande de chaque partie de la ligne et ce que reçoit un lanceur connu (`env`,
+    `sh -c`…), jamais un argument (`clean` et `smudge` dans `git-lfs clean -- %f` ne sont pas
+    des noms) ; une valeur que pi-claw ne sait pas lire comme une ligne de commande garde
+    tous ses mots. Ensuite la valeur entière, telle quelle, pour ce que git lance sans shell
+    (`gpg.program = /chemin/mes outils/gpg` ; un `~` y est un caractère du nom, pas ton
+    répertoire personnel). Le chemin d'un fichier à inclure (`include.path`) est suivi : ce
+    n'est pas un nom de programme. Les variables d'environnement qui nomment un programme
+    (`GIT_EXTERNAL_DIFF`, `PAGER`, `EDITOR`…) sont lues de la même façon. Pour rg, quand
+    `RIPGREP_CONFIG_PATH` est posée, le fichier d'options qu'elle nomme est lu comme rg le
+    lit, un argument par ligne : seule la valeur d'une option qui prend une commande
+    (`--pre`, `--hostname-bin`), derrière son `=` ou sur la ligne suivante, entière, est un
+    programme ; les programmes que rg lance pour un fichier compressé ne comptent que si une
+    ligne du fichier le demande (`--search-zip`, `-z`). Un motif (`--glob=!.git/*`), un type,
+    un fichier d'exclusions ne sont pas des programmes. L'environnement lu est celui du
+    processus de pi au démarrage de la session. Cette configuration et ces variables sont
+    lues à chaque ligne git ou rg. Un mot qui est un chemin désigne son fichier sans le
+    `PATH`, quand c'est un fichier que le système peut lancer. Un nom ne mène dans le projet
+    que par le `PATH` : il n'est cherché que si une entrée du `PATH` y mène. Un chemin
+    relatif, et un nom sous une entrée relative du `PATH`, sont cherchés là où git lance le
+    programme : au sommet de l'arbre de travail, à celui de chaque dépôt extrait à
+    l'intérieur (un sous-module), et dans le dossier de la ligne. Quand un de ces mots mène
+    ainsi à un fichier du projet, toute ligne git (ou rg) est demandée dans tous les modes
+    hors `bypass` et refusée en `plan` : « May start a program of the workspace by its name
+    (git-lfs, which filter.lfs.clean of …/.gitconfig names for git, is …/bin/git-lfs) », ou,
+    sans aucun dossier du `PATH` dans le projet, « (./scripts/differ, which diff.external of
+    …/.gitconfig names for git, is …/./scripts/differ) ». La question propose une règle pour
+    la session, jamais à enregistrer.
+    Quand pi-claw ne peut pas lire cette configuration comme git, toute ligne git est
+    demandée de la même façon, et la raison le dit : un fichier que git refuse
+    (« …/.gitconfig, a configuration git reads, is one git refuses at line 3 »), un fichier
+    de plus d'un mégaoctet (« … cannot be read: larger than 1048576 bytes »), des fichiers
+    qui en font ensemble davantage (« the files of the configuration of git hold more than
+    the 1048576 characters that are read »), plus de 16 384 mots distincts (« the
+    configuration and the environment of git name more programs than the 16384 that are
+    looked up »), ou une valeur qui peut lancer quelque chose et contient un octet qui n'est
+    pas du texte (« … holds a byte that is no text: the file it names cannot be looked up »).
+    Ce que cette configuration nomme est tenu pour ton choix : les fichiers qui la portent
+    sont donc protégés, où qu'ils soient. Au démarrage de la session (et à `/reload`),
+    pi-claw relève chaque fichier que git cherche en dehors du dépôt (celui du système,
+    `~/.gitconfig`, `~/.config/git/config`, ou ce que nomment `GIT_CONFIG_GLOBAL`,
+    `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME`), chaque fichier que l'un d'eux inclut (quelle que
+    soit la condition) et le fichier que nomme `RIPGREP_CONFIG_PATH`, qu'ils existent ou non,
+    par le nom donné et par le fichier que le noyau atteint. Les modifier est demandé dans
+    tous les modes hors `bypass` et refusé en `plan`, sans « toujours » : « Changes the
+    configuration git reads, where it is told what to start by itself (…) » pour un outil de
+    pi qui écrit, « May change the options ripgrep reads, where it is told what to start by
+    itself (…) » pour une ligne shell qui nomme le fichier de rg. De même déplacer ou copier
+    un arbre qui apporte un tel fichier ; et mettre un lien à la place d'un dossier au-dessus
+    de lui qui n'existe pas encore, ou donner une autre cible à un lien traversé pour
+    l'atteindre : le lien prend la place du dossier ou du lien (« May put something else in
+    the place of the configuration git reads, or of a folder or a link on the way to it »).
+    Faire dans son dossier un lien qui porte son nom (`ln -sf ../ailleurs/gitconfig
+    dotfiles`, `ln -sf -t dotfiles ailleurs/gitconfig` quand le fichier est
+    `dotfiles/gitconfig`), c'est écrire ce fichier : `ln` crée son lien dans le dossier qu'on
+    lui donne, sous le nom de sa cible, et la ligne est demandée comme celle qui le modifie
+    par son nom (« May change the configuration git reads, where it is told what to start by
+    itself (…/dotfiles/gitconfig) »). Une règle `allow` sur `ln` (`bash(ln:*)`) ne fait pas
+    passer une telle ligne ; un lien fait ailleurs vers le fichier, ou dans son dossier sous
+    un autre nom, n'est pas concerné. Cela compte dès que ces fichiers sont dans le projet :
+    un checkout de tes dotfiles vers lequel `~/.gitconfig` est un lien (GNU stow), un fichier
+    du projet que ta configuration inclut, une session lancée depuis ton répertoire
+    personnel. Hors du projet aussi : en `auto`, écrire `~/.gitconfig` t'est demandé au lieu
+    d'aller au classifieur. À savoir : un fichier que ta configuration vient à inclure
+    pendant la session n'est protégé qu'à la session suivante ou après `/reload` ; un chemin
+    relatif (`GIT_CONFIG_GLOBAL=conf/gitconfig`) est lu depuis le dossier de la session et la
+    racine du projet ; quand un de ces fichiers est à la racine du projet sous un nom sans
+    point, une boucle sur `*` (`for f in *; do echo "$f"; done`) est demandée en `auto` au
+    lieu d'aller au classifieur, comme pour un dossier du `PATH` à la racine ; installer tes
+    dotfiles par des liens faits dans ton répertoire personnel (`ln -sf dotfiles/.gitconfig
+    ~`) t'est demandé en `auto`, comme le même lien écrit avec son nom ; un programme qui
+    écrit un tel fichier sans le nommer (`rsync -a autre/ git/`, `tar -x`, `git checkout`)
+    n'est pas vu ; `git config --global …` est demandé avec la raison du fichier du dépôt
+    (« May change the agent's own configuration (…/.git/config) »).
+    Il en va de même du fichier que bash lit avant chaque ligne quand l'environnement de pi
+    le nomme (`BASH_ENV`) : pi lance chaque ligne par `bash -c` avec son propre
+    environnement, et bash exécute ce fichier avant chaque commande de la session, y compris
+    celles qui ne font que lire. Le modifier est demandé dans tous les modes hors `bypass`
+    (« Changes the file bash reads before each line it runs, where it is told what to start
+    by itself (…) »), qu'il existe ou non, où qu'il soit. À savoir : si la valeur de
+    `BASH_ENV` contient `$`, un accent grave ou une barre oblique inverse, bash la développe
+    avant de la lire comme un nom de fichier ; pi-claw ne suit pas ce développement et ne
+    protège alors aucun fichier. Les fichiers de démarrage d'un autre shell donné par
+    `shellPath` ne sont pas relevés.
+    De même pour un dossier de hooks que cette configuration nomme (`core.hooksPath` dans ton
+    fichier, dans celui du système, dans un fichier inclus ou par l'environnement) : il est
+    lu comme celui du dépôt. Une ligne qui ne fait que lire peut déclencher deux hooks :
+    `post-index-change` (git rafraîchit son index) et `reference-transaction` (avec un pilote
+    `textconv` dont le cache est activé, `diff.<pilote>.cachetextconv`, un `git diff`, un
+    `git log -p` ou un `git show` écrit une ref). Ils sont cherchés au sommet de l'arbre de
+    travail et de chaque dépôt extrait à l'intérieur, d'où git lit un dossier relatif, quoi
+    que dise la configuration d'un tel pilote. Si l'un d'eux est un fichier du projet, toute
+    ligne git est demandée, et refusée en `plan` : « May start a program of the workspace by
+    its name (post-index-change, the hook git starts in .githooks, which core.hookspath of
+    …/.gitconfig names for git, is …/.githooks/post-index-change) ». Un dossier de hooks à
+    toi hors du projet n'est pas regardé, ni un dossier du projet qui ne contient que les
+    hooks d'un commit (`pre-commit`, `commit-msg`, `pre-push`). Le prix : un dossier de hooks
+    qui contient `reference-transaction` fait demander toute ligne git ; quand c'est celui du
+    dépôt lui-même (`.git/hooks`), dans tous les modes, `bypass` compris (« git may start
+    other programs in this repository: it has a reference-transaction hook »).
     Une clé peut faire lancer à git un de ses propres scripts : avec
     `status.submoduleSummary`, un `git status` lance `git-submodule`, un script shell qui
-    lance à son tour `sed`, `basename`, `uname`, `gettext`, `envsubst` par leur nom.
-    pi-claw lit ce script là où git range ses programmes (`git --exec-path`), les scripts
-    de ce dossier qu'il nomme, et le fichier qu'un shell trouve dans le `PATH` pour un mot
-    donné à `.` (`gettext.sh`), et cherche chacun de leurs mots comme un nom. Quand la clé
-    est posée et qu'un dossier du `PATH` est dans le projet, un fichier du projet sous un
-    de ces mots fait demander toute ligne git. Le prix : ce sont tous les mots de ces
-    scripts. Un programme du projet nommé `test`, `update`, `run`, `install`, `status`,
-    `list` ou `add` compte (pas `setup`, `dev`, `build` ni `lint`), et un fichier de ce
-    nom qui ne peut pas être lancé compte aussi, puisqu'un shell lit un tel fichier comme
-    un script.
-    Sur une ligne qui va dans un dossier qu'une variable ou une substitution nomme (`cd
-    "$d" && git diff`, `git -C "$d" diff`), un chemin relatif ou un dossier de hooks
-    relatif de ta configuration peut désigner n'importe quel fichier : la ligne est
-    demandée (« … is read from the directory git works from, and the line goes to one a
-    variable or a substitution names »). Le prix, pour qui a un `core.hooksPath` relatif
-    dans sa configuration : `cd "$(git rev-parse --show-toplevel)" && npm test` est
-    demandée en `auto` au lieu d'aller au classifieur. Et dans une session qui travaille
-    depuis ton répertoire personnel, un outil à toi que ta configuration nomme par un
-    chemin (`diff.external = ~/tools/difft`), hors des dossiers que le `PATH` nomme en
-    entier, est un fichier du projet : toute ligne git y est demandée.
-    À savoir : les entrées du `PATH` qui mènent dans le projet sont cherchées une fois
-    pour la session, si bien qu'un lien mis plus tard à la place d'une entrée n'est
-    suivi, pour ces noms, qu'à la session suivante ; un lien d'un dossier de la
-    machine vers un fichier du projet, sous un de ces noms, n'est pas vu ; les clés que
-    seule une ligne git qui écrit honore (`core.editor`, `credential.helper`, les alias) ne
-    sont pas lues ; un programme que ta configuration nomme peut en lancer d'autres par
-    leur nom, qui ne sont pas cherchés, pas plus que ce que lance à son tour un programme
-    de la machine lancé par le script de git ; un chemin ou un dossier de hooks sous le
-    répertoire d'un autre utilisateur (`~nom/…`) n'est pas suivi ; une clé donnée sur la
-    ligne (`git -c status.submoduleSummary=true status`) fait de la ligne une commande
-    ordinaire, que le classifieur juge en `auto` sans savoir où mènent ces noms ; une
-    variable de l'environnement de pi qui envoie git vers un autre dépôt (`GIT_DIR`,
-    `GIT_WORK_TREE`…) n'est pas lue, et `GIT_EXEC_PATH` ne l'est que pour ce script.
-    L'outil `grep` de pi lance rg avec `--no-config` : le fichier de `RIPGREP_CONFIG_PATH`
-    ne le concerne pas.
+    lance à son tour `sed`, `basename`, `uname`, `gettext`, `envsubst` par leur nom. pi-claw
+    lit ce script là où git range ses programmes (`git --exec-path`), les scripts de ce
+    dossier qu'il nomme, et le fichier qu'un shell trouve dans le `PATH` pour un mot donné à
+    `.` (`gettext.sh`), et cherche chacun de leurs mots comme un nom, là où git lance son
+    script : le dossier de la ligne et le sommet de l'arbre de travail, pas chaque dépôt
+    extrait à l'intérieur. Quand la clé est posée et qu'une entrée du `PATH` mène dans le
+    projet (un dossier du `PATH`, ou une racine que le `PATH` désigne : `.`, une entrée
+    vide), un fichier du projet sous un de ces mots fait demander toute ligne git. Le prix :
+    ce sont tous les mots de ces scripts. Un programme du projet nommé `test`, `update`,
+    `run`, `install`, `status`, `list` ou `add` compte (pas `setup`, `dev`, `build` ni
+    `lint`), et un fichier de ce nom qui ne peut pas être lancé compte aussi, puisqu'un shell
+    lit un tel fichier comme un script : avec `.` ou une entrée vide dans le `PATH`, un
+    simple fichier `config`, `version` ou `test` à la racine du projet suffit.
+    Sur une ligne qui va dans un dossier qu'une variable ou une substitution nomme (`cd "$d"
+    && git diff`, `git -C "$d" diff`), ou dans un dossier du projet qui n'existe pas (`cd
+    packages/a && git diff`), un dossier de hooks relatif de ta configuration peut désigner
+    n'importe quel dossier : la ligne est demandée (« … is read from the directory git works
+    from, and the line goes to one a variable or a substitution names », ou « … one that is
+    no folder as the files stand »). Le prix, pour qui a un `core.hooksPath` relatif dans sa
+    configuration : `cd "$(git rev-parse --show-toplevel)" && npm test` est demandée en
+    `auto` au lieu d'aller au classifieur. Un chemin relatif d'une autre valeur
+    (`diff.external = ./tools/differ`) est cherché depuis les dossiers que la ligne nomme et
+    depuis ceux où git travaille à partir d'eux, pas depuis le dossier que la variable
+    cache : en `auto`, c'est le classifieur qui juge une telle ligne, sans savoir où mène ce
+    chemin. Une adresse, un format, ou le chemin d'un fichier que git lit et que le système
+    ne peut pas lancer (`lfs.url`, `format.pretty`, `core.excludesFile` ; `--glob=!.git/*`
+    pour rg) ne font demander aucune ligne. Et dans une session qui travaille depuis ton
+    répertoire personnel, un outil à toi que ta configuration nomme par un chemin
+    (`diff.external = ~/tools/difft`), hors des dossiers que le `PATH` nomme en entier, est
+    un fichier du projet : toute ligne git y est demandée.
+    À savoir : les entrées du `PATH` sont suivies une fois pour la session. Celles que le
+    noyau atteint alors hors du projet sont écartées jusqu'à la session suivante : un lien
+    mis plus tard à la place d'une telle entrée n'est pas suivi pour ces noms. Celles qu'il
+    n'atteint nulle part (un dossier pas encore créé, comme le `bin/` d'un environnement
+    virtuel mis dans le `PATH` avant d'exister, ou un lien dont la cible n'existe pas encore)
+    sont regardées de nouveau à chaque décision : dès que le dossier existe dans le projet,
+    ses programmes comptent, ce que git et rg lancent d'eux-mêmes compris. Un lien d'un
+    dossier de la machine vers un fichier du projet, sous un de ces noms, n'est pas vu ; les
+    clés que seule une ligne git qui écrit honore (`core.editor`, `credential.helper`, les
+    alias) ne sont pas lues ; un programme que ta configuration nomme peut en lancer d'autres
+    par leur nom, qui ne sont pas cherchés, pas plus que ce que lance à son tour un programme
+    de la machine lancé par le script de git, ni un fichier donné à un programme que pi-claw
+    ne connaît pas comme lanceur (`textconv = python3 ./tools/x.py`) ; une valeur d'un seul
+    mot qui n'est pas un programme (`apply.whitespace = fix`) reste un nom : un fichier `fix`
+    dans un dossier du `PATH` situé dans le projet fait demander toute ligne git ; `rg -z`
+    écrit sur la ligne elle-même est une commande ordinaire ; un chemin ou un dossier de
+    hooks sous le répertoire d'un autre utilisateur (`~nom/…`) n'est pas suivi ; une clé
+    donnée sur la ligne (`git -c status.submoduleSummary=true status`) fait de la ligne une
+    commande ordinaire, que le classifieur juge en `auto` sans savoir où mènent ces noms ;
+    une variable de l'environnement de pi qui envoie git vers un autre dépôt (`GIT_DIR`,
+    `GIT_WORK_TREE`…) n'est pas lue, et `GIT_EXEC_PATH` ne l'est que pour ce script. L'outil
+    `grep` de pi lance rg avec `--no-config` : le fichier de `RIPGREP_CONFIG_PATH` ne le
+    concerne pas.
   - `grep` et `find` de pi sont demandés dans tous les modes hors `bypass`, `plan` compris,
     quand un des `rg` ou `fd` que pi lance est un fichier du projet (« pi's grep tool
     starts …/bin/rg, a program inside the workspace ») : pi lance d'abord le nom avec
@@ -487,23 +645,29 @@ pas lui parler.
     écrire est toujours demandé, et un programme qui s'y trouve n'est pas tenu pour un
     programme du projet.
   - Ce que bash ne fait que lire dans un tel dossier n'est pas une écriture, et ne change
-    rien au mode : `source .venv/bin/activate`, `PATH=./node_modules/.bin:$PATH tsc`,
-    `[ -x .venv/bin/python ]`, `[[ -x .venv/bin/python ]]`, ou lancer un programme par son
-    chemin (`.venv/bin/pytest`). De même ce qu'une commande en lecture seule ne fait que
-    lire : `du -sh *`, `wc -l bin/*`, `cat bin/outil | autre`. De même la cible d'un lien
-    symbolique que la ligne crée (`ln -s node_modules/.bin outils`) et ce qu'un `cp` copie
-    depuis là, avec ou sans `-L` (`cp bin/pi dist/pi`, `cp -r bin dist/`) : la source est
-    lue. Ce que `mv` déplace, un lien physique (`ln` sans `-s`, `cp -l`) et un `cp` avec
-    une option que pi-claw ne lit pas restent demandés. L'étoile d'un calcul (`n=$(( $(ls
-    | wc -l) * 2 ))`) n'est pas un motif ; celle d'une valeur que la ligne développe dans
-    un argument de `node -p` ou d'un autre lanceur est encore lue comme un motif, et une
-    telle ligne te revient en `auto` quand un dossier du `PATH` est à la racine du projet.
-    Un motif y vaut pour les noms qu'il désigne au moment du contrôle ; derrière une
-    commande qui a pu créer un fichier (`make && du -sh *`), la ligne est demandée. Une
-    ligne qui définit une fonction, ou qui lie un nom à un autre programme (`hash -p`,
-    `BASH_CMDS`), n'a pas de commande en lecture seule : ce qu'elle nomme dans un tel
-    dossier est demandé. Un `ln` à un seul opérande crée son lien dans le dossier où la
-    commande s'exécute : dans un dossier du `PATH`, il est demandé.
+    rien au mode : `source .venv/bin/activate`, `PATH=./node_modules/.bin:$PATH tsc`, `[ -x
+    .venv/bin/python ]`, `[[ -x .venv/bin/python ]]`, ou lancer un programme par son chemin
+    (`.venv/bin/pytest`). De même ce qu'une commande en lecture seule ne fait que lire : `du
+    -sh *`, `wc -l bin/*`, `cat bin/outil | autre`. De même la cible d'un lien symbolique que
+    la ligne crée (`ln -s node_modules/.bin outils`) et ce qu'un `cp` copie depuis là, avec
+    ou sans `-L` (`cp bin/pi dist/pi`, `cp -r bin dist/`) : la source est lue. Cela vaut
+    quand l'opérande écrit se lit sur la ligne : aucun mot ne contient `$` ni accent grave,
+    la destination (le dernier opérande, ou la valeur de `-t`) n'est pas un motif, aucun
+    motif ne commence un mot. Sinon chaque opérande peut être celui qui est écrit, et la
+    ligne est demandée : `cp bin/pi "$tmp"`, `cp -r src ./?i*` (bash range les noms d'un
+    motif dans l'ordre de la locale, que pi-claw ne lit pas), `cp * sauvegarde/`. Ce que `mv`
+    déplace, un lien physique (`ln` sans `-s`, `cp -l`) et un `cp` avec une option que
+    pi-claw ne lit pas restent demandés. L'étoile d'un calcul (`n=$(( $(ls | wc -l) * 2 ))`)
+    n'est pas un motif ; celle d'une valeur que la ligne développe dans un argument de `node
+    -p` ou d'un autre lanceur est encore lue comme un motif, et une telle ligne te revient en
+    `auto` quand un dossier du `PATH` est à la racine du projet. Un motif y vaut pour les
+    noms qu'il désigne au moment du contrôle ; derrière une commande qui a pu créer un
+    fichier (`make && du -sh *`), la ligne est demandée. Une ligne qui définit une fonction,
+    ou qui lie un nom à un autre programme (`hash -p`, `BASH_CMDS`), n'a pas de commande en
+    lecture seule : ce qu'elle nomme dans un tel dossier est demandé. Un `ln` crée son lien
+    dans le dossier qu'on lui donne en dernier ou par `-t`, ou dans celui où la commande
+    s'exécute quand il n'a qu'un opérande, sous le nom de sa cible : dans un dossier du
+    `PATH`, il est demandé.
     Donné à un programme que pi-claw ne connaît pas, ou derrière un autre programme
     (`timeout 300 .venv/bin/pytest`, `env VAR=1 .venv/bin/python`, `git add bin/outil`,
     `node bin/outil.js`), le chemin est un argument comme un autre : la ligne est demandée
@@ -518,11 +682,13 @@ pas lui parler.
     change pas celui de pi : elle est demandée comme toute commande que pi-claw ne lit pas,
     et en `auto` le classifieur la juge, puisqu'elle montre ce qu'elle fait. Une ligne qui
     pose `EXECIGNORE` (une affectation, `export`, `declare`, `read`, `printf -v`), qui fait
-    sauter à bash des fichiers du `PATH`, ne le montre pas : elle est demandée dès qu'une
-    entrée du `PATH` mène dans le projet (« May start a program of the workspace by its
-    name (the line sets EXECIGNORE, which makes bash pass over files of the PATH) »), et,
-    tant qu'une règle `deny` porte sur une commande, dans tous les modes, `bypass`
-    compris. Hors `bypass`, une ligne qui pose `HOME` est demandée de même quand une
+    sauter à bash des fichiers du `PATH`, ne le montre pas : elle est demandée dans tous
+    les modes, `bypass` compris, avec « May run a command that rule bash(pi auth:*)
+    denies ». La règle intégrée qui protège les identifiants de pi porte sur une commande,
+    et une telle ligne peut lancer n'importe quel programme sous n'importe quel nom ; la
+    raison propre à `EXECIGNORE` (« … the line sets EXECIGNORE, which makes bash pass over
+    files of the PATH ») ne se verrait que sans aucune règle `deny` sur une commande, ce
+    qu'aucune session n'a. Hors `bypass`, une ligne qui pose `HOME` est demandée quand une
     entrée du `PATH` est `~` ou `~/…` (« … (the line sets HOME, which the entry ~/bin of
     the PATH is read from) »).
   - Le pi qui fait tourner la session et ce qui le lance sont protégés où qu'ils soient,
@@ -643,9 +809,28 @@ motif de chemin invalide.
   règle `deny` ne refuse pas : elle te pose la question, dans tous les modes, `bypass` compris.
   Une ligne faite uniquement de commandes en lecture seule n'est jamais concernée :
   `grep "git push" notes.md` ne lance rien.
-- Une règle `deny` sur un dossier précis (`read(deploy/secrets/**)`) interdit aussi de déplacer
-  ou de copier un dossier qui le contient (`mv deploy ailleurs`) : le contenu sortirait de la
-  règle. Pour une règle d'écriture, copier par-dessus un tel dossier est refusé de même.
+- Une règle `deny` écrite depuis un dossier précis (`read(deploy/secrets/**)`,
+  `read(notes/*.key)`) interdit aussi de déplacer, de copier ou de lier (`ln -s`) un dossier
+  situé au-dessus de ses fichiers : les dossiers que traverse la partie de la règle écrite en
+  clair, le dernier compris (`deploy` et `deploy/secrets` ; `notes` pour
+  `read(notes/*.key)`), qu'un fichier de la règle s'y trouve déjà ou non ; et, plus bas, un
+  dossier que le motif désigne (`sub/dir1` pour `read(sub/dir*/x)`, n'importe quel dossier
+  sous `config` pour `read(config/**/secrets/*.yaml)`) dès qu'un fichier de la règle s'y
+  trouve. Le contenu sortirait de la règle, ou serait lu sous un autre nom : sous
+  `read(sub/*.txt)`, `ln -s sub s2 && cat s2/a.txt` est refusé. Une règle écrite depuis `**`
+  qui nomme un dossier (`read(**/secrets/*.yaml)`) vaut de même pour chaque dossier de ce nom
+  qui contient un de ses fichiers, et la règle intégrée sur les identifiants de pi pour
+  chaque dossier `agent` qui contient un `auth.json` (`ln -s ~/.pi/agent a2` est refusé ; `mv
+  src/agent src/assistant` ne l'est pas quand `src/agent` n'en contient pas). Une règle qui
+  ne nomme qu'un fichier (`read(**/.env)`) n'a pas de tel dossier : `ln -s config c2` n'est
+  pas refusé, `cat c2/.env` l'est, par son nom. Pour une règle d'écriture, copier par-dessus
+  un tel dossier est refusé de même. À savoir : plus bas que la partie écrite en clair, un
+  dossier compte quand un fichier de la règle s'y trouve au moment du contrôle, pas quand un
+  programme de la ligne l'y dépose avant de renommer le dossier (`mkdir sub/dir9 && tar xf
+  x.tar -C sub/dir9 && mv sub/dir9 d2 && cat d2/x` passe en mode `bypass` sous
+  `read(sub/dir*/x)`) ; un dossier qu'on ne peut pas lister, un motif qui oblige à lister
+  plus de 16 dossiers ou à parcourir plus de 2000 entrées sous un `**` comptent comme s'ils
+  contenaient un fichier de la règle : le déplacer ou le lier est alors refusé.
 
 Les secrets usuels sont en `deny` d'origine : `.env`, clés privées, kubeconfig, `~/.ssh`,
 `~/.aws`, `~/.kube`, `~/.gnupg`, et les magasins d'identifiants courants
@@ -744,21 +929,90 @@ envdir/.env/URL` est refusé). Pour une ligne de shell, cela dépend de la règl
 de lecture (`read(…)`, celles d'une installation neuve), elle est jugée sur les dossiers
 présents, et ce qu'on écrit ensuite dans un dossier qu'elle a créé est couvert. Sous une règle
 d'écriture (`edit(…)`, `write(…)`), une ligne qui peut écrire est tenue comme l'outil `write`,
-que le dossier existe ou non (`mkdir -p gen/secret/sub` est refusé sous `edit(**/secret)`), au
-prix de refuser aussi une ligne dont un mot ressemble seulement à un tel chemin (`perl -pi -e
-'s/secret/public/g' Makefile`). Et derrière une commande qui peut écrire sur la même ligne, ou
-un autre appel du même message, un dossier compte qu'il existe ou non, puisqu'il a pu être créé
-entre-temps, lui ou un lien vers lui : `ln -s deploy d && cat d/kubeconfigs/prod.yaml` est
-refusé, `npm test && sed -n '/.env/p' Dockerfile` aussi. Dans une ligne qui contient une
-boucle (`for`, `while`, `until`, `select`), une définition de fonction, une tâche en
-arrière-plan (`&`, `coproc`) ou une substitution de processus (`<(…)`, `>(…)`), l'ordre du
-texte n'est pas celui de l'exécution : chaque commande y compte comme placée derrière toute
-commande de la ligne qui peut écrire (`until cat d/kubeconfigs/prod.yaml; do tar xf
-backup.tar; done` est refusé). Un tube, lui, est lu dans l'ordre du texte alors que ses
-commandes tournent en même temps : en `bypass`, un fichier qu'une règle refuse par le nom
-d'un dossier est lu à travers un dossier que l'autre côté du tube crée. Compter un tube comme
-une boucle refuserait `sed -n '/.env/p' Dockerfile | tee out.txt` dans tous les modes. Un
-dossier dont le nom n'est pas du texte valide compte toujours. Une règle `ask` sur un chemin
+que le dossier existe ou non (`mkdir -p gen/secret/sub` est refusé sous `edit(**/secret)`). Et
+derrière une commande qui peut écrire sur la même ligne, ou un autre appel du même message, un
+dossier compte qu'il existe ou non, puisqu'il a pu être créé entre-temps, lui ou un lien vers
+lui : `ln -s deploy d && cat d/kubeconfigs/prod.yaml` est refusé.
+
+Ce refus vaut pour un mot qui nomme un fichier à coup sûr : ce que reçoit comme fichier un
+programme que pi-claw sait lire (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`,
+`mv`, `ln`), la cible d'une redirection, ce que bash ouvre lui-même (`source`, `test -f`, `cd`,
+un motif, un mot entre `[[` et `]]`) : `tar xf backup.tar; cat d/kubeconfigs/prod.yaml` est
+refusé. Un mot dont rien ne dit qu'il nomme un fichier (le script d'un `sed`, d'un `awk` ou
+d'un `perl`, l'argument d'un programme que pi-claw ne connaît pas, une valeur passée dans son
+environnement, ce que `xargs` lui donne) n'est refusé que si le dossier existe (`sed -n 1p
+envdir/.env/URL` quand `envdir/.env/` existe). S'il n'existe pas mais que la ligne, ou un autre
+appel du même message, peut le créer, la règle ne tient que par un doute : la ligne t'est
+demandée dans tous les modes, `bypass` compris, et refusée en mode `plan`. C'est le cas de `npm
+test && sed -n '/.env/p' Dockerfile`, de `npm test && KUBECONFIG=d/kubeconfigs/prod.yaml
+kubectl get pods`, ou de `perl -pi -e 's/secret/public/g' Makefile` sous `edit(**/secret)`. La
+question nomme le mot (« May reach a file that rule read(**/.env) denies: /.env/p reads as a
+path under a folder that is not there, which a command of the line may make ») et revient à
+chaque fois : elle ne propose pas de règle, et une règle `allow` pour la ligne exacte ne
+l'éteint pas. Limite : un script confié à un shell par son chemin est l'argument d'un programme
+que pi-claw ne lit pas, si bien que `tar xf backup.tar; bash d/kubeconfigs/run.sh` est demandé
+et non refusé (`tar xf backup.tar; bash -c 'cat d/kubeconfigs/prod.yaml'`, lui, est refusé).
+Autre limite, dans l'autre sens : derrière `xargs` ou `find -exec`, le motif donné à `grep`
+compte comme un fichier que `grep` reçoit. Sous les règles d'origine, `git ls-files | xargs
+grep -n '.env'`, `find . -name '*.md' -exec grep -n '.env' {} +` et `xargs grep -ln 'id_rsa'`
+sont refusés dans tous les modes, alors que `grep -n '.env' Dockerfile` ne l'est pas.
+
+« Derrière » ne se lit pas dans le seul ordre du texte : une commande compte comme placée
+derrière ce qui peut démarrer avant qu'elle ait fini. C'est ce qui est écrit avant elle ; dans
+une boucle (`for`, `while`, `until`, `select`), toutes les commandes de la boucle, elle-même
+comprise ; dans le corps d'une fonction, toute la ligne ; pour une tâche en arrière-plan (`&`,
+`coproc`, `<(…)`, `>(…)`), ce qui est écrit derrière la tâche. Dans une même commande, bash
+développe d'abord ses mots, puis les affectations placées devant elle, puis ses redirections
+dans l'ordre où elles sont écrites (la cible, le corps d'un here-document, une here-string),
+puis lance la commande ; pour une commande composée (`{ … }`, `( … )`, `if`, `while`, `for`,
+`case`, `[[ … ]]`), ses redirections passent avant tout ce qu'elle contient. `{ cat
+made/.env/token; } 2>$(tar xf backup.tar; echo /dev/null)` est donc refusé comme `tar xf
+backup.tar; cat made/.env/token`, alors que `{ tar xf backup.tar; } 2>$(cat made/.env/token)`
+et `echo $(cat made/.env/token) >$(tar xf backup.tar; echo /dev/null)` ne le sont pas : la
+lecture y passe la première. Un programme qui relance la commande qu'on lui donne (`watch`,
+`xargs`, `parallel`, `find -exec`) compte comme une boucle ; un programme qui rend la main
+avant la fin de sa commande (`setsid` sans `-w`, `sudo -b`, `systemd-run` sans `--wait` ni
+`--scope`, `timeout` devant un programme qui en lance un autre) compte comme une tâche en
+arrière-plan. `until cat d/kubeconfigs/prod.yaml; do tar xf backup.tar; done` est refusé, comme
+`cat d/kubeconfigs/prod.yaml & tar xf backup.tar` et `setsid cat d/kubeconfigs/prod.yaml; tar
+xf backup.tar` ; `cat d/kubeconfigs/prod.yaml; tar xf backup.tar` ne l'est pas, ni `sed -n
+'/.env/p' Dockerfile; for f in *.txt; do wc -l "$f"; done`.
+
+Ne peuvent pas écrire : l'en-tête d'une boucle ou d'un `case`, `do`, `done`, `then`, `else`,
+`fi`, `esac`, une affectation seule, et les commandes internes `:`, `true`, `false`, `break`,
+`continue`, `wait`, `shift`, `return`, `read` (sans `-u`), un test (`[ … ]`, `test`), `let`,
+`unset`, `export`, `declare`, `typeset`, `local`, `readonly` et `command -v`, sauf quand une
+redirection vers un fichier les accompagne (`: > sortie.txt`) ; `while`, `until` et `if` valent
+ce que vaut la commande qui les suit. `ls *.pem 2>/dev/null || echo aucun; for f in src/*.ts;
+do echo "$f"; done` n'est donc pas refusé, ni `[ -d certs ] && ls certs/*.pem`, qui est une
+commande ordinaire comme `if true; then ls certs/*.pem; fi` (demandée en `default` et
+`acceptEdits`, jugée par le classifieur en `auto`, refusée en `plan`). `set`, `shopt`, `hash`,
+`alias` et `enable` n'en font pas partie : ils changent ce qu'un motif désigne ou le programme
+qu'un nom lance, et `set -e; ls certs/*.pem` est refusé. Le nom d'une fonction écrite `f() { …
+}` compte encore comme une commande qui peut écrire : `f() { :; }; ls *.pem` est refusé, pas
+`function f { :; }; ls *.pem 2>/dev/null`.
+
+Les limites de cet ordre. Un tube est lu dans l'ordre du texte alors que ses commandes tournent
+en même temps : en `bypass`, un fichier qu'une règle refuse par le nom d'un dossier est lu à
+travers un dossier que l'autre côté du tube crée (`cat d/kubeconfigs/prod.yaml | tar xf
+backup.tar` passe) ; compter un tube comme une boucle ferait demander `sed -n '/.env/p'
+Dockerfile | tee out.txt` dans tous les modes, `bypass` compris, comme l'est `sed -n '/.env/p'
+Dockerfile & tee out.txt </dev/null`. Un programme que pi-claw ne connaît pas et qui relance sa
+commande ou la laisse tourner en rendant la main (`sem`, `entr`) n'est pas suivi : les
+commandes de la ligne sont lues dans l'ordre du texte. Et le prix de ce qui est suivi. Derrière
+`find -exec`, `xargs` ou `watch`, un programme qui n'est pas en lecture seule dans les tables
+(`sed`) est une commande qui peut écrire et qui tourne de nouveau ; un de ses mots qui se lit
+comme un chemin sous un dossier qu'une règle nomme (`'/.env/p'`) te vaut donc la question
+décrite plus haut, dans tous les modes, `bypass` compris (`find . -name Dockerfile -exec sed -n
+'/.env/p' {} \;`, `git ls-files '*.yml' | xargs sed -n '/.env/p'`). Un groupe ou une branche
+dont la cible est `"$(mktemp)"` est lu derrière ce `mktemp`, que bash lance avant lui : `{ ls
+*.pem 2>/dev/null; npm run build; } > "$(mktemp)"` est refusé, comme `mktemp; ls *.pem`, alors
+qu'avec `> "$(date +%F).log"` ou `> out.log` il ne l'est pas. Et là où une affectation placée
+devant une commande et un autre de ses mots contiennent chacun une substitution, les deux sont
+lues sans ordre entre elles : `TOKEN=$(sed -n '/.env/p' Dockerfile) npm run build -- "$(date)"`
+t'est demandé dans tous les modes, ce que la même ligne sans `-- "$(date)"` n'est pas.
+
+Un dossier dont le nom n'est pas du texte valide compte toujours. Une règle `ask` sur un chemin
 vaut aussi pour les fichiers qu'une ligne de shell nomme (`cp charge.js greffons/x.js` sous
 `edit(greffons/**)`).
 
@@ -845,8 +1099,9 @@ programme de signature, un hook). `git status`, `git log`, `git diff` et les aut
 donc en lecture seule que si ce dépôt est bien sous un dossier `.git`, où toute écriture te
 revient, et si sa configuration locale ne contient que des clés connues pour ne rien lancer,
 ne lire aucun fichier de leur choix et ne joindre aucune autre machine, sans hook
-`post-index-change`. Il en va de même de chaque dépôt extrait à l'intérieur (un
-sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`, extrait ou non,
+`post-index-change` ni `reference-transaction`. Il en va de même de chaque dépôt extrait à
+l'intérieur (un sous-module) et de chaque dépôt de sous-module gardé sous `.git/modules`,
+extrait ou non,
 où que son nom mène (sous le dépôt d'un autre sous-module aussi) : git y regarde avec la
 configuration et les hooks de ce dépôt-là. Un dépôt ne doit rien lire non plus qui ne soit
 pas à lui : s'il emprunte ses objets à un autre dépôt (`objects/info/alternates`, ce que
@@ -882,7 +1137,11 @@ seulement pour celles qui lanceraient le programme : c'est large, et connu. D'au
 nomment un fichier ou un dépôt du disque qu'une telle commande ouvre : `commit.template`,
 un dépôt distant qui est un chemin (`remote.<nom>.url`, `pushurl`, l'URL d'un sous-module,
 la base d'un `url.<base>.insteadOf`). Ce fichier ou ce dépôt compte alors parmi ceux que
-la commande touche : une règle `deny` de lecture qui le couvre refuse la commande. De
+la commande touche : une règle `deny` de lecture qui le couvre refuse la commande. Limite
+ouverte : écrite sur deux lignes (une barre oblique inverse en fin de ligne), une telle
+valeur n'est pas lue, et la règle ne refuse pas la commande ; toute commande git est alors
+demandée, dans tous les modes (« … its configuration holds a value that goes on over the
+next line »). De
 même `git commit`, `git tag` ou `git notes` ne prennent ce que la ligne leur donne en
 entrée pour un message que si chaque mot de la ligne est connu pour n'ouvrir aucun
 éditeur : le message donné (`-m`, `-F`, `-C` ; `--no-edit` pour `git commit`) et les
@@ -890,12 +1149,16 @@ options courantes (`-a`, `-q`, `-s`, `--amend`, `--allow-empty`, `--author`…).
 autre mot (`-e` ou `--edit` même abrégé, `-p`, `--interactive`, `git tag --no-edit` sans
 message) un éditeur peut s'ouvrir, et un éditeur exécute ce que les touches qu'on lui
 envoie composent : la ligne te revient alors dès qu'une règle `deny` ou `ask` porte sur
-une commande. Ta configuration globale, elle, est la tienne :
-elle n'est pas examinée. `git remote show origin` interroge l'autre machine : il te
+une commande. Ta configuration globale, elle, n'est pas tenue à cette liste de clés : elle
+est lue à chaque ligne git pour ce qu'elle nomme, et c'est un nom qui mène à un fichier du
+projet qui fait demander la ligne (voir plus haut « Ce que git et rg lancent d'eux-mêmes »).
+`git remote show origin` interroge l'autre machine : il te
 revient, `git remote show -n origin` non. De même, une variable ou une option qui envoie
 git lire ailleurs (`GIT_DIR=…`, `HOME=…`, `--git-dir`, `-C` vers un autre dépôt) te revient
 dans tous les modes, `bypass` compris, parce qu'un alias défini là-bas pourrait lancer une
-commande qu'une règle `deny` interdit.
+commande qu'une règle `deny` interdit. Le prix : une ligne qui contient `git rev-parse
+--git-dir` et qui n'est pas faite seulement de commandes en lecture seule te revient de même
+(`npm test 2> "$(git rev-parse --git-dir)/x.log"` ; avec `--show-toplevel`, non).
 
 Cette liste n'est pas tenue de mémoire : `task guarantee` lance pour de bon, sous `strace`
 et sans réseau, chaque ligne que le moteur laisse passer sans question (toutes les options de
@@ -942,14 +1205,18 @@ un processus :
   ordinaire, pas comme un changement de configuration ;
 - un fichier interdit qui a été commité reste lisible par l'historique (`git log -p`,
   `git grep`) ;
-- en mode `bypass`, une commande déguisée par ce que le texte ne montre pas (variables,
-  `eval`, substitution de commande) échappe aux règles `deny` sur bash, qui lisent le texte
-  de la commande ; de même une recherche récursive (`grep -r motif ~`) ou une copie par un
-  autre outil que `mv` et `cp` (`rsync`, `tar`) atteignent des fichiers interdits sans les
-  nommer ;
+- en mode `bypass`, une commande déguisée par ce que le texte ne montre pas (variables, `eval`,
+  substitution de commande) échappe aux règles `deny` sur bash, qui lisent le texte de la
+  commande ; de même une recherche récursive (`grep -r motif ~`) ou une copie par un autre
+  outil que `mv` et `cp` (`rsync`, `tar`) atteignent des fichiers interdits sans les nommer ;
+  un texte assemblé à partir de plusieurs variables (`z=$x$y; echo $((z))`), une commande
+  interne nommée par une variable ou reçue par une fonction (`m=mapfile; $m -C '…'`) ne sont
+  pas lus non plus ;
 - lancer un autre agent te revient toujours quand son programme ou son paquet est reconnu
   (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
-  agent inconnu d'elle passe pour une commande ordinaire ;
+  agent inconnu d'elle passe pour une commande ordinaire, de même qu'un agent nommé, comme
+  commande de la ligne, par un chemin qui contient un blanc (`'my tools/pi' -p tâche` ;
+  derrière `env` ou `find -exec`, il est reconnu) ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
@@ -969,19 +1236,23 @@ un processus :
   les motifs des branches d'un `case` ne sont ni des commandes ni des fichiers. La valeur
   d'une affectation n'est pas un glob (`DEBUG=* npm run dev`), et `${VAR}` n'est pas une
   liste entre accolades. Pour une commande de lecture de la table, un glob qui ne correspond
-  à rien ne nomme aucun fichier (`ls *.pem` dans un projet sans `.pem`), sauf si une
+  à rien ne nomme aucun fichier (`ls *.pem` dans un projet sans `.pem`, y compris dans le
+  corps d'une boucle : `for f in a b; do ls *.pem 2>/dev/null; done`), sauf si une
   commande d'avant sur la ligne a pu en créer un ; le dossier que bash parcourt pour
   chercher reste lu. Pour les autres programmes le texte du glob est jugé comme un chemin,
   parce qu'ils peuvent le faire correspondre eux-mêmes : `rm -f *.pem`, `git diff -- '*.pem'`
   et `--exclude=*.pem` d'un programme inconnu sont refusés là où une règle couvre ce texte.
   Un script confié à un shell est lu comme la ligne elle-même, de quelque façon qu'il lui
   arrive : `bash -c '…'`, un here-document ou une here-string, `eval`, `trap`, `source
-  /dev/stdin`, la chaîne de `env -S` ; ce qu'un `echo` ou un `printf` de la ligne lui envoie
-  par un tube (`echo 'cat .env' | bash`, que le shell soit juste derrière le tube, dans un
-  groupe, une boucle, ou derrière un saut de ligne) ou par une substitution de processus (`bash
-  <(echo …)`, `{ bash; } < <(echo …)`) ; ce qu'une substitution de commande met parmi ses mots
-  (`bash -c "$(echo …)"`, `eval "$(…)"`) ; la valeur d'une variable ou d'un réglage de git
-  qu'un programme peut exécuter (`GIT_SSH_COMMAND='…'`, `EDITOR='…'`, `git -c
+  /dev/stdin`, la chaîne de `env -S` ; la ligne de commande qu'une commande interne de bash
+  reçoit par une option (`mapfile -C '…'`, `readarray -C`, `compgen -C`, `complete -C`, `bind
+  -x`, `fc -e`, `history -s`), que sa valeur soit un mot à part, collée à l'option ou derrière
+  un groupe de lettres (`mapfile -tC'…'`) ; ce qu'un `echo` ou un `printf` de la ligne lui
+  envoie par un tube (`echo 'cat .env' | bash`, que le shell soit juste derrière le tube, dans
+  un groupe, une boucle, ou derrière un saut de ligne) ou par une substitution de processus
+  (`bash <(echo …)`, `{ bash; } < <(echo …)`) ; ce qu'une substitution de commande met parmi
+  ses mots (`bash -c "$(echo …)"`, `eval "$(…)"`) ; la valeur d'une variable ou d'un réglage de
+  git qu'un programme peut exécuter (`GIT_SSH_COMMAND='…'`, `EDITOR='…'`, `git -c
   core.sshCommand='…'`, un alias qui commence par `!`) dès qu'elle contient une ligne de
   commande ; la ligne que `tmux`, `screen`, `rsync -e`, `watch`, `su -c`, `flock -c` donnent à
   un shell ; les recettes données à `make -f -` ; la valeur d'une variable que la ligne lance
@@ -995,6 +1266,39 @@ un processus :
   substitution sont lues qu'elle soit entre guillemets ou non (`echo "$(cat .env)"`), dans un
   here-document dont le délimiteur n'est pas entre guillemets, entre accents graves. Les
   fichiers qu'un script nomme, où il va et ce qu'il déplace sont ceux de la ligne.
+  Un texte que bash peut évaluer après avoir lu la ligne n'est pas un script certain : un mot
+  resté tel quel (entre apostrophes, derrière une barre oblique inverse, dans `$'…'`) qui
+  contient `$(…)` ou des accents graves. Un tel texte ne compte que là où bash lui-même peut
+  l'évaluer : la valeur d'une affectation, écrite seule ou devant un programme (`FOO='…' node
+  x.js`), un mot d'une commande que bash exécute lui-même (`test`, `[[`, `let`, `declare` ; une
+  fonction de la ligne ; une commande nommée par une variable), une valeur de tableau, la cible
+  d'une redirection, un here-document que bash garde (lu par `read` ou `mapfile`, ou repris
+  dans une variable par une substitution). bash l'évalue s'il devient une invite (`PS4`,
+  `${x@P}`) ou un nombre (un indice, `$((x))`, `$[…]`, `test -v`), et pi-claw ne cherche pas
+  quel mot de la ligne le fait. Quand les commandes d'un tel texte nomment un fichier qu'une
+  règle `deny` couvre, la ligne t'est soumise dans tous les modes, `bypass` compris, et elle
+  est refusée en mode `plan` (« May reach a file that rule read(**/.env) denies: a text of the
+  line holds a command that bash runs once it evaluates that text ») ; elle n'est jamais
+  refusée d'office. Il en va de même de la ligne qu'une variable exécutée reçoit autrement que
+  par une affectation écrite (`read -r cmd <<< '…'; $cmd`, `printf -v PROMPT_COMMAND …`,
+  `x=$(cat <<'EOF' … EOF); $x`, `eval "$(cat <<'EOF' … EOF)"`), et d'une lecture sous un
+  dossier qu'une règle nomme quand un tel texte peut créer ce dossier, qu'il soit écrit avant
+  ou après elle (`x='$(tar xf backup.tar)'; echo "${x@P}"; cat made/.env/token`).
+  Un mot confié à un programme (`git commit -m '…'`, `gh pr create --body '…'`, `node -e '…'`,
+  `grep '…' fichier`) et le texte qu'`echo` ou `printf` écrivent dans un fichier sont des
+  données : la ligne ne t'est pas soumise pour eux. Elle l'est encore si ce que le programme
+  affiche peut revenir à bash : la ligne contient une substitution (`$(…)`, des accents graves,
+  un calcul `$((…))`) ou une commande interne qui range ce qu'elle lit dans une variable
+  (`read`, `mapfile`). C'est le prix qui reste : ``gh pr create --title "$(git log -1
+  --format=%s)" --body 'Use `cat .env` to check'`` est demandé, comme un message de commit
+  gardé dans une variable (`msg=$(…); git commit -m "$msg"`). Ce qu'un programme fait lui-même
+  de ses mots (`ssh hôte '…'`, `make VAR='$(shell …)'`) n'est pas lu.
+  `{nom[indice]}` collé devant `<` ou `>` est la variable à laquelle bash donne un descripteur,
+  quels que soient les guillemets de l'indice : bash calcule l'indice, et exécute les
+  substitutions qu'il contient. Leurs commandes sont lues comme celles de la ligne (`echo x
+  {a['$(cat .env)']}>/dev/null` est refusé), et une telle ligne n'est jamais une ligne de
+  simple lecture. Écrit avec un blanc devant l'opérateur (`{a['…']} >/dev/null`), le mot n'est
+  qu'un argument.
   Restent du texte : le message d'un commit, d'un tag ou d'une note (`git commit -m "retire
   config/.env"`) ; une adresse (`curl https://exemple.org/.env`), sauf `file://`, qui nomme le
   fichier, et sauf si un dossier nommé comme son schéma (`https:`) existe ou est nommé sur la
@@ -1017,20 +1321,59 @@ un processus :
   apporte : s'il apporte du code de l'agent ou un fichier qu'une règle couvre, la ligne est
   demandée ou refusée comme si chacun était écrit par son nom, et lu là où il est (`cp -r
   sauvegarde/agent copie` est refusé s'il contient un fichier qu'une règle couvre par le nom
-  qu'il a là) ; un arbre de plus de 2000 entrées est demandé. Cela vaut pour `mv` et `cp`
-  écrits avec les options que pi-claw connaît. `mv -t dossier source`, `cp -t`,
-  `--target-directory` : le dossier nommé est la destination. Avec une option qu'il ne connaît
-  pas (`--backup`), ou lancés par un autre programme (`env cp -r`), chaque opérande est à la
-  fois une source et une destination, et les fichiers de l'arbre ne sont pas regardés un par un
-  : seuls comptent les opérandes, et un dossier situé au-dessus de fichiers qu'une règle ancrée
-  couvre. `cp -L`, `-H`, `--dereference` : les liens de l'arbre copié sont suivis, ce vers quoi
-  chacun mène est un fichier de la ligne, et ses autres fichiers ne sont pas regardés non plus
-  ; un arbre illisible ou de plus de 2000 entrées (pour toutes les copies de la ligne) te vaut
-  une question. En mode `bypass`, `cp -rL sauvegarde/agent copie` sort donc un fichier du nom
-  sous lequel une règle le couvre. La cible d'un `ln -s` relatif est lue depuis le dossier du
-  lien, et un lien vers un dossier situé au-dessus de fichiers qu'une règle ancrée couvre (`ln
-  -s ~ h`, `ln -s deploy d` sous `read(deploy/secrets/**)`) est refusé comme le déplacement de
-  ce dossier : ses fichiers seraient lus sous un autre nom.
+  qu'il a là). Cela vaut pour `mv` et `cp` écrits avec les options que pi-claw connaît. `mv -t
+  dossier source`, `cp -t`, `--target-directory` : le dossier nommé est la destination. Avec
+  une option que `cp` et `mv` acceptent mais qu'un mode d'édition n'autorise pas (`--backup`,
+  `-L`), derrière un autre programme (`env cp -r`, `nice mv`), ou quand l'opérande écrit ne se
+  lit pas sur la ligne (un mot avec `$`, un motif pour la destination), les fichiers que
+  l'arbre apporte ne sont pas jugés là où la copie les écrirait, mais chaque fichier des arbres
+  qu'elle peut prendre est lu là où il est : `cp -rL sauvegarde/agent copie`, `env cp -r
+  sauvegarde/agent copie`, `cp -r --backup sauvegarde/agent copie` et `cp -r sauvegarde/agent
+  "$d"` sont refusés si l'arbre contient un fichier qu'une règle couvre par son nom. Un arbre
+  de plus de 2000 entrées n'est pas lu : la ligne est alors une commande ordinaire (demandée en
+  `default` et `acceptEdits`, jugée par le classifieur en `auto`), et en `bypass` elle passe.
+  Avec `cp -L`, `-H` ou `--dereference`, les liens de l'arbre copié sont suivis, et ce vers
+  quoi chacun mène est un fichier de la ligne : un tel arbre de plus de 2000 entrées te vaut
+  une question dans tous les modes, `bypass` compris, et un refus en mode `plan`. Une source
+  qu'une variable cache (`cp -r "$src" copie`) n'est pas lue, et `rsync` et `tar` restent des
+  programmes ordinaires : en mode `bypass`, ils sortent un fichier du nom sous lequel une règle
+  le couvre. Ce qu'un `find` fait exécuter (`-exec`, `-execdir`, `-ok`) est lu comme un
+  déplacement, une copie ou un lien quand c'en est un, avec le point de départ du `find` à la
+  place de `{}`. Ce qu'il trouve peut n'avoir rien à voir avec la règle : quand ce point de
+  départ est au-dessus des fichiers d'une règle écrite par leur lieu
+  (`read(later/secrets/**)`), `find later -maxdepth 0 -exec mv {} old \;` est demandé dans tous
+  les modes, `bypass` compris, et refusé en mode `plan` (« … find is told to move, copy or link
+  what reads as …/later with its starting point in the place of {}, a folder above the files of
+  the rule »), là où `mv later old` est refusé. Sous les règles d'origine (`read(~/.ssh/**)`),
+  cela vaut pour tout `find` de ce genre lancé depuis ton répertoire personnel (`find . -name
+  '*.bak' -exec mv {} {}.old \;` ; `find . -name '*.bak' -exec rm {} \;` n'est pas concerné).
+  Les fichiers de l'arbre sous ce que `find` a trouvé ne sont pas listés : en mode `bypass`,
+  `find conf -maxdepth 0 -exec cp -r {} out \;` copie `conf/.secrets/`, là où `cp -r conf out`
+  est refusé. Autre limite, dans l'autre sens : une copie ou un déplacement dont les rôles ne
+  se lisent pas, vers un dossier situé au-dessus des fichiers d'une règle, est refusé, parce
+  que sa destination est prise pour ce qu'il emporte. Sous `read(~/.ssh/**)`, `env cp a.txt ~`,
+  `timeout 5 cp a.txt ~` et `find . -name '*.md' -exec cp {} ~ \;` sont refusés dans tous les
+  modes, alors que `cp a.txt ~` ne l'est pas. La cible d'un `ln -s` relatif est lue depuis le
+  dossier du lien, et un lien vers un dossier situé au-dessus des fichiers d'une règle (`ln
+  -s ~ h`, `ln -s deploy d` sous `read(deploy/secrets/**)`, `ln -s sub s2` sous
+  `read(sub/*.txt)`) est refusé comme le déplacement de ce dossier : ses fichiers seraient
+  lus sous un autre nom. `ln` crée son lien dans le dossier qu'on lui donne en dernier ou par
+  `-t`, sous le nom que porte sa cible (`ln -s ../modèle/AGENTS.md src` crée
+  `src/AGENTS.md`), et dans le dossier où la commande s'exécute quand il n'a qu'un opérande :
+  cette entrée, qu'aucun mot de la ligne ne nomme, compte parmi ce que la ligne écrit, pour
+  les règles sur un chemin comme pour ce qui protège la configuration de l'agent ; sous
+  `edit(sub/data.txt)`, `ln -sf ../data.txt sub` est refusé dans tous les modes. Avec `-T`,
+  l'entrée est le dernier opérande lui-même ; avec `-n`, un lien vers un dossier placé là est
+  remplacé au lieu d'être traversé ; avec `-b` ou `-S suffixe`, ce qui se trouvait là est
+  gardé à côté sous le nom suivi de `~` ou du suffixe donné, et ce nom compte aussi. Ne sont
+  pas lus : un nom de sauvegarde numéroté (`--backup=numbered` est pris pour `~`), un suffixe
+  que l'environnement donne (`export SIMPLE_BACKUP_SUFFIX=.bak` plus tôt sur la ligne), les
+  sauvegardes que font `cp`, `mv` et `install`. Une cible donnée par une variable (`ln -s
+  $CIBLE src`) laisse le nom de l'entrée inconnu : la ligne est une commande ordinaire, que
+  le classifieur juge en `auto`. `install`, `rsync`, `tar`, `unzip` et `git mv` restent des
+  programmes ordinaires : sous une règle qui interdit d'écrire l'entrée qu'ils créent, ils
+  passent en mode `bypass`, comme `cp --backup` qui copie dans un dossier (`cp --backup
+  data.txt sub/x` sous `edit(sub/*/data.txt)`, là où `cp data.txt sub/x` est refusé).
   Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
   `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
   (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
@@ -1246,8 +1589,9 @@ n'est terminé que lorsque tous les processus qu'il a laissés le sont. Au déma
 interactif, il n'y en a aucune. `task egress -- --online` montre ce que pi ferait sans
 pi-claw : vérification de version et catalogues de modèles sur `pi.dev`. Si pi ne démarre pas
 (rien d'installé, un lanceur qui échoue, rien d'affiché sur son terminal), la commande échoue
-en le disant au lieu de compter zéro (code 3). Il lui faut `strace` : sans lui, elle échoue en
-le disant (code 2), sans compter.
+en le disant au lieu de compter zéro (code 3 de `scripts/egress.mjs`, que `task` rend en 201
+en écrivant « exit status 3 »). Il lui faut `strace` : sans lui, elle échoue en le disant
+(code 2 du script, 201 par `task`), sans compter.
 
 Elle dit dans sa sortie ce qu'elle ne voit pas : ce à quoi mène un socket unix (ceux qu'un
 démarrage a joints sont nommés), une connexion faite par `io_uring`, ce qu'un autre programme
