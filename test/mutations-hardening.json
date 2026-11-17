@@ -9973,15 +9973,15 @@
 	{
 		"name": "a name behind a program that runs another is not looked up",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\n\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
 		"replace": "",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
 		"name": "a builtin of bash behind a program that runs another is taken for bash's own",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\n\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
-		"replace": "\n\t\tfound.push({ word: words[index], byBash: true, byAProgram });",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
+		"replace": "\t\tfound.push({ word: words[index], byBash: true, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
@@ -11171,7 +11171,7 @@
 	{
 		"name": "a path a value of the configuration names is a program whatever stands there",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\treturn mayBeRun(file) ? file : undefined;\n",
+		"find": "\treturn mayBeRun(file) || (asScript && isRegularFile(file)) ? file : undefined;\n",
 		"replace": "\treturn file;\n",
 		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts",
 		"tests": [
@@ -14603,8 +14603,8 @@
 	{
 		"name": "a word is said to be named by the last key that names it",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "\t\t\tif (kept.has(key)) return;\n",
-		"replace": "",
+		"find": "\t\t\tif (kept.has(key)) {\n\t\t\t\t// The same word, read as a script this time: it needs no right to be run.\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });\n\t\t\t\treturn;\n\t\t\t}\n",
+		"replace": "\t\t\tif (kept.has(key)) {\n\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });\n\t\t\t\tkept.set(key, { ...(kept.get(key) as Named), by });\n\t\t\t\treturn;\n\t\t\t}\n",
 		"expect": "leaves out the values of the keys that run nothing on a line that only reads",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -14643,7 +14643,7 @@
 	{
 		"name": "a word a shell starts is read as it stands, a tilde at its start included",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "for (const { word, expanded } of started) into.add(word, by, !expanded);",
+		"find": "for (const { word, expanded, asScript } of started) into.add(word, by, !expanded, asScript);",
 		"replace": "for (const { word } of started) into.add(word, by, true);",
 		"expect": "is asked about for a word of such a value that is a path to a file of the workspace the kernel starts",
 		"tests": [
@@ -14653,7 +14653,7 @@
 	{
 		"name": "a tilde between quotes is read as the home",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "for (const { word, expanded } of started) into.add(word, by, !expanded);",
+		"find": "for (const { word, expanded, asScript } of started) into.add(word, by, !expanded, asScript);",
 		"replace": "for (const { word } of started) into.add(word, by, false);",
 		"expect": "is, for a word a shell starts, the file bash makes of that word",
 		"tests": [
@@ -15083,8 +15083,8 @@
 	{
 		"name": "a path a value names is asked about wherever it leads",
 		"file": "extensions/permissions/engine.ts",
-		"find": "const file = fileNamed(word, from, home, literal === true);\n\t\t\t\tif (file !== undefined && isOfTheWorkspace(file, env)) return",
-		"replace": "const file = fileNamed(word, from, home, literal === true);\n\t\t\t\tif (file !== undefined) return",
+		"find": "\t\t\t\tconst file = fileNamed(word, from, home, literal === true, asScript === true);\n\t\t\t\tif (file !== undefined && isOfTheWorkspace(file, env)) return",
+		"replace": "\t\t\t\tconst file = fileNamed(word, from, home, literal === true, asScript === true);\n\t\t\t\tif (file !== undefined) return",
 		"expect": "is asked about for a path written in full and for one under the home, where the workspace holds it",
 		"tests": [
 			"test/started-by-itself.test.ts"
@@ -20028,6 +20028,96 @@
 		"expect": "is asked about: a link the line makes",
 		"tests": [
 			"test/order-of-a-command.test.ts"
+		]
+	},
+	{
+		"name": "a script an interpreter is handed is a file, and no program to run",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\treturn mayBeRun(file) || (asScript && isRegularFile(file)) ? file : undefined;",
+		"replace": "\treturn mayBeRun(file) ? file : undefined;",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a script an interpreter reads without a slash is opened from the directory git runs in",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\tif (asScript === true) {",
+		"replace": "\t\t\t\tif (asScript === false) {",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the names a configuration is read for keep the word an interpreter reads as a script",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\tfor (const { word, by, literal, asScript } of read.named) kept.add(word, by, literal, asScript === true);",
+		"replace": "\t\tfor (const { word, by, literal } of read.named) kept.add(word, by, literal);",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a word named twice is a script where one value hands it to an interpreter",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\t\tif (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });",
+		"replace": "\t\t\t\tif (asScript && key === \"\") kept.set(key, { ...(kept.get(key) as Named), asScript: true });",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the operand of a shell or of an interpreter is the file it reads as a script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
+		"replace": "\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the operand of a dot command is the file it reads as a script",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\tif (script >= 0) found.push({ word: words[script], byBash: false, asScript: true });",
+		"replace": "\t\tif (script < 0) found.push({ word: words[script], byBash: false, asScript: true });",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "an option of a shell that takes the next word leaves no script behind it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\t\t\ttakesTheNext = shell ? AN_OPTION_OF_A_SHELL_WITH_A_WORD(word) : AN_OPTION_OF_A_RUNTIME_WITH_A_WORD.has(word);",
+		"replace": "\t\t\ttakesTheNext = false;",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "only a shell and a runtime read a file as a script; the builtins that read one name it",
+		"file": "extensions/permissions/bash-analysis.ts",
+		"find": "\tif (!READS_A_SCRIPT_FILE.has(name) && name !== \".\" && name !== \"source\") return -1;",
+		"replace": "\tif (!READS_A_SCRIPT_FILE.has(name)) return -1;",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "a dot command reads a name without a slash where the PATH of the workspace finds it",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\t\t\t\t\tconst read = sourcedOnPath(word, entries, from).find((candidate) => isOfTheWorkspace(candidate, env));",
+		"replace": "\t\t\t\t\t\tconst read = sourcedOnPath(word, entries, from).find(() => false);",
+		"expect": "a script an interpreter of such a value is told to read",
+		"tests": [
+			"test/started-by-itself.test.ts"
 		]
 	}
 ]

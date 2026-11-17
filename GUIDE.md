@@ -497,8 +497,15 @@ pas lui parler.
     un fichier d'exclusions ne sont pas des programmes. L'environnement lu est celui du
     processus de pi au démarrage de la session. Cette configuration et ces variables sont
     lues à chaque ligne git ou rg. Un mot qui est un chemin désigne son fichier sans le
-    `PATH`, quand c'est un fichier que le système peut lancer. Un nom ne mène dans le projet
-    que par le `PATH` : il n'est cherché que si une entrée du `PATH` y mène. Un chemin
+    `PATH`, quand c'est un fichier que le système peut lancer. Quand la valeur le donne à un
+    interpréteur — un shell, `node`, `bun`, `deno`, ou le `.`/`source` de bash — le fichier
+    est un script lu : un fichier lisible suffit, même sans droit d'exécution, tel que
+    l'outil d'écriture de pi le laisse (`sh ./tools/differ.sh`, `bash differ.sh`,
+    `node ./tools/differ.js`, `. ./tools/differ.sh`, `sh -c '. ./tools/differ.sh'` sont
+    demandés comme `./tools/differ.sh`). Un nom ne mène dans le projet
+    que par le `PATH` : il n'est cherché que si une entrée du `PATH` y mène ; le script d'un
+    shell ou de `node` est ouvert depuis le dossier où git le lance, et celui d'un
+    `.`/`source` est cherché dans le `PATH` puis dans ce dossier. Un chemin
     relatif, et un nom sous une entrée relative du `PATH`, sont cherchés là où git lance le
     programme : au sommet de l'arbre de travail, à celui de chaque dépôt extrait à
     l'intérieur (un sous-module), et dans le dossier de la ligne. Quand un de ces mots mène
@@ -507,7 +514,10 @@ pas lui parler.
     (git-lfs, which filter.lfs.clean of …/.gitconfig names for git, is …/bin/git-lfs) », ou,
     sans aucun dossier du `PATH` dans le projet, « (./scripts/differ, which diff.external of
     …/.gitconfig names for git, is …/./scripts/differ) ». La question propose une règle pour
-    la session, jamais à enregistrer.
+    la session, jamais à enregistrer. Deux formes restent hors de cette lecture : un script
+    que l'interpréteur trouve sous un autre nom que le mot (`node ./tools/differ` pour
+    `tools/differ.js`, node ajoutant `.js`) et un script qu'une autre commande de la valeur
+    lui passe sur l'entrée (`cat ./tools/differ.sh | sh -s`).
     Quand pi-claw ne peut pas lire cette configuration comme git, toute ligne git est
     demandée de la même façon, et la raison le dit : un fichier que git refuse
     (« …/.gitconfig, a configuration git reads, is one git refuses at line 3 »), un fichier

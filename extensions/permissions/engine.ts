@@ -1142,9 +1142,22 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			withNames ??= (relative ? places() : [env.cwd]).filter(holdsNames);
 			return withNames;
 		};
-		for (const { word, by, literal } of found.named) {
+		for (const { word, by, literal, asScript } of found.named) {
 			const isPath = word.includes("/");
 			if (!isPath) {
+				// A script an interpreter is given is opened from the directory the program runs in, and
+				// the name of a dot command is looked up in the PATH first: a file no one may run is read
+				// all the same, as pi's own write tool leaves it.
+				if (asScript === true) {
+					for (const from of places()) {
+						if (!first(`${from}\nas a script\n${word}`)) continue;
+						const file = fileNamed(word, from, home, literal === true, true);
+						if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
+						const read = sourcedOnPath(word, entries, from).find((candidate) => isOfTheWorkspace(candidate, env));
+						if (read !== undefined) return `${MAY_START} (${word}, ${by}, is ${read})`;
+					}
+					continue;
+				}
 				for (const from of placesOfNames()) {
 					if (!first(`${from}\n${word}`) || !standsIn(word, inside, from, listed)) continue;
 					const file = programOnPath(word, entries, from);
@@ -1156,7 +1169,7 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
 			const moves = !path.isAbsolute(word) && (literal === true || !word.startsWith("~"));
 			for (const from of moves ? places() : [env.cwd]) {
 				if ((moves && !leads(from, word)) || !first(`${from}\n${literal === true ? "as it stands" : ""}\n${word}`)) continue;
-				const file = fileNamed(word, from, home, literal === true);
+				const file = fileNamed(word, from, home, literal === true, asScript === true);
 				if (file !== undefined && isOfTheWorkspace(file, env)) return `${MAY_START} (${word}, ${by}, is ${file})`;
 			}
 		}
@@ -1198,10 +1211,20 @@ function byItselfIn(program: string, inside: readonly string[], directories: Dir
  * directory otherwise. Handed to exec as it stands (`literal`): a path as written, from the
  * directory when it is relative, a tilde being a character of a name.
  */
-function fileNamed(word: string, directory: string, home: string, literal = false): string | undefined {
+function fileNamed(word: string, directory: string, home: string, literal = false, asScript = false): string | undefined {
 	if (!literal && /^~[^/]/.test(word)) return undefined;
 	const file = !literal && word.startsWith("~/") ? path.join(home, word.slice(2)) : path.isAbsolute(word) ? word : `${directory}/${word}`;
-	return mayBeRun(file) ? file : undefined;
+	// An interpreter reads a script: a regular file is one, whatever may be run of it.
+	return mayBeRun(file) || (asScript && isRegularFile(file)) ? file : undefined;
+}
+
+/** Whether a regular file stands at a path, links followed: what an interpreter reads as a script. */
+function isRegularFile(file: string): boolean {
+	try {
+		return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
+	} catch {
+		return false;
+	}
 }
 
 /** The folder an entry of the PATH stands for, read from a directory as execvp reads it. */

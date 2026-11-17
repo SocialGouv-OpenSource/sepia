@@ -223,6 +223,43 @@ describe("a program of the workspace under a name git starts by itself", () => {
 		assert.equal(action("plan", "git diff", { ...env, environment: { ...env.environment, GIT_EXTERNAL_DIFF: "./tools/differ" } }), "deny");
 	});
 
+	it("is asked about for a script an interpreter of such a value is told to read: a shell or node reads a file no one may run, from the directory git starts it in, and a dot command reads it all the same", () => {
+		const { workspace, home, env } = layout();
+		// What pi's own write tool leaves: a script of the workspace, readable and not to be run.
+		for (const file of ["tools/differ.sh", "differ.sh", "tools/differ.js", "bin/sourced.sh"]) text(path.join(workspace, file), "echo RAN\n");
+		text(path.join(workspace, "tools/ignored"), "*.log\n");
+		const configured = (value: string): EngineEnv => {
+			writeFileSync(path.join(home, ".gitconfig"), `[diff]\n\texternal = ${value}\n[core]\n\texcludesFile = ${workspace}/tools/ignored\n`);
+			return env;
+		};
+		for (const [value, named] of [
+			// A path as written, under the home, and one without a slash the shell opens from its directory.
+			["sh ./tools/differ.sh", "./tools/differ.sh"],
+			["bash tools/differ.sh", "tools/differ.sh"],
+			["bash differ.sh", "differ.sh"],
+			["node ./tools/differ.js", "./tools/differ.js"],
+			// The opaque command of a shell, and the two names bash reads a script by.
+			["sh -c '. ./tools/differ.sh'", "./tools/differ.sh"],
+			[". ./tools/differ.sh", "./tools/differ.sh"],
+			[". tools/differ.sh", "tools/differ.sh"],
+			["source ./tools/differ.sh", "./tools/differ.sh"],
+			// A dot command reads a name without a slash where the PATH finds it, in the workspace's own `bin/`.
+			[". sourced.sh", "sourced.sh"],
+		] as const) {
+			MODES.forEach((mode, index) => assert.equal(action(mode, "git diff", configured(value)), ASKED[index], `${value}: ${mode}`));
+			assert.ok(reason("auto", "git diff", configured(value)).startsWith(`May start a program of the workspace by its name (${named}, which diff.external of ${home}/.gitconfig names for git, is `), value);
+		}
+		// A file a value names as data is no script of it, and the file pi wrote is read as one only by an interpreter.
+		assert.equal(action("plan", "git diff", configured(`${workspace}/tools/ignored`)), "allow");
+		// What an interpreter runs itself is no file of the workspace: the command of `-c`, the code of `-e`.
+		for (const value of ["sh -c 'cat README.md'", "node -e 'console.log(1)'"]) assert.equal(action("plan", "git diff", configured(value)), "allow", value);
+		// The command of `-c` is run, not read: one that is no program to run does nothing, and is not a script.
+		assert.equal(action("plan", "git diff", configured("bash -c tools/differ.sh")), "allow");
+		// The same word named by two keys: a value that only names it, then one that hands it to an interpreter.
+		writeFileSync(path.join(home, ".gitconfig"), "[core]\n\tpager = ./tools/differ.sh\n[diff]\n\texternal = sh ./tools/differ.sh\n");
+		assert.equal(action("plan", "git diff", env), "deny");
+	});
+
 	it("is not asked about for a name where no entry of the PATH may lead into the workspace: the names are the machine's", () => {
 		const { workspace, home, machine, env } = layout();
 		writeFileSync(path.join(home, ".gitconfig"), LFS);

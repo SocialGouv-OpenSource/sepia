@@ -62,6 +62,8 @@ export interface Named {
 	by: string;
 	/** The word is handed to exec as it stands, by no shell: a tilde at its start is a character of a name, and no home directory. */
 	literal?: true;
+	/** The word is a script an interpreter reads: a regular file suffices, it needs no right to be run. */
+	asScript?: true;
 }
 
 /** The names a script of git's own and the scripts it reads start, by the folder of git's programs the script is read in: a shell looks each up with that folder in front of the PATH, to start it or to read it as a script. */
@@ -155,7 +157,7 @@ export function wordsAsBashCuts(text: string): string[] {
  * file such a word names is one whose name this cannot write, and it is not kept.
  */
 interface Names {
-	add: (word: string, by: string, literal?: boolean) => void;
+	add: (word: string, by: string, literal?: boolean, asScript?: boolean) => void;
 	list: () => Named[];
 	over: () => boolean;
 	unspelled: () => Named | undefined;
@@ -176,7 +178,7 @@ function names(): Names {
 	let over = false;
 	let unspelled: Named | undefined;
 	return {
-		add: (word, by, literal = false) => {
+		add: (word, by, literal = false, asScript = false) => {
 			if (word === "") return;
 			if (word.includes(NO_TEXT)) {
 				unspelled ??= { word, by };
@@ -185,9 +187,13 @@ function names(): Names {
 			// Read as it stands or as a shell reads it, a word names the same file unless a tilde starts it.
 			const asItStands = literal && word.startsWith("~");
 			const key = asItStands ? `\0${word}` : word;
-			if (kept.has(key)) return;
+			if (kept.has(key)) {
+				// The same word, read as a script this time: it needs no right to be run.
+				if (asScript) kept.set(key, { ...(kept.get(key) as Named), asScript: true });
+				return;
+			}
 			if (kept.size >= MOST_NAMES) over = true;
-			else kept.set(key, asItStands ? { word, by, literal: true } : { word, by });
+			else kept.set(key, { word, by, ...(asItStands ? { literal: true as const } : {}), ...(asScript ? { asScript: true as const } : {}) });
 		},
 		list: () => [...kept.values()],
 		over: () => over,
@@ -454,18 +460,18 @@ const MOST_LINES_HELD = 4;
  * word that holds a variable, a substitution or a pattern; arguments that hold more command
  * lines than are followed; a text too long to be a command line a person wrote.
  */
-function startedByAShell(text: string): { word: string; expanded: boolean }[] | undefined {
+function startedByAShell(text: string): { word: string; expanded: boolean; asScript: boolean }[] | undefined {
 	if (text.length > LONGEST_COMMAND_LINE) return undefined;
-	if (ONE_PLAIN_WORD.test(text)) return [{ word: text, expanded: false }];
+	if (ONE_PLAIN_WORD.test(text)) return [{ word: text, expanded: false, asScript: false }];
 	const analysis = analyzeBash(text);
 	if (analysis.uncertain || analysis.embedded.length > 0 || analysis.opaque.some((construct) => !READ_AS_A_LINE.has(construct))) return undefined;
-	const started: { word: string; expanded: boolean }[] = [];
+	const started: { word: string; expanded: boolean; asScript: boolean }[] = [];
 	let held = 0;
 	for (const segment of analysis.segments) {
-		for (const { word } of startedWords(segment)) {
+		for (const { word, asScript } of startedWords(segment)) {
 			if (word.includes("$") || analysis.globWords.includes(word)) return undefined;
 			if (ENDS_A_WORD.test(word) && ++held > MOST_LINES_HELD) return undefined;
-			started.push({ word, expanded: analysis.tildeWords.includes(word) });
+			started.push({ word, expanded: analysis.tildeWords.includes(word), asScript: asScript === true });
 		}
 	}
 	return started;
@@ -479,7 +485,7 @@ function startedByAShell(text: string): { word: string; expanded: boolean }[] | 
  */
 function namedByAValue(value: string, by: string, into: Names): void {
 	const started = startedByAShell(value);
-	if (started !== undefined) for (const { word, expanded } of started) into.add(word, by, !expanded);
+	if (started !== undefined) for (const { word, expanded, asScript } of started) into.add(word, by, !expanded, asScript);
 	else {
 		for (const word of wordsAsBashCuts(value)) {
 			into.add(word, by);
@@ -914,7 +920,7 @@ export function readerForGit(environment: Environment, home: string, entries: re
 		}
 		const read = readConfigurationOfGit(files, home, directory);
 		if ("unread" in read) return read;
-		for (const { word, by, literal } of read.named) kept.add(word, by, literal);
+		for (const { word, by, literal, asScript } of read.named) kept.add(word, by, literal, asScript === true);
 		for (const [variable, value] of Object.entries(environment)) {
 			if (value === undefined || value === "" || !namesWhatAProgramRuns(variable)) continue;
 			namedByAValue(value, `which ${variable} of the environment names`, kept);

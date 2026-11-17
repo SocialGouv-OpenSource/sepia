@@ -2011,6 +2011,14 @@ Known and still open:
   characters") did not hold on `15812f7` for `ln -s a <80 000 slashes>x` (4.0 to 5.8 s: a
   pattern read the run of slashes from each of its places); that line is judged in 18 ms
   since, and the other shapes were not measured again.
+- A value of a configuration hands an interpreter a script of the project: `sh
+  ./tools/differ.sh`, `bash differ.sh`, `node ./tools/differ.js`, `. ./tools/differ.sh` and
+  `sh -c '. ./tools/differ.sh'` are asked about on every git line whatever the right of the
+  file to be run, since a shell and node open a name without a slash from the directory git
+  starts them in and `.`/`source` look it up in the PATH first. Two forms stay out: a script
+  a runtime finds under another name than the word (`node ./tools/differ` for
+  `tools/differ.js`), and one another command of the value feeds to the interpreter (`cat
+  ./tools/differ.sh | sh -s`).
 - Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
   is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
   project's `package.json` not built yet for a server that starts the project itself, are

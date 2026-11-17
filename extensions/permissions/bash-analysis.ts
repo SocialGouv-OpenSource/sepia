@@ -2828,6 +2828,11 @@ export interface StartedWord {
 	byAProgram?: boolean;
 	/** bash is told to find the word in its standard PATH (`command -p`): the PATH of the session is not asked for it, and what the program it names starts by itself still is. */
 	standard?: boolean;
+	/**
+	 * An interpreter reads the file this word names as a script: a regular file is enough, and a
+	 * shell or `node` opens a name without a slash from the directory it runs in.
+	 */
+	asScript?: true;
 }
 
 /**
@@ -2952,6 +2957,8 @@ function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	if (start >= words.length) return [];
 	const found: StartedWord[] = [{ word: words[start], byBash: true }];
 	if (onlySaysWhatANameIs(words)) return found;
+	// The file an interpreter of the segment reads as a script: `startedWords` says so of its word.
+	const script = scriptWordOf(formAt(words, start)[0], words, start + 1);
 	// The command bash's `command` or `builtin` is given is one bash reads as it reads any: the words behind it are its own.
 	const handed = lookedUpInTheStandardPath(words, start);
 	if (handed !== undefined) {
@@ -2963,17 +2970,58 @@ function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	if (name === "find") {
 		for (let index = start + 2; index < words.length; index++) if (FIND_RUNS.has(words[index - 1])) found.push({ word: words[index], byBash: false });
 	}
-	if (!WRAPPERS.has(name)) return found;
+	if (!WRAPPERS.has(name)) {
+		// `.` and `source` read the file they are given, which is no program of the tables.
+		if (script >= 0) found.push({ word: words[script], byBash: false, asScript: true });
+		return found;
+	}
 	// A shell, and a word of bash's own, look the command up as bash does; any other program as execvp does.
 	const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);
 	for (let index = start + 1; index < words.length; index++) {
 		if (ASSIGNMENT.test(words[index])) continue;
-		found.push({ word: words[index], byBash: false, byAProgram });
+		found.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
 			for (const nested of analyzeBash(words[index]).segments) found.push(...namedToStart(nested, depth + 1));
 		}
 	}
 	return found;
+}
+
+/** The interpreters that open a file of one of their words and read it as a script: a shell, and the runtimes a configuration is seen to hand one. */
+const READS_A_SCRIPT_FILE: ReadonlySet<string> = new Set([...SHELLS, "node", "bun", "deno"]);
+/** The options of a shell that take the next word as their own value: the command of `-c`, the name `-o` sets. `-O`, `--rcfile` and `--init-file` of bash do the same. */
+const AN_OPTION_OF_A_SHELL_WITH_A_WORD = (option: string): boolean => /^[-+][A-Za-z]*[co]$/.test(option) || option === "-O" || option === "--rcfile" || option === "--init-file";
+/** The options of `node`, `bun` and `deno` that take the next word as their own value: the code of `-e`, the module of `--require`. */
+const AN_OPTION_OF_A_RUNTIME_WITH_A_WORD: ReadonlySet<string> = new Set(["-e", "--eval", "-p", "--print", "-r", "--require", "--loader", "--import", "-C", "--condition", "--input-type"]);
+/** What `deno` is told to do before the file it reads: `deno run script.ts`, `deno eval '…'`. */
+const DENO_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "eval", "repl", "test", "bench", "task", "serve", "compile", "check", "doc", "fmt", "lint", "bundle", "cache"]);
+
+/**
+ * The word an interpreter reads as a script among the ones behind it: the first operand of a
+ * shell or of `node`, `bun` or `deno`, and none behind an option that takes the next word as
+ * its own value (`-c` of a shell, `-e` of a runtime); the operand of `.` or `source`. -1 where
+ * the command reads no file of its own. A shell and `node` open a name without a slash from
+ * the directory they run in; `.` looks it up in the PATH first, as `sourcedOnPath` reads it.
+ */
+function scriptWordOf(name: string, words: readonly string[], from: number): number {
+	if (!READS_A_SCRIPT_FILE.has(name) && name !== "." && name !== "source") return -1;
+	const shell = SHELLS.has(name) || name === "." || name === "source";
+	let index = from;
+	if (name === "deno" && index < words.length && DENO_SUBCOMMANDS.has(words[index])) index++;
+	let takesTheNext = false;
+	for (; index < words.length; index++) {
+		if (takesTheNext) {
+			takesTheNext = false;
+			continue;
+		}
+		const word = words[index];
+		if (word.startsWith("-")) {
+			takesTheNext = shell ? AN_OPTION_OF_A_SHELL_WITH_A_WORD(word) : AN_OPTION_OF_A_RUNTIME_WITH_A_WORD.has(word);
+			continue;
+		}
+		return index;
+	}
+	return -1;
 }
 
 /** Whether a name is one the tables describe: a program of the read-only table, or a file command of an edit mode. */
