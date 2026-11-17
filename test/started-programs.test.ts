@@ -643,4 +643,38 @@ describe("the file bash reads before each line it runs, where the environment of
 		// Without the variable, bash reads no file before a line: the same write is the mode's.
 		assert.equal(await asked(await started("acceptEdits", undefined), "write", write("shell/env.sh")), undefined);
 	});
+
+	it("is the bashrc of the home and the system's where a connection started bash and its shell level is below 2, as the real bash reads it, and the file that bashrc sources", async () => {
+		const { project } = place();
+		files(project, { ".bashrc": ". ./dotfiles/bashrc\n", "dotfiles/bashrc": "echo read-me\n", "README.md": "readme\n" });
+		const started = (mode: string, variables: Record<string, string>) => withEnvironment({ PATH: MACHINE, HOME: project, GIT_CONFIG_NOSYSTEM: "1", ...variables }, () => load(project, mode));
+		/** Whether the bash started with these variables reads the bashrc of the home, as it prints the marker of the file it sources. */
+		const reads = (shell: string, variables: Record<string, string>): boolean | undefined => {
+			const ran = spawnSync(shell, ["-c", "true"], { cwd: project, env: { PATH: MACHINE, HOME: project, ...variables }, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });
+			return ran.error ? undefined : ran.stdout.includes("read-me");
+		};
+		// Every way the environment states a level, and the two variables a connection sets, name with no value included.
+		const ways: Record<string, string>[] = [
+			...([undefined, "-3", "0", "1", "2", "998", "999", "1000", "5000", "abc", "", "+2", " 1", "1x"] as const).map((level) => ({ SSH_CLIENT: "10.0.0.1 1 22", ...(level === undefined ? {} : { SHLVL: level }) })),
+			{ SSH2_CLIENT: "10.0.0.1 1 22", SHLVL: "0" },
+			{ SSH_CLIENT: "", SHLVL: "0" },
+			{ SHLVL: "0" },
+		];
+		let shells = 0;
+		for (const shell of ["/bin/bash", "bash"]) {
+			for (const variables of ways) {
+				const read = reads(shell, variables);
+				if (read === undefined) continue;
+				shells++;
+				const loaded = await started("acceptEdits", variables);
+				assert.equal((await asked(loaded, "write", write(".bashrc"))) !== undefined, read, `${shell}: ${JSON.stringify(variables)}`);
+			}
+		}
+		assert.notEqual(shells, 0, "no bash to hold the claim against");
+		// The file the bashrc sources is one bash reads too; the file of a shell no connection started is the project's.
+		const connected = await started("acceptEdits", { SSH_CLIENT: "10.0.0.1 1 22", SHLVL: "0" });
+		assert.equal(await asked(connected, "write", write("dotfiles/bashrc")), changes(path.join(project, "dotfiles/bashrc")));
+		assert.equal(await asked(await started("acceptEdits", { SSH_CLIENT: "10.0.0.1 1 22", SHLVL: "1" }), "write", write(".bashrc")), undefined);
+		assert.equal(await asked(await started("acceptEdits", { SHLVL: "0" }), "write", write(".bashrc")), undefined);
+	});
 });

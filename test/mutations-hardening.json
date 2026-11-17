@@ -13962,8 +13962,8 @@
 	{
 		"name": "the file BASH_ENV names by a path that is not written in full is no candidate",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "bash.add(path.resolve(directory, script));",
-		"replace": "if (path.isAbsolute(script)) bash.add(script);",
+		"find": "\tif (script !== undefined && script !== \"\" && !/[$`\\\\]/.test(script)) files.push(path.resolve(directory, script));",
+		"replace": "\t\tif (script !== undefined && script !== \"\" && !/[$`\\\\]/.test(script) && path.isAbsolute(script)) files.push(script);",
 		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
 		"tests": [
 			"test/started-programs.test.ts"
@@ -13972,8 +13972,8 @@
 	{
 		"name": "the file BASH_ENV names is a candidate only where a file stands",
 		"file": "extensions/permissions/started-by-itself.ts",
-		"find": "bash.add(path.resolve(directory, script));",
-		"replace": "if (\"text\" in readRegularFile(path.resolve(directory, script), LARGEST_TEXT)) bash.add(path.resolve(directory, script));",
+		"find": "\tif (script !== undefined && script !== \"\" && !/[$`\\\\]/.test(script)) files.push(path.resolve(directory, script));",
+		"replace": "\t\tif (script !== undefined && script !== \"\" && !/[$`\\\\]/.test(script) && \"text\" in readRegularFile(path.resolve(directory, script), LARGEST_TEXT)) files.push(path.resolve(directory, script));",
 		"expect": "is not changed without a question, there or not, by the name given and by the file a link leads to: the real bash runs it before a line handed with -c",
 		"tests": [
 			"test/started-programs.test.ts"
@@ -20118,6 +20118,56 @@
 		"expect": "a script an interpreter of such a value is told to read",
 		"tests": [
 			"test/started-by-itself.test.ts"
+		]
+	},
+	{
+		"name": "the bash of a connection reads its bashrc below a level of 2 and above 999, where a level of 1000 is reset to 1",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\treturn level < 2 || level >= 1000;",
+		"replace": "\treturn level < 2;",
+		"expect": "is the bashrc of the home and the system's where a connection started bash",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "a shell level is a legal number, a sign taken, and none for any other value",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tconst legal = value === undefined ? null : /^\\s*[+-]?\\d+\\s*$/.exec(value);",
+		"replace": "\tconst legal = value === undefined ? null : /^\\s*\\d+\\s*$/.exec(value);",
+		"expect": "is the bashrc of the home and the system's where a connection started bash",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "either variable of a connection names one, SSH2_CLIENT as SSH_CLIENT",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tif (environment.SSH_CLIENT === undefined && environment.SSH2_CLIENT === undefined) return false;",
+		"replace": "\tif (environment.SSH_CLIENT === undefined) return false;",
+		"expect": "is the bashrc of the home and the system's where a connection started bash",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the bashrc of the home is one bash reads before a line, as the system's is",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\tfor (const file of [\"/etc/bashrc\", \"/etc/bash.bashrc\", path.join(home, \".bashrc\")]) {",
+		"replace": "\tfor (const file of [\"/etc/bashrc\", \"/etc/bash.bashrc\"]) {",
+		"expect": "is the bashrc of the home and the system's where a connection started bash",
+		"tests": [
+			"test/started-programs.test.ts"
+		]
+	},
+	{
+		"name": "the file a bashrc reads with a dot command is one bash reads too",
+		"file": "extensions/permissions/started-by-itself.ts",
+		"find": "\t\t\tfiles.push(target);",
+		"replace": "\t\t\tfiles.push();",
+		"expect": "is the bashrc of the home and the system's where a connection started bash",
+		"tests": [
+			"test/started-programs.test.ts"
 		]
 	}
 ]

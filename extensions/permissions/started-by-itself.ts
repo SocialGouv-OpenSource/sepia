@@ -1056,9 +1056,56 @@ export function configurationCandidates(environment: Environment, home: string, 
 		}
 		const options = environment.RIPGREP_CONFIG_PATH;
 		if (options !== undefined && options !== "") ripgrep.add(path.resolve(directory, options));
-		// bash expands the value before it takes it for the name of a file: a parameter, a command between backquotes, a backslash in front of one. What such a value names is not worked out, and nothing is listed for it.
-		const script = environment.BASH_ENV;
-		if (script !== undefined && script !== "" && !/[$`\\]/.test(script)) bash.add(path.resolve(directory, script));
+		for (const file of bashStartupFiles(environment, home, directory)) bash.add(file);
 	}
 	return { git: [...git], ripgrep: [...ripgrep], bash: [...bash] };
+}
+
+/** The level of a shell as bash reads it: a legal number, and none for a value that is no number. */
+function shellLevelOf(value: string | undefined): number {
+	const legal = value === undefined ? null : /^\s*[+-]?\d+\s*$/.exec(value);
+	return legal === null ? 0 : Number(legal[0]);
+}
+
+/**
+ * Whether bash reads the bashrc files before a line it is handed: where a connection started
+ * it — `SSH_CLIENT` or `SSH2_CLIENT` in its environment, a name with no value included — and
+ * the shell level it works out is below 2, which is the first bash of `ssh host bash -c`. The
+ * level is the one bash read, one more; a level of 1000 or more is reset to 1.
+ */
+function readsItsBashrc(environment: Environment): boolean {
+	if (environment.SSH_CLIENT === undefined && environment.SSH2_CLIENT === undefined) return false;
+	const level = shellLevelOf(environment.SHLVL) + 1;
+	return level < 2 || level >= 1000;
+}
+
+/**
+ * The files bash reads before it runs a line handed with `-c`: the one `BASH_ENV` names, and,
+ * where a connection started it and its level is below 2 (`readsItsBashrc`), the bashrc of the
+ * system and the one of the home, with the files a dot command of those names in its text,
+ * once. bash expands the value of `BASH_ENV` before it takes it for the name of a file: a
+ * parameter, a command between backquotes, a backslash in front of one. What such a value
+ * names is not worked out, and nothing is listed for it.
+ */
+function bashStartupFiles(environment: Environment, home: string, directory: string): string[] {
+	const files: string[] = [];
+	const script = environment.BASH_ENV;
+	if (script !== undefined && script !== "" && !/[$`\\]/.test(script)) files.push(path.resolve(directory, script));
+	if (!readsItsBashrc(environment)) return files;
+	// bash is built to read one of the two names of the system's file, and reads only that one.
+	let sourced = 0;
+	for (const file of ["/etc/bashrc", "/etc/bash.bashrc", path.join(home, ".bashrc")]) {
+		files.push(file);
+		const found = readRegularFile(file, LARGEST_TEXT);
+		if (!("text" in found)) continue;
+		for (const word of givenToADotCommand(found.text)) {
+			// A name without a slash is looked up in the PATH, which is no file of the home.
+			if (word === "" || word.startsWith("-") || word.includes(NO_TEXT) || !word.includes("/")) continue;
+			const target = includedFile(word, file, home);
+			if (target === undefined) continue;
+			files.push(target);
+			if (++sourced >= MOST_SCRIPTS) break;
+		}
+	}
+	return [...new Set(files)];
 }

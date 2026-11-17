@@ -2019,6 +2019,15 @@ Known and still open:
   a runtime finds under another name than the word (`node ./tools/differ` for
   `tools/differ.js`), and one another command of the value feeds to the interpreter (`cat
   ./tools/differ.sh | sh -s`).
+- The bashrc files bash reads before a line handed with `-c` are kept with the environment's
+  files: where a connection started bash — `SSH_CLIENT` or `SSH2_CLIENT`, a name with no
+  value included — and the shell level it works out is below 2 (`shellLevelOf`,
+  `readsItsBashrc`: the level, one more, reset to 1 from 1000), the bashrc of the system and
+  of the home, with the files a dot command of their text names, are asked about on every
+  write. The rule was held against both bash on the levels `-3`, `0`, `1`, `2`, `998`, `999`,
+  `1000`, `5000`, `abc`, an empty value and a value that is no number. Not followed: a name
+  a bashrc sources without a slash (bash looks it up in the PATH), and a dot command whose
+  word a variable hides.
 - Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
   is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
   project's `package.json` not built yet for a server that starts the project itself, are

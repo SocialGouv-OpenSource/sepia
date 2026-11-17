@@ -533,7 +533,12 @@ pas lui parler.
     `~/.gitconfig`, `~/.config/git/config`, ou ce que nomment `GIT_CONFIG_GLOBAL`,
     `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME`), chaque fichier que l'un d'eux inclut (quelle que
     soit la condition) et le fichier que nomme `RIPGREP_CONFIG_PATH`, qu'ils existent ou non,
-    par le nom donné et par le fichier que le noyau atteint. Les modifier est demandé dans
+    par le nom donné et par le fichier que le noyau atteint. Quand une connexion a lancé bash
+    et que le niveau de ce shell est inférieur à 2 (`ssh hôte pi`, c'est-à-dire `SSH_CLIENT`
+    ou `SSH2_CLIENT` dans l'environnement), il relève de même le fichier que nomme
+    `BASH_ENV`, les bashrc du système (`/etc/bashrc`, `/etc/bash.bashrc`) et celui du
+    répertoire personnel, avec les fichiers que ceux-ci lisent par `.`/`source` (un nom sans
+    barre oblique n'est pas suivi : bash le cherche dans le `PATH`). Les modifier est demandé dans
     tous les modes hors `bypass` et refusé en `plan`, sans « toujours » : « Changes the
     configuration git reads, where it is told what to start by itself (…) » pour un outil de
     pi qui écrit, « May change the options ripgrep reads, where it is told what to start by
