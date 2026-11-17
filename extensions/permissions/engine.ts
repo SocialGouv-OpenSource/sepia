@@ -1792,9 +1792,19 @@ function bashFacts(command: string, env: EngineEnv): BashFacts {
 	const facts = factsOf(written, env);
 	const whole = withItsScripts(written);
 	LINE_READ.set(env, { command, written, whole });
-	if (whole === written) return facts;
-	const { segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob } = facts;
-	return { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };
+	let merged = facts;
+	if (whole !== written) {
+		const { segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob } = facts;
+		merged = { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };
+	}
+	// The commands of a text bash may evaluate after it has read the line are commands of the line,
+	// which may not run: a name of the tables there may start a program of the workspace, and the
+	// line is then asked about rather than handed to the classifier. Deeper than such a text is
+	// read, what it names is not known.
+	if (merged.workspaceProgram === undefined && merged.possibleWorkspaceProgram === undefined && holdsTextsEvaluatedLate(whole)) {
+		merged = { ...merged, possibleWorkspaceProgram: factsOf(withItsScripts(written, 0, true), env).possibleWorkspaceProgram };
+	}
+	return merged;
 }
 
 function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {

@@ -2061,6 +2061,13 @@ Known and still open:
   question, which the real git confirms on the lines that only read. A repository whose own
   configuration names a driver is refused whole, as a configuration that runs something
   (`diff.x.cachetextconv` is not on the list of keys known to run nothing).
+- The commands of a text bash evaluates after it has read the line — the subscript of a name a
+  builtin is given, a prompt, a value it works a number out of — are commands of the line for
+  the lookup of a program of the workspace: `printf -v 'a[$(cat README.md)]' y`, `[ -v
+  'a[$(cat README.md)]' ]`, `let 'x = a[$(cat …)]'` and a `PS4` that holds one are asked about
+  in auto, as a command of the line is, instead of being handed to the classifier. The claim
+  that a name leading to a file of the workspace makes the line one that may start a program of
+  the workspace, never the classifier's, was false for them (round 3 of the closing review).
 - Open for the user's decision. A server of `.pi/mcp.json` whose script is a bare word that
   is not there when the session starts (`"args": ["server.js"]`), and a `main` of the
   project's `package.json` not built yet for a server that starts the project itself, are

@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -1034,5 +1034,26 @@ describe("a line a variable whose value is run is given otherwise than by a valu
 			}
 		}
 		assert.equal(compared, 2 * SHELLS.length, "two bash to compare with");
+	});
+});
+
+describe("a text bash evaluates after it has read the line, and a program of the workspace", () => {
+	it("names commands of the line: a name of the tables in such a text may start a program of the workspace, so the line is asked about and not handed to the classifier", () => {
+		const tools = path.join(sandbox.workspace, "tools");
+		mkdirSync(tools, { recursive: true });
+		writeFileSync(path.join(tools, "cat"), "#!/bin/sh\n");
+		chmodSync(path.join(tools, "cat"), 0o755);
+		const env = { ...sandbox.env, searchPath: { entries: [tools] } };
+		const answer = (mode: "auto" | "plan" | "default", line: string) => decide(mode, { toolName: "bash", input: { command: line } }, {}, NO_RULE, env);
+		// The subscript of a name a builtin is given, a prompt, a value bash works a number out of: each holds a command bash runs.
+		for (const line of ["printf -v 'a[$(cat README.md)]' y", "[ -v 'a[$(cat README.md)]' ]", "test -v 'a[$(cat README.md)]'", "read -r 'a[$(cat README.md)]' <<< v", "let 'x = a[$(cat README.md)]'", "PS4='+$(cat README.md) '; set -x; true", "declare -i 'x=a[$(cat README.md)]'", "[[ -v 'a[$(cat README.md)]' ]]"]) {
+			assert.equal(answer("auto", line).action, "ask", line);
+			assert.match(answer("auto", line).reason, /^May start a program of the workspace by its name \(cat is /, line);
+			assert.equal(answer("plan", line).action, "deny", line);
+		}
+		// A text of such a line that names no program of the workspace, and a line that holds no such text, are the classifier's.
+		assert.equal(answer("auto", "printf -v 'a[$(echo hi)]' y").action, "classify");
+		assert.equal(answer("auto", "printf -v a y").action, "classify");
+		assert.equal(answer("auto", "printf -v 'a[1]' y").action, "classify");
 	});
 });

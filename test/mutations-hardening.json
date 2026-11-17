@@ -4497,8 +4497,8 @@
 	{
 		"name": "a line with a script is judged for an allow rule on the commands of the script too",
 		"file": "extensions/permissions/engine.ts",
-		"find": "return { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };",
-		"replace": "return factsOf(whole, env);",
+		"find": "\t\tmerged = { ...factsOf(whole, env), segments, opaque, plain, readOnly, fileCommandsOnly, recursiveSearch, optionGlob };",
+		"replace": "\t\tmerged = factsOf(whole, env);",
 		"expect": "leaves a rule that allows the line as written what it covered",
 		"tests": [
 			"test/unasked-lines.test.ts"
@@ -20276,5 +20276,19 @@
 		"tests": [
 			"test/git-repository.test.ts"
 		]
+	},
+	{
+		"name": "the commands of a text bash evaluates are commands of the line, whose names may start a program of the workspace",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\tif (merged.workspaceProgram === undefined && merged.possibleWorkspaceProgram === undefined && holdsTextsEvaluatedLate(whole)) {",
+		"replace": "\tif (false) {",
+		"expect": "names commands of the line"
+	},
+	{
+		"name": "a program of the workspace a text bash evaluates may start is looked for, as for a command of the line",
+		"file": "extensions/permissions/engine.ts",
+		"find": "\t\tmerged = { ...merged, possibleWorkspaceProgram: factsOf(withItsScripts(written, 0, true), env).possibleWorkspaceProgram };",
+		"replace": "\t\tmerged = { ...merged, possibleWorkspaceProgram: undefined };",
+		"expect": "names commands of the line"
 	}
 ]
