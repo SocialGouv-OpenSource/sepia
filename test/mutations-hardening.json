@@ -19543,9 +19543,9 @@
 	{
 		"name": "the folders a pattern is matched in below a folder a rule names are listed without a bound",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t\t\tif (++listed > MOST_FOLDERS_LISTED) return true;\n",
+		"find": "if (read && ++listed > MOST_FOLDERS_LISTED) return true;",
 		"replace": "",
-		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"expect": "takes what it cannot establish below a folder for a file of the rule",
 		"tests": [
 			"test/above-rule.test.ts"
 		]
@@ -19553,9 +19553,9 @@
 	{
 		"name": "a folder that cannot be listed holds no file of a rule",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t\t\t} catch {\n\t\t\t\treturn true;\n\t\t\t}\n\t\t\tfor (const entry of entries) {",
-		"replace": "\t\t\t} catch {\n\t\t\t\treturn false;\n\t\t\t}\n\t\t\tfor (const entry of entries) {",
-		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"find": "\t\tentries = undefined;\n\t}\n\tlisted.set(folder, entries);",
+		"replace": "\t\tentries = [];\n\t}\n\tlisted.set(folder, entries);",
+		"expect": "takes what it cannot establish below a folder for a file of the rule",
 		"tests": [
 			"test/above-rule.test.ts"
 		]
@@ -19563,9 +19563,9 @@
 	{
 		"name": "a name that is no text is no file of a rule",
 		"file": "extensions/permissions/rules.ts",
-		"find": "\t\t\t\tif (!entry.spelled) return true;\n",
-		"replace": "",
-		"expect": "reads a rule that names its files wherever they lie no further than a bound",
+		"find": "\t\tentries = read.some((entry) => !entry.spelled) ? undefined : read;",
+		"replace": "\t\tentries = read;",
+		"expect": "takes what it cannot establish below a folder for a file of the rule",
 		"tests": [
 			"test/above-rule.test.ts"
 		]

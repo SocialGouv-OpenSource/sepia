@@ -257,6 +257,32 @@ function mayBeAFolder(place: string): boolean {
 
 /** What one look at the trees found, kept under the context it was made for: a decision. */
 const WALKED = new WeakMap<object, Map<string, readonly string[] | undefined>>();
+/** The names a folder holds, kept under the context of a decision: every rule of one reads the same folders. */
+const LISTED = new WeakMap<object, Map<string, readonly FolderEntry[] | undefined>>();
+
+/**
+ * The entries of a folder, as they are: undefined where it cannot be listed or a name of it is
+ * no text. Kept for the decision it is asked in — a rule matched against many folders asks for
+ * the same ones again — so that the cost of a decision grows with what it reads, not with the
+ * number of rules times the number of places.
+ */
+function listedEntries(folder: string, context: object): readonly FolderEntry[] | undefined {
+	let listed = LISTED.get(context);
+	if (listed === undefined) {
+		listed = new Map();
+		LISTED.set(context, listed);
+	}
+	if (listed.has(folder)) return listed.get(folder);
+	let entries: readonly FolderEntry[] | undefined;
+	try {
+		const read = folderEntries(folder);
+		entries = read.some((entry) => !entry.spelled) ? undefined : read;
+	} catch {
+		entries = undefined;
+	}
+	listed.set(folder, entries);
+	return entries;
+}
 
 /**
  * The path of everything below a folder, from it, links not followed. Undefined where that is
@@ -338,6 +364,8 @@ function partsTried(pattern: string): string[] {
 function standsBelow(folder: string, parts: readonly string[], context: object): boolean {
 	let folders = [folder];
 	let listed = 0;
+	/** The folders this call has already asked for: a listing is counted once, whatever reads it. */
+	const listingsRead = new Set<string>();
 	for (const [index, part] of parts.entries()) {
 		folders = folders.filter(isDirectory);
 		if (folders.length === 0) return false;
@@ -354,17 +382,13 @@ function standsBelow(folder: string, parts: readonly string[], context: object):
 				next.push(`${current}/${part}`);
 				continue;
 			}
-			if (++listed > MOST_FOLDERS_LISTED) return true;
-			let entries: FolderEntry[];
-			try {
-				entries = folderEntries(current);
-			} catch {
-				return true;
-			}
-			for (const entry of entries) {
-				if (!entry.spelled) return true;
-				if (matchesPathGlob(part, entry.text)) next.push(`${current}/${entry.text}`);
-			}
+			// A listing already read for this decision costs nothing: only the folders this rule reads
+			// first are counted, so that many rules over one tree do not multiply the bound.
+			const read = listingsRead.add(current);
+			if (read && ++listed > MOST_FOLDERS_LISTED) return true;
+			const entries = listedEntries(current, context);
+			if (entries === undefined) return true;
+			for (const entry of entries) if (matchesPathGlob(part, entry.text)) next.push(`${current}/${entry.text}`);
 		}
 		// The last part names the files: one of them stands there, a link that leads nowhere included, or cannot be looked at.
 		if (index === parts.length - 1) {
