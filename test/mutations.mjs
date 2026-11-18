@@ -19,6 +19,7 @@ const subagents = "extensions/subagents/index.ts";
 const team = "extensions/subagents/team.ts";
 const ultracode = "extensions/ultracode.ts";
 const merge = "scripts/merge.ts";
+const payload = "scripts/payload.mjs";
 const providers = "extensions/providers.ts";
 const providerSessions = ["test/e2e/providers.e2e.ts"];
 
@@ -280,6 +281,87 @@ export const mutations = [
 		replace: `	if (name === "never-a-package") return ["pi", ...words.slice(index + 1, index + FORM_WORDS)];`,
 		expect: "is refused by a file of pi's package handed to node, and by the package a runner is told to run",
 		tests: ["test/carrier-name.test.ts"],
+	},
+	// Part B, step 4: the payload a store is made of.
+	{
+		name: "a file of a payload tree keeps the mode of the machine it was built on",
+		file: payload,
+		find: `	const mode = info.mode & 0o111 ? "0555" : "0444";`,
+		replace: `	const mode = info.mode & 0o111 ? "0555" : "0555";`,
+		expect: "give a folder 0555, a program 0555 and a file 0444, whatever the source says",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a file of a payload is hashed whole, whatever its pieces say",
+		file: payload,
+		find: `	for (let at = 0; at < body.length; at += pieceSize) {`,
+		replace: `	for (let at = 0; at < body.length; at += body.length) {`,
+		expect: "hash a file by pieces, the last piece short",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a file of no byte of a payload has no piece",
+		file: payload,
+		find: `	if (pieces.length === 0) pieces.push(createHash("sha256").digest("hex"));`,
+		replace: ``,
+		expect: "give a file of no byte one piece: the hash of nothing",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a name of a payload tree is taken as it is written",
+		file: payload,
+		find: `	if (path.posix.normalize(name) !== name) return "that is not in its simplest form (\\".\\", \\"..\\", a doubled or trailing slash)";`,
+		replace: ``,
+		expect: "a name that is not in its simplest form, empty, absolute or holding a NUL",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a link of a payload tree leads where it says",
+		file: payload,
+		find: `	if (resolved === ".." || resolved.startsWith("../")) return "the target of a link stays inside the store";`,
+		replace: ``,
+		expect: "is refused when its target leads out of the store",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a name too long for a tar header is cut there",
+		file: payload,
+		find: `		blocks.push(...paxFor(name, linkname));`,
+		replace: ``,
+		expect: "carries a name too long for a header, through a PAX record",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a payload is written over a manifest already there",
+		file: payload,
+		find: `		if (exists(path.join(out, name))) throw new Error(\`\${JSON.stringify(path.join(out, name))} is already there\`);`,
+		replace: ``,
+		expect: "is refused where a manifest or an archive already stands",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a payload tree is built over one already there",
+		file: payload,
+		find: `	if (exists(target)) throw new Error(\`\${JSON.stringify(target)} is already there: remove it first\`);`,
+		replace: ``,
+		expect: "refuses to build over a tree already there",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "the Node program a payload carries is whichever one is handed to it",
+		file: payload,
+		find: `	if (nodeSha256 !== undefined && sum !== nodeSha256) {`,
+		replace: `	if (nodeSha256 !== undefined && false) {`,
+		expect: "refuses a Node program that is not the one this repository pins",
+		tests: ["test/payload.test.ts"],
+	},
+	{
+		name: "a store is named by something else than its manifest",
+		file: payload,
+		find: `	return createHash("sha256").update(manifest).digest("hex");`,
+		replace: `	return createHash("sha1").update(manifest).digest("hex");`,
+		expect: "make the id of a store the sha256 of its manifest",
+		tests: ["test/payload.test.ts"],
 	},
 	...reviewMutations,
 	...hardeningMutations,

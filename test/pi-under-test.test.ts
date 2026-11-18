@@ -468,10 +468,16 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 		// One more in a file that has some is looked at as one in a file that had none: a pi is
 		// started through test/pi-under-test.ts, by what `piStart` gives.
 		assert.deepEqual(found, {
+			// A path of the payload tree: the launcher of this package under `pkg`, copied as it
+			// ships, never started by the builder.
+			"scripts/payload.mjs": 1,
 			// The decoy of a run: the name it stands for, and what it says of itself.
 			"scripts/scratch.mjs": 2,
 			// A name and words handed to the analysis of a shell line.
 			"test/bash-analysis.test.ts": 2,
+			// The launcher of a package as a payload carries it: files of the fixture trees, made
+			// and read, never started.
+			"test/payload.test.ts": 6,
 			"test/unasked-lines.test.ts": 5,
 			// The facts of a process handed to `piInvocation` and `runsAsPi`, and what they answer.
 			"test/dialogs-and-state.test.ts": 4,
