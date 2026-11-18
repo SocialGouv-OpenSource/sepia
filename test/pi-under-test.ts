@@ -29,6 +29,13 @@ export const PACKAGE_ROOT = REPO_ROOT;
 const REPO_PI = path.join(REPO_ROOT, "bin", "pi");
 
 /**
+ * Whether the launcher under test brings this package itself. The carrier does: it hands pi the
+ * package of its store. A sandbox that listed the checkout as well would be two roots, which a
+ * session refuses — so the gate of the standalone binary says so, and the sandbox lists none.
+ */
+export const LAUNCHER_CARRIES_THE_PACKAGE = process.env.PI_CLAW_LAUNCHER_CARRIES_PACKAGE === "1";
+
+/**
  * The launcher of the pi to start, as an environment asks for it. A launcher named there is
  * taken as it is named or not at all: a name that is no absolute path, or no file that can be
  * run, is an error, never a reason to start the repository's own pi in its place.

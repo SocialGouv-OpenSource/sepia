@@ -22,6 +22,7 @@
  * the one this binary embeds.
  */
 
+import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import * as path from "node:path";
@@ -240,13 +241,14 @@ function paxFor(name, target) {
 
 /**
  * Writes the manifest and the archive of a tree into `out`, and answers the id of the store
- * they make. A manifest or an archive already there is refused: what this writes is a
- * decision, and two of them under one name are one too many.
+ * they make. The two names are this script's own: it writes over what an earlier build left
+ * there, and refuses anything else under them.
  */
 export function pack(tree, out, options = {}) {
 	mkdirSync(out, { recursive: true });
 	for (const name of [MANIFEST, ARCHIVE]) {
-		if (exists(path.join(out, name))) throw new Error(`${JSON.stringify(path.join(out, name))} is already there`);
+		const full = path.join(out, name);
+		if (exists(full) && !lstatSync(full).isFile()) throw new Error(`${JSON.stringify(full)} is there and is no file`);
 	}
 	const pieceSize = options.pieceSize ?? PIECE_SIZE;
 	const entries = entriesOf(tree, { pieceSize });
@@ -269,28 +271,93 @@ function exists(full) {
 }
 
 /**
- * The packages pi needs at run time, by name, with the folder each was installed in: its own
- * dependencies and theirs, resolved the way node resolves a name (the `node_modules` of the
- * package that asks, then the ones above it). This repository's devDependencies are not part
- * of it: a store is what pi runs, not what this repository tests with.
+ * What this package and pi need at run time, each with the place it takes in the store's
+ * `node_modules`. The needs start from the package's `peerDependencies` — what its extensions
+ * import, pi among them — and follow each package's `dependencies`, every name resolved the
+ * way node resolves it from the folder that asks (`resolvePackage`).
+ *
+ * A place is chosen the way node reads them back: looking up a name from the place of the one
+ * that asks, the first place that holds that name answers. So a need is met by the first
+ * occupied place on that path when it holds this very copy; otherwise the copy goes to the
+ * shallowest free place below it — at the root when nothing on the path holds the name, as an
+ * install hoists it. A name installed twice (`retry`, beside `proper-lockfile` and at the
+ * root) is kept twice. This repository's devDependencies are not part of it: a store is what
+ * runs, not what this repository tests with.
+ *
+ * Once every copy is placed, each need is looked up again as node would look it up in the
+ * store, and the payload is refused when one of them would find another copy: a store that
+ * loads another version than the one installed is worse than no store.
  */
-export function dependencyClosure(root, entry = "@earendil-works/pi-coding-agent") {
-	const found = new Map();
-	const queue = [{ name: entry, from: root }];
+export function dependencyClosure(root) {
+	const own = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+	const entries = Object.keys(own.peerDependencies ?? {});
+	if (entries.length === 0) throw new Error(`${JSON.stringify(path.join(root, "package.json"))} names no peerDependencies: a store would hold nothing to run`);
+	/** The place each copy takes, and the folder it is copied from. */
+	const placed = new Map();
+	/** Every need met: who asks (its place, "" for this package), the name, the copy installed for it. */
+	const needs = [];
+	const queue = entries.map((name) => ({ name, from: root, where: "" }));
 	while (queue.length > 0) {
-		const { name, from } = queue.shift();
+		const { name, from, where } = queue.shift();
 		const resolved = resolvePackage(from, name);
-		if (resolved === undefined) throw new Error(`pi needs ${JSON.stringify(name)}, which is not installed: run \`task setup\``);
-		const known = found.get(name);
-		if (known !== undefined) {
-			if (known !== resolved) throw new Error(`${JSON.stringify(name)} is installed twice, in ${JSON.stringify(known)} and ${JSON.stringify(resolved)}: a store holds one of it`);
-			continue;
+		if (resolved === undefined) throw new Error(`${JSON.stringify(name)} is needed and not installed: run \`task setup\``);
+		needs.push({ where, name, resolved });
+		// Deepest first, as node looks.
+		const candidates = slotsFor(where, name);
+		const first = candidates.findIndex((candidate) => placed.has(candidate));
+		if (first >= 0 && placed.get(candidates[first]) === resolved) continue;
+		// Free places are the ones node reaches before the first occupied one, but the folder of
+		// a scope: node looks there from every package of the scope, so a copy put there for one
+		// would be met by its siblings, which an install never does.
+		const free = (first >= 0 ? candidates.slice(0, first) : candidates).filter((candidate) => !IN_A_SCOPE_FOLDER.test(candidate));
+		const slot = free.at(-1);
+		if (slot === undefined) {
+			throw new Error(`${JSON.stringify(name)} cannot be placed for ${JSON.stringify(where || "the package")}: the first place node looks holds another copy`);
 		}
-		found.set(name, resolved);
+		placed.set(slot, resolved);
 		const manifest = JSON.parse(readFileSync(path.join(resolved, "package.json"), "utf8"));
-		for (const dependency of Object.keys(manifest.dependencies ?? {})) queue.push({ name: dependency, from: resolved });
+		for (const dependency of Object.keys(manifest.dependencies ?? {})) queue.push({ name: dependency, from: resolved, where: slot });
 	}
-	return found;
+	const wrong = misplaced(placed, needs);
+	if (wrong.length > 0) throw new Error(`the store would not load what is installed:\n${wrong.join("\n")}`);
+	return placed;
+}
+
+/**
+ * The needs a placement does not meet: for each, who asks, the name, and the copy node would
+ * find in the store looking from there — the first place on its path that holds the name —
+ * where another is installed.
+ */
+export function misplaced(placed, needs) {
+	const wrong = [];
+	for (const { where, name, resolved } of needs) {
+		const found = slotsFor(where, name).find((candidate) => placed.has(candidate));
+		if (found === undefined || placed.get(found) !== resolved) {
+			wrong.push(
+				`${JSON.stringify(where || "the package")} would load ${JSON.stringify(name)} from ${JSON.stringify(found === undefined ? "nowhere" : placed.get(found))}, where it is installed from ${JSON.stringify(resolved)}`,
+			);
+		}
+	}
+	return wrong;
+}
+
+/** A place in the `node_modules` of a scope's own folder (`node_modules/@scope/node_modules/…`). */
+const IN_A_SCOPE_FOLDER = /(?:^|\/)node_modules\/@[^/]+\/node_modules\//;
+
+/**
+ * The places node looks a name up from, deepest first: the `node_modules` of the package that
+ * asks, then the ones above it, leaving out the folders that are one already.
+ */
+function slotsFor(where, name) {
+	const slots = [];
+	let at = where;
+	for (;;) {
+		slots.push(`${at === "" ? "" : `${at}/`}node_modules/${name}`);
+		if (at === "") return slots;
+		let above = at.split("/").slice(0, -1).join("/");
+		while (above !== "" && above.split("/").at(-1) === "node_modules") above = above.split("/").slice(0, -1).join("/");
+		at = above;
+	}
 }
 
 /** Where node finds the package `name` from the folder a package stands in. */
@@ -308,26 +375,39 @@ function resolvePackage(from, name) {
 /**
  * Puts the payload tree of this repository under `target`: `node`, `bin/rg`, `bin/fd` and
  * `pkg/`. The sources are named, never guessed: what a machine's PATH holds is not what a
- * binary carries. The tree is made beside its name and renamed onto it, so that a start never
- * finds half a payload.
+ * binary carries.
+ *
+ * The tree is made beside its name and renamed onto it, so that a start never finds half a
+ * payload, and a tree of an earlier build is put aside until the new one stands: this runs
+ * again, and a folder that is not a payload tree is left where it is.
  */
 export function assemble(target, sources) {
-	if (exists(target)) throw new Error(`${JSON.stringify(target)} is already there: remove it first`);
+	const previous = `${target}.old-${process.pid}`;
+	if (exists(target)) {
+		if (!isPayloadTree(target)) throw new Error(`${JSON.stringify(target)} is there and is no payload tree: remove it first`);
+		renameSync(target, previous);
+	}
 	const incoming = `${target}.incoming-${process.pid}`;
-	if (exists(incoming)) throw new Error(`${JSON.stringify(incoming)} is already there`);
-	mkdirSync(incoming, { recursive: false });
 	try {
+		if (exists(incoming)) throw new Error(`${JSON.stringify(incoming)} is already there`);
+		mkdirSync(incoming, { recursive: false });
 		fill(incoming, sources);
+		if (exists(target)) throw new Error(`${JSON.stringify(target)} was put there while the payload was being written`);
+		renameSync(incoming, target);
 	} catch (error) {
 		removeIncoming(target, incoming);
+		if (exists(previous) && !exists(target)) renameSync(previous, target);
 		throw error;
 	}
-	if (exists(target)) {
-		removeIncoming(target, incoming);
-		throw new Error(`${JSON.stringify(target)} was put there while the payload was being written`);
-	}
-	renameSync(incoming, target);
+	if (exists(previous)) removeIncoming(target, previous);
 	return target;
+}
+
+/** Whether a folder is one `assemble` made: a payload tree is `node`, `bin` and `pkg`, and nothing else. */
+export function isPayloadTree(folder) {
+	if (!exists(folder) || !lstatSync(folder).isDirectory()) return false;
+	const names = readdirSync(folder).sort(compareNames);
+	return names.length === 3 && names[0] === "bin" && names[1] === "node" && names[2] === "pkg";
 }
 
 function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
@@ -338,32 +418,68 @@ function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
 	}
 	mkdirSync(path.join(into, "bin"), { recursive: true });
 	writeFileSync(path.join(into, "node"), body);
-	cpSync(rg, path.join(into, "bin", "rg"), { dereference: true });
-	cpSync(fd, path.join(into, "bin", "fd"), { dereference: true });
+	// The programs are taken by the file the kernel reaches: a devbox shell names them by a
+	// link, and node's copy refuses a link to a file that is there.
+	for (const [name, source] of [["bin/rg", rg], ["bin/fd", fd]]) cpSync(realpathSync(source), path.join(into, name));
 	for (const name of ["node", "bin/rg", "bin/fd"]) chmodSync(path.join(into, name), 0o555);
 
 	const pkg = path.join(into, "pkg");
 	mkdirSync(pkg, { recursive: true });
 	for (const name of CARRIED) cpSync(path.join(packageRoot, name), path.join(pkg, name), { recursive: true, dereference: true });
 
-	const modules = path.join(pkg, "node_modules");
-	mkdirSync(modules, { recursive: true });
-	for (const [name, from] of dependencyClosure(packageRoot)) {
-		cpSync(from, path.join(modules, name), { recursive: true, dereference: true });
+	mkdirSync(path.join(pkg, "node_modules"), { recursive: true });
+	for (const [slot, from] of dependencyClosure(packageRoot)) {
+		cpSync(from, path.join(pkg, slot), { recursive: true, dereference: true });
 	}
 }
 
 /** Removes a folder this process made, and nothing else: the name of the guard, under the folder it was to be in. */
 function removeIncoming(target, incoming) {
 	if (path.dirname(incoming) !== path.dirname(target)) return;
-	if (!path.basename(incoming).startsWith(`${path.basename(target)}.incoming-`)) return;
+	const name = path.basename(incoming);
+	if (!name.startsWith(`${path.basename(target)}.incoming-`) && !name.startsWith(`${path.basename(target)}.old-`)) return;
+	// The tree is read-only, as a store is: the right to write is given back before it goes.
+	const open = (folder) => {
+		try {
+			chmodSync(folder, 0o700);
+		} catch {
+			return;
+		}
+		for (const item of readdirSync(folder, { withFileTypes: true })) {
+			if (item.isDirectory()) open(path.join(folder, item.name));
+		}
+	};
+	open(incoming);
 	rmSync(incoming, { recursive: true, force: true });
+}
+
+/**
+ * What the manifest says the payload carries: the pi this repository pins, this package, the
+ * Node build and the two search programs — each read off what it is, never typed twice.
+ */
+export function carriesOf(packageRoot, { node, rg, fd }) {
+	const manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+	const pi = manifest.devDependencies?.["@earendil-works/pi-coding-agent"];
+	if (typeof pi !== "string") throw new Error(`${JSON.stringify(path.join(packageRoot, "package.json"))} does not pin pi`);
+	return { node, pi, package: `${manifest.name}-${manifest.version}`, rg: versionOf(rg), fd: versionOf(fd) };
+}
+
+/** The version a program answers about itself, on the first line it prints. */
+function versionOf(program) {
+	const out = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 30_000 });
+	const version = out
+		.split("\n")[0]
+		.trim()
+		.split(/\s+/)
+		.find((word) => /^v?\d+(\.\d+)+$/.test(word));
+	if (version === undefined) throw new Error(`${JSON.stringify(program)} answers no version: ${JSON.stringify(out.slice(0, 80))}`);
+	return version.replace(/^v/, "");
 }
 
 function usage() {
 	return [
 		"usage:",
-		"  payload.mjs assemble <tree> --package <repository> --node <program> [--node-sha256 <hex>] --rg <program> --fd <program>",
+		"  payload.mjs build <tree> <out dir> --package <repository> --node <program> [--node-version <v>] [--node-sha256 <hex>] --rg <program> --fd <program>",
 		"  payload.mjs pack <tree> <out dir> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]...",
 		"  payload.mjs manifest <tree> [--piece-size <bytes>] [--mtime <seconds>] [--carry <key=value>]... [--out <file>]",
 	].join("\n");
@@ -408,6 +524,9 @@ function main(argv) {
 			case "node-sha256":
 				options.nodeSha256 = value;
 				break;
+			case "node-version":
+				options.nodeVersion = value;
+				break;
 			case "rg":
 				options.rg = value;
 				break;
@@ -425,6 +544,19 @@ function main(argv) {
 				if (options[required] === undefined) fail(`assemble needs --${required === "packageRoot" ? "package" : required}\n${usage()}`);
 			}
 			process.stdout.write(`${assemble(path.resolve(positional[0]), options)}\n`);
+			return 0;
+		}
+		case "build": {
+			// One word for the whole payload: the tree, and the manifest of what it carries.
+			if (positional.length !== 2) fail(`build takes a tree and a folder\n${usage()}`);
+			for (const required of ["packageRoot", "node", "rg", "fd"]) {
+				if (options[required] === undefined) fail(`build needs --${required === "packageRoot" ? "package" : required}\n${usage()}`);
+			}
+			const tree = path.resolve(positional[0]);
+			assemble(tree, options);
+			const carries = carriesOf(options.packageRoot, { node: options.nodeVersion ?? "unknown", rg: options.rg, fd: options.fd });
+			const { id, entries, bytes } = pack(tree, path.resolve(positional[1]), { ...options, carries });
+			process.stdout.write(`id ${id}\n${entries} entries, ${bytes} bytes of tar\n${JSON.stringify(carries)}\n`);
 			return 0;
 		}
 		case "pack": {

@@ -91,6 +91,44 @@
         }
       }
     },
+    "go@1.26": {
+      "last_modified": "2026-11-16T14:48:49Z",
+      "resolved": "github:NixOS/nixpkgs/e21fec321d73511849707a7585e4ea155ee4bf40#go_1_26",
+      "source": "devbox-search",
+      "version": "1.26.11",
+      "systems": {
+        "aarch64-darwin": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/hmjhwj5p61f29lrkl2hgv3j2g0y61iks-go-1.26.11",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/hmjhwj5p61f29lrkl2hgv3j2g0y61iks-go-1.26.11"
+        },
+        "aarch64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/1ijqq2fnql1xd9z42rygnrppgfpqk68i-go-1.26.11",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/1ijqq2fnql1xd9z42rygnrppgfpqk68i-go-1.26.11"
+        },
+        "x86_64-linux": {
+          "outputs": [
+            {
+              "name": "out",
+              "path": "/nix/store/5yf131gcc87j4lwcjixvp5mbszcgk674-go-1.26.11",
+              "default": true
+            }
+          ],
+          "store_path": "/nix/store/5yf131gcc87j4lwcjixvp5mbszcgk674-go-1.26.11"
+        }
+      }
+    },
     "nodejs@24": {
       "last_modified": "2026-11-06T15:06:19Z",
       "plugin_version": "0.0.6",

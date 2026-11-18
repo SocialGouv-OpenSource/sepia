@@ -4,7 +4,18 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
-import { PACKAGE_ROOT, REPO_ROOT } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, REPO_ROOT } from "../pi-under-test.ts";
+
+/**
+ * This package on a caller's command line. A launcher that brings the package — the carrier —
+ * already puts it there: naming it again would be a second root, which a session refuses.
+ */
+const PACKAGE_ON_THE_COMMAND_LINE = LAUNCHER_CARRIES_THE_PACKAGE ? [] : ["-e", PACKAGE_ROOT];
+
+/** Why a scenario that hands pi the package in another way does not exist under such a launcher. */
+const ONE_ROOT_ONLY = LAUNCHER_CARRIES_THE_PACKAGE
+	? "the launcher of the pi under test brings the package itself: a package given beside it is a second root, which the session refuses (test/two-roots.test.ts)"
+	: false;
 import { createSandbox, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
 
 /**
@@ -1229,7 +1240,7 @@ describe("what a subagent is started with", () => {
 		// pi-claw is not in the settings: only the caller's command line names it.
 		const settings = path.join(sandbox.agentDir, "settings.json");
 		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
-		const session = new Session(sandbox, () => "Refuser", ["-e", PACKAGE_ROOT]);
+		const session = new Session(sandbox, () => "Refuser", PACKAGE_ON_THE_COMMAND_LINE);
 		try {
 			const transcript = await session.prompt("go");
 			assert.ok(transcript.dialogs.some((dialog) => dialog.title.startsWith("[general-1] ")), JSON.stringify(transcript.dialogs.map((dialog) => dialog.title)));
@@ -1251,7 +1262,7 @@ describe("what a subagent is started with", () => {
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
 		const starts = path.join(sandbox.agentDir, "mcp-starts.log");
 		sandbox.env.FAKE_MCP_STARTS = starts;
-		const session = new Session(sandbox, () => undefined, ["--approve", "-ne", "--no-mcp", "-e", PACKAGE_ROOT, ...(current.extensions ?? []).flatMap((extension) => ["-e", extension])]);
+		const session = new Session(sandbox, () => undefined, ["--approve", "-ne", "--no-mcp", ...PACKAGE_ON_THE_COMMAND_LINE, ...(current.extensions ?? []).flatMap((extension) => ["-e", extension])]);
 		try {
 			const transcript = await session.prompt("go");
 			assert.equal(transcript.toolResults[0].text, "looked");
@@ -1307,7 +1318,7 @@ describe("a subagent of a session that has pi-claw from the project's settings",
 		["whose caller is trusted for this run only", false, ["--approve"], undefined],
 		["that works in a subdirectory", true, [], "sub"],
 	] as const) {
-		it(`is under the session's checks: one ${which}`, async () => {
+		it(`is under the session's checks: one ${which}`, { skip: ONE_ROOT_ONLY }, async () => {
 			const sandbox = createSandbox({
 				script: { lead: [agent({ agent: "general", task: "make the file", ...(cwd ? { cwd } : {}) }), say("done")], "general-1": [bash(make("child-made.txt")), say("tried")] },
 				files: { "sub/keep.txt": "x", ".pi/settings.json": JSON.stringify({ packages: [PACKAGE_ROOT] }) },
@@ -1336,7 +1347,7 @@ describe("a subagent of a session that has pi-claw from the project's settings",
 });
 
 describe("a subagent that did not load the permission extension", () => {
-	it("is stopped before it is given its task", async () => {
+	it("is stopped before it is given its task", { skip: ONE_ROOT_ONLY }, async () => {
 		// The session runs a copy of the package. Once the session has loaded it, the copy stops
 		// naming the permission extension: an agent started then loads the package without it.
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make the file" }), say("done")], "general-1": [bash(make("child-made.txt")), say("made")] } });
@@ -1711,7 +1722,7 @@ describe("what pi loads from the project through a folder above it that the sett
 			}
 			const settingsFile = path.join(sandbox.agentDir, "settings.json");
 			const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<string, string[]>;
-			settings[key] = [...settings[key], folder];
+			settings[key] = [...(settings[key] ?? []), folder];
 			writeFileSync(settingsFile, JSON.stringify(settings));
 			const started = ["--permission-mode", "acceptEdits", "--approve"];
 			const marker = path.join(sandbox.project, "EXTENSION-RAN.txt");

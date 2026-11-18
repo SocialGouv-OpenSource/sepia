@@ -8,11 +8,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { after, describe, it } from "node:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { PIECE_SIZE, assemble, badName, badTarget, entriesOf, idOf, manifestOf, pack } from "../scripts/payload.mjs";
+import { PIECE_SIZE, assemble, badName, badTarget, dependencyClosure, entriesOf, idOf, manifestOf, misplaced, pack } from "../scripts/payload.mjs";
 
 const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-payload-"));
 after(() => {
@@ -182,12 +183,15 @@ describe("the archive of a payload", () => {
 		assert.equal(readFileSync(path.join(there, name), "utf8"), "long\n");
 	});
 
-	it("is refused where a manifest or an archive already stands", () => {
+	it("is written over what an earlier build left, and refuses another object under its names", () => {
 		const made = tree("twice");
 		writeFileSync(path.join(made, "f"), "f");
 		const out = tree("twice-out");
-		pack(made, out);
-		assert.throws(() => pack(made, out), /is already there/);
+		const first = pack(made, out);
+		assert.equal(pack(made, out).id, first.id);
+		const elsewhere = tree("twice-elsewhere");
+		mkdirSync(path.join(elsewhere, "payload.tar.gz"));
+		assert.throws(() => pack(made, elsewhere), /is there and is no file/);
 	});
 });
 
@@ -212,13 +216,15 @@ function walk(folder: string, relative = ""): { path: string; kind: string; mode
 
 describe("the payload tree of this repository", () => {
 	/** A repository of the shape `assemble` reads: the package's own folders, and the closure pi needs. */
-	function repository(name: string, dependencies: Record<string, { dependencies?: Record<string, string> }>): string {
+	function repository(name: string, dependencies: Record<string, { version?: string; dependencies?: Record<string, string> }>): string {
 		const made = tree(name);
 		for (const folder of ["extensions", "agents", "skills", "prompts", "config"]) mkdirSync(path.join(made, folder));
 		mkdirSync(path.join(made, "bin"));
 		writeFileSync(path.join(made, "bin", "pi"), "#!/usr/bin/env node\n", { mode: 0o755 });
-		writeFileSync(path.join(made, "package.json"), '{"name":"pi-claw"}\n');
+		// What the package's extensions import: where the needs of a store start.
+		writeFileSync(path.join(made, "package.json"), JSON.stringify({ name: "pi-claw", peerDependencies: { "@earendil-works/pi-coding-agent": "*" } }));
 		for (const [packageName, manifest] of Object.entries(dependencies)) {
+			// A name that holds `/node_modules/` is a copy nested under another package.
 			const at = path.join(made, "node_modules", packageName);
 			mkdirSync(at, { recursive: true });
 			writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: packageName, ...manifest }));
@@ -256,6 +262,115 @@ describe("the payload tree of this repository", () => {
 		assert.equal(lstatSync(path.join(target, "bin", "rg")).mode & 0o777, 0o555);
 	});
 
+	it("carries a package two others need once, at the root", () => {
+		const packageRoot = repository("shared", {
+			"@earendil-works/pi-coding-agent": { dependencies: { "dep-a": "1", "dep-d": "1" } },
+			"dep-a": { dependencies: { "dep-c": "1" } },
+			"dep-d": { dependencies: { "dep-c": "1" } },
+			"dep-c": {},
+		});
+		assert.deepEqual([...dependencyClosure(packageRoot).keys()].sort(), [
+			"node_modules/@earendil-works/pi-coding-agent",
+			"node_modules/dep-a",
+			"node_modules/dep-c",
+			"node_modules/dep-d",
+		]);
+	});
+
+	it("gives each package the copy installed for it, where a copy nearer on node's way would hide the one at the root", () => {
+		// Installed: dep-r@2 at the root, which needs dep-b@2 at the root; dep-a keeps dep-b@1
+		// of its own; dep-z keeps dep-r@1 of its own. Taken in that order, dep-r@1 is hoisted to
+		// the root of the store first, so dep-r@2 is placed under dep-a — where dep-a's own
+		// dep-b@1 stands between it and the dep-b@2 at the root.
+		const packageRoot = repository("hidden", {
+			"@earendil-works/pi-coding-agent": { dependencies: { "dep-z": "1", "dep-a": "1", "dep-b": "2" } },
+			"dep-z": { dependencies: { "dep-r": "1" } },
+			"dep-z/node_modules/dep-r": { version: "1" },
+			"dep-a": { dependencies: { "dep-b": "1", "dep-r": "2" } },
+			"dep-a/node_modules/dep-b": { version: "1" },
+			"dep-b": { version: "2" },
+			"dep-r": { version: "2", dependencies: { "dep-b": "2" } },
+		});
+		const target = path.join(root, "hidden-tree");
+		assemble(target, { packageRoot, node: program("node-h", "n\n"), rg: program("rg-h", "r\n"), fd: program("fd-h", "f\n") });
+		/** The version node loads for `name`, asked from the folder of a package of the store. */
+		const loaded = (from: string, name: string): string => {
+			const manifest = createRequire(path.join(target, "pkg", from, "package.json")).resolve(`${name}/package.json`);
+			return JSON.parse(readFileSync(manifest, "utf8")).version;
+		};
+		// The case itself: dep-r@2 is under dep-a, behind dep-a's own dep-b@1.
+		const dependencyR = "node_modules/dep-a/node_modules/dep-r";
+		assert.equal(JSON.parse(readFileSync(path.join(target, "pkg", dependencyR, "package.json"), "utf8")).version, "2");
+		assert.equal(JSON.parse(readFileSync(path.join(target, "pkg", "node_modules/dep-r/package.json"), "utf8")).version, "1");
+		assert.equal(loaded(dependencyR, "dep-b"), "2");
+		assert.equal(loaded("node_modules/dep-a", "dep-b"), "1");
+		assert.equal(loaded("node_modules/dep-a", "dep-r"), "2");
+		assert.equal(loaded("node_modules/dep-z", "dep-r"), "1");
+	});
+
+	it("gives two packages of one scope each the copy installed for it: none is put in the folder of the scope", () => {
+		// node also looks in `node_modules/@s/node_modules` from a package of the scope: dep-n@1,
+		// which @s/two keeps, put there would be met by @s/one, installed with dep-n@2. The layout
+		// of @aws-sdk in pi's own tree is this one.
+		const packageRoot = repository("scope", {
+			"@earendil-works/pi-coding-agent": { dependencies: { "@s/one": "1", "@s/two": "1", "dep-n": "2" } },
+			"@s/one": { dependencies: { "dep-n": "2" } },
+			"@s/two": { dependencies: { "dep-n": "1" } },
+			"@s/two/node_modules/dep-n": { version: "1" },
+			"dep-n": { version: "2" },
+		});
+		const slots = [...dependencyClosure(packageRoot).keys()];
+		assert.deepEqual(slots.filter((slot) => slot.startsWith("node_modules/@s/node_modules/")), []);
+		const target = path.join(root, "scope-tree");
+		assemble(target, { packageRoot, node: program("node-s", "n\n"), rg: program("rg-s", "r\n"), fd: program("fd-s", "f\n") });
+		const loaded = (from: string, name: string): string =>
+			JSON.parse(readFileSync(createRequire(path.join(target, "pkg", from, "package.json")).resolve(`${name}/package.json`), "utf8")).version;
+		assert.equal(loaded("node_modules/@s/one", "dep-n"), "2");
+		assert.equal(loaded("node_modules/@s/two", "dep-n"), "1");
+	});
+
+	it("refuses a placement under which node would load another copy than the one installed", () => {
+		const placed = new Map([
+			["node_modules/a", "/install/a"],
+			["node_modules/a/node_modules/b", "/install/a/node_modules/b"],
+			["node_modules/b", "/install/b"],
+		]);
+		assert.deepEqual(misplaced(placed, [{ where: "node_modules/a", name: "b", resolved: "/install/a/node_modules/b" }]), []);
+		assert.deepEqual(misplaced(placed, [{ where: "", name: "b", resolved: "/install/b" }]), []);
+		const [wrong] = misplaced(placed, [{ where: "node_modules/a", name: "b", resolved: "/install/b" }]);
+		assert.match(wrong, /"node_modules\/a" would load "b" from "\/install\/a\/node_modules\/b", where it is installed from "\/install\/b"/);
+		assert.match(misplaced(placed, [{ where: "", name: "c", resolved: "/install/c" }])[0], /would load "c" from "nowhere"/);
+	});
+
+	it("keeps a name installed twice, at the two places its packages look", () => {
+		const packageRoot = repository("nested", {
+			"@earendil-works/pi-coding-agent": { dependencies: { "dep-a": "2", "dep-b": "2" } },
+			"dep-a": { dependencies: { "dep-b": "1" } },
+			"dep-b": { version: "2" },
+			"dep-a/node_modules/dep-b": { version: "1" },
+		});
+		const target = path.join(root, "nested-tree");
+		assemble(target, { packageRoot, node: program("node-n", "n\n"), rg: program("rg-n", "r\n"), fd: program("fd-n", "f\n") });
+		const modules = path.join(target, "pkg", "node_modules");
+		const nested = path.join(modules, "dep-a", "node_modules", "dep-b", "package.json");
+		const justTheNumber = (file: string) => JSON.parse(readFileSync(file, "utf8")).version;
+		assert.equal(justTheNumber(path.join(modules, "dep-b", "package.json")), "2");
+		assert.equal(justTheNumber(nested), "1");
+	});
+
+	it("carries the search programs as files, when they are named by a link", () => {
+		const packageRoot = repository("linked", { "@earendil-works/pi-coding-agent": {} });
+		const links = tree("linked-programs");
+		symlinkSync(program("rg-real", "the real rg\n"), path.join(links, "rg"));
+		symlinkSync(program("fd-real", "the real fd\n"), path.join(links, "fd"));
+		const target = path.join(root, "linked-tree");
+		assemble(target, { packageRoot, node: program("node-l", "n\n"), rg: path.join(links, "rg"), fd: path.join(links, "fd") });
+		for (const [name, body] of [["rg", "the real rg\n"], ["fd", "the real fd\n"]]) {
+			assert.equal(lstatSync(path.join(target, "bin", name)).isFile(), true, name);
+			assert.equal(readFileSync(path.join(target, "bin", name), "utf8"), body);
+		}
+	});
+
 	it("refuses a Node program that is not the one this repository pins", () => {
 		const packageRoot = repository("pinned", { "@earendil-works/pi-coding-agent": {} });
 		assert.throws(
@@ -272,13 +387,21 @@ describe("the payload tree of this repository", () => {
 		assert.equal(readdirSync(root).includes("pinned-tree"), false);
 	});
 
-	it("refuses to build over a tree already there", () => {
+	it("builds over a payload tree of an earlier build, and leaves another folder where it is", () => {
 		const packageRoot = repository("twice-assembly", { "@earendil-works/pi-coding-agent": {} });
-		const target = tree("twice-assembly-tree");
-		assert.throws(
-			() => assemble(target, { packageRoot, node: program("node-t", "n\n"), rg: program("rg-t", "r\n"), fd: program("fd-t", "f\n") }),
-			/is already there: remove it first/,
+		const sources = { packageRoot, node: program("node-t", "n\n"), rg: program("rg-t", "r\n"), fd: program("fd-t", "f\n") };
+		const target = path.join(root, "twice-assembly-tree");
+		assemble(target, sources);
+		assemble(target, sources);
+		assert.deepEqual(readdirSync(target).sort(), ["bin", "node", "pkg"]);
+		assert.deepEqual(
+			readdirSync(root).filter((name) => name.startsWith("twice-assembly-tree.")),
+			[],
 		);
+		const stranger = tree("not-a-payload");
+		writeFileSync(path.join(stranger, "notes.txt"), "mine\n");
+		assert.throws(() => assemble(stranger, sources), /is there and is no payload tree: remove it first/);
+		assert.deepEqual(readdirSync(stranger), ["notes.txt"]);
 	});
 });
 

@@ -1651,6 +1651,42 @@ rien ne part vers un tiers, mais mets `"cacheWarming": "off"` dans
 
 Pour laisser pi se comporter comme sans pi-claw le temps d'une session : `PI_CLAW_ONLINE=1 pi`.
 
+## Le binaire autonome
+
+Le dépôt sait produire un binaire qui porte tout : Node officiel, pi, pi-claw, ripgrep et fd,
+dans un store que chaque démarrage vérifie. Il ne demande rien d'installé, ni devbox, ni npm.
+
+```bash
+task standalone
+.scratch/standalone/pi-claw
+```
+
+`task payload` construit ce que le binaire transporte (l'arbre et son manifeste, ~300 Mo,
+`carrier/payload/`) ; `task standalone` le compile dedans (~80 Mo). Le premier démarrage
+extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/pi-claw/store/<id>` (quelques
+secondes) ; les suivants le vérifient en entier avant de lancer pi (une demi-seconde), et
+refusent de démarrer s'il a changé — `pi-claw self gc` le retire, et le démarrage suivant le
+réextrait.
+
+Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/agent` n'est lu
+ni modifié, et il faut donc s'y connecter une fois de plus.
+
+| Mot | Effet |
+|---|---|
+| *(rien)*, `--pi=embedded` | le pi du payload |
+| `--pi=system` | le premier `pi` du PATH, une fois vérifié : le programme est interrogé, et une autre version que celle sur laquelle le binaire a été certifié est refusée en nommant les deux |
+| `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
+| `--` | la fin des mots du binaire : tout ce qui suit est à pi |
+| `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, le retirer |
+
+`PI_CLAW_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
+démarre hors ligne, comme le reste de pi-claw.
+
+Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
+vérification et le chargement (le démarrage suivant refuse), et rien n'a été essayé hors de
+Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
+qui fait passer toutes les suites par lui et qui n'a pas encore tourné en entier.
+
 ## Maintenance
 
 ```bash

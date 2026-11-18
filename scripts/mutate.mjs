@@ -17,6 +17,9 @@
  * file that did not load is a mutant that did not run. A mutation whose test is skipped on
  * this machine, or marked todo, is refused before anything is mutated.
  *
+ * A mutation of the carrier's Go (`runner: "go"`) runs `go test -run` on the one test its
+ * `expect` names, and is killed the same way: a mutant that does not compile did not run.
+ *
  * Usage: node scripts/mutate.mjs [--whole] [filter]
  *        node scripts/mutate.mjs [--whole] --names FILE    the mutations a file names, one name a line
  *
@@ -65,6 +68,21 @@ function testsRun(testFiles, expected) {
 	return { ...resultsOf(run.stdout, testFiles, root), status: run.status, output: run.stdout + run.stderr };
 }
 
+/** What a run of the carrier's tests says of a Go mutant: the tests that failed, and whether the package built at all. */
+function goRun(expected) {
+	const run = spawnSync("go", ["test", "-C", "carrier", "-count=1", "-run", `^${expected}$`, "./..."], {
+		cwd: root,
+		encoding: "utf8",
+		timeout: 10 * 60_000,
+		maxBuffer: 64 * 1024 * 1024,
+	});
+	const output = `${run.stdout}${run.stderr}`;
+	const failed = [...output.matchAll(/^\s*--- FAIL: (\S+)/gm)].map((match) => match[1]);
+	// A package that does not build ran no test: the mutant proves nothing, and the mutation is wrong.
+	const built = !/\[build failed\]/.test(output);
+	return { failed, filesFailed: built ? [] : ["carrier"], status: run.status, todo: [], skipped: [], output };
+}
+
 /** What a mutation runs: its files, and of them the tests it expects unless every test is asked for. */
 const filesOf = (mutation) => mutation.tests ?? unitTests;
 const expectedOf = (mutation) => (whole ? undefined : mutation.expect);
@@ -83,7 +101,8 @@ for (const name of named ?? []) {
 // to run and pass: a name no test has selects nothing, and nothing fails; a test that is
 // skipped on this machine, or marked todo, fails no run. Every run that is not green is told
 // before the check stops.
-const before = new Set(selected.map((mutation) => JSON.stringify([filesOf(mutation), expectedOf(mutation)])));
+const goMutations = selected.filter((mutation) => mutation.runner === "go");
+const before = new Set(selected.filter((mutation) => mutation.runner !== "go").map((mutation) => JSON.stringify([filesOf(mutation), expectedOf(mutation)])));
 let refused = 0;
 for (const run of before) {
 	// A run of every test has no name to look for: JSON keeps that as null.
@@ -111,7 +130,7 @@ for (const mutation of selected) {
 	try {
 		// A function, so that `$` in the replacement is text and not a pattern of String.replace.
 		writeFileSync(file, original.replace(mutation.find, () => mutation.replace));
-		result = testsRun(filesOf(mutation), expectedOf(mutation));
+		result = mutation.runner === "go" ? goRun(mutation.expect) : testsRun(filesOf(mutation), expectedOf(mutation));
 	} finally {
 		writeFileSync(file, original);
 	}

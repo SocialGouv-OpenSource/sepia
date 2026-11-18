@@ -4,8 +4,9 @@
  * user's. With the real extension loaded: the rules are the ones a session has.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { carrierCommand } from "../extensions/shared/carrier.ts";
+import { CARRIER_OWN_COMMAND, carrierCommand } from "../extensions/shared/carrier.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const AUTH = /Denied by rule bash\(pi auth:\*\)/;
@@ -23,6 +24,33 @@ describe("the carrier's own words", () => {
 		assert.deepEqual(carrierCommand(["-p", "--pi=system", "auth"]), { pi: ["-p", "--pi=system", "auth"] });
 		assert.deepEqual(carrierCommand(["--pi=system", "--pi=embedded", "auth"]), { pi: ["--pi=embedded", "auth"] });
 		assert.deepEqual(carrierCommand(["-p", "self"]), { pi: ["-p", "self"] });
+		// The word alone selects nothing, and the carrier refuses it: what follows is read as
+		// what pi would be handed, which is the reading a rule needs.
+		assert.deepEqual(carrierCommand(["--pi", "auth"]), { pi: ["auth"] });
+	});
+
+	it("are the words the carrier itself reads: the same list on both sides", () => {
+		// The carrier's grammar is Go (carrier/grammar.go); this file reads it, so that a rule
+		// and the program it judges cannot drift apart.
+		const grammar = readFileSync(new URL("../carrier/grammar.go", import.meta.url), "utf8");
+		const constant = (name: string): string => {
+			const found = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(grammar);
+			assert.ok(found, `carrier/grammar.go does not name ${name}`);
+			return found[1];
+		};
+		const choices = (): string[] => {
+			const found = /piChoices\s*=\s*\[\]string\{([^}]*)\}/.exec(grammar);
+			assert.ok(found, "carrier/grammar.go does not list the choices of a pi");
+			return [...found[1].matchAll(/"([^"]*)"/g)].map((match) => match[1]);
+		};
+		assert.equal(constant("ownCommand"), CARRIER_OWN_COMMAND);
+		const selects = constant("selectsAPi");
+		for (const choice of choices()) {
+			assert.deepEqual(carrierCommand([selects + choice, "-p", "hello"]), { pi: ["-p", "hello"] }, choice);
+		}
+		// The word without a value is the carrier's too, and refused there.
+		assert.deepEqual(carrierCommand([selects.slice(0, -1), "-p", "hello"]), { pi: ["-p", "hello"] });
+		assert.equal(constant("endOfItsOwn"), "--");
 	});
 });
 

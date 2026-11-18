@@ -17,7 +17,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
 import { atMost, egressOf, launcherThat, SCRIPT } from "./egress-check.ts";
 import { createSandbox, Session } from "./harness.ts";
 
@@ -104,7 +104,10 @@ describe("what pi contacts on its own", () => {
 		assert.match(run.stdout, /pi\.dev/);
 	});
 
-	it("is nothing when a subagent starts", async () => {
+	// With the standalone binary the session never reaches out at its start: the carrier writes
+	// the offline switch into the environment it execs, before any package loads. Its own starts
+	// are what scripts/egress.mjs measures, and there is no start of this session to measure here.
+	it("is nothing when a subagent starts", { skip: LAUNCHER_CARRIES_THE_PACKAGE ? "the launcher of the pi under test sets the offline switch itself: no start of this session reaches out" : false }, async () => {
 		const attempts: string[] = [];
 		const sink = createServer((request, response) => {
 			attempts.push(`${request.method} ${request.url}`);

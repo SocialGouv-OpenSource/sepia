@@ -2123,6 +2123,79 @@ its prototype (`.scratch/selfcontained/spike/engine-result.json`, `patch.diff`),
   or an agent package), and the store deny, the tested-version check and the agent `bin` deny,
   which are step 4's.
 
+## Self-contained, part B, step 4 (2026-11-18)
+
+The payload, the carrier and the second gate, from `docs/adr/0001-self-contained-distribution.md`
+and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-result.json`), on
+`bd09a5c`:
+
+- **`scripts/payload.mjs` builds what the binary carries, and the manifest a start verifies.**
+  `build` assembles the tree — the official Node program, the closure pi needs, this package,
+  ripgrep and fd — and writes `MANIFEST.json` and `payload.tar.gz`. Every file carries the
+  sha256 of each of its pieces of four megabytes: a start hashes the pieces of one file in
+  several workers, where one hash would give 126 MB to one. The manifest is a decision and not
+  a photograph of the machine — sorted by path, of one time, with the mode the store gives an
+  entry and nothing of the source's owner — so two builds of one tree make one file: the store
+  of this tree is `19aef7f4…`, 18 589 entries and 271 364 608 bytes of tar.
+- **The closure is placed where node looks, and looked up again before it is kept.** The needs
+  start from the package's `peerDependencies` — what its extensions import, pi among them —
+  and follow each package's `dependencies`. A need is met by the first place on node's way
+  that holds the name when it holds the copy installed for it; otherwise the copy goes to the
+  shallowest free place in front of it, never into the folder of a scope. A name installed
+  twice (`retry`, beside `proper-lockfile` and at the root) is kept twice. Then every need is
+  looked up as node would look it up in the store (`misplaced`), and a payload in which one
+  would meet another copy than the one installed is refused, naming it.
+- **That last look found a defect of the first placement, on the real tree.** node looks in
+  `node_modules/@scope/node_modules` from every package of the scope, and the first placement
+  put there the `@aws-sdk/token-providers` that `@aws-sdk/credential-provider-sso` keeps of its
+  own: `@aws-sdk/client-bedrock-runtime`, its sibling, would have loaded that copy instead of
+  the one installed for it, in a store that built, started and passed the sessions (`a435f266…`,
+  76 entries more). An install never puts a copy in a scope's folder, and the placement no
+  longer does; the store now gives bedrock the version the install gives it (3.1127.0). The
+  refusal at the end of the closure has no witness since — no tree this placement makes is
+  refused — and is kept as the assertion that found it; `misplaced` itself is held by a
+  forged placement.
+- **`carrier/` is the program**: Go 1.26, standard library only. It extracts the store once
+  under `<data root>/store/<id>` (`${XDG_DATA_HOME:-$HOME/.local/share}/pi-claw`), verifies it
+  in full at every start, and execs node on the store's launcher. The spike's conditions are
+  here: the environment is REPLACED and never appended (`NODE_OPTIONS`, `NODE_PATH`,
+  `NODE_COMPILE_CACHE`, `NODE_REPL_EXTERNAL_MODULE`, `PI_PACKAGE_DIR` and every `JITI_*` leave
+  it; `JITI_FS_CACHE=0` and `NODE_DISABLE_COMPILE_CACHE=1` are written once); its own words are
+  a grammar and not a prefix of the first argument (`--pi=embedded|system|system-untested`,
+  `--`, `self`), and `test/carrier-name.test.ts` holds that grammar against
+  `extensions/shared/carrier.ts`; `--pi=system` asks the program what it is before handing it
+  the package (`--version`, one number of three parts) and refuses another version than the one
+  the gate certified, naming both — `--pi=system-untested` runs it for that start and says what
+  is not held; a cut extraction is cleaned (`cleanCut`, an hour old) and `self gc` removes every
+  store; the store's refusals print their modes in octal.
+- **Nothing is synced file by file.** The first start took 2 min 10 s: 18 665 `fsync`. A store
+  is verified in full before pi runs, so what a crash tears is refused there rather than run,
+  and the syncs bought nothing. Measured after, on `19aef7f4…`: a start that verifies the store
+  in full then runs `pi --version` takes 0.33 to 0.39 s, `self verify` 0.12 s, the extraction
+  2.9 s on a calm machine and 6.5 s under a load of 46.
+- **`task payload`, `task standalone`, `task check:standalone`**; `task carrier:test` is in
+  `check`, and Go 1.26 is in `devbox.json`. The binary is built with `-tags pi_claw_payload`: a
+  binary without a payload says so and starts nothing. The mutation runner knows Go
+  (`runner: "go"`, `go test -run`), and a mutant that does not compile is not a kill.
+- **A sandbox does not list the package when the launcher brings it.** The carrier hands the
+  store's package; a sandbox that also listed the checkout was two roots, which `oneCopy()`
+  refuses: the first run of the e2e suite through the binary failed its sessions one after the
+  other until it was stopped. `PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1`, which `check:standalone`
+  sets, is that statement, read by `test/e2e/harness.ts` and `scripts/egress.mjs`. The second
+  run held 200 of 211: five sessions failed on the harness change itself (a list of packages
+  spread where the sandbox had none), five handed pi the package themselves. Two of those keep
+  their meaning (the carrier puts the package on the command line: it is not named again);
+  three do not exist under the binary — a package named by the project's settings, a copy of
+  the package beside the store — and are skipped with that reason, as is the egress of a
+  subagent's session, which the carrier starts offline. Through the binary `review.e2e.ts` then
+  ran 110 passed, 0 failed, 3 skipped. The flag has no mutation: the checkout gate never sets
+  it, and its witness is the run through the binary, red without it.
+- Verified on this tree: types; the carrier's Go tests; the 1802 unit tests; the 211 sessions
+  of `task test:e2e` on the checkout; through the binary, the sessions on the store
+  `a435f266…`, which the closure then changed — they are to run again on `19aef7f4…`, and
+  `task check:standalone` has not run in full. Mutations: 12 of the carrier's Go through the
+  runner, 17 of the payload, 2 of `extensions/shared/carrier.ts`, all killed; none stale.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.

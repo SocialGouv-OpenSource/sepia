@@ -45,11 +45,11 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
-import { piStart, REPO_ROOT } from "../test/pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, piStart, REPO_ROOT } from "../test/pi-under-test.ts";
 import { besideTheProxy, TRACED } from "./egress-trace.mjs";
 
 const online = process.argv.includes("--online");
@@ -123,6 +123,15 @@ const applied = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "ap
 if (applied.status !== 0) {
 	console.error(`apply failed:\n${applied.stdout}${applied.stderr}`);
 	process.exit(CANNOT_BE_MADE);
+}
+
+if (LAUNCHER_CARRIES_THE_PACKAGE) {
+	// The launcher brings the package — the carrier hands pi the one of its store — and an agent
+	// directory that listed the checkout too would be two roots, which a session refuses.
+	const file = path.join(agentDir, "settings.json");
+	const settings = JSON.parse(readFileSync(file, "utf8"));
+	delete settings.packages;
+	writeFileSync(file, JSON.stringify(settings, null, 2));
 }
 
 const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, NO_PROXY: "", no_proxy: "", ZAI_API_KEY: "dummy-key-for-the-egress-check" };

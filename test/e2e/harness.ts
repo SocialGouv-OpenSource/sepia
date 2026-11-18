@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { AgentProcess } from "../../extensions/subagents/runner.ts";
-import { PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
 const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
 const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
@@ -52,7 +52,9 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 	writeFileSync(
 		path.join(agentDir, "settings.json"),
 		JSON.stringify({
-			packages: [PACKAGE_ROOT],
+			// A launcher that brings the package itself — the carrier — and a sandbox that named
+			// the checkout too would be two roots, which a session refuses.
+			...(LAUNCHER_CARRIES_THE_PACKAGE ? {} : { packages: [PACKAGE_ROOT] }),
 			extensions: [FAKE_PROVIDER],
 			defaultTools: ["+grep", "+find", "+ls", "+codemode"],
 			enableInstallTelemetry: false,

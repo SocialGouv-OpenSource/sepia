@@ -33,8 +33,16 @@ export function pack(
 	out: string,
 	options?: { carries?: Record<string, string>; pieceSize?: number; mtime?: number },
 ): { id: string; entries: number; bytes: number };
-/** The packages pi needs at run time, by name, with the folder each was installed in. */
-export function dependencyClosure(root: string, entry?: string): Map<string, string>;
+/**
+ * What a package and pi need at run time, from its peerDependencies: the place each copy takes
+ * in the store (a path from the package root, `node_modules/…` included) and the folder it is
+ * copied from. Throws when a need would load another copy in the store than the one installed.
+ */
+export function dependencyClosure(root: string): Map<string, string>;
+/** The needs a placement does not meet, each said in a line: empty when node finds every installed copy. */
+export function misplaced(placed: Map<string, string>, needs: { where: string; name: string; resolved: string }[]): string[];
+/** Whether a folder is a payload tree `assemble` made: `node`, `bin` and `pkg`, and nothing else. */
+export function isPayloadTree(folder: string): boolean;
 /** Puts the payload tree of a repository under a target, from named sources. */
 export function assemble(
 	target: string,

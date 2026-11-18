@@ -8,6 +8,21 @@ vars:
   # starts {{.PI}}.
   PI: '{{shellQuote (printf "%s/bin/pi" .ROOT_DIR)}}'
   DEV_AGENT_DIR: '{{shellQuote (printf "%s/.scratch/agent" .ROOT_DIR)}}'
+  # The standalone binary: what goes into it, and where it is built. The Node build is the
+  # official one, pinned by the sha256 of its archive and of the program taken out of it; its
+  # signature is not checked, so moving these two lines is a review point.
+  NODE_VERSION: v24.21.0
+  NODE_TARBALL_SHA: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+  NODE_PROGRAM_SHA: 7fde7b8afa198da66257f42ee2001d874c7355631e6d1579a5fb5ef1f246df4c
+  PAYLOAD_HOME: '{{shellQuote (printf "%s/.scratch/payload" .ROOT_DIR)}}'
+  PAYLOAD_TREE: '{{shellQuote (printf "%s/.scratch/payload/tree" .ROOT_DIR)}}'
+  PAYLOAD_OUT: '{{shellQuote (printf "%s/carrier/payload" .ROOT_DIR)}}'
+  NODE_HOME: '{{shellQuote (printf "%s/.scratch/payload/node" .ROOT_DIR)}}'
+  PACKAGE_DIR: '{{shellQuote (printf "%s" .ROOT_DIR)}}'
+  RG_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/rg" .ROOT_DIR)}}'
+  FD_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/fd" .ROOT_DIR)}}'
+  STANDALONE_DIR: '{{shellQuote (printf "%s/.scratch/standalone" .ROOT_DIR)}}'
+  CARRIER: '{{shellQuote (printf "%s/.scratch/standalone/pi-claw" .ROOT_DIR)}}'
 
 tasks:
   default:
@@ -32,9 +47,10 @@ tasks:
       - node scripts/apply.ts --dry-run
 
   check:
-    desc: Everything CI would run - types, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
+    desc: Everything CI would run - types, the carrier's own tests, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
     cmds:
       - task: typecheck
+      - task: carrier:test
       - task: test
       - task: test:guarantee
       - task: guarantee
@@ -113,3 +129,38 @@ tasks:
     desc: Show what the pi of this repository connects to on its own at startup - each start under strace, behind a proxy that lets nothing out (nothing expected at the interactive start); `-- --online` shows what the offline switch prevents
     cmds:
       - node scripts/scratch.mjs node scripts/egress.mjs {{.CLI_ARGS}}
+
+  carrier:test:
+    desc: The tests of the carrier, in Go - the grammar of its words, the environment it hands pi, the store it extracts and verifies
+    cmds:
+      - go test -C carrier ./...
+
+  payload:
+    desc: Build what the standalone binary carries - the official Node, the closure pi needs, this package, ripgrep and fd - with the manifest a start verifies
+    cmds:
+      # The archive is fetched once and checked against the pin above; a second run uses what
+      # the first left. Nothing of the machine's PATH reaches the payload but the two search
+      # programs, named here from the devbox shell.
+      - |
+        set -e
+        mkdir -p {{.PAYLOAD_HOME}}
+        if [ ! -x {{.NODE_HOME}}/bin/node ]; then
+          curl -fsSLo {{.PAYLOAD_HOME}}/node.tar.xz https://nodejs.org/dist/{{.NODE_VERSION}}/node-{{.NODE_VERSION}}-linux-x64.tar.xz
+          printf '%s  %s\n' {{.NODE_TARBALL_SHA}} {{.PAYLOAD_HOME}}/node.tar.xz | sha256sum -c -
+          mkdir -p {{.NODE_HOME}}
+          tar -xf {{.PAYLOAD_HOME}}/node.tar.xz --strip-components=1 -C {{.NODE_HOME}}
+        fi
+      - node scripts/payload.mjs build {{.PAYLOAD_TREE}} {{.PAYLOAD_OUT}} --package {{.PACKAGE_DIR}} --node {{.NODE_HOME}}/bin/node --node-version {{.NODE_VERSION}} --node-sha256 {{.NODE_PROGRAM_SHA}} --rg {{.RG_PROGRAM}} --fd {{.FD_PROGRAM}}
+
+  standalone:
+    desc: Build the standalone binary - `task payload` first, then the carrier that carries it
+    deps: [payload]
+    cmds:
+      - mkdir -p {{.STANDALONE_DIR}}
+      - go build -C carrier -tags pi_claw_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
+
+  check:standalone:
+    desc: Everything `check` runs, with the standalone binary as the pi under test - the binary is verified only after this (long, and it builds the payload)
+    deps: [standalone]
+    cmds:
+      - env PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check

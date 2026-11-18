@@ -10,8 +10,12 @@
 export const CARRIER_PROGRAM = "pi-claw";
 /** The carrier's own command: what follows it never reaches pi. */
 export const CARRIER_OWN_COMMAND = "self";
-/** The carrier's own first word: which pi it starts. */
-const SELECTS_A_PI = /^--pi=/;
+/**
+ * The carrier's own first word: which pi it starts. The carrier refuses the word alone and a
+ * value it does not know, and a line that holds one is read here as if pi were handed what
+ * follows — the reading a rule needs, since a line the carrier refuses runs nothing.
+ */
+const SELECTS_A_PI = /^--pi(=|$)/;
 
 /**
  * What a command line of the carrier is, read through the carrier's own words: the words it

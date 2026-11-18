@@ -4,7 +4,8 @@
     "go-task@3.53.1",
     "nodejs@24",
     "ripgrep@15.0.0",
-    "fd@10.4.2"
+    "fd@10.4.2",
+    "go@1.26"
   ],
   "env": {
     "PATH": "$PWD/bin:$PATH"
