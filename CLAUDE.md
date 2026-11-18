@@ -80,8 +80,10 @@ which 12 on a terminal under tmux; 12 lines of `started` never ended (ten `tail 
 `rev src`, the `rev` of this machine blocking on a folder) and each was judged on what it
 did; a re-review of these fixes, bounded, found nothing high or critical; 26 mutations of the
 fixes killed on this tree, and the 2 293 of `test/mutations.mjs` each with its line, none
-planted or stale. Not run on this tree: the mutation passes of the sessions and of the
-guarantee files, the comparers from `15812f7` to here, `task test:real`, `task egress`, and
+planted or stale. The two mutation passes this State called due ran on `f7a5fe4`, in a
+worktree detached at it, with nothing else on the machine: the 171 that a session answers for
+were all killed in 16 min, and the 61 that name a file of the guarantee suite, in 51 min. Not
+run on this tree: the comparers from `15812f7` to here, `task test:real`, `task egress`, and
 the review of these docs.
 
 Verified on `fe9405e`, the eleven fix lots of the closing review of part A, with the docs of
