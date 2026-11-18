@@ -22,9 +22,11 @@
  * the one this binary embeds.
  */
 
-import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -36,7 +38,10 @@ export const MTIME = 946684800;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json", "bin/pi"];
+export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json", "bin/pi", "bin/pi-store"];
+
+/** The table of transforms a store carries, beside the launcher the carrier starts (`bin/pi-store`). */
+export const TRANSFORMS = "pkg/bin/transforms.json";
 
 const KIND_FILE = "file";
 const KIND_DIR = "dir";
@@ -453,6 +458,95 @@ function removeIncoming(target, incoming) {
 	rmSync(incoming, { recursive: true, force: true });
 }
 
+/** The files of a package jiti compiles, below its root and out of its dependencies, sorted. */
+function compiledSources(pkg) {
+	const found = [];
+	const walk = (folder) => {
+		for (const item of readdirSync(folder, { withFileTypes: true })) {
+			const full = path.join(folder, item.name);
+			if (item.isDirectory()) {
+				if (full !== path.join(pkg, "node_modules")) walk(full);
+			} else if (item.isFile() && /\.[cm]?tsx?$/.test(item.name)) found.push(full);
+		}
+	};
+	walk(pkg);
+	return found.sort(compareNames);
+}
+
+/**
+ * The table of transforms a store carries (`bin/pi-store`): for every source of the package jiti
+ * compiles, in every shape of request the run of pi asked for, jiti's own transform made without
+ * a file name, keyed by the sha256 of the source and that shape. What pi asked for is the oracle:
+ * each recorded transform must be the one made here, or the table is refused.
+ */
+export function transformTable(pkg, recorded) {
+	if (recorded.length === 0) throw new Error("the run of pi asked for no transform: the table would hold nothing it loads");
+	const shapes = [...new Set(recorded.map(({ key }) => key.slice(key.indexOf(" ") + 1)))].sort(compareNames);
+	const fromPi = createRequire(path.join(pkg, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"));
+	const jiti = fromPi("jiti").createJiti(path.join(pkg, "package.json"), { fsCache: false, moduleCache: false });
+	const transforms = {};
+	for (const file of compiledSources(pkg)) {
+		const source = readFileSync(file, "utf8");
+		const digest = createHash("sha256").update(source).digest("hex");
+		for (const shape of shapes) transforms[`${digest} ${shape}`] = jiti.transform({ ...JSON.parse(shape), source });
+	}
+	for (const { file, key, code } of recorded) {
+		if (transforms[key] !== code) throw new Error(`the transform pi asked for ${JSON.stringify(file)} is not the one made here: the table would not be what pi loads`);
+	}
+	return Object.fromEntries(Object.keys(transforms).sort(compareNames).map((key) => [key, transforms[key]]));
+}
+
+/** Starts the pi of a tree through its launcher, over RPC, and gives what it answered to `get_commands`. */
+function startTree(tree, scratch) {
+	const pkg = path.join(tree, "pkg");
+	const run = spawnSync(path.join(tree, "node"), [path.join(pkg, "bin", "pi-store"), "-e", pkg, "--mode", "rpc", "--no-session"], {
+		cwd: scratch,
+		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
+		input: `${JSON.stringify({ id: "payload", type: "get_commands" })}\n`,
+		encoding: "utf8",
+		timeout: 120_000,
+		killSignal: "SIGKILL",
+		maxBuffer: 64 << 20,
+	});
+	const answer = (run.stdout ?? "")
+		.split("\n")
+		.map((line) => {
+			try {
+				return JSON.parse(line);
+			} catch {
+				return undefined;
+			}
+		})
+		.find((record) => record?.id === "payload" && record.type === "response");
+	const commands = answer?.success === true && Array.isArray(answer.data?.commands) ? answer.data.commands.map((command) => command.name) : undefined;
+	if (commands === undefined || !commands.includes("permissions")) {
+		throw new Error(`the pi of ${JSON.stringify(tree)} did not come up with this package loaded (status ${run.status ?? run.signal}): ${(run.stderr ?? "").slice(-2000)}`);
+	}
+	return commands;
+}
+
+/**
+ * Writes the table of transforms of a tree: pi is started once with the launcher told to record
+ * what its loader asks for, the table is made from that, and pi is started again on the table
+ * alone, where a source of the package it does not hold stops pi.
+ */
+export function writeTransforms(tree) {
+	const table = path.join(tree, TRANSFORMS);
+	const scratch = mkdtempSync(path.join(os.tmpdir(), "pi-claw-transforms-"));
+	try {
+		const record = path.join(scratch, "record.jsonl");
+		writeFileSync(table, `${JSON.stringify({ format: 1, recordTo: record })}\n`);
+		startTree(tree, scratch);
+		const recorded = existsSync(record) ? readFileSync(record, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : [];
+		const transforms = transformTable(path.join(tree, "pkg"), recorded);
+		writeFileSync(table, `${JSON.stringify({ format: 1, transforms })}\n`);
+		startTree(tree, scratch);
+		return { recorded: recorded.length, transforms: Object.keys(transforms).length };
+	} finally {
+		rmSync(scratch, { recursive: true, force: true });
+	}
+}
+
 /**
  * What the manifest says the payload carries: the pi this repository pins, this package, the
  * Node build and the two search programs — each read off what it is, never typed twice.
@@ -554,6 +648,8 @@ function main(argv) {
 			}
 			const tree = path.resolve(positional[0]);
 			assemble(tree, options);
+			const { recorded, transforms } = writeTransforms(tree);
+			process.stdout.write(`${recorded} transforms asked by pi, ${transforms} in the table\n`);
 			const carries = carriesOf(options.packageRoot, { node: options.nodeVersion ?? "unknown", rg: options.rg, fd: options.fd });
 			const { id, entries, bytes } = pack(tree, path.resolve(positional[1]), { ...options, carries });
 			process.stdout.write(`id ${id}\n${entries} entries, ${bytes} bytes of tar\n${JSON.stringify(carries)}\n`);

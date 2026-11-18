@@ -55,6 +55,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
 | `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
+| `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold stopping pi, then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
 | `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
@@ -2173,7 +2174,49 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   is verified in full before pi runs, so what a crash tears is refused there rather than run,
   and the syncs bought nothing. Measured after, on `19aef7f4…`: a start that verifies the store
   in full then runs `pi --version` takes 0.33 to 0.39 s, `self verify` 0.12 s, the extraction
-  2.9 s on a calm machine and 6.5 s under a load of 46.
+  2.9 s on a calm machine and 6.5 s under a load of 46. `--version` loads no extension: the
+  start of a session is the next bullet's.
+- **The gate of `d2a4103` was red on one session, and the cause was the start of a session.**
+  `test/e2e/egress.e2e.ts` gives a start 6 s under strace; at a load of about 50 the binary's
+  bare RPC start did not answer `get_state` in time, and replayed alone (load 17) a neighbour
+  missed its 6 s at the interactive start. Measured to the answer of the first RPC command:
+  `bin/pi` with jiti's file cache 0.35 to 0.6 s, `bin/pi` with `JITI_FS_CACHE=0` 1.5 to 3.2 s,
+  the binary 1.65 to 2.4 s (2.7 to 2.9 s under the egress check's strace), its verification of
+  the store 0.11 to 0.19 s. `JITI_DEBUG` showed why: 71 babel transforms, 1.42 s, all of this
+  package's 34 sources (pi's loader passes `moduleCache: false`, so a shared module is compiled
+  again for each of the eight entries); pi's own packages are virtual modules of its bundle and
+  cost nothing. The cache stays off (the user's arbitration) — what came instead is below.
+- **A store carries the transforms of its sources, and its launcher hands them to jiti**
+  (`bin/pi-store`, `transformTable` and `writeTransforms` of `scripts/payload.mjs`). The carrier
+  starts node on `pkg/bin/pi-store`, which reads `pkg/bin/transforms.json` (a file of the store,
+  sealed by the manifest), replaces `createJiti` on the jiti that pi's package resolves — pi's
+  bundle takes `require("jiti").createJiti` at its first call — so that every jiti pi makes has
+  its file cache off whatever the environment says and a transform that answers from the table,
+  then runs `bin/pi` in the same process; `process.argv[1]` stays the launcher, so a subagent
+  comes through it again. A key is the sha256 of the source and every option jiti hands a
+  transform but the file name; a value is jiti's own transform made without a file name, which
+  keeps `import.meta.url` right wherever the store is. A source of the package the table does
+  not hold stops pi (pi exits at a start whose extension did not load); a file of another
+  package, the store's dependencies included, is compiled by jiti as before. The build starts the
+  tree's pi once with the launcher told to record what the loader asks for (71 requests, one shape
+  of options), makes the table from every source of the package in every shape asked for, refuses
+  it unless each recorded transform is the one made, and starts pi again on the table alone. The
+  table holds 34 transforms (900 KB); two builds give one store, `4c0b7be8…`. Measured on it (load
+  4 to 7): a start to the first RPC answer 0.44 to 0.45 s, 1.0 to 1.15 s under the egress strace,
+  2.3 s when it extracts the store, four at once 0.50 to 0.55 s, four at once on a data root they
+  extract together 2.5 to 2.7 s. Designed with a review by Codex (gpt-6-astra, xhigh), which
+  rejected a first plan — a jiti cache in the store, purged of what a sealed set does not hold —
+  on four highs: the cache reopened for `--pi=system`, a subagent starting past the purge, a purge
+  that could delete through a mount, a purge racing jiti's reads; and proposed jiti's `transform`
+  option. A pi that stops taking `createJiti` from `jiti` at call time makes the build fail: its
+  run records nothing, and a table of nothing is refused. Sixteen mutations of the launcher, of
+  the table and of the launcher the carrier names (`test/pi-store.test.ts`, which reads
+  `carrier/environment.go`) are killed.
+- **The gate extracts the store before any suite starts the binary** (a `--version` of it, the first
+  command of `check:standalone`). The sessions alone, run through the gate on a store not yet
+  extracted, had the egress session extract it under strace and miss its 6 s (8.2 s); on the
+  store extracted, the same file passed twice. In a whole gate the unit tests extracted it first,
+  which no order of the tasks promised.
 - **`task payload`, `task standalone`, `task check:standalone`**; `task carrier:test` is in
   `check`, and Go 1.26 is in `devbox.json`. The binary is built with `-tags pi_claw_payload`: a
   binary without a payload says so and starts nothing. The mutation runner knows Go
@@ -2447,6 +2490,10 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
 - `pathRuleMatches` hands a rule that starts with `**` the path from the slash behind its root on (`/s2/a.txt`): `**/` reads nothing, and a `*` reads the empty name in front of the first slash.
 - The comparers of the cost (`attack3/fix/stage3/cost`, `attack3/final/cost` and the lots' copies) hand the engine no `namedPaths`: what a guard on the code a configuration names costs is not seen there.
 - A foreground command of ten minutes is moved to the background and goes on: the stage 3 comparer takes eleven.
+- jiti reads `JITI_FS_CACHE` as JSON made a boolean: no path can be given. With the cache on it writes to `<folder of the module that made the jiti>/node_modules/.cache/jiti` when that `node_modules` is there, else to `$TMPDIR/jiti`, and turns the cache off when it cannot write there. An entry is used when it ends with `/* v9-<md5 of the source, 16 digits> */`: nothing else of it is checked.
+- jiti's transform writes the path of the source into its output where the source reads `import.meta.url`; made without a file name, it reads `__filename` at run time instead.
+- pi's npm bin is its esbuild bundle: its loader hands extensions the bundle's own modules (`virtualModules`), and takes `require("jiti").createJiti` the first time it loads one. A `.js` entry of ES modules that jiti imports goes to node's own `import()`, out of those virtual modules: pi's unbundled `dist` is then loaded a second time.
+- pi ends a start with status 1 when one of its extensions did not load.
 
 ## Working on it
 

@@ -220,7 +220,8 @@ describe("the payload tree of this repository", () => {
 		const made = tree(name);
 		for (const folder of ["extensions", "agents", "skills", "prompts", "config"]) mkdirSync(path.join(made, folder));
 		mkdirSync(path.join(made, "bin"));
-		writeFileSync(path.join(made, "bin", "pi"), "#!/usr/bin/env node\n", { mode: 0o755 });
+		// The two launchers a store carries: bin/pi, and bin/pi-store the carrier starts.
+		for (const launcher of ["pi", "pi-store"]) writeFileSync(path.join(made, "bin", launcher), "#!/usr/bin/env node\n", { mode: 0o755 });
 		// What the package's extensions import: where the needs of a store start.
 		writeFileSync(path.join(made, "package.json"), JSON.stringify({ name: "pi-claw", peerDependencies: { "@earendil-works/pi-coding-agent": "*" } }));
 		for (const [packageName, manifest] of Object.entries(dependencies)) {

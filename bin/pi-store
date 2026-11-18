@@ -1,0 +1,103 @@
+#!/usr/bin/env node
+void (async () => {
+	// The line above stands before every comment: for a shell handed this file as its script it
+	// is a syntax error, and the shell stops there with nothing run.
+	//
+	// The launcher of a store of the standalone binary: what the carrier starts node on, once the
+	// store is verified. It hands pi's extension loader the transforms the store carries, then runs
+	// `bin/pi` beside it, in this very process.
+	//
+	// pi loads every extension through jiti, which compiles TypeScript with babel at each start:
+	// the carrier keeps jiti's file cache off, since a file of that cache is code pi loads that
+	// nobody verifies. The store carries instead `transforms.json` beside this file, sealed by its
+	// manifest like any other file: jiti's own transform of each source of this package, made at
+	// build without a file name (so that it holds at any data root), keyed by the sha256 of the
+	// source and every option jiti hands a transform but the file name. The `createJiti` that pi's
+	// package resolves is replaced, before pi's loader takes it, by one that gives each jiti it
+	// makes a transform that answers from the table. A file of this package the table does not
+	// hold is an error, never compiled in its place: the table was made for this very store. A
+	// file of another package (the user's own extensions) is compiled by jiti as before.
+	//
+	// Every jiti made that way has its file cache off, whatever the environment says.
+	//
+	// The table may instead name where to record (`recordTo`): the build of the store runs pi once
+	// that way, and every request for a file of this package is written there, one line each, with
+	// the transform made without a file name, which is also what that run evaluates.
+	//
+	// The script of the process stays this file: pi-claw starts a subagent as node on that script,
+	// which leads here again. Nothing is read from the environment. node takes this file for a
+	// CommonJS or for an ES module, as it does `bin/pi`: only what both have is used.
+	const { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } = await import("node:fs");
+	const path = await import("node:path");
+	const { createHash } = await import("node:crypto");
+	const { createRequire } = await import("node:module");
+	const { pathToFileURL } = await import("node:url");
+
+	const stop = (reason) => {
+		process.stderr.write(`pi-claw: ${reason}\n`);
+		process.exit(127);
+	};
+	const shown = (file) => JSON.stringify(file);
+
+	const here = realpathSync(process.argv[1]);
+	const root = path.dirname(path.dirname(here));
+	const tableFile = path.join(path.dirname(here), "transforms.json");
+	let table;
+	try {
+		// Opened without waiting, and only a file is read: the one that was opened.
+		const opened = openSync(tableFile, constants.O_RDONLY | constants.O_NONBLOCK);
+		if (!fstatSync(opened).isFile()) stop(`${shown(tableFile)} is no file: this launcher runs in a store of the standalone binary only.`);
+		table = JSON.parse(readFileSync(opened, "utf8"));
+		closeSync(opened);
+	} catch (error) {
+		stop(`${shown(tableFile)} cannot be read (${error.code ?? error.message}): this launcher runs in a store of the standalone binary only.`);
+	}
+	const recordTo = table?.format === 1 && typeof table.recordTo === "string" && table.transforms === undefined ? table.recordTo : undefined;
+	const transforms = table?.format === 1 && table.recordTo === undefined && table.transforms !== null && typeof table.transforms === "object" ? table.transforms : undefined;
+	if (recordTo === undefined && transforms === undefined) stop(`${shown(tableFile)} is no table of transforms.`);
+
+	/** A value as one text, its keys sorted at every depth: the same options make the same text. */
+	const canonical = (value) => {
+		if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+		if (value !== null && typeof value === "object") {
+			const keys = Object.keys(value).filter((key) => value[key] !== undefined).sort();
+			return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
+		}
+		return JSON.stringify(value) ?? "null";
+	};
+	/** What a request is known by: the source, by its digest, and every option but the file name. */
+	const keyOf = (request) => {
+		const { source, filename, ...options } = request;
+		return `${createHash("sha256").update(source).digest("hex")} ${canonical(options)}`;
+	};
+	// A file of this package: below its root, and not in the folder of its dependencies.
+	const own = (file) => typeof file === "string" && file.startsWith(`${root}${path.sep}`) && !file.startsWith(`${path.join(root, "node_modules")}${path.sep}`);
+
+	const fromPi = createRequire(path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"));
+	const jiti = fromPi("jiti");
+	const original = jiti.createJiti;
+	if (typeof original !== "function") stop(`the jiti pi's package resolves has no createJiti: ${shown(fromPi.resolve("jiti"))}.`);
+	let plain;
+	/** jiti's own transform of a request, as jiti makes it with no table. */
+	const compiled = (request) => {
+		plain ??= original(here, { fsCache: false, moduleCache: false });
+		return plain.transform(request);
+	};
+	const answer = (request) => {
+		if (!own(request.filename)) return { code: compiled(request) };
+		const key = keyOf(request);
+		if (recordTo !== undefined) {
+			const code = compiled({ ...request, filename: undefined });
+			appendFileSync(recordTo, `${JSON.stringify({ file: path.relative(root, request.filename), key, code })}\n`);
+			return { code };
+		}
+		if (!Object.hasOwn(transforms, key)) throw new Error(`pi-claw: the store holds no transform of ${shown(request.filename)} for these options: the table does not match the store it is in.`);
+		return { code: transforms[key] };
+	};
+	// jiti's file cache stays off whatever the environment says: a file of it would be read in
+	// the place of the table, and nobody verifies it.
+	jiti.createJiti = function createJiti(id, options = {}) {
+		return original(id, { ...options, fsCache: false, ...(options.transform === undefined ? { transform: answer } : {}) });
+	};
+	await import(pathToFileURL(path.join(path.dirname(here), "pi")).href);
+})();

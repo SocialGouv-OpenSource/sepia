@@ -1663,9 +1663,9 @@ task standalone
 
 `task payload` construit ce que le binaire transporte (l'arbre et son manifeste, ~300 Mo,
 `carrier/payload/`) ; `task standalone` le compile dedans (~80 Mo). Le premier démarrage
-extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/pi-claw/store/<id>` (quelques
-secondes) ; les suivants le vérifient en entier avant de lancer pi (une demi-seconde), et
-refusent de démarrer s'il a changé — `pi-claw self gc` le retire, et le démarrage suivant le
+extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/pi-claw/store/<id>` (2 à 3 secondes) ;
+les suivants le vérifient en entier avant de lancer pi, qui répond en une demi-seconde environ
+sur une machine calme, et refusent de démarrer s'il a changé — `pi-claw self gc` le retire, et le démarrage suivant le
 réextrait.
 
 Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/agent` n'est lu

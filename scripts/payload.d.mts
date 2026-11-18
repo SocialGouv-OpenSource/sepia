@@ -48,3 +48,22 @@ export function assemble(
 	target: string,
 	sources: { packageRoot: string; node: string; rg: string; fd: string; nodeSha256?: string },
 ): string;
+
+/** The table of transforms a store carries, beside the launcher the carrier starts (`bin/pi-store`). */
+export const TRANSFORMS: string;
+
+/** One request pi's loader made of the launcher's transform, as the launcher records it. */
+export interface RecordedTransform {
+	file: string;
+	key: string;
+	code: string;
+}
+
+/**
+ * The table of transforms a store carries: for every source of the package jiti compiles, in every
+ * shape of request the run of pi asked for, jiti's own transform made without a file name.
+ */
+export function transformTable(pkg: string, recorded: RecordedTransform[]): Record<string, string>;
+
+/** Writes the table of transforms of a tree, from a run of its pi that records, and checks it on a second run. */
+export function writeTransforms(tree: string): { recorded: number; transforms: number };

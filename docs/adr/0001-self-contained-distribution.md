@@ -135,6 +135,13 @@ repository for a manifest.
   path of its own then fails, where the decoy of a run sees only the name `pi`. The guides
   call the binary verified only after it. Step 4 made it: the programs of pi's package are a
   decoy for the time of the run (`scripts/standalone-gate.mjs`), and a start of one fails it.
+- jiti's file cache stays off in the binary, and jiti compiling this package's sources at each
+  start cost a session about 1.5 s. The store carries instead jiti's own transforms of those
+  sources, made at build from what pi's loader asks for and sealed by the manifest, and the
+  launcher it is started through (`bin/pi-store`) hands them to every jiti pi makes, through
+  jiti's `transform` option: a session answers in about half a second. It depends on pi's bundle
+  taking `createJiti` from `jiti` when it first loads an extension; a pi that stops doing so
+  fails the build of the store.
 - Go enters the repository and devbox. The mutation runner covers it.
 - The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
   with a data directory that allows execution.

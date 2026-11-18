@@ -122,4 +122,4 @@ func storeDir(data, id string) string    { return filepath.Join(data, "store", i
 func defaultAgentDir(data string) string { return filepath.Join(data, "agent") }
 func storeNode(store string) string      { return filepath.Join(store, "node") }
 func storePackage(store string) string   { return filepath.Join(store, "pkg") }
-func storeLauncher(store string) string  { return filepath.Join(store, "pkg", "bin", "pi") }
+func storeLauncher(store string) string  { return filepath.Join(store, "pkg", "bin", "pi-store") }

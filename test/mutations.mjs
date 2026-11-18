@@ -21,6 +21,7 @@ const ultracode = "extensions/ultracode.ts";
 const merge = "scripts/merge.ts";
 const payload = "scripts/payload.mjs";
 const standaloneGate = "scripts/standalone-gate.mjs";
+const storeLauncher = "bin/pi-store";
 const providers = "extensions/providers.ts";
 const providerSessions = ["test/e2e/providers.e2e.ts"];
 
@@ -538,6 +539,135 @@ export const mutations = [
 		replace: `var aVersion = regexp.MustCompile(\`^.*$\`)`,
 		expect: "TestAVersionIsOneNumberOfThreeParts",
 		runner: "go",
+	},
+	// Part B, step 4: the launcher of a store and the table of transforms it hands jiti.
+	{
+		name: "the launcher of a store compiles a source of the package the table does not hold",
+		file: storeLauncher,
+		find: "\t\tif (!Object.hasOwn(transforms, key)) throw new Error(",
+		replace: "\t\tif (!Object.hasOwn(transforms, key)) return { code: compiled(request) }; if (false) throw new Error(",
+		expect: "stops pi at a source of the package the table does not hold",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store takes a transform by the source alone, whatever the options",
+		file: storeLauncher,
+		find: "\t\tif (!Object.hasOwn(transforms, key)) throw new Error(",
+		replace: "\t\tconst near = Object.keys(transforms).find((other) => other.slice(0, 64) === key.slice(0, 64)); if (near !== undefined) return { code: transforms[near] }; if (!Object.hasOwn(transforms, key)) throw new Error(",
+		expect: "holds a transform to the options it was made for: the same source asked for otherwise is not in the table",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store leaves jiti's file cache to the environment",
+		file: storeLauncher,
+		find: "{ ...options, fsCache: false, ...(",
+		replace: "{ ...options, ...(",
+		expect: "keeps jiti's file cache off whatever the environment says: what a plain jiti left there is not read in the place of the table",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store replaces the transform a loader gives itself",
+		file: storeLauncher,
+		find: "...(options.transform === undefined ? { transform: answer } : {})",
+		replace: "transform: answer",
+		expect: "leaves the loader the transform it gives itself",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store records a transform made with the file name",
+		file: storeLauncher,
+		find: "const code = compiled({ ...request, filename: undefined });",
+		replace: "const code = compiled(request);",
+		expect: "records what the loader asks for, made without a file name, which holds wherever the store is",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store takes the sources of its dependencies for its own",
+		file: storeLauncher,
+		find: " && !file.startsWith(`${path.join(root, \"node_modules\")}${path.sep}`);",
+		replace: ";",
+		expect: "compiles a file of its dependencies as jiti does: what node_modules holds is no source of the package",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store runs with a file that is no table",
+		file: storeLauncher,
+		find: "\tif (recordTo === undefined && transforms === undefined) stop(",
+		replace: "\tif (false) stop(",
+		expect: "refuses a file that is no table",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store takes a table of another format",
+		file: storeLauncher,
+		find: "\tconst transforms = table?.format === 1 && table.recordTo === undefined",
+		replace: "\tconst transforms = table !== null && table.recordTo === undefined",
+		expect: "refuses a file that is no table",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the launcher of a store records where its table also holds transforms",
+		file: storeLauncher,
+		find: ' && typeof table.recordTo === "string" && table.transforms === undefined ?',
+		replace: ' && typeof table.recordTo === "string" ?',
+		expect: "refuses a file that is no table",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the carrier starts bin/pi, which reads no table",
+		file: "carrier/environment.go",
+		find: 'return filepath.Join(store, "pkg", "bin", "pi-store") }',
+		replace: 'return filepath.Join(store, "pkg", "bin", "pi") }',
+		expect: "is the one that reads the table, carried beside it: the carrier names it in carrier/environment.go",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the table holds only the sources the run of pi loaded",
+		file: payload,
+		find: "\tfor (const file of compiledSources(pkg)) {",
+		replace: "\tfor (const file of [...new Set(recorded.map((line) => path.join(pkg, line.file)))]) {",
+		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the table is not held to what pi was given",
+		file: payload,
+		find: "\t\tif (transforms[key] !== code) throw new Error(",
+		replace: "\t\tif (false) throw new Error(",
+		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "a table is made from a run of pi that asked for nothing",
+		file: payload,
+		find: "\tif (recorded.length === 0) throw new Error(",
+		replace: "\tif (false) throw new Error(",
+		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the table holds the sources of the dependencies",
+		file: payload,
+		find: '\t\t\t\tif (full !== path.join(pkg, "node_modules")) walk(full);',
+		replace: "\t\t\t\twalk(full);",
+		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the table is written in the order it was made",
+		file: payload,
+		find: "\treturn Object.fromEntries(Object.keys(transforms).sort(compareNames).map((key) => [key, transforms[key]]));",
+		replace: "\treturn transforms;",
+		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
+		tests: ["test/pi-store.test.ts"],
+	},
+	{
+		name: "the build takes a pi that came up without this package for one with it",
+		file: payload,
+		find: '\tif (commands === undefined || !commands.includes("permissions")) {',
+		replace: "\tif (commands === undefined) {",
+		expect: "refuses a tree whose pi does not come up with this package loaded",
+		tests: ["test/pi-store.test.ts"],
 	},
 	// Part B, step 4: the gate of the binary, where the pinned pi cannot be started.
 	{

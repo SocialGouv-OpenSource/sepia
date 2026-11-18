@@ -165,6 +165,9 @@ tasks:
     desc: Everything `check` runs, with the standalone binary as the pi under test, where the pi this checkout pins cannot be started - the binary is verified only after this (long, and it builds the payload)
     deps: [standalone]
     cmds:
+      # The store is extracted before any suite starts the binary: no session pays the
+      # extraction inside the time it is given (under strace, it takes longer than a start may).
+      - env XDG_DATA_HOME={{.STANDALONE_DATA}} {{.CARRIER}} --version
       # The programs of pi's package are a decoy for the time of the run: a test that starts the
       # pinned pi by a path of its own fails the gate (status 3), whatever it asserts.
       - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check
