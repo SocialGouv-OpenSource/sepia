@@ -23,6 +23,8 @@ vars:
   FD_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/fd" .ROOT_DIR)}}'
   STANDALONE_DIR: '{{shellQuote (printf "%s/.scratch/standalone" .ROOT_DIR)}}'
   CARRIER: '{{shellQuote (printf "%s/.scratch/standalone/pi-claw" .ROOT_DIR)}}'
+  # Where the binary keeps its store and its agent directory under the gate: never the user's own.
+  STANDALONE_DATA: '{{shellQuote (printf "%s/.scratch/standalone/gate-data" .ROOT_DIR)}}'
 
 tasks:
   default:
@@ -163,4 +165,4 @@ tasks:
     desc: Everything `check` runs, with the standalone binary as the pi under test - the binary is verified only after this (long, and it builds the payload)
     deps: [standalone]
     cmds:
-      - env PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check
+      - env XDG_DATA_HOME={{.STANDALONE_DATA}} PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check
