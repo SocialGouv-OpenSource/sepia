@@ -13,6 +13,7 @@
 import { accessSync, constants, type Stats, statSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { OUT_OF_REACH } from "../scripts/standalone-gate.mjs";
 
 /** This checkout. */
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -34,6 +35,13 @@ const REPO_PI = path.join(REPO_ROOT, "bin", "pi");
  * session refuses — so the gate of the standalone binary says so, and the sandbox lists none.
  */
 export const LAUNCHER_CARRIES_THE_PACKAGE = process.env.PI_CLAW_LAUNCHER_CARRIES_PACKAGE === "1";
+
+/**
+ * Whether this run is one where the pi this checkout pins cannot be started: the gate of the
+ * standalone binary puts a decoy in the place of its programs (scripts/standalone-gate.mjs), and
+ * a start of it fails the gate. A test of `bin/pi` itself leaves that part to `task check`.
+ */
+export const PINNED_PI_OUT_OF_REACH = process.env[OUT_OF_REACH] === "1";
 
 /**
  * The launcher of the pi to start, as an environment asks for it. A launcher named there is

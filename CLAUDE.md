@@ -55,6 +55,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
 | `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
+| `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
 | `extensions/permissions/started-by-itself.ts`, `test/started-by-itself.test.ts` | the names git and ripgrep start with no word of a line to show them: the user's configuration read as git reads it (a port of git's own reader, held against `git config --list --show-origin -z` on the generated texts of `test/fixtures/git-configurations.ts`), each value read the two ways git starts a program, ripgrep's file by ripgrep's grammar, with the folder of hooks that configuration names and the words of a script of git's own a key makes it run, held against `git --exec-path`, `git rev-parse --show-toplevel`, both bash, and decoys the real git and rg are seen to start; the files that tell git, ripgrep and bash what to start, there or not (`configurationCandidates`); what a decision on a git line costs, counted in looks at the disk in a process of its own (`test/fixtures/git-decisions.ts`) |
@@ -2011,9 +2012,9 @@ Known and still open:
   text of the path and runs whatever file `folder/bin/pi` is, and ends with
   MODULE_NOT_FOUND when none is there. `bin/pi` checks the program of pi, then hands it to
   node by the path it checked: what stands under that name by then is what runs. The
-  pinned pi started by a path of its own is seen by no check: `task check:standalone` runs
-  the suites through the binary, but in the checkout, where that pi can still be reached
-  (part B, step 4, below).
+  pinned pi started by a path of its own is seen by `task check:standalone` alone, which runs
+  where the programs of pi's package are a decoy (part B, step 4, below): `task check` does
+  not see it.
 - The carrier of part B waits on the nine conditions of the throwaway spike
   (`.scratch/selfcontained/spike/critic-result.json`). The first claim that spike
   defeated holds for the installation of today as well: jiti's cache under the temporary
@@ -2204,12 +2205,21 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   tests judge the engine of the checkout: what ran through the binary is the sessions, on the
   store's node, pi and package. Mutations: 12 of the carrier's Go through the runner, 17 of
   the payload, 2 of `extensions/shared/carrier.ts`, all killed; none stale.
-- Not held: the place the ADR gives this gate. It was to run where the pi of the checkout
-  cannot be reached, so that a test that starts the pinned pi by a path of its own fails;
-  `check:standalone` runs in the checkout, where `bin/pi` and pi's entry under `node_modules`
-  stand. What holds instead is the reading of the sources in `test/pi-under-test.test.ts`,
-  green, and for the sessions the flag: their agent directory lists no package, so a session
-  started by another pi than the carrier runs without pi-claw.
+- **The gate runs where the pinned pi cannot be started** (`scripts/standalone-gate.mjs`),
+  the place the ADR gives it, which the run above did not have. `check:standalone` runs `task
+  check` in a mount namespace of its own (bwrap, the file system bound whole) in which the
+  programs of pi's npm package are a decoy: the file its manifest names under `bin`, which
+  `bin/pi`, `node_modules/.bin/pi` and npx start, and `rpc-entry`, the entry it exports
+  besides the library. A start of the decoy writes its command line to
+  `.scratch/standalone/pinned-starts.log` and ends with 97, and the gate then ends with 3 and
+  lists it, whatever the test asserted. The library stays: the unit tests and the guarantee
+  import it. Run so, the unit suite showed one test that started the pinned pi, through
+  `bin/pi`: the test of its version, which under the gate holds the pi under test alone
+  (`PINNED_PI_OUT_OF_REACH`, from the `PI_CLAW_PINNED_PI_OUT_OF_REACH=1` the gate sets) and
+  leaves `bin/pi` to `task check`. Not seen: a test that imports the library and calls its
+  `main`, a pi installed elsewhere (`~/.pi/agent/install`, a global npm) started by its path,
+  a copy of the package outside `node_modules`. bwrap inside it, `unshare -rn`, strace and tmux
+  were run there first; the nine mutations of the script are killed.
 - `task egress` through the binary, after the gate (the same data root): no connection
   attempt at the interactive start, none at the bare RPC start, where `bin/pi` made three to
   pi.dev in the run of part A — the carrier writes `PI_OFFLINE=1` before anything of pi runs. Not run on this
@@ -2492,7 +2502,7 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
 - The fixes of a round are reviewed before its merge, and what the round costs is measured as a whole on lines no lot wrote (`.scratch/rva10/final/cost/compare.ts` judges the same lines with two trees).
 - For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask. A text bash itself may evaluate late is read by `evaluatedLate`, asked about and never refused; a builtin joins `BUILTINS_GIVEN_A_COMMAND_LINE` only as `help` writes it and once a bash was seen to run its command (`test/late-texts.test.ts`).
 - A question asked of the disk about a path that may hold a name that is no text is asked with that in mind: the text is not the name (`isThereAlong`).
-- A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. Nothing holds the second yet: the pinned pi started as node on its entry, by npm's link or by npx passes every check, and `task check:standalone` runs in the checkout, where that pi can still be reached. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
+- A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. `task check` does not hold the second: the pinned pi started as node on its entry, by npm's link or by npx passes every check there. `task check:standalone` does: it runs where the programs of pi's package are a decoy, and fails when one was started (`scripts/standalone-gate.mjs`); a test of `bin/pi` itself reads `PINNED_PI_OUT_OF_REACH` and leaves to `task check` what starts that pi. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
 - A start added to the end-to-end harness gets its line in `test/fixtures/sessions-of-the-suite.ts`, and the launcher of `test/e2e/pi-under-test.e2e.ts` must see it.
 - A test that runs pi's own grep or find imports pi through `test/fixtures/pi-package.ts`, before anything else that loads pi: the programs those tools start are then the PATH's.
 - `bin/pi` uses only what a CommonJS and an ES module both have, sets nothing, reads nothing from the environment and stays the script of the process: its tests run it both ways, through links, and as node on it, which is how a subagent is started.

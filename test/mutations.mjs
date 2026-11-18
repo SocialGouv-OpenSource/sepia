@@ -20,6 +20,7 @@ const team = "extensions/subagents/team.ts";
 const ultracode = "extensions/ultracode.ts";
 const merge = "scripts/merge.ts";
 const payload = "scripts/payload.mjs";
+const standaloneGate = "scripts/standalone-gate.mjs";
 const providers = "extensions/providers.ts";
 const providerSessions = ["test/e2e/providers.e2e.ts"];
 
@@ -537,6 +538,79 @@ export const mutations = [
 		replace: `var aVersion = regexp.MustCompile(\`^.*$\`)`,
 		expect: "TestAVersionIsOneNumberOfThreeParts",
 		runner: "go",
+	},
+	// Part B, step 4: the gate of the binary, where the pinned pi cannot be started.
+	{
+		name: "the gate of the binary leaves the programs of the pinned pi in place",
+		file: standaloneGate,
+		find: `	const binds = programs.flatMap((program) => ["--ro-bind", decoy, program]);`,
+		replace: `	const binds = [];`,
+		expect: "ends with 3 when the pinned pi is started, by node on its program, by its link under node_modules/.bin or by its other entry, and none of them runs",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary leaves the entries pi exports in place",
+		file: standaloneGate,
+		find: `		if (subpath !== ".") named.push(...exportedFiles(target));`,
+		replace: `		if (subpath === "") named.push(...exportedFiles(target));`,
+		expect: "names every program of pi's package and not its library: what its manifest names under bin, and the entries it exports besides itself, but their types",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary takes the types of an entry for a program",
+		file: standaloneGate,
+		find: `condition === "types" ? [] : exportedFiles(value)`,
+		replace: `condition === "" ? [] : exportedFiles(value)`,
+		expect: "names every program of pi's package and not its library: what its manifest names under bin, and the entries it exports besides itself, but their types",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary ends as the command did when the pinned pi was started",
+		file: standaloneGate,
+		find: `	if (starts.length > 0) return { status: STARTED, starts, programs };`,
+		replace: `	if (false) return { status: STARTED, starts, programs };`,
+		expect: "ends with 3 when the command goes on as if the start had done what it should",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary counts the starts of the run before",
+		file: standaloneGate,
+		find: `	writeFileSync(journal, "");`,
+		replace: `	try { readFileSync(journal); } catch { writeFileSync(journal, ""); }`,
+		expect: "starts each run with an empty journal: a start of the run before is not counted again",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary ends with 0 whatever the command ended with",
+		file: standaloneGate,
+		find: `	return { status: run.status ?? 128 + constants.signals[run.signal], starts, programs };`,
+		replace: `	return { status: 0, starts, programs };`,
+		expect: "ends with the status of the command when nothing of the pinned pi was started, the signal that ended it included",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary has no status when bwrap was ended by a signal",
+		file: standaloneGate,
+		find: `run.status ?? 128 + constants.signals[run.signal]`,
+		replace: `run.status`,
+		expect: "ends with the status of the command when nothing of the pinned pi was started, the signal that ended it included",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the gate of the binary does not tell the command that the pinned pi is out of reach",
+		file: standaloneGate,
+		find: `		env: { ...env, [OUT_OF_REACH]: "1" },`,
+		replace: `		env: { ...env },`,
+		expect: "tells the command that the pinned pi is out of reach",
+		tests: ["test/standalone-gate.test.ts"],
+	},
+	{
+		name: "the decoy of the pinned pi goes on as if it were pi",
+		file: standaloneGate,
+		find: "\t\t`process.exit(${DECOY_STATUS});`,",
+		replace: '\t\t"",',
+		expect: "ends with 3 when the command goes on as if the start had done what it should",
+		tests: ["test/standalone-gate.test.ts"],
 	},
 	...reviewMutations,
 	...hardeningMutations,

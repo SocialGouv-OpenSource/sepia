@@ -133,8 +133,8 @@ repository for a manifest.
 - A second gate, `task check:standalone`, is to run the suites through the carrier, in a
   place where the pi of the checkout cannot be reached: a test that starts the pinned pi by a
   path of its own then fails, where the decoy of a run sees only the name `pi`. The guides
-  call the binary verified only after it. Step 4 made the task and ran it through the carrier;
-  it runs in the checkout still, where the pinned pi can be reached.
+  call the binary verified only after it. Step 4 made it: the programs of pi's package are a
+  decoy for the time of the run (`scripts/standalone-gate.mjs`), and a start of one fails it.
 - Go enters the repository and devbox. The mutation runner covers it.
 - The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
   with a data directory that allows execution.

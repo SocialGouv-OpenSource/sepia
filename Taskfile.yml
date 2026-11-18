@@ -162,7 +162,9 @@ tasks:
       - go build -C carrier -tags pi_claw_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
 
   check:standalone:
-    desc: Everything `check` runs, with the standalone binary as the pi under test - the binary is verified only after this (long, and it builds the payload)
+    desc: Everything `check` runs, with the standalone binary as the pi under test, where the pi this checkout pins cannot be started - the binary is verified only after this (long, and it builds the payload)
     deps: [standalone]
     cmds:
-      - env XDG_DATA_HOME={{.STANDALONE_DATA}} PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check
+      # The programs of pi's package are a decoy for the time of the run: a test that starts the
+      # pinned pi by a path of its own fails the gate (status 3), whatever it asserts.
+      - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check

@@ -11,7 +11,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { searchProgram } from "./fixtures/pi-package.ts";
-import { piStart, piUnderTest, REPO_ROOT, shellLine } from "./pi-under-test.ts";
+import { PINNED_PI_OUT_OF_REACH, piStart, piUnderTest, REPO_ROOT, shellLine } from "./pi-under-test.ts";
 
 /** The launcher of this repository, found by this file itself: the definition hands it to no one. */
 const REPO_PI = path.join(realpathSync(new URL("..", import.meta.url).pathname), "bin", "pi");
@@ -110,7 +110,10 @@ describe("bin/pi, the pi of this repository,", () => {
 		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-version-"));
 		const env = { ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: place };
 		const underTest = piStart(["--version"]);
-		for (const [program, args] of [[REPO_PI, ["--version"]], [underTest.program, underTest.args]] as const) {
+		// Under the gate of the standalone binary bin/pi starts the decoy: there the pi under test alone answers, and `task check` holds bin/pi.
+		const starts: (readonly [string, readonly string[]])[] = [[underTest.program, underTest.args]];
+		if (!PINNED_PI_OUT_OF_REACH) starts.unshift([REPO_PI, ["--version"]]);
+		for (const [program, args] of starts) {
 			const run = spawnSync(program, args, { cwd: place, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000, killSignal: "SIGKILL" });
 			assert.equal(`${run.status}: ${run.stdout.trim()}${run.stderr}`, `0: ${pinned}`, `${program} --version`);
 		}
@@ -489,6 +492,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// The launcher of this repository as a file a session is asked before it changes: named and copied, never started.
 			"test/e2e/started-programs.e2e.ts": 1,
 			"test/started-programs.test.ts": 1,
+			// The launcher of this checkout and the link npm makes in a checkout of the test's own, each started where its pi is the decoy.
+			"test/standalone-gate.test.ts": 2,
 			// The name of a tmux session.
 			"test/e2e/terminal.ts": 4,
 			// A command line put in the place of this process's own.
