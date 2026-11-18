@@ -2011,9 +2011,9 @@ Known and still open:
   text of the path and runs whatever file `folder/bin/pi` is, and ends with
   MODULE_NOT_FOUND when none is there. `bin/pi` checks the program of pi, then hands it to
   node by the path it checked: what stands under that name by then is what runs. The
-  pinned pi started by a path of its own is seen by no check: `task check:standalone`,
-  which is to run the suites where it cannot be reached, is future work of the ADR, and
-  `Taskfile.yml` holds no such task.
+  pinned pi started by a path of its own is seen by no check: `task check:standalone` runs
+  the suites through the binary, but in the checkout, where that pi can still be reached
+  (part B, step 4, below).
 - The carrier of part B waits on the nine conditions of the throwaway spike
   (`.scratch/selfcontained/spike/critic-result.json`). The first claim that spike
   defeated holds for the installation of today as well: jiti's cache under the temporary
@@ -2190,11 +2190,30 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   subagent's session, which the carrier starts offline. Through the binary `review.e2e.ts` then
   ran 110 passed, 0 failed, 3 skipped. The flag has no mutation: the checkout gate never sets
   it, and its witness is the run through the binary, red without it.
-- Verified on this tree: types; the carrier's Go tests; the 1802 unit tests; the 211 sessions
-  of `task test:e2e` on the checkout; through the binary, the sessions on the store
-  `a435f266…`, which the closure then changed — they are to run again on `19aef7f4…`, and
-  `task check:standalone` has not run in full. Mutations: 12 of the carrier's Go through the
-  runner, 17 of the payload, 2 of `extensions/shared/carrier.ts`, all killed; none stale.
+- Verified on `0e32cd0`, with the data root of the gate in `Taskfile.yml`: `task
+  check:standalone` green in 2 h 17 min with nothing else on the machine, the payload and the
+  binary built again first (the same store, `19aef7f4…`, extracted under
+  `.scratch/standalone/gate-data`; nothing was written under `~/.local/share`). Types; the
+  carrier's Go tests; the 1802 unit tests; the 48 tests of the guarantee suite; every family
+  in full, none broken (178 337 lines of git, 239 670 of `denied`, 421 744 of `options`,
+  81 118 of `pairs`, 15 701 of `started`, 20 956 of `keys`, 7 050 calls of pi's own file
+  tools): 150 lines of `options` and 38 of `pairs` timed out, the six the log names for each
+  being `tail -f` and its spellings, 16 of git, the six it names under the filter or a key of
+  Git LFS, and the 12 of `started` that never end, ten `tail` and two `rev src`; then the 211
+  sessions through the binary, 207 passed and the 4 skipped above. The families and the unit
+  tests judge the engine of the checkout: what ran through the binary is the sessions, on the
+  store's node, pi and package. Mutations: 12 of the carrier's Go through the runner, 17 of
+  the payload, 2 of `extensions/shared/carrier.ts`, all killed; none stale.
+- Not held: the place the ADR gives this gate. It was to run where the pi of the checkout
+  cannot be reached, so that a test that starts the pinned pi by a path of its own fails;
+  `check:standalone` runs in the checkout, where `bin/pi` and pi's entry under `node_modules`
+  stand. What holds instead is the reading of the sources in `test/pi-under-test.test.ts`,
+  green, and for the sessions the flag: their agent directory lists no package, so a session
+  started by another pi than the carrier runs without pi-claw.
+- `task egress` through the binary, after the gate (the same data root): no connection
+  attempt at the interactive start, none at the bare RPC start, where `bin/pi` made three to
+  pi.dev in the run of part A — the carrier writes `PI_OFFLINE=1` before anything of pi runs. Not run on this
+  tree: `task egress -- --online` through the binary, `task test:real`, a review of this step.
 
 ## Pitfalls paid for
 
@@ -2473,7 +2492,7 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
 - The fixes of a round are reviewed before its merge, and what the round costs is measured as a whole on lines no lot wrote (`.scratch/rva10/final/cost/compare.ts` judges the same lines with two trees).
 - For a rule on a path a text is read as a script only where a shell is handed it for certain (`scriptsHandedToAShell`); a wider reading belongs to the rules on commands, which ask. A text bash itself may evaluate late is read by `evaluatedLate`, asked about and never refused; a builtin joins `BUILTINS_GIVEN_A_COMMAND_LINE` only as `help` writes it and once a bash was seen to run its command (`test/late-texts.test.ts`).
 - A question asked of the disk about a path that may hold a name that is no text is asked with that in mind: the text is not the name (`isThereAlong`).
-- A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. Nothing holds the second yet: the pinned pi started as node on its entry, by npm's link or by npx passes every check, and the gate of the standalone binary is to run where that pi cannot be reached. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
+- A test or a script starts its pi with what `piStart` of `test/pi-under-test.ts` gives (the program, its arguments, or the same as one line of a shell), never by a name the PATH resolves and never by a path of its own. The run holds the first: `scripts/scratch.mjs` puts a decoy for the name `pi` first on the PATH of every run and ends the run with status 3 when it was started. Nothing holds the second yet: the pinned pi started as node on its entry, by npm's link or by npx passes every check, and `task check:standalone` runs in the checkout, where that pi can still be reached. The reading of the sources and of the Taskfile in `test/pi-under-test.test.ts` is an early warning, with the forms it does not see listed there. An end-to-end test hands the package to a pi from `PACKAGE_ROOT`; the egress script and the sessions against a real model make their agent directory with `scripts/apply.ts`, which lists the checkout it is in.
 - A start added to the end-to-end harness gets its line in `test/fixtures/sessions-of-the-suite.ts`, and the launcher of `test/e2e/pi-under-test.e2e.ts` must see it.
 - A test that runs pi's own grep or find imports pi through `test/fixtures/pi-package.ts`, before anything else that loads pi: the programs those tools start are then the PATH's.
 - `bin/pi` uses only what a CommonJS and an ES module both have, sets nothing, reads nothing from the environment and stays the script of the process: its tests run it both ways, through links, and as node on it, which is how a subagent is started.

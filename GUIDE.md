@@ -1685,7 +1685,9 @@ démarre hors ligne, comme le reste de pi-claw.
 Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
 vérification et le chargement (le démarrage suivant refuse), et rien n'a été essayé hors de
 Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
-qui fait passer toutes les suites par lui et qui n'a pas encore tourné en entier.
+qui fait passer toutes les suites par lui : elle est passée en entier le 18 novembre, en
+2 h 17. Elle tourne encore dans le checkout, où le pi du dépôt reste joignable : un test qui
+le lancerait par son propre chemin au lieu du binaire passerait sans qu'elle le voie.
 
 ## Maintenance
 
