@@ -2098,6 +2098,31 @@ Known and still open:
   included ("its configuration holds a value that goes on over the next line"). A value of
   one word that is no program names one (above).
 
+## Self-contained, part B, step 2 (2026-11-18)
+
+What a second root and a second name ask of the engine, from the spike's engine finding and
+its prototype (`.scratch/selfcontained/spike/engine-result.json`, `patch.diff`), on `48e734f`:
+
+- **Two copies of this package in one session run nothing.** pi refuses two roots at a start
+  (`detectExtensionConflicts`, exit 1) but not after a reload, and a program that embeds pi
+  does not exit at all; there each copy decides every call with a mode of its own and asks its
+  own question. `oneCopy()` at the top of `start()` reads what pi lists as registered: more
+  than one `permissions` or `permissions:<n>`, and the session runs nothing, the refusal
+  naming each root. The same root twice is one pi deduped, and is refused as two files.
+- **`pi-claw` is a carrier, and what it hands pi is pi's.** `extensions/shared/carrier.ts`
+  holds its name, its own command (`self`) and the word that selects a pi (`--pi=…`, its first
+  argument alone). `formAt` reads a line of the carrier as the line pi is handed — a rule on
+  `pi auth:*` covers `pi-claw --pi=system auth …`, and its own words are `pi-claw self …` —
+  and reads pi's npm package (`pi-coding-agent`, and a file of it given to an interpreter) as
+  `pi`. `pi-claw` joins `AGENT_PROGRAMS`: starting it starts another agent. A built-in deny,
+  `bash(pi-claw self:*)`, refuses the carrier's own commands in every mode.
+- Verified on this tree: types; the 1778 unit tests (11 of them new, in
+  `test/carrier-name.test.ts` and `test/two-roots.test.ts`, with `test/store-layout.ts` for
+  the second root); the 5 mutations of these guards, each killed; the 211 sessions of
+  `task test:e2e`. Not run: the guarantee families (no generator of them makes a carrier line
+  or an agent package), and the store deny, the tested-version check and the agent `bin` deny,
+  which are step 4's.
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.

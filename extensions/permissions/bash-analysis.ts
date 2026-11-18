@@ -13,6 +13,7 @@
  *
  * This decides which commands need no question. It does not contain a hostile command.
  */
+import { CARRIER_PROGRAM, carrierCommand } from "../shared/carrier.ts";
 import { BASH_BUILTINS, BASH_RESERVED_WORDS } from "./search-path.ts";
 
 export interface BashAnalysis {
@@ -2632,6 +2633,10 @@ function whenItRuns(words: readonly string[]): { again: boolean; beside: boolean
 const FORM_WORDS = 16;
 /** A word holds a command line when bash, reading it as one, would end a word inside it. */
 const HOLDS_A_COMMAND_LINE = WORD_END;
+/** pi's npm package: a runner told to fetch it, or a file of it given to an interpreter, runs pi. */
+const PI_PACKAGE = "pi-coding-agent";
+/** A file inside that package, as an interpreter is handed it. */
+const PI_PACKAGE_FILE = /(?:^|\/)pi-coding-agent\/./;
 /**
  * Programs named as a shell is that hand the line they are given to a shell of another
  * machine: the files that line names are not the ones a rule here covers.
@@ -2675,11 +2680,19 @@ function afterGitGlobals(words: readonly string[], start: number): number {
 /**
  * The command that starts at `index`: its program reduced to a name, git without its global
  * options, and git's own `git-<subcommand>` programs as `git <subcommand>`. A word that holds
- * a blank is not a path to a program and is kept whole.
+ * a blank is not a path to a program and is kept whole. pi is pi under the names it is
+ * fetched and started by, and the carrier's own words are taken off what it hands pi.
  */
 function formAt(words: readonly string[], index: number): string[] {
 	const head = words[index];
 	const name = /[ \t\n]/.test(head) ? head : head.slice(head.lastIndexOf("/") + 1);
+	// A package a runner is told to fetch, a file of one given to an interpreter, is pi: a rule
+	// on pi's own commands covers it as it covers pi.
+	if (name === PI_PACKAGE || (name !== head && PI_PACKAGE_FILE.test(head))) return ["pi", ...words.slice(index + 1, index + FORM_WORDS)];
+	if (name === CARRIER_PROGRAM) {
+		const command = carrierCommand(words.slice(index + 1));
+		return "pi" in command ? ["pi", ...command.pi.slice(0, FORM_WORDS - 1)] : [CARRIER_PROGRAM, ...command.own.slice(0, FORM_WORDS - 1)];
+	}
 	const dashed = /^git-([a-z][a-z0-9-]*)$/.exec(name);
 	if (dashed) return ["git", dashed[1], ...words.slice(index + 1, index + FORM_WORDS)];
 	if (name !== "git") return [name, ...words.slice(index + 1, index + FORM_WORDS)];

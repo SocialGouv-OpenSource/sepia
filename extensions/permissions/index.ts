@@ -32,6 +32,7 @@ import {
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
+import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM } from "../shared/carrier.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -59,6 +60,8 @@ import { entriesInside, programOnPath, type SearchPath, searchPathOf, shellEntri
 import { configurationCandidates } from "./started-by-itself.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+/** This extension, from the root of its package: what pi lists a copy of this package by. */
+const OWN_ENTRY = "extensions/permissions/index.ts";
 
 const MODE_ENTRY = "claw-permission-mode";
 const STATUS_KEY = "claw-mode";
@@ -787,6 +790,9 @@ export default function (pi: ExtensionAPI) {
 				"read(/**/agent/auth.json)",
 				"read(/**/agent/mcp-auth.json)",
 				"bash(pi auth:*)",
+				// The carrier's own commands verify, repair and apply the installation: the user's
+				// to run. What the carrier hands pi is read as pi's (`pi-claw auth …`).
+				`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
 			]),
 		};
 	}
@@ -883,7 +889,29 @@ export default function (pi: ExtensionAPI) {
 		}
 	});
 
+	/**
+	 * This package is in the session once. pi keeps every extension it loaded, a second copy of
+	 * this one too (another root named by the settings, by a project, by `-e`): each copy then
+	 * decides every call with a mode of its own and asks its own question. What pi lists as
+	 * registered says what it loaded: the `permissions` command is registered once, or the
+	 * session runs nothing.
+	 */
+	function oneCopy(): void {
+		const listed: unknown = pi.getCommands();
+		const registered = (Array.isArray(listed) ? (listed as { name?: unknown; sourceInfo?: { path?: unknown } }[]) : []).filter((command) => typeof command.name === "string" && /^permissions(?::\d+)?$/.test(command.name));
+		const files = registered.map((command) => (typeof command.sourceInfo?.path === "string" ? realOrSelf(command.sourceInfo.path) : "an extension pi names no file for"));
+		if (files.length <= 1) return;
+		// Each copy by the root of its package, where its file is the one this package keeps the extension in.
+		const places = [...new Set(files)].map((file) => (file.endsWith(`/${OWN_ENTRY}`) ? file.slice(0, -OWN_ENTRY.length - 1) : file));
+		throw new Error(
+			places.length > 1
+				? `pi-claw is loaded from ${places.length} places in this session: ${places.join(" and ")}. Leave one: take the other out of "packages" in settings.json or off the command line (-e)`
+				: `pi-claw is loaded ${files.length} times in this session, from ${places[0]}`,
+		);
+	}
+
 	function start(event: { reason: string }, ctx: ExtensionContext): void {
+		oneCopy();
 		reloadConfig(ctx);
 		// The PATH is the one of pi's own process, read here once with the rest of its environment: a shell line that sets another one sets it for itself.
 		inherited = { ...process.env };

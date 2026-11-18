@@ -22,6 +22,7 @@
 
 import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
+import { CARRIER_PROGRAM } from "../shared/carrier.ts";
 import type { Mode } from "../shared/modes.ts";
 import {
 	analyzeBash,
@@ -291,6 +292,8 @@ interface BashFacts {
 const AGENT_PROGRAMS = new Map([
 	["pi", "pi"],
 	["pi-coding-agent", "pi"],
+	// The carrier starts pi: a line that starts it starts another agent, as a line of pi does.
+	[CARRIER_PROGRAM, "pi"],
 	["claude", "claude"],
 	["claude-code", "claude"],
 	["codex", "codex"],
