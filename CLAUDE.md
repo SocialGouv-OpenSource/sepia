@@ -2413,7 +2413,21 @@ was written under `~/.local/share`. After it, `task egress` through that binary:
 attempt at either start. The gate of `e1ce174` before it was red on 7 GUI sessions only, the tests
 proving a child against the checkout's package where the binary's child loads its store's
 (`packageUnderTest`, `5d368cd`). Not run on this tree: `task test:real`, `task egress -- --online`
-through the binary, the comparers, a re-review of the round's fixes.
+through the binary, the comparers.
+
+Then the round's fixes were re-reviewed (three Opus reviewers on `572ae8b`, `.scratch/rva-step4/re/`):
+4 highs on the product (gc's lock renamed by the agent, the reload forms, a reload of the launcher
+on a missing source, `printable()` leaving U+061C to the browser's bidi), mediums and lows, each
+replayed; fixed in three lots written apart (`14b43ed`, `0041249`, `1c5d4c8`) and documented
+(`190f31a`). Verified on `190f31a`: `task check:standalone` green in 2 h 07 min under `env -i`, the
+payload and the binary built again (store `14198052…`, 18 568 entries; 97 transforms asked, 35 in
+the table); the 1968 unit tests; the 48 tests of the guarantee suite; the 14 families in full, none
+broken (150 lines of `options`, 30 of `pairs` and 18 of git timed out, the 12 of `started` that never
+end); the 243 sessions through the binary, 234 passed and 9 skipped (the four of the launcher, the
+GUI's child without this package, and four that hold a checkout's form); the decoy's journal empty;
+nothing under `~/.local/share`; `task egress` through that binary after it: no connection attempt
+at either start. Not run on this tree: `task test:real`, `task egress -- --online` through the
+binary, the comparers, a review of the re-review's own fixes.
 
 ## Pitfalls paid for
 
