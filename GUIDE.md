@@ -1728,6 +1728,26 @@ la porte ; ne sont pas vus un test qui importerait sa bibliothèque pour en appe
 un pi installé ailleurs. Elle est passée en entier le 19 novembre 2026,
 en 2 heures environ.
 
+## L'interface web (première version)
+
+```bash
+node gui/server.ts
+```
+
+démarre, avec le dépôt, une interface web locale (`--port N` pour choisir le port) : ouvre
+l'adresse complète qu'il affiche. La clé après `#` reste dans le navigateur et authentifie
+chacune de ses requêtes ; garde cette adresse pour toi. Le serveur n'écoute que sur
+`127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne, sans MCP et sans
+fichier de session, dans le mode que donne ton `defaultMode`, comme une session du terminal.
+Le bouton « Permissions » ouvre la question du mode : la page ne change jamais le mode autrement.
+Les questions en attente reviennent quand la page se reconnecte. Fermer l'onglet laisse les fils
+actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termine tous et perd leur
+historique. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
+caractères invisibles et de contrôle écrits en clair, comme dans les dialogues du terminal ; la
+sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette première
+version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue diff, et n'est pas
+encore dans le binaire autonome.
+
 ## Maintenance
 
 ```bash
