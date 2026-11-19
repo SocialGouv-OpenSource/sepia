@@ -12,9 +12,10 @@
  * verified in full: a file by its size and its sha256, a link by the text it holds, a folder as a
  * folder. The package is held to that whenever pi is about to read it again: when a session is
  * shut down for a reload or for another session, when a session starts that is not the first of
- * the process, and before a subagent starts. A difference ends the process with status 127,
- * naming the first entry, in the order of their paths, that is missing, has changed or was
- * added; a subagent is not started.
+ * the process, and before a subagent starts. A difference at a reload or at a session's start
+ * ends the process with status 127, naming the first entry, in the order of their paths, that
+ * is missing, has changed or was added; before a subagent, the subagent is not started and the
+ * process goes on.
  *
  * Every extension of the package holds its sessions so, and each start also asks whether the
  * permission checks of this package are in the session: whichever extension of the package pi

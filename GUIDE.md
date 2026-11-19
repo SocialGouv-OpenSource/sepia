@@ -223,7 +223,11 @@ pas lui parler.
   famille (`bash(codex exec:*)`) ne suffit pas : seule une règle pour la ligne exacte le
   laisse passer. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
   lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
-  command -v pi`), où tout mot compte.
+  command -v pi`), où tout mot compte. Les lanceurs de pi-claw lui-même comptent aussi, où
+  que soit leur dossier pourvu que son `package.json` porte le nom `pi-claw` : `node
+  gui/server.ts` (l'interface, qui lance un pi par fil et répond à ses questions pour qui
+  tient son adresse), `bin/pi-store`, `bin/pi`, nommés en entier, derrière un autre
+  programme ou par un lien.
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
   (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), et tout ce que cette configuration
@@ -1247,7 +1251,13 @@ un processus :
   (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
   agent inconnu d'elle passe pour une commande ordinaire, de même qu'un agent nommé, comme
   commande de la ligne, par un chemin qui contient un blanc (`'my tools/pi' -p tâche` ;
-  derrière `env` ou `find -exec`, il est reconnu) ;
+  derrière `env` ou `find -exec`, il est reconnu). Un lanceur de pi-claw n'est pas reconnu
+  quand le binaire ou le paquet porte un autre nom (`claw-copy self gui`), quand une
+  variable le nomme, quand la même ligne fait le checkout qu'elle lance, quand seul le PATH
+  trouve son nom (`pi-store`), ni derrière un interpréteur que le moteur ne connaît pas
+  écrit seul (`tsx gui/server.ts`). En retour, `npx prettier`, `npx eslint` ou `npx tsc` sur
+  un de ces fichiers, `node --check gui/server.ts` et `bash -n bin/pi-store` te sont posés
+  en `auto` ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
@@ -1776,21 +1786,30 @@ lancé depuis le répertoire du projet, démarre la même interface depuis le st
 binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serveur tourne), puis
 exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
 chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
-donne à pi (les variables de bash et de Node qu'il écarte n'atteignent aucun fil). Les fils
+donne à pi (les variables de bash et de Node qu'il écarte n'atteignent aucun fil), moins les
+variables `PI_CLAW_*` : un fil démarre toujours hors ligne, `PI_CLAW_ONLINE` compris. Les fils
 partagent le dossier d'agent du binaire, que `PI_CODING_AGENT_DIR` remplace comme pour une session
 du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statut 2, comme un port
-hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre.
+hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre. Le
+dépôt ou la racine des données atteints par un lien symbolique conviennent.
 
-- Un nouveau fil qui trouve le store changé (un fichier modifié, retiré ou ajouté) ne démarre
-  pas : la page dit que pi s'est arrêté avant d'avoir chargé les permissions, et le terminal du
-  serveur donne la raison du binaire. `pi-claw self gc` retire ce store une fois l'interface
-  arrêtée, et le démarrage suivant l'extrait de nouveau.
-- Un fil que pi termine avec le statut 127 (le store a changé sous lui, au rechargement par
-  exemple) perd ses questions et ne redémarre pas ; la page le dit, le terminal du serveur dit
-  pourquoi.
+- Un store changé avant le démarrage : `pi-claw self gui` sort avec le statut 65 et dit que
+  l'interface locale ne démarre pas. Un nouveau fil qui trouve le store changé (un fichier
+  modifié, retiré ou ajouté) ne démarre pas : la page dit que pi s'est arrêté avant d'avoir
+  chargé les permissions, et le terminal du serveur donne la raison du binaire. `pi-claw self
+  gc` retire ce store une fois l'interface arrêtée, et le démarrage suivant l'extrait de nouveau.
+- Dans un fil ouvert, un store changé se voit au premier sous-agent : l'outil `agent` répond que
+  l'agent n'est pas lancé, le store n'étant plus ce que ce processus a vérifié, et le fil
+  continue. La page ne transmet ni rechargement ni nouvelle session ; un fil que pi termine
+  quand même avec le statut 127 perd ses questions et ne redémarre pas, la page le dit et le
+  terminal du serveur dit pourquoi.
 - Déplacer ou remplacer le binaire pendant que l'interface tourne : les fils ouverts continuent,
   un nouveau fil est refusé et la page dit de redémarrer l'interface avec `pi-claw self gui`.
-- Ctrl+C (SIGINT) ou SIGTERM arrête les fils puis le serveur, qui sort avec le statut 130 ou 143.
+- Ctrl+C (SIGINT) ou SIGTERM arrête les fils puis le serveur, qui sort avec le statut 130 ou 143 ;
+  un fil en train de démarrer ou une commande en cours reçoivent « Le serveur s'arrête. ».
+- Un fil dont le pi s'est terminé alors qu'un processus qu'il a laissé tient encore sa sortie
+  se termine quand cette sortie reste muette une seconde ; une question écrite après l'arrêt
+  d'un fil n'est montrée à personne.
 - Modifier le dépôt ne change rien à un store déjà extrait : reconstruis le binaire.
 
 L'interface est un canal de consentement : une page authentifiée répond aux questions de

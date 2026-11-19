@@ -59,9 +59,10 @@ get going. The user guide is `GUIDE.md` (French).
 | `carrier/`, `scripts/elf.mjs`, `test/static-carrier.test.ts` | the carrier of the standalone binary (Go, standard library, built static: `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names a program interpreter); `hold.go` the folder of stores and the lock a start holds on its store, `defaults.go` the comfort files it creates when absent |
 | `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
 | `extensions/shared/verified-store.ts`, `test/verified-store.test.ts`, `test/fixtures/hold-a-store.ts`, `test/e2e/store-reload.e2e.ts` | the guarantee that a reload never runs on a store that changed: the package's entries kept at its first load, looked at again before a reload, `/new`, `/resume`, `/fork`, a later start and a subagent's start, a change ending the process (127); the built-in deny on writing into the folder of stores |
-| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/e2e/gui-browser.e2e.ts`, `test/e2e/browser.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone; the printed address carries a one-time code the page trades once (`/api/key`) for a key it keeps in memory and sends in a header, a new address printed each time one is spent; held in the host's headless Chromium (`PI_CLAW_BROWSER`; a missing browser is a failure); exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; a thread ends at the close of its child's output, never at its exit; its sessions run through the binary too, the one of a child without this package skipped there |
+| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/e2e/gui-browser.e2e.ts`, `test/e2e/browser.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone; the printed address carries a one-time code the page trades once (`/api/key`) for a key it keeps in memory and sends in a header, a new address printed each time one is spent; held in the host's headless Chromium (`PI_CLAW_BROWSER`; a missing browser is a failure); exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; a thread ends at the close of its child's output, never at its exit (or 1 s of idle output after it, `child-output.ts`), and no question is queued once its input has ended; `close()` answers the requests in flight 503; `checkGui` of the build refuses a module of the GUI's graph that resolves outside the tree; its sessions run through the binary too, the one of a child without this package skipped there |
 | `carrier/gui.go`, `gui/launch.ts`, `gui/shutdown.ts`, `test/gui-launch.test.ts`, `test/gui-lifecycle.test.ts`, `test/gui-exit.test.ts`, `test/gui-payload.test.ts`, `test/e2e/gui-standalone.e2e.ts`, `test/e2e/gui-standalone.ts` | step 5: `pi-claw self gui [--port N]` (embedded only, the system modes refused with 2) verifies and locks the store, keeps the lock across the exec of the store's Node on `gui/server.ts`, and each thread re-enters the carrier by its absolute path (`--pi=embedded --`), verifying and locking the store on its own; a carrier moved or replaced is seen by its identity at the next thread; SIGINT and SIGTERM end the threads, then the server, with 130 and 143; the carried sessions, skipped on a checkout |
-| `extensions/shared/record-reader.ts`, `test/record-reader.test.ts`, `test/runner-records.test.ts` | the one reader of pi's RPC records, for the subagent runner and the GUI: decoded across chunks, cut on LF alone, a record bounded by `MAX_RECORD` (4 MiB) and passed over with its head kept; the runner rejects the response waiting on one, answers a question cancelled, says what was lost beside the result and passes over a kind it never reads (`READ_RECORDS`: `agent_end`) without a word; stderr kept as a tail of 2000 characters |
+| `extensions/shared/record-reader.ts`, `test/record-reader.test.ts`, `test/runner-records.test.ts` | the one reader of pi's RPC records, for the subagent runner and the GUI: decoded across chunks, cut on LF alone, a record bounded by `MAX_RECORD` (4 Mi UTF-16 characters) and passed over with its head kept; the runner rejects the response waiting on one, answers a question cancelled, says what was lost after the clipped result and in the structured one (a skipped notification said not shown, a status line not said), passes over a kind it never reads (`agent_end`) without a word, and reads `agent_start`, from which a run is at work; a later turn of a background agent reports what that turn wrote alone; stderr kept as a tail of 2000 characters |
+| `extensions/shared/child-output.ts` | when the output of a child is over, for the GUI's threads and the subagent runner: at its close, or once it has stayed idle 1 s after the exit, each chunk restarting the wait (a process the child left may hold it open), the output read to its end |
 | `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
@@ -2471,11 +2472,48 @@ nor at the bare RPC start. Before the gate, on the same sources but the page's t
 197 mutations of the changed files, all killed, none planted or stale (2648). Not run on this
 tree: a full mutation pass, `task test:real`, a review of step 5.
 
+Then step 5 was attacked on the tree of `bfe9264`: three reviewers (Opus, xhigh, each in a namespace
+without network), one surface each: how the GUI and a thread start, a thread's life with the shared
+reader, what the binary carries for the GUI (`.scratch/rva-step5/`). No high and no critical; 4
+medium and 11 low, the three that mattered replayed here before any fix, none refuted. Two lots
+written apart (`launch`, `thread`) by agents in work trees of their own, applied one by one, each
+run again on the merged tree before its commit (`e145781`, `f69944c`). What it taught:
+
+- **A program that asks whether node runs it compares what the kernel reaches**: `process.argv[1]`
+  keeps a link, `import.meta.url` follows it, and `pi-claw self gui` from a data root reached
+  through a link ended with 0 and started nothing; four scripts did the same.
+  `test/entry-points.test.ts` runs each such program through a link and fails for one it does
+  not know.
+- **This package's own launchers start an agent**: `node gui/server.ts` of a checkout that is not
+  the loaded package was a shell command, and an agent in auto, judged by the scripted classifier,
+  started it, read its address and answered its thread's question itself. A word that reaches
+  `gui/server.ts`, `bin/pi-store` or `bin/pi` of a folder whose `package.json` names pi-claw
+  (`LAUNCHERS_OF_THIS_PACKAGE`) is a start of another agent.
+- **A turn is what was written since the last report**: a background agent's later turn reported
+  the turn before, and its note was lost. pi writes `agent_start` at every loop of a run, so
+  nothing is cleared there; the first thing of a turn that adds to the report clears it.
+- **An exit with the output held open by a process left behind** never ended a thread or a
+  subagent run: the output is over once it has stayed idle 1 s after the exit, as pi's own wait
+  has it.
+- A question written once a thread's input has ended was shown and its answer dropped; a note said
+  "cancelled" of a notification; a request in flight at the server's close was reset; the carrier's
+  list of its own commands lacked `gui`; the build's check of the GUI checked an import, not where
+  it led.
+
 Known and still open:
 - A thread re-enters the carrier by the path the server was given at its start; the identity of
   that file is compared at each new thread, and nothing pins it between that look and the start.
 - The page files of the store are read again at each request: a same-user process that changes
   one between the start's verification and a request is served (the limit of step 4).
+- A launcher of this package is not recognised when the binary or the package bears another name
+  (`claw-copy self gui`), when a variable names it, when the same line makes the checkout it
+  starts, when only the PATH finds its name (`pi-store`), or behind an interpreter the engine does
+  not know written alone (`tsx gui/server.ts`). The cost: `npx prettier`, `npx eslint`, `npx tsc`,
+  `node --check` or `bash -n` on a launcher is a question in auto (6 of the 1366 lines measured).
+- The GUI server runs on the store's Node with no hold on its resolutions: its graph is static and
+  checked at the build; a dynamic import added later would need the store's hold as a preload.
+- A process a child left behind that writes without a pause keeps the thread or the run reading;
+  a question put to the user before a stop stays on screen after it, its answer dropped.
 
 ## Pitfalls paid for
 
@@ -2732,6 +2770,7 @@ Known and still open:
 - `flock` on a folder's descriptor locks the folder itself: a rename of anything beside it changes
   nothing of the lock.
 - node's `fetch` sends the host of the address whatever `Host` header it is given: a test that forges a Host sends it by `http.request`.
+- A program that asks whether node runs it (`process.argv[1]` against `import.meta.url`) compares the two by `realpathSync`: node keeps a link in the first and follows it in the second.
 - Inside `unshare --map-user` a process keeps its capabilities over its own files: a file it made with mode 000 is read there, and the tests of what cannot be read fail. The unit suite runs as the gate runs it, `env -i … devbox run -- task test`; outside devbox the host's bash alone is on the PATH, and the tests that compare both bash say "no /bin/bash on this machine".
 
 ## Working on it
@@ -2823,3 +2862,4 @@ Known and still open:
 - A mutation that survives is replayed on lines with the mutant planted in a copy of the tree: the lines whose answer moves go into the guard's test; where none moves the guard goes with its mutation and what answers in its place is named; where the mutant answers better, that is a finding.
 - Where an `ln` makes its links is `linkPlaces` of `engine.ts`, nowhere else: a spelling added there gets its line in `test/link-entries.test.ts`, which runs it with the installed `ln`.
 - Which folders are above the files of a rule is `isAboveRule` of `rules.ts`, and which folders a pattern reads is `belowBeginnings`, nowhere else: a change to either runs `test/above-rule.test.ts`, which holds each shape of pattern against both bash, and its cost is measured on a folder that only shares a name with the rule (`src/agent` under the rule on `agent/auth.json`) and with the named paths `index.ts` writes (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`).
+- A file of this package that starts pi joins `LAUNCHERS_OF_THIS_PACKAGE` (`engine.ts`); a program that asks whether node runs it gets its line in `test/entry-points.test.ts`; a command of the carrier's own joins `ownCommands` (`carrier/main.go`).

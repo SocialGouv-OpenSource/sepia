@@ -48,7 +48,7 @@ picker, session resume, file pane, terminal or diff view. The server keeps at mo
 those still proving themselves counted, streams a thread to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It retains the
 most recent 1000 conversation/UI records, bounded to 8 million characters per thread.
-Pending questions are separate from that history. A record of pi longer than 4 MiB (pi's
+Pending questions are separate from that history. A record of pi longer than 4 Mi characters (UTF-16 code units, `MAX_RECORD`; pi's
 `agent_end` carries every message of a run) is passed over and said on the server's console;
 the thread goes on. The command whose response it was fails, a question nobody can read is
 refused, and a message or a notification the page would have shown is replaced there by a
@@ -57,7 +57,11 @@ prompt once its preflight is over, which may compact the conversation first); be
 proof, a child that does not answer is stopped. Headers must arrive within 10 s and a whole
 request within 30 s. Restarting the server loses the
 threads. Closing a browser tab leaves them running; ending a thread or stopping the server
-closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the child to close.
+closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the child's output to
+close, or, once the child has exited, for its output to stay idle 1 s, each chunk restarting the
+wait (a process the child left behind may hold it open). A question written once the thread's input
+has ended is neither shown nor answerable. A thread start or a command in flight when the server
+stops is answered 503.
 
 `startGui({ launch, cwd, env, packageRoot, port })` is the embedding entry point. `launch` is a
 function given once by the host; it receives the RPC arguments and returns an absolute
