@@ -248,8 +248,8 @@ func TestAnArchiveIsHeldToTheManifest(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			stores := t.TempDir()
-			err := extract(m, raw, bytes.NewReader(archiveOf(one.member)), rootOf(t, stores))
-			if err == nil || !strings.Contains(err.Error(), one.want) {
+			held, err := extract(m, raw, bytes.NewReader(archiveOf(one.member)), rootOf(t, stores))
+			if err == nil || held != nil || !strings.Contains(err.Error(), one.want) {
 				t.Fatalf("want a refusal holding %q, got %v", one.want, err)
 			}
 			if left := entriesIn(t, stores); len(left) != 0 {
@@ -263,9 +263,7 @@ func TestAStoreMadeFromTheArchiveHolds(t *testing.T) {
 	m, raw := smallManifest(t)
 	stores := t.TempDir()
 	t.Cleanup(func() { writableAgain(stores) })
-	if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
-		t.Fatalf("the extraction of the right archive failed: %v", err)
-	}
+	extracted(t, m, raw, stores)
 	store := filepath.Join(stores, m.id)
 	if problems := verifyStore(store, m, raw); len(problems) != 0 {
 		t.Fatalf("the store it made does not hold: %v", problems)
@@ -364,9 +362,7 @@ func TestWhatChangesTheStoreIsNamed(t *testing.T) {
 		t.Run(one.name, func(t *testing.T) {
 			stores := t.TempDir()
 			t.Cleanup(func() { writableAgain(stores) })
-			if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
-				t.Fatal(err)
-			}
+			extracted(t, m, raw, stores)
 			store := filepath.Join(stores, m.id)
 			openForWriting(store)
 			if err := one.change(store); err != nil {
@@ -392,16 +388,24 @@ func TestAStartThatLosesTheRaceKeepsTheStoreOfTheOther(t *testing.T) {
 	m, raw := smallManifest(t)
 	stores := t.TempDir()
 	t.Cleanup(func() { writableAgain(stores) })
-	if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
-		t.Fatal(err)
-	}
-	err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores))
-	if err != errLostRace {
+	extracted(t, m, raw, stores)
+	held, err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores))
+	if err != errLostRace || held != nil {
 		t.Fatalf("a second extraction of the same store answered %v", err)
 	}
 	if left := entriesIn(t, stores); len(left) != 1 || left[0] != m.id {
 		t.Fatalf("the stores are %v, not the one of the first start", left)
 	}
+}
+
+// extracted extracts the good archive in a folder of stores of a test, and lets go of the store.
+func extracted(t *testing.T, m *Manifest, raw []byte, stores string) {
+	t.Helper()
+	held, err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores))
+	if err != nil {
+		t.Fatalf("the extraction of the right archive failed: %v", err)
+	}
+	held.release()
 }
 
 // archiveOpener gives an archive as the carrier opens its payload.

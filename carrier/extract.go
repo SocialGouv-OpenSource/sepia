@@ -3,7 +3,8 @@ package main
 // Extraction: the archive is written to a temporary sibling of the store, every entry held to
 // the manifest as it is written — kind, size, and the sha256 of each piece — then the folder
 // is renamed to its final name. A start that loses the race to another finds the store there
-// and removes its own copy.
+// and removes its own copy. The folder is locked shared from the moment it is made: `self gc`
+// keeps an extraction in progress, and the rename makes that lock the store's.
 //
 // A store that is cut by a crash stays under a name of its own (`.incoming-…`): a start
 // removes the ones nothing changed for an hour, and `self gc` removes them at once.
@@ -25,35 +26,51 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
 var errLostRace = errors.New("another start put the store there first")
 
-// extract writes the store of manifest m in the folder of stores, as <id>. Every step goes
-// through the folder as it was opened.
-func extract(m *Manifest, raw []byte, archive io.Reader, stores *os.Root) error {
+// extract writes the store of manifest m in the folder of stores, as <id>, and answers it held.
+// Every step goes through the folder as it was opened.
+func extract(m *Manifest, raw []byte, archive io.Reader, stores *os.Root) (*storeHold, error) {
 	var salt [6]byte
 	if _, err := rand.Read(salt[:]); err != nil {
-		return err
+		return nil, err
 	}
 	incoming := fmt.Sprintf(".incoming-%s-%d-%s", m.id[:12], os.Getpid(), hex.EncodeToString(salt[:]))
 	if err := stores.Mkdir(incoming, 0o700); err != nil {
-		return err
+		return nil, err
 	}
+	fd, err := openFolder(stores, incoming)
+	if err == nil {
+		if err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+			syscall.Close(fd)
+		}
+	}
+	if err != nil {
+		return nil, givenUp(stores, incoming, nil, err)
+	}
+	held := &storeHold{fd}
+	whileExtracting(filepath.Join(stores.Name(), incoming))
 	if err := fill(m, raw, archive, stores, incoming); err != nil {
-		return givenUp(stores, incoming, err)
+		return nil, givenUp(stores, incoming, held, err)
 	}
 	if err := stores.Rename(incoming, m.id); err != nil {
 		// A folder that holds something cannot be renamed onto: the other start's store is whole.
 		if _, there := stores.Lstat(m.id); there == nil {
 			err = errLostRace
 		}
-		return givenUp(stores, incoming, err)
+		return nil, givenUp(stores, incoming, held, err)
 	}
 	syncFolder(stores, ".")
-	return nil
+	return held, nil
 }
+
+// whileExtracting is called once the folder of an extraction is made and locked, before it is
+// filled: a test runs `self gc` there.
+var whileExtracting = func(incoming string) {}
 
 func fill(m *Manifest, raw []byte, archive io.Reader, stores *os.Root, incoming string) error {
 	root, err := stores.OpenRoot(incoming)
@@ -211,11 +228,15 @@ func kindOfTar(flag byte) string {
 	return fmt.Sprintf("type %q", string(flag))
 }
 
-// givenUp removes the folder of an extraction this start gives up, and answers why it was
-// given up, with the folder it left if it could not remove it.
-func givenUp(stores *os.Root, incoming string, why error) error {
-	if err := removeUnder(stores, incoming); err != nil {
-		return fmt.Errorf("%w; its folder %s is left: %v", why, filepath.Join(stores.Name(), incoming), err)
+// givenUp lets go of the folder of an extraction this start gives up, removes it, and answers
+// why it was given up, with the folder it left if it could not remove it.
+func givenUp(stores *os.Root, incoming string, held *storeHold, why error) error {
+	if held != nil {
+		held.release()
+	}
+	full := filepath.Join(stores.Name(), incoming)
+	if removed, left := removeFolder(stores, incoming, full); !removed && left != "" {
+		return fmt.Errorf("%w; its folder %s is left: %s", why, full, left)
 	}
 	return why
 }

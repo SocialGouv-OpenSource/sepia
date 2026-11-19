@@ -57,8 +57,9 @@ func main() {
 }
 
 // prepare is what a start does before pi: the folder of stores opened, the extractions of dead
-// starts removed, the lock of the store taken, and the store extracted if it is not there and
-// verified. It answers the store and the lock, held.
+// starts removed, the store extracted if it is not there and locked, then verified. It answers
+// the store and the lock, held. A store that does not hold is refused, with what is wrong:
+// nothing is repaired, and `self gc` removes it.
 func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, now time.Time) (string, *storeHold, error) {
 	stores, err := openStores(data, true)
 	if err != nil {
@@ -66,45 +67,16 @@ func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data st
 	}
 	defer stores.Close()
 	cleanCut(stores, now)
-	hold, err := holdStore(stores.Name(), m.id)
+	hold, err := holdStore(m, raw, payload, data, stores)
 	if err != nil {
-		return "", nil, failed(78, err.Error())
-	}
-	store, err := ensureStore(m, raw, payload, data, stores)
-	if err != nil {
-		hold.release()
 		return "", nil, err
 	}
-	return store, hold, nil
-}
-
-// ensureStore extracts the store if it is not there, verifies it, and returns its folder. A
-// store that does not hold is refused, with what is wrong: nothing is repaired, and `self gc`
-// removes it. A store that cannot be looked at is no store that does not hold: the data root
-// cannot be used.
-func ensureStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, stores *os.Root) (string, error) {
 	store := storeDir(data, m.id)
-	_, err := stores.Lstat(m.id)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		archive, err := payload()
-		if err != nil {
-			return "", failed(70, "the embedded payload cannot be opened: "+err.Error())
-		}
-		err = extract(m, raw, archive, stores)
-		switch {
-		case errors.Is(err, errLostRace):
-			// Another start put the same store there first, whole.
-		case err != nil:
-			return "", failed(74, "the store could not be extracted: "+err.Error())
-		}
-	case err != nil:
-		return "", unusable(data, err)
-	}
 	if problems := verifyStore(store, m, raw); len(problems) > 0 {
-		return "", refusal(store, problems)
+		hold.release()
+		return "", nil, refusal(store, problems)
 	}
-	return store, nil
+	return store, hold, nil
 }
 
 // refusal says what of the store is not as this binary made it, and starts nothing.

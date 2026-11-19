@@ -4,7 +4,8 @@ package main
 // that died, and the stores of other payloads. Both are made by this program, under names it
 // chooses, in the folder it owns: nothing else is looked at, and a name that does not have
 // the shape this program writes is left where it is. Removal goes through the folder of stores
-// as it was opened (os.Root): nothing it removes is reached outside that folder.
+// as it was opened (os.Root): nothing it removes is reached outside that folder. A store is
+// removed through its own folder, the one its lock is taken on (hold.go).
 
 import (
 	"errors"
@@ -14,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -29,8 +29,6 @@ var (
 	incomingName = regexp.MustCompile(`^\.incoming-[0-9a-f]{12}-[0-9]+-[0-9a-f]{12}$`)
 	// A store: the sha256 of the manifest that names it.
 	storeName = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	// The lock of a store, beside it.
-	lockFileName = regexp.MustCompile(`^[0-9a-f]{64}\.lock$`)
 )
 
 // changedAt is when the status of an entry last changed: what an extraction does to its
@@ -59,8 +57,9 @@ func cleanCut(stores *os.Root, now time.Time) {
 		if err != nil || now.Sub(changedAt(info)) < staleIncoming {
 			continue
 		}
-		if err := removeUnder(stores, name); err != nil {
-			fmt.Fprintf(os.Stderr, "pi-claw: the cut extraction %s cannot be removed: %v\n", filepath.Join(stores.Name(), name), err)
+		full := filepath.Join(stores.Name(), name)
+		if removed, why := removeFolder(stores, name, full); !removed && why != "" {
+			fmt.Fprintf(os.Stderr, "pi-claw: the cut extraction %s cannot be removed: %s\n", full, why)
 		}
 	}
 }
@@ -102,102 +101,109 @@ func gc(data string) (collected, error) {
 	if err != nil {
 		return done, err
 	}
-	stored := make(map[string]bool)
-	for _, name := range names {
-		switch {
-		case storeName.MatchString(name):
-			stored[name] = true
-		case lockFileName.MatchString(name):
-			// A lock whose store is not there goes too.
-			if id := strings.TrimSuffix(name, ".lock"); !stored[id] {
-				stored[id] = false
+	sort.Strings(names)
+	// The extractions first, then the stores they may have become meanwhile.
+	for _, shape := range []*regexp.Regexp{incomingName, storeName} {
+		for _, name := range names {
+			if !shape.MatchString(name) {
+				continue
 			}
-		}
-	}
-	for _, name := range names {
-		if !incomingName.MatchString(name) {
-			continue
-		}
-		full := filepath.Join(stores.Name(), name)
-		if err := removeUnder(stores, name); err != nil {
-			done.kept = append(done.kept, notRemoved{full, err.Error()})
-			continue
-		}
-		done.removed = append(done.removed, full)
-	}
-	ids := make([]string, 0, len(stored))
-	for id := range stored {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		full := filepath.Join(stores.Name(), id)
-		gone, why := removeStore(stores, id, stored[id])
-		if gone {
-			done.removed = append(done.removed, full)
-		}
-		if why != "" {
-			done.kept = append(done.kept, notRemoved{full, why})
+			full := filepath.Join(stores.Name(), name)
+			removed, why := removeFolder(stores, name, full)
+			if removed {
+				done.removed = append(done.removed, full)
+			}
+			if why != "" {
+				done.kept = append(done.kept, notRemoved{full, why})
+			}
 		}
 	}
 	return done, nil
 }
 
-// removeStore removes one store under the exclusive lock of it, then its lock file: a store
-// whose lock another process holds is in use, and kept. A lock file whose store is not there
-// goes the same way. It answers whether a store was removed, and what was left and why.
-func removeStore(stores *os.Root, id string, there bool) (bool, string) {
-	name := lockName(stores.Name(), id)
-	fd, err := openLock(name)
-	if err != nil {
-		return false, "its lock cannot be taken: " + err.Error()
+// removeFolder removes a store or an extraction folder, whose name its caller held to a shape
+// this program writes, under the exclusive lock of its folder and through the folder that is
+// locked: one whose lock another process holds — a pi runs from the store, a start fills the
+// extraction — is in use, and kept. What stands under such a name and is no folder is nothing a
+// start runs from or fills, since a start refuses it, and it goes. It answers whether the entry
+// was removed, and what was left and why.
+func removeFolder(stores *os.Root, name, full string) (bool, string) {
+	fd, err := openFolder(stores, name)
+	switch {
+	case errors.Is(err, syscall.ENOENT):
+		return false, ""
+	case errors.Is(err, syscall.ENOTDIR):
+		// Remove takes a link, a file or an empty folder, never what a folder holds.
+		if err := stores.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return false, err.Error()
+		}
+		return true, ""
+	case err != nil:
+		return false, "it cannot be locked: " + wayOut(full, err)
 	}
 	defer syscall.Close(fd)
 	if err := flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		if err == syscall.EWOULDBLOCK {
-			return false, "in use: a pi runs from it"
+		if err != syscall.EWOULDBLOCK {
+			return false, "it cannot be locked: " + wayOut(full, err)
 		}
-		return false, "its lock cannot be taken: " + err.Error()
-	}
-	if there {
-		if err := removeUnder(stores, id); err != nil {
-			return false, err.Error()
+		if incomingName.MatchString(name) {
+			return false, "in use: a start extracts a store there"
 		}
+		return false, "in use: a pi runs from it"
 	}
-	// Taken away while it is held: a start that waits on it takes the lock of the file the
-	// name leads to next, and finds no store.
-	if stillNamed(fd, name) {
-		if err := stores.Remove(id + ".lock"); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return there, "its lock file " + name + " cannot be removed: " + err.Error()
-		}
+	whileLocked(full)
+	if err := removeLocked(stores, name, fd); err != nil {
+		return false, err.Error()
 	}
-	return there, ""
+	return true, ""
 }
 
-// removeUnder removes one entry of the folder of stores, whose name has a shape this program
-// writes: the guard is the folder it is opened as, and the name's shape, not a path built from
-// what was read. It answers an error unless the entry is gone.
-func removeUnder(stores *os.Root, name string) error {
-	if !incomingName.MatchString(name) && !storeName.MatchString(name) {
-		return fmt.Errorf("%q is no name this program writes", name)
-	}
-	openTreeForRemoval(stores, name)
-	err := stores.RemoveAll(name)
-	if _, left := stores.Lstat(name); !errors.Is(left, fs.ErrNotExist) {
-		if err == nil {
-			err = errors.New("it is still there")
-		}
+// whileLocked is called once `self gc` holds the lock of a folder, before it removes anything:
+// a test puts another folder under the store's name there.
+var whileLocked = func(store string) {}
+
+// removeLocked removes the folder a descriptor holds locked: what it holds, through the folder
+// opened again and held to be the one locked, then its name, which goes with an empty folder
+// alone. It answers an error unless the folder locked is gone.
+func removeLocked(stores *os.Root, name string, fd int) error {
+	tree, err := stores.OpenRoot(name)
+	if err != nil {
 		return err
 	}
-	return nil
+	defer tree.Close()
+	opened, err := tree.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !isHeld(opened, fd) {
+		return errors.New("what stands under its name is no longer the folder that was locked, and is left")
+	}
+	openTreeForRemoval(tree, ".")
+	entries, err := readNames(tree)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := tree.RemoveAll(entry); err != nil {
+			return err
+		}
+	}
+	err = stores.Remove(name)
+	if gone(fd) {
+		return nil
+	}
+	if err == nil {
+		err = errors.New("it is still there")
+	}
+	return err
 }
 
 // openTreeForRemoval gives back the right to write on every folder of a tree a store closed,
-// within the folder of stores.
-func openTreeForRemoval(stores *os.Root, name string) {
-	fs.WalkDir(stores.FS(), name, func(p string, d fs.DirEntry, err error) error {
+// within the folder it is opened through.
+func openTreeForRemoval(root *os.Root, name string) {
+	fs.WalkDir(root.FS(), name, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			stores.Chmod(p, 0o700)
+			root.Chmod(p, 0o700)
 		}
 		return nil
 	})

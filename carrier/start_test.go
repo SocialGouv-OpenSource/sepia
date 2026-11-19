@@ -99,7 +99,7 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 		storeOf(t, storesFolderOf(t, data), m.id)
 		root := rootOf(t, stores)
 		locked(t, stores, 0o600)
-		_, err := ensureStore(m, raw, archiveOpener(goodArchive()), data, root)
+		_, err := holdStore(m, raw, archiveOpener(goodArchive()), data, root)
 		var ending *exitError
 		if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "cannot be used") || strings.Contains(err.Error(), "self gc") {
 			t.Fatalf("answered %v", err)

@@ -24,6 +24,25 @@ package main
 // PI_PACKAGE_DIR leaves too: it makes pi read a package beside the one that runs, and a
 // version report name another pi than the one that is running.
 //
+// What bash takes from its environment and runs leaves as well: pi hands every line to
+// `bash -c`, and the engine judges the words of the line, not code that comes with the
+// environment. bash 5.2 and 5.3 run, around such a line:
+//
+//   - BASH_FUNC_*, the functions bash imports (`BASH_FUNC_<name>%%`): one named as a program
+//     runs in its place, `command_not_found_handle` for a name that is not found.
+//   - PS4, which bash expands before each command it traces: SHELLOPTS of the environment or a
+//     `set -x` of the line turns the trace on.
+//   - BASH_ENV whose value holds a `$`, a backquote or a backslash: bash expands the value
+//     before it reads the file it names, which runs what a substitution holds, and the engine
+//     keeps no file for such a value (started-by-itself.ts), which leaves the file bash reads
+//     one the agent writes unasked. A plain BASH_ENV stays: the engine keeps the file it
+//     names, and its content is the user's configuration, as a bashrc is.
+//
+// and around what an interactive shell that a line starts reads: PS0, PS1, PS2 and
+// PROMPT_COMMAND, and ENV, the file an interactive shell of POSIX reads first, under a value
+// it expands. SHELLOPTS and BASHOPTS stay: the engine reads the options bash starts with, and
+// none of them runs anything by itself.
+//
 // The certificates node trusts and the proxy it takes are data, not code, and a user behind a
 // proxy of their company needs them: NODE_EXTRA_CA_CERTS, NODE_USE_SYSTEM_CA and
 // NODE_USE_ENV_PROXY are kept of their family, and SSL_CERT_FILE and SSL_CERT_DIR belong to
@@ -69,9 +88,21 @@ var keptOfTheirFamily = []string{"NODE_EXTRA_CA_CERTS", "NODE_USE_SYSTEM_CA", "N
 // namesThatLoadCode are the names of no family that make glibc or pi load something else.
 var namesThatLoadCode = []string{"GCONV_PATH", "PI_PACKAGE_DIR"}
 
-// dropped says whether a name leaves the environment.
-func dropped(name string) bool {
+// functionsOfBash is the prefix of the functions bash imports, and namesBashRuns the names of
+// the code bash expands or reads around a line.
+const functionsOfBash = "BASH_FUNC_"
+
+var namesBashRuns = []string{"PS0", "PS1", "PS2", "PS4", "PROMPT_COMMAND", "ENV"}
+
+// dropped says whether a pair leaves the environment.
+func dropped(name, value string) bool {
 	if slices.Contains(decidedByTheCarrier, name) || slices.Contains(namesThatLoadCode, name) {
+		return true
+	}
+	if strings.HasPrefix(name, functionsOfBash) || slices.Contains(namesBashRuns, name) {
+		return true
+	}
+	if name == "BASH_ENV" && strings.ContainsAny(value, "$`\\") {
 		return true
 	}
 	for _, family := range familiesThatLoadCode {
@@ -97,8 +128,8 @@ func environment(data, store string, from []string) []string {
 	env := make([]string, 0, len(from)+5)
 	seen := firstPairs(from)
 	for _, pair := range from {
-		name, _, _ := strings.Cut(pair, "=")
-		if dropped(name) {
+		name, value, _ := strings.Cut(pair, "=")
+		if dropped(name, value) {
 			continue
 		}
 		env = append(env, pair)

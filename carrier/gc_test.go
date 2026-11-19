@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -35,6 +34,20 @@ func storesFolderOf(t *testing.T, data string) string {
 		t.Fatal(err)
 	}
 	return stores
+}
+
+// heldShared holds a store of a test as a start holds its own: the shared lock of its folder.
+func heldShared(t *testing.T, stores, id string) *storeHold {
+	t.Helper()
+	fd, err := openFolder(rootOf(t, stores), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockShared(fd, filepath.Join(stores, id)); err != nil {
+		syscall.Close(fd)
+		t.Fatal(err)
+	}
+	return &storeHold{fd}
 }
 
 const (
@@ -90,16 +103,23 @@ func TestGcRemovesEveryStore(t *testing.T) {
 	data := t.TempDir()
 	stores := storesFolderOf(t, data)
 	storeOf(t, stores, oldStore)
-	storeOf(t, stores, currentStore)
-	storeOf(t, stores, oldIncoming)
-	// The lock of a store that is not there any more.
-	orphan := strings.Repeat("e", 64) + ".lock"
-	if err := os.WriteFile(filepath.Join(stores, orphan), nil, 0o600); err != nil {
+	// A store as a start leaves it: its folders closed to writing.
+	current := storeOf(t, stores, currentStore)
+	if err := os.MkdirAll(filepath.Join(current, "pkg", "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 63 characters: no id, and not an extraction either.
-	notOurs := strings.Repeat("c", 63)
-	storeOf(t, stores, notOurs)
+	if err := os.WriteFile(filepath.Join(current, "pkg", "bin", "pi-store"), nil, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	closeForReading(current)
+	storeOf(t, stores, oldIncoming)
+	// Names this program does not write: 63 characters, which is no id and no extraction
+	// either, and a file named after a store.
+	notOurs := []string{strings.Repeat("c", 63), oldStore + ".lock"}
+	storeOf(t, stores, notOurs[0])
+	if err := os.WriteFile(filepath.Join(stores, notOurs[1]), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	done, err := gc(data)
 	if err != nil {
@@ -108,13 +128,15 @@ func TestGcRemovesEveryStore(t *testing.T) {
 	if len(done.removed) != 3 || len(done.kept) != 0 {
 		t.Fatalf("%d removed: %v; kept %v", len(done.removed), done.removed, done.kept)
 	}
-	for _, gone := range []string{oldStore, currentStore, oldIncoming, oldStore + ".lock", currentStore + ".lock", orphan} {
+	for _, gone := range []string{oldStore, currentStore, oldIncoming} {
 		if there(t, filepath.Join(stores, gone)) {
 			t.Fatalf("%s was not removed", gone)
 		}
 	}
-	if !there(t, filepath.Join(stores, notOurs)) {
-		t.Fatalf("%s was removed", notOurs)
+	for _, name := range notOurs {
+		if !there(t, filepath.Join(stores, name)) {
+			t.Fatalf("%s was removed", name)
+		}
 	}
 }
 
@@ -143,9 +165,7 @@ func TestGcSaysWhatItCouldNotRemove(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(store, "file"), []byte("x"), 0o444); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stores, oldStore+".lock"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cut := storeOf(t, stores, oldIncoming)
 	// A folder of stores nothing may be removed from.
 	if err := os.Chmod(stores, 0o555); err != nil {
 		t.Fatal(err)
@@ -157,10 +177,15 @@ func TestGcSaysWhatItCouldNotRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(done.removed) != 0 {
-		t.Fatalf("gc says it removed %v, and %v is still there: %v", done.removed, store, there(t, store))
+		t.Fatalf("gc says it removed %v, and %v and %v are still there: %v, %v", done.removed, cut, store, there(t, cut), there(t, store))
 	}
-	if len(done.kept) != 1 || done.kept[0].path != store || !strings.Contains(done.kept[0].why, "permission denied") {
+	if len(done.kept) != 2 || done.kept[0].path != cut || done.kept[1].path != store {
 		t.Fatalf("what was not removed is said as %v", done.kept)
+	}
+	for _, left := range done.kept {
+		if !strings.Contains(left.why, "permission denied") {
+			t.Fatalf("what was not removed is said as %v", done.kept)
+		}
 	}
 	if status := self([]string{"gc"}); status != 1 {
 		t.Fatalf("`self gc` ended with %d where a store was not removed", status)
@@ -172,10 +197,7 @@ func TestGcKeepsAStoreAPiRunsFrom(t *testing.T) {
 	stores := storesFolderOf(t, data)
 	store := storeOf(t, stores, currentStore)
 
-	hold, err := holdStore(stores, currentStore)
-	if err != nil {
-		t.Fatal(err)
-	}
+	hold := heldShared(t, stores, currentStore)
 	done, err := gc(data)
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +214,7 @@ func TestGcKeepsAStoreAPiRunsFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if there(t, store) || there(t, lockName(stores, currentStore)) || len(done.removed) != 1 {
+	if there(t, store) || len(done.removed) != 1 {
 		t.Fatalf("the store no pi runs from is still there: %v, %v", done.removed, done.kept)
 	}
 }
@@ -238,30 +260,16 @@ func TestHelperProcessThatStartsFromAStore(t *testing.T) {
 func TestTheLockOfAStoreGoesOnWithPi(t *testing.T) {
 	data := filepath.Join(t.TempDir(), "pi-claw")
 	t.Cleanup(func() { writableAgain(data) })
-	m, _, _ := sleeperStore(t)
+	m, raw, archive := sleeperStore(t)
 	store := storeDir(data, m.id)
-
-	helper := exec.Command(os.Args[0], "-test.run=^TestHelperProcessThatStartsFromAStore$")
-	helper.Env = append(os.Environ(), "CARRIER_HELPER_DATA="+data)
-	helper.Stderr = os.Stderr
-	if err := helper.Start(); err != nil {
+	// The store is there before the start: the start locks it as a store, not as an extraction.
+	_, first, err := prepare(m, raw, archiveOpener(archive), data, time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		helper.Process.Kill()
-		helper.Wait()
-	})
+	first.release()
 	// Once it is the store's program, the lock it holds is the one that went across.
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", helper.Process.Pid)); err == nil && filepath.Base(exe) == "sleep" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the helper did not become the program of its store")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	helper := aStartThatRuns(t, data)
 
 	done, err := gc(data)
 	if err != nil {
@@ -282,45 +290,108 @@ func TestTheLockOfAStoreGoesOnWithPi(t *testing.T) {
 	}
 }
 
-// A lock name that is no file — a pipe put there — is refused, at once.
-func TestALockThatIsNoFileIsRefused(t *testing.T) {
+// What stands under the name of a store and is no folder — a pipe, a file, a link to a folder
+// elsewhere — is refused at once, as a store that does not hold, and nothing is locked or made
+// where a link leads. `self gc` removes it, and leaves what a link leads to.
+func TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused(t *testing.T) {
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
-	t.Cleanup(func() { writableAgain(data) })
-	stores := storesFolderOf(t, data)
-	if err := syscall.Mkfifo(lockName(stores, m.id), 0o600); err != nil {
-		t.Fatal(err)
+	cases := []struct {
+		kind  string
+		plant func(t *testing.T, name string) string
+	}{
+		{"special file (p---------)", func(t *testing.T, name string) string {
+			if err := syscall.Mkfifo(name, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return ""
+		}},
+		{"file", func(t *testing.T, name string) string {
+			if err := os.WriteFile(name, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return ""
+		}},
+		{"link", func(t *testing.T, name string) string {
+			elsewhere := storeOf(t, t.TempDir(), "elsewhere")
+			if err := os.WriteFile(filepath.Join(elsewhere, "the-users"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(elsewhere, name); err != nil {
+				t.Fatal(err)
+			}
+			return elsewhere
+		}},
 	}
-	answered := make(chan error, 1)
-	go func() {
-		_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
-		answered <- err
-	}()
-	select {
-	case err := <-answered:
-		var ending *exitError
-		if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "is no file") {
-			t.Fatalf("a start with a pipe for the lock of its store answered %v", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("a start waits on a pipe put in the place of the lock of its store")
+	for _, one := range cases {
+		t.Run(one.kind, func(t *testing.T) {
+			data := filepath.Join(t.TempDir(), "pi-claw")
+			t.Cleanup(func() { writableAgain(data) })
+			name := filepath.Join(storesFolderOf(t, data), m.id)
+			elsewhere := one.plant(t, name)
+			answered := make(chan error, 1)
+			go func() {
+				_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+				answered <- err
+			}()
+			select {
+			case err := <-answered:
+				var ending *exitError
+				if !errors.As(err, &ending) || ending.code != 65 || !strings.Contains(err.Error(), "the store is a "+one.kind+", not a folder") || !strings.Contains(err.Error(), "pi-claw self gc") {
+					t.Fatalf("a start with a %s under the name of its store answered %v", one.kind, err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("a start waits on a %s under the name of its store", one.kind)
+			}
+			if elsewhere != "" {
+				if !free(elsewhere) {
+					t.Fatal("what the link leads to was left locked")
+				}
+				if entries := entriesIn(t, elsewhere); len(entries) != 1 {
+					t.Fatalf("something was made where the link leads: %v", entries)
+				}
+			}
+			done, err := gc(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if there(t, name) || len(done.removed) != 1 || len(done.kept) != 0 {
+				t.Fatalf("gc of a %s under the name of a store answered %v", one.kind, done)
+			}
+			if elsewhere != "" && !there(t, filepath.Join(elsewhere, "the-users")) {
+				t.Fatal("gc removed what the link leads to")
+			}
+		})
 	}
 }
 
-// A start that waits while `self gc` removes its store takes the lock of the store it then
-// extracts, not the lock file gc took away with the old one.
-func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
-	data := t.TempDir()
-	stores := storesFolderOf(t, data)
-	storeOf(t, stores, currentStore)
+// free says whether nothing holds a folder locked: it can be locked exclusively at once.
+func free(folder string) bool {
+	opened, err := os.Open(folder)
+	if err != nil {
+		return false
+	}
+	defer opened.Close()
+	return syscall.Flock(int(opened.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil
+}
 
-	// gc holds the store's lock while it removes the store.
-	name := lockName(stores, currentStore)
-	fd, err := openLock(name)
+// A start that waits while `self gc` removes its store holds the lock of the store it then
+// extracts, not of the folder gc removed.
+func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
+	m, raw := smallManifest(t)
+	data := filepath.Join(t.TempDir(), "pi-claw")
+	t.Cleanup(func() { writableAgain(data) })
+	store, first, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := flock(fd, syscall.LOCK_EX); err != nil {
+	first.release()
+
+	// gc holds the store's lock while it removes the store.
+	gcHolds, err := os.Open(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := flock(int(gcHolds.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
 	blocked := make(chan bool, 1)
@@ -328,59 +399,63 @@ func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
 	t.Cleanup(func() { waiting = func(string) {} })
 	waited := make(chan *storeHold)
 	go func() {
-		hold, err := holdStore(stores, currentStore)
+		_, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
 		if err != nil {
 			t.Error(err)
 		}
 		waited <- hold
 	}()
-	// The start opened the lock file gc holds, and waits on it.
+	// The start opened the folder gc holds, and waits on it.
 	select {
 	case <-blocked:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the start did not wait on the lock gc holds")
 	}
-	if err := os.Remove(name); err != nil {
+	writableAgain(store)
+	if err := os.RemoveAll(store); err != nil {
 		t.Fatal(err)
 	}
-	syscall.Close(fd)
+	gcHolds.Close()
 	hold := <-waited
 	if hold == nil {
 		t.FailNow()
 	}
 	defer hold.release()
-	// Another gc now finds the lock held.
-	if !there(t, name) {
-		t.Fatal("the start holds a lock no name leads to")
+	// The store is there again, and another gc finds it held.
+	if !there(t, store) {
+		t.Fatal("the start holds a folder no name leads to")
 	}
-	other, err := openLock(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer syscall.Close(other)
-	if err := flock(other, syscall.LOCK_EX|syscall.LOCK_NB); err != syscall.EWOULDBLOCK {
-		t.Fatalf("the lock of the store is free while the start holds one: %v", err)
+	if free(store) {
+		t.Fatal("the lock of the store is free while the start holds one")
 	}
 }
 
-// A link under the name of the lock of a store, to a file that is not there, is refused: the
-// lock is made where it stands, never where a link leads.
-func TestALockThatIsALinkIsRefused(t *testing.T) {
-	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
-	t.Cleanup(func() { writableAgain(data) })
+// A store is removed through the folder gc locked: another folder put under its name once the
+// lock is held — the store of a running pi — is left as it is.
+func TestGcRemovesTheFolderItLockedAndNoOther(t *testing.T) {
+	data := t.TempDir()
 	stores := storesFolderOf(t, data)
-	elsewhere := filepath.Join(t.TempDir(), "made-through-the-link")
-	if err := os.Symlink(elsewhere, lockName(stores, m.id)); err != nil {
+	storeOf(t, stores, currentStore)
+	whileLocked = func(full string) {
+		if err := os.Rename(full, full+".away"); err != nil {
+			t.Error(err)
+		}
+		live := storeOf(t, stores, currentStore)
+		if err := os.WriteFile(filepath.Join(live, "loaded-by-pi"), nil, 0o444); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { whileLocked = func(string) {} })
+
+	done, err := gc(data)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
-	var ending *exitError
-	if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "the lock of the store cannot be taken") {
-		t.Fatalf("a start with a link for the lock of its store answered %v", err)
+	if !there(t, filepath.Join(stores, currentStore, "loaded-by-pi")) {
+		t.Fatalf("gc removed what was put under the name of the store it locked: %v", done.removed)
 	}
-	if there(t, elsewhere) {
-		t.Fatal("a file was made where the link leads")
+	if len(done.removed) != 0 || len(done.kept) != 1 || !strings.Contains(done.kept[0].why, "no longer the folder that was locked") {
+		t.Fatalf("gc answered %v", done)
 	}
 }
 

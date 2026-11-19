@@ -7,20 +7,26 @@ package main
 // folder. The data root itself may be a link: it is where the user keeps their data
 // (`~/.local/share` moved to another disk), and it is followed.
 //
-// A start holds a shared lock (flock) on `<data root>/store/<id>.lock`, beside the store and
-// outside the tree its manifest seals, from before it looks at the store until pi ends: the
-// descriptor is handed to pi across the exec, and to what pi starts. `self gc` takes the lock
-// of each store exclusively without waiting, and keeps a store whose lock is held: pi loads
+// The lock of a store is a lock (flock) on the folder of the store itself, opened through the
+// folder of stores and never through a link: what is renamed or put beside a store leaves it
+// held, and what stands under its name is either the folder that is locked or no store at all.
+// A start takes the lock shared before it verifies the store — a start that extracts the store
+// takes it on the folder of the extraction as soon as it makes it, which the rename into place
+// keeps — and keeps it across the exec in the program the carrier becomes, the lead pi. node starts its own children without it: the
+// lines pi runs and a subagent hold no lock of their own, and the store stays held as long as
+// the lead runs. `self gc` takes the lock of each store exclusively without waiting, keeps a
+// store whose lock is held, and removes the one it locked through that very folder: pi loads
 // code from its store after its start (a new session, a reload, a subagent), and a store
 // removed under it would have that load fail and the session go on without this package.
 
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // exitError is a failure of a start, with the status the carrier ends with.
@@ -93,36 +99,40 @@ func nameOfKind(mode fs.FileMode) string {
 // storeHold is a lock on a store, held as long as its descriptor is open.
 type storeHold struct{ fd int }
 
-func lockName(stores, id string) string { return filepath.Join(stores, id+".lock") }
-
-// openLock opens the lock file of a store, making it if it is not there: a regular file, never
-// reached through a link, opened without waiting on a pipe put under its name.
-func openLock(name string) (int, error) {
-	fd, err := syscall.Open(name, syscall.O_RDONLY|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)
+// openFolder opens the folder of a store, or of an extraction, to lock it, through the folder
+// of stores: a link, a file or a pipe under its name is refused as no folder (ENOTDIR), and
+// nothing waits.
+func openFolder(stores *os.Root, name string) (int, error) {
+	folder, err := stores.Open(".")
 	if err != nil {
 		return -1, err
 	}
-	var held syscall.Stat_t
-	if err := syscall.Fstat(fd, &held); err != nil {
-		syscall.Close(fd)
-		return -1, err
-	}
-	if held.Mode&syscall.S_IFMT != syscall.S_IFREG {
-		syscall.Close(fd)
-		return -1, fmt.Errorf("%s is no file", name)
-	}
-	return fd, nil
+	defer folder.Close()
+	return syscall.Openat(int(folder.Fd()), name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
 }
 
-// stillNamed says whether the name still leads to the file the descriptor holds: `self gc`
-// takes the lock file away with the store, and a lock taken on a file no name leads to any
-// more is a lock nobody else takes.
-func stillNamed(fd int, name string) bool {
-	var held, named syscall.Stat_t
-	if syscall.Fstat(fd, &held) != nil || syscall.Lstat(name, &named) != nil {
+// isHeld says whether an entry looked at is the folder a descriptor holds.
+func isHeld(info fs.FileInfo, fd int) bool {
+	var held syscall.Stat_t
+	if syscall.Fstat(fd, &held) != nil {
 		return false
 	}
+	named := info.Sys().(*syscall.Stat_t)
 	return held.Dev == named.Dev && held.Ino == named.Ino
+}
+
+// stillNamed says whether the name of a store still leads to the folder a descriptor holds:
+// `self gc` removes the folder it locked, and a lock on a folder no name leads to any more is
+// a lock nobody else takes.
+func stillNamed(stores *os.Root, id string, fd int) bool {
+	info, err := stores.Lstat(id)
+	return err == nil && isHeld(info, fd)
+}
+
+// gone says whether the folder a descriptor holds has no name left.
+func gone(fd int) bool {
+	var held syscall.Stat_t
+	return syscall.Fstat(fd, &held) == nil && held.Nlink == 0
 }
 
 func flock(fd, how int) error {
@@ -134,39 +144,107 @@ func flock(fd, how int) error {
 	}
 }
 
-// timesTheLockIsTaken bounds how often a start takes the lock of its store again because the
-// lock file it held was taken away: once per removal by `self gc`.
-const timesTheLockIsTaken = 100
+// timesTheStoreIsLocked bounds how often a start looks for its store again because the folder
+// it locked was removed or replaced meanwhile: once per removal by `self gc`.
+const timesTheStoreIsLocked = 100
 
-// holdStore takes the shared lock of a store. While `self gc` removes the store, it waits, and
-// says so: the store is then extracted again.
-func holdStore(stores, id string) (*storeHold, error) {
-	name := lockName(stores, id)
-	for range timesTheLockIsTaken {
-		fd, err := openLock(name)
-		if err != nil {
-			return nil, fmt.Errorf("the lock of the store cannot be taken: %w", err)
+// lockWaits bounds how long a start waits for the lock of its store while another process
+// holds it exclusively: `self gc` holds it while it removes the store, which takes seconds.
+// lockPolls is how often the start asks again.
+var lockWaits = time.Minute
+
+const lockPolls = 50 * time.Millisecond
+
+// holdStore takes the shared lock of the store, and extracts the store first when it is not
+// there. It answers once the lock is held on the folder the name of the store leads to.
+func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, stores *os.Root) (*storeHold, error) {
+	store := storeDir(data, m.id)
+	for range timesTheStoreIsLocked {
+		fd, err := openFolder(stores, m.id)
+		switch {
+		case errors.Is(err, syscall.ENOENT):
+			extracted, err := extractStore(m, raw, payload, stores)
+			if err != nil {
+				return nil, err
+			}
+			if extracted == nil {
+				continue
+			}
+			fd = extracted.fd
+		case errors.Is(err, syscall.ENOTDIR):
+			// A link, a file or a pipe under the name of the store, unless it changed since.
+			if info, look := stores.Lstat(m.id); look == nil && !info.IsDir() {
+				return nil, refusal(store, []problem{{store, "the store is a " + kindOf(info.Mode()) + ", not a folder"}})
+			}
+			continue
+		case err != nil:
+			// A folder of stores that cannot be looked into is a data root that cannot be used.
+			if _, look := stores.Lstat(m.id); look != nil && !errors.Is(look, fs.ErrNotExist) {
+				return nil, unusable(data, look)
+			}
+			return nil, failed(78, "the store "+store+" cannot be opened to be locked: "+wayOut(store, err))
 		}
-		err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
-		if err == syscall.EWOULDBLOCK {
-			waiting(filepath.Join(stores, id))
-			err = flock(fd, syscall.LOCK_SH)
-		}
-		if err != nil {
+		if err := lockShared(fd, store); err != nil {
 			syscall.Close(fd)
-			return nil, fmt.Errorf("the lock of the store cannot be taken: %s: %w", name, err)
+			return nil, err
 		}
-		if stillNamed(fd, name) {
+		// The folder an extraction locked comes here held, and goes through the same look.
+		if stillNamed(stores, m.id, fd) {
 			return &storeHold{fd}, nil
 		}
 		syscall.Close(fd)
 	}
-	return nil, fmt.Errorf("the lock of the store cannot be taken: %s was taken away %d times while it was being taken", name, timesTheLockIsTaken)
+	return nil, failed(75, fmt.Sprintf("the store %s was removed or replaced %d times while it was being locked; pi is not started", store, timesTheStoreIsLocked))
 }
 
-// waiting says that a start waits for the removal of its store to end.
+// extractStore extracts the store, which is not there, and answers it held. It answers no
+// hold when another start put the same store there first, whole: that one is locked as any.
+func extractStore(m *Manifest, raw []byte, payload func() (io.Reader, error), stores *os.Root) (*storeHold, error) {
+	archive, err := payload()
+	if err != nil {
+		return nil, failed(70, "the embedded payload cannot be opened: "+err.Error())
+	}
+	held, err := extract(m, raw, archive, stores)
+	switch {
+	case errors.Is(err, errLostRace):
+		return nil, nil
+	case err != nil:
+		return nil, failed(74, "the store could not be extracted: "+err.Error())
+	}
+	return held, nil
+}
+
+// lockShared takes the shared lock of the folder of a store. While another process holds it
+// exclusively, the start says that it waits, and waits `lockWaits` at most.
+func lockShared(fd int, store string) error {
+	err := flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
+	if err == syscall.EWOULDBLOCK {
+		waiting(store)
+		for deadline := time.Now().Add(lockWaits); err == syscall.EWOULDBLOCK && time.Now().Before(deadline); {
+			time.Sleep(lockPolls)
+			err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
+		}
+		if err == syscall.EWOULDBLOCK {
+			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `pi-claw self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; pi is not started", store, lockWaits))
+		}
+	}
+	if err != nil {
+		return failed(78, "the store "+store+" cannot be locked: "+wayOut(store, err))
+	}
+	return nil
+}
+
+// waiting says that a start waits for the lock of its store.
 var waiting = func(store string) {
-	fmt.Fprintf(os.Stderr, "pi-claw: waiting while %s is removed\n", store)
+	fmt.Fprintf(os.Stderr, "pi-claw: another process holds %s locked (`pi-claw self gc` does while it removes it): waiting for it, %s at most\n", store, lockWaits)
+}
+
+// wayOut says why the folder of a store cannot be locked, and how to get past it.
+func wayOut(store string, err error) string {
+	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		return fmt.Sprintf("%v. `chmod u+rx %s` gives the folder back the rights its lock takes, and `pi-claw self gc` then removes it", err, store)
+	}
+	return fmt.Sprintf("%v. XDG_DATA_HOME can name a data root elsewhere", err)
 }
 
 // keepAcrossExec lets the descriptor of the lock go on into the program the carrier becomes.
