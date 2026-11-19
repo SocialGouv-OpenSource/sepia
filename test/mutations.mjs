@@ -474,6 +474,27 @@ export const mutations = [
 		runner: "go",
 	},
 	{
+		name: "the carrier is built with cgo, and links the loader of the machine it is built on",
+		file: "Taskfile.yml",
+		find: `      - env CGO_ENABLED=0 go build -C carrier `,
+		replace: `      - go build -C carrier `,
+		expect: "builds the carrier with cgo off, then refuses one that names a program interpreter",
+	},
+	{
+		name: "a carrier that names a program interpreter is not refused",
+		file: "Taskfile.yml",
+		find: `      - node scripts/elf.mjs static {{.CARRIER}}\n`,
+		replace: ``,
+		expect: "builds the carrier with cgo off, then refuses one that names a program interpreter",
+	},
+	{
+		name: "the program interpreter is looked for under another kind of header",
+		file: "scripts/elf.mjs",
+		find: `const PT_INTERP = 3;`,
+		replace: `const PT_INTERP = 4;`,
+		expect: "is named for a program built to be handed to the dynamic loader",
+	},
+	{
 		name: "a mutation of the carrier's Go is planted without its test seen green first",
 		file: "scripts/mutate.mjs",
 		find: `const before = new Set(selected.map((mutation) =>`,

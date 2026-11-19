@@ -159,7 +159,10 @@ tasks:
     deps: [payload]
     cmds:
       - mkdir -p {{.STANDALONE_DIR}}
-      - go build -C carrier -tags pi_claw_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
+      # cgo off: archive/tar links the C library otherwise (os/user), and the binary would start
+      # only where the loader of the machine it was built on stands (nix's, under devbox).
+      - env CGO_ENABLED=0 go build -C carrier -tags pi_claw_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
+      - node scripts/elf.mjs static {{.CARRIER}}
 
   check:standalone:
     desc: Everything `check` runs, with the standalone binary as the pi under test, where the pi this checkout pins cannot be started - the binary is verified only after this (long, and it builds the payload)
