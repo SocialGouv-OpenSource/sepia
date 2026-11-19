@@ -2460,6 +2460,17 @@ What the runs outside the sandbox found, and what changed because of it:
   every record passed over, the `agent_end` of a long run included, which it never reads. Only a
   kind it reads is reported, beside the result, the status left as it is.
 
+Verified on `c4a9479`, step 5 and the shared reader of records (`39cc3e9`), with nothing else on
+the machine: `task check:standalone` green in 2 h 32 min under `env -i`: types, 1992 unit tests,
+the 48 tests of the guarantee suite and its 14 families in full, none broken (150 lines of
+`options`, 30 of `pairs`, 9 of `denied`, 6 of `git` and 12 of `started` timed out; the 12 of
+`started` are the `tail -f`, `tail -F`, `tail --follow` and `rev src` lines that never end), 243
+sessions through the binary and 9 skipped; the store `9233ef55…`, 99 transforms; no run started
+a pi by its name. `task egress` through the binary: no connection attempt at the interactive start
+nor at the bare RPC start. Before the gate, on the same sources but the page's text for a 127: the
+197 mutations of the changed files, all killed, none planted or stale (2648). Not run on this
+tree: a full mutation pass, `task test:real`, a review of step 5.
+
 Known and still open:
 - A thread re-enters the carrier by the path the server was given at its start; the identity of
   that file is compared at each new thread, and nothing pins it between that look and the start.
