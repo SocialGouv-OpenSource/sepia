@@ -34,8 +34,8 @@ la même chose sans ouvrir de shell) et met le dossier `bin/` du dépôt en têt
 `task doctor` affiche la version de pi, l'état du serveur Playwright et les forfaits connectés.
 Lance ensuite `pi` dans le dossier d'un projet.
 
-ripgrep et fd, que les outils `grep` et `find` de pi lancent, sont ceux de devbox tant que ton
-dossier d'agent n'en contient pas : pi prend d'abord `~/.pi/agent/bin/rg` et
+ripgrep et fd, que les outils `grep` et `find` de pi lancent, sont ceux de devbox (avec le
+dépôt ; le binaire autonome lance les siens) tant que ton dossier d'agent n'en contient pas : pi prend d'abord `~/.pi/agent/bin/rg` et
 `~/.pi/agent/bin/fd` s'ils existent (pi les y télécharge quand il n'en trouve aucun dans le
 `PATH`), et seulement ensuite ceux du `PATH`.
 
@@ -146,7 +146,8 @@ Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) pass
 | `bypass` | plus aucune question ; seules les règles `deny` restent |
 
 Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode": "auto"` dans
-`~/.pi/agent/claw/permissions.json`.
+`~/.pi/agent/claw/permissions.json` (avec le binaire autonome :
+`<data root>/agent/claw/permissions.json`).
 
 Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
 que celui où tu l'as laissée, même avec `--permission-mode`, et même reprise depuis une
@@ -1096,7 +1097,8 @@ non : pour un projet qui se nomme lui-même comme paquet ou comme extension, son
 le `package.json` d'un dossier d'extensions ; ce que nomme le manifeste d'un dossier passé à
 `-e`. Y écrire est demandé dans tous les modes sauf `bypass`.
 
-`/permissions rules` liste les règles en vigueur.
+`/permissions rules` liste les règles en vigueur, chacune sous son origine : livrées avec
+pi-claw (le binaire autonome), ton fichier, le projet, intégrées, pour cette session.
 
 Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
 dans la liste des options sûres de cette commande ; à la moindre option inconnue, elle te
@@ -1452,7 +1454,7 @@ le mode de permission de la session ; ses questions s'affichent chez toi, préfi
 | `plan` | plan d'implémentation, lecture seule |
 | `general` | exécute une tranche de travail, tous les outils |
 | `review` | revue adversariale, sans édition |
-| `browser` | pilote le navigateur Playwright pour vérifier une page ou un parcours |
+| `browser` | pilote le navigateur Playwright pour vérifier une page ou un parcours (avec le dépôt seulement : le binaire autonome ne le porte pas) |
 
 `/agents` liste les types et les agents en cours. Pour en définir un, ou remplacer un type
 fourni, crée `~/.pi/agent/agents/<nom>.md` :
@@ -1551,7 +1553,7 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
   ou 40 000 si elle en contient moins (ni plus que `maxChars`), et jamais si cette adresse
   dépasse 300 caractères ; les autres restent tels que la page les écrit, et la ligne `Source:`
   donne l'adresse à laquelle ils se rapportent.
-- Playwright est connecté d'origine. Ses outils sont chargés à la demande par `tool_search`.
+- Playwright est connecté d'origine avec le dépôt (le binaire autonome ne porte pas son serveur). Ses outils sont chargés à la demande par `tool_search`.
   Les outils d'observation (instantané, capture, console, réseau) sont autorisés ; naviguer,
   cliquer et saisir suivent le mode. Parmi les subagents, seul `browser` démarre le navigateur.
 - `/explore <question>` répartit une question entre plusieurs agents `explore`.
@@ -1673,20 +1675,51 @@ Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/a
 ni modifié, et il faut donc s'y connecter une fois de plus. `PI_CODING_AGENT_DIR` en désigne
 toujours un autre, comme pour pi.
 
+Le binaire n'écrit pas les réglages de pi-claw dans ce dossier, comme le fait `task apply` : il
+les lit dans son store, à chaque démarrage. Les règles `deny` et `ask` livrées
+(`config/permissions.json`) s'appliquent sous ton propre fichier
+(`<data root>/agent/claw/permissions.json`) et sous celui du projet, quel que soit le dossier
+d'agent ; comme les règles intégrées, elles ne se retirent pas, et une règle `allow` ne les
+lève pas. Les règles `allow` livrées ne sont pas reprises. Si le fichier livré ne peut pas être
+lu, la session passe en verrouillage, en nommant le fichier et `pi-claw self verify`. Les
+instructions de pi-claw (`config/AGENTS.md`) sont données à chaque processus pi de la version
+qui tourne, sous-agents compris, sauf avec `--no-context-files` (`-nc`) ; tes propres règles de
+travail vont dans `<data root>/agent/AGENTS.md`. `settings.json` et `keybindings.json` sont créés
+dans le dossier d'agent du binaire s'ils n'y sont pas, jamais fusionnés, et jamais dans un
+dossier que `PI_CODING_AGENT_DIR` désigne. Le binaire ne porte ni l'agent `browser` ni le
+serveur MCP de Playwright.
+
+L'environnement que le binaire donne à pi perd des familles entières de variables : `LD_*`,
+`NODE_*` (sauf `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` et `NODE_USE_ENV_PROXY`), `OPENSSL_*`,
+`JITI_*`, avec `GCONV_PATH` et `PI_PACKAGE_DIR`. Les lignes de shell de l'agent les perdent
+aussi : une variable dont elles ont besoin se pose dans le préfixe de shell de pi
+(`shellCommandPrefix`). Le PATH commence par le dossier des programmes du store : les outils
+`grep` et `find` de pi lancent le ripgrep et le fd du binaire, sauf si `<data root>/agent/bin`
+en contient un.
+
 | Mot | Effet |
 |---|---|
 | *(rien)*, `--pi=embedded` | le pi du payload |
 | `--pi=system` | le premier `pi` du PATH, une fois vérifié : le programme est interrogé, et une autre version que celle sur laquelle le binaire a été certifié est refusée en nommant les deux |
 | `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
-| `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, le retirer |
+| `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
 
 `PI_CLAW_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
 démarre hors ligne, comme le reste de pi-claw.
 
+Un dossier de données qui est un lien est suivi (si tu as déplacé `~/.local/share`) ; un
+dossier `store` qui est un lien est refusé, et un dossier de données inutilisable est dit tel
+(statut 78). Un module du store ne charge rien hors du store : un nom qu'il ne porte pas est
+refusé comme absent, même si un `node_modules` au-dessus du store ou un dossier global de node le
+contient. Une source de pi-claw modifiée dans le store pendant une session arrête le processus
+au rechargement suivant (statut 127), au lieu de laisser la session continuer sans ses
+contrôles.
+
 Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
-vérification et le chargement (le démarrage suivant refuse), et rien n'a été essayé hors de
-Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
+vérification et le chargement, y compris celui d'un sous-agent lancé plus tard dans la session,
+qui ne repasse pas par la vérification (le démarrage suivant du binaire refuse) ; et rien n'a été
+essayé hors de Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
 qui lance toutes les suites du dépôt avec le binaire comme pi sous test, là où le pi épinglé du
 dépôt ne peut pas démarrer : les sessions passent par le binaire, tandis que les tests unitaires
 et ceux de la garantie jugent le moteur du dépôt. Les programmes du pi épinglé y sont remplacés

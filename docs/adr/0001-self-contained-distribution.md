@@ -92,7 +92,8 @@ What shapes the options:
   pi takes them from `<agent directory>/bin` before the PATH when that folder holds them, and
   downloads them there when the PATH holds none: devbox's are the ones a session runs as long
   as its agent directory holds neither. The tests name an agent directory of their own before
-  pi loads.
+  pi loads. In the binary, the store's copies stand first on the PATH the carrier hands pi
+  (unless `<agent directory>/bin` holds one, pi's own order).
 - **C1.** A thin web UI written here: a `node:http` server and a page (the conversation, the
   composer, the list of threads, the dialogs), one `pi --mode rpc` child per thread, held to
   the same proof as a subagent. It listens on the loopback alone, with a token for each launch
@@ -118,9 +119,11 @@ Before the payload is built (part B), a throwaway spike shows:
 - a forged entry of jiti's cache and of Node's compile cache is ignored, with the caches
   turned off (`JITI_FS_CACHE`, `NODE_DISABLE_COMPILE_CACHE`) or kept inside the store;
 - the environment handed to Node holds nothing that loads code before pi (`NODE_OPTIONS`,
-  `NODE_PATH`, `NODE_COMPILE_CACHE`, the variables jiti reads);
-- the manifest of the store says what a link of the npm tree is, and a start refuses an
-  entry that is extra, missing, changed or a link it does not list;
+  `NODE_PATH`, `NODE_COMPILE_CACHE`, the variables jiti reads; after the review of step 4, whole
+  families: `LD_*`, `NODE_*` but three that load no code, `OPENSSL_*`, `JITI_*`, `GCONV_PATH`);
+- the manifest of the store says what each entry is, and a start refuses an entry that is
+  extra, missing or changed (after the review of step 4 the payload holds no link at all, and
+  a manifest that lists one is refused);
 - the deny rule on the store costs nothing on the lines of `test/everyday-lines.test.ts`;
 - the rule on pi's credentials covers every form the carrier accepts
   (`pi-claw --pi=system auth …`).
@@ -152,10 +155,20 @@ repository for a manifest.
 - Credentials entered for the binary live in its own agent directory: one more login.
 - The repository owns a GUI and its local security surface. Its first version has no file
   pane, no terminal and no diff view.
-- Locked decision 4 keeps its meaning; its wording says that the `AGENTS.md` link targets the
-  store in the standalone form.
+- Locked decision 4 keeps its meaning for the checkout. The binary writes no `AGENTS.md` link
+  and merges nothing (the review of step 4: a merge into the agent directory raced pi's own
+  writers and doubled the package): when the package runs from a store, the permissions
+  extension reads the store's shipped `deny` and `ask` rules as a layer under the user's (its
+  `allow` rules, mode and classifier are not taken, and a shipped rule cannot be removed, as a
+  built-in one cannot), `config/AGENTS.md` of the running version is put first in the context
+  files of every pi process, and the carrier creates `settings.json` and `keybindings.json` in
+  its own agent directory where they are absent, never merged.
+- A module of the store resolves nothing outside it: `bin/pi-store` holds node's resolutions and
+  jiti's to the store. A data root that is a link is followed; a `store` folder that is a link
+  is refused; `self gc` keeps a store a pi runs from.
 - A stated limit: a process of the same user, outside the checks, can alter the store between
-  a verification and a load; the next start refuses.
+  a verification and a load, a subagent's load later in the session included; the next start
+  refuses.
 - Not covered: macOS, Windows, arm64, musl; a signature beside the checksums if the file
   leaves this machine.
 

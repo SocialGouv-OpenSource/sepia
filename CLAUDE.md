@@ -55,7 +55,9 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
 | `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
-| `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold stopping pi, then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
+| `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold ending the process (127), every resolution a module of the store asks for held to the store (node's resolve hook, in every worker too, and jiti's own resolver), then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
+| `carrier/`, `scripts/elf.mjs`, `test/static-carrier.test.ts` | the carrier of the standalone binary (Go, standard library, built static: `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names a program interpreter); `hold.go` the folder of stores and the lock a start holds on its store, `defaults.go` the comfort files it creates when absent |
+| `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
 | `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
@@ -148,7 +150,7 @@ Not verified:
 1. Extensions are written here. No third-party pi package: extensions run inside pi, next to the credentials.
 2. Nothing under `~/.claude` is read or reused. pi's instructions are `config/AGENTS.md`.
 3. Claude is used through `/login anthropic` only. pi bills that as extra usage, per token. No `claude -p` delegation.
-4. `task apply` merges: it adds what is missing and never overwrites. Only `AGENTS.md` is a symlink.
+4. `task apply` merges: it adds what is missing and never overwrites. Only `AGENTS.md` is a symlink. This is the checkout's form: the standalone binary writes none of it and reads its shipped rules and instructions from its store (part B, step 4, the review).
 5. The default permission mode is `default`. Auto mode is the user's opt-in, since its classifier is untested against a real model.
 6. Subagents are `pi --mode rpc` children, not print-mode one-shots: RPC is what carries their dialogs to the user and lets messages reach them mid-run.
 7. An agent definition may tighten the caller's permission mode, never loosen it.
@@ -2160,16 +2162,21 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
 - **`carrier/` is the program**: Go 1.26, standard library only. It extracts the store once
   under `<data root>/store/<id>` (`${XDG_DATA_HOME:-$HOME/.local/share}/pi-claw`), verifies it
   in full at every start, and execs node on the store's launcher. The spike's conditions are
-  here: the environment is REPLACED and never appended (`NODE_OPTIONS`, `NODE_PATH`,
-  `NODE_COMPILE_CACHE`, `NODE_REPL_EXTERNAL_MODULE`, `PI_PACKAGE_DIR` and every `JITI_*` leave
-  it; `JITI_FS_CACHE=0` and `NODE_DISABLE_COMPILE_CACHE=1` are written once); its own words are
+  here: the environment is REPLACED and never appended (whole families leave it: `LD_*`,
+  `NODE_*` but `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` and `NODE_USE_ENV_PROXY`, `OPENSSL_*`,
+  `JITI_*`, with `GCONV_PATH` and `PI_PACKAGE_DIR`; `JITI_FS_CACHE=0` and
+  `NODE_DISABLE_COMPILE_CACHE=1` are written once, and the PATH is `<store>/bin` in front of the
+  caller's, so that pi's grep and find run the store's rg and fd); its own words are
   a grammar and not a prefix of the first argument (`--pi=embedded|system|system-untested`,
   `--`, `self`), and `test/carrier-name.test.ts` holds that grammar against
   `extensions/shared/carrier.ts`; `--pi=system` asks the program what it is before handing it
   the package (`--version`, one number of three parts) and refuses another version than the one
   the gate certified, naming both — `--pi=system-untested` runs it for that start and says what
-  is not held; a cut extraction is cleaned (`cleanCut`, an hour old) and `self gc` removes every
-  store; the store's refusals print their modes in octal.
+  is not held; a cut extraction is cleaned (`cleanCut`, an hour without a change of its status)
+  and `self gc` removes every store no pi runs from (a start holds a shared lock on
+  `<data root>/store/<id>.lock` across the exec), names what it kept and ends with 1 then; the
+  folder of stores is opened once and is no link; the store's refusals print their modes in
+  octal.
 - **Nothing is synced file by file.** The first start took 2 min 10 s: 18 665 `fsync`. A store
   is verified in full before pi runs, so what a crash tears is refused there rather than run,
   and the syncs bought nothing. Measured after, on `19aef7f4…`: a start that verifies the store
@@ -2191,12 +2198,13 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   starts node on `pkg/bin/pi-store`, which reads `pkg/bin/transforms.json` (a file of the store,
   sealed by the manifest), replaces `createJiti` on the jiti that pi's package resolves — pi's
   bundle takes `require("jiti").createJiti` at its first call — so that every jiti pi makes has
-  its file cache off whatever the environment says and a transform that answers from the table,
+  its file cache off whatever the environment and the loader say and a transform that answers
+  from the table,
   then runs `bin/pi` in the same process; `process.argv[1]` stays the launcher, so a subagent
   comes through it again. A key is the sha256 of the source and every option jiti hands a
   transform but the file name; a value is jiti's own transform made without a file name, which
   keeps `import.meta.url` right wherever the store is. A source of the package the table does
-  not hold stops pi (pi exits at a start whose extension did not load); a file of another
+  not hold ends the process with status 127, at a start and at a reload alike; a file of another
   package, the store's dependencies included, is compiled by jiti as before. The build starts the
   tree's pi once with the launcher told to record what the loader asks for (71 requests, one shape
   of options), makes the table from every source of the package in every shape asked for, refuses
@@ -2209,9 +2217,9 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   on four highs: the cache reopened for `--pi=system`, a subagent starting past the purge, a purge
   that could delete through a mount, a purge racing jiti's reads; and proposed jiti's `transform`
   option. A pi that stops taking `createJiti` from `jiti` at call time makes the build fail: its
-  run records nothing, and a table of nothing is refused. Sixteen mutations of the launcher, of
-  the table and of the launcher the carrier names (`test/pi-store.test.ts`, which reads
-  `carrier/environment.go`) are killed.
+  run records nothing, and a table of nothing is refused. The 35 mutations that name
+  `test/pi-store.test.ts` (28 of the launcher, of the table and of the launcher the carrier
+  names) are killed.
 - **The gate extracts the store before any suite starts the binary** (a `--version` of it, the first
   command of `check:standalone`). The sessions alone, run through the gate on a store not yet
   extracted, had the egress session extract it under strace and miss its 6 s (8.2 s); on the
@@ -2286,6 +2294,82 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   store's launcher and its table were killed on this tree's sources, before the gate. Not run
   on this tree: `task egress -- --online` through the binary, `task test:real`, the comparers,
   a review of this step.
+
+## Self-contained, part B, step 4: its review (2026-11-19)
+
+Four reviewers on the frozen tree of `32e828f` (`.scratch/rva-step4/`): the gate and these docs
+by Codex (gpt-6-sol, to its end); the carrier, the payload and the store's launcher first by
+Codex (gpt-6-astra), whose three runs OpenAI's cybersecurity filter cut (their logged proofs
+kept), then by Opus subagents, the user's choice. Then a review of the plan for the defaults by
+Codex (gpt-6-sol), and four lots written apart by Opus subagents in work trees of their own,
+applied one by one here (`.scratch/rva-step4/lots/`, the verdicts in `disposition.md`). Five
+highs on the product, each replayed here before anything was changed:
+
+- **A fresh binary ran without the defaults the package ships** (6 built-in deny rules, against
+  22 after `task apply`; no instructions). The merge at the first start of each version, the
+  user's first choice, was refuted by the plan review on seven highs (two roots from a directory
+  `task apply` configured, writes racing pi's and the extension's, one stamp for versions used in
+  turn, one link for two versions running at once, Playwright's allows without its server, a
+  directory the user selects). The user's second choice is a read-only layer: when the package
+  runs from a store (its root ends in `<64 hex>/pkg`, read off `import.meta.url`, held to the
+  carrier's Go), the permissions extension reads the store's shipped deny and ask rules under the
+  user's and the project's, at every start and reload, a layer that cannot be read locking the
+  session down; `config/AGENTS.md` of the running version is put first in the context files of
+  every pi process; the carrier creates `settings.json` and `keybindings.json` in its own agent
+  directory where absent, never merged. Nothing of it is written in a checkout.
+- **A module of the store loaded code from outside it.** node looks for a name the store does not
+  hold (ws's `bufferutil`, `kerberos`, `zod/v3`…) in every `node_modules` above the store and in
+  its global folders, which nothing verifies and which the agent may write: the reviewed binary
+  loaded a planted `bufferutil` from seven such places on a request to a Google model.
+  `bin/pi-store` holds every resolution whose asker is a module of the store to the store:
+  node's resolve hook, in every worker through a preload, and jiti's own resolver, which node's
+  hooks never see.
+- **A reload ran without the permission checks** after `self gc` or a source changed in the
+  store: pi drops an extension it cannot load at a reload and goes on. A table miss ends the
+  process (127), and gc keeps a store a pi runs from.
+- **`pi-claw -- auth print-api-key`** escaped the rule on pi's credentials: the extension's
+  reader of the carrier's words kept the `--` the carrier ends its words at. It is now the
+  carrier's loop, held against `carrier/grammar.go` built and run on every line of up to four of
+  its words.
+- **The binary was not static**: built under devbox it named nix's loader and started nowhere
+  else. `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names an interpreter.
+
+And mediums and lows: what reaches node (`LD_*`, `OPENSSL_CONF` ran code in it), the store's rg
+and fd never run, gc claiming a removal that failed, a `store` folder that is a link, nested
+`node_modules` copied whole beside the placed slots, the browser agent carried without its
+server (no longer carried), a build trusting a run of pi that failed or a record-mode table,
+links, an archive held to the manifest by size, the mutation runner taking a Go test that was
+red before for a kill, and four sentences of these docs. What it taught:
+
+- **A reviewer's environment is a place secrets leak from.** A probe of the carrier's reviewer ran
+  `pi-claw -- auth print-api-key` with the environment of its shell and printed a real key; the
+  network, said off in the brief, was on for Claude subagents. Every brief now has each process
+  that runs pi or the binary start under `env -i` with named variables and `unshare -rn` (with
+  `ip link set lo up` where the tests use local servers), and no `auth` command.
+- **A check that holds the words of a program to a list holds the list, not the program**: the
+  test of the carrier's words compared constants and passed while the two readers disagreed on
+  `--`. Held against the program built and run, it was red at once.
+- **A verified store is what the start verifies, not what the process loads**: a resolution that
+  leaves the store, a reload that drops an extension, a gc under a live session, a loader that
+  reads the environment all reached code no verification saw.
+- **What a design writes is a surface**: the merge into the agent directory, reviewed as a plan
+  before any code, would have raced pi's own writers and doubled the package. The layer that
+  writes nothing answered the same need.
+- **An agent cut by a content filter is not a reviewer that found nothing**: three Codex runs
+  were cut early, and their logged proofs were findings all the same.
+
+Known and still open:
+- Two fallbacks of pi, named in full, lead into the store beside `pkg` (pi-tui's native addon,
+  photon's wasm): tried only when the package's own copy fails to load.
+- gc removes an extraction in progress (that start then fails with 74); the lock is held by every
+  process pi starts, so a background job keeps a store in use; `<store>/node` run by hand takes no
+  lock; `self verify` and `self path` do not refuse a `store` link.
+- The data root of the gate lies under the checkout, whose `node_modules` is an ancestor of the
+  store: what held a module of the store to it there before this round was not looked at in full
+  sessions.
+- `NODE_TLS_REJECT_UNAUTHORIZED` leaves the environment with its family (a CA is given with
+  `NODE_EXTRA_CA_CERTS`); `GCONV_PATH` leaves it from glibc's documentation, with no probe.
+- The GUI of decision C1 is being written beside this (`gui/`), not yet in the payload.
 
 ## Pitfalls paid for
 
@@ -2513,6 +2597,23 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
 - jiti's transform writes the path of the source into its output where the source reads `import.meta.url`; made without a file name, it reads `__filename` at run time instead.
 - pi's npm bin is its esbuild bundle: its loader hands extensions the bundle's own modules (`virtualModules`), and takes `require("jiti").createJiti` the first time it loads one. A `.js` entry of ES modules that jiti imports goes to node's own `import()`, out of those virtual modules: pi's unbundled `dist` is then loaded a second time.
 - pi ends a start with status 1 when one of its extensions did not load.
+
+- node's `module.registerHooks` holds the thread it is called in: a worker gets none unless it is
+  started with them (`--import`). `Module.globalPaths` is a copy for show: emptying it changes
+  nothing node looks in. jiti 2.7 resolves with its own copy of mlly's resolver, over the file
+  system, which node's hooks never see.
+- pi keeps the factories of its extensions across an RPC `new_session`; `ctx.reload()` imports
+  them again, and drops one that fails to load and goes on.
+- `unshare -rn` leaves the loopback down and maps the caller to root: tests that use servers of
+  their own run under `ip link set lo up`, then `unshare --map-user=<uid> --map-group=<gid>`.
+- `go build` asks git about the repository it finds above the folder (version stamp): a `.git`
+  left in /tmp breaks a probe built there, and `-buildvcs=false` is the cure; go wants `-C`
+  before every other flag.
+- `spawnSync` returns at its timeout with `ETIMEDOUT` and status 0 when a grandchild holds the
+  output of a child that ended well: the error is read before the status.
+- OpenAI's cybersecurity filter ends a Codex review whose probes delete, escape or bypass
+  ("flagged for possible cybersecurity risk"): rephrasing a prompt to get past it is getting past
+  a control, and is not done.
 
 ## Working on it
 
