@@ -474,6 +474,27 @@ export const mutations = [
 		runner: "go",
 	},
 	{
+		name: "the end of the carrier's words is handed to pi as a word of its own",
+		file: "extensions/shared/carrier.ts",
+		find: `	if (args[at] === END_OF_ITS_OWN) return { pi: args.slice(at + 1) };\n`,
+		replace: ``,
+		expect: "are read as carrier/grammar.go reads them, on every line of up to four of its words",
+	},
+	{
+		name: "pi's credential command behind the end of the carrier's words is no credential command",
+		file: "extensions/shared/carrier.ts",
+		find: `	if (args[at] === END_OF_ITS_OWN) return { pi: args.slice(at + 1) };\n`,
+		replace: `	if (args[at] === END_OF_ITS_OWN) return { pi: args.slice(at) };\n`,
+		expect: "is refused in bypass by the rule on pi's own, for each form the carrier accepts",
+	},
+	{
+		name: "only the first word that selects a pi is the carrier's",
+		file: "extensions/shared/carrier.ts",
+		find: `	while (at < args.length && SELECTS_A_PI.test(args[at])) at++;`,
+		replace: `	if (at < args.length && SELECTS_A_PI.test(args[at])) at++;`,
+		expect: "are taken off what it hands pi: the word that selects a pi, as its first argument alone",
+	},
+	{
 		name: "the carrier is built with cgo, and links the loader of the machine it is built on",
 		file: "Taskfile.yml",
 		find: `      - env CGO_ENABLED=0 go build -C carrier `,

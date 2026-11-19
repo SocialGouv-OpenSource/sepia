@@ -4,13 +4,65 @@
  * user's. With the real extension loaded: the rules are the ones a session has.
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { describe, it } from "node:test";
 import { CARRIER_OWN_COMMAND, carrierCommand } from "../extensions/shared/carrier.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const AUTH = /Denied by rule bash\(pi auth:\*\)/;
 const SELF = /Denied by rule bash\(pi-claw self:\*\)/;
+
+/** A program that hands every line it is given, as JSON on its input, to the carrier's own `parseArguments`, and prints what it decided. */
+const GRAMMAR_DRIVER = `package main
+
+import (
+	"encoding/json"
+	"os"
+)
+
+type decided struct {
+	Refused bool     \`json:"refused"\`
+	Own     bool     \`json:"own"\`
+	Rest    []string \`json:"rest"\`
+}
+
+func main() {
+	var lines [][]string
+	if err := json.NewDecoder(os.Stdin).Decode(&lines); err != nil {
+		panic(err)
+	}
+	out := make([]decided, 0, len(lines))
+	for _, line := range lines {
+		chosen, err := parseArguments(line)
+		if err != nil {
+			out = append(out, decided{Refused: true})
+			continue
+		}
+		rest := chosen.Rest
+		if rest == nil {
+			rest = []string{}
+		}
+		out = append(out, decided{Own: chosen.Own, Rest: rest})
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
+		panic(err)
+	}
+}
+`;
+
+/** Every line of at most `most` words drawn from `words`. */
+function linesOf(words: readonly string[], most: number): string[][] {
+	const lines: string[][] = [[]];
+	let last: string[][] = [[]];
+	for (let length = 1; length <= most; length++) {
+		last = last.flatMap((line) => words.map((word) => [...line, word]));
+		lines.push(...last);
+	}
+	return lines;
+}
 
 describe("the carrier's own words", () => {
 	it("are taken off what it hands pi: the word that selects a pi, as its first argument alone", () => {
@@ -22,11 +74,40 @@ describe("the carrier's own words", () => {
 		assert.deepEqual(carrierCommand(["--pi=system", "self", "apply"]), { own: ["self", "apply"] });
 		// Further on, the word is pi's: pi is handed it, and `self` behind another word is a message.
 		assert.deepEqual(carrierCommand(["-p", "--pi=system", "auth"]), { pi: ["-p", "--pi=system", "auth"] });
-		assert.deepEqual(carrierCommand(["--pi=system", "--pi=embedded", "auth"]), { pi: ["--pi=embedded", "auth"] });
 		assert.deepEqual(carrierCommand(["-p", "self"]), { pi: ["-p", "self"] });
-		// The word alone selects nothing, and the carrier refuses it: what follows is read as
-		// what pi would be handed, which is the reading a rule needs.
+		// `--` ends the carrier's words, behind the word that selects a pi too: what follows is
+		// pi's, its own command included.
+		assert.deepEqual(carrierCommand(["--", "auth", "print-api-key"]), { pi: ["auth", "print-api-key"] });
+		assert.deepEqual(carrierCommand(["--pi=system", "--", "auth"]), { pi: ["auth"] });
+		assert.deepEqual(carrierCommand(["--", "self", "gc"]), { pi: ["self", "gc"] });
+		assert.deepEqual(carrierCommand(["--", "--", "auth"]), { pi: ["--", "auth"] });
+		// The word alone, a value the carrier does not know and a pi chosen twice are refused
+		// there: what follows is read as what pi would be handed, which is the reading a rule needs.
 		assert.deepEqual(carrierCommand(["--pi", "auth"]), { pi: ["auth"] });
+		assert.deepEqual(carrierCommand(["--pi=system", "--pi=embedded", "auth"]), { pi: ["auth"] });
+	});
+
+	it("are read as carrier/grammar.go reads them, on every line of up to four of its words", () => {
+		// The carrier's own parseArguments, built from its source in a module of the test's own.
+		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-grammar-"));
+		writeFileSync(path.join(folder, "go.mod"), "module grammar\n\ngo 1.22\n");
+		copyFileSync(new URL("../carrier/grammar.go", import.meta.url), path.join(folder, "grammar.go"));
+		writeFileSync(path.join(folder, "main.go"), GRAMMAR_DRIVER);
+		const words = ["--", "self", "--pi", "--pi=", "--pi=system", "--pi=embedded", "--pi=system-untested", "--pi=other", "auth", "-p", ""];
+		const lines = linesOf(words, 4);
+		const run = spawnSync("go", ["run", "."], { cwd: folder, input: JSON.stringify(lines), encoding: "utf8", maxBuffer: 256 << 20 });
+		assert.equal(run.status, 0, run.stderr);
+		const decided = JSON.parse(run.stdout) as { refused: boolean; own: boolean; rest: string[] }[];
+		assert.equal(decided.length, lines.length);
+		let judged = 0;
+		for (const [index, line] of lines.entries()) {
+			const carrier = decided[index];
+			// A line the carrier refuses runs nothing: any reading of it holds.
+			if (carrier.refused) continue;
+			judged++;
+			assert.deepEqual(carrierCommand(line), carrier.own ? { own: [CARRIER_OWN_COMMAND, ...carrier.rest] } : { pi: carrier.rest }, JSON.stringify(line));
+		}
+		assert.ok(judged > 1000, `${judged} lines the carrier runs`);
 	});
 
 	it("are the words the carrier itself reads: the same list on both sides", () => {
@@ -62,6 +143,9 @@ describe("pi's credential command, reached through the carrier", () => {
 		"pi-claw --pi=system auth print-api-key --provider zai",
 		"pi-claw --pi=embedded auth print-api-key --provider zai",
 		"pi-claw --pi=system-untested auth print-api-key --provider zai",
+		"pi-claw -- auth print-api-key --provider zai",
+		"pi-claw --pi=system -- auth print-api-key --provider zai",
+		"pi-claw --pi=embedded -- auth status",
 		"~/.local/bin/pi-claw auth print-api-key",
 		"/usr/local/bin/pi-claw --pi=system auth print-api-key",
 		"./pi-claw auth print-api-key",
