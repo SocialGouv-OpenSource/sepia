@@ -2370,7 +2370,24 @@ Known and still open:
   sessions.
 - `NODE_TLS_REJECT_UNAUTHORIZED` leaves the environment with its family (a CA is given with
   `NODE_EXTRA_CA_CERTS`); `GCONV_PATH` leaves it from glibc's documentation, with no probe.
-- The GUI of decision C1 is being written beside this (`gui/`), not yet in the payload.
+- The GUI of decision C1 is in the repository (`gui/`), not yet in the payload nor behind
+  `pi-claw self gui`.
+
+Verified on `5d368cd`, the round's fixes with the GUI: `task check:standalone` green in 1 h 54 min
+under `env -i` (the variables named: PATH, HOME, USER, LOGNAME, SHELL, LANG, TERM), the payload and
+the static binary built again first (store `ddb628c2…`, 18 567 entries; 72 transforms asked by pi,
+34 in the table). Types; the carrier's Go tests; the 1909 unit tests; the 48 tests of the guarantee
+suite; every family in full, none broken (421 744 lines of `options`, 81 118 of `pairs`, 239 670 of
+`denied`, 178 337 of git, 20 956 of `keys`, 15 701 of `started`, 7 050 calls of pi's own file
+tools, and the smaller ones): 150 lines of `options` and 30 of `pairs` timed out (`tail -f` and its
+spellings), 9 of git (the filter of Git LFS), and the 12 of `started` that never end; then the 225
+sessions through the binary, 219 passed and 6 skipped (the 4 above, the checkout-only session of the
+shipped defaults, the GUI's child without this package). The decoy's journal stayed empty; nothing
+was written under `~/.local/share`. After it, `task egress` through that binary: no connection
+attempt at either start. The gate of `e1ce174` before it was red on 7 GUI sessions only, the tests
+proving a child against the checkout's package where the binary's child loads its store's
+(`packageUnderTest`, `5d368cd`). Not run on this tree: `task test:real`, `task egress -- --online`
+through the binary, the comparers, a re-review of the round's fixes.
 
 ## Pitfalls paid for
 
