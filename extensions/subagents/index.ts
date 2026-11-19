@@ -44,6 +44,7 @@ import {
 } from "../shared/env.ts";
 import { stricterMode } from "../shared/modes.ts";
 import { ask, notify } from "../shared/dialogs.ts";
+import { MAX_RECORD } from "../shared/record-reader.ts";
 import { countsAgents, enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
@@ -70,6 +71,13 @@ const MAX_TASKS = 12;
 const MAX_LIVE_AGENTS = 12;
 /** Messages from other agents that may start a turn here; later ones wait for the user. */
 const MAX_INBOUND_MESSAGES = 60;
+/** What a record of each kind the runner reads held, said when one was passed over. */
+const SKIPPED_MEANS: Record<string, string> = {
+	message_end: "the result above may lack that message",
+	response: "the command it answered failed",
+	extension_ui_request: "the question it asked was cancelled",
+	agent_settled: "the end of the agent's turn was not seen",
+};
 const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 /** Tools every subagent keeps, whatever its definition lists. */
 const TEAM_TOOLS = ["send_message", "list_agents", "todo"];
@@ -97,6 +105,12 @@ interface AgentRun {
 	model?: string;
 	output: string;
 	error?: string;
+	/**
+	 * Records of the agent's that passed the bound of a record during its turn: said to the
+	 * calling model in English (`notes`) and on the terminal in French (`skipNotice`, the last).
+	 */
+	notes: string[];
+	skipNotice?: string;
 	usage: UsageTotals;
 	/** Recent tool calls, for display. */
 	activity: string[];
@@ -380,7 +394,7 @@ export default function (pi: ExtensionAPI) {
 	function notifyCaller(agent: LiveAgent): void {
 		const { run } = agent;
 		// Shown as well as sent to the model: what the agent wrote must not act on the terminal.
-		const body = printable(run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)");
+		const body = printable(withNotes(run, run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)"));
 		pi.sendMessage(
 			{
 				customType: "claw-agent-result",
@@ -432,6 +446,7 @@ export default function (pi: ExtensionAPI) {
 			output: "",
 			usage: emptyUsage(),
 			activity: [],
+			notes: [],
 		};
 		const fail = (error: string): AgentRun => ({ ...run, status: "failed", error });
 
@@ -520,6 +535,8 @@ export default function (pi: ExtensionAPI) {
 					if (run.status !== "running") {
 						// A background agent started another turn, for example on a message.
 						run.status = "running";
+						run.notes = [];
+						run.skipNotice = undefined;
 						recordMember(agent, "running");
 					}
 					run.usage.turns++;
@@ -537,6 +554,15 @@ export default function (pi: ExtensionAPI) {
 					}
 					run.activity = run.activity.slice(-8);
 					run.error = message.stopReason === "error" || message.stopReason === "aborted" ? (message.errorMessage ?? message.stopReason) : undefined;
+					onProgress(run);
+				},
+				onRecordSkipped: ({ type, length }) => {
+					const kind = typeof type === "string" ? type : "unknown";
+					// What was lost goes with the result to the calling model; the status stays the run's.
+					run.notes.push(`A ${kind} record of the agent's (${length} characters) passed the ${MAX_RECORD}-character limit of a record and was skipped: ${SKIPPED_MEANS[kind] ?? "what it held is missing"}.`);
+					run.skipNotice = `L’agent ${printable(run.name)} a écrit un enregistrement ${printable(kind)} de ${length} caractères, au-delà de la limite de ${MAX_RECORD} : il a été ignoré.`;
+					if (latestCtx?.hasUI) notify(latestCtx, run.skipNotice, "warning");
+					else console.error(`pi-claw subagents: ${run.skipNotice}`);
 					onProgress(run);
 				},
 				onUiRequest: (request) => relayDialog(run.name, request),
@@ -633,12 +659,17 @@ export default function (pi: ExtensionAPI) {
 		return run;
 	}
 
+	/** A run's result with what of the agent's records was skipped, said after it. */
+	function withNotes(run: AgentRun, text: string): string {
+		return run.notes.length ? `${text}\n\n${run.notes.join("\n")}` : text;
+	}
+
 	function formatRunForModel(run: AgentRun): string {
 		if (run.status === "running") {
 			return `Agent "${run.name}" (${run.agent}) is running in the background. Its result will arrive as a message. Reach it with send_message, end it with stop_agent.`;
 		}
-		if (run.status === "completed") return run.output || "(no output)";
-		return `Agent "${run.name}" ${run.status}: ${run.error ?? "no details"}${run.output ? `\n\nLast output:\n${run.output}` : ""}`;
+		if (run.status === "completed") return withNotes(run, run.output || "(no output)");
+		return withNotes(run, `Agent "${run.name}" ${run.status}: ${run.error ?? "no details"}${run.output ? `\n\nLast output:\n${run.output}` : ""}`);
 	}
 
 	function registerAgentTool(definitions: AgentDefinition[]): void {
@@ -677,6 +708,7 @@ export default function (pi: ExtensionAPI) {
 					output: "",
 					usage: emptyUsage(),
 					activity: [],
+					notes: [],
 				}));
 				const report = () => {
 					const done = runs.filter((run) => run.status !== "running").length;
@@ -740,6 +772,7 @@ export default function (pi: ExtensionAPI) {
 					// Everything below is the agent's own text: its error output, the arguments of
 					// its tool calls, its answer. None of it reaches the terminal as written.
 					if (run.error) container.addChild(new Text(theme.fg("error", `  ${printable(run.error)}`), 0, 0));
+					if (run.skipNotice) container.addChild(new Text(theme.fg("warning", `  ${printable(run.skipNotice)}`), 0, 0));
 					const activity = expanded ? run.activity : run.activity.slice(-3);
 					for (const entry of activity) container.addChild(new Text(theme.fg("muted", `  → ${printable(entry)}`), 0, 0));
 					if (expanded && run.output) {

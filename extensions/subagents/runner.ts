@@ -9,9 +9,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import type { Message } from "@earendil-works/pi-ai";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { readJsonFile } from "../permissions/json-file.ts";
+import { leadingFields, MAX_RECORD, RecordReader, type SkippedRecord } from "../shared/record-reader.ts";
 
 export interface AgentExit {
 	code: number | null;
@@ -27,6 +29,8 @@ export interface AgentProcessOptions {
 	command?: string;
 	/** Every protocol record the child writes, before it is interpreted. */
 	onRecord?(record: { type?: string; [key: string]: unknown }): void;
+	/** A record above the reader's bound, reported to the calling session. */
+	onRecordSkipped?(record: { type?: unknown; id?: unknown; method?: unknown; length: number }): void;
 	/** A finished user, assistant or tool-result message of the child's conversation. */
 	onMessage(message: Message): void;
 	/** A dialog the child wants answered. Resolve with undefined for requests that need no answer. */
@@ -37,6 +41,10 @@ export interface AgentProcessOptions {
 }
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+/** The kinds of record `handleLine` interprets: one of them passed over is reported. */
+export const READ_RECORDS: ReadonlySet<string> = new Set(["response", "extension_ui_request", "message_end", "agent_settled"]);
+/** What is kept of a child's error output: its caller shows the last 2000 characters. */
+const STDERR_TAIL = 2000;
 
 /** A slash command a pi process registered, and the file that registered it. */
 export interface RegisteredCommand {
@@ -241,11 +249,11 @@ interface PendingRequest {
 export class AgentProcess {
 	private readonly options: AgentProcessOptions;
 	private process: ChildProcess | undefined;
-	private buffer = "";
 	private requestCount = 0;
 	private readonly pending = new Map<string, PendingRequest>();
 	private exit: AgentExit | undefined;
 	private readonly exitWaiters: (() => void)[] = [];
+	private readonly stderrDecoder = new StringDecoder("utf8");
 	stderr = "";
 
 	constructor(options: AgentProcessOptions) {
@@ -273,9 +281,10 @@ export class AgentProcess {
 			return;
 		}
 		this.process = child;
-		child.stdout?.on("data", (chunk: Buffer) => this.read(chunk.toString("utf8")));
+		const reader = new RecordReader((line) => this.handleLine(line), (record) => this.passOver(record));
+		child.stdout?.on("data", (chunk: Buffer) => reader.write(chunk));
 		child.stderr?.on("data", (chunk: Buffer) => {
-			this.stderr += chunk.toString("utf8");
+			this.appendStderr(this.stderrDecoder.write(chunk));
 		});
 		// A child that died makes later writes fail; the exit handler reports it.
 		child.stdin?.on("error", () => {});
@@ -285,22 +294,38 @@ export class AgentProcess {
 			this.finish({ code: null, signal: null, error: missing ? new Error(`"${invocation.command}" was not found on PATH (${this.options.env?.PATH ?? process.env.PATH ?? ""})`) : error });
 		});
 		child.on("close", (code, signal) => {
-			if (this.buffer.trim()) this.handleLine(this.buffer);
-			this.buffer = "";
+			reader.end();
+			this.appendStderr(this.stderrDecoder.end());
 			this.finish({ code, signal });
 		});
 	}
 
-	/** Split the stream on LF only: other Unicode line separators are legal inside JSON strings. */
-	private read(text: string): void {
-		this.buffer += text;
-		const lines = this.buffer.split("\n");
-		this.buffer = lines.pop() ?? "";
-		for (const line of lines) this.handleLine(line);
+	/** The tail of the error output, never starting inside a surrogate pair. */
+	private appendStderr(text: string): void {
+		const tail = (this.stderr + text).slice(-STDERR_TAIL);
+		const first = tail.charCodeAt(0);
+		this.stderr = first >= 0xdc00 && first <= 0xdfff ? tail.slice(1) : tail;
 	}
 
-	private handleLine(rawLine: string): void {
-		const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+	private passOver(skipped: SkippedRecord): void {
+		const { type, id, method } = leadingFields(skipped.head);
+		if (type === "response" && typeof id === "string") {
+			const waiter = this.pending.get(id);
+			if (waiter) {
+				this.pending.delete(id);
+				waiter.reject(new Error(`RPC response exceeds the ${MAX_RECORD}-character record limit (${skipped.length} characters); it was skipped`));
+			}
+		} else if (type === "extension_ui_request" && typeof id === "string" && DIALOG_METHODS.has(String(method))) {
+			this.write({ type: "extension_ui_response", id, cancelled: true });
+		}
+		// A record of a kind this reader never interprets (pi's `agent_end`, which carries every
+		// message of a run, an update) loses nothing when it is passed over.
+		if (typeof type === "string" && !READ_RECORDS.has(type)) return;
+		if (this.options.onRecordSkipped) this.options.onRecordSkipped({ type, id, method, length: skipped.length });
+		else console.error(`pi-claw subagents: a record of ${skipped.length} characters passed the ${MAX_RECORD}-character limit and was skipped.`);
+	}
+
+	private handleLine(line: string): void {
 		if (!line.trim()) return;
 		let record: { type?: string; id?: string; [key: string]: unknown };
 		try {

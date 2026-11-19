@@ -1240,8 +1240,8 @@
 	{
 		"name": "what a background agent wrote reaches the screen as written",
 		"file": "extensions/subagents/index.ts",
-		"find": "\t\tconst body = printable(run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\");",
-		"replace": "\t\tconst body = run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\";",
+		"find": "\t\tconst body = printable(withNotes(run, run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\"));",
+		"replace": "\t\tconst body = withNotes(run, run.status === \"failed\" ? `It failed: ${run.error ?? \"no details\"}\\n\\n${run.output}` : run.output || \"(no output)\");",
 		"expect": "has its control characters spelled out in the result of a background agent",
 		"tests": [
 			"test/e2e/review.e2e.ts"

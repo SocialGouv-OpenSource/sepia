@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -87,6 +88,21 @@ describe("a subagent", () => {
 		assert.equal(run.toolResults[0].isError, false);
 		assert.match(run.toolResults[0].text, /### good \(explore\) — completed/);
 		assert.match(run.toolResults[0].text, /failed: Unknown agent "nope"/);
+	});
+
+	it("completes a long run whose agent_end passes the bound of a record, with its answer and no note", async () => {
+		// A hundred reads of 49 KB of random text: pi's agent_end, which carries every message of
+		// the run, is longer than MAX_RECORD, and the runner never reads it.
+		const lines = randomBytes(36_000).toString("base64").match(/.{1,76}/g) ?? [];
+		const reads = Array.from({ length: 100 }, () => bash("cat big.txt"));
+		const run = await runSession({
+			files: { "big.txt": `${lines.join("\n")}\n` },
+			script: { lead: [agent({ agent: "explore", task: "read big.txt", name: "reader" }), say("lead done")], reader: [...reads, say("read it all")] },
+		});
+		assert.equal(run.toolResults.length, 1);
+		assert.equal(run.toolResults[0].isError, false);
+		assert.equal(run.toolResults[0].text, "read it all");
+		assert.equal(run.assistantTexts.at(-1), "lead done");
 	});
 
 	it("cannot be addressed once it has ended", async () => {
