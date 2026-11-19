@@ -2488,7 +2488,18 @@ run again on the merged tree before its commit (`e145781`, `f69944c`). What it t
   the loaded package was a shell command, and an agent in auto, judged by the scripted classifier,
   started it, read its address and answered its thread's question itself. A word that reaches
   `gui/server.ts`, `bin/pi-store` or `bin/pi` of a folder whose `package.json` names pi-claw
-  (`LAUNCHERS_OF_THIS_PACKAGE`) is a start of another agent.
+  (`LAUNCHERS_OF_THIS_PACKAGE`) is a start of another agent. The bounded round after it found the
+  same impact in two forms the fix missed, and the user chose to fix them before the merge
+  (`2e82104`): a bare word behind a program that runs another is followed from the directory of
+  the line (an interpreter's script behind a wrapper was never marked), and a find whose command
+  starts what it finds (`{}` where a program or a script stands) starts a launcher where a
+  starting point is one, its folder or the package's folder.
+- **The one reader read by name what it had looked at by name**: the size came from `stat` and the
+  text from a second open, so a file of /proc (empty by its size, endless) was read whole and a
+  pipe swapped in between waited for good; a project whose `package.json` linked to
+  `/proc/self/pagemap` made pi run out of memory in plan mode. `readRegularBytes` reads from the
+  descriptor it checked, at most the limit and one byte; the git directory's files and a team's
+  messages, read by name until then, go through it.
 - **A turn is what was written since the last report**: a background agent's later turn reported
   the turn before, and its note was lost. pi writes `agent_start` at every loop of a run, so
   nothing is cleared there; the first thing of a turn that adds to the report clears it.
@@ -2507,9 +2518,13 @@ Known and still open:
   one between the start's verification and a request is served (the limit of step 4).
 - A launcher of this package is not recognised when the binary or the package bears another name
   (`claw-copy self gui`), when a variable names it, when the same line makes the checkout it
-  starts, when only the PATH finds its name (`pi-store`), or behind an interpreter the engine does
-  not know written alone (`tsx gui/server.ts`). The cost: `npx prettier`, `npx eslint`, `npx tsc`,
-  `node --check` or `bash -n` on a launcher is a question in auto (6 of the 1366 lines measured).
+  starts, when only the PATH finds its name (`pi-store`), behind an interpreter the engine does
+  not know written alone (`tsx gui/server.ts`), or found by a find that starts above the package.
+  The cost, in a pi-claw checkout: `npx prettier`, `npx eslint`, `npx tsc`, `node --check` or
+  `bash -n` on a launcher, and a find that runs a program on what it finds from the root, `gui` or
+  `bin` (`-exec node --check {} \;`, `-exec node --test {} +`), are a question in auto.
+- A team's message is read whole, with no bound on its size (only the race of a pipe swapped in is
+  closed); a bound would need `sendMessage` to refuse long messages too.
 - The GUI server runs on the store's Node with no hold on its resolutions: its graph is static and
   checked at the build; a dynamic import added later would need the store's hold as a preload.
 - A process a child left behind that writes without a pause keeps the thread or the run reading;
@@ -2771,6 +2786,9 @@ Known and still open:
   nothing of the lock.
 - node's `fetch` sends the host of the address whatever `Host` header it is given: a test that forges a Host sends it by `http.request`.
 - A program that asks whether node runs it (`process.argv[1]` against `import.meta.url`) compares the two by `realpathSync`: node keeps a link in the first and follows it in the second.
+- A `statSync` then a `readFileSync` by name reads whatever stands there at the open: a pipe swapped in waits for a writer for good, and a file of /proc says its size is 0 and has no end. Read from the descriptor that was checked (`readRegularBytes`).
+- `/proc/self/pagemap` refuses (EINVAL) a read whose count is not a multiple of 8. Opening a pipe, even with `O_NONBLOCK`, lets a writer blocked in `open` go on: a reader looks by name before it opens; such a writer's `/proc/<pid>/wchan` reads `wait_for_partner`.
+- A mutation can plant a reader without an import through `process.getBuiltinModule("node:fs")`.
 - Inside `unshare --map-user` a process keeps its capabilities over its own files: a file it made with mode 000 is read there, and the tests of what cannot be read fail. The unit suite runs as the gate runs it, `env -i … devbox run -- task test`; outside devbox the host's bash alone is on the PATH, and the tests that compare both bash say "no /bin/bash on this machine".
 
 ## Working on it
@@ -2863,3 +2881,4 @@ Known and still open:
 - Where an `ln` makes its links is `linkPlaces` of `engine.ts`, nowhere else: a spelling added there gets its line in `test/link-entries.test.ts`, which runs it with the installed `ln`.
 - Which folders are above the files of a rule is `isAboveRule` of `rules.ts`, and which folders a pattern reads is `belowBeginnings`, nowhere else: a change to either runs `test/above-rule.test.ts`, which holds each shape of pattern against both bash, and its cost is measured on a folder that only shares a name with the rule (`src/agent` under the rule on `agent/auth.json`) and with the named paths `index.ts` writes (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`).
 - A file of this package that starts pi joins `LAUNCHERS_OF_THIS_PACKAGE` (`engine.ts`); a program that asks whether node runs it gets its line in `test/entry-points.test.ts`; a command of the carrier's own joins `ownCommands` (`carrier/main.go`).
+- The one reader of a file has no exception: `git-repository.ts` and `team.ts` read through `readRegularBytes` too, and `test/named-code.test.ts` allows no other opener.

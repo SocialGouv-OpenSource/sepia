@@ -226,8 +226,10 @@ pas lui parler.
   command -v pi`), où tout mot compte. Les lanceurs de pi-claw lui-même comptent aussi, où
   que soit leur dossier pourvu que son `package.json` porte le nom `pi-claw` : `node
   gui/server.ts` (l'interface, qui lance un pi par fil et répond à ses questions pour qui
-  tient son adresse), `bin/pi-store`, `bin/pi`, nommés en entier, derrière un autre
-  programme ou par un lien.
+  tient son adresse), `bin/pi-store`, `bin/pi`, nommés en entier, par un lien, ou derrière
+  un programme qui en lance un autre, nom nu compris (`cd gui && nohup node server.ts`, `cd
+  gui && npx tsx server.ts`), et ce qu'un `find` trouve et lance quand un point de départ est
+  un lanceur, son dossier ou celui du paquet (`find gui -name server.ts -exec node {} \;`).
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
   (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), et tout ce que cette configuration
@@ -1254,10 +1256,13 @@ un processus :
   derrière `env` ou `find -exec`, il est reconnu). Un lanceur de pi-claw n'est pas reconnu
   quand le binaire ou le paquet porte un autre nom (`claw-copy self gui`), quand une
   variable le nomme, quand la même ligne fait le checkout qu'elle lance, quand seul le PATH
-  trouve son nom (`pi-store`), ni derrière un interpréteur que le moteur ne connaît pas
-  écrit seul (`tsx gui/server.ts`). En retour, `npx prettier`, `npx eslint` ou `npx tsc` sur
-  un de ces fichiers, `node --check gui/server.ts` et `bash -n bin/pi-store` te sont posés
-  en `auto` ;
+  trouve son nom (`pi-store`), derrière un interpréteur que le moteur ne connaît pas écrit
+  seul (`tsx gui/server.ts`), ni dans ce qu'un `find` parti d'un dossier au-dessus du paquet
+  trouve. En retour, dans un checkout de pi-claw, `npx prettier`, `npx eslint` ou `npx tsc`
+  sur un de ces fichiers (`cd gui && npx prettier --check server.ts` compris), `node --check
+  gui/server.ts`, `bash -n bin/pi-store` et un `find` qui lance un programme sur ce qu'il
+  trouve depuis la racine, `gui` ou `bin` (`-exec node --check {} \;`, `-exec bash -n {}`,
+  `-exec node --test {} +`) te sont posés en `auto` ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre
