@@ -4,8 +4,19 @@ void (async () => {
 	// is a syntax error, and the shell stops there with nothing run.
 	//
 	// The launcher of a store of the standalone binary: what the carrier starts node on, once the
-	// store is verified. It hands pi's extension loader the transforms the store carries, then runs
-	// `bin/pi` beside it, in this very process.
+	// store is verified. It holds what a module of the store resolves to the store, hands pi's
+	// extension loader the transforms the store carries, then runs `bin/pi` beside it, in this
+	// very process.
+	//
+	// A name the store does not hold (an optional dependency, `bufferutil` of ws, `kerberos`) is
+	// looked for by node in every `node_modules` above the store and in its global folders, which
+	// are places the agent writes: a module of the store that found one there would run code
+	// nobody verified. So a resolution asked by a module of the store, of a name or of a relative
+	// path, that ends outside the store is refused as not found, which an optional load takes for
+	// the name being absent. A path or a file URL written in full is the asking module's own
+	// choice: pi names the extensions it loads so. A module outside the store (an extension of the
+	// user's own) resolves as node and jiti do. The rule holds for node's require and import
+	// (`registerHooks`), in every worker a module starts, and for jiti's own resolver.
 	//
 	// pi loads every extension through jiti, which compiles TypeScript with babel at each start:
 	// the carrier keeps jiti's file cache off, since a file of that cache is code pi loads that
@@ -15,10 +26,12 @@ void (async () => {
 	// source and every option jiti hands a transform but the file name. The `createJiti` that pi's
 	// package resolves is replaced, before pi's loader takes it, by one that gives each jiti it
 	// makes a transform that answers from the table. A file of this package the table does not
-	// hold is an error, never compiled in its place: the table was made for this very store. A
-	// file of another package (the user's own extensions) is compiled by jiti as before.
+	// hold ends the process, never compiled in its place: the table was made for this very store,
+	// and pi, which takes a load that fails at a reload for an extension that did not load, would
+	// go on without the permission checks. A file of another package (the user's own extensions)
+	// is compiled by jiti as before.
 	//
-	// Every jiti made that way has its file cache off, whatever the environment says.
+	// Every jiti made that way has its file cache off, whatever the environment and the loader say.
 	//
 	// The table may instead name where to record (`recordTo`): the build of the store runs pi once
 	// that way, and every request for a file of this package is written there, one line each, with
@@ -30,8 +43,8 @@ void (async () => {
 	const { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } = await import("node:fs");
 	const path = await import("node:path");
 	const { createHash } = await import("node:crypto");
-	const { createRequire } = await import("node:module");
-	const { pathToFileURL } = await import("node:url");
+	const { builtinModules, createRequire } = await import("node:module");
+	const { fileURLToPath, pathToFileURL } = await import("node:url");
 
 	const stop = (reason) => {
 		process.stderr.write(`pi-claw: ${reason}\n`);
@@ -41,6 +54,59 @@ void (async () => {
 
 	const here = realpathSync(process.argv[1]);
 	const root = path.dirname(path.dirname(here));
+	const held = holdResolutionsToTheStore(root, String(holdResolutionsToTheStore));
+
+	/**
+	 * Holds what a module of the store at `root` resolves to the store, through node's hooks, in
+	 * this thread and in every worker started from it: a worker starts with this very function as
+	 * a preload (`source`, its text), its hooks being its own. It reads nothing but its arguments.
+	 */
+	function holdResolutionsToTheStore(root, source) {
+		const { registerHooks } = process.getBuiltinModule("node:module");
+		const path = process.getBuiltinModule("node:path");
+		const { fileURLToPath } = process.getBuiltinModule("node:url");
+		const threads = process.getBuiltinModule("node:worker_threads");
+		const shown = (text) => JSON.stringify(text);
+		const inside = (file) => file === root || file.startsWith(`${root}${path.sep}`);
+		// A source of this package: in the store, and not in the folder of its dependencies.
+		const own = (file) => inside(file) && !file.startsWith(`${path.join(root, "node_modules")}${path.sep}`);
+		const named = (specifier) => path.isAbsolute(specifier) || specifier.startsWith("file:");
+		// What a refused resolution is: not found, unless a source of this package asked for it,
+		// which ends the process (a load of this package that fails is a session without its checks).
+		const refused = (specifier, parent, file, imported) => {
+			const reason = `${shown(parent)} asks for ${shown(specifier)}, which leads out of the store, to ${shown(file)}`;
+			if (own(parent)) {
+				process.stderr.write(`pi-claw: ${reason}: this package needs what its store does not hold.\n`);
+				process.exit(127);
+			}
+			return Object.assign(new Error(`Cannot find module ${shown(specifier)}: ${reason}, and a module of the store loads only what the store holds.`), { code: imported ? "ERR_MODULE_NOT_FOUND" : "MODULE_NOT_FOUND" });
+		};
+		registerHooks({
+			resolve(specifier, context, nextResolve) {
+				const resolved = nextResolve(specifier, context);
+				if (context.parentURL?.startsWith("file:") && resolved.url?.startsWith("file:") && !named(specifier)) {
+					const parent = fileURLToPath(context.parentURL);
+					const file = fileURLToPath(resolved.url);
+					if (inside(parent) && !inside(file)) throw refused(specifier, parent, file, !context.conditions?.includes("require"));
+				}
+				return resolved;
+			},
+		});
+		// A worker's hooks are its own: each worker starts with this function before its module.
+		// The Worker a module imports by name is this one: the ESM face of a builtin takes its
+		// exports when it is first imported, and nothing imports this one before this function
+		// runs, in the process as in a worker.
+		const preload = `data:text/javascript,${encodeURIComponent(`(${source})(${shown(root)}, ${shown(source)});`)}`;
+		const Started = threads.Worker;
+		threads.Worker = class Worker extends Started {
+			constructor(filename, options) {
+				const execArgv = options?.execArgv ?? process.execArgv;
+				super(filename, { ...options, execArgv: execArgv.includes(preload) ? execArgv : [...execArgv, "--import", preload] });
+			}
+		};
+		return { inside, own, named, refused };
+	}
+
 	const tableFile = path.join(path.dirname(here), "transforms.json");
 	let table;
 	try {
@@ -70,8 +136,81 @@ void (async () => {
 		const { source, filename, ...options } = request;
 		return `${createHash("sha256").update(source).digest("hex")} ${canonical(options)}`;
 	};
-	// A file of this package: below its root, and not in the folder of its dependencies.
-	const own = (file) => typeof file === "string" && file.startsWith(`${root}${path.sep}`) && !file.startsWith(`${path.join(root, "node_modules")}${path.sep}`);
+	const own = (file) => typeof file === "string" && held.own(file);
+
+	/**
+	 * jiti resolves what a module it runs asks for with a resolver of its own (mlly's, over the
+	 * file system), which node's hooks never see. A jiti given to a module of the store checks a
+	 * name where jiti would load it, before jiti loads it, and what jiti resolves for it. A path in
+	 * full passes, and what jiti loads without resolving: a builtin, a module the loader hands its
+	 * extensions (`virtualModules`), which a resolution of the same name still is not.
+	 */
+	const heldJiti = (jiti, parent) => {
+		const virtual = jiti.options?.virtualModules;
+		const resolves = (specifier) => typeof specifier === "string" && !held.named(specifier);
+		const loads = (specifier) => resolves(specifier) && !specifier.startsWith("node:") && !specifier.startsWith("data:") && !builtinModules.includes(specifier) && !(virtual && specifier in virtual);
+		const check = (specifier, found, imported) => {
+			if (typeof found !== "string") return;
+			const file = found.startsWith("file:") ? fileURLToPath(found) : found;
+			if (!path.isAbsolute(file)) return;
+			let reached;
+			try {
+				reached = realpathSync(file);
+			} catch {
+				reached = file;
+			}
+			if (!held.inside(reached)) throw held.refused(specifier, parent, reached, imported);
+		};
+		// A name jiti cannot resolve is left to jiti, which then fails with its own error.
+		const before = (specifier, imported, resolve) => {
+			if (!loads(specifier)) return;
+			let found;
+			try {
+				found = resolve();
+			} catch {
+				return;
+			}
+			check(specifier, found, imported);
+		};
+		const require = function require(specifier) {
+			before(specifier, false, () => jiti.resolve(specifier));
+			return jiti(specifier);
+		};
+		const resolve = function resolve(specifier, options) {
+			const found = jiti.resolve(specifier, options);
+			if (resolves(specifier)) check(specifier, found, false);
+			return found;
+		};
+		return Object.assign(require, jiti, {
+			resolve: Object.assign(resolve, { paths: jiti.resolve.paths }),
+			esmResolve(specifier, options) {
+				const found = jiti.esmResolve(specifier, options);
+				if (resolves(specifier)) check(specifier, found, true);
+				return found;
+			},
+			async import(specifier, options) {
+				before(specifier, true, () => jiti.esmResolve(specifier, options));
+				return jiti.import(specifier, options);
+			},
+		});
+	};
+	// What the code of a module of the store is handed in the place of jiti's own: the module's
+	// `require`, `jitiImport` and `jitiESMResolve`, held.
+	const HELD = "pi-claw: what a module of the store resolves";
+	Object.defineProperty(globalThis, Symbol.for(HELD), {
+		value: (given) => {
+			const [exports, jitiOfModule, module, filename, dirname] = given;
+			const asked = heldJiti(jitiOfModule, filename);
+			if (module !== null && typeof module === "object") module.require = asked;
+			return [exports, asked, module, filename, dirname, asked.import, asked.esmResolve];
+		},
+	});
+	/** The code jiti runs for a module of the store, run with what it resolves held. jiti wraps it in a function of these seven arguments. */
+	const runsHeld = (request, code) => {
+		if (typeof request.filename !== "string" || !held.inside(request.filename) || typeof code !== "string") return code;
+		const body = code.startsWith("#!") ? `// ${code}` : code;
+		return `return (${request.async ? "async " : ""}function (exports, require, module, __filename, __dirname, jitiImport, jitiESMResolve) {${body}\n}).apply(undefined, globalThis[Symbol.for(${shown(HELD)})](arguments));`;
+	};
 
 	const fromPi = createRequire(path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"));
 	const jiti = fromPi("jiti");
@@ -84,20 +223,28 @@ void (async () => {
 		return plain.transform(request);
 	};
 	const answer = (request) => {
-		if (!own(request.filename)) return { code: compiled(request) };
+		if (!own(request.filename)) return { code: runsHeld(request, compiled(request)) };
 		const key = keyOf(request);
 		if (recordTo !== undefined) {
 			const code = compiled({ ...request, filename: undefined });
 			appendFileSync(recordTo, `${JSON.stringify({ file: path.relative(root, request.filename), key, code })}\n`);
-			return { code };
+			return { code: runsHeld(request, code) };
 		}
-		if (!Object.hasOwn(transforms, key)) throw new Error(`pi-claw: the store holds no transform of ${shown(request.filename)} for these options: the table does not match the store it is in.`);
-		return { code: transforms[key] };
+		if (!Object.hasOwn(transforms, key)) stop(`the store holds no transform of ${shown(request.filename)} for these options: the table does not match the store it is in.`);
+		return { code: runsHeld(request, transforms[key]) };
 	};
-	// jiti's file cache stays off whatever the environment says: a file of it would be read in
-	// the place of the table, and nobody verifies it.
+	// A transform the loader gives itself stays its own, and what it makes for a module of the
+	// store runs held all the same.
+	const theirs = (transform) => (request) => {
+		const made = transform(request);
+		return made !== null && typeof made === "object" ? { ...made, code: runsHeld(request, made.code) } : made;
+	};
+	// jiti's file cache stays off whatever the environment and the loader say: a file of it would
+	// be read in the place of the table, and nobody verifies it.
 	jiti.createJiti = function createJiti(id, options = {}) {
-		return original(id, { ...options, fsCache: false, ...(options.transform === undefined ? { transform: answer } : {}) });
+		const made = original(id, { ...options, fsCache: false, transform: options.transform === undefined ? answer : theirs(options.transform) });
+		const from = typeof id === "string" && id.startsWith("file:") ? fileURLToPath(id) : id;
+		return typeof from === "string" && held.inside(from) ? heldJiti(made, from) : made;
 	};
 	await import(pathToFileURL(path.join(path.dirname(here), "pi")).href);
 })();

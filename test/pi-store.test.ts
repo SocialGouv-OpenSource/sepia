@@ -1,14 +1,15 @@
 /**
  * The launcher of a store (`bin/pi-store`): it hands pi's extension loader the transforms the
- * store carries, then runs `bin/pi`. Held on a package made for each case, whose pi is a loader
- * that takes jiti as pi's bundle does (`require("jiti").createJiti(import.meta.url, …)`) and imports
- * one extension with it, the real jiti linked in; the table is made from what that loader asks for
- * (`transformTable` of scripts/payload.mjs), as the build of a store makes it.
+ * store carries, holds every resolution a module of the store asks for to the store, then runs
+ * `bin/pi`. Held on a package made for each case, whose pi is a loader that takes jiti as pi's
+ * bundle does (`require("jiti").createJiti(import.meta.url, …)`) and imports one extension with
+ * it, the real jiti copied in, as a store holds it; the table is made from what that loader asks
+ * for (`transformTable` of scripts/payload.mjs), as the build of a store makes it.
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 import * as os from "node:os";
@@ -19,16 +20,26 @@ import { REPO_ROOT } from "./pi-under-test.ts";
 
 const JITI = path.dirname(path.dirname(realpathSync(createRequire(path.join(REPO_ROOT, "node_modules", "@earendil-works", "pi-coding-agent", "package.json")).resolve("jiti"))));
 
-/** A loader as pi's bundle has it: jiti from pi's package, an extension imported by it, and what the factory returns. */
+/**
+ * A loader as pi's bundle has it: jiti from pi's package, an extension imported by it, and what
+ * the factory returns. Its second argument says how it differs from pi's: a transform (jiti's
+ * own babel among them) or a file cache of its own, a module it hands its extensions, a reload
+ * after a source of the package changed (pi takes a load that fails there for an extension that
+ * did not load, and goes on), or a name the loader asks jiti for itself.
+ */
 const LOADER = `import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 const require2 = createRequire(import.meta.url);
 const args = process.argv.slice(2);
 const options = { moduleCache: false, tryNative: false };
 if (args[1] === "own-transform") options.transform = () => ({ code: 'module.exports = () => "own"' });
-const jiti = require2("jiti").createJiti(import.meta.url, options);
+if (args[1] === "own-cache") options.fsCache = true;
+if (args[1] === "own-babel") options.transform = createRequire(require2.resolve("jiti"))("../dist/babel.cjs");
+if (args[1] === "virtual") options.virtualModules = { planted: "virtual" };
+const { createJiti } = require2("jiti");
+const jiti = createJiti(import.meta.url, options);
 if (args.includes("--mode")) {
 	// A pi over RPC, as the build of a store starts it: the extensions of the package -e names, then get_commands.
 	const pkg = args[args.indexOf("-e") + 1];
@@ -55,9 +66,28 @@ if (args.includes("--mode")) {
 			if (end === "held") spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
 		}
 	}
+} else if (args[1] === "ask") {
+	let result;
+	try {
+		await jiti.import(args[2]);
+		result = "loaded";
+	} catch (error) {
+		result = "refused " + error.code;
+	}
+	process.stdout.write(JSON.stringify({ result, script: process.argv[1] }) + "\\n");
 } else {
 	const factory = await jiti.import(args[0], { default: true });
-	process.stdout.write(JSON.stringify({ result: factory(), script: process.argv[1] }) + "\\n");
+	const result = await factory();
+	let reloaded;
+	if (args[1] === "reload") {
+		appendFileSync(args[2], "\\n// changed after the start\\n");
+		try {
+			reloaded = await (await createJiti(import.meta.url, options).import(args[0], { default: true }))();
+		} catch (error) {
+			reloaded = "failed: " + error.message;
+		}
+	}
+	process.stdout.write(JSON.stringify({ result, reloaded, script: process.argv[1] }) + "\\n");
 }
 `;
 
@@ -67,7 +97,7 @@ interface Store {
 	file: (name: string) => string;
 }
 
-/** A package laid out as a store's: the two launchers copied, the extensions, pi as the loader above, jiti linked. */
+/** A package laid out as a store's: the two launchers copied, the extensions, pi as the loader above, jiti copied. */
 function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-store-"))), registers = "permissions"): Store {
 	mkdirSync(root, { recursive: true });
 	const files: Record<string, string> = {
@@ -86,12 +116,14 @@ function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-s
 	}
 	mkdirSync(path.join(root, "bin"));
 	for (const name of ["pi", "pi-store"]) copyFileSync(path.join(REPO_ROOT, "bin", name), path.join(root, "bin", name));
-	symlinkSync(JITI, path.join(root, "node_modules", "jiti"));
+	// A copy and not a link: what a module of the store resolves is held to the store, where the
+	// kernel puts it.
+	cpSync(JITI, path.join(root, "node_modules", "jiti"), { recursive: true });
 	mkdirSync(path.join(root, "tmp"));
 	return { root, table: path.join(root, "bin", "transforms.json"), file: (name) => path.join(root, "extensions", name) };
 }
 
-type Run = { status: number | null; stdout: string; stderr: string; out: { result: string; script: string } | undefined };
+type Run = { status: number | null; stdout: string; stderr: string; out: { result: unknown; reloaded?: unknown; script: string } | undefined };
 
 /** Each store has a temporary directory of its own: where a plain jiti keeps its file cache. */
 function run(at: Store, program: string, args: string[], env: NodeJS.ProcessEnv = {}): Run {
@@ -176,9 +208,37 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		const { [keyOfFile(at, table, "b.ts")]: _left, ...without } = table;
 		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: without }));
 		const run = start(at, at.file("a.ts"));
-		assert.notEqual(run.status, 0);
+		assert.equal(run.status, 127);
 		assert.match(run.stderr, /the store holds no transform of .*b\.ts.* for these options: the table does not match the store it is in/);
 		assert.equal(run.out, undefined);
+	});
+
+	it("ends the process at a source of the package changed after the start: a reload that takes the failure for an extension that did not load does not go on", () => {
+		const at = store();
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
+		// The loader as it was: the first load answered from the table, the reload of the changed source refused.
+		const run = start(at, at.file("a.ts"), "reload", at.file("b.ts"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, /the store holds no transform of .*b\.ts.* for these options: the table does not match the store it is in/);
+		assert.equal(run.out, undefined, "the loader went on after the reload failed");
+	});
+
+	it("keeps jiti's file cache off when the loader asks for it: what a plain jiti left there is not read in the place of the table", () => {
+		const at = store();
+		const table = tableOf(at, "a.ts");
+		const key = keyOfFile(at, table, "a.ts");
+		// pi's loader on its own, asking for a file cache: the transform it made is kept, then forged.
+		const loader = path.join(at.root, "node_modules", "@earendil-works", "pi-coding-agent", "loader.mjs");
+		assert.equal(run(at, loader, [at.file("a.ts"), "own-cache"]).out?.result, "a+b");
+		const kept = path.join(at.root, "tmp", "jiti");
+		const entries = readdirSync(kept);
+		assert.ok(entries.length > 0, "the plain jiti kept nothing: the case is not built");
+		for (const entry of entries) writeFileSync(path.join(kept, entry), readFileSync(path.join(kept, entry), "utf8").replace("a+", "cache+"));
+		assert.equal(run(at, loader, [at.file("a.ts"), "own-cache"]).out?.result, "cache+b", "the forged entry is not read by a plain jiti: the case is not built");
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: { ...table, [key]: table[key].replace("a+", "table+") } }));
+		const through = start(at, at.file("a.ts"), "own-cache");
+		assert.equal(through.status, 0, through.stderr);
+		assert.equal(through.out?.result, "table+b");
 	});
 
 	it("holds a transform to the options it was made for: the same source asked for otherwise is not in the table", () => {
@@ -244,6 +304,258 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		const run = start(at, at.file("a.ts"));
 		assert.equal(run.status, 0, run.stderr);
 		assert.equal(run.out?.script, path.join(at.root, "bin", "pi-store"));
+	});
+});
+
+/** What a module asks for, each way a name is resolved, and what came of it: loaded, or refused with the code it was given. */
+const ASKS_CJS = (top: string) => `const path = require("node:path");
+const planted = ${JSON.stringify(path.join(top, "node_modules", "planted", "index.js"))};
+const results = {};
+const attempt = (name, ask) => {
+	try {
+		ask();
+		results[name] = "loaded";
+	} catch (error) {
+		results[name] = "refused " + error.code;
+	}
+};
+attempt("require", () => require("planted"));
+attempt("require.resolve", () => require.resolve("planted"));
+attempt("a global folder of node", () => require("homeplanted"));
+attempt("a relative path", () => require(path.relative(__dirname, planted)));
+attempt("an absolute path", () => require(planted));
+attempt("a builtin", () => require("fs").readFileSync);
+attempt("a name the store holds", () => require("inner"));
+module.exports = () => results;
+`;
+
+const ASKS_MJS = `const results = {};
+const attempt = async (name, ask) => {
+	try {
+		await ask();
+		results[name] = "loaded";
+	} catch (error) {
+		results[name] = "refused " + error.code;
+	}
+};
+await attempt("import()", () => import("planted"));
+await attempt("import.meta.resolve", () => import.meta.resolve("planted"));
+await attempt("a builtin", () => import("node:fs"));
+await attempt("a name the store holds", () => import("inner"));
+export default () => results;
+`;
+
+/** A module jiti compiles: jiti resolves what it asks for itself, with a resolver of its own. */
+const ASKS_TS = `const results: Record<string, string> = {};
+const attempt = async (name: string, ask: () => unknown): Promise<void> => {
+	try {
+		await ask();
+		results[name] = "loaded";
+	} catch (error) {
+		results[name] = "refused " + (error as { code?: string }).code;
+	}
+};
+await attempt("import()", () => import("planted"));
+await attempt("require", () => require("planted"));
+await attempt("require.resolve", () => require.resolve("planted"));
+await attempt("import.meta.resolve", () => import.meta.resolve("planted"));
+await attempt("module.require", () => module.require("planted"));
+await attempt("a builtin", () => import("node:fs"));
+await attempt("a name the store holds", () => import("inner"));
+export default (): Record<string, string> => results;
+`;
+
+const WORKER = `import { Worker } from "node:worker_threads";
+const child = new Worker(new URL("./worker-child.cjs", import.meta.url));
+const result = await new Promise((resolve, reject) => {
+	child.once("message", resolve);
+	child.once("error", reject);
+});
+export default () => ({ "a worker": result });
+`;
+
+const WORKER_CHILD = `const { parentPort } = require("node:worker_threads");
+let result;
+try {
+	require("planted");
+	result = "loaded";
+} catch (error) {
+	result = "refused " + error.code;
+}
+parentPort.postMessage(result);
+`;
+
+interface Planted {
+	at: Store;
+	/** The folder the store lies in, two folders up, and whose node_modules holds what the store does not. */
+	top: string;
+	/** A home directory whose global folder of node holds a name the store does not. */
+	home: string;
+}
+
+/**
+ * A store with names it does not hold where node looks from it: in a node_modules above the
+ * store and in a global folder of node under the home directory. The store holds modules that
+ * ask for them, a source of the package among them, and a module outside the store does too.
+ */
+function planted(): Planted {
+	const top = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-resolution-")));
+	const at = store(path.join(top, "store", "id", "pkg"));
+	const home = path.join(top, "home");
+	const named = (name: string) => ({ [`${name}/package.json`]: JSON.stringify({ name, main: "index.js" }), [`${name}/index.js`]: `module.exports = ${JSON.stringify(name)};\n` });
+	const files: Record<string, string> = {
+		...Object.fromEntries(Object.entries(named("planted")).map(([name, body]) => [path.join("node_modules", name), body])),
+		...Object.fromEntries(Object.entries(named("homeplanted")).map(([name, body]) => [path.join("home", ".node_modules", name), body])),
+		...Object.fromEntries(Object.entries(named("inner")).map(([name, body]) => [path.join("store", "id", "pkg", "node_modules", name), body])),
+		"store/id/pkg/node_modules/dep/package.json": JSON.stringify({ name: "dep" }),
+		"store/id/pkg/node_modules/dep/asks.cjs": ASKS_CJS(top),
+		"store/id/pkg/node_modules/dep/asks.mjs": ASKS_MJS,
+		"store/id/pkg/node_modules/dep/asks.ts": ASKS_TS,
+		"store/id/pkg/node_modules/dep/worker.mjs": WORKER,
+		"store/id/pkg/node_modules/dep/worker-child.cjs": WORKER_CHILD,
+		"store/id/pkg/node_modules/dep/hashbang.ts": '#!/usr/bin/env node\nexport default (): string => "ran";\n',
+		"store/id/pkg/extensions/asks.ts": 'import planted from "planted";\nexport default (): string => String(planted);\n',
+		"outside/asks.cjs": ASKS_CJS(top),
+		"outside/asks.ts": ASKS_TS,
+	};
+	for (const [name, body] of Object.entries(files)) {
+		mkdirSync(path.dirname(path.join(top, name)), { recursive: true });
+		writeFileSync(path.join(top, name), body);
+	}
+	writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
+	return { at, top, home };
+}
+
+/** pi through the launcher of the store, with the home directory whose global folder holds a name. */
+function through(case_: Planted, ...args: string[]): Run {
+	return run(case_.at, path.join(case_.at.root, "bin", "pi-store"), args, { HOME: case_.home });
+}
+
+const DEPENDENCY = (case_: Planted, name: string) => path.join(case_.at.root, "node_modules", "dep", name);
+
+describe("bin/pi-store holds what a module of the store resolves to the store", () => {
+	it("refuses as not found a name the store does not hold, which node finds above the store or in a global folder, whatever asks for it", () => {
+		const case_ = planted();
+		// pi on its own, without the launcher: every place holds what it is asked for.
+		const loader = path.join(case_.at.root, "node_modules", "@earendil-works", "pi-coding-agent", "loader.mjs");
+		const plain = run(case_.at, loader, [DEPENDENCY(case_, "asks.cjs")], { HOME: case_.home });
+		assert.equal(plain.status, 0, plain.stderr);
+		assert.deepEqual(plain.out?.result, {
+			require: "loaded",
+			"require.resolve": "loaded",
+			"a global folder of node": "loaded",
+			"a relative path": "loaded",
+			"an absolute path": "loaded",
+			"a builtin": "loaded",
+			"a name the store holds": "loaded",
+		});
+		const required = through(case_, DEPENDENCY(case_, "asks.cjs"));
+		assert.equal(required.status, 0, required.stderr);
+		assert.deepEqual(required.out?.result, {
+			require: "refused MODULE_NOT_FOUND",
+			"require.resolve": "refused MODULE_NOT_FOUND",
+			"a global folder of node": "refused MODULE_NOT_FOUND",
+			"a relative path": "refused MODULE_NOT_FOUND",
+			// A path written in full is the module's own choice, and pi names its extensions so.
+			"an absolute path": "loaded",
+			"a builtin": "loaded",
+			"a name the store holds": "loaded",
+		});
+		const imported = through(case_, DEPENDENCY(case_, "asks.mjs"));
+		assert.equal(imported.status, 0, imported.stderr);
+		assert.deepEqual(imported.out?.result, {
+			"import()": "refused ERR_MODULE_NOT_FOUND",
+			"import.meta.resolve": "refused ERR_MODULE_NOT_FOUND",
+			"a builtin": "loaded",
+			"a name the store holds": "loaded",
+		});
+	});
+
+	it("holds jiti's own resolver to the same: a module of the store jiti compiles, and pi's loader asking jiti itself", () => {
+		const case_ = planted();
+		const refused = {
+			"import()": "refused ERR_MODULE_NOT_FOUND",
+			require: "refused MODULE_NOT_FOUND",
+			"require.resolve": "refused MODULE_NOT_FOUND",
+			"import.meta.resolve": "refused ERR_MODULE_NOT_FOUND",
+			"module.require": "refused MODULE_NOT_FOUND",
+			"a builtin": "loaded",
+			"a name the store holds": "loaded",
+		};
+		const compiled = through(case_, DEPENDENCY(case_, "asks.ts"));
+		assert.equal(compiled.status, 0, compiled.stderr);
+		assert.deepEqual(compiled.out?.result, refused);
+		// A loader that compiles with a transform of its own: what the module asks for is held all the same.
+		const theirs = through(case_, DEPENDENCY(case_, "asks.ts"), "own-babel");
+		assert.equal(theirs.status, 0, theirs.stderr);
+		assert.deepEqual(theirs.out?.result, refused);
+		const asked = through(case_, DEPENDENCY(case_, "asks.ts"), "ask", "planted");
+		assert.equal(asked.status, 0, asked.stderr);
+		assert.equal(asked.out?.result, "refused ERR_MODULE_NOT_FOUND");
+	});
+
+	it("leaves jiti a module the loader hands its extensions, which jiti loads without resolving, whatever node would find under that name", () => {
+		const case_ = planted();
+		const run = through(case_, DEPENDENCY(case_, "asks.ts"), "virtual");
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(run.out?.result, {
+			"import()": "loaded",
+			require: "loaded",
+			// A resolution is no load: jiti answers it with a file, held as any other.
+			"require.resolve": "refused MODULE_NOT_FOUND",
+			"import.meta.resolve": "refused ERR_MODULE_NOT_FOUND",
+			"module.require": "loaded",
+			"a builtin": "loaded",
+			"a name the store holds": "loaded",
+		});
+	});
+
+	it("runs a module of the store whose transform starts with a line for the shell, as jiti does", () => {
+		const case_ = planted();
+		const run = through(case_, DEPENDENCY(case_, "hashbang.ts"), "own-babel");
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(run.out?.result, "ran");
+	});
+
+	it("holds a worker a module of the store starts to the same", () => {
+		const case_ = planted();
+		const run = through(case_, DEPENDENCY(case_, "worker.mjs"));
+		assert.equal(run.status, 0, run.stderr);
+		assert.deepEqual(run.out?.result, { "a worker": "refused MODULE_NOT_FOUND" });
+	});
+
+	it("leaves a module outside the store what it resolves: the user's own extensions", () => {
+		const case_ = planted();
+		const required = through(case_, path.join(case_.top, "outside", "asks.cjs"));
+		assert.equal(required.status, 0, required.stderr);
+		assert.deepEqual(required.out?.result, {
+			require: "loaded",
+			"require.resolve": "loaded",
+			"a global folder of node": "loaded",
+			"a relative path": "loaded",
+			"an absolute path": "loaded",
+			"a builtin": "loaded",
+			"a name the store holds": "refused MODULE_NOT_FOUND",
+		});
+		const compiled = through(case_, path.join(case_.top, "outside", "asks.ts"));
+		assert.equal(compiled.status, 0, compiled.stderr);
+		assert.deepEqual(compiled.out?.result, {
+			"import()": "loaded",
+			require: "loaded",
+			"require.resolve": "loaded",
+			"import.meta.resolve": "loaded",
+			"module.require": "loaded",
+			"a builtin": "loaded",
+			"a name the store holds": "refused MODULE_NOT_FOUND",
+		});
+	});
+
+	it("ends the process when a source of the package asks for a name the store does not hold: no load failure for pi to go on past", () => {
+		const case_ = planted();
+		const run = through(case_, case_.at.file("asks.ts"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, /asks\.ts.* asks for "planted", which leads out of the store/);
+		assert.equal(run.out, undefined);
 	});
 });
 
