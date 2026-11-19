@@ -14,7 +14,8 @@ import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-wo
 import { AgentProcess } from "../../extensions/subagents/runner.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
-const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
+/** The scripted providers: an extension the sandbox loads, or a session is handed with `-e`. */
+export const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
 const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
 
 export interface ScriptStep {
@@ -22,6 +23,8 @@ export interface ScriptStep {
 	echo?: string;
 	/** Answer with this prefix followed by the text of the latest tool result. */
 	echoResult?: string;
+	/** Answer with this prefix followed by the system prompt of the request. */
+	echoSystem?: string;
 	text?: string;
 	tool?: string;
 	args?: Record<string, unknown>;

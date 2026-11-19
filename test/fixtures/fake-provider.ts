@@ -14,11 +14,12 @@
  * A step is one assistant message: { "text": "…" }, { "tool": "bash", "args": {…} },
  * { "calls": [{ "tool": …, "args": … }], "text": "…" }, or { "echo": "prefix" }, which answers
  * with the prefix followed by the latest user-side text the model was given. The echo proves
- * what actually reached the model's context.
+ * what actually reached the model's context; { "echoSystem": "prefix" } does the same with the
+ * system prompt of the request, as the provider is handed it.
  */
 
 import { readFileSync } from "node:fs";
-import type { AssistantMessage, JsonObject, SimpleStreamOptions, TranscriptContext } from "@earendil-works/pi-ai";
+import { type AssistantMessage, getSystemMessageText, type JsonObject, type SimpleStreamOptions, type SystemMessage, type TranscriptContext } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -29,6 +30,8 @@ interface ScriptCall {
 
 interface ScriptStep {
 	echo?: string;
+	/** Answer with this prefix followed by the system prompt of the request. */
+	echoSystem?: string;
 	/** Answer with this prefix followed by the text of the latest tool result. */
 	echoResult?: string;
 	text?: string;
@@ -42,6 +45,7 @@ type Response = AssistantMessage | ((context: TranscriptContext) => AssistantMes
 function toMessage(step: ScriptStep): Response {
 	if (step.echo !== undefined) return (context) => fauxAssistantMessage(`${step.echo}${lastUserText(context)}`);
 	if (step.echoResult !== undefined) return (context) => fauxAssistantMessage(`${step.echoResult}${lastToolResult(context)}`);
+	if (step.echoSystem !== undefined) return (context) => fauxAssistantMessage(`${step.echoSystem}${systemPrompt(context)}`);
 	const calls = step.calls ?? (step.tool ? [{ tool: step.tool, args: step.args }] : []);
 	if (calls.length === 0) return fauxAssistantMessage(step.text ?? "");
 	return fauxAssistantMessage(
@@ -71,6 +75,14 @@ function systemText(context: TranscriptContext): string {
 			return typeof content === "string" ? content : Array.isArray(content) ? content.map((block: { text?: string }) => block.text ?? "").join("") : "";
 		})
 		.join("\n");
+}
+
+/** The system prompt of a request: every system message, its text and its sections, as a provider renders it. */
+function systemPrompt(context: TranscriptContext): string {
+	return context.messages
+		.filter((message) => (message as { role: string }).role === "system")
+		.map((message) => getSystemMessageText(message as SystemMessage))
+		.join("\n\n");
 }
 
 function judge(context: TranscriptContext, options: SimpleStreamOptions | undefined): AssistantMessage {

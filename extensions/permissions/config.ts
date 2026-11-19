@@ -1,20 +1,28 @@
 /**
  * Permission configuration: `<agent-dir>/claw/permissions.json` for the user, and
- * `<project>/.pi/claw/permissions.json` for a project.
+ * `<project>/.pi/claw/permissions.json` for a project; for a package that runs from a store of
+ * the standalone binary, the rules the store ships under both.
  *
  * The two files are not equals. The user's file sets the mode, the classifier and every kind
  * of rule. A project file can only tighten: it adds deny and ask rules. A repository must not
  * be able to grant itself anything, and pi's notion of a trusted project does not cover this
  * file, so nothing in it is ever taken as permission.
  *
+ * A store ships `config/permissions.json`, the file `task apply` merges into the user's in a
+ * checkout. Of it the deny and ask rules are taken, as a layer the files above add to and take
+ * nothing from, as they take nothing from the built-in rules: what it allows, the mode it
+ * starts in and its classifier are a checkout's defaults, and not taken.
+ *
  * The files are loaded independently, and a file that cannot be used as written never means
  * fewer protections: what it denies and asks for is kept as far as it can be read. A broken
  * project file is reported and takes nothing away from the user's rules. A broken user file
- * also has what it allows dropped, and the session is locked down until it is fixed.
+ * also has what it allows dropped, and the session is locked down until it is fixed; so is a
+ * session whose shipped rules cannot be read in full.
  */
 
 import { existsSync, lstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM } from "../shared/carrier.ts";
 import { isMode, type Mode } from "../shared/modes.ts";
 import { readJsonFile } from "./json-file.ts";
 import { canonicalToolName } from "./rules.ts";
@@ -228,10 +236,22 @@ export function parseUserConfig(raw: Record<string, unknown>, file: string): Per
 	};
 }
 
+/** The rules one file gave the session, for display: where each rule comes from. */
+export interface RuleLayer {
+	file: string;
+	/** `shipped`: what a store of the standalone binary ships with its version. */
+	kind: "shipped" | "user" | "project";
+	deny: string[];
+	ask: string[];
+	allow: string[];
+}
+
 export interface LoadedConfig {
 	config: PermissionsConfig;
 	/** Files that contributed, for display. */
 	sources: string[];
+	/** The rules of each file that gave some, the shipped ones first: `config` holds them all. */
+	layers: RuleLayer[];
 	/** What was wrong with either file. It is reported; rules that could be read stay in force. */
 	problems: string[];
 	/**
@@ -252,14 +272,35 @@ function isPresent(file: string): boolean {
 }
 
 /**
- * Load the user's configuration and add the deny and ask rules of a project file. Never
- * throws: what is wrong with a file is returned as a problem.
+ * Load the user's configuration and add the deny and ask rules of a project file, and of the
+ * file of rules a store ships (`shippedFile`) when the package runs from one. Never throws:
+ * what is wrong with a file is returned as a problem.
  */
-export function loadConfig(userFile: string, projectFile: string | undefined): LoadedConfig {
+export function loadConfig(userFile: string, projectFile: string | undefined, shippedFile?: string): LoadedConfig {
 	const sources: string[] = [];
 	const problems: string[] = [];
+	const layers: RuleLayer[] = [];
 	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
 	let lockdown = false;
+	const shipped: { deny: string[]; ask: string[] } = { deny: [], ask: [] };
+	if (shippedFile !== undefined) {
+		// A file of a store, verified with the rest of it when the binary starts: one that cannot
+		// be read now has changed since, or the store holds no such file, and the rules it gives
+		// may be fewer than it should.
+		let raw: Record<string, unknown> | undefined;
+		try {
+			raw = readJsonObject(shippedFile);
+			shipped.deny = ruleList(raw.deny, "deny", shippedFile);
+			shipped.ask = ruleList(raw.ask, "ask", shippedFile);
+			sources.push(shippedFile);
+		} catch (error) {
+			lockdown = true;
+			problems.push(`${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships with this version cannot all be read: the ones that can are kept, and \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` says what of its store changed)`);
+			shipped.deny = usableRules(raw?.deny, "deny", shippedFile);
+			shipped.ask = usableRules(raw?.ask, "ask", shippedFile);
+		}
+		layers.push({ file: shippedFile, kind: "shipped", ...shipped, allow: [] });
+	}
 	if (isPresent(userFile)) {
 		let raw: Record<string, unknown> | undefined;
 		try {
@@ -273,28 +314,33 @@ export function loadConfig(userFile: string, projectFile: string | undefined): L
 			config.deny = usableRules(raw?.deny, "deny", userFile);
 			config.ask = usableRules(raw?.ask, "ask", userFile);
 		}
+		layers.push({ file: userFile, kind: "user", deny: [...config.deny], ask: [...config.ask], allow: [...config.allow] });
 	}
 	if (projectFile && existsSync(projectFile)) {
 		let project: Record<string, unknown> | undefined;
+		const added: { deny: string[]; ask: string[] } = { deny: [], ask: [] };
 		try {
 			project = readJsonObject(projectFile);
-			const deny = ruleList(project.deny, "deny", projectFile);
-			const ask = ruleList(project.ask, "ask", projectFile);
+			added.deny = ruleList(project.deny, "deny", projectFile);
+			added.ask = ruleList(project.ask, "ask", projectFile);
 			const ignored = Object.keys(project).filter((key) => key !== "deny" && key !== "ask" && !key.startsWith("$"));
 			if (ignored.length > 0) {
 				problems.push(`${projectFile}: ${ignored.map((key) => `"${key}"`).join(", ")} ignored. A project file can only add deny and ask rules.`);
 			}
-			config.deny.push(...deny);
-			config.ask.push(...ask);
 			sources.push(projectFile);
 		} catch (error) {
 			// The rules of it that can be read still apply: a project that asks for protection gets what can be given.
 			problems.push(`${error instanceof Error ? error.message : String(error)} (the rest of the project file is ignored; its other deny and ask rules are kept)`);
-			config.deny.push(...usableRules(project?.deny, "deny", projectFile));
-			config.ask.push(...usableRules(project?.ask, "ask", projectFile));
+			added.deny = usableRules(project?.deny, "deny", projectFile);
+			added.ask = usableRules(project?.ask, "ask", projectFile);
 		}
+		config.deny.push(...added.deny);
+		config.ask.push(...added.ask);
+		layers.push({ file: projectFile, kind: "project", ...added, allow: [] });
 	}
-	return { config, sources, problems, lockdown };
+	config.deny = [...shipped.deny, ...config.deny];
+	config.ask = [...shipped.ask, ...config.ask];
+	return { config, sources, problems, lockdown, layers };
 }
 
 /** Append an allow rule to the user's file, keeping every other field as it is. */

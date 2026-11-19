@@ -65,8 +65,8 @@ export const reviewMutations = [
 	{
 		name: "a project file may add allow rules",
 		file: config,
-		find: `			config.deny.push(...deny);`,
-		replace: `			config.deny.push(...deny);
+		find: `			added.ask = ruleList(project.ask, "ask", projectFile);`,
+		replace: `			added.ask = ruleList(project.ask, "ask", projectFile);
 			config.allow.push(...stringList(project.allow, "allow", projectFile));`,
 		expect: "lets a project tighten only",
 	},
@@ -80,7 +80,7 @@ export const reviewMutations = [
 	{
 		name: "pi's credentials are only denied when the configuration says so",
 		file: permissions,
-		find: "				`read(${agentDir}/auth.json)`,\n				`read(${agentDir}/mcp-auth.json)`,\n				\"read(/**/agent/auth.json)\",\n				\"read(/**/agent/mcp-auth.json)\",\n				\"bash(pi auth:*)\",\n",
+		find: "			`read(${agentDir}/auth.json)`,\n			`read(${agentDir}/mcp-auth.json)`,\n			\"read(/**/agent/auth.json)\",\n			\"read(/**/agent/mcp-auth.json)\",\n			\"bash(pi auth:*)\",\n",
 		replace: ``,
 		expect: "deny pi's own credentials to the agent whatever the configuration, even in bypass mode",
 		tests: permissionSessions,

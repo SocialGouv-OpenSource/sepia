@@ -485,6 +485,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			// The facts of a process handed to `piInvocation` and `runsAsPi`, and what they answer.
 			"test/dialogs-and-state.test.ts": 4,
 			"test/embedding.test.ts": 9,
+			// The title a pi gives its process, given to this one for the time of a test.
+			"test/shipped-defaults.test.ts": 1,
 			// The launcher of this repository, copied to a checkout where pi is not installed.
 			"test/e2e/egress.e2e.ts": 1,
 			// The title a pi gives its process; a program of that name in the project of a session, and the decoy of the run, named and never started.

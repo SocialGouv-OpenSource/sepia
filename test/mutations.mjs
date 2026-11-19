@@ -22,6 +22,7 @@ const merge = "scripts/merge.ts";
 const payload = "scripts/payload.mjs";
 const standaloneGate = "scripts/standalone-gate.mjs";
 const storeLauncher = "bin/pi-store";
+const carrierName = "extensions/shared/carrier.ts";
 const providers = "extensions/providers.ts";
 const providerSessions = ["test/e2e/providers.e2e.ts"];
 
@@ -270,7 +271,7 @@ export const mutations = [
 	{
 		name: "the carrier's own commands are the user's to run",
 		file: permissions,
-		find: `				\`bash(\${CARRIER_PROGRAM} \${CARRIER_OWN_COMMAND}:*)\`,
+		find: `			\`bash(\${CARRIER_PROGRAM} \${CARRIER_OWN_COMMAND}:*)\`,
 `,
 		replace: ``,
 		expect: "are refused in every mode, with or without the word that selects a pi",
@@ -1021,6 +1022,163 @@ export const mutations = [
 		replace: '\t\t"",',
 		expect: "ends with 3 when the command goes on as if the start had done what it should",
 		tests: ["test/standalone-gate.test.ts"],
+	},
+	// Part B, step 4: what a store of the binary ships, read where the package runs.
+	{
+		name: "a package runs from a store under any folder named pkg",
+		file: carrierName,
+		find: "	return path.basename(packageRoot) === STORE_PACKAGE && STORE_NAME.test(path.basename(path.dirname(packageRoot)));",
+		replace: "	return path.basename(packageRoot) === STORE_PACKAGE;",
+		expect: "is the package of a folder named as the carrier names a store",
+	},
+	{
+		name: "a package runs from a store under a folder of any name",
+		file: carrierName,
+		find: "	return path.basename(packageRoot) === STORE_PACKAGE && STORE_NAME.test(path.basename(path.dirname(packageRoot)));",
+		replace: "	return STORE_NAME.test(path.basename(path.dirname(packageRoot)));",
+		expect: "is the package of a folder named as the carrier names a store",
+	},
+	{
+		name: "a store is named by any run of hexadecimal digits",
+		file: carrierName,
+		find: "export const STORE_NAME = /^[0-9a-f]{64}$/;",
+		replace: "export const STORE_NAME = /^[0-9a-f]+$/;",
+		expect: "is the package of a folder named as the carrier names a store",
+	},
+	{
+		name: "a package that runs from a store is taken for a checkout",
+		file: permissions,
+		find: "const SHIPPED = runsFromAStore(PACKAGE_ROOT) ?",
+		replace: "const SHIPPED = false ?",
+		expect: "refuses a read a shipped rule denies, in bypass, whatever the user's file allows",
+	},
+	{
+		name: "a checkout is taken for a store",
+		file: permissions,
+		find: "const SHIPPED = runsFromAStore(PACKAGE_ROOT) ?",
+		replace: "const SHIPPED = true ?",
+		expect: "keeps the rules of the user's file alone, and hands no instructions of its own",
+	},
+	{
+		name: "a session does not read the rules its store ships",
+		file: permissions,
+		find: "projectConfigPath(root, CONFIG_DIR_NAME), SHIPPED?.rules);",
+		replace: "projectConfigPath(root, CONFIG_DIR_NAME));",
+		expect: "refuses a read a shipped rule denies, in bypass, whatever the user's file allows",
+	},
+	{
+		name: "the deny rules a store ships are not added",
+		file: config,
+		find: "	config.deny = [...shipped.deny, ...config.deny];",
+		replace: "	config.deny = [...config.deny];",
+		expect: "are its deny and ask rules alone, under the user's file and the project's",
+	},
+	{
+		name: "the ask rules a store ships are not added",
+		file: config,
+		find: "	config.ask = [...shipped.ask, ...config.ask];",
+		replace: "	config.ask = [...config.ask];",
+		expect: "keeps a shipped question that a rule of the user's allows",
+	},
+	{
+		name: "the file a store ships is the user's file of rules when the user has none",
+		file: config,
+		find: `			shipped.deny = ruleList(raw.deny, "deny", shippedFile);`,
+		replace: `			config = parseUserConfig(raw, shippedFile);
+			shipped.deny = ruleList(raw.deny, "deny", shippedFile);`,
+		expect: "does not take the rules the store allows",
+	},
+	{
+		name: "a file of shipped rules that cannot be read leaves the session as it is",
+		file: config,
+		find: `			lockdown = true;
+			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships`,
+		replace: `			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships`,
+		expect: "is locked down when the file of shipped rules cannot be parsed",
+	},
+	{
+		name: "a file of shipped rules that is not there is passed over",
+		file: config,
+		find: "	if (shippedFile !== undefined) {",
+		replace: "	if (shippedFile !== undefined && isPresent(shippedFile)) {",
+		expect: "is locked down when the file of shipped rules is not there",
+	},
+	{
+		name: "the readable rules of a file of shipped rules that is refused are dropped",
+		file: config,
+		find: `			shipped.deny = usableRules(raw?.deny, "deny", shippedFile);`,
+		replace: "			shipped.deny = [];",
+		expect: "lock the session down when the file with a malformed rule, and keep the rules of it that can be read",
+	},
+	{
+		name: "the list of rules does not say which ones a store ships",
+		file: permissions,
+		find: "			...ruleLayers.map((layer) => ({",
+		replace: `			...ruleLayers.filter((layer) => layer.kind !== "shipped").map((layer) => ({`,
+		expect: "says in the list of rules where each one comes from",
+	},
+	{
+		name: "the list of rules leaves the built-in ones out",
+		file: permissions,
+		find: `			...(kind === "deny" ? [{ title: "intégrées", rules: builtInDeny }] : []),`,
+		replace: "",
+		expect: "says in the list of rules where each one comes from",
+	},
+	{
+		name: "the list of rules leaves out what the session allows",
+		file: permissions,
+		find: `			...(kind === "allow" ? [{ title: "pour cette session", rules: sessionAllow.map((rule) => rule.raw) }] : []),`,
+		replace: "",
+		expect: "says in the list of rules where each one comes from",
+	},
+	{
+		name: "the instructions a store ships are not handed to the model",
+		file: permissions,
+		find: "files.unshift({ ...instructions });",
+		replace: "void files;",
+		expect: "hands the model the instructions of its version ahead of the other context files",
+	},
+	{
+		name: "the instructions a store ships come behind the other context files",
+		file: permissions,
+		find: "files.unshift({ ...instructions });",
+		replace: "files.push({ ...instructions });",
+		expect: "hands the model the instructions of its version ahead of the other context files",
+	},
+	{
+		name: "the instructions a store ships are handed when pi reads no context file",
+		file: permissions,
+		find: "if (instructions !== undefined && !contextFilesOff && ",
+		replace: "if (instructions !== undefined && ",
+		expect: "does not hand the instructions when pi was told to read no context file",
+	},
+	{
+		name: "the instructions a store ships are handed twice",
+		file: permissions,
+		find: " && !files.some((file) => file.content === instructions?.content)",
+		replace: "",
+		expect: "does not hand the instructions twice when a context file already holds them",
+	},
+	{
+		name: "the command line of a program that embeds pi is read as pi's",
+		file: permissions,
+		find: "contextFilesOff = runsAsPi() && passedOn(",
+		replace: "contextFilesOff = passedOn(",
+		expect: "does not hand the instructions when pi was told to read no context file",
+	},
+	{
+		name: "a word of pi's command line is a switch wherever it stands",
+		file: permissions,
+		find: "passedOn(process.argv.slice(2), process.cwd()).some((word) => NO_CONTEXT_FILES.includes(word))",
+		replace: "process.argv.slice(2).some((word) => NO_CONTEXT_FILES.includes(word))",
+		expect: "does not hand the instructions when pi was told to read no context file",
+	},
+	{
+		name: "instructions of a store that cannot be read are not said",
+		file: permissions,
+		find: `		if (ctx.hasUI) notify(ctx, message, "warning");`,
+		replace: "		void message;",
+		expect: "goes on without the instructions when they cannot be read, and says so",
 	},
 	...reviewMutations,
 	...hardeningMutations,

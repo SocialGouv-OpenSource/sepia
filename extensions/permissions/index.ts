@@ -8,7 +8,9 @@
  *   bypass       nothing is asked; deny rules still apply
  *
  * Switch with Shift+Tab, Alt+M, /permissions, or --permission-mode. Rules live in
- * <agent-dir>/claw/permissions.json.
+ * <agent-dir>/claw/permissions.json. Run from a store of the standalone binary, this package
+ * also reads the deny and ask rules the store ships, and hands the model the instructions of
+ * its version.
  *
  * A subagent runs this same extension. Its caller hands it the mode and the grants in its
  * environment, it follows the mode published in the team directory, and its questions travel
@@ -32,7 +34,7 @@ import {
 import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
-import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM } from "../shared/carrier.ts";
+import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -45,6 +47,7 @@ import {
 	loadConfig,
 	type PermissionsConfig,
 	projectConfigPath,
+	type RuleLayer,
 	saveAllowRule,
 	userConfigPath,
 } from "./config.ts";
@@ -58,10 +61,26 @@ import { filePath, isOrHolds, locate, physicalPath, placeOf } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 import { entriesInside, programOnPath, type SearchPath, searchPathOf, shellEntries } from "./search-path.ts";
 import { configurationCandidates } from "./started-by-itself.ts";
+import { passedOn, runsAsPi } from "../subagents/runner.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 /** This extension, from the root of its package: what pi lists a copy of this package by. */
 const OWN_ENTRY = "extensions/permissions/index.ts";
+
+/**
+ * What a store of the standalone binary ships with this package, read from the store the
+ * package runs from: its rules, as a layer under the user's file and the project's, and its
+ * instructions, handed to the model as a context file. A checkout ships neither: `task apply`
+ * merges its rules into the user's file and links its instructions from the agent directory,
+ * which pi reads by itself.
+ */
+const SHIPPED = runsFromAStore(PACKAGE_ROOT) ? { rules: path.join(PACKAGE_ROOT, "config", "permissions.json"), instructions: path.join(PACKAGE_ROOT, "config", "AGENTS.md") } : undefined;
+/** The instructions a store ships are a page of prose. */
+const LARGEST_INSTRUCTIONS = 1 << 20;
+/** pi's switches that tell it to read no context file. */
+const NO_CONTEXT_FILES = ["--no-context-files", "-nc"];
+/** Where the rules of a file come from, as `/permissions rules` says it. */
+const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: "livrées avec pi-claw, en lecture seule", user: "ton fichier", project: "le projet" };
 
 const MODE_ENTRY = "claw-permission-mode";
 const STATUS_KEY = "claw-mode";
@@ -227,7 +246,14 @@ export default function (pi: ExtensionAPI) {
 	let mode: Mode = DEFAULT_CONFIG.defaultMode;
 	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
 	let configSources: string[] = [];
+	/** The rules of each file, and the built-in ones, as they were read: what `/permissions rules` lists, by where each comes from. */
+	let ruleLayers: RuleLayer[] = [];
+	let builtInDeny: string[] = [];
 	let configuredRules: RuleSet = { allow: [], ask: [], deny: [] };
+	/** The instructions the store this package runs from ships, as the context file pi is handed: read when the session starts. */
+	let instructions: { path: string; content: string } | undefined;
+	/** pi was told to read no context file: the instructions a store ships are one. */
+	let contextFilesOff = false;
 	/** The user's rule file is unusable: nothing runs without the user's approval. */
 	let lockdown = false;
 	/** Why no call may run: the checks of this session are not set up yet, or could not be. */
@@ -748,9 +774,10 @@ export default function (pi: ExtensionAPI) {
 		// A project file can only add deny and ask rules, so it is read whether or not pi
 		// considers the project trusted: tightening needs no trust.
 		const root = projectRoot(ctx);
-		const loaded = loadConfig(userConfigPath(getAgentDir()), projectConfigPath(root, CONFIG_DIR_NAME));
+		const loaded = loadConfig(userConfigPath(getAgentDir()), projectConfigPath(root, CONFIG_DIR_NAME), SHIPPED?.rules);
 		config = loaded.config;
 		configSources = loaded.sources;
+		ruleLayers = loaded.layers;
 		lockdown = loaded.lockdown;
 		// A problem may quote text from a repository's file: it is shown, never sent to the terminal as is.
 		for (const problem of loaded.problems) report(`Permissions : ${printable(problem)}`);
@@ -777,23 +804,23 @@ export default function (pi: ExtensionAPI) {
 			// that a server is started from by its name alone.
 			...(projectResources.length > 0 || ["extensions", "settings.json", "mcp.json"].some((name) => existsSync(path.join(projectDir, name))) ? [`${root}/**/node_modules/**`, `${root}/node_modules/**`] : []),
 		];
+		// pi's own credentials are never for the agent, whatever the configuration says: this
+		// agent directory's, and any other one's by name. The name is looked for from the root
+		// of the file system: the directory may be the project itself, or hold it.
+		builtInDeny = [
+			`read(${agentDir}/auth.json)`,
+			`read(${agentDir}/mcp-auth.json)`,
+			"read(/**/agent/auth.json)",
+			"read(/**/agent/mcp-auth.json)",
+			"bash(pi auth:*)",
+			// The carrier's own commands verify, repair and apply the installation: the user's
+			// to run. What the carrier hands pi is read as pi's (`pi-claw auth …`).
+			`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
+		];
 		configuredRules = {
 			allow: parseRules(config.allow),
 			ask: parseRules(config.ask),
-			// pi's own credentials are never for the agent, whatever the configuration says: this
-			// agent directory's, and any other one's by name. The name is looked for from the root
-			// of the file system: the directory may be the project itself, or hold it.
-			deny: parseRules([
-				...config.deny,
-				`read(${agentDir}/auth.json)`,
-				`read(${agentDir}/mcp-auth.json)`,
-				"read(/**/agent/auth.json)",
-				"read(/**/agent/mcp-auth.json)",
-				"bash(pi auth:*)",
-				// The carrier's own commands verify, repair and apply the installation: the user's
-				// to run. What the carrier hands pi is read as pi's (`pi-claw auth …`).
-				`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
-			]),
+			deny: parseRules([...config.deny, ...builtInDeny]),
 		};
 	}
 
@@ -910,9 +937,23 @@ export default function (pi: ExtensionAPI) {
 		);
 	}
 
+	/** The instructions the store this package runs from ships, as a context file; said when they cannot be read, and the session goes on without them. */
+	function shippedInstructions(ctx: ExtensionContext): { path: string; content: string } | undefined {
+		if (SHIPPED === undefined) return undefined;
+		const read = readRegularFile(SHIPPED.instructions, LARGEST_INSTRUCTIONS);
+		if ("text" in read) return { path: SHIPPED.instructions, content: read.text };
+		const message = `Instructions : ${printable(SHIPPED.instructions)} ne peut pas être lu (${"missing" in read ? "absent" : printable(read.detail)}) ; cette session n'a pas les consignes de pi-claw. \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` dit ce qui a changé dans le store.`;
+		if (ctx.hasUI) notify(ctx, message, "warning");
+		else console.error(`pi-claw permissions: ${message}`);
+		return undefined;
+	}
+
 	function start(event: { reason: string }, ctx: ExtensionContext): void {
 		oneCopy();
 		reloadConfig(ctx);
+		instructions = shippedInstructions(ctx);
+		// Read as pi reads its command line; a program that embeds pi has a command line of its own.
+		contextFilesOff = runsAsPi() && passedOn(process.argv.slice(2), process.cwd()).some((word) => NO_CONTEXT_FILES.includes(word));
 		// The PATH is the one of pi's own process, read here once with the rest of its environment: a shell line that sets another one sets it for itself.
 		inherited = { ...process.env };
 		searchPath = searchPathOf(inherited, path.join(getAgentDir(), "bin"));
@@ -960,6 +1001,12 @@ export default function (pi: ExtensionAPI) {
 	pi.on("before_agent_start", (event) => {
 		const prompt = mode === "plan" && isSubagent() ? SUBAGENT_READ_ONLY_PROMPT : MODE_PROMPTS[mode];
 		event.systemPromptOptions.sections.permission_mode = mode === "bypass" || mode === "plan" ? prompt : `${prompt} ${BATCH_NOTE}`;
+		// The instructions of the version that runs go ahead of the other context files, as the
+		// file the agent directory of a checkout links them from does: in every process of this
+		// version, whatever another version running beside it ships. Not when pi reads no context
+		// file, and not twice when one of them is the same text.
+		const files = event.systemPromptOptions.contextFiles;
+		if (instructions !== undefined && !contextFilesOff && !files.some((file) => file.content === instructions?.content)) files.unshift({ ...instructions });
 	});
 
 	/** How a question ended without an approval: the user said no, said no and why, or the dialog was closed. */
@@ -1329,21 +1376,31 @@ export default function (pi: ExtensionAPI) {
 		return MODES.find((name) => MODE_CHOICES[name] === choice);
 	}
 
+	/** The rules in force, each under where it comes from: a file, this package, this session. */
+	function rulesListed(): string {
+		const groups = (kind: "deny" | "ask" | "allow"): { title: string; rules: string[] }[] => [
+			...ruleLayers.map((layer) => ({ title: `${RULE_ORIGINS[layer.kind]} (${visible(layer.file)})`, rules: layer[kind] })),
+			...(kind === "deny" ? [{ title: "intégrées", rules: builtInDeny }] : []),
+			...(kind === "allow" ? [{ title: "pour cette session", rules: sessionAllow.map((rule) => rule.raw) }] : []),
+		];
+		const section = (kind: "deny" | "ask" | "allow"): string => {
+			const filled = groups(kind).filter((group) => group.rules.length > 0);
+			const count = filled.reduce((sum, group) => sum + group.rules.length, 0);
+			return [`${kind} (${count})`, ...filled.flatMap((group) => [`  ${group.title}`, ...group.rules.map((rule) => `    ${visible(rule)}`)])].join("\n");
+		};
+		return [
+			`Mode : ${mode}${lockdown ? " — fichier de règles invalide : chaque action demande ton accord" : ""}`,
+			`Fichiers : ${configSources.map((file) => visible(file)).join(", ") || "aucun (défauts)"}`,
+			section("deny"),
+			section("ask"),
+			section("allow"),
+		].join("\n");
+	}
+
 	async function chooseMode(args: string, ctx: ExtensionContext): Promise<void> {
 		const requested = args.trim();
 		if (requested === "rules") {
-			const current = rules();
-			const section = (title: string, list: Rule[]) => `${title} (${list.length})\n${list.map((rule) => `  ${visible(rule.raw)}`).join("\n")}`;
-			notify(ctx, 
-				[
-					`Mode : ${mode}${lockdown ? " — fichier de règles invalide : chaque action demande ton accord" : ""}`,
-					`Fichiers : ${configSources.join(", ") || "aucun (défauts)"}`,
-					section("deny", current.deny),
-					section("ask", current.ask),
-					section("allow", current.allow),
-				].join("\n"),
-				"info",
-			);
+			notify(ctx, rulesListed(), "info");
 			return;
 		}
 		let next: Mode | undefined;

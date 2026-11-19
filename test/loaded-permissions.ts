@@ -6,6 +6,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 
 export type Handler = (event: unknown, ctx: unknown) => unknown;
 
@@ -15,6 +16,8 @@ export interface Loaded {
 	shown: string[];
 	/** The questions put, in order. */
 	dialogs: { title: string; options: string[] }[];
+	/** The commands the extension registered, by name. */
+	commands: Map<string, (args: string, ctx: unknown) => unknown>;
 	ctx: () => unknown;
 }
 
@@ -39,17 +42,25 @@ export function files(base: string, contents: Record<string, string>): void {
 
 let loads = 0;
 
-/** A fresh instance of the extension, started in `project` in the mode given. Every question is refused. */
-export async function load(project: string, mode: string): Promise<Loaded> {
+/**
+ * A fresh instance of the extension, started in `project` in the mode given. Every question is
+ * refused, unless `answer` chooses. `from` is the root of the package the extension is loaded
+ * from, this checkout unless another copy is named: what the extension finds of itself
+ * (`import.meta.url`) is that copy.
+ */
+export async function load(project: string, mode: string, { from, answer }: { from?: string; answer?: (title: string, options: string[]) => string } = {}): Promise<Loaded> {
+	const entry = from === undefined ? new URL("../extensions/permissions/index.ts", import.meta.url).href : pathToFileURL(path.join(from, "extensions", "permissions", "index.ts")).href;
 	// The extension keeps its state in its closure: each load is a module of its own.
-	const { default: permissions } = (await import(`${new URL("../extensions/permissions/index.ts", import.meta.url).href}?load=${loads++}`)) as { default: (pi: unknown) => void };
+	const { default: permissions } = (await import(`${entry}?load=${loads++}`)) as { default: (pi: unknown) => void };
 	const handlers = new Map<string, Handler>();
+	const commands = new Map<string, (args: string, ctx: unknown) => unknown>();
 	const entries: unknown[] = [];
 	const pi = new Proxy(
 		{},
 		{
 			get: (_target, name) => {
 				if (name === "on") return (event: string, handler: Handler) => handlers.set(event, handler);
+				if (name === "registerCommand") return (command: string, options: { handler: (args: string, ctx: unknown) => unknown }) => commands.set(command, options.handler);
 				if (name === "appendEntry") return (customType: string, data: unknown) => entries.push({ type: "custom", customType, data });
 				if (name === "getAllTools" || name === "getActiveTools") return () => [];
 				if (name === "getFlag") return (flag: string) => (flag === "permission-mode" ? mode : undefined);
@@ -69,7 +80,7 @@ export async function load(project: string, mode: string): Promise<Loaded> {
 		setWidget: () => undefined,
 		select: async (title: string, options: string[]) => {
 			dialogs.push({ title, options });
-			return "Refuser";
+			return answer?.(title, options) ?? "Refuser";
 		},
 		confirm: none,
 		input: none,
@@ -78,7 +89,7 @@ export async function load(project: string, mode: string): Promise<Loaded> {
 	const sessionManager = { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => entries };
 	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager });
 	await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx());
-	return { handlers, shown, dialogs, ctx };
+	return { handlers, shown, dialogs, commands, ctx };
 }
 
 /** One call through the extension: whether a question was put, and the reason of a refusal. */

@@ -275,8 +275,8 @@
 	{
 		"name": "a refused user file does not lock the session down",
 		"file": "extensions/permissions/config.ts",
-		"find": "\t\t\tlockdown = true;\n",
-		"replace": "",
+		"find": "\t\t\tlockdown = true;\n\t\t\tproblems.push(error instanceof Error ? error.message : String(error));\n",
+		"replace": "\t\t\tproblems.push(error instanceof Error ? error.message : String(error));\n",
 		"expect": "refuses invalid JSON, names the file and locks down"
 	},
 	{
@@ -1153,7 +1153,7 @@
 	{
 		"name": "a project rule file with one bad rule loses them all",
 		"file": "extensions/permissions/config.ts",
-		"find": "\t\t\tconfig.deny.push(...usableRules(project?.deny, \"deny\", projectFile));\n\t\t\tconfig.ask.push(...usableRules(project?.ask, \"ask\", projectFile));\n",
+		"find": "\t\t\tadded.deny = usableRules(project?.deny, \"deny\", projectFile);\n\t\t\tadded.ask = usableRules(project?.ask, \"ask\", projectFile);\n",
 		"replace": "",
 		"expect": "keeps its other deny and ask rules"
 	},
@@ -6667,8 +6667,8 @@
 	{
 		"name": "pi's credentials are named from the root a path is in, which may be the agent directory itself",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\t\t\"read(/**/agent/auth.json)\",\n\t\t\t\t\"read(/**/agent/mcp-auth.json)\",\n",
-		"replace": "\t\t\t\t\"read(**/agent/auth.json)\",\n\t\t\t\t\"read(**/agent/mcp-auth.json)\",\n",
+		"find": "\t\t\t\"read(/**/agent/auth.json)\",\n\t\t\t\"read(/**/agent/mcp-auth.json)\",\n",
+		"replace": "\t\t\t\"read(**/agent/auth.json)\",\n\t\t\t\"read(**/agent/mcp-auth.json)\",\n",
 		"expect": "are refused by their names when that directory is the project itself, or holds it",
 		"tests": [
 			"test/own-credentials.test.ts"

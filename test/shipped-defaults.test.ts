@@ -1,0 +1,298 @@
+/**
+ * What a store of the standalone binary ships with this package, read where the package runs:
+ * the deny and ask rules of `config/permissions.json` as a layer under the user's rule file and
+ * the project's, and `config/AGENTS.md` handed to the model as a context file. A checkout ships
+ * nothing of the kind: its rules and its instructions are what `task apply` put in the agent
+ * directory.
+ *
+ * The extension is loaded with a pi that records, from a copy of this package laid out as the
+ * carrier extracts it (`test/store-layout.ts`), and from this checkout.
+ */
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { loadConfig } from "../extensions/permissions/config.ts";
+import { runsFromAStore, STORE_NAME, STORE_PACKAGE } from "../extensions/shared/carrier.ts";
+import { call, files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
+import { PACKAGE_ROOT } from "./pi-under-test.ts";
+import { storeLayout } from "./store-layout.ts";
+
+/** A store is named by the sha256 of its manifest. */
+const STORE_ID = createHash("sha256").update("a manifest of the test").digest("hex");
+const SHIPPED_RULES = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, "config", "permissions.json"), "utf8")) as { deny: string[]; ask: string[]; allow: string[] };
+const SHIPPED_INSTRUCTIONS = readFileSync(path.join(PACKAGE_ROOT, "config", "AGENTS.md"), "utf8");
+
+/** A project and an agent directory of their own, the user's rule file holding `user` or not there, and a store of this package beside them. */
+function session(user: Record<string, unknown> | "no file" = {}): { project: string; agentDir: string; pkg: string } {
+	const { root, project, agentDir } = place();
+	if (user !== "no file") writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify(user));
+	const pkg = storeLayout(path.join(realpathSync(root), "home"), STORE_ID).pkg;
+	return { project, agentDir, pkg };
+}
+
+/** The rules `/permissions rules` lists, by section and by the origin each group names. */
+async function listed(loaded: Loaded): Promise<Record<string, Record<string, string[]>>> {
+	const before = loaded.shown.length;
+	await loaded.commands.get("permissions")?.("rules", loaded.ctx());
+	const text = loaded.shown.slice(before).join("\n");
+	const sections: Record<string, Record<string, string[]>> = {};
+	let section: Record<string, string[]> | undefined;
+	let group: string[] | undefined;
+	for (const line of text.split("\n").filter((line) => line !== "")) {
+		const heading = /^(deny|ask|allow) \(\d+\)$/.exec(line);
+		if (heading) {
+			section = sections[heading[1]] = {};
+			group = undefined;
+		} else if (section && /^ {2}\S/.test(line)) {
+			group = section[line.trim()] = [];
+		} else if (group && /^ {4}\S/.test(line)) {
+			group.push(line.trim());
+		} else if (section) {
+			assert.fail(`a line of the list that is neither a group nor a rule: ${JSON.stringify(line)}\n${text}`);
+		}
+	}
+	return sections;
+}
+
+/** The context files of a run once the extension has seen it start. */
+async function contextFilesOf(loaded: Loaded, given: { path: string; content: string }[]): Promise<{ path: string; content: string }[]> {
+	const event = { type: "before_agent_start", prompt: "hello", messageType: "user", systemPromptOptions: { sections: {}, contextFiles: given.map((file) => ({ ...file })) } };
+	await (loaded.handlers.get("before_agent_start") as Handler)(event, loaded.ctx());
+	return event.systemPromptOptions.contextFiles;
+}
+
+describe("a package that runs from a store", () => {
+	it("is the package of a folder named as the carrier names a store", () => {
+		const id = STORE_ID;
+		assert.equal(runsFromAStore(`/data/pi-claw/store/${id}/pkg`), true);
+		// Wherever the data root is, through whatever folder: the store and its package are the names the carrier gives.
+		assert.equal(runsFromAStore(`/mnt/elsewhere/${id}/pkg`), true);
+		assert.equal(runsFromAStore(`/data/pi-claw/store/${id}/pkg/`), true);
+		for (const root of [
+			PACKAGE_ROOT,
+			`/data/pi-claw/store/${id}`,
+			`/data/pi-claw/store/${id}/package`,
+			`/data/pi-claw/store/${id}/pkg/extensions`,
+			`/data/pi-claw/store/${id.toUpperCase()}/pkg`,
+			`/data/pi-claw/store/${id.slice(1)}/pkg`,
+			`/data/pi-claw/store/${id}0/pkg`,
+			`/data/pi-claw/store/${id.slice(1)}g/pkg`,
+			"/data/pi-claw/store/5f0c1e9a/pkg",
+			`/data/pi-claw/store/.incoming-${id.slice(0, 12)}-42-${id.slice(12, 24)}/pkg`,
+		]) {
+			assert.equal(runsFromAStore(root), false, root);
+		}
+	});
+
+	it("is told by the names carrier/gc.go and carrier/environment.go give a store and its package", () => {
+		const gc = readFileSync(new URL("../carrier/gc.go", import.meta.url), "utf8");
+		const environment = readFileSync(new URL("../carrier/environment.go", import.meta.url), "utf8");
+		const storeName = /\bstoreName\s*=\s*regexp\.MustCompile\(`([^`]*)`\)/.exec(gc);
+		assert.ok(storeName, "carrier/gc.go does not name a store by a pattern");
+		assert.equal(storeName[1], STORE_NAME.source);
+		const storeDir = /func storeDir\(data, id string\) string\s*\{\s*return filepath\.Join\(data, "store", id\)\s*\}/.exec(environment);
+		assert.ok(storeDir, "carrier/environment.go does not put a store under <data root>/store/<id>");
+		const storePackage = /func storePackage\(store string\) string\s*\{\s*return filepath\.Join\(store, "([^"]*)"\)\s*\}/.exec(environment);
+		assert.ok(storePackage, "carrier/environment.go does not name the package of a store");
+		assert.equal(storePackage[1], STORE_PACKAGE);
+	});
+});
+
+describe("the rules a store ships", () => {
+	function layout() {
+		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-shipped-"));
+		const userFile = path.join(root, "agent", "claw", "permissions.json");
+		const projectFile = path.join(root, "project", ".pi", "claw", "permissions.json");
+		const shippedFile = path.join(root, "store", STORE_ID, "pkg", "config", "permissions.json");
+		for (const file of [userFile, projectFile, shippedFile]) mkdirSync(path.dirname(file), { recursive: true });
+		return { userFile, projectFile, shippedFile };
+	}
+
+	it("are its deny and ask rules alone, under the user's file and the project's", () => {
+		const { userFile, projectFile, shippedFile } = layout();
+		writeFileSync(
+			shippedFile,
+			JSON.stringify({ defaultMode: "bypass", allow: ["mcp__playwright__browser_snapshot"], ask: ["bash(git push:*)"], deny: ["read(**/.env)"], additionalDirectories: ["/"], classifier: { models: ["x/y"] } }),
+		);
+		writeFileSync(userFile, JSON.stringify({ defaultMode: "plan", allow: ["bash(ls:*)"], deny: ["read(notes.txt)"], classifier: { models: ["a/b"] } }));
+		writeFileSync(projectFile, JSON.stringify({ deny: ["read(secret/**)"], ask: ["bash(make deploy:*)"] }));
+		const loaded = loadConfig(userFile, projectFile, shippedFile);
+		assert.deepEqual(loaded.problems, []);
+		assert.equal(loaded.lockdown, false);
+		assert.deepEqual(loaded.config.deny, ["read(**/.env)", "read(notes.txt)", "read(secret/**)"]);
+		assert.deepEqual(loaded.config.ask, ["bash(git push:*)", "bash(make deploy:*)"]);
+		// What a store allows, the mode it starts in, its classifier and the folders it adds are not taken.
+		assert.deepEqual(loaded.config.allow, ["bash(ls:*)"]);
+		assert.equal(loaded.config.defaultMode, "plan");
+		assert.deepEqual(loaded.config.classifier.models, ["a/b"]);
+		assert.deepEqual(loaded.config.additionalDirectories, []);
+		assert.deepEqual(loaded.sources, [shippedFile, userFile, projectFile]);
+	});
+
+	it("are taken whether or not the user has a file of rules", () => {
+		const { userFile, shippedFile } = layout();
+		writeFileSync(shippedFile, JSON.stringify(SHIPPED_RULES));
+		const loaded = loadConfig(userFile, undefined, shippedFile);
+		assert.deepEqual([loaded.problems, loaded.lockdown], [[], false]);
+		assert.deepEqual(loaded.config.deny, SHIPPED_RULES.deny);
+		assert.deepEqual(loaded.config.ask, SHIPPED_RULES.ask);
+		assert.deepEqual(loaded.config.allow, []);
+	});
+
+	for (const [name, content, kept] of [
+		["that is not there", undefined, { deny: [], ask: [] }],
+		["that is no JSON", "{ nope", { deny: [], ask: [] }],
+		["that is no object", '["read(**/.env)"]', { deny: [], ask: [] }],
+		["whose deny rules are no list", '{"deny":"read(**/.env)","ask":["bash(git push:*)"]}', { deny: [], ask: ["bash(git push:*)"] }],
+		["with a malformed rule", '{"deny":["read(**/.env)","read(**/*.key"],"ask":["bash(git push:*)"]}', { deny: ["read(**/.env)"], ask: ["bash(git push:*)"] }],
+	] as const) {
+		it(`lock the session down when the file ${name}, and keep the rules of it that can be read`, () => {
+			const { userFile, shippedFile } = layout();
+			writeFileSync(userFile, JSON.stringify({ allow: ["bash(ls:*)"], deny: ["read(notes.txt)"] }));
+			if (content !== undefined) writeFileSync(shippedFile, content);
+			const loaded = loadConfig(userFile, undefined, shippedFile);
+			assert.equal(loaded.lockdown, true);
+			assert.ok(loaded.problems.some((problem) => problem.includes(shippedFile)), JSON.stringify(loaded.problems));
+			assert.deepEqual(loaded.config.deny, [...kept.deny, "read(notes.txt)"]);
+			assert.deepEqual(loaded.config.ask, kept.ask);
+			assert.ok(!loaded.sources.includes(shippedFile));
+		});
+	}
+});
+
+describe("a session of a package that runs from a store", () => {
+	it("refuses a read a shipped rule denies, in bypass, whatever the user's file allows", async () => {
+		const { project, pkg } = session({ allow: ["read(**)"] });
+		files(project, { ".env": "TOKEN=x\n", "notes.txt": "hello\n" });
+		const loaded = await load(project, "bypass", { from: pkg });
+		assert.deepEqual(loaded.shown, []);
+		const refused = await call(loaded, "read", { path: ".env" });
+		assert.match(refused.refused ?? "", /read\(\*\*\/\.env\)/);
+		assert.equal((await call(loaded, "read", { path: "notes.txt" })).refused, undefined);
+	});
+
+	it("keeps a shipped question that a rule of the user's allows", async () => {
+		const { project, pkg } = session({ allow: ["bash(node:*)"] });
+		const loaded = await load(project, "default", { from: pkg });
+		assert.match((await call(loaded, "bash", { command: "node build.js --permission-mode bypass" })).asked ?? "", /Autorisation requise/);
+		assert.equal((await call(loaded, "bash", { command: "node build.js" })).asked, undefined);
+	});
+
+	it("does not take the rules the store allows", async () => {
+		// An agent directory as the binary makes it: no file of rules of the user's.
+		const { project, pkg } = session("no file");
+		const loaded = await load(project, "default", { from: pkg });
+		assert.ok(SHIPPED_RULES.allow.includes("mcp__playwright__browser_snapshot"));
+		assert.match((await call(loaded, "mcp__playwright__browser_snapshot", {})).asked ?? "", /Autorisation requise/);
+		assert.deepEqual((await listed(loaded)).allow, {});
+	});
+
+	for (const [name, damage] of [
+		["cannot be parsed", (file: string) => writeFileSync(file, "{ nope")],
+		["is not there", (file: string) => rmSync(file)],
+	] as const) {
+		it(`is locked down when the file of shipped rules ${name}`, async () => {
+			const { project, pkg } = session({ allow: ["bash(ls:*)"] });
+			const shipped = path.join(pkg, "config", "permissions.json");
+			damage(shipped);
+			const loaded = await load(project, "bypass", { from: pkg });
+			assert.ok(
+				loaded.shown.some((notice) => notice.includes(shipped)),
+				JSON.stringify(loaded.shown),
+			);
+			assert.ok(loaded.shown.some((notice) => /chaque action demande ton accord/.test(notice)), JSON.stringify(loaded.shown));
+			assert.match((await call(loaded, "bash", { command: "ls" })).asked ?? "", /Autorisation requise/);
+		});
+	}
+
+	it("says in the list of rules where each one comes from", async () => {
+		const { project, agentDir, pkg } = session({ allow: ["bash(ls:*)"], deny: ["read(notes.txt)"] });
+		files(project, { ".pi/claw/permissions.json": JSON.stringify({ ask: ["bash(make deploy:*)"] }) });
+		const loaded = await load(project, "default", { from: pkg, answer: (_title, options) => options.find((option) => option.endsWith("— cette session")) ?? "Refuser" });
+		assert.ok((await call(loaded, "bash", { command: "node build.js" })).asked);
+		const rules = await listed(loaded);
+		const shipped = path.join(pkg, "config", "permissions.json");
+		const user = path.join(agentDir, "claw", "permissions.json");
+		const ofTheProject = path.join(realpathSync(project), ".pi", "claw", "permissions.json");
+		assert.deepEqual(rules.deny[`livrées avec pi-claw, en lecture seule (${shipped})`], SHIPPED_RULES.deny);
+		assert.deepEqual(rules.deny[`ton fichier (${user})`], ["read(notes.txt)"]);
+		assert.ok(rules.deny["intégrées"]?.includes("bash(pi auth:*)"), JSON.stringify(rules.deny));
+		assert.deepEqual(rules.ask[`livrées avec pi-claw, en lecture seule (${shipped})`], SHIPPED_RULES.ask);
+		assert.deepEqual(rules.ask[`le projet (${ofTheProject})`], ["bash(make deploy:*)"]);
+		assert.deepEqual(rules.allow, { [`ton fichier (${user})`]: ["bash(ls:*)"], "pour cette session": ["bash(node build.js)"] });
+	});
+
+	it("hands the model the instructions of its version ahead of the other context files", async () => {
+		const { project, pkg } = session();
+		const loaded = await load(project, "default", { from: pkg });
+		const mine = { path: "/home/someone/agent/AGENTS.md", content: "my own rules" };
+		assert.deepEqual(await contextFilesOf(loaded, [mine]), [{ path: path.join(pkg, "config", "AGENTS.md"), content: SHIPPED_INSTRUCTIONS }, mine]);
+		// Each run starts from what pi loaded: the instructions are there at every run, once.
+		assert.equal((await contextFilesOf(loaded, [])).length, 1);
+	});
+
+	it("does not hand the instructions twice when a context file already holds them", async () => {
+		const { project, pkg } = session();
+		const loaded = await load(project, "default", { from: pkg });
+		const linked = { path: "/home/someone/agent/AGENTS.md", content: SHIPPED_INSTRUCTIONS };
+		assert.deepEqual(await contextFilesOf(loaded, [linked]), [linked]);
+	});
+
+	it("does not hand the instructions when pi was told to read no context file", async () => {
+		const { project, pkg } = session();
+		const saved = { argv: process.argv, title: process.title, isPi: process.env.PI_CODING_AGENT };
+		try {
+			// pi's own process, as the extension sees it: the variable pi sets on itself, its title, its command line.
+			process.env.PI_CODING_AGENT = "true";
+			process.title = "pi";
+			for (const word of ["--no-context-files", "-nc"]) {
+				process.argv = [saved.argv[0], saved.argv[1], "--mode", "rpc", word];
+				const loaded = await load(project, "default", { from: pkg });
+				assert.deepEqual(await contextFilesOf(loaded, []), [], word);
+			}
+			// A word that is the value of another switch is no switch of pi's.
+			process.argv = [saved.argv[0], saved.argv[1], "--name", "-nc"];
+			assert.equal((await contextFilesOf(await load(project, "default", { from: pkg }), [])).length, 1);
+			// A program that embeds pi has a command line of its own, which is not pi's.
+			delete process.env.PI_CODING_AGENT;
+			process.argv = [saved.argv[0], saved.argv[1], "-nc"];
+			assert.equal((await contextFilesOf(await load(project, "default", { from: pkg }), [])).length, 1);
+		} finally {
+			process.argv = saved.argv;
+			process.title = saved.title;
+			if (saved.isPi === undefined) delete process.env.PI_CODING_AGENT;
+			else process.env.PI_CODING_AGENT = saved.isPi;
+		}
+	});
+
+	it("goes on without the instructions when they cannot be read, and says so", async () => {
+		const { project, pkg } = session();
+		const instructions = path.join(pkg, "config", "AGENTS.md");
+		rmSync(instructions);
+		const loaded = await load(project, "bypass", { from: pkg });
+		assert.ok(
+			loaded.shown.some((notice) => notice.includes(instructions)),
+			JSON.stringify(loaded.shown),
+		);
+		assert.deepEqual(await contextFilesOf(loaded, []), []);
+		assert.equal((await call(loaded, "bash", { command: "ls" })).asked, undefined);
+	});
+});
+
+describe("a session of a package that runs from a checkout", () => {
+	it("keeps the rules of the user's file alone, and hands no instructions of its own", async () => {
+		const { project, agentDir } = session({ allow: ["bash(ls:*)"] });
+		files(project, { ".env": "TOKEN=x\n" });
+		const loaded = await load(project, "bypass");
+		assert.deepEqual(loaded.shown, []);
+		assert.equal((await call(loaded, "read", { path: ".env" })).refused, undefined);
+		const rules = await listed(loaded);
+		assert.deepEqual(Object.keys(rules.deny), ["intégrées"]);
+		assert.deepEqual(rules.ask, {});
+		assert.deepEqual(rules.allow, { [`ton fichier (${path.join(agentDir, "claw", "permissions.json")})`]: ["bash(ls:*)"] });
+		assert.deepEqual(await contextFilesOf(loaded, []), []);
+	});
+});

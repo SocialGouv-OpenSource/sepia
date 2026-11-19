@@ -7,6 +7,8 @@
  * one pi dispatches on.
  */
 
+import * as path from "node:path";
+
 /** The name the carrier is started by. */
 export const CARRIER_PROGRAM = "pi-claw";
 /** The carrier's own command: what follows it never reaches pi. */
@@ -35,4 +37,23 @@ export function carrierCommand(args: readonly string[]): { pi: string[] } | { ow
 	if (args[at] === END_OF_ITS_OWN) return { pi: args.slice(at + 1) };
 	if (args[at] === CARRIER_OWN_COMMAND) return { own: args.slice(at) };
 	return { pi: args.slice(at) };
+}
+
+/**
+ * The name the carrier gives a store: the sha256 of the manifest that names it, in hexadecimal
+ * (carrier/gc.go, `storeName`).
+ */
+export const STORE_NAME = /^[0-9a-f]{64}$/;
+/** The folder of a store the carrier hands pi as this package (carrier/environment.go, `storePackage`). */
+export const STORE_PACKAGE = "pkg";
+
+/**
+ * Whether a package root is the package of a store of the standalone binary: the carrier
+ * extracts a store under `<data root>/store/<id>` and hands pi `<id>/pkg`. Asked of the root the
+ * running code was loaded from, which no file the agent writes can move: a store keeps the rules
+ * and the instructions it ships whatever is done to the files around it. A checkout never lies
+ * under such a name, and one that did would read the rules its own `config/` holds as well.
+ */
+export function runsFromAStore(packageRoot: string): boolean {
+	return path.basename(packageRoot) === STORE_PACKAGE && STORE_NAME.test(path.basename(path.dirname(packageRoot)));
 }
