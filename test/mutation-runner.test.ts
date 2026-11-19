@@ -18,26 +18,56 @@ const IMPORTS = 'import assert from "node:assert/strict";\nimport { describe, it
 /** The mutant every case but one plants: zero is positive. */
 const ZERO_IS_POSITIVE = { file: "probe/guard.ts", find: "x > 0;", replace: "x >= 0;" };
 
+/** The carrier of a copy: a Go module of its own, with a guard, a test that holds it, and one that fails whatever the guard does. */
+const GO_GUARD = "package probe\n\nfunc Positive(x int) bool { return x > 0 }\n";
+const CARRIER = {
+	"go.mod": "module probe\n\ngo 1.22\n",
+	"guard.go": GO_GUARD,
+	"guard_test.go": [
+		"package probe",
+		"",
+		'import "testing"',
+		"",
+		"func TestRefusesZero(t *testing.T) {",
+		"\tif Positive(0) {",
+		'\t\tt.Fatal("zero is positive")',
+		"\t}",
+		"}",
+		"",
+		"func TestAlreadyRed(t *testing.T) {",
+		'\tt.Fatal("red before any mutation")',
+		"}",
+		"",
+	].join("\n"),
+};
+/** The mutant of the Go guard: zero is positive. */
+const GO_ZERO_IS_POSITIVE = { file: "carrier/guard.go", find: "x > 0", replace: "x >= 0", runner: "go" };
+
 interface Mutation {
 	name: string;
 	file: string;
 	find: string;
 	replace: string;
 	expect: string;
-	tests: string[];
+	tests?: string[];
+	runner?: string;
 }
 
 /** A copy of the runner with the tests and the mutations of a case; `standIn` is put in the place of the script that runs the tests. */
 function copyWith(tests: Record<string, string>, mutations: Mutation[], standIn?: string): string {
 	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-mutation-runner-"));
-	for (const folder of ["scripts", "test", "probe"]) mkdirSync(path.join(root, folder));
+	for (const folder of ["scripts", "test", "probe", "carrier"]) mkdirSync(path.join(root, folder));
 	for (const name of readdirSync(SCRIPTS).filter((name) => name.endsWith(".mjs"))) copyFileSync(path.join(SCRIPTS, name), path.join(root, "scripts", name));
 	if (standIn !== undefined) writeFileSync(path.join(root, "scripts", "scratch.mjs"), standIn);
 	writeFileSync(path.join(root, "probe", "guard.ts"), GUARD);
+	for (const [name, body] of Object.entries(CARRIER)) writeFileSync(path.join(root, "carrier", name), body);
 	for (const [name, body] of Object.entries(tests)) writeFileSync(path.join(root, "test", name), `${IMPORTS}${body}\n`);
 	writeFileSync(path.join(root, "test", "mutations.mjs"), `export const mutations = ${JSON.stringify(mutations)};\n`);
 	return root;
 }
+
+/** The Go guard of a copy, as the runner left it. */
+const goGuard = (root: string): string => readFileSync(path.join(root, "carrier", "guard.go"), "utf8");
 
 interface Ran {
 	status: number | null;
@@ -153,5 +183,30 @@ describe("the mutation runner, on a copy made of its scripts and of a guard, tes
 		assert.doesNotMatch(run.stdout, /killed by/, said(run));
 		assert.match(run.stderr, /^✖ zero is positive: survived\. "refuses zero # FIXME later" is said to have failed in a run that ended with status 0: a mutant that fails no run is not killed\. Run it with --whole /m, said(run));
 		assert.equal(run.guard, GUARD);
+	});
+
+	it("kills a mutant of the carrier's Go by the Go test that failed for it, and restores the file", () => {
+		const root = copyWith({}, [{ name: "zero is positive in Go", ...GO_ZERO_IS_POSITIVE, expect: "TestRefusesZero" }]);
+		const run = runner(root);
+		assert.equal(run.status, 0, said(run));
+		assert.match(run.stdout, /^✔ zero is positive in Go: killed by "TestRefusesZero"$/m);
+		assert.equal(goGuard(root), GO_GUARD);
+	});
+
+	it("refuses, before it mutates anything, a mutation of the carrier's Go whose test fails without it: a red test kills no mutant", () => {
+		const root = copyWith({}, [{ name: "zero is positive in Go", ...GO_ZERO_IS_POSITIVE, expect: "TestAlreadyRed" }]);
+		const run = runner(root);
+		assert.equal(run.status, 2, said(run));
+		assert.equal(run.stderr, `Not green before mutating ("TestAlreadyRed" of the carrier's Go tests):\nTestAlreadyRed\n`);
+		assert.equal(run.stdout, "", "nothing was mutated");
+		assert.equal(goGuard(root), GO_GUARD);
+	});
+
+	it("refuses, before it mutates anything, a mutation of the carrier's Go whose test no Go test is named", () => {
+		const root = copyWith({}, [{ name: "zero is positive in Go", ...GO_ZERO_IS_POSITIVE, expect: "TestNobody" }]);
+		const run = runner(root);
+		assert.equal(run.status, 2, said(run));
+		assert.equal(run.stderr, `Not green before mutating ("TestNobody" of the carrier's Go tests):\nno test of that name ran\n`);
+		assert.equal(run.stdout, "", "nothing was mutated");
 	});
 });

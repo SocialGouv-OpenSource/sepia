@@ -474,6 +474,20 @@ export const mutations = [
 		runner: "go",
 	},
 	{
+		name: "a mutation of the carrier's Go is planted without its test seen green first",
+		file: "scripts/mutate.mjs",
+		find: `const before = new Set(selected.map((mutation) =>`,
+		replace: `const before = new Set(selected.filter((mutation) => mutation.runner !== "go").map((mutation) =>`,
+		expect: "a mutation of the carrier's Go whose test fails without it",
+	},
+	{
+		name: "a run of the carrier's Go is said to have passed the test it was asked for",
+		file: "scripts/mutate.mjs",
+		find: `		passed: said("PASS"),`,
+		replace: `		passed: [expected],`,
+		expect: "a mutation of the carrier's Go whose test no Go test is named",
+	},
+	{
 		name: "the end of the carrier's own words is another word",
 		file: "carrier/grammar.go",
 		find: `		case word == endOfItsOwn:`,
