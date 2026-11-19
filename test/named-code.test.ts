@@ -3,8 +3,9 @@
  * A change to the first is asked about in every mode; the second is the project's own.
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { FILES_WITH_COMMAND_VALUES, SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
@@ -368,8 +369,6 @@ describe("a start in a project that holds what cannot be read", () => {
 	});
 
 	it("is read through one function, which reads a regular file and nothing else: no other file of this package opens one by itself", () => {
-		// The two that look at the file themselves first: a link is refused there, and an index is not text.
-		const lookFirst = ["extensions/subagents/team.ts", "extensions/permissions/git-repository.ts"];
 		const root = new URL("..", import.meta.url).pathname;
 		const sources = [
 			...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)),
@@ -383,7 +382,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		// The merge of the defaults, which the user runs on the agent directory, is among the sources: it opens no file by itself either.
 		assert.ok(sources.includes("scripts/apply.ts"));
 		assert.ok(sources.includes("gui/server.ts"));
-		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
+		assert.deepEqual(readers, ["extensions/shared/regular-file.ts"]);
 	});
 
 	it("is parsed by one function too, as pi parses it: no other file of this package parses a file of pi's by itself, nor does the merge of the defaults", () => {
@@ -426,6 +425,144 @@ describe("a start in a project that holds what cannot be read", () => {
 		files(project, { "notes.txt": "notes\n" });
 		files(agentDir, { "models.json": JSON.stringify({ providers: { local: { apiKey: "!tools/key.sh" } }, padding: "x".repeat(5 << 20) }) });
 		assert.match(started(project, agentDir)?.refused ?? "", /did not start .*models\.json is too large to be read/);
+	});
+});
+
+describe("the one reader of a file this package opens by itself", () => {
+	const fixture = new URL("./fixtures/swapped-read.ts", import.meta.url).pathname;
+	/** A cap on the memory of a process that reads, in kilobytes: a read without a bound ends there, and not in the machine's memory. */
+	const CAP_KB = 4 << 20;
+	/** A read in a process of its own, under that cap and a time it must end in. */
+	const readApart = (file: string, limit: number, replacement?: string): { read: Record<string, unknown>; swapped: boolean; ms: number; grewKB: number } | undefined => {
+		const run = spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, fixture, "file", file, String(limit), ...(replacement === undefined ? [] : [replacement])], {
+			encoding: "utf8",
+			timeout: 20_000,
+			killSignal: "SIGKILL",
+		});
+		return run.status === 0 ? JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") : undefined;
+	};
+	const folder = (): string => mkdtempSync(path.join(os.tmpdir(), "pi-claw-reader-"));
+	const LIMIT = 1 << 20;
+
+	it("reads no more than its limit and one byte of a file whose size says nothing, and refuses it: a link to /proc/self/pagemap, to /proc/kallsyms", () => {
+		for (const target of ["/proc/self/pagemap", "/proc/kallsyms"]) {
+			const link = path.join(folder(), "package.json");
+			symlinkSync(target, link);
+			const outcome = readApart(link, LIMIT);
+			assert.ok(outcome, `reading a link to ${target} never ended, or took the memory it was given`);
+			assert.deepEqual(outcome.read, { problem: "too large", detail: `larger than ${LIMIT} bytes` }, target);
+			// One read of the limit, and no more: what a buffer of the limit costs, far from the cap.
+			assert.ok(outcome.grewKB < 64 << 10, `${target}: ${JSON.stringify(outcome)}`);
+			assert.ok(outcome.ms < 5_000, `${target}: ${JSON.stringify(outcome)}`);
+		}
+	});
+
+	it("ends at once, and refuses it, on what is put in the place of a file between its look and its read: a pipe, a link to a device, a link to a file of /proc, a larger file", () => {
+		const cases: [string, (beside: string) => string, Record<string, unknown>][] = [
+			[
+				"a pipe no one writes to",
+				(beside) => {
+					const fifo = path.join(beside, "fifo");
+					assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+					return fifo;
+				},
+				{ problem: "not a regular file", detail: "not a regular file" },
+			],
+			["a link to a device that never ends", (beside) => linked(beside, "/dev/zero"), { problem: "not a regular file", detail: "not a regular file" }],
+			["a link to a file of /proc that has no end", (beside) => linked(beside, "/proc/self/pagemap"), { problem: "too large", detail: `larger than ${LIMIT} bytes` }],
+			[
+				"a regular file larger than the limit",
+				(beside) => {
+					writeFileSync(path.join(beside, "larger"), "x".repeat(8 * LIMIT));
+					return path.join(beside, "larger");
+				},
+				{ problem: "too large", detail: `larger than ${LIMIT} bytes` },
+			],
+		];
+		function linked(beside: string, target: string): string {
+			symlinkSync(target, path.join(beside, "link"));
+			return path.join(beside, "link");
+		}
+		for (const [what, make, refused] of cases) {
+			const beside = folder();
+			const file = path.join(beside, "package.json");
+			writeFileSync(file, '{"name":"pi-claw"}\n');
+			const outcome = readApart(file, LIMIT, make(beside));
+			assert.ok(outcome, `${what}: the read never ended, or took the memory it was given`);
+			assert.equal(outcome.swapped, true, `${what}: the file was not looked at before it was read`);
+			assert.deepEqual(outcome.read, refused, what);
+			assert.ok(outcome.ms < 5_000, `${what}: ${JSON.stringify(outcome)}`);
+		}
+	});
+
+	it("refuses a pipe that stands there when it looks without opening it: a writer that waits on the pipe for a reader still waits", async () => {
+		const { readRegularFile } = await import("../extensions/shared/regular-file.ts");
+		const beside = folder();
+		const fifo = path.join(beside, "package.json");
+		assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+		const writer = spawn("sh", ["-c", 'exec 3>"$1"; echo opened > "$2"', "sh", fifo, path.join(beside, "opened")], { stdio: "ignore" });
+		/** Where the kernel holds the writer: `wait_for_partner` while its open waits for a reader. */
+		const waitsIn = (): string => {
+			try {
+				return readFileSync(`/proc/${writer.pid}/wchan`, "utf8");
+			} catch {
+				return "";
+			}
+		};
+		try {
+			for (const started = Date.now(); waitsIn() !== "wait_for_partner"; ) {
+				assert.ok(Date.now() - started < 10_000, "the writer never came to wait for a reader");
+				await new Promise((resolve) => setTimeout(resolve, 20));
+			}
+			assert.deepEqual(readRegularFile(fifo, LIMIT), { problem: "not a regular file", detail: "not a regular file" });
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			assert.equal(waitsIn(), "wait_for_partner", "the pipe was opened: the writer went on");
+			assert.equal(spawnSync("test", ["-e", path.join(beside, "opened")]).status, 1, "the pipe was opened: the writer went on");
+		} finally {
+			writer.kill("SIGKILL");
+		}
+	});
+
+	it("reads a file of exactly its limit, and refuses one byte more", async () => {
+		const { readRegularFile } = await import("../extensions/shared/regular-file.ts");
+		const beside = folder();
+		for (const limit of [0, 1, 4095, 65_536, 65_537, LIMIT]) {
+			writeFileSync(path.join(beside, "at"), "é".repeat(Math.floor(limit / 2)) + "x".repeat(limit % 2));
+			writeFileSync(path.join(beside, "over"), `${"x".repeat(limit)}y`);
+			const at = readRegularFile(path.join(beside, "at"), limit);
+			assert.ok("text" in at && Buffer.byteLength(at.text) === limit && at.text === "é".repeat(Math.floor(limit / 2)) + "x".repeat(limit % 2), `${limit}: ${JSON.stringify(at).slice(0, 200)}`);
+			assert.deepEqual(readRegularFile(path.join(beside, "over"), limit), { problem: "too large", detail: `larger than ${limit} bytes` }, String(limit));
+		}
+	});
+
+	it("says what stands there as before: a missing file, a path through a file, a folder, a pipe and a device, a link that loops, a name too long", async () => {
+		const { readRegularFile } = await import("../extensions/shared/regular-file.ts");
+		const beside = folder();
+		writeFileSync(path.join(beside, "file"), "text\n");
+		symlinkSync("loop", path.join(beside, "loop"));
+		symlinkSync("/dev/null", path.join(beside, "device"));
+		assert.equal(spawnSync("mkfifo", [path.join(beside, "fifo")]).status, 0);
+		assert.deepEqual(readRegularFile(path.join(beside, "absent"), LIMIT), { missing: true });
+		assert.deepEqual(readRegularFile(path.join(beside, "file", "below"), LIMIT), { missing: true });
+		for (const name of ["", "fifo", "device"]) assert.deepEqual(readRegularFile(path.join(beside, name), LIMIT), { problem: "not a regular file", detail: "not a regular file" }, name);
+		for (const name of ["loop", "n".repeat(300)]) assert.equal((readRegularFile(path.join(beside, name), LIMIT) as { problem?: string }).problem, "unreadable", name);
+		assert.deepEqual(readRegularFile(path.join(beside, "file"), LIMIT), { text: "text\n" });
+	});
+
+	it("bounds a decision on a launcher of a checkout whose manifest leads to /proc/self/pagemap, as the real extension takes it in plan mode", () => {
+		const { project, agentDir } = place();
+		files(project, { "gui/server.ts": "// a web project's own server\n" });
+		symlinkSync("/proc/self/pagemap", path.join(project, "package.json"));
+		const run = spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, new URL("./fixtures/start-permissions.ts", import.meta.url).pathname, project, agentDir, "plan", "npx tsx gui/server.ts"], {
+			encoding: "utf8",
+			timeout: 30_000,
+			killSignal: "SIGKILL",
+		});
+		assert.equal(run.status, 0, `the decision never ended, or took the memory it was given: ${run.signal ?? ""} ${run.stderr.slice(-400)}`);
+		const outcome = JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { refused?: string; ms: number };
+		// No checkout of this package: a line of a program the tables do not know, refused in plan mode as any other.
+		assert.match(outcome.refused ?? "", /Read-only mode/, JSON.stringify(outcome));
+		assert.ok(outcome.ms < 5_000, JSON.stringify(outcome));
 	});
 });
 

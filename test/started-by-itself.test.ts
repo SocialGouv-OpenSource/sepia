@@ -245,6 +245,10 @@ describe("a program of the workspace under a name git starts by itself", () => {
 			["source ./tools/differ.sh", "./tools/differ.sh"],
 			// A dot command reads a name without a slash where the PATH finds it, in the workspace's own `bin/`.
 			[". sourced.sh", "sourced.sh"],
+			// Behind a program that runs another, what an interpreter it runs is told to read.
+			["nohup bash differ.sh", "differ.sh"],
+			["timeout 5 node ./tools/differ.js", "./tools/differ.js"],
+			["env -i LANG=C sh tools/differ.sh", "tools/differ.sh"],
 		] as const) {
 			MODES.forEach((mode, index) => assert.equal(action(mode, "git diff", configured(value)), ASKED[index], `${value}: ${mode}`));
 			assert.ok(reason("auto", "git diff", configured(value)).startsWith(`May start a program of the workspace by its name (${named}, which diff.external of ${home}/.gitconfig names for git, is `), value);

@@ -2467,17 +2467,17 @@
 		"expect": "does not take the project's repository for the one such a file leads to"
 	},
 	{
-		"name": "a thing that is no file is read as a configuration",
+		"name": "a link to what is neither a folder nor a file is taken for a file",
 		"file": "extensions/permissions/git-repository.ts",
 		"find": "return led.isDirectory() ? \"directory\" : led.isFile() ? \"file\" : \"unknown\";",
 		"replace": "return led.isDirectory() ? \"directory\" : \"file\";",
-		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
+		"expect": "keeps repositories of submodules this cannot list: a link to a device among them is neither a folder passed over nor a file"
 	},
 	{
 		"name": "a text of any size is read as a configuration",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "return statSync(real).size > LARGEST_TEXT ? undefined : readFileSync(real, \"utf8\");",
-		"replace": "return readFileSync(real, \"utf8\");",
+		"find": "const read = readRegularBytes(real, LARGEST_TEXT);",
+		"replace": "const read = readRegularBytes(real, Number.MAX_SAFE_INTEGER);",
 		"expect": "is a configuration that is no file to read: a device, a text too large to be one"
 	},
 	{
@@ -2789,17 +2789,17 @@
 		"expect": "is asked about before it is written, whatever starts it: python . (the project itself)"
 	},
 	{
-		"name": "a pipe in the place of a configuration is read to its end",
+		"name": "a pipe in the place of a configuration is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
-		"replace": "",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
 	},
 	{
-		"name": "a pipe in the place of the rules is read to its end",
+		"name": "a pipe in the place of the rules is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
-		"replace": "",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
 	},
 	{
@@ -2958,8 +2958,8 @@
 	{
 		"name": "a message that is a link is read",
 		"file": "extensions/subagents/team.ts",
-		"find": "\t\tif (!lstatSync(file).isFile()) return undefined;\n",
-		"replace": "",
+		"find": "readRegularBytes(file, Number.POSITIVE_INFINITY, { follow: false })",
+		"replace": "readRegularBytes(file, Number.POSITIVE_INFINITY)",
 		"expect": "does not follow a link put in the place of a folder or a file of the team"
 	},
 	{
@@ -3061,24 +3061,24 @@
 		"expect": "is not refused where it can only fail to allow"
 	},
 	{
-		"name": "a pipe in the place of a module a configuration names is read to its end",
+		"name": "a pipe in the place of a module a configuration names is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
-		"replace": "",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the code a server is started with"
 	},
 	{
-		"name": "a pipe in the place of an agent definition is read to its end",
+		"name": "a pipe in the place of an agent definition is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
-		"replace": "",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a link to a pipe in the place of an agent definition"
 	},
 	{
-		"name": "a pipe in the place of the mode of a team is read to its end",
+		"name": "a pipe in the place of the mode of a team is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!stats.isFile()) return { problem: \"not a regular file\", detail: \"not a regular file\" };\n",
-		"replace": "",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the mode its team publishes"
 	},
 	{
@@ -3630,8 +3630,8 @@
 	{
 		"name": "one byte more of HEAD is read than git reads",
 		"file": "extensions/permissions/git-repository.ts",
-		"find": "readFileSync(place, \"latin1\").slice(0, 255)",
-		"replace": "readFileSync(place, \"latin1\").slice(0, 256)",
+		"find": "readRegularBytes(place, 255, { cut: true })",
+		"replace": "readRegularBytes(place, 256, { cut: true })",
 		"expect": "is not the .git folder git itself passes over: one whose HEAD names its branch past what git reads of it"
 	},
 	{
@@ -10043,15 +10043,15 @@
 	{
 		"name": "a name behind a program that runs another is not looked up",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(scripts.has(index) ? { asScript: true as const } : {}) });",
 		"replace": "",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
 		"name": "a builtin of bash behind a program that runs another is taken for bash's own",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
-		"replace": "\t\tfound.push({ word: words[index], byBash: true, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(scripts.has(index) ? { asScript: true as const } : {}) });",
+		"replace": "\t\tfound.push({ word: words[index], byBash: true, byAProgram, ...(scripts.has(index) ? { asScript: true as const } : {}) });",
 		"expect": "looks up the name a program that runs another is given, as the name of a command"
 	},
 	{
@@ -17623,8 +17623,8 @@
 	{
 		"name": "a command of find with no word is one",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn runs.filter((run) => run.length > 0);\n",
-		"replace": "\treturn runs;\n",
+		"find": "\treturn { starts, runs: runs.filter((run) => run.length > 0) };\n",
+		"replace": "\treturn { starts, runs };\n",
 		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
 		"tests": [
 			"test/bash-analysis.test.ts"
@@ -20143,7 +20143,7 @@
 	{
 		"name": "the operand of a shell or of an interpreter is the file it reads as a script",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });",
+		"find": "\t\tfound.push({ word: words[index], byBash: false, byAProgram, ...(scripts.has(index) ? { asScript: true as const } : {}) });",
 		"replace": "\t\tfound.push({ word: words[index], byBash: false, byAProgram });",
 		"expect": "a script an interpreter of such a value is told to read",
 		"tests": [

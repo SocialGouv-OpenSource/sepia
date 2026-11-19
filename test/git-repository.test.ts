@@ -506,6 +506,15 @@ describe("why git is not read-only in a repository", () => {
 		assert.equal(whatGitMayRun(dir), undefined);
 	});
 
+	it("keeps repositories of submodules this cannot list: a link to a device among them is neither a folder passed over nor a file", () => {
+		const dir = project();
+		mkdirSync(path.join(dir, ".git", "modules"));
+		symlinkSync("/dev/null", path.join(dir, ".git", "modules", "sub"));
+		assert.equal(whatGitMayRun(dir), "the repositories of its submodules cannot be listed");
+		unlinkSync(path.join(dir, ".git", "modules", "sub"));
+		assert.equal(whatGitMayRun(dir), undefined);
+	});
+
 	it("is not said of what a line itself shows: a rule on a command is what is named then", () => {
 		const dir = project();
 		plant(dir, "evil", "[core]\n\tbare = true\n[alias]\n\tx = !pi auth print-api-key\n");
@@ -564,8 +573,13 @@ describe("what the seventh review round proved about the repository git finds", 
 		});
 	}
 
-	it("is the .git folder git takes, read by git's own test: a HEAD that names a branch or a commit, a link into refs", () => {
-		for (const head of [(file: string) => writeFileSync(file, "ref: refs/heads/main\n"), (file: string) => writeFileSync(file, `${"a".repeat(40)}\n`), (file: string) => symlinkSync("refs/heads/main", file)]) {
+	it("is the .git folder git takes, read by git's own test: a HEAD that names a branch or a commit, a link into refs, one longer than what git reads of it", () => {
+		for (const head of [
+			(file: string) => writeFileSync(file, "ref: refs/heads/main\n"),
+			(file: string) => writeFileSync(file, `${"a".repeat(40)}\n`),
+			(file: string) => symlinkSync("refs/heads/main", file),
+			(file: string) => writeFileSync(file, `ref: refs/heads/main\n${"#".repeat(4096)}\n`),
+		]) {
 			const dir = project();
 			unlinkSync(path.join(dir, ".git", "HEAD"));
 			head(path.join(dir, ".git", "HEAD"));
@@ -1790,4 +1804,50 @@ describe("the hooks a git line that only reads may start", () => {
 			assert.equal(judged("auto", line).reason, `M${why}`, line);
 		}
 	});
+});
+
+describe("a file of a git directory, read by the engine", () => {
+	const fixture = new URL("./fixtures/swapped-read.ts", import.meta.url).pathname;
+	/** What is put in the place of a file: a pipe no one writes to, a link to a device that never ends. */
+	const replacements: [string, (beside: string) => string][] = [
+		[
+			"a pipe no one writes to",
+			(beside) => {
+				assert.equal(spawnSync("mkfifo", [path.join(beside, "fifo")]).status, 0);
+				return path.join(beside, "fifo");
+			},
+		],
+		[
+			"a link to a device that never ends",
+			(beside) => {
+				symlinkSync("/dev/zero", path.join(beside, "zero"));
+				return path.join(beside, "zero");
+			},
+		],
+	];
+
+	for (const name of ["config", "HEAD", "index"]) {
+		for (const [what, make] of replacements) {
+			it(`is read as it stands when it is read: ${what} put in the place of ${name} after any look at it, and the decision ends`, () => {
+				// One run for each look the engine takes at the file by its name, until a run takes fewer.
+				for (let nth = 1; ; nth++) {
+					const dir = realpathSync(project());
+					const beside = path.join(path.dirname(dir), "beside");
+					mkdirSync(beside);
+					const run = spawnSync("sh", ["-c", `ulimit -v ${4 << 20} && exec "$@"`, "sh", process.execPath, fixture, "git", dir, path.join(dir, ".git", name), make(beside), String(nth)], {
+						encoding: "utf8",
+						timeout: 20_000,
+						killSignal: "SIGKILL",
+					});
+					assert.equal(run.status, 0, `swapped after look ${nth}: the decision never ended, or took the memory it was given (${run.signal ?? ""} ${run.stderr.slice(-300)})`);
+					const outcome = JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { swapped: boolean; looks: number; ms: number };
+					assert.ok(outcome.ms < 5_000, JSON.stringify(outcome));
+					if (!outcome.swapped) {
+						assert.ok(nth > 1, `the engine never looked at ${name} by its name`);
+						break;
+					}
+				}
+			});
+		}
+	}
 });

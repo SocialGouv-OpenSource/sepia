@@ -2867,6 +2867,16 @@ export function runByXargs(words: readonly string[], at: number, handed: readonl
  * of its own or inside one. A command with no end is one find refuses: its words are kept.
  */
 export function runByFind(words: readonly string[], at: number): string[][] {
+	const { starts, runs } = findStartsAndRuns(words, at);
+	return runs.map((run) => run.flatMap((word) => (word.includes("{}") ? starts.map((point) => word.replaceAll("{}", point)) : [word])));
+}
+
+/**
+ * The starting points of a `find` that stands at `at` among the words of a segment, `.` where
+ * none is written, and the commands it is told to run as they are written, `{}` in the place
+ * of what it finds: see `runByFind`.
+ */
+export function findStartsAndRuns(words: readonly string[], at: number): { starts: string[]; runs: string[][] } {
 	let next = at + 1;
 	while (next < words.length && (FIND_OPTIONS.test(words[next]) || words[next] === "-D")) next += words[next] === "-D" ? 2 : 1;
 	const starts: string[] = [];
@@ -2877,10 +2887,10 @@ export function runByFind(words: readonly string[], at: number): string[][] {
 		if (!FIND_RUNS.has(words[next])) continue;
 		let end = next + 1;
 		while (end < words.length && words[end] !== ";" && !(words[end] === "+" && words[end - 1] === "{}" && end - 1 > next)) end++;
-		runs.push(words.slice(next + 1, end).flatMap((word) => (word.includes("{}") ? starts.map((point) => word.replaceAll("{}", point)) : [word])));
+		runs.push(words.slice(next + 1, end));
 		next = end;
 	}
-	return runs.filter((run) => run.length > 0);
+	return { starts, runs: runs.filter((run) => run.length > 0) };
 }
 
 /**
@@ -3066,9 +3076,12 @@ function namedToStart(words: readonly string[], depth: number): StartedWord[] {
 	}
 	// A shell, and a word of bash's own, look the command up as bash does; any other program as execvp does.
 	const byAProgram = !SHELLS.has(name) && !BASH_LOOKS_UP.has(name);
+	// Any word behind a wrapper may be the program it runs: the file an interpreter among them reads is a script, as the one the segment's own interpreter reads is.
+	const scripts = new Set([script]);
+	for (let index = start + 1; index < words.length; index++) if (!ASSIGNMENT.test(words[index])) scripts.add(scriptWordOf(programOf(words[index]), words, index + 1));
 	for (let index = start + 1; index < words.length; index++) {
 		if (ASSIGNMENT.test(words[index])) continue;
-		found.push({ word: words[index], byBash: false, byAProgram, ...(index === script ? { asScript: true as const } : {}) });
+		found.push({ word: words[index], byBash: false, byAProgram, ...(scripts.has(index) ? { asScript: true as const } : {}) });
 		if (depth < MAX_DEPTH && HOLDS_A_COMMAND_LINE.test(words[index])) {
 			for (const nested of analyzeBash(words[index]).segments) found.push(...namedToStart(nested, depth + 1));
 		}

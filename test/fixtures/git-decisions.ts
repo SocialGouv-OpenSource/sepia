@@ -52,7 +52,8 @@ for (const [name, original] of Object.entries(fs)) {
 	const counting = function (this: unknown, ...given: unknown[]): unknown {
 		if (counted !== undefined) {
 			counted.looks++;
-			if (name === "readFileSync" && typeof given[0] === "string") counted.readings.set(given[0], (counted.readings.get(given[0]) ?? 0) + 1);
+			// A file is read by its name, or opened by it and read from the descriptor.
+			if ((name === "readFileSync" || name === "openSync") && typeof given[0] === "string") counted.readings.set(given[0], (counted.readings.get(given[0]) ?? 0) + 1);
 		}
 		return Reflect.apply(original, this, given);
 	};

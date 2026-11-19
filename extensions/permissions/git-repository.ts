@@ -31,9 +31,10 @@
  * configuration, and the engine looks each up as git does, from the places git works from
  * (`workedFrom`).
  */
-import { accessSync, constants, type Dirent, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { accessSync, constants, type Dirent, lstatSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { readRegularBytes } from "../shared/regular-file.ts";
 
 /**
  * Keys that run no program, open no file of their choosing and reach no other machine, by
@@ -248,14 +249,16 @@ function kind(file: string): "file" | "directory" | "missing" | "unknown" {
 	}
 }
 
-/** The text of a file `kind` found regular, undefined when it is larger than a text git is given or cannot be read. */
+/** The text of a file `kind` found regular, undefined when it is larger than a text git is given, is no regular file by the time it is read, or cannot be read. */
 function textOf(file: string): string | undefined {
+	let real: string;
 	try {
-		const real = reached(file);
-		return statSync(real).size > LARGEST_TEXT ? undefined : readFileSync(real, "utf8");
+		real = reached(file);
 	} catch {
 		return undefined;
 	}
+	const read = readRegularBytes(real, LARGEST_TEXT);
+	return "bytes" in read ? read.bytes.toString("utf8") : undefined;
 }
 
 /** Whether a directory holds something of a git directory: wider than git's own test, for what git might take in some state this does not read. */
@@ -271,7 +274,9 @@ function headIsValid(file: string): boolean {
 		if (own.isSymbolicLink()) return readlinkSync(place).startsWith("refs/");
 		if (!own.isFile()) return false;
 		// git reads 255 bytes of it, and passes over its own blanks after `ref:`.
-		const text = readFileSync(place, "latin1").slice(0, 255);
+		const read = readRegularBytes(place, 255, { cut: true });
+		if (!("bytes" in read)) return false;
+		const text = read.bytes.toString("latin1");
 		const ref = /^ref:[ \t\n\r]*(.*)/s.exec(text);
 		return ref ? ref[1].startsWith("refs/") : /^[0-9a-f]{40}(?:[0-9a-f]{24})?(?![0-9a-f])/.test(text);
 	} catch {
@@ -527,19 +532,21 @@ export function gitlinksIn(indexFile: string): string[] | undefined {
 	const present = kind(indexFile);
 	if (present === "missing") return [];
 	if (present !== "file") return undefined;
-	let data: Buffer;
+	let real: string;
 	let stamp: string;
 	try {
-		const real = reached(indexFile);
+		real = reached(indexFile);
 		const stats = statSync(real);
 		if (stats.size > LARGEST_INDEX) return undefined;
 		stamp = `${stats.ino}:${stats.size}:${stats.mtimeMs}`;
 		const known = parsedIndexes.get(indexFile);
 		if (known?.stamp === stamp) return known.links;
-		data = readFileSync(real);
 	} catch {
 		return undefined;
 	}
+	const read = readRegularBytes(real, LARGEST_INDEX);
+	if (!("bytes" in read)) return undefined;
+	const data = read.bytes;
 	const links = parseGitlinks(data);
 	parsedIndexes.set(indexFile, { stamp, links });
 	return links;

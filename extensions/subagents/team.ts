@@ -12,9 +12,10 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, type FSWatcher, watch, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, type FSWatcher, watch, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { readRegularBytes } from "../shared/regular-file.ts";
 
 export const BROADCAST = "*";
 
@@ -86,12 +87,14 @@ function writeJsonAtomically(file: string, value: unknown): void {
 }
 
 function readJson<T>(file: string): T | undefined {
+	// A link in the place of a file of the team is not read: it leads to a file of someone's choosing. What is
+	// read is the file that was opened, whatever is put there after the look; a message is read whole, as it was written.
+	const read = readRegularBytes(file, Number.POSITIVE_INFINITY, { follow: false });
+	// A file that vanished or is being replaced is simply not there yet for this reader.
+	if (!("bytes" in read)) return undefined;
 	try {
-		// A link in the place of a file of the team is not read: it leads to a file of someone's choosing.
-		if (!lstatSync(file).isFile()) return undefined;
-		return JSON.parse(readFileSync(file, "utf8")) as T;
+		return JSON.parse(read.bytes.toString("utf8")) as T;
 	} catch {
-		// A file that vanished or is being replaced is simply not there yet for this reader.
 		return undefined;
 	}
 }

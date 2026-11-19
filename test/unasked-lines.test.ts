@@ -604,6 +604,61 @@ describe("a launcher of this package started from the shell", () => {
 		}
 	});
 
+	/** The modes a start of another agent is judged in, and the answers. */
+	const startsInEachMode = (line: string, from: string): void => {
+		for (const mode of ["default", "acceptEdits", "auto"] as const) {
+			const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from));
+			assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `${mode}: ${line}`);
+		}
+		assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from)).action, "deny", line);
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from)).action, "allow", line);
+	};
+
+	it("is a word behind a program that runs another, by the name the directory of the line gives it: what an interpreter that program runs reads as a script", () => {
+		for (const line of [
+			"cd gui && nohup node server.ts > ../gui.log 2>&1 &",
+			"cd gui && env node server.ts",
+			"cd gui && timeout 600 node server.ts",
+			"cd gui && nice node server.ts",
+			"cd gui && nice -n 5 node server.ts",
+			"cd gui && setsid -f node server.ts > ../gui.log 2>&1",
+			"cd gui && exec node server.ts",
+			"cd gui && nohup env PORT=0 node --import ./hook.js server.ts &",
+			"cd gui && npx tsx server.ts",
+			"cd gui && nohup bun server.ts &",
+			"env -C gui nohup node server.ts > gui.log 2>&1 &",
+			"cd bin && nohup node pi-store --mode rpc &",
+			"cd bin && nohup sh pi-store",
+			"cd bin && timeout 60 bash pi-store -p hi",
+		]) {
+			startsInEachMode(line, ours);
+			// The same lines in a checkout of a package named otherwise start a program like any other.
+			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(another)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
+	it("is what a find starts among what it finds, where a starting point is a launcher or holds one: the place `{}` stands in is a program, or what one reads as a script", () => {
+		for (const line of [
+			"find gui -name server.ts -exec node {} \\;",
+			"find gui -name server.ts -exec node {} ';'",
+			"find . -path ./gui/server.ts -exec node {} +",
+			"find bin -name pi-store -exec {} -p hi \\;",
+			`find ${storeLauncher} -exec {} -p hi ';'`,
+			`find ${path.join(elsewhere, "gui")} -name '*.ts' -execdir node {} ';'`,
+			"cd gui && find . -maxdepth 1 -name server.ts -exec timeout 600 node {} ';'",
+			// A starting point that is a link of another name to a launcher, started as what find runs.
+			"find dev-server.ts -exec {} --port 0 ';'",
+			"find . -name '*.ts' -exec node --check {} \\;",
+		]) {
+			startsInEachMode(line, ours);
+			if (!line.includes(elsewhere)) assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(another)).reason, "Starts another agent (pi)", line);
+		}
+		// What find finds handed to a program that only reads it, or a starting point that holds no launcher, starts none.
+		for (const line of ["find . -name '*.ts' -exec grep -l pi {} +", "find gui -name '*.ts' -exec wc -l {} ';'", "find docs -name '*.md' -exec node --check {} ';'", "find . -name '*.ts' -print"]) {
+			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
 	it("is a word behind a program that runs another, or a script handed to an interpreter, whatever that program then does with it: the cost", () => {
 		// Behind a runner every word may be the program it runs, and a shell or node told to only check a script is still handed it.
 		for (const line of [`npx prettier --check ${server}`, `npx tsc --noEmit ${server}`, `npx eslint ${server} ${storeLauncher}`, `node --check ${server}`, `bash -n ${storeLauncher}`]) {

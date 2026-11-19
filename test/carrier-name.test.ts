@@ -214,10 +214,17 @@ describe("the carrier started from the shell", () => {
 
 	it("is a launcher of a checkout of this package too, as the real extension judges a line of a session there", async () => {
 		const { project } = place();
-		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n" });
+		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n", "bin/pi-store": "#!/usr/bin/env node\n" });
 		for (const mode of ["default", "acceptEdits", "auto"]) {
 			const loaded = await load(project, mode);
-			for (const command of ["nohup node gui/server.ts > gui.log 2>&1 &", "cd gui && node server.ts --port 0"]) {
+			for (const command of [
+				"nohup node gui/server.ts > gui.log 2>&1 &",
+				"cd gui && node server.ts --port 0",
+				"cd gui && nohup node server.ts > ../gui.log 2>&1 &",
+				"env -C gui nohup node server.ts > gui.log 2>&1 &",
+				"cd bin && nohup node pi-store --mode rpc &",
+				"find gui -name server.ts -exec node {} \\;",
+			]) {
 				assert.match((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent \(pi\)/, `${mode}: ${command}`);
 			}
 		}
