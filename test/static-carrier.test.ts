@@ -19,7 +19,9 @@ function goProgram(cgo: boolean): string {
 	writeFileSync(path.join(folder, "go.mod"), "module probe\n\ngo 1.22\n");
 	writeFileSync(path.join(folder, "main.go"), 'package main\n\nimport (\n\t"fmt"\n\t"os/user"\n)\n\nfunc main() {\n\tu, err := user.Current()\n\tfmt.Println(u, err)\n}\n');
 	const out = path.join(folder, "probe");
-	const built = spawnSync("go", ["build", "-C", folder, "-o", out, "."], { encoding: "utf8", env: { ...process.env, CGO_ENABLED: cgo ? "1" : "0" } });
+	// No version-control stamp: a `.git` some other program left above the temporary directory
+	// would make the build ask git about a repository that is none of this test's.
+	const built = spawnSync("go", ["build", "-buildvcs=false", "-C", folder, "-o", out, "."], { encoding: "utf8", env: { ...process.env, CGO_ENABLED: cgo ? "1" : "0" } });
 	assert.equal(built.status, 0, built.stderr);
 	return out;
 }
