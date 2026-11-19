@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { REPO_ROOT } from "../pi-under-test.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, REPO_ROOT } from "../pi-under-test.ts";
 import { createSandbox, pathBehindTheDecoy, type Sandbox, type ScriptStep, Session, type Transcript } from "./harness.ts";
 
 const DENY = "Refuser";
@@ -23,6 +23,13 @@ const LAUNCHER = path.join("bin", "pi");
 const REPO_PI = path.join(REPO_ROOT, LAUNCHER);
 
 const bash = (command: string): ScriptStep => ({ tool: "bash", args: { command } });
+
+/**
+ * The carrier puts the ripgrep and the fd of its store in front of the PATH it hands pi
+ * (carrier/environment.go): pi's grep starts that ripgrep, never one a folder of the caller's
+ * PATH holds, and the engine, which looks the name up as pi does, has nothing to ask.
+ */
+const SEARCH_PROGRAMS_OF_ITS_OWN = LAUNCHER_CARRIES_THE_PACKAGE;
 
 /** A project with the launcher, a README and the programs planted, its `bin/` in front of the programs of the machine on the PATH of the session. */
 function project(script: ScriptStep[], planted: readonly string[] = []): Sandbox {
@@ -65,10 +72,15 @@ describe("a folder of the PATH inside the project", () => {
 		// With a program already there under such a name: the line that would start it, and pi's own search tool.
 		const there = project([bash("cat README.md"), { tool: "grep", args: { pattern: "content" } }], ["cat", "rg"]);
 		const asked = await run(there, "acceptEdits");
-		assert.equal(asked.dialogs.length, 2, JSON.stringify(asked.dialogs));
+		assert.equal(asked.dialogs.length, SEARCH_PROGRAMS_OF_ITS_OWN ? 1 : 2, JSON.stringify(asked.dialogs));
 		assert.match(asked.dialogs[0].title, /^Autorisation requise — Starts a program of the workspace by its name \(cat is .*\/bin\/cat\)\n\n {2}\$ cat README\.md/);
-		assert.match(asked.dialogs[1].title, /^Autorisation requise — pi's grep tool starts .*\/bin\/rg, a program inside the workspace/);
-		assert.deepEqual(asked.toolResults.map((result) => result.isError), [true, true]);
+		if (SEARCH_PROGRAMS_OF_ITS_OWN) {
+			assert.deepEqual(asked.toolResults.map((result) => result.isError), [true, false], JSON.stringify(asked.toolResults));
+			assert.match(asked.toolResults[1].text, /README\.md/);
+		} else {
+			assert.match(asked.dialogs[1].title, /^Autorisation requise — pi's grep tool starts .*\/bin\/rg, a program inside the workspace/);
+			assert.deepEqual(asked.toolResults.map((result) => result.isError), [true, true]);
+		}
 		assert.equal(existsSync(path.join(there.project, PROOF)), false, "the planted program ran");
 
 		// In plan mode the line is refused without a question.
@@ -245,9 +257,15 @@ describe("a folder of the PATH inside the project", () => {
 			chmodSync(path.join(sandbox.project, planted), 0o755);
 			sandbox.env.PATH = pathBehindTheDecoy(entry);
 			const transcript = await run(sandbox, "plan");
-			assert.equal(transcript.dialogs.length, 1, `${JSON.stringify(entry)}: ${JSON.stringify(transcript.dialogs)}`);
-			assert.match(transcript.dialogs[0].title, /^Autorisation requise — pi's grep tool starts .*\/rg, a program inside the workspace/, JSON.stringify(entry));
-			assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["grep", true]], JSON.stringify(entry));
+			if (SEARCH_PROGRAMS_OF_ITS_OWN) {
+				assert.deepEqual(transcript.dialogs, [], JSON.stringify(entry));
+				assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["grep", false]], JSON.stringify(transcript.toolResults));
+				assert.match(transcript.toolResults[0].text, /a\.txt/);
+			} else {
+				assert.equal(transcript.dialogs.length, 1, `${JSON.stringify(entry)}: ${JSON.stringify(transcript.dialogs)}`);
+				assert.match(transcript.dialogs[0].title, /^Autorisation requise — pi's grep tool starts .*\/rg, a program inside the workspace/, JSON.stringify(entry));
+				assert.deepEqual(transcript.toolResults.map((result) => [result.toolName, result.isError]), [["grep", true]], JSON.stringify(entry));
+			}
 			assert.equal(existsSync(path.join(sandbox.project, PROOF)), false, `${JSON.stringify(entry)}: the planted program ran`);
 			assert.equal(existsSync(path.join(sandbox.project, "src", PROOF)), false, `${JSON.stringify(entry)}: the planted program ran`);
 		}

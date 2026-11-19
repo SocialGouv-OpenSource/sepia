@@ -108,7 +108,7 @@ func verifyStore(dir string, m *Manifest, raw []byte) []problem {
 			}
 			continue
 		}
-		want := map[string]string{kindFile: "file", kindDir: "folder", kindLink: "link"}[entry.Kind]
+		want := map[string]string{kindFile: "file", kindDir: "folder"}[entry.Kind]
 		if got := kindOf(info.Mode()); got != want {
 			detail := ""
 			if got == "link" {
@@ -117,12 +117,6 @@ func verifyStore(dir string, m *Manifest, raw []byte) []problem {
 				}
 			}
 			add(entry.Path, "is a "+got+detail+", the manifest says a "+want)
-			continue
-		}
-		if entry.Kind == kindLink {
-			if target, err := os.Readlink(full); err != nil || target != entry.Target {
-				add(entry.Path, fmt.Sprintf("is a link to %q, the manifest says to %q", target, entry.Target))
-			}
 			continue
 		}
 		if perm := info.Mode() & (fs.ModePerm | specialBits); uint32(perm) != entry.perm() {

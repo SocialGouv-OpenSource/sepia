@@ -4,6 +4,11 @@ package main
 // size and the sha256 of each of its pieces of `pieceSize` bytes. The id of a store is the
 // sha256 of the manifest's bytes.
 //
+// A store holds files and folders only. The payload's writer makes no link, and a link of a
+// manifest is refused: two links that each stay inside the store by their text may lead out
+// together (`x/M -> ..`, `x/L -> M/../..`), and what a link leads to is reached by the kernel,
+// not by its text.
+//
 // A file of no byte has one piece, of nothing: every file is described the same way, and a
 // start has one kind of check to make.
 
@@ -19,6 +24,7 @@ import (
 const (
 	kindFile = "file"
 	kindDir  = "dir"
+	// A kind a manifest may name, and a store never holds.
 	kindLink = "link"
 )
 
@@ -32,7 +38,6 @@ type Entry struct {
 	Mode   string   `json:"mode,omitempty"` // octal, of a file or a folder: "0444", "0555"
 	Size   int64    `json:"size,omitempty"`
 	Pieces []string `json:"pieces,omitempty"` // one sha256 per piece of the file, the last one short
-	Target string   `json:"target,omitempty"` // of a link, as written
 }
 
 type Manifest struct {
@@ -93,9 +98,7 @@ func parseManifest(raw []byte) (*Manifest, error) {
 			}
 			m.children[e.Path] = nil
 		case kindLink:
-			if problem := badTarget(e.Path, e.Target); problem != "" {
-				return nil, fmt.Errorf("manifest entry %q: %s", e.Path, problem)
-			}
+			return nil, fmt.Errorf("manifest entry %q: a link, and a store holds files and folders only", e.Path)
 		default:
 			return nil, fmt.Errorf("manifest entry %q: kind %q is not known", e.Path, e.Kind)
 		}
@@ -139,18 +142,6 @@ func badName(name string) string {
 		if part == ".." || part == "." {
 			return "that holds \"..\" or \".\""
 		}
-	}
-	return ""
-}
-
-// badTarget says why the target of a link is refused: it stays inside the store, by its text.
-func badTarget(link, target string) string {
-	if target == "" || strings.HasPrefix(target, "/") || strings.ContainsRune(target, 0) {
-		return "the target of a link is relative"
-	}
-	resolved := path.Join(path.Dir(link), target)
-	if resolved == ".." || strings.HasPrefix(resolved, "../") {
-		return "the target of a link stays inside the store"
 	}
 	return ""
 }

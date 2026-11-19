@@ -16,9 +16,9 @@ import (
 	"time"
 )
 
-func run(chosen Selection, data, store string, manifest *Manifest) error {
+func run(chosen Selection, data, store string, manifest *Manifest, hold *storeHold) error {
 	arguments := piArguments(storePackage(store), chosen.Rest)
-	env := environment(data, os.Environ())
+	env := environment(data, store, os.Environ())
 	var program string
 	var argv []string
 	if chosen.selectsSystem() {
@@ -34,6 +34,11 @@ func run(chosen Selection, data, store string, manifest *Manifest) error {
 	} else {
 		program = storeNode(store)
 		argv = append([]string{program, storeLauncher(store)}, arguments...)
+	}
+	// The lock of the store goes on into pi and into what pi starts. The program asked for its
+	// version above did not get it: the descriptor was closed on exec until here.
+	if err := hold.keepAcrossExec(); err != nil {
+		return err
 	}
 	return syscall.Exec(program, argv, env)
 }
@@ -83,15 +88,27 @@ func holdToTheTestedOne(program string, manifest *Manifest, env []string, untest
 	return fmt.Errorf("%s answers pi %s, and this binary was certified on pi %s.\n  --pi=system-untested runs it for one start and says what is not held", program, answer, tested)
 }
 
+// versionWaits is how long the question of a version is given, and outputLingers how long its
+// output may stay open once the program has ended or been ended: a program that answers and
+// leaves another process holding its output is not waited for.
+const (
+	versionWaits  = 30 * time.Second
+	outputLingers = 2 * time.Second
+)
+
 // askVersion runs the program once, with the same environment pi will get, and reads what it
 // says of itself.
 func askVersion(program string, env []string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), versionWaits)
 	defer cancel()
 	command := exec.CommandContext(ctx, program, "--version")
 	command.Env = env
 	command.Stdin = nil
+	command.WaitDelay = outputLingers
 	out, err := command.Output()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		return "", errors.New("it ended and left a process holding its output, which a pi does not")
+	}
 	if err != nil {
 		return "", err
 	}

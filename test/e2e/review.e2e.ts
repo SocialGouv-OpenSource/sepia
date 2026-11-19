@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
@@ -16,7 +16,7 @@ const PACKAGE_ON_THE_COMMAND_LINE = LAUNCHER_CARRIES_THE_PACKAGE ? [] : ["-e", P
 const ONE_ROOT_ONLY = LAUNCHER_CARRIES_THE_PACKAGE
 	? "the launcher of the pi under test brings the package itself: a package given beside it is a second root, which the session refuses (test/two-roots.test.ts)"
 	: false;
-import { CONNECTS_SERVERS, createSandbox, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
+import { CONNECTS_SERVERS, createSandbox, pathBehindTheDecoy, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
 
 /**
  * Regression tests for the defects an adversarial review proved in real sessions. Each test
@@ -1801,6 +1801,46 @@ describe("a project in a folder named as a secret is, under the rules a new inst
 			assert.match(sed.text, /COPY app\.env/);
 			assert.match(hidden.text, /Denied by rule read\(\*\*\/\*kubeconfig\*\)/);
 			assert.ok(!toolResults.some((result) => result.text.includes("NEEDLE-in-a-kubeconfig")), JSON.stringify(toolResults));
+		} finally {
+			await session.close();
+		}
+	});
+});
+
+/** Why the programs a launcher brings are no part of a session that the launcher does not start. */
+const BROUGHT_BY_THE_LAUNCHER = LAUNCHER_CARRIES_THE_PACKAGE ? false : "the pi under test is no launcher that carries a store: its ripgrep and fd are the PATH's";
+
+describe("the search programs of the standalone binary", () => {
+	it("are the ones pi's grep and find run, in front of any rg or fd of the caller's PATH", { skip: BROUGHT_BY_THE_LAUNCHER }, async () => {
+		const sandbox = createSandbox({
+			script: { lead: [{ tool: "grep", args: { pattern: "needle" } }, { tool: "find", args: { pattern: "*.txt" } }, { text: "done" }] },
+			files: { "src/haystack.txt": "a needle in it\n" },
+		});
+		// Programs of the caller's under the names pi looks up, outside the project: they say they
+		// ran, and fail.
+		const programs = path.join(path.dirname(sandbox.project), "programs");
+		const ran = path.join(path.dirname(sandbox.project), "ran.txt");
+		mkdirSync(programs);
+		for (const name of ["rg", "fd", "fdfind"]) {
+			writeFileSync(path.join(programs, name), `#!/bin/sh\necho "${name} $*" >> ${JSON.stringify(ran)}\nexit 2\n`);
+			chmodSync(path.join(programs, name), 0o755);
+		}
+		sandbox.env.PATH = pathBehindTheDecoy(programs);
+		const session = new Session(sandbox, () => undefined);
+		try {
+			const transcript = await session.prompt("go");
+			assert.deepEqual(transcript.dialogs, []);
+			assert.equal(existsSync(ran) ? readFileSync(ran, "utf8") : "", "", "a program of the caller's PATH ran in the place of the store's");
+			assert.deepEqual(
+				transcript.toolResults.map((result) => [result.toolName, result.isError]),
+				[
+					["grep", false],
+					["find", false],
+				],
+				JSON.stringify(transcript.toolResults),
+			);
+			assert.match(transcript.toolResults[0].text, /haystack\.txt/);
+			assert.match(transcript.toolResults[1].text, /haystack\.txt/);
 		} finally {
 			await session.close();
 		}

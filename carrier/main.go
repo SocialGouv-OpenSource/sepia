@@ -16,7 +16,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"strings"
+	"time"
 )
 
 // carrierVersion is the version of this program; a build may set it with -ldflags.
@@ -41,49 +44,91 @@ func main() {
 	if err != nil {
 		stop(78, err.Error())
 	}
-	cleanCut(storesDir(data))
-	store := ensureStore(manifest, data)
-	if err := run(chosen, data, store, manifest); err != nil {
+	store, hold, err := prepare(manifest, manifestRaw, openPayload, data, time.Now())
+	if err != nil {
+		end(err)
+	}
+	for _, warning := range startDefaults(data, os.Environ(), store) {
+		fmt.Fprintln(os.Stderr, "pi-claw: "+warning)
+	}
+	if err := run(chosen, data, store, manifest, hold); err != nil {
 		stop(126, "pi could not be started: "+err.Error())
 	}
 }
 
+// prepare is what a start does before pi: the folder of stores opened, the extractions of dead
+// starts removed, the lock of the store taken, and the store extracted if it is not there and
+// verified. It answers the store and the lock, held.
+func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, now time.Time) (string, *storeHold, error) {
+	stores, err := openStores(data, true)
+	if err != nil {
+		return "", nil, err
+	}
+	defer stores.Close()
+	cleanCut(stores, now)
+	hold, err := holdStore(stores.Name(), m.id)
+	if err != nil {
+		return "", nil, failed(78, err.Error())
+	}
+	store, err := ensureStore(m, raw, payload, data, stores)
+	if err != nil {
+		hold.release()
+		return "", nil, err
+	}
+	return store, hold, nil
+}
+
 // ensureStore extracts the store if it is not there, verifies it, and returns its folder. A
 // store that does not hold is refused, with what is wrong: nothing is repaired, and `self gc`
-// removes it.
-func ensureStore(m *Manifest, data string) string {
+// removes it. A store that cannot be looked at is no store that does not hold: the data root
+// cannot be used.
+func ensureStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, stores *os.Root) (string, error) {
 	store := storeDir(data, m.id)
-	if _, err := os.Lstat(store); os.IsNotExist(err) {
-		archive, err := openPayload()
+	_, err := stores.Lstat(m.id)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		archive, err := payload()
 		if err != nil {
-			stop(70, "the embedded payload cannot be opened: "+err.Error())
+			return "", failed(70, "the embedded payload cannot be opened: "+err.Error())
 		}
-		err = extract(m, manifestRaw, archive, storesDir(data))
+		err = extract(m, raw, archive, stores)
 		switch {
 		case errors.Is(err, errLostRace):
 			// Another start put the same store there first, whole.
 		case err != nil:
-			stop(74, "the store could not be extracted: "+err.Error())
+			return "", failed(74, "the store could not be extracted: "+err.Error())
 		}
+	case err != nil:
+		return "", unusable(data, err)
 	}
-	if problems := verifyStore(store, m, manifestRaw); len(problems) > 0 {
-		refuse(store, problems)
+	if problems := verifyStore(store, m, raw); len(problems) > 0 {
+		return "", refusal(store, problems)
 	}
-	return store
+	return store, nil
 }
 
-// refuse says what of the store is not as this binary made it, and starts nothing.
-func refuse(store string, problems []problem) {
-	fmt.Fprintf(os.Stderr, "pi-claw: the store %s is not as this binary made it; pi is not started.\n", store)
-	fmt.Fprintf(os.Stderr, "  `pi-claw self gc` removes it, and the next start extracts it again.\n")
+// refusal says what of the store is not as this binary made it, and starts nothing.
+func refusal(store string, problems []problem) error {
+	var said strings.Builder
+	fmt.Fprintf(&said, "the store %s is not as this binary made it; pi is not started.\n", store)
+	said.WriteString("  `pi-claw self gc` removes it, and the next start extracts it again.")
 	for i, p := range problems {
 		if i == 20 {
-			fmt.Fprintf(os.Stderr, "  … and %d more\n", len(problems)-20)
+			fmt.Fprintf(&said, "\n  … and %d more", len(problems)-20)
 			break
 		}
-		fmt.Fprintln(os.Stderr, "  "+p.String())
+		said.WriteString("\n  " + p.String())
 	}
-	os.Exit(65)
+	return failed(65, said.String())
+}
+
+// end stops with the status a failure carries.
+func end(err error) {
+	var ending *exitError
+	if errors.As(err, &ending) {
+		stop(ending.code, ending.message)
+	}
+	stop(70, err.Error())
 }
 
 func self(words []string) int {
@@ -114,9 +159,9 @@ func self(words []string) int {
 			return 70
 		}
 		store := storeDir(data, manifest.id)
-		state := "extracted"
-		if _, err := os.Lstat(store); err != nil {
-			state = "not extracted yet"
+		state, err := extractedOrNot(data, store)
+		if err != nil {
+			return say(err.Error())
 		}
 		fmt.Println(store)
 		fmt.Fprintln(os.Stderr, state)
@@ -146,14 +191,20 @@ func self(words []string) int {
 		if err != nil {
 			return say(err.Error())
 		}
-		removed, err := gc(data)
+		done, err := gc(data)
 		if err != nil {
 			return say("nothing was removed: " + err.Error())
 		}
-		for _, path := range removed {
+		for _, path := range done.removed {
 			fmt.Println(path)
 		}
-		fmt.Fprintf(os.Stderr, "%d removed\n", len(removed))
+		fmt.Fprintf(os.Stderr, "%d removed\n", len(done.removed))
+		for _, left := range done.kept {
+			fmt.Fprintf(os.Stderr, "pi-claw: %s is not removed: %s\n", left.path, left.why)
+		}
+		if len(done.kept) > 0 {
+			return 1
+		}
 		return 0
 	}
 	return say(fmt.Sprintf("pi-claw self: %q is not known: verify, path, version or gc", words[0]))
@@ -175,6 +226,19 @@ func payloadAndData() (*Manifest, string, bool) {
 		return nil, "", false
 	}
 	return manifest, data, true
+}
+
+// extractedOrNot says whether the store is there yet. A store that cannot be looked at is
+// neither: the data root cannot be used.
+func extractedOrNot(data, store string) (string, error) {
+	_, err := os.Lstat(store)
+	switch {
+	case err == nil:
+		return "extracted", nil
+	case errors.Is(err, os.ErrNotExist):
+		return "not extracted yet", nil
+	}
+	return "", unusable(data, err)
 }
 
 // say writes one line of what cannot be done, and answers the status of a word that was not

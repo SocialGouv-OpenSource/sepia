@@ -6,7 +6,7 @@ package main
 // and removes its own copy.
 //
 // A store that is cut by a crash stays under a name of its own (`.incoming-…`): a start
-// removes the ones an hour old, and `self gc` removes them at once.
+// removes the ones nothing changed for an hour, and `self gc` removes them at once.
 //
 // Nothing is synced file by file: a store is verified in full at every start, before pi runs,
 // so what a crash tears is refused there rather than run, and the 18 665 syncs of a payload
@@ -30,38 +30,33 @@ import (
 
 var errLostRace = errors.New("another start put the store there first")
 
-// extract writes the store of manifest m under stores, as stores/<id>.
-func extract(m *Manifest, raw []byte, archive io.Reader, stores string) error {
-	if err := os.MkdirAll(stores, 0o700); err != nil {
-		return err
-	}
-	final := filepath.Join(stores, m.id)
+// extract writes the store of manifest m in the folder of stores, as <id>. Every step goes
+// through the folder as it was opened.
+func extract(m *Manifest, raw []byte, archive io.Reader, stores *os.Root) error {
 	var salt [6]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		return err
 	}
-	incoming := filepath.Join(stores, fmt.Sprintf(".incoming-%s-%d-%s", m.id[:12], os.Getpid(), hex.EncodeToString(salt[:])))
-	if err := os.Mkdir(incoming, 0o700); err != nil {
+	incoming := fmt.Sprintf(".incoming-%s-%d-%s", m.id[:12], os.Getpid(), hex.EncodeToString(salt[:]))
+	if err := stores.Mkdir(incoming, 0o700); err != nil {
 		return err
 	}
-	if err := fill(m, raw, archive, incoming); err != nil {
-		removeIncoming(stores, incoming)
-		return err
+	if err := fill(m, raw, archive, stores, incoming); err != nil {
+		return givenUp(stores, incoming, err)
 	}
-	if err := os.Rename(incoming, final); err != nil {
-		removeIncoming(stores, incoming)
+	if err := stores.Rename(incoming, m.id); err != nil {
 		// A folder that holds something cannot be renamed onto: the other start's store is whole.
-		if _, there := os.Lstat(final); there == nil {
-			return errLostRace
+		if _, there := stores.Lstat(m.id); there == nil {
+			err = errLostRace
 		}
-		return err
+		return givenUp(stores, incoming, err)
 	}
-	syncDir(stores)
+	syncFolder(stores, ".")
 	return nil
 }
 
-func fill(m *Manifest, raw []byte, archive io.Reader, incoming string) error {
-	root, err := os.OpenRoot(incoming)
+func fill(m *Manifest, raw []byte, archive io.Reader, stores *os.Root, incoming string) error {
+	root, err := stores.OpenRoot(incoming)
 	if err != nil {
 		return err
 	}
@@ -102,13 +97,6 @@ func fill(m *Manifest, raw []byte, archive io.Reader, incoming string) error {
 			if err := writeFile(root, name, entry, reader, header.Size, stamp, m.PieceSize, buffer); err != nil {
 				return err
 			}
-		case header.Typeflag == tar.TypeSymlink && entry.Kind == kindLink:
-			if header.Linkname != entry.Target {
-				return fmt.Errorf("archive entry %q is refused: a link to %q, the manifest says %q", name, header.Linkname, entry.Target)
-			}
-			if err := root.Symlink(entry.Target, name); err != nil {
-				return fmt.Errorf("archive entry %q: %w", name, err)
-			}
 		default:
 			return fmt.Errorf("archive entry %q is refused: of kind %q in the archive, a %s in the manifest", name, kindOfTar(header.Typeflag), entry.Kind)
 		}
@@ -143,11 +131,11 @@ func fill(m *Manifest, raw []byte, archive io.Reader, incoming string) error {
 			return err
 		}
 	}
-	syncDir(incoming)
-	if err := os.Chtimes(incoming, stamp, stamp); err != nil {
+	syncFolder(root, ".")
+	if err := root.Chtimes(".", stamp, stamp); err != nil {
 		return err
 	}
-	return os.Chmod(incoming, 0o555)
+	return root.Chmod(".", 0o555)
 }
 
 // writeFile writes one file of the archive, hashing each piece as it goes: the store is held
@@ -223,28 +211,17 @@ func kindOfTar(flag byte) string {
 	return fmt.Sprintf("type %q", string(flag))
 }
 
-// removeIncoming removes a temporary folder this process made: nothing else. Its folders were
-// closed to writing, so they are opened again first.
-func removeIncoming(stores, incoming string) {
-	if filepath.Dir(incoming) != stores || !strings.HasPrefix(filepath.Base(incoming), ".incoming-") {
-		return
+// givenUp removes the folder of an extraction this start gives up, and answers why it was
+// given up, with the folder it left if it could not remove it.
+func givenUp(stores *os.Root, incoming string, why error) error {
+	if err := removeUnder(stores, incoming); err != nil {
+		return fmt.Errorf("%w; its folder %s is left: %v", why, filepath.Join(stores.Name(), incoming), err)
 	}
-	openForRemoval(incoming)
-	os.RemoveAll(incoming)
+	return why
 }
 
-// openForRemoval gives back the right to write on every folder of a tree a store closed.
-func openForRemoval(folder string) {
-	filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && d.IsDir() {
-			os.Chmod(p, 0o700)
-		}
-		return nil
-	})
-}
-
-func syncDir(dir string) {
-	if handle, err := os.Open(dir); err == nil {
+func syncFolder(root *os.Root, name string) {
+	if handle, err := root.Open(name); err == nil {
 		handle.Sync()
 		handle.Close()
 	}

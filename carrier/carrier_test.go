@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -63,8 +64,8 @@ func pieces(body string) []string {
 	return pieces
 }
 
-// smallManifest is a folder, two files in it and, when asked, a link.
-func smallManifest(t *testing.T, withLink bool) (*Manifest, []byte) {
+// smallManifest is a folder and files.
+func smallManifest(t *testing.T) (*Manifest, []byte) {
 	t.Helper()
 	entries := []Entry{
 		{Path: "bin", Kind: kindDir, Mode: "0555"},
@@ -74,9 +75,6 @@ func smallManifest(t *testing.T, withLink bool) (*Manifest, []byte) {
 		{Path: "five", Kind: kindFile, Mode: "0444", Size: 5, Pieces: pieces("abcde")},
 		// A file of one piece, which is every file of a payload under four megabytes.
 		{Path: "small", Kind: kindFile, Mode: "0444", Size: 3, Pieces: pieces("abc")},
-	}
-	if withLink {
-		entries = append(entries, Entry{Path: "bin/alias", Kind: kindLink, Target: "run"})
 	}
 	raw, err := json.Marshal(map[string]any{"format": 1, "mtime": 946684800, "pieceSize": testPieceSize, "carries": map[string]string{"pi": "1.5.2"}, "entries": entries})
 	if err != nil {
@@ -89,16 +87,13 @@ func smallManifest(t *testing.T, withLink bool) (*Manifest, []byte) {
 	return m, raw
 }
 
-func goodArchive(withLink bool) []byte {
+func goodArchive() []byte {
 	members := []member{
 		{name: "bin/", flag: tar.TypeDir},
 		{name: "bin/run", flag: tar.TypeReg, body: "bin/run!!"},
 		{name: "data.txt", flag: tar.TypeReg, body: "some data"},
 		{name: "five", flag: tar.TypeReg, body: "abcde"},
 		{name: "small", flag: tar.TypeReg, body: "abc"},
-	}
-	if withLink {
-		members = append(members, member{name: "bin/alias", flag: tar.TypeSymlink, target: "run"})
 	}
 	return archiveOf(members)
 }
@@ -145,9 +140,18 @@ func TestAManifestIsHeldToWhatItSays(t *testing.T) {
 			want: "the name is the manifest's own",
 		},
 		{
-			name: "a link whose target leads out",
-			body: map[string]any{"format": 1, "pieceSize": 4, "entries": []Entry{{Path: "l", Kind: kindLink, Target: "../out"}}},
-			want: "the target of a link stays inside the store",
+			name: "a link that stays inside the store by its text",
+			body: map[string]any{"format": 1, "pieceSize": 4, "entries": []map[string]any{{"path": "l", "kind": "link", "target": "f"}, {"path": "f", "kind": "file", "mode": "0444", "size": 1, "pieces": pieces("a")}}},
+			want: `manifest entry "l": a link, and a store holds files and folders only`,
+		},
+		{
+			name: "two links that each stay inside by their text and lead out together",
+			body: map[string]any{"format": 1, "pieceSize": 4, "entries": []map[string]any{
+				{"path": "x", "kind": "dir", "mode": "0555"},
+				{"path": "x/M", "kind": "link", "target": ".."},
+				{"path": "x/L", "kind": "link", "target": "M/../.."},
+			}},
+			want: `manifest entry "x/M": a link, and a store holds files and folders only`,
 		},
 		{
 			name: "an entry whose folder is not listed",
@@ -178,7 +182,7 @@ func TestAManifestIsHeldToWhatItSays(t *testing.T) {
 }
 
 func TestTheIdOfAStoreIsTheHashOfItsManifest(t *testing.T) {
-	_, raw := smallManifest(t, false)
+	_, raw := smallManifest(t)
 	m, err := parseManifest(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +193,7 @@ func TestTheIdOfAStoreIsTheHashOfItsManifest(t *testing.T) {
 }
 
 func TestAnArchiveIsHeldToTheManifest(t *testing.T) {
-	m, raw := smallManifest(t, true)
+	m, raw := smallManifest(t)
 	cases := []struct {
 		name   string
 		member []member
@@ -197,54 +201,54 @@ func TestAnArchiveIsHeldToTheManifest(t *testing.T) {
 	}{
 		{
 			name:   "an entry the manifest does not list",
-			member: append([]member{{name: "extra", flag: tar.TypeReg, body: "x"}}, memberOf(goodArchive(true))...),
+			member: append([]member{{name: "extra", flag: tar.TypeReg, body: "x"}}, memberOf(goodArchive())...),
 			want:   `archive entry "extra" is refused: the manifest does not list it`,
 		},
 		{
 			name:   "an entry that comes twice",
-			member: append(memberOf(goodArchive(true)), member{name: "data.txt", flag: tar.TypeReg, body: "some data"}),
+			member: append(memberOf(goodArchive()), member{name: "data.txt", flag: tar.TypeReg, body: "some data"}),
 			want:   `archive entry "data.txt" is refused: it comes twice`,
 		},
 		{
 			name:   "a file whose size is not the manifest's",
-			member: replace(goodArchive(true), member{name: "data.txt", flag: tar.TypeReg, body: "some dat"}),
+			member: replace(goodArchive(), member{name: "data.txt", flag: tar.TypeReg, body: "some dat"}),
 			want:   `archive entry "data.txt" is refused: 8 bytes, the manifest says 9`,
 		},
 		{
 			name:   "a file whose pieces are not the manifest's",
-			member: replace(goodArchive(true), member{name: "data.txt", flag: tar.TypeReg, body: "some datA"}),
+			member: replace(goodArchive(), member{name: "data.txt", flag: tar.TypeReg, body: "some datA"}),
 			want:   `archive entry "data.txt" is refused: its pieces are not the manifest's`,
 		},
 		{
 			name:   "a file in pieces, one of them not the manifest's",
-			member: replace(goodArchive(true), member{name: "five", flag: tar.TypeReg, body: "abcdE"}),
+			member: replace(goodArchive(), member{name: "five", flag: tar.TypeReg, body: "abcdE"}),
 			want:   `archive entry "five" is refused: its pieces are not the manifest's`,
 		},
 		{
-			name:   "a link to another target",
-			member: replace(goodArchive(true), member{name: "bin/alias", flag: tar.TypeSymlink, target: "data.txt"}),
-			want:   `archive entry "bin/alias" is refused: a link to "data.txt", the manifest says "run"`,
+			name:   "a link in the place of a file",
+			member: replace(goodArchive(), member{name: "bin/run", flag: tar.TypeSymlink, target: "../data.txt"}),
+			want:   `archive entry "bin/run" is refused: of kind "link" in the archive, a file in the manifest`,
 		},
 		{
 			name:   "an entry of another kind",
-			member: replace(goodArchive(true), member{name: "bin/run", flag: tar.TypeDir}),
+			member: replace(goodArchive(), member{name: "bin/run", flag: tar.TypeDir}),
 			want:   `archive entry "bin/run" is refused: of kind "dir" in the archive, a file in the manifest`,
 		},
 		{
 			name:   "an archive that lacks an entry",
-			member: without(goodArchive(true), "five"),
+			member: without(goodArchive(), "five"),
 			want:   `the archive lacks "five", which the manifest lists`,
 		},
 		{
 			name:   "an entry whose name is not in its simplest form",
-			member: append(memberOf(goodArchive(true)), member{name: "bin/../data.txt", flag: tar.TypeReg, body: "some data"}),
+			member: append(memberOf(goodArchive()), member{name: "bin/../data.txt", flag: tar.TypeReg, body: "some data"}),
 			want:   `is refused: a name that is not in its simplest form`,
 		},
 	}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			stores := t.TempDir()
-			err := extract(m, raw, bytes.NewReader(archiveOf(one.member)), stores)
+			err := extract(m, raw, bytes.NewReader(archiveOf(one.member)), rootOf(t, stores))
 			if err == nil || !strings.Contains(err.Error(), one.want) {
 				t.Fatalf("want a refusal holding %q, got %v", one.want, err)
 			}
@@ -256,10 +260,10 @@ func TestAnArchiveIsHeldToTheManifest(t *testing.T) {
 }
 
 func TestAStoreMadeFromTheArchiveHolds(t *testing.T) {
-	m, raw := smallManifest(t, true)
+	m, raw := smallManifest(t)
 	stores := t.TempDir()
-	t.Cleanup(func() { openForRemoval(stores) })
-	if err := extract(m, raw, bytes.NewReader(goodArchive(true)), stores); err != nil {
+	t.Cleanup(func() { writableAgain(stores) })
+	if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
 		t.Fatalf("the extraction of the right archive failed: %v", err)
 	}
 	store := filepath.Join(stores, m.id)
@@ -272,13 +276,10 @@ func TestAStoreMadeFromTheArchiveHolds(t *testing.T) {
 	if body, err := os.ReadFile(filepath.Join(store, "data.txt")); err != nil || string(body) != "some data" {
 		t.Fatalf("the file of the store is %q, %v", body, err)
 	}
-	if target, err := os.Readlink(filepath.Join(store, "bin", "alias")); err != nil || target != "run" {
-		t.Fatalf("the link of the store is %q, %v", target, err)
-	}
 }
 
 func TestWhatChangesTheStoreIsNamed(t *testing.T) {
-	m, raw := smallManifest(t, true)
+	m, raw := smallManifest(t)
 	cases := []struct {
 		name    string
 		change  func(store string) error
@@ -337,15 +338,15 @@ func TestWhatChangesTheStoreIsNamed(t *testing.T) {
 			want: `"data.txt": has mode 0555, the manifest says 0444`,
 		},
 		{
-			name: "a link that leads elsewhere",
+			name: "a link in the place of a file",
 			change: func(store string) error {
-				path := filepath.Join(store, "bin", "alias")
+				path := filepath.Join(store, "data.txt")
 				if err := os.Remove(path); err != nil {
 					return err
 				}
-				return os.Symlink("data.txt", path)
+				return os.Symlink("five", path)
 			},
-			want: `"bin/alias": is a link to "data.txt", the manifest says to "run"`,
+			want: `"data.txt": is a link to "five", the manifest says a file`,
 		},
 		{
 			name: "a file of the store that is a folder now",
@@ -362,8 +363,8 @@ func TestWhatChangesTheStoreIsNamed(t *testing.T) {
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
 			stores := t.TempDir()
-			t.Cleanup(func() { openForRemoval(stores) })
-			if err := extract(m, raw, bytes.NewReader(goodArchive(true)), stores); err != nil {
+			t.Cleanup(func() { writableAgain(stores) })
+			if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
 				t.Fatal(err)
 			}
 			store := filepath.Join(stores, m.id)
@@ -388,19 +389,46 @@ func TestWhatChangesTheStoreIsNamed(t *testing.T) {
 }
 
 func TestAStartThatLosesTheRaceKeepsTheStoreOfTheOther(t *testing.T) {
-	m, raw := smallManifest(t, false)
+	m, raw := smallManifest(t)
 	stores := t.TempDir()
-	t.Cleanup(func() { openForRemoval(stores) })
-	if err := extract(m, raw, bytes.NewReader(goodArchive(false)), stores); err != nil {
+	t.Cleanup(func() { writableAgain(stores) })
+	if err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores)); err != nil {
 		t.Fatal(err)
 	}
-	err := extract(m, raw, bytes.NewReader(goodArchive(false)), stores)
+	err := extract(m, raw, bytes.NewReader(goodArchive()), rootOf(t, stores))
 	if err != errLostRace {
 		t.Fatalf("a second extraction of the same store answered %v", err)
 	}
 	if left := entriesIn(t, stores); len(left) != 1 || left[0] != m.id {
 		t.Fatalf("the stores are %v, not the one of the first start", left)
 	}
+}
+
+// archiveOpener gives an archive as the carrier opens its payload.
+func archiveOpener(archive []byte) func() (io.Reader, error) {
+	return func() (io.Reader, error) { return bytes.NewReader(archive), nil }
+}
+
+// rootOf opens a folder of a test as the carrier opens its folder of stores.
+func rootOf(t *testing.T, folder string) *os.Root {
+	t.Helper()
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return root
+}
+
+// writableAgain gives back the right to write on every folder under a folder of a test, so
+// that the test's cleanup can remove what a store closed.
+func writableAgain(folder string) {
+	filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			os.Chmod(p, 0o700)
+		}
+		return nil
+	})
 }
 
 // openForWriting gives back the right to write in every folder of a store, so that a test can
