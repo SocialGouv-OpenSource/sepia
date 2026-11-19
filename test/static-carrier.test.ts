@@ -21,7 +21,7 @@ function goProgram(cgo: boolean): string {
 	const out = path.join(folder, "probe");
 	// No version-control stamp: a `.git` some other program left above the temporary directory
 	// would make the build ask git about a repository that is none of this test's.
-	const built = spawnSync("go", ["build", "-buildvcs=false", "-C", folder, "-o", out, "."], { encoding: "utf8", env: { ...process.env, CGO_ENABLED: cgo ? "1" : "0" } });
+	const built = spawnSync("go", ["build", "-C", folder, "-buildvcs=false", "-o", out, "."], { encoding: "utf8", env: { ...process.env, CGO_ENABLED: cgo ? "1" : "0" } });
 	assert.equal(built.status, 0, built.stderr);
 	return out;
 }
