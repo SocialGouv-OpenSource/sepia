@@ -108,6 +108,15 @@ describe("GUI page and its key", () => {
 });
 
 describe("GUI page behavior", () => {
+	it("shows the child status and disables prompts on exit and reconnection", () => {
+		for (const type of ["child_exit", "snapshot"]) {
+			const p = page();
+			p.event({ type, exited: true, code: 127, signal: null, dialogs: [], events: [], permissionCommand: "permissions" });
+			assert.match(p.element("connection").textContent, /code 127.*terminal du serveur/);
+			assert.equal(p.element("send").disabled, true);
+			assert.equal(p.element("end").disabled, false);
+		}
+	});
 	it("draws a tool call in a block of its own, marked as a command, and prose in blocks of their own", () => {
 		const p = page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je lance" }, { type: "toolCall", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);

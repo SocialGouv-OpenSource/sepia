@@ -30,7 +30,11 @@ func main() {
 	if err != nil {
 		stop(2, err.Error())
 	}
-	if chosen.Own {
+	if guiCommand(chosen) {
+		if _, err := guiPort(chosen); err != nil {
+			stop(2, err.Error())
+		}
+	} else if chosen.Own {
 		os.Exit(self(chosen.Rest))
 	}
 	if !carriesPayload {
@@ -52,6 +56,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "pi-claw: "+warning)
 	}
 	if err := run(chosen, data, store, manifest, hold); err != nil {
+		if guiCommand(chosen) {
+			stop(126, "l’interface locale ne peut pas démarrer : "+err.Error())
+		}
 		stop(126, "pi could not be started: "+err.Error())
 	}
 }
@@ -105,7 +112,7 @@ func end(err error) {
 
 func self(words []string) int {
 	if len(words) == 0 {
-		return say("pi-claw self: verify, path, version or gc")
+		return say("pi-claw self: verify, path, version, gc or gui")
 	}
 	switch words[0] {
 	case "version":

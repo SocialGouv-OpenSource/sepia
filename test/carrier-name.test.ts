@@ -93,7 +93,7 @@ describe("the carrier's own words", () => {
 		writeFileSync(path.join(folder, "go.mod"), "module grammar\n\ngo 1.22\n");
 		copyFileSync(new URL("../carrier/grammar.go", import.meta.url), path.join(folder, "grammar.go"));
 		writeFileSync(path.join(folder, "main.go"), GRAMMAR_DRIVER);
-		const words = ["--", "self", "--pi", "--pi=", "--pi=system", "--pi=embedded", "--pi=system-untested", "--pi=other", "auth", "-p", ""];
+		const words = ["--", "self", "gui", "--port", "0", "--pi", "--pi=", "--pi=system", "--pi=embedded", "--pi=system-untested", "--pi=other", "auth", "-p", ""];
 		const lines = linesOf(words, 4);
 		const run = spawnSync("go", ["run", "."], { cwd: folder, input: JSON.stringify(lines), encoding: "utf8", maxBuffer: 256 << 20 });
 		assert.equal(run.status, 0, run.stderr);
@@ -194,7 +194,7 @@ describe("the carrier's own commands", () => {
 		const { project } = place();
 		for (const mode of ["bypass", "acceptEdits"]) {
 			const loaded = await load(project, mode);
-			for (const command of ["pi-claw self path", "pi-claw self which", "pi-claw self repair", "pi-claw self apply", "pi-claw self gui", "pi-claw --pi=system self apply", "~/.local/bin/pi-claw self gc", "env pi-claw self link"]) {
+			for (const command of ["pi-claw self path", "pi-claw self which", "pi-claw self repair", "pi-claw self apply", "pi-claw self gui", "pi-claw --pi=embedded self gui --port 0", "pi-claw --pi=system self gui", "pi-claw --pi=system-untested self gui", "pi-claw --pi=system self apply", "~/.local/bin/pi-claw self gc", "env pi-claw self link"]) {
 				assert.match((await call(loaded, "bash", { command })).refused ?? "", SELF, `${mode}: ${command}`);
 			}
 		}

@@ -558,6 +558,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/pi-under-test.test.ts": 4,
 			// A program of that name put on a PATH, for the decoy of a run to stand in front of; the files of the decoy, listed.
 			"test/scratch.test.ts": 3,
+			// A decoy of that name put on the PATH of the GUI, to see a thread start no pi by its name.
+			"test/e2e/gui-standalone.e2e.ts": 1,
 		});
 	});
 

@@ -1,5 +1,347 @@
 /** Guards of the local GUI, each paired with the test that observes its removal. */
 export const guiMutations = [
+{
+  "name": "GUI integration: smoke uses host Node",
+  "file": "scripts/payload.mjs",
+  "find": "const gui = spawnSync(path.join(tree, \"node\"),",
+  "replace": "const gui = spawnSync(process.execPath,",
+  "expect": "imports the GUI with the assembled Node and only the named smoke environment",
+  "tests": [
+    "test/gui-payload.test.ts"
+  ]
+},
+{
+  "name": "GUI integration: smoke inherits the host environment",
+  "file": "scripts/payload.mjs",
+  "find": "cwd: scratch, env: { PATH: \"/usr/bin:/bin\", HOME: scratch, TMPDIR: scratch, LANG: \"C.UTF-8\", PI_OFFLINE: \"1\", XDG_DATA_HOME: scratch },",
+  "replace": "cwd: scratch, env: process.env,",
+  "expect": "imports the GUI with the assembled Node and only the named smoke environment",
+  "tests": [
+    "test/gui-payload.test.ts"
+  ]
+},
+{
+  "name": "GUI integration: build omits the GUI import",
+  "file": "scripts/payload.mjs",
+  "find": "\t\tcheckGui(tree, scratch, timeout);",
+  "replace": "",
+  "expect": "refuses a GUI the assembled Node cannot import before starting pi",
+  "tests": [
+    "test/pi-store.test.ts"
+  ]
+},
+{
+  "name": "GUI integration: reconnection loses exit status",
+  "file": "gui/page/app.js",
+  "find": "if (record.exited) putText($(\"connection\"), childExitText(record.code));",
+  "replace": "",
+  "expect": "shows the child status and disables prompts on exit and reconnection",
+  "tests": [
+    "test/gui-page.test.ts"
+  ]
+},
+{
+  "name": "GUI integration: live exit loses numeric status",
+  "file": "gui/page/app.js",
+  "find": "if (record.type === \"child_exit\") { enabled(false); $(\"end\").disabled = false; putText($(\"connection\"), childExitText(record.code)); return; }",
+  "replace": "if (record.type === \"child_exit\") { enabled(false); $(\"end\").disabled = false; putText($(\"connection\"), \"Terminé.\"); return; }",
+  "expect": "shows the child status and disables prompts on exit and reconnection",
+  "tests": [
+    "test/gui-page.test.ts"
+  ]
+},
+{
+  "name": "GUI integration: late output revives consent",
+  "file": "gui/child.ts",
+  "find": "private record(record: RecordData): void {\n\t\tif (this.exited) return;",
+  "replace": "private record(record: RecordData): void {",
+  "expect": "shows no question a child writes once its thread has ended on an error, while the process still runs",
+  "tests": [
+    "test/gui-lifecycle.test.ts"
+  ]
+},
+	{
+	  "name": "GUI integration: system mode is accepted",
+	  "file": "carrier/gui.go",
+	  "find": "if chosen.selectsSystem() {",
+	  "replace": "if false {",
+	  "expect": "TestGuiArgumentsBeforeStartup",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: port exceeds 65535",
+	  "file": "carrier/gui.go",
+	  "find": "strconv.ParseUint(words[2], 10, 16)",
+	  "replace": "strconv.ParseUint(words[2], 10, 32)",
+	  "expect": "TestGuiArgumentsBeforeStartup",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: dispatch goes to self",
+	  "file": "carrier/main.go",
+	  "find": "if guiCommand(chosen) {\n\t\tif _, err := guiPort(chosen);",
+	  "replace": "if false {\n\t\tif _, err := guiPort(chosen);",
+	  "expect": "TestGuiArgumentsBeforeStartup",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: server uses PATH node",
+	  "file": "carrier/gui.go",
+	  "find": "program := storeNode(store)",
+	  "replace": "program := \"node\"",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: server uses pi launcher",
+	  "file": "carrier/gui.go",
+	  "find": "filepath.Join(storePackage(store), \"gui\", \"server.ts\")",
+	  "replace": "storeLauncher(store)",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: package argument is omitted",
+	  "file": "carrier/gui.go",
+	  "find": "\"--package-root\", storePackage(store),",
+	  "replace": "",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: launcher comes from argv zero",
+	  "file": "carrier/gui.go",
+	  "find": "launcher, err := os.Executable()",
+	  "replace": "launcher, err := os.Args[0], error(nil)",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: server loses its hold",
+	  "file": "carrier/gui.go",
+	  "find": "if err := hold.keepAcrossExec(); err != nil {",
+	  "replace": "if err := error(nil); err != nil {",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: server keeps unsafe environment",
+	  "file": "carrier/gui.go",
+	  "find": "environment(data, store, os.Environ())",
+	  "replace": "os.Environ()",
+	  "expect": "TestGuiExecAndDirectoryHold",
+	  "runner": "go"
+	},
+	{
+	  "name": "GUI integration: GUI is not carried",
+	  "file": "scripts/payload.mjs",
+	  "find": "\"config\", \"gui\", \"package.json\"",
+	  "replace": "\"config\", \"package.json\"",
+	  "expect": "carries the GUI and shared formatter bytes in the manifest and archive",
+	  "tests": [
+	    "test/payload.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: page asset is not carried",
+	  "file": "scripts/payload.mjs",
+	  "find": "filter: (source) => !leftOut.has(source)",
+	  "replace": "filter: (source) => !leftOut.has(source) && !source.endsWith(\"/gui/page/app.js\")",
+	  "expect": "carries the GUI and shared formatter bytes in the manifest and archive",
+	  "tests": [
+	    "test/payload.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: shared formatter is not carried",
+	  "file": "scripts/payload.mjs",
+	  "find": "filter: (source) => !leftOut.has(source)",
+	  "replace": "filter: (source) => !leftOut.has(source) && !source.endsWith(\"/extensions/shared/visible.ts\")",
+	  "expect": "carries the GUI and shared formatter bytes in the manifest and archive",
+	  "tests": [
+	    "test/payload.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: GUI enters the transform table",
+	  "file": "scripts/payload.mjs",
+	  "find": " && full !== path.join(pkg, \"gui\")",
+	  "replace": "",
+	  "expect": "excludes only the GUI subtree while keeping shared and unobserved extension transforms",
+	  "tests": [
+	    "test/pi-store.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: shared extensions leave the table",
+	  "file": "scripts/payload.mjs",
+	  "find": "full !== path.join(pkg, \"gui\")",
+	  "replace": "full !== path.join(pkg, \"gui\") && full !== path.join(pkg, \"extensions/shared\")",
+	  "expect": "excludes only the GUI subtree while keeping shared and unobserved extension transforms",
+	  "tests": [
+	    "test/pi-store.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: unsupported plain Node GUI is accepted",
+	  "file": "scripts/payload.mjs",
+	  "find": "if (gui.error || gui.status !== 0) throw new Error",
+	  "replace": "if (false) throw new Error",
+	  "expect": "refuses a GUI the assembled Node cannot import before starting pi",
+	  "tests": [
+	    "test/pi-store.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: host pair is optional",
+	  "file": "gui/launch.ts",
+	  "find": "if ((launcher === undefined) !== (pkg === undefined))",
+	  "replace": "if (false)",
+	  "expect": "refuses incomplete or wrong host configuration without a checkout fallback",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: relative host paths are accepted",
+	  "file": "gui/launch.ts",
+	  "find": "if (!isAbsolute(launcher) || !isAbsolute(pkg))",
+	  "replace": "if (false)",
+	  "expect": "refuses incomplete or wrong host configuration without a checkout fallback",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: wrong package root is accepted",
+	  "file": "gui/launch.ts",
+	  "find": "if (realpathSync(pkg) !== realpathSync(packageRoot))",
+	  "replace": "if (false)",
+	  "expect": "refuses incomplete or wrong host configuration without a checkout fallback",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: direct store falls back to checkout",
+	  "file": "gui/launch.ts",
+	  "find": "if (runsFromAStore(resolve(packageRoot)))",
+	  "replace": "if (false)",
+	  "expect": "refuses incomplete or wrong host configuration without a checkout fallback",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: replacement carrier is accepted",
+	  "file": "gui/launch.ts",
+	  "find": "if (current.dev !== identity.dev || current.ino !== identity.ino || current.size !== identity.size || current.mtimeMs !== identity.mtimeMs || current.ctimeMs !== identity.ctimeMs)",
+	  "replace": "if (false)",
+	  "expect": "requires a GUI restart when the captured carrier moves or is replaced",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: thread bypasses carrier",
+	  "file": "gui/launch.ts",
+	  "find": "program: launcher, args: [\"--pi=embedded\", \"--\", ...threadArgs]",
+	  "replace": "program: resolve(pkg, \"bin/pi\"), args: [...threadArgs]",
+	  "expect": "captures the absolute carrier and embedded thread arguments without another package",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: thread loses embedded selection",
+	  "file": "gui/launch.ts",
+	  "find": "args: [\"--pi=embedded\", \"--\", ...threadArgs]",
+	  "replace": "args: [...threadArgs]",
+	  "expect": "captures the absolute carrier and embedded thread arguments without another package",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: thread forces a looser initial mode",
+	  "file": "gui/child.ts",
+	  "find": "[\"--mode\", \"rpc\", \"--no-session\", \"--no-mcp\"] as const",
+	  "replace": "[\"--mode\", \"rpc\", \"--no-session\", \"--no-mcp\", \"--permission-mode\", \"default\"] as const",
+	  "expect": "captures the absolute carrier and embedded thread arguments without another package",
+	  "tests": [
+	    "test/gui-launch.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: a thread ends at the exit, before the last output",
+	  "file": "gui/child.ts",
+	  "find": "this.child.on(\"close\", (code, signal) => { this.fail(code, signal); resolve(); });",
+	  "replace": "this.child.on(\"exit\", (code, signal) => this.fail(code, signal)); this.child.on(\"close\", (code, signal) => { this.fail(code, signal); resolve(); });",
+	  "expect": "delivers what the child wrote between its exit and the close of its output",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: exit status is discarded",
+	  "file": "gui/child.ts",
+	  "find": "this.exitCode = code;",
+	  "replace": "this.exitCode = null;",
+	  "expect": "records status 127 and signals, cancels consent and rejects all post-exit work",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: exit signal is discarded",
+	  "file": "gui/child.ts",
+	  "find": "this.exitSignal = signal;",
+	  "replace": "this.exitSignal = null;",
+	  "expect": "records status 127 and signals, cancels consent and rejects all post-exit work",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: exit leaves consent pending",
+	  "file": "gui/child.ts",
+	  "find": "this.pending.clear();\n\t\tthis.dialogs.cancelAll();",
+	  "replace": "this.pending.clear();",
+	  "expect": "records status 127 and signals, cancels consent and rejects all post-exit work",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: shutdown returns before reaping",
+	  "file": "gui/shutdown.ts",
+	  "find": "await gui.close();",
+	  "replace": "void gui.close();",
+	  "expect": "keeps both signal handlers until cleanup finishes even during startup",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: signal handler disappears during cleanup",
+	  "file": "gui/shutdown.ts",
+	  "find": "const stop = (code: number) => { if (status === 0)",
+	  "replace": "const stop = (code: number) => { signals.removeListener(\"SIGTERM\", terminate); if (status === 0)",
+	  "expect": "keeps both signal handlers until cleanup finishes even during startup",
+	  "tests": [
+	    "test/gui-lifecycle.test.ts"
+	  ]
+	},
+	{
+	  "name": "GUI integration: page loses the 127 explanation",
+	  "file": "gui/page/text.js",
+	  "find": "if (code === 127) return",
+	  "replace": "if (false) return",
+	  "expect": "shows a fixed explanation and numeric child status without diagnostic text",
+	  "tests": [
+	    "test/gui-exit.test.ts"
+	  ]
+	},
 	{
 		name: "GUI accepts a rebinding Host",
 		file: "gui/security.ts",
@@ -298,7 +640,7 @@ export const guiMutations = [
 	},
 	{
 		name: "GUI reads records of any length up to eight mebibytes",
-		file: "gui/child.ts",
+		file: "extensions/shared/record-reader.ts",
 		find: "export const MAX_RECORD = 4 * 1024 * 1024;",
 		replace: "export const MAX_RECORD = 8 * 1024 * 1024;",
 		expect: "passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread",
@@ -306,9 +648,9 @@ export const guiMutations = [
 	},
 	{
 		name: "GUI passes over a record of exactly the length it reads",
-		file: "gui/child.ts",
-		find: "else if (line.length + part.length > MAX_RECORD) {",
-		replace: "else if (line.length + part.length >= MAX_RECORD) {",
+		file: "extensions/shared/record-reader.ts",
+		find: "else if (this.line.length + part.length > MAX_RECORD) {",
+		replace: "else if (this.line.length + part.length >= MAX_RECORD) {",
 		expect: "passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread",
 		tests: ["test/gui-child.test.ts"],
 	},
@@ -338,7 +680,7 @@ export const guiMutations = [
 	},
 	{
 		name: "GUI reads the type alone from the head of a record it passes over",
-		file: "gui/child.ts",
+		file: "extensions/shared/record-reader.ts",
 		find: "if (name === \"type\" || name === \"id\" || name === \"method\") fields[name] = value;",
 		replace: "if (name === \"type\") fields[name] = value;",
 		expect: "passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread",

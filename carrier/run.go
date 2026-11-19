@@ -17,6 +17,9 @@ import (
 )
 
 func run(chosen Selection, data, store string, manifest *Manifest, hold *storeHold) error {
+	if guiCommand(chosen) {
+		return runGui(chosen, data, store, hold)
+	}
 	arguments := piArguments(storePackage(store), chosen.Rest)
 	env := environment(data, store, os.Environ())
 	var program string

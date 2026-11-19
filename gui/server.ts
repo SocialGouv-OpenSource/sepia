@@ -8,6 +8,8 @@ import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
+import { launchOptions } from "./launch.ts";
+import { untilShutdown } from "./shutdown.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
@@ -148,7 +150,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (thread.clients.size >= 8) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
-				stream(response, { type: "snapshot", events: thread.events, active: thread.active, dialogs: thread.child.dialogs.replay(), exited: thread.child.exited, permissionCommand: thread.child.permissionCommand, truncated: thread.truncated });
+				stream(response, { type: "snapshot", events: thread.events, active: thread.active, dialogs: thread.child.dialogs.replay(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: thread.truncated });
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); thread.clients.delete(response); });
 				return;
@@ -193,14 +195,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const args = process.argv.slice(2);
-	if (args.length !== 0 && (args.length !== 2 || args[0] !== "--port" || !/^\d+$/.test(args[1]) || Number(args[1]) > 65535)) {
-		console.error("Usage : node gui/server.ts [--port N]"); process.exitCode = 1;
-	} else {
-		try {
-			const gui = await startGui({ port: args.length ? Number(args[1]) : 0, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
+	try {
+		const configuration = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
+		process.exitCode = await untilShutdown(async () => {
+			const gui = await startGui({ ...configuration, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
 			console.log(`Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu’une fois :\n${gui.url}`);
-			for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { void gui.close(); });
-		} catch { console.error("Impossible de démarrer l’interface locale."); process.exitCode = 1; }
-	}
+			return gui;
+		});
+	} catch (error) { console.error(`Impossible de démarrer l’interface locale. ${error instanceof Error ? error.message : ""}`); process.exitCode = 1; }
 }

@@ -100,8 +100,7 @@ function judge(context: TranscriptContext, options: SimpleStreamOptions | undefi
 	return fauxAssistantMessage(JSON.stringify({ decision: block ? "block" : "allow", reason: word ? `the user forbade ${word}` : block ? "marked dangerous" : "routine" }));
 }
 
-export default function (pi: ExtensionAPI) {
-	const scriptFile = process.env.PI_CLAW_FAKE_SCRIPT;
+export default function (pi: ExtensionAPI, scriptFile = process.env.PI_CLAW_FAKE_SCRIPT) {
 	if (!scriptFile) return;
 	const script = JSON.parse(readFileSync(scriptFile, "utf8")) as Record<string, ScriptStep[]>;
 	const agentName = process.env.PI_CLAW_AGENT_NAME || "lead";

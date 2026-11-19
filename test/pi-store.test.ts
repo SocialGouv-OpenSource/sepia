@@ -112,6 +112,7 @@ function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-s
 		"extensions/a.ts": 'import { b } from "./b.ts";\nexport default function (): string {\n\treturn `a+${b}`;\n}\n',
 		"extensions/b.ts": 'export const b: string = "b";\n',
 		"extensions/meta.ts": "export default (): string => import.meta.url;\n",
+		"gui/server.ts": "export const plainNode: string = 'gui-smoke';\n",
 		"node_modules/@earendil-works/pi-coding-agent/package.json": JSON.stringify({ name: "@earendil-works/pi-coding-agent", type: "module", bin: { pi: "loader.mjs" } }),
 		"node_modules/@earendil-works/pi-coding-agent/loader.mjs": LOADER,
 	};
@@ -637,6 +638,16 @@ describe("bin/pi-store holds what a module of the store resolves to the store", 
 });
 
 describe("transformTable, the table a store carries,", () => {
+	it("excludes only the GUI subtree while keeping shared and unobserved extension transforms", () => {
+		const at = store();
+		const sources = { "gui/server.ts": 'export const guiOnly: string = "gui-only-unique";', "gui/types.d.ts": 'export declare const guiDeclaration: string;', "extensions/shared/visible.ts": 'export const sharedOnly: string = "shared-unique";', "extensions/subagents/runner.ts": 'export const unobserved: string = "runner-unique";', "extensions/gui/also.ts": 'export const nested: string = "nested-gui-is-an-extension";' };
+		for (const [name, source] of Object.entries(sources)) { mkdirSync(path.dirname(path.join(at.root, name)), { recursive: true }); writeFileSync(path.join(at.root, name), source); }
+		const table = tableOf(at, "a.ts");
+		for (const [name, source] of Object.entries(sources)) {
+			const digest = createHash("sha256").update(source).digest("hex");
+			assert.equal(Object.keys(table).some((key) => key.startsWith(`${digest} `)), !name.startsWith("gui/"), name);
+		}
+	});
 	it("holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given", () => {
 		const at = store();
 		const record = path.join(at.root, "record.jsonl");
@@ -658,6 +669,12 @@ describe("transformTable, the table a store carries,", () => {
 });
 
 describe("writeTransforms, the step of the build that makes the table", () => {
+	it("refuses a GUI the assembled Node cannot import before starting pi", () => {
+		const { tree: made, at } = tree();
+		writeFileSync(path.join(at.root, "gui/server.ts"), "import './missing.ts';\n");
+		assert.throws(() => writeTransforms(made, { timeout: 2000 }), /GUI.*import/s);
+		assert.equal(existsSync(at.table), false);
+	});
 	/** A tree as the build has it: node, and the package under pkg. */
 	function tree(registers = "permissions"): { tree: string; at: Store } {
 		const made = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-tree-")));

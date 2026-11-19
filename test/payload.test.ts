@@ -365,7 +365,7 @@ describe("the payload tree of this repository", () => {
 	/** A repository of the shape `assemble` reads: the package's own folders, and the closure pi needs. */
 	function repository(name: string, dependencies: Record<string, { version?: string; dependencies?: Record<string, string> }>): string {
 		const made = tree(name);
-		for (const folder of ["extensions", "agents", "skills", "prompts", "config"]) mkdirSync(path.join(made, folder));
+		for (const folder of ["extensions", "agents", "skills", "prompts", "config", "gui"]) mkdirSync(path.join(made, folder));
 		mkdirSync(path.join(made, "bin"));
 		// The two launchers a store carries: bin/pi, and bin/pi-store the carrier starts.
 		for (const launcher of ["pi", "pi-store"]) writeFileSync(path.join(made, "bin", launcher), "#!/usr/bin/env node\n", { mode: 0o755 });
@@ -403,11 +403,31 @@ describe("the payload tree of this repository", () => {
 		});
 		assert.deepEqual(readdirSync(target).sort(), ["bin", "node", "pkg"]);
 		assert.deepEqual(readdirSync(path.join(target, "bin")).sort(), ["fd", "rg"]);
-		assert.deepEqual(readdirSync(path.join(target, "pkg")).sort(), ["agents", "bin", "config", "extensions", "node_modules", "package.json", "prompts", "skills"]);
+		assert.deepEqual(readdirSync(path.join(target, "pkg")).sort(), ["agents", "bin", "config", "extensions", "gui", "node_modules", "package.json", "prompts", "skills"]);
 		assert.deepEqual(readdirSync(path.join(target, "pkg", "node_modules")).sort(), ["@earendil-works", "dep-a", "dep-b"]);
 		assert.deepEqual(readdirSync(path.join(target, "pkg", "node_modules", "@earendil-works")), ["pi-coding-agent"]);
 		assert.equal(lstatSync(path.join(target, "node")).mode & 0o777, 0o555);
 		assert.equal(lstatSync(path.join(target, "bin", "rg")).mode & 0o777, 0o555);
+	});
+
+	it("carries the GUI and shared formatter bytes in the manifest and archive", () => {
+		const packageRoot = repository("gui-assembly", { "@earendil-works/pi-coding-agent": {} });
+		cpSync(path.join(REPO_ROOT, "gui"), path.join(packageRoot, "gui"), { recursive: true });
+		mkdirSync(path.join(packageRoot, "extensions/shared"));
+		cpSync(path.join(REPO_ROOT, "extensions/shared/visible.ts"), path.join(packageRoot, "extensions/shared/visible.ts"));
+		const target = path.join(root, "gui-tree");
+		assemble(target, { packageRoot, node: program("node-gui", "node\n"), rg: program("rg-gui", "rg\n"), fd: program("fd-gui", "fd\n") });
+		// This fixture's launcher is inert; its table still has the shape pack requires.
+		writeFileSync(path.join(target, "pkg/bin/transforms.json"), JSON.stringify({ format: 1, transforms: {} }));
+		const manifest = manifestOf(target);
+		const archive = tarOf(target, JSON.parse(manifest).entries);
+		for (const name of ["gui/server.ts", "gui/child.ts", "gui/page/index.html", "gui/page/app.js", "gui/page/text.js", "gui/page/style.css", "extensions/shared/visible.ts"]) {
+			assert.ok(existsSync(path.join(target, "pkg", name)), `carried ${name}`);
+			const bytes = readFileSync(path.join(REPO_ROOT, name));
+			assert.deepEqual(readFileSync(path.join(target, "pkg", name)), bytes);
+			assert.ok(JSON.stringify(manifest).includes(sha(bytes)), `manifest holds ${name}`);
+			assert.ok(archive.includes(bytes), `archive holds ${name}`);
+		}
 	});
 
 	it("carries a package two others need once, at the root", () => {

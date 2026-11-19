@@ -28,7 +28,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 
 /** The time every entry of a store is given: 2000-01-01T00:00:00Z. */
@@ -41,7 +41,7 @@ const LATEST_MTIME = 0o77777777777;
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
-export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json", "bin/pi", "bin/pi-store"];
+export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "gui", "package.json", "bin/pi", "bin/pi-store"];
 
 /**
  * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no
@@ -579,7 +579,7 @@ function compiledSources(pkg) {
 		for (const item of readdirSync(folder, { withFileTypes: true })) {
 			const full = path.join(folder, item.name);
 			if (item.isDirectory()) {
-				if (full !== path.join(pkg, "node_modules")) walk(full);
+				if (full !== path.join(pkg, "node_modules") && full !== path.join(pkg, "gui")) walk(full);
 			} else if (item.isFile() && /\.[cm]?tsx?$/.test(item.name)) found.push(full);
 		}
 	};
@@ -618,9 +618,12 @@ export function transformTable(pkg, recorded) {
  */
 function startTree(tree, scratch, timeout) {
 	const pkg = path.join(tree, "pkg");
-	const run = spawnSync(path.join(tree, "node"), [path.join(pkg, "bin", "pi-store"), "-e", pkg, "--mode", "rpc", "--no-session"], {
+	const provider = fileURLToPath(new URL("../test/fixtures/fake-provider.ts", import.meta.url));
+	const script = path.join(scratch, "script.json");
+	writeFileSync(script, JSON.stringify({ lead: [] }));
+	const run = spawnSync(path.join(tree, "node"), [path.join(pkg, "bin", "pi-store"), "-e", pkg, "-e", provider, "--model", "fake/main", "--mode", "rpc", "--no-session", "--no-mcp"], {
 		cwd: scratch,
-		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
+		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8", XDG_DATA_HOME: scratch, PI_CLAW_FAKE_SCRIPT: script, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
 		input: `${JSON.stringify({ id: "payload", type: "get_commands" })}\n`,
 		encoding: "utf8",
 		timeout,
@@ -656,6 +659,17 @@ function startTree(tree, scratch, timeout) {
 	return commands;
 }
 
+/** Imports the GUI with the assembled runtime, without starting a listener or pi. */
+export function checkGui(tree, scratch, timeout = 120_000) {
+	// The GUI runs under plain Node, outside jiti's table. Importing starts no listener
+	// and no pi, and checks native TypeScript and the local/builtin runtime graph.
+	const gui = spawnSync(path.join(tree, "node"), ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(path.join(tree, "pkg/gui/server.ts")).href)})`], {
+		cwd: scratch, env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8", PI_OFFLINE: "1", XDG_DATA_HOME: scratch },
+		encoding: "utf8", timeout, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
+	});
+	if (gui.error || gui.status !== 0) throw new Error(`the GUI cannot be imported by the assembled Node: ${gui.error?.message ?? gui.stderr}`);
+}
+
 /**
  * Writes the table of transforms of a tree: pi is started once with the launcher told to record
  * what its loader asks for, the table is made from that, and pi is started again on the table
@@ -667,6 +681,7 @@ export function writeTransforms(tree, { timeout = 120_000 } = {}) {
 	const scratch = mkdtempSync(path.join(os.tmpdir(), "pi-claw-transforms-"));
 	let written = false;
 	try {
+		checkGui(tree, scratch, timeout);
 		const record = path.join(scratch, "record.jsonl");
 		writeBeside(table, `${JSON.stringify({ format: 1, recordTo: record })}\n`);
 		written = true;

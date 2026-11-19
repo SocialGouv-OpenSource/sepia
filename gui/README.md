@@ -1,6 +1,15 @@
 # Local GUI
 
-Start from the project directory with Node 24:
+Start the standalone binary from the project directory:
+
+```sh
+pi-claw self gui [--port N]
+```
+
+This command requires embedded pi. `--pi=system self gui` and
+`--pi=system-untested self gui` fail with status 2. Only decimal ports from 0 to 65535
+are accepted; omission and zero ask the OS to select one. A bare `gui` and
+`-- self gui` remain pi arguments. For checkout development, use Node 24:
 
 ```sh
 node /absolute/path/to/pi-claw/gui/server.ts [--port N]
@@ -53,10 +62,32 @@ closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the chil
 `startGui({ launch, cwd, env, packageRoot, port })` is the embedding entry point. `launch` is a
 function given once by the host; it receives the RPC arguments and returns an absolute
 `program` and its `args`. It is never supplied by the browser. The default is the current
-Node on the checkout's `bin/pi`, with this package passed explicitly. The future carrier can
-supply its store launcher and store package root here. `env` is host configuration, never
+Node on the checkout's `bin/pi`, with this package passed explicitly. The carrier execs
+its verified store's Node on the carried `gui/server.ts`, with the absolute resolved carrier
+path as `--launcher` and its own package as `--package-root`. These internal arguments form
+a required pair, and the root must identify the package containing the server. A server
+started directly from a store without them refuses to fall back to checkout execution.
+`env` is host configuration, never
 HTTP input; absent it, the server inherits its environment, removes inherited `PI_CLAW_*`
 team state and forces `PI_OFFLINE=1` before starting pi.
+
+The carrier preserves the working directory and standard streams and uses its normal
+environment filter for the server and each thread, including Bash's executable variables,
+disabled caches, the store's tools first on PATH, and agent-directory selection. The default
+agent directory is the shared data root's `agent`; `PI_CODING_AGENT_DIR` overrides it.
+Each thread starts the captured carrier with explicit embedded selection, which independently
+locks and verifies the store before execing `pkg/bin/pi-store` with exactly that package.
+The idle server retains its own directory lock across exec. Those locks prevent collection,
+including when a child outlives the server; they do not prevent modification. Full verification
+at every new thread is intentional. SIGINT and SIGTERM wait for cleanup and return 130 and
+143; repeated signals during cleanup do not bypass it. A thread ending with 127 stays ended,
+loses its pending questions and refuses subsequent commands; the server stays available.
+Its numeric exit status and signal are retained; diagnostic stderr stays on the console.
+
+Checkout edits do not update an extracted store. Rebuilding produces a new payload and store.
+Moving or replacing the captured carrier requires restarting the GUI before creating new
+threads; established threads continue. A missing or changed package also refuses a new
+thread and asks for a restart. No executable pinning is attempted.
 
 A child receives only `get_commands` until `loadedPermissions` from the subagent runner
 accepts its registered command paths. Failure or timeout stops and reaps it; it never
@@ -72,8 +103,19 @@ pending question, its method and one of its offered choices. Duplicate/stale ans
 Timeouts cancel questions; a disconnect does not. Reconnecting gets every pending question.
 Notifications, statuses, widgets, titles and editor text are relayed without an answer.
 
-The host and its installed extensions remain trusted code, as with subagents: the handshake
-is evidence of the registered package, not a sandbox against a malicious local process.
+The GUI is a consent channel: authenticated clients can submit prompts and answer permission
+questions, including mode selection. Possession of access does not establish that a human
+reads or approves the displayed question. A compromised authenticated page can automate or
+falsify consent. Host/Origin checks, authentication, framing restrictions and the absence of
+CORS permission keep unrelated websites out. A native local process can forge HTTP headers,
+so loopback and Origin are not authentication; it still needs the code or key.
+
+The host and its installed extensions remain trusted code, as with subagents. A process with
+sufficient same-user access can steal the bootstrap code or authenticated state, inspect the
+server or replace files. The handshake is evidence of the registered package, not a sandbox
+against that process. The manifest covers the page and shared formatter, but verification
+precedes loading: the existing same-user verification-to-load race remains, including assets
+reread on HTTP requests. The directory lock prevents collection, not modification.
 The printed address is private until a page has opened at it; the server's console holds
 the address that opens the next page.
 
@@ -82,6 +124,7 @@ Tests run through `scripts/scratch.mjs`, with the worktree's devbox tools first 
 ```sh
 node scripts/scratch.mjs node --test 'test/gui-*.test.ts'
 node scripts/scratch.mjs node --test test/e2e/gui.e2e.ts test/e2e/gui-browser.e2e.ts
+task check:standalone
 task typecheck
 task test
 ```
@@ -95,3 +138,10 @@ permitted by the execution environment; a denied syscall is a failure, never a s
 run's data root (`XDG_DATA_HOME`), the proof is held against the package that launcher loads
 (`packageUnderTest` of `test/pi-under-test.ts`), and the session of a child without this package
 is skipped: such a launcher brings the package to every child it starts.
+
+`gui-standalone.e2e.ts` starts `piStart(["self", "gui", ...])` itself, so it exercises the
+carried server as well as the children. It is skipped only for a checkout launcher and is
+mandatory in the standalone gate. Its disposable stores cover GC, tampering and carrier
+replacement. Its reload test explicitly controls a real GUI child from the host through a
+test-owned command; production HTTP still refuses reload. The older `gui.e2e.ts` sessions
+import the checkout server even when their children use the binary.

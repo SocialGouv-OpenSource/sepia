@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { isAbsolute } from "node:path";
+import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/record-reader.ts";
 import { printable } from "../extensions/shared/visible.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, QUESTIONS, type RecordData } from "./dialogs.ts";
@@ -14,35 +15,7 @@ export type Launch = (args: readonly string[]) => { program: string; args: strin
  * user's configuration gives (`defaultMode`). A flag would replace it, plan by a looser mode too.
  */
 export const THREAD_ARGS = ["--mode", "rpc", "--no-session", "--no-mcp"] as const;
-/**
- * The longest record of pi's a thread reads, in characters: a bound on what one line holds in
- * memory. A longer one is passed over and the thread goes on: pi's `agent_end` carries every
- * message of a run, and a long run writes one past it.
- */
-export const MAX_RECORD = 4 * 1024 * 1024;
-/** What is kept of a record passed over: enough to tell its type, its id and its method. */
-const HEAD = 1024;
 const MAX_LOG_LINE = 4096;
-
-/**
- * The type, the id and the method of a record, from the head of its line: the members of the
- * object up to the first whose value is no string, number, boolean or null. pi writes a
- * response's id, an event's type and a question's type, id and method first.
- */
-export function leadingFields(head: string): { type?: unknown; id?: unknown; method?: unknown } {
-	const fields: { type?: unknown; id?: unknown; method?: unknown } = {};
-	const opening = /^\s*\{/.exec(head);
-	if (!opening) return fields;
-	const member = /\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|true|false|null)\s*([,}])/y;
-	member.lastIndex = opening[0].length;
-	for (let match = member.exec(head); match !== null; match = match[3] === "," ? member.exec(head) : null) {
-		let name: unknown;
-		let value: unknown;
-		try { name = JSON.parse(match[1]); value = JSON.parse(match[2]); } catch { break; }
-		if (name === "type" || name === "id" || name === "method") fields[name] = value;
-	}
-	return fields;
-}
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
@@ -57,6 +30,8 @@ export class ThreadChild {
 	readonly dialogs: DialogQueue;
 	permissionCommand = "permissions";
 	exited = false;
+	exitCode: number | null = null;
+	exitSignal: NodeJS.Signals | null = null;
 
 	/** `log` is given the child's error output, a line at a time; without it the output is drained. */
 	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number }) {
@@ -70,30 +45,19 @@ export class ThreadChild {
 		this.child.stdin.on("error", () => {});
 		// stderr can hold local configuration: it goes to the server's console, never to the page.
 		this.logErrors(options.log);
-		const decoder = new StringDecoder("utf8");
-		let line = "";
-		// A line past MAX_RECORD: what of it is kept, and how long it is so far.
-		let over: { head: string; length: number } | undefined;
-		this.child.stdout.on("data", (chunk: Buffer) => {
-			const text = decoder.write(chunk);
-			for (let from = 0; ;) {
-				const end = text.indexOf("\n", from);
-				const part = text.slice(from, end === -1 ? undefined : end);
-				if (over) over.length += part.length;
-				else if (line.length + part.length > MAX_RECORD) {
-					over = { head: (line.length >= HEAD ? line : line + part.slice(0, HEAD - line.length)).slice(0, HEAD), length: line.length + part.length };
-					line = "";
-				} else line += part;
-				if (end === -1) return;
-				from = end + 1;
-				if (over) { this.passOver(over.head, over.length); over = undefined; continue; }
-				const complete = line; line = "";
+		// A record past MAX_RECORD is passed over with its head kept, and the thread goes on.
+		const reader = new RecordReader(
+			(complete) => {
 				try { const record: unknown = JSON.parse(complete); if (object(record)) this.record(record); } catch { /* Non-protocol output is ignored. */ }
-			}
-		});
+			},
+			({ head, length }) => this.passOver(head, length),
+		);
+		this.child.stdout.on("data", (chunk: Buffer) => reader.write(chunk));
+		this.child.stdout.on("end", () => reader.end());
 		this.closed = new Promise((resolve) => {
 			this.child.on("error", () => this.fail());
-			this.child.on("close", () => { this.fail(); resolve(); });
+			// The output is whole only at close, which comes after the exit: it ends the thread.
+			this.child.on("close", (code, signal) => { this.fail(code, signal); resolve(); });
 		});
 	}
 
@@ -112,14 +76,16 @@ export class ThreadChild {
 		this.child.stderr.on("end", () => { pending += decoder.end(); if (pending) line(pending); pending = ""; });
 	}
 
-	private fail(): void {
+	private fail(code: number | null = null, signal: NodeJS.Signals | null = null): void {
 		if (this.exited) return;
+		this.exitCode = code;
+		this.exitSignal = signal;
 		this.exited = true;
 		this.ready = false;
 		for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "Le processus pi s’est arrêté.")); }
 		this.pending.clear();
 		this.dialogs.cancelAll();
-		this.emit({ type: "child_exit" });
+		this.emit({ type: "child_exit", code: this.exitCode, signal: this.exitSignal });
 	}
 
 	private write(record: RecordData): void {
@@ -127,6 +93,7 @@ export class ThreadChild {
 	}
 
 	private record(record: RecordData): void {
+		if (this.exited) return;
 		if (record.type === "response") {
 			const id = String(record.id);
 			const waiter = this.pending.get(id);

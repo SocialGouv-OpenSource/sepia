@@ -6,6 +6,8 @@ export const PIECE_SIZE: number;
 export const CARRIED: string[];
 /** What of `CARRIED` a store leaves out: the agents that ask for MCP servers, which a store does not carry. */
 export const NOT_CARRIED: string[];
+/** Imports the carried GUI with the assembled Node and a minimal environment, without starting it. */
+export function checkGui(tree: string, scratch: string, timeout?: number): void;
 
 /** One entry of the manifest of a payload. */
 export interface PayloadEntry {

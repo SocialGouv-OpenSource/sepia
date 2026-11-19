@@ -1650,7 +1650,7 @@ export const mutations = [
 	{
 		name: "the table holds the sources of the dependencies",
 		file: payload,
-		find: '\t\t\t\tif (full !== path.join(pkg, "node_modules")) walk(full);',
+		find: '\t\t\t\tif (full !== path.join(pkg, "node_modules") && full !== path.join(pkg, "gui")) walk(full);',
 		replace: "\t\t\t\twalk(full);",
 		expect: "holds every source of the package jiti compiles, in every shape pi asked for, and refuses one that differs from what pi was given",
 		tests: ["test/pi-store.test.ts"],
