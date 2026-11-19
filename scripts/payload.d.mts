@@ -4,29 +4,28 @@ export const MTIME: number;
 export const PIECE_SIZE: number;
 /** What of this package a store holds, besides its dependencies. */
 export const CARRIED: string[];
+/** What of `CARRIED` a store leaves out: the agents that ask for MCP servers, which a store does not carry. */
+export const NOT_CARRIED: string[];
 
 /** One entry of the manifest of a payload. */
 export interface PayloadEntry {
 	path: string;
-	kind: "file" | "dir" | "link";
-	mode?: string;
+	kind: "file" | "dir";
+	mode: string;
 	size?: number;
 	pieces?: string[];
-	target?: string;
 }
 
 /** Why a path of the tree is refused, or "". */
 export function badName(name: string): string;
-/** Why the target of a link is refused, or "". */
-export function badTarget(link: string, target: string): string;
-/** Every entry of a tree, sorted by path. */
+/** Every entry of a tree, sorted by path: files and folders, each name valid UTF-8; a link is refused. */
 export function entriesOf(tree: string, options?: { pieceSize?: number }): PayloadEntry[];
 /** The bytes of `MANIFEST.json` for a tree. */
 export function manifestOf(tree: string, options?: { carries?: Record<string, string>; pieceSize?: number; mtime?: number }): string;
 /** The id of a store: the sha256 of the bytes of its manifest. */
 export function idOf(manifest: string): string;
-/** The bytes of a tar of a tree holding the entries of a manifest, and nothing else. */
-export function tarOf(tree: string, entries: PayloadEntry[]): Buffer;
+/** The bytes of a tar of a tree holding the entries of a manifest, and nothing else: each file held to the pieces its entry lists. */
+export function tarOf(tree: string, entries: PayloadEntry[], options?: { mtime?: number; pieceSize?: number }): Buffer;
 /** Writes the manifest and the archive of a tree into a folder, and answers the id, the count and the size. */
 export function pack(
 	tree: string,
@@ -41,7 +40,7 @@ export function pack(
 export function dependencyClosure(root: string): Map<string, string>;
 /** The needs a placement does not meet, each said in a line: empty when node finds every installed copy. */
 export function misplaced(placed: Map<string, string>, needs: { where: string; name: string; resolved: string }[]): string[];
-/** Whether a folder is a payload tree `assemble` made: `node`, `bin` and `pkg`, and nothing else. */
+/** Whether a folder is a payload tree `assemble` made: the file `node`, the folders `bin` (rg and fd) and `pkg`, and nothing else. */
 export function isPayloadTree(folder: string): boolean;
 /** Puts the payload tree of a repository under a target, from named sources. */
 export function assemble(
@@ -65,5 +64,12 @@ export interface RecordedTransform {
  */
 export function transformTable(pkg: string, recorded: RecordedTransform[]): Record<string, string>;
 
-/** Writes the table of transforms of a tree, from a run of its pi that records, and checks it on a second run. */
-export function writeTransforms(tree: string): { recorded: number; transforms: number };
+/**
+ * Writes the table of transforms of a tree, from a run of its pi that records, and checks it on a
+ * second run; a run counts once it has ended by itself with 0 within `timeout` milliseconds. A
+ * table it wrote is removed when a step fails.
+ */
+export function writeTransforms(tree: string, options?: { timeout?: number }): { recorded: number; transforms: number };
+
+/** What the manifest says a payload tree carries, each read off what it is; refused when pi is not the pinned one or Node not the version it is said to be. */
+export function carriesOf(tree: string, packageRoot: string, options?: { nodeVersion?: string }): { node: string; pi: string; package: string; rg: string; fd: string };

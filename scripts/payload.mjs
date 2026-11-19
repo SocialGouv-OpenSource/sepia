@@ -17,14 +17,14 @@
  * over a whole file would give the 126 MB of Node to one worker, where the pieces of a file
  * are read by several.
  *
- * A store holds `node`, `bin/rg`, `bin/fd` and `pkg/`; the manifest lists exactly those and no
- * manifest of its own, since each store's copy is written by the start that extracted it, from
- * the one this binary embeds.
+ * A store holds `node`, `bin/rg`, `bin/fd` and `pkg/`, files and folders only; the manifest lists
+ * exactly those and no manifest of its own, since each store's copy is written by the start that
+ * extracted it, from the one this binary embeds.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -34,18 +34,32 @@ import { gzipSync } from "node:zlib";
 /** The time every entry of a store is given: 2000-01-01T00:00:00Z. */
 export const MTIME = 946684800;
 
+/** The latest time the header of a tar holds: eleven octal digits of seconds. */
+const LATEST_MTIME = 0o77777777777;
+
 /** The size of the pieces a file is hashed in: four megabytes. */
 export const PIECE_SIZE = 4 << 20;
 
 /** What of this package a store holds, besides its dependencies. */
 export const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json", "bin/pi", "bin/pi-store"];
 
+/**
+ * What of `CARRIED` a store leaves out: the agents that ask for MCP servers. A store carries no
+ * MCP server (Playwright's is a devDependency of this repository, outside the closure), so such
+ * an agent would start without the tools it is written for.
+ */
+export const NOT_CARRIED = ["agents/browser.md"];
+
 /** The table of transforms a store carries, beside the launcher the carrier starts (`bin/pi-store`). */
 export const TRANSFORMS = "pkg/bin/transforms.json";
 
+/** The launcher the carrier starts, which stops without the table beside it. */
+const STORE_LAUNCHER = "pkg/bin/pi-store";
+
+const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+
 const KIND_FILE = "file";
 const KIND_DIR = "dir";
-const KIND_LINK = "link";
 
 const MANIFEST = "MANIFEST.json";
 const ARCHIVE = "payload.tar.gz";
@@ -63,17 +77,27 @@ export function badName(name) {
 	return "";
 }
 
-/** Why the target of a link is refused, or "": a store is reached through no link, so a link has to stay inside it by its text. */
-export function badTarget(link, target) {
-	if (target === "" || target.startsWith("/") || target.includes("\0")) return "the target of a link is relative";
-	const resolved = path.posix.join(path.posix.dirname(link), target);
-	if (resolved === ".." || resolved.startsWith("../")) return "the target of a link stays inside the store";
-	return "";
+/** A time the carrier reads and a tar header holds, or an error that says what it is not. */
+function checkedTime(mtime) {
+	if (!Number.isSafeInteger(mtime) || mtime < 0 || mtime > LATEST_MTIME) {
+		throw new Error(`the time of the entries is a whole number of seconds from 0 to ${LATEST_MTIME}, not ${shownNumber(mtime)}`);
+	}
+	return mtime;
+}
+
+/** A size of piece the carrier reads, or an error that says what it is not. */
+function checkedPieceSize(pieceSize) {
+	if (!Number.isSafeInteger(pieceSize) || pieceSize < 1) throw new Error(`a piece is a whole number of bytes, at least one, not ${shownNumber(pieceSize)}`);
+	return pieceSize;
+}
+
+function shownNumber(value) {
+	return typeof value === "number" ? String(value) : JSON.stringify(value);
 }
 
 /** The sha256 of each piece of a body, the last piece short; a file of no byte has one piece, of nothing. */
 function piecesOf(body, pieceSize) {
-	if (!Number.isSafeInteger(pieceSize) || pieceSize <= 0) throw new Error("a piece is at least one byte");
+	checkedPieceSize(pieceSize);
 	const pieces = [];
 	for (let at = 0; at < body.length; at += pieceSize) {
 		pieces.push(createHash("sha256").update(body.subarray(at, at + pieceSize)).digest("hex"));
@@ -82,31 +106,71 @@ function piecesOf(body, pieceSize) {
 	return pieces;
 }
 
-/** The entry a file, a folder or a link of `tree` gets in the manifest. */
+/**
+ * Why the table of transforms a tree carries is refused, or "": the launcher of a store answers
+ * jiti from it and records nowhere, so the table is `{format: 1, transforms}` with a text for
+ * each key, and nothing else. A table left recording by a build that failed is one of these.
+ */
+function badTable(body) {
+	let table;
+	try {
+		table = JSON.parse(body.toString("utf8"));
+	} catch (error) {
+		return `it is no JSON (${error.message.slice(0, 80)})`;
+	}
+	const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+	if (!isRecord(table)) return "it is no object";
+	const keys = Object.keys(table).sort(compareNames);
+	if (keys.length !== 2 || keys[0] !== "format" || keys[1] !== "transforms") return `it holds ${JSON.stringify(keys)}, where a table holds "format" and "transforms" alone`;
+	if (table.format !== 1) return `its format is ${JSON.stringify(table.format)}, not 1`;
+	if (!isRecord(table.transforms)) return "its transforms are no object";
+	const notText = Object.keys(table.transforms).find((key) => typeof table.transforms[key] !== "string");
+	if (notText !== undefined) return `the transform of ${JSON.stringify(notText.slice(0, 80))} is no text`;
+	return "";
+}
+
+/** The entry a file or a folder of `tree` gets in the manifest. */
 function entryOf(tree, name, pieceSize) {
 	const full = path.join(tree, name);
 	const info = lstatSync(full);
 	if (info.isDirectory()) return { path: name, kind: KIND_DIR, mode: "0555" };
-	if (info.isSymbolicLink()) {
-		const target = readlinkSync(full);
-		const problem = badTarget(name, target);
-		if (problem !== "") throw new Error(`the link ${JSON.stringify(name)} is refused: ${problem}`);
-		return { path: name, kind: KIND_LINK, target };
-	}
-	if (!info.isFile()) throw new Error(`${JSON.stringify(name)} is neither a file, a folder nor a link`);
+	// assemble copies what a link leads to, and a link whose text stays in the store may still
+	// lead out of it through another one: a store has none.
+	if (info.isSymbolicLink()) throw new Error(`the link ${JSON.stringify(name)} is refused: a payload holds files and folders only`);
+	if (!info.isFile()) throw new Error(`${JSON.stringify(name)} is neither a file nor a folder`);
 	const body = readFileSync(full);
+	if (name === TRANSFORMS) {
+		const problem = badTable(body);
+		if (problem !== "") throw new Error(`${JSON.stringify(TRANSFORMS)} is no table of transforms: ${problem}`);
+	}
 	const mode = info.mode & 0o111 ? "0555" : "0444";
 	return { path: name, kind: KIND_FILE, mode, size: body.length, pieces: piecesOf(body, pieceSize) };
 }
 
-/** Every entry of `tree`, sorted by path. */
+/** Reads a name of a folder's listing as UTF-8, the bytes it is made of, and nothing near them. */
+const UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * Every entry of `tree`, sorted by path. A folder is listed by the bytes of its names: a name
+ * that is no valid UTF-8 is refused, since its text would name another file or none, and the
+ * manifest and the carrier read names as text.
+ */
 export function entriesOf(tree, { pieceSize = PIECE_SIZE } = {}) {
+	checkedPieceSize(pieceSize);
 	const names = [];
 	const walk = (relative) => {
-		for (const item of readdirSync(path.join(tree, relative), { withFileTypes: true })) {
-			const name = relative === "" ? item.name : `${relative}/${item.name}`;
+		for (const item of readdirSync(path.join(tree, relative), { encoding: "buffer", withFileTypes: true })) {
+			let text;
+			try {
+				text = UTF8.decode(item.name);
+			} catch {
+				const bytes = [...item.name].map((byte) => byte.toString(16).padStart(2, "0")).join(" ");
+				throw new Error(`the tree holds a name that is no valid UTF-8: in ${JSON.stringify(relative === "" ? "." : relative)}, the name of bytes ${bytes}`);
+			}
+			const name = relative === "" ? text : `${relative}/${text}`;
 			const problem = badName(name);
 			if (problem !== "") throw new Error(`the tree holds the name ${JSON.stringify(name)}, which is ${problem}`);
+			if (name === MANIFEST) throw new Error(`the tree holds ${JSON.stringify(MANIFEST)} at its root: that is the name of the manifest a store keeps beside its entries`);
 			names.push(name);
 			if (item.isDirectory()) walk(name);
 		}
@@ -114,7 +178,11 @@ export function entriesOf(tree, { pieceSize = PIECE_SIZE } = {}) {
 	walk("");
 	// The listing of a folder comes sorted by name (the sort of readdir), and the walk keeps
 	// that order: the manifest is written in it, and a test holds it.
-	return names.map((name) => entryOf(tree, name, pieceSize));
+	const entries = names.map((name) => entryOf(tree, name, pieceSize));
+	if (names.includes(STORE_LAUNCHER) && !names.includes(TRANSFORMS)) {
+		throw new Error(`the tree carries ${JSON.stringify(STORE_LAUNCHER)} without ${JSON.stringify(TRANSFORMS)}: that launcher stops at every start without its table`);
+	}
+	return entries;
 }
 
 function compareNames(left, right) {
@@ -122,17 +190,23 @@ function compareNames(left, right) {
 }
 
 /**
- * The bytes of `MANIFEST.json` for a tree: one entry a line so that two manifests are compared
- * by eye, and the same bytes for the same tree on any machine.
+ * The bytes of `MANIFEST.json` for the entries of a tree: one entry a line so that two
+ * manifests are compared by eye, and the same bytes for the same tree on any machine.
  */
-export function manifestOf(tree, { carries = {}, pieceSize = PIECE_SIZE, mtime = MTIME } = {}) {
-	const entries = entriesOf(tree, { pieceSize });
+function manifestText(entries, { carries = {}, pieceSize = PIECE_SIZE, mtime = MTIME } = {}) {
+	checkedPieceSize(pieceSize);
+	checkedTime(mtime);
 	const carried = Object.keys(carries)
 		.sort(compareNames)
 		.map((key) => `${JSON.stringify(key)}:${JSON.stringify(String(carries[key]))}`)
 		.join(",");
 	const lines = entries.map((entry) => JSON.stringify(entry));
 	return `{"format":1,"mtime":${mtime},"pieceSize":${pieceSize},"carries":{${carried}},"entries":[\n${lines.join(",\n")}\n]}\n`;
+}
+
+/** The bytes of `MANIFEST.json` for a tree. */
+export function manifestOf(tree, { carries = {}, pieceSize = PIECE_SIZE, mtime = MTIME } = {}) {
+	return manifestText(entriesOf(tree, { pieceSize }), { carries, pieceSize, mtime });
 }
 
 /** The id of a store: the sha256 of the bytes of its manifest. */
@@ -142,27 +216,29 @@ export function idOf(manifest) {
 
 /**
  * The bytes of a tar of `tree` holding the entries of the manifest, and nothing else: sorted,
- * of one time, owned by nobody, so that two builds of one tree make one file.
+ * of one time, owned by nobody, so that two builds of one tree make one file. Each file is read
+ * once, and the bytes written are held to the pieces the manifest lists for it: an archive that
+ * a start would refuse is not written.
  */
-export function tarOf(tree, entries) {
+export function tarOf(tree, entries, { mtime = MTIME, pieceSize = PIECE_SIZE } = {}) {
+	checkedTime(mtime);
 	const blocks = [];
 	for (const entry of entries) {
 		// A path of the npm tree goes past what a header holds: the record that carries the
 		// whole of it comes first, and the header holds as much of it as fits.
 		const name = entry.kind === KIND_DIR ? `${entry.path}/` : entry.path;
-		const linkname = entry.kind === KIND_LINK ? entry.target : "";
-		blocks.push(...paxFor(name, linkname));
+		blocks.push(...paxFor(name, mtime));
 		switch (entry.kind) {
 			case KIND_DIR:
-				blocks.push(headerOf({ name, mode: 0o555, size: 0, type: "5" }));
-				break;
-			case KIND_LINK:
-				blocks.push(headerOf({ name, mode: 0o777, size: 0, type: "2", linkname }));
+				blocks.push(headerOf({ name, mode: 0o555, size: 0, type: "5", mtime }));
 				break;
 			case KIND_FILE: {
 				const body = readFileSync(path.join(tree, entry.path));
-				if (body.length !== entry.size) throw new Error(`${JSON.stringify(entry.path)} changed while the payload was being written`);
-				blocks.push(headerOf({ name, mode: Number.parseInt(entry.mode, 8), size: body.length, type: "0" }));
+				const pieces = piecesOf(body, pieceSize);
+				if (body.length !== entry.size || pieces.length !== entry.pieces.length || pieces.some((piece, at) => piece !== entry.pieces[at])) {
+					throw new Error(`${JSON.stringify(entry.path)} is not the file the manifest lists: it changed while the payload was being written`);
+				}
+				blocks.push(headerOf({ name, mode: Number.parseInt(entry.mode, 8), size: body.length, type: "0", mtime }));
 				blocks.push(body, Buffer.alloc(paddingOf(body.length)));
 				break;
 			}
@@ -194,7 +270,7 @@ function bytesWithin(text, most) {
  * in a PAX record written before it (`paxFor`), and the header carries as much of it as fits:
  * a reader of the record takes the one before the entry.
  */
-function headerOf({ name, mode, size, type, linkname = "" }) {
+function headerOf({ name, mode, size, type, mtime }) {
 	const header = Buffer.alloc(512);
 	const octal = (value, length) => {
 		const text = Math.trunc(value).toString(8);
@@ -206,10 +282,9 @@ function headerOf({ name, mode, size, type, linkname = "" }) {
 	header.write(octal(0, 8), 108, "latin1");
 	header.write(octal(0, 8), 116, "latin1");
 	header.write(octal(size, 12), 124, "latin1");
-	header.write(octal(MTIME, 12), 136, "latin1");
+	header.write(octal(mtime, 12), 136, "latin1");
 	header.write("        ", 148, "latin1");
 	header.write(type, 156, "latin1");
-	header.write(bytesWithin(linkname, 100), 157, "utf8");
 	header.write("ustar\0", 257, "latin1");
 	header.write("00", 263, "latin1");
 	header.write(octal(0, 8), 329, "latin1");
@@ -221,48 +296,59 @@ function headerOf({ name, mode, size, type, linkname = "" }) {
 }
 
 /**
- * The PAX record a name or a link target longer than a header holds, and the entry that
- * carries it. A record is `<length> <key>=<value>\n`, its own length counted: the length is
- * worked out again until it stops growing, since its digits are part of it.
+ * The PAX record of a name longer than a header holds, and the entry that carries it. A record
+ * is `<length> <key>=<value>\n`, its own length counted: the length is worked out again until
+ * it stops growing, since its digits are part of it.
  */
-function paxFor(name, target) {
-	const records = [];
-	if (Buffer.byteLength(name) > 100) records.push(`path=${name}`);
-	if (Buffer.byteLength(target) > 100) records.push(`linkpath=${target}`);
-	if (records.length === 0) return [];
-	let body = "";
-	for (const record of records) {
-		let length = Buffer.byteLength(record) + 3;
-		for (;;) {
-			const total = Buffer.byteLength(record) + String(length).length + 2;
-			if (total === length) break;
-			length = total;
-		}
-		body += `${length} ${record}\n`;
+function paxFor(name, mtime) {
+	if (Buffer.byteLength(name) <= 100) return [];
+	const record = `path=${name}`;
+	let length = Buffer.byteLength(record) + 3;
+	for (;;) {
+		const total = Buffer.byteLength(record) + String(length).length + 2;
+		if (total === length) break;
+		length = total;
 	}
-	const whole = Buffer.from(body, "utf8");
-	return [headerOf({ name: bytesWithin(`PaxHeaders/${name}`, 100), mode: 0o644, size: whole.length, type: "x" }), whole, Buffer.alloc(paddingOf(whole.length))];
+	const whole = Buffer.from(`${length} ${record}\n`, "utf8");
+	return [headerOf({ name: bytesWithin(`PaxHeaders/${name}`, 100), mode: 0o644, size: whole.length, type: "x", mtime }), whole, Buffer.alloc(paddingOf(whole.length))];
+}
+
+/**
+ * Writes `body` under a name of its own beside `file`, then renames it onto `file`: what stood
+ * under that name, a hard link included, is replaced and never written through.
+ */
+function writeBeside(file, body) {
+	const beside = `${file}.${process.pid}-${randomBytes(6).toString("hex")}.incoming`;
+	writeFileSync(beside, body, { mode: 0o644, flag: "wx" });
+	try {
+		renameSync(beside, file);
+	} catch (error) {
+		unlinkSync(beside);
+		throw error;
+	}
 }
 
 /**
  * Writes the manifest and the archive of a tree into `out`, and answers the id of the store
- * they make. The two names are this script's own: it writes over what an earlier build left
- * there, and refuses anything else under them.
+ * they make. The tree is walked once: the manifest lists what that walk found, and the archive
+ * is written from it. The two names are this script's own: it writes over what an earlier build
+ * left there, and refuses anything else under them.
  */
 export function pack(tree, out, options = {}) {
+	const pieceSize = checkedPieceSize(options.pieceSize ?? PIECE_SIZE);
+	const mtime = checkedTime(options.mtime ?? MTIME);
 	mkdirSync(out, { recursive: true });
 	for (const name of [MANIFEST, ARCHIVE]) {
 		const full = path.join(out, name);
 		if (exists(full) && !lstatSync(full).isFile()) throw new Error(`${JSON.stringify(full)} is there and is no file`);
 	}
-	const pieceSize = options.pieceSize ?? PIECE_SIZE;
 	const entries = entriesOf(tree, { pieceSize });
-	const manifest = manifestOf(tree, { carries: options.carries ?? {}, pieceSize, mtime: options.mtime ?? MTIME });
-	const archive = tarOf(tree, entries);
+	const manifest = manifestText(entries, { carries: options.carries ?? {}, pieceSize, mtime });
+	const archive = tarOf(tree, entries, { mtime, pieceSize });
 	const id = idOf(manifest);
-	writeFileSync(path.join(out, MANIFEST), manifest, { mode: 0o644 });
+	writeBeside(path.join(out, MANIFEST), manifest);
 	// gzip writes no time of its own: the same tree makes the same bytes.
-	writeFileSync(path.join(out, ARCHIVE), gzipSync(archive, { level: 9 }), { mode: 0o644 });
+	writeBeside(path.join(out, ARCHIVE), gzipSync(archive, { level: 9 }));
 	return { id, entries: entries.length, bytes: archive.length };
 }
 
@@ -384,37 +470,61 @@ function resolvePackage(from, name) {
  *
  * The tree is made beside its name and renamed onto it, so that a start never finds half a
  * payload, and a tree of an earlier build is put aside until the new one stands: this runs
- * again, and a folder that is not a payload tree is left where it is.
+ * again, and a folder that is not a payload tree is left where it is. Both folders beside the
+ * target are made by this call under names no folder had (`mkdtempSync`): what stood beside the
+ * target before, whatever its name, is never one of them, and so never removed.
  */
 export function assemble(target, sources) {
-	const previous = `${target}.old-${process.pid}`;
+	let aside;
 	if (exists(target)) {
 		if (!isPayloadTree(target)) throw new Error(`${JSON.stringify(target)} is there and is no payload tree: remove it first`);
-		renameSync(target, previous);
+		aside = mkdtempSync(`${target}.old-`);
+		renameSync(target, path.join(aside, "tree"));
 	}
-	const incoming = `${target}.incoming-${process.pid}`;
+	let incoming;
 	try {
-		if (exists(incoming)) throw new Error(`${JSON.stringify(incoming)} is already there`);
-		mkdirSync(incoming, { recursive: false });
+		incoming = mkdtempSync(`${target}.incoming-`);
 		fill(incoming, sources);
 		if (exists(target)) throw new Error(`${JSON.stringify(target)} was put there while the payload was being written`);
 		renameSync(incoming, target);
 	} catch (error) {
-		removeIncoming(target, incoming);
-		if (exists(previous) && !exists(target)) renameSync(previous, target);
+		if (incoming !== undefined && exists(incoming)) removeMade(target, incoming);
+		if (aside !== undefined && !exists(target)) {
+			renameSync(path.join(aside, "tree"), target);
+			rmdirSync(aside);
+		}
 		throw error;
 	}
-	if (exists(previous)) removeIncoming(target, previous);
+	if (aside !== undefined) removeMade(target, aside);
 	return target;
 }
 
-/** Whether a folder is one `assemble` made: a payload tree is `node`, `bin` and `pkg`, and nothing else. */
+/**
+ * Whether a folder is one `assemble` made: `node` a file, `bin` a folder of the two search
+ * programs, `pkg` a folder that holds the package's manifest and its `node_modules`, and nothing
+ * else at its top; none of these a link. Such a folder is put aside and removed by the next build.
+ */
 export function isPayloadTree(folder) {
-	if (!exists(folder) || !lstatSync(folder).isDirectory()) return false;
-	const names = readdirSync(folder).sort(compareNames);
-	return names.length === 3 && names[0] === "bin" && names[1] === "node" && names[2] === "pkg";
+	const kind = (relative) => {
+		const info = lstatSync(path.join(folder, relative), { throwIfNoEntry: false });
+		return info === undefined ? "none" : info.isDirectory() ? "folder" : info.isFile() ? "file" : "other";
+	};
+	const holds = (relative, names) => {
+		const listed = readdirSync(path.join(folder, relative)).sort(compareNames);
+		return listed.length === names.length && listed.every((name, at) => name === names[at]);
+	};
+	if (kind("") !== "folder" || !holds("", ["bin", "node", "pkg"])) return false;
+	if (kind("node") !== "file" || kind("bin") !== "folder" || kind("pkg") !== "folder") return false;
+	if (!holds("bin", ["fd", "rg"]) || kind("bin/fd") !== "file" || kind("bin/rg") !== "file") return false;
+	return kind("pkg/package.json") === "file" && kind("pkg/node_modules") === "folder";
 }
 
+/**
+ * Fills a tree. A package of the closure is copied without the `node_modules` it was installed
+ * with: what it keeps there is placed by the closure where it belongs, and a copy the closure did
+ * not place would be met by node before the one it did (`misplaced` reads the places, not the
+ * disk).
+ */
 function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
 	const body = readFileSync(node);
 	const sum = createHash("sha256").update(body).digest("hex");
@@ -430,18 +540,22 @@ function fill(into, { packageRoot, node, rg, fd, nodeSha256 }) {
 
 	const pkg = path.join(into, "pkg");
 	mkdirSync(pkg, { recursive: true });
-	for (const name of CARRIED) cpSync(path.join(packageRoot, name), path.join(pkg, name), { recursive: true, dereference: true });
+	const leftOut = new Set(NOT_CARRIED.map((name) => path.join(packageRoot, name)));
+	for (const name of CARRIED) {
+		cpSync(path.join(packageRoot, name), path.join(pkg, name), { recursive: true, dereference: true, filter: (source) => !leftOut.has(source) });
+	}
 
 	mkdirSync(path.join(pkg, "node_modules"), { recursive: true });
 	for (const [slot, from] of dependencyClosure(packageRoot)) {
-		cpSync(from, path.join(pkg, slot), { recursive: true, dereference: true });
+		const installedWith = path.join(from, "node_modules");
+		cpSync(from, path.join(pkg, slot), { recursive: true, dereference: true, filter: (source) => source !== installedWith });
 	}
 }
 
 /** Removes a folder this process made, and nothing else: the name of the guard, under the folder it was to be in. */
-function removeIncoming(target, incoming) {
-	if (path.dirname(incoming) !== path.dirname(target)) return;
-	const name = path.basename(incoming);
+function removeMade(target, made) {
+	if (path.dirname(made) !== path.dirname(target)) return;
+	const name = path.basename(made);
 	if (!name.startsWith(`${path.basename(target)}.incoming-`) && !name.startsWith(`${path.basename(target)}.old-`)) return;
 	// The tree is read-only, as a store is: the right to write is given back before it goes.
 	const open = (folder) => {
@@ -454,8 +568,8 @@ function removeIncoming(target, incoming) {
 			if (item.isDirectory()) open(path.join(folder, item.name));
 		}
 	};
-	open(incoming);
-	rmSync(incoming, { recursive: true, force: true });
+	open(made);
+	rmSync(made, { recursive: true, force: true });
 }
 
 /** The files of a package jiti compiles, below its root and out of its dependencies, sorted. */
@@ -496,19 +610,36 @@ export function transformTable(pkg, recorded) {
 	return Object.fromEntries(Object.keys(transforms).sort(compareNames).map((key) => [key, transforms[key]]));
 }
 
-/** Starts the pi of a tree through its launcher, over RPC, and gives what it answered to `get_commands`. */
-function startTree(tree, scratch) {
+/**
+ * Starts the pi of a tree through its launcher, over RPC, and gives what it answered to
+ * `get_commands`. What a run printed counts only once it has ended by itself with 0: a pi that
+ * answered, then failed, was ended by a signal, or left its output held past its time, made no
+ * table a store can be sealed with.
+ */
+function startTree(tree, scratch, timeout) {
 	const pkg = path.join(tree, "pkg");
 	const run = spawnSync(path.join(tree, "node"), [path.join(pkg, "bin", "pi-store"), "-e", pkg, "--mode", "rpc", "--no-session"], {
 		cwd: scratch,
 		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
 		input: `${JSON.stringify({ id: "payload", type: "get_commands" })}\n`,
 		encoding: "utf8",
-		timeout: 120_000,
+		timeout,
 		killSignal: "SIGKILL",
 		maxBuffer: 64 << 20,
 	});
-	const answer = (run.stdout ?? "")
+	const said = (run.stderr ?? "").slice(-2000).trim();
+	const failed =
+		run.error !== undefined
+			? run.error.code === "ETIMEDOUT"
+				? `did not end within ${timeout / 1000} s`
+				: `failed (${run.error.message})`
+			: run.signal !== null
+				? `was ended by ${run.signal}`
+				: run.status !== 0
+					? `ended with status ${run.status}`
+					: "";
+	if (failed !== "") throw new Error(`the pi of ${JSON.stringify(tree)} ${failed}${said === "" ? "" : `: ${said}`}`);
+	const answer = run.stdout
 		.split("\n")
 		.map((line) => {
 			try {
@@ -520,7 +651,7 @@ function startTree(tree, scratch) {
 		.find((record) => record?.id === "payload" && record.type === "response");
 	const commands = answer?.success === true && Array.isArray(answer.data?.commands) ? answer.data.commands.map((command) => command.name) : undefined;
 	if (commands === undefined || !commands.includes("permissions")) {
-		throw new Error(`the pi of ${JSON.stringify(tree)} did not come up with this package loaded (status ${run.status ?? run.signal}): ${(run.stderr ?? "").slice(-2000)}`);
+		throw new Error(`the pi of ${JSON.stringify(tree)} did not come up with this package loaded: ${said}`);
 	}
 	return commands;
 }
@@ -528,39 +659,54 @@ function startTree(tree, scratch) {
 /**
  * Writes the table of transforms of a tree: pi is started once with the launcher told to record
  * what its loader asks for, the table is made from that, and pi is started again on the table
- * alone, where a source of the package it does not hold stops pi.
+ * alone, where a source of the package it does not hold stops pi. When a step fails, the table
+ * this wrote goes with it: what is left under that name is no table pi came up on.
  */
-export function writeTransforms(tree) {
+export function writeTransforms(tree, { timeout = 120_000 } = {}) {
 	const table = path.join(tree, TRANSFORMS);
 	const scratch = mkdtempSync(path.join(os.tmpdir(), "pi-claw-transforms-"));
+	let written = false;
 	try {
 		const record = path.join(scratch, "record.jsonl");
-		writeFileSync(table, `${JSON.stringify({ format: 1, recordTo: record })}\n`);
-		startTree(tree, scratch);
+		writeBeside(table, `${JSON.stringify({ format: 1, recordTo: record })}\n`);
+		written = true;
+		startTree(tree, scratch, timeout);
 		const recorded = existsSync(record) ? readFileSync(record, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : [];
 		const transforms = transformTable(path.join(tree, "pkg"), recorded);
-		writeFileSync(table, `${JSON.stringify({ format: 1, transforms })}\n`);
-		startTree(tree, scratch);
+		writeBeside(table, `${JSON.stringify({ format: 1, transforms })}\n`);
+		startTree(tree, scratch, timeout);
 		return { recorded: recorded.length, transforms: Object.keys(transforms).length };
+	} catch (error) {
+		if (written) rmSync(table, { force: true });
+		throw error;
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });
 	}
 }
 
 /**
- * What the manifest says the payload carries: the pi this repository pins, this package, the
- * Node build and the two search programs — each read off what it is, never typed twice.
+ * What the manifest says the payload carries: the pi, the Node build and the two search programs
+ * of the tree, each as it answers for itself, and this package. The pi is the one the store
+ * resolves, and the build is refused unless it is the one this repository pins: the carrier
+ * holds a pi of the system to that version. The Node build is refused unless it answers the
+ * version it is said to be.
  */
-export function carriesOf(packageRoot, { node, rg, fd }) {
+export function carriesOf(tree, packageRoot, { nodeVersion } = {}) {
 	const manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
-	const pi = manifest.devDependencies?.["@earendil-works/pi-coding-agent"];
-	if (typeof pi !== "string") throw new Error(`${JSON.stringify(path.join(packageRoot, "package.json"))} does not pin pi`);
-	return { node, pi, package: `${manifest.name}-${manifest.version}`, rg: versionOf(rg), fd: versionOf(fd) };
+	const pin = manifest.devDependencies?.[PI_PACKAGE];
+	if (typeof pin !== "string") throw new Error(`${JSON.stringify(path.join(packageRoot, "package.json"))} does not pin pi`);
+	const pi = JSON.parse(readFileSync(path.join(tree, "pkg", "node_modules", ...PI_PACKAGE.split("/"), "package.json"), "utf8")).version;
+	if (pi !== pin) throw new Error(`${JSON.stringify(path.join(packageRoot, "package.json"))} pins pi ${pin}, and the payload carries pi ${pi}: run \`task setup\``);
+	const node = versionOf(path.join(tree, "node"));
+	if (nodeVersion !== undefined && node !== nodeVersion.replace(/^v/, "")) {
+		throw new Error(`the Node program the payload carries answers ${node}, not the ${nodeVersion} it is said to be`);
+	}
+	return { node, pi, package: `${manifest.name}-${manifest.version}`, rg: versionOf(path.join(tree, "bin", "rg")), fd: versionOf(path.join(tree, "bin", "fd")) };
 }
 
-/** The version a program answers about itself, on the first line it prints. */
+/** The version a program answers about itself, on the first line it prints, asked with nothing of this environment. */
 function versionOf(program) {
-	const out = execFileSync(program, ["--version"], { encoding: "utf8", timeout: 30_000 });
+	const out = execFileSync(program, ["--version"], { encoding: "utf8", env: {}, timeout: 30_000, killSignal: "SIGKILL" });
 	const version = out
 		.split("\n")[0]
 		.trim()
@@ -595,10 +741,10 @@ function main(argv) {
 		if (value === undefined) fail(`--${name} takes a value\n${usage()}`);
 		switch (name) {
 			case "piece-size":
-				options.pieceSize = Number(value);
+				options.pieceSize = wholeNumber(value, 1, Number.MAX_SAFE_INTEGER) ?? fail(`--piece-size takes a whole number of bytes, at least one, not ${JSON.stringify(value)}`);
 				break;
 			case "mtime":
-				options.mtime = Number(value);
+				options.mtime = wholeNumber(value, 0, LATEST_MTIME) ?? fail(`--mtime takes a whole number of seconds from 0 to ${LATEST_MTIME}, not ${JSON.stringify(value)}`);
 				break;
 			case "carry": {
 				const cut = value.indexOf("=");
@@ -648,9 +794,9 @@ function main(argv) {
 			}
 			const tree = path.resolve(positional[0]);
 			assemble(tree, options);
+			const carries = carriesOf(tree, options.packageRoot, { nodeVersion: options.nodeVersion });
 			const { recorded, transforms } = writeTransforms(tree);
 			process.stdout.write(`${recorded} transforms asked by pi, ${transforms} in the table\n`);
-			const carries = carriesOf(options.packageRoot, { node: options.nodeVersion ?? "unknown", rg: options.rg, fd: options.fd });
 			const { id, entries, bytes } = pack(tree, path.resolve(positional[1]), { ...options, carries });
 			process.stdout.write(`id ${id}\n${entries} entries, ${bytes} bytes of tar\n${JSON.stringify(carries)}\n`);
 			return 0;
@@ -665,12 +811,19 @@ function main(argv) {
 			if (positional.length !== 1) fail(`manifest takes one tree\n${usage()}`);
 			const text = manifestOf(path.resolve(positional[0]), options);
 			if (options.out === undefined) process.stdout.write(text);
-			else writeFileSync(options.out, text, 0o644);
+			else writeBeside(options.out, text);
 			return 0;
 		}
 		default:
 			fail(usage());
 	}
+}
+
+/** A whole number written in decimals, from `least` to `most`, or undefined. */
+function wholeNumber(text, least, most) {
+	if (!/^(?:0|[1-9][0-9]*)$/.test(text)) return undefined;
+	const value = Number(text);
+	return Number.isSafeInteger(value) && value >= least && value <= most ? value : undefined;
 }
 
 function fail(message) {

@@ -6,14 +6,19 @@
  * exactly the entries of the manifest and nothing else.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { after, describe, it } from "node:test";
 import * as os from "node:os";
 import * as path from "node:path";
-import { PIECE_SIZE, assemble, badName, badTarget, dependencyClosure, entriesOf, idOf, manifestOf, misplaced, pack } from "../scripts/payload.mjs";
+import { gunzipSync } from "node:zlib";
+import { parseAgentFile } from "../extensions/subagents/agents.ts";
+import { PIECE_SIZE, assemble, badName, carriesOf, dependencyClosure, entriesOf, idOf, isPayloadTree, manifestOf, misplaced, pack, tarOf } from "../scripts/payload.mjs";
+import { REPO_ROOT } from "./pi-under-test.ts";
+
+const SCRIPT = path.join(REPO_ROOT, "scripts", "payload.mjs");
 
 const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-payload-"));
 after(() => {
@@ -106,19 +111,21 @@ describe("the entries of a payload tree", () => {
 });
 
 describe("a link of a payload tree", () => {
-	it("is kept as a link, at its target", () => {
-		const made = tree("links");
-		mkdirSync(path.join(made, "bin"));
-		writeFileSync(path.join(made, "bin", "pi"), "#!/usr/bin/env node\n");
-		symlinkSync("pi", path.join(made, "bin", "alias"));
-		const entry = entriesOf(made).find((item) => item.path === "bin/alias");
-		assert.deepEqual(entry, { path: "bin/alias", kind: "link", target: "pi" });
-	});
-
-	it("is refused when its target leads out of the store", () => {
-		const made = tree("escaping");
-		symlinkSync("../outside", path.join(made, "escape"));
-		assert.throws(() => entriesOf(made), /the link "escape" is refused: the target of a link stays inside the store/);
+	it("is refused whatever its target, one that stays inside the tree by its text included: assemble makes none", () => {
+		const plain = tree("links");
+		mkdirSync(path.join(plain, "bin"));
+		writeFileSync(path.join(plain, "bin", "launcher"), "#!/usr/bin/env node\n");
+		symlinkSync("launcher", path.join(plain, "bin", "alias"));
+		assert.throws(() => entriesOf(plain), /the link "bin\/alias" is refused: a payload holds files and folders only/);
+		// Each target stays inside the tree by its text, and the second leads out through the first.
+		const composed = tree("composed-links");
+		mkdirSync(path.join(composed, "a", "b"), { recursive: true });
+		symlinkSync("../..", path.join(composed, "a", "b", "root"));
+		symlinkSync("a/b/root/../../..", path.join(composed, "escape"));
+		assert.throws(() => entriesOf(composed), /the link "a\/b\/root" is refused/);
+		const out = tree("composed-out");
+		assert.throws(() => pack(composed, out), /is refused: a payload holds files and folders only/);
+		assert.deepEqual(readdirSync(out), []);
 	});
 });
 
@@ -128,7 +135,7 @@ describe("the archive of a payload", () => {
 		mkdirSync(path.join(made, "bin"));
 		writeFileSync(path.join(made, "bin", "run"), "#!/bin/sh\necho ran\n", { mode: 0o755 });
 		writeFileSync(path.join(made, "notes.txt"), "text\n", { mode: 0o644 });
-		symlinkSync("run", path.join(made, "bin", "alias"));
+		mkdirSync(path.join(made, "empty"));
 		const out = tree("archive-out");
 		pack(made, out);
 		const manifest = JSON.parse(readFileSync(path.join(out, "MANIFEST.json"), "utf8"));
@@ -142,8 +149,7 @@ describe("the archive of a payload", () => {
 		for (const entry of seen) {
 			const listed = manifest.entries.find((item: { path: string }) => item.path === entry.path);
 			assert.equal(entry.kind, listed.kind, entry.path);
-			if (entry.kind === "link") assert.equal(entry.target, listed.target, entry.path);
-			else assert.equal(entry.mode, Number.parseInt(listed.mode, 8), entry.path);
+			assert.equal(entry.mode, Number.parseInt(listed.mode, 8), entry.path);
 			if (entry.kind === "file") assert.equal(entry.body, readFileSync(path.join(made, entry.path), "utf8"), entry.path);
 		}
 	});
@@ -192,6 +198,147 @@ describe("the archive of a payload", () => {
 		const elsewhere = tree("twice-elsewhere");
 		mkdirSync(path.join(elsewhere, "payload.tar.gz"));
 		assert.throws(() => pack(made, elsewhere), /is there and is no file/);
+	});
+
+	it("is written beside its names, then put in their place: a hard link that stood under one is replaced, and the file it shares is left as it was", () => {
+		const made = tree("beside");
+		writeFileSync(path.join(made, "f"), "f");
+		const out = tree("beside-out");
+		const outside = tree("beside-outside");
+		for (const name of ["MANIFEST.json", "payload.tar.gz"]) {
+			writeFileSync(path.join(outside, name), "mine\n");
+			linkSync(path.join(outside, name), path.join(out, name));
+		}
+		const { id } = pack(made, out);
+		for (const name of ["MANIFEST.json", "payload.tar.gz"]) assert.equal(readFileSync(path.join(outside, name), "utf8"), "mine\n", name);
+		assert.equal(idOf(readFileSync(path.join(out, "MANIFEST.json"), "utf8")), id);
+		assert.deepEqual(readdirSync(out).sort(), ["MANIFEST.json", "payload.tar.gz"]);
+	});
+
+	it("holds the bytes it writes to the pieces the manifest lists: a file changed since it was listed is refused, whatever its size", () => {
+		const made = tree("held");
+		writeFileSync(path.join(made, "f"), "AAAAAAAA");
+		const entries = entriesOf(made);
+		writeFileSync(path.join(made, "f"), "BBBBBBBB");
+		assert.throws(() => tarOf(made, entries), /"f" is not the file the manifest lists: it changed while the payload was being written/);
+		writeFileSync(path.join(made, "f"), "AAAAAAAA");
+		assert.ok(tarOf(made, entries).length > 0);
+	});
+
+	it("refuses a file named as the manifest at the root, and a name that is no valid UTF-8, naming each before anything is written", () => {
+		const reserved = tree("reserved");
+		writeFileSync(path.join(reserved, "MANIFEST.json"), "data\n");
+		mkdirSync(path.join(reserved, "pkg"));
+		writeFileSync(path.join(reserved, "pkg", "MANIFEST.json"), "a file of the package\n");
+		const out = tree("reserved-out");
+		assert.throws(() => pack(reserved, out), /the tree holds "MANIFEST\.json" at its root: that is the name of the manifest a store keeps beside its entries/);
+		assert.deepEqual(readdirSync(out), []);
+		rmSync(path.join(reserved, "MANIFEST.json"));
+		pack(reserved, out);
+		// Two names a listing as text gives as one: the byte 0xff, and the character that replaces it.
+		const aliased = tree("not-utf8");
+		mkdirSync(path.join(aliased, "d"));
+		writeFileSync(Buffer.concat([Buffer.from(`${aliased}/d/`), Buffer.from([0x61, 0xff])]), "INVALID");
+		writeFileSync(path.join(aliased, "d", "a\ufffd"), "VALID");
+		const aliasedOut = tree("not-utf8-out");
+		assert.throws(() => pack(aliased, aliasedOut), /the tree holds a name that is no valid UTF-8: in "d", the name of bytes 61 ff/);
+		assert.throws(() => manifestOf(aliased), /no valid UTF-8/);
+		assert.deepEqual(readdirSync(aliasedOut), []);
+	});
+
+	it("gives every entry the time it is told, in the manifest and in each header of the archive, and refuses a time the carrier cannot read", () => {
+		const made = tree("time");
+		mkdirSync(path.join(made, "d".repeat(60)));
+		writeFileSync(path.join(made, "d".repeat(60), "e".repeat(60)), "long name\n");
+		writeFileSync(path.join(made, "f"), "f");
+		const out = tree("time-out");
+		pack(made, out, { mtime: 1234567 });
+		assert.match(readFileSync(path.join(out, "MANIFEST.json"), "utf8"), /^\{"format":1,"mtime":1234567,/);
+		assert.deepEqual([...new Set(headerTimes(gunzipSync(readFileSync(path.join(out, "payload.tar.gz")))))], [1234567]);
+		// The largest time eleven octal digits hold, and the first they do not.
+		assert.match(manifestOf(made, { mtime: 2 ** 33 - 1 }), /"mtime":8589934591,/);
+		// A text too, which a caller in JavaScript may hand.
+		for (const mtime of [Number.NaN, 1.5, 1e21, -1, 2 ** 33, "12"] as number[]) {
+			assert.throws(() => manifestOf(made, { mtime }), /the time of the entries is a whole number of seconds from 0 to 8589934591/, String(mtime));
+			assert.throws(() => pack(made, tree("time-refused"), { mtime }), /the time of the entries is a whole number of seconds/, String(mtime));
+		}
+		for (const pieceSize of [Number.NaN, 0, 1.5, 2 ** 53]) {
+			assert.throws(() => manifestOf(tree("time-empty"), { pieceSize }), /a piece is a whole number of bytes, at least one/, String(pieceSize));
+		}
+	});
+
+	it("refuses a table of transforms that records or is no table, and a launcher of a store carried without its table", () => {
+		const made = tree("tables");
+		mkdirSync(path.join(made, "pkg", "bin"), { recursive: true });
+		writeFileSync(path.join(made, "pkg", "bin", "pi-store"), "the launcher\n");
+		const table = path.join(made, "pkg", "bin", "transforms.json");
+		const out = tree("tables-out");
+		assert.throws(() => pack(made, out), /carries "pkg\/bin\/pi-store" without "pkg\/bin\/transforms\.json"/);
+		for (const body of [
+			JSON.stringify({ format: 1, recordTo: path.join(made, "record.jsonl") }),
+			JSON.stringify({ format: 1, recordTo: "x", transforms: {} }),
+			JSON.stringify({ format: 2, transforms: {} }),
+			JSON.stringify({ format: 1 }),
+			JSON.stringify({ format: 1, transforms: [] }),
+			JSON.stringify({ format: 1, transforms: { key: 1 } }),
+			JSON.stringify({ format: 1, transforms: {}, more: true }),
+			"[]",
+			"null",
+			"no JSON",
+		]) {
+			writeFileSync(table, body);
+			assert.throws(() => pack(made, out), /"pkg\/bin\/transforms\.json" is no table of transforms/, body);
+			assert.throws(() => manifestOf(made), /is no table of transforms/, body);
+		}
+		assert.deepEqual(readdirSync(out), []);
+		writeFileSync(table, JSON.stringify({ format: 1, transforms: { key: "code" } }));
+		pack(made, out);
+	});
+});
+
+/** The time each header of a tar holds, the headers of its PAX records included. */
+function headerTimes(tar: Buffer): number[] {
+	const times: number[] = [];
+	for (let at = 0; at + 512 <= tar.length; ) {
+		const header = tar.subarray(at, at + 512);
+		if (header.every((byte) => byte === 0)) break;
+		const octal = (from: number, length: number) => Number.parseInt(header.subarray(from, from + length).toString("latin1").replace(/\0.*$/s, "").trim(), 8);
+		times.push(octal(136, 12));
+		const size = octal(124, 12);
+		at += 512 + Math.ceil(size / 512) * 512;
+	}
+	return times;
+}
+
+describe("the command line of the payload script", () => {
+	/** node on the script, with nothing of this environment. */
+	const script = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: {}, timeout: 60_000, killSignal: "SIGKILL" });
+
+	it("writes the manifest to the file --out names", () => {
+		const made = tree("cli-out");
+		writeFileSync(path.join(made, "f"), "f");
+		const file = path.join(tree("cli-out-file"), "MANIFEST.json");
+		const run = script("manifest", made, "--out", file);
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(readFileSync(file, "utf8"), manifestOf(made));
+	});
+
+	it("takes a time and a piece size written as a whole number in decimals, and nothing else", () => {
+		const made = tree("cli-numbers");
+		writeFileSync(path.join(made, "f"), "f");
+		for (const value of ["abc", "1.5", "1e21", "-1", "", "0x10", " 12", "012", "8589934592"]) {
+			const run = script("manifest", made, `--mtime=${value}`);
+			assert.equal(run.status, 2, `${JSON.stringify(value)}: ${run.stderr}`);
+			assert.match(run.stderr, /--mtime takes a whole number of seconds from 0 to 8589934591/, value);
+		}
+		for (const value of ["0", "abc", "1.5", "4194304.0"]) {
+			const run = script("manifest", made, `--piece-size=${value}`);
+			assert.equal(run.status, 2, `${JSON.stringify(value)}: ${run.stderr}`);
+			assert.match(run.stderr, /--piece-size takes a whole number of bytes, at least one/, value);
+		}
+		const run = script("manifest", made, "--mtime", "8589934591", "--piece-size", "4");
+		assert.equal(run.status, 0, run.stderr);
+		assert.match(run.stdout, /^\{"format":1,"mtime":8589934591,"pieceSize":4,/);
 	});
 });
 
@@ -404,7 +551,156 @@ describe("the payload tree of this repository", () => {
 		assert.throws(() => assemble(stranger, sources), /is there and is no payload tree: remove it first/);
 		assert.deepEqual(readdirSync(stranger), ["notes.txt"]);
 	});
+
+	it("leaves alone what stood beside its target under the names an earlier version of it made its own", () => {
+		const packageRoot = repository("sides", { "@earendil-works/pi-coding-agent": {} });
+		const sources = { packageRoot, node: program("node-sd", "n\n"), rg: program("rg-sd", "r\n"), fd: program("fd-sd", "f\n") };
+		const target = path.join(root, "sides-tree");
+		const sides = ["incoming", "old"].map((suffix) => `${target}.${suffix}-${process.pid}`);
+		for (const side of sides) {
+			mkdirSync(side);
+			writeFileSync(path.join(side, "notes"), "mine\n");
+		}
+		const built = (): string => {
+			try {
+				assemble(target, sources);
+				return "built";
+			} catch (error) {
+				return String(error);
+			}
+		};
+		// The second puts the tree of the first aside, then removes it.
+		const first = built();
+		const second = built();
+		for (const side of sides) assert.equal(existsSync(path.join(side, "notes")) ? readFileSync(path.join(side, "notes"), "utf8") : "gone", "mine\n", side);
+		assert.equal(first, "built");
+		assert.equal(second, "built");
+		assert.deepEqual(
+			readdirSync(root).filter((name) => name.startsWith("sides-tree.")).sort(),
+			sides.map((side) => path.basename(side)).sort(),
+		);
+	});
+
+	it("takes for a payload tree only what assemble makes: three plain files of its names are none, nor links to the parts of one", () => {
+		const packageRoot = repository("kinds", { "@earendil-works/pi-coding-agent": {} });
+		const sources = { packageRoot, node: program("node-k", "n\n"), rg: program("rg-k", "r\n"), fd: program("fd-k", "f\n") };
+		const made = path.join(root, "kinds-tree");
+		assemble(made, sources);
+		assert.equal(isPayloadTree(made), true);
+		const files = tree("three-files");
+		for (const name of ["bin", "node", "pkg"]) writeFileSync(path.join(files, name), "mine\n");
+		assert.equal(isPayloadTree(files), false);
+		assert.throws(() => assemble(files, sources), /is there and is no payload tree: remove it first/);
+		for (const name of ["bin", "node", "pkg"]) assert.equal(readFileSync(path.join(files, name), "utf8"), "mine\n", name);
+		const linked = tree("linked-parts");
+		for (const name of ["bin", "node", "pkg"]) symlinkSync(path.join(made, name), path.join(linked, name));
+		assert.equal(isPayloadTree(linked), false);
+		const folders = tree("three-folders");
+		for (const name of ["bin", "node", "pkg"]) mkdirSync(path.join(folders, name));
+		assert.equal(isPayloadTree(folders), false);
+		// A payload tree but for one part: each is no payload tree.
+		const butFor = (name: string, change: (copy: string) => void): void => {
+			const copy = path.join(root, `kinds-but-${name}`);
+			cpSync(made, copy, { recursive: true });
+			change(copy);
+			assert.equal(isPayloadTree(copy), false, name);
+		};
+		butFor("third-program", (copy) => writeFileSync(path.join(copy, "bin", "other"), "mine\n"));
+		butFor("no-manifest", (copy) => rmSync(path.join(copy, "pkg", "package.json")));
+		butFor("no-modules", (copy) => rmSync(path.join(copy, "pkg", "node_modules"), { recursive: true }));
+	});
+
+	it("copies a package without the node_modules it was installed with: the store holds the places the closure gives and nothing else, and node loads there what it loads in the install", () => {
+		// Installed: x@2, q@1 and r@2 at the root; y keeps x@1 of its own; p keeps r@1, which
+		// needs q@2, and q@2 beside it. Placed: x@1 for y at the root, so p's x@2 under p; r@1 for
+		// p at the root, so z's r@2 under z. Copied with its own node_modules, p brings q@2 beside
+		// the x@2 placed under it, and node loads that q for x where the install gives it q@1.
+		const packageRoot = repository("whole", {
+			"@earendil-works/pi-coding-agent": { dependencies: { y: "1", p: "1", z: "1" } },
+			y: { version: "1.0.0", dependencies: { x: "1" } },
+			"y/node_modules/x": { version: "1.0.0", dependencies: { q: "1" } },
+			p: { version: "1.0.0", dependencies: { x: "2", r: "1" } },
+			"p/node_modules/r": { version: "1.0.0", dependencies: { q: "2" } },
+			"p/node_modules/q": { version: "2.0.0" },
+			z: { version: "1.0.0", dependencies: { r: "2" } },
+			x: { version: "2.0.0", dependencies: { q: "1" } },
+			q: { version: "1.0.0" },
+			r: { version: "2.0.0" },
+		});
+		// Each package says who it is and what node gave it for each of its dependencies.
+		const says = 'const own = require("./package.json");\nmodule.exports = `${own.name.split("/").at(-1)}@${own.version}` + Object.keys(own.dependencies ?? {}).map((name) => ` (${require(name)})`).join("");\n';
+		const walkPackages = (folder: string): void => {
+			for (const item of readdirSync(folder, { withFileTypes: true })) {
+				const at = path.join(folder, item.name);
+				if (!item.isDirectory()) continue;
+				if (existsSync(path.join(at, "package.json"))) writeFileSync(path.join(at, "index.js"), says);
+				walkPackages(at);
+			}
+		};
+		walkPackages(path.join(packageRoot, "node_modules"));
+		const target = path.join(root, "whole-tree");
+		assemble(target, { packageRoot, node: program("node-w", "n\n"), rg: program("rg-w", "r\n"), fd: program("fd-w", "f\n") });
+		const loads = (from: string): string => createRequire(path.join(from, "package.json"))("@earendil-works/pi-coding-agent");
+		const installed = loads(packageRoot);
+		assert.match(installed, /p@1\.0\.0 \(x@2\.0\.0 \(q@1\.0\.0\)\) \(r@1\.0\.0 \(q@2\.0\.0\)\)/);
+		assert.equal(loads(path.join(target, "pkg")), installed);
+		assert.deepEqual(packagesIn(path.join(target, "pkg")), [...dependencyClosure(packageRoot).keys()].sort());
+	});
+
+	it("carries every agent of this repository but the ones that ask for MCP servers, which a store does not carry", () => {
+		const packageRoot = repository("agents", { "@earendil-works/pi-coding-agent": {} });
+		cpSync(path.join(REPO_ROOT, "agents"), path.join(packageRoot, "agents"), { recursive: true });
+		const target = path.join(root, "agents-tree");
+		assemble(target, { packageRoot, node: program("node-a", "n\n"), rg: program("rg-a", "r\n"), fd: program("fd-a", "f\n") });
+		const definitions = readdirSync(path.join(REPO_ROOT, "agents")).map((name) => {
+			const file = path.join(REPO_ROOT, "agents", name);
+			const definition = parseAgentFile(readFileSync(file, "utf8"), file, "builtin");
+			assert.ok(definition !== undefined, `${name} is no agent definition`);
+			return { name, mcp: definition.mcp };
+		});
+		assert.ok(definitions.some((definition) => definition.mcp), "no agent of this repository asks for MCP servers: the case is not built");
+		assert.deepEqual(
+			readdirSync(path.join(target, "pkg", "agents")).sort(),
+			definitions.filter((definition) => !definition.mcp).map((definition) => definition.name).sort(),
+		);
+	});
+
+	it("says the pi and the Node it carries as each answers for itself, and refuses a pi the pin does not name or a Node that is not the one it is told", () => {
+		const packageRoot = repository("versions", { "@earendil-works/pi-coding-agent": { version: "1.5.2" } });
+		const pinned = (version: string) =>
+			writeFileSync(
+				path.join(packageRoot, "package.json"),
+				JSON.stringify({ name: "pi-claw", version: "0.1.0", peerDependencies: { "@earendil-works/pi-coding-agent": "*" }, devDependencies: { "@earendil-works/pi-coding-agent": version } }),
+			);
+		pinned("1.5.2");
+		const target = path.join(root, "versions-tree");
+		assemble(target, {
+			packageRoot,
+			node: program("node-v", "#!/bin/sh\necho v24.21.0\n"),
+			rg: program("rg-v", "#!/bin/sh\necho 'ripgrep 15.0.0'\n"),
+			fd: program("fd-v", "#!/bin/sh\necho 'fd 10.4.2'\n"),
+		});
+		assert.deepEqual(carriesOf(target, packageRoot, { nodeVersion: "v24.21.0" }), { node: "24.21.0", pi: "1.5.2", package: "pi-claw-0.1.0", rg: "15.0.0", fd: "10.4.2" });
+		assert.deepEqual(carriesOf(target, packageRoot, {}).node, "24.21.0");
+		assert.throws(() => carriesOf(target, packageRoot, { nodeVersion: "v99.0.0" }), /the Node program the payload carries answers 24\.21\.0, not the v99\.0\.0 it is said to be/);
+		pinned("1.6.0");
+		assert.throws(() => carriesOf(target, packageRoot, { nodeVersion: "v24.21.0" }), /pins pi 1\.6\.0, and the payload carries pi 1\.5\.2/);
+		pinned("^1.5.2");
+		assert.throws(() => carriesOf(target, packageRoot, { nodeVersion: "v24.21.0" }), /pins pi \^1\.5\.2, and the payload carries pi 1\.5\.2/);
+	});
 });
+
+/** The folders of packages below the node_modules of a tree, by their place from it, sorted. */
+function packagesIn(folder: string, relative = ""): string[] {
+	const found: string[] = [];
+	for (const item of readdirSync(path.join(folder, relative), { withFileTypes: true })) {
+		if (!item.isDirectory()) continue;
+		const name = relative === "" ? item.name : `${relative}/${item.name}`;
+		if (/(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/@][^/]*$/.test(name) && existsSync(path.join(folder, name, "package.json"))) found.push(name);
+		found.push(...packagesIn(folder, name));
+	}
+	return found.sort();
+}
 
 describe("what a payload refuses", () => {
 	it("a name that is not in its simplest form, empty, absolute or holding a NUL", () => {
@@ -417,19 +713,10 @@ describe("what a payload refuses", () => {
 		assert.match(badName("a\0b"), /NUL/);
 	});
 
-	it("a link target that is absolute, empty, or leads out of the store", () => {
-		assert.equal(badTarget("pkg/bin/alias", "pi"), "");
-		assert.equal(badTarget("pkg/bin/alias", "../lib/x"), "");
-		assert.match(badTarget("pkg/bin/alias", "/etc/passwd"), /relative/);
-		assert.match(badTarget("pkg/bin/alias", ""), /relative/);
-		assert.match(badTarget("alias", "../outside"), /inside the store/);
-		assert.match(badTarget("pkg/alias", "../../outside"), /inside the store/);
-	});
-
 	it("nothing of a piece size that is no size", () => {
 		const made = tree("no-piece");
 		writeFileSync(path.join(made, "f"), "f");
-		assert.throws(() => entriesOf(made, { pieceSize: 0 }), /a piece is at least one byte/);
+		assert.throws(() => entriesOf(made, { pieceSize: 0 }), /a piece is a whole number of bytes, at least one/);
 		assert.equal(PIECE_SIZE, 4 << 20);
 	});
 });

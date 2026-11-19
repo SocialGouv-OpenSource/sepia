@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { createTeamDir, sendMessage, writeMember } from "../../extensions/subagents/team.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE } from "../pi-under-test.ts";
 import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
 
 const bash = (command: string): ScriptStep => ({ tool: "bash", args: { command } });
@@ -62,7 +63,9 @@ describe("a subagent", () => {
 	it("is refused with the list of agent types when the type does not exist", async () => {
 		const run = await runSession({ script: { lead: [agent({ agent: "nope", task: "x" }), say("lead done")] } });
 		assert.equal(run.toolResults[0].isError, true);
-		assert.match(run.toolResults[0].text, /Unknown agent "nope"\. Available: browser, explore, general, plan, review/);
+		// The binary carries no agent that connects MCP servers (`NOT_CARRIED` of scripts/payload.mjs).
+		const available = LAUNCHER_CARRIES_THE_PACKAGE ? "explore, general, plan, review" : "browser, explore, general, plan, review";
+		assert.equal(run.toolResults[0].text.match(/Unknown agent "nope"\. Available: [^\n.]*/)?.[0], `Unknown agent "nope". Available: ${available}`);
 	});
 
 	it("runs in parallel with others when given tasks", async () => {

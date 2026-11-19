@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 import * as os from "node:os";
@@ -21,7 +21,8 @@ const JITI = path.dirname(path.dirname(realpathSync(createRequire(path.join(REPO
 
 /** A loader as pi's bundle has it: jiti from pi's package, an extension imported by it, and what the factory returns. */
 const LOADER = `import { createRequire } from "node:module";
-import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 const require2 = createRequire(import.meta.url);
 const args = process.argv.slice(2);
@@ -36,6 +37,23 @@ if (args.includes("--mode")) {
 	for (const line of readFileSync(0, "utf8").split("\\n").filter(Boolean)) {
 		const { id } = JSON.parse(line);
 		process.stdout.write(JSON.stringify({ id, type: "response", command: "get_commands", success: true, data: { commands: names.map((name) => ({ name })) } }) + "\\n");
+	}
+	// How a case has this run end once it has answered, when not as pi does: in the run that
+	// records, in the one on the table, or in both.
+	const ending = path.join(pkg, "ending.json");
+	if (existsSync(ending)) {
+		const { run, end } = JSON.parse(readFileSync(ending, "utf8"));
+		const recording = JSON.parse(readFileSync(path.join(pkg, "bin", "transforms.json"), "utf8")).recordTo !== undefined;
+		if (run === "both" || (run === "record") === recording) {
+			if (end === "status") process.exit(42);
+			if (end === "signal") process.kill(process.pid, "SIGKILL");
+			if (end === "error") {
+				process.stderr.write("LOAD_FAILURE\\n");
+				process.exit(1);
+			}
+			// A program of its own left holding the output after this one has ended.
+			if (end === "held") spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
+		}
 	}
 } else {
 	const factory = await jiti.import(args[0], { default: true });
@@ -271,9 +289,33 @@ describe("writeTransforms, the step of the build that makes the table", () => {
 		assert.equal(run.out?.result, "a+b");
 	});
 
-	it("refuses a tree whose pi does not come up with this package loaded", () => {
-		const { tree: made } = tree("another");
+	it("refuses a tree whose pi does not come up with this package loaded, and leaves no table behind", () => {
+		const { tree: made, at } = tree("another");
 		assert.throws(() => writeTransforms(made), /did not come up with this package loaded/);
+		assert.equal(existsSync(at.table), false);
+	});
+
+	it("refuses a run of pi that answered and then failed, in either run, before reading what it answered, and leaves no table behind", () => {
+		const endings: [string, RegExp][] = [
+			["status", /ended with status 42/],
+			["signal", /was ended by SIGKILL/],
+			["error", /ended with status 1: LOAD_FAILURE/],
+		];
+		for (const run of ["record", "table"]) {
+			for (const [end, said] of endings) {
+				const { tree: made, at } = tree();
+				writeFileSync(path.join(made, "pkg", "ending.json"), JSON.stringify({ run, end }));
+				assert.throws(() => writeTransforms(made), said, `${run} ${end}`);
+				assert.equal(existsSync(at.table), false, `${run} ${end}`);
+			}
+		}
+	});
+
+	it("refuses a run of pi whose output is still held when its time is up, though pi itself ended with 0", () => {
+		const { tree: made, at } = tree();
+		writeFileSync(path.join(made, "pkg", "ending.json"), JSON.stringify({ run: "both", end: "held" }));
+		assert.throws(() => writeTransforms(made, { timeout: 1500 }), /did not end within 1\.5 s/);
+		assert.equal(existsSync(at.table), false);
 	});
 });
 

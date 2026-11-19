@@ -35,7 +35,18 @@ export interface SandboxOptions {
 	permissions?: Record<string, unknown>;
 	/** Files to create in the project, by relative path. */
 	files?: Record<string, string>;
+	/** Agent definitions of the user's own, by file name, in the agent directory. */
+	agents?: Record<string, string>;
 }
+
+/**
+ * An agent of the user's own that connects the MCP servers, for the tests of what such an agent
+ * reaches: the binary carries no agent of the package that does (`NOT_CARRIED` of
+ * scripts/payload.mjs), so the package's `browser` would make them tests of the checkout alone.
+ */
+export const CONNECTS_SERVERS: Record<string, string> = {
+	"connected.md": "---\nname: connected\ndescription: Connects the MCP servers, for a test\nmcp: true\n---\nDo the task.\n",
+};
 
 export interface Sandbox {
 	project: string;
@@ -68,6 +79,10 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 		const file = path.join(project, relative);
 		mkdirSync(path.dirname(file), { recursive: true });
 		writeFileSync(file, content);
+	}
+	for (const [name, content] of Object.entries(options.agents ?? {})) {
+		mkdirSync(path.join(agentDir, "agents"), { recursive: true });
+		writeFileSync(path.join(agentDir, "agents", name), content);
 	}
 	// The harness state of the surrounding session must not leak into the process under test.
 	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CLAW_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };

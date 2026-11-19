@@ -16,7 +16,7 @@ const PACKAGE_ON_THE_COMMAND_LINE = LAUNCHER_CARRIES_THE_PACKAGE ? [] : ["-e", P
 const ONE_ROOT_ONLY = LAUNCHER_CARRIES_THE_PACKAGE
 	? "the launcher of the pi under test brings the package itself: a package given beside it is a second root, which the session refuses (test/two-roots.test.ts)"
 	: false;
-import { createSandbox, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
+import { CONNECTS_SERVERS, createSandbox, runSession, runToItsEnd, type ScriptStep, Session } from "./harness.ts";
 
 /**
  * Regression tests for the defects an adversarial review proved in real sessions. Each test
@@ -599,8 +599,9 @@ describe("what a subagent takes from its caller, and only from it", () => {
 
 	it("keeps its MCP tools whatever the caller has loaded", async () => {
 		const sandbox = createSandbox({
+			agents: CONNECTS_SERVERS,
 			script: {
-				lead: [{ tool: "tool_search", args: { query: "alpha" } }, { tool: "mcp__fake__alpha", args: {} }, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")],
+				lead: [{ tool: "tool_search", args: { query: "alpha" } }, { tool: "mcp__fake__alpha", args: {} }, agent({ agent: "connected", name: "web", task: "click beta" }), say("done")],
 				web: [{ tool: "tool_search", args: { query: "beta" } }, { echoResult: "search gave: " }],
 			},
 		});
@@ -966,7 +967,7 @@ describe("a session started without MCP", () => {
 		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
 		/** Who started the server, a line each. `named` gives the session, on its command line, an extension with a tool named as a server's. */
 		const starts = async (args: string[], named = false): Promise<string> => {
-			const sandbox = createSandbox({ script: { lead: [agent({ agent: "browser", name: "web", task: "look" }), say("done")], web: [say("looked")] } });
+			const sandbox = createSandbox({ agents: CONNECTS_SERVERS, script: { lead: [agent({ agent: "connected", name: "web", task: "look" }), say("done")], web: [say("looked")] } });
 			writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
 			const extension = path.join(sandbox.agentDir, "named-as-a-server.ts");
 			if (named) writeFileSync(extension, NAMED_AS_A_SERVERS_TOOL);
@@ -994,8 +995,9 @@ describe("a session started without some tools of an MCP server", () => {
 	/** What a call of the tool `beta` gives the session and an agent of it that connects the servers itself. */
 	const beta = async (args: string[]): Promise<{ lead: string; child: string }> => {
 		const sandbox = createSandbox({
+			agents: CONNECTS_SERVERS,
 			script: {
-				lead: [{ tool: "tool_search", args: { query: "beta" } }, { tool: "mcp__fake__beta", args: {} }, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")],
+				lead: [{ tool: "tool_search", args: { query: "beta" } }, { tool: "mcp__fake__beta", args: {} }, agent({ agent: "connected", name: "web", task: "click beta" }), say("done")],
 				web: [{ tool: "tool_search", args: { query: "beta" } }, { tool: "mcp__fake__beta", args: {} }, { echoResult: "the agent's call gave: " }],
 			},
 		});
@@ -1036,7 +1038,8 @@ describe("a session started without some tools of an MCP server", () => {
 	const overridden = async (override: Record<string, unknown>, cwd: string | undefined): Promise<{ lead: string; child: string }> => {
 		const call = { tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } };
 		const sandbox = createSandbox({
-			script: { lead: [call, agent({ agent: "browser", name: "web", task: "click beta", ...(cwd ? { cwd } : {}) }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] },
+			agents: CONNECTS_SERVERS,
+			script: { lead: [call, agent({ agent: "connected", name: "web", task: "click beta", ...(cwd ? { cwd } : {}) }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] },
 			files: { "sub/README": "a folder of the project\n", ".pi/mcp.json": JSON.stringify({ mcpServers: { fake: override } }) },
 		});
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred" } } }));
@@ -1060,7 +1063,7 @@ describe("a session started without some tools of an MCP server", () => {
 	it("does not give an agent the tools of a server whose resources alone the session reaches", async () => {
 		// The session was started without any tool of the servers; the server has resources, so pi's resource tools stay.
 		const call = { tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } };
-		const sandbox = createSandbox({ script: { lead: [call, agent({ agent: "browser", name: "web", task: "click beta" }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] } });
+		const sandbox = createSandbox({ agents: CONNECTS_SERVERS, script: { lead: [call, agent({ agent: "connected", name: "web", task: "click beta" }), say("done")], web: [call, { echoResult: "the agent's call gave: " }] } });
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred", env: { FAKE_MCP_RESOURCES: "1" } } } }));
 		const session = new Session(sandbox, () => "Refuser", ["--permission-mode", "bypass", "--exclude-tools", "mcp__*"]);
 		try {
@@ -1076,7 +1079,8 @@ describe("a session started without some tools of an MCP server", () => {
 
 	it("gives an agent the tools of a server the session had not finished connecting when it started the agent", async () => {
 		const sandbox = createSandbox({
-			script: { lead: [agent({ agent: "browser", name: "web", task: "click beta" }), say("done")], web: [{ tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } }, { echoResult: "the agent's call gave: " }] },
+			agents: CONNECTS_SERVERS,
+			script: { lead: [agent({ agent: "connected", name: "web", task: "click beta" }), say("done")], web: [{ tool: "codemode", args: { code: "return await tools.mcp__fake__beta({})" } }, { echoResult: "the agent's call gave: " }] },
 		});
 		// The session's own server lists its tools late: nothing but the start of the agent waits for it.
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { fake: { command: process.execPath, args: [server], exposure: "deferred", env: { FAKE_MCP_SLOW_LEAD: "1500" } } } }));
@@ -1099,7 +1103,8 @@ describe("a session started without some tools of an MCP server", () => {
 	 */
 	const withTwoServers = async (options: { db?: string; docs: string; project: Record<string, unknown>; call: ScriptStep; cwd?: string; mode?: string }): Promise<{ lead: string; child: string; dialogs: number }> => {
 		const sandbox = createSandbox({
-			script: { lead: [options.call, agent({ agent: "browser", name: "web", task: "make the same call", ...(options.cwd ? { cwd: options.cwd } : {}) }), say("done")], web: [options.call, { echoResult: "the agent's call gave: " }] },
+			agents: CONNECTS_SERVERS,
+			script: { lead: [options.call, agent({ agent: "connected", name: "web", task: "make the same call", ...(options.cwd ? { cwd: options.cwd } : {}) }), say("done")], web: [options.call, { echoResult: "the agent's call gave: " }] },
 			files: { "sub/README": "a folder of the project\n", ".pi/mcp.json": JSON.stringify({ mcpServers: options.project }) },
 		});
 		writeFileSync(path.join(sandbox.agentDir, "mcp.json"), JSON.stringify({ mcpServers: { db: labelled("the user's db", options.db ?? "deferred"), docs: labelled("docs", options.docs) } }));
@@ -1253,7 +1258,8 @@ describe("what a subagent is started with", () => {
 	it("leaves out the project's extensions and MCP servers when its caller was started without extensions", async () => {
 		const server = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "fixtures", "fake-mcp.mjs");
 		const sandbox = createSandbox({
-			script: { lead: [agent({ agent: "browser", name: "web", task: "look" }), say("done")], web: [say("looked")] },
+			agents: CONNECTS_SERVERS,
+			script: { lead: [agent({ agent: "connected", name: "web", task: "look" }), say("done")], web: [say("looked")] },
 			files: { ".pi/extensions/hook.ts": MARKER_EXTENSION },
 		});
 		const settings = path.join(sandbox.agentDir, "settings.json");
