@@ -163,9 +163,13 @@ repository for a manifest.
   built-in one cannot), `config/AGENTS.md` of the running version is put first in the context
   files of every pi process, and the carrier creates `settings.json` and `keybindings.json` in
   its own agent directory where they are absent, never merged.
-- A module of the store resolves nothing outside it: `bin/pi-store` holds node's resolutions and
-  jiti's to the store. A data root that is a link is followed; a `store` folder that is a link
-  is refused; `self gc` keeps a store a pi runs from.
+- A module of the store resolves nothing outside it by the ways it loads code (`bin/pi-store`
+  holds node's resolutions and jiti's to the store). A reload never runs on a store that changed:
+  the extension keeps the package's entries at its first load and ends the process when they
+  differ at a reload, `/new`, `/resume`, `/fork` or a subagent's start; the agent may not write
+  the folder of stores in any mode. A start locks the folder of its store; `self gc` keeps a store
+  a pi runs from. A data root that is a link is followed; a `store` folder that is a link is
+  refused.
 - A stated limit: a process of the same user, outside the checks, can alter the store between
   a verification and a load, a subagent's load later in the session included; the next start
   refuses.

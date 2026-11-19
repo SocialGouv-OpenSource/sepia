@@ -58,7 +58,8 @@ get going. The user guide is `GUIDE.md` (French).
 | `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold ending the process (127), every resolution a module of the store asks for held to the store (node's resolve hook, in every worker too, and jiti's own resolver), then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
 | `carrier/`, `scripts/elf.mjs`, `test/static-carrier.test.ts` | the carrier of the standalone binary (Go, standard library, built static: `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names a program interpreter); `hold.go` the folder of stores and the lock a start holds on its store, `defaults.go` the comfort files it creates when absent |
 | `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
-| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone with a key per launch sent in a header, exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; not yet in the payload; its sessions run through the binary too, the one of a child without this package skipped there |
+| `extensions/shared/verified-store.ts`, `test/verified-store.test.ts`, `test/fixtures/hold-a-store.ts`, `test/e2e/store-reload.e2e.ts` | the guarantee that a reload never runs on a store that changed: the package's entries kept at its first load, looked at again before a reload, `/new`, `/resume`, `/fork`, a later start and a subagent's start, a change ending the process (127); the built-in deny on writing into the folder of stores |
+| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/e2e/gui-browser.e2e.ts`, `test/e2e/browser.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone; the printed address carries a one-time code the page trades once (`/api/key`) for a key it keeps in memory and sends in a header, a new address printed each time one is spent; held in the host's headless Chromium (`PI_CLAW_BROWSER`; a missing browser is a failure); exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; not yet in the payload; its sessions run through the binary too, the one of a child without this package skipped there |
 | `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
 | `test/paths.test.ts` | a path through /proc read as its opener reads it: pi itself, or a program of a line in the directory it runs in |
 | `extensions/permissions/search-path.ts`, `test/search-path.test.ts` | the programs a session starts by name: the PATH of pi's process, read once, and the lookups of bash, execvp and pi's own search tools (every file pi starts for a tool: the name run with `--version` from pi's directory, then started where the tool runs it), each held against the program it reproduces on generated layouts; the entries that may lead a name into the workspace while a session lasts (the ones the kernel reaches there and the ones it reaches nowhere), and those of them that lead there as the files stand; the file a shell reads for a name given to `.` (`sourcedOnPath`, against dash and both bash in POSIX mode); the folders of the PATH a session keeps, told apart by who keeps them and whether the entry names them in full, with the links on the way and the folder by the name of each of those links |
@@ -2174,8 +2175,11 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   the package (`--version`, one number of three parts) and refuses another version than the one
   the gate certified, naming both — `--pi=system-untested` runs it for that start and says what
   is not held; a cut extraction is cleaned (`cleanCut`, an hour without a change of its status)
-  and `self gc` removes every store no pi runs from (a start holds a shared lock on
-  `<data root>/store/<id>.lock` across the exec), names what it kept and ends with 1 then; the
+  and `self gc` removes every store no pi runs from (a start holds a shared lock on the folder of
+  the store itself, from its extraction on, across the exec into the lead pi; a start that meets
+  it locked exclusively waits a minute, then ends with 75), names what it kept and ends with 1
+  then; bash's own ways to run code from the environment (`BASH_FUNC_*`, `PS0`–`PS2`, `PS4`,
+  `PROMPT_COMMAND`, `ENV`, a `BASH_ENV` the engine cannot follow) leave it too; the
   folder of stores is opened once and is no link; the store's refusals print their modes in
   octal.
 - **Nothing is synced file by file.** The first start took 2 min 10 s: 18 665 `fsync`. A store
@@ -2322,12 +2326,23 @@ highs on the product, each replayed here before anything was changed:
   hold (ws's `bufferutil`, `kerberos`, `zod/v3`…) in every `node_modules` above the store and in
   its global folders, which nothing verifies and which the agent may write: the reviewed binary
   loaded a planted `bufferutil` from seven such places on a request to a Google model.
-  `bin/pi-store` holds every resolution whose asker is a module of the store to the store:
-  node's resolve hook, in every worker through a preload, and jiti's own resolver, which node's
-  hooks never see.
+  `bin/pi-store` holds a resolution whose asker is a module of the store to the store: node's
+  resolve hook (`require`, `require.resolve`, `Module._load`, import), in every worker through a
+  preload, and jiti's own resolver, which node's hooks never see; not
+  `require(Module._resolveFilename(…))`, `require(Module._findPath(…))`, `new Worker(code, { eval:
+  true })` nor `child_process.fork` of a store file, none of which the store's code uses today.
 - **A reload ran without the permission checks** after `self gc` or a source changed in the
-  store: pi drops an extension it cannot load at a reload and goes on. A table miss ends the
-  process (127), and gc keeps a store a pi runs from.
+  store: pi drops an extension it cannot load at a reload and goes on. The round's fix (a table
+  miss ends the process, gc keeps a store in use) held for one form; its re-review found six more
+  (a source removed or moved, the data root renamed, a source given another's text,
+  `package.json` edited, `--pi=system`, the agent renaming gc's lock file), and the user chose a
+  guarantee: the package's first load keeps every entry of `pkg` but `pkg/node_modules`
+  (`extensions/shared/verified-store.ts`), the shutdown before a reload, `/new`, `/resume` or
+  `/fork`, every later start and a subagent's start look again, and a change ends the process
+  with 127 (a subagent is refused); every entry of the package ends a session in which pi lists no
+  `permissions` of this package; the launcher ends on any failed load of a source; the lock is on
+  the store folder itself; and a built-in deny refuses writing into the folder of stores in every
+  mode, bypass included.
 - **`pi-claw -- auth print-api-key`** escaped the rule on pi's credentials: the extension's
   reader of the carrier's words kept the `--` the carrier ends its words at. It is now the
   carrier's loop, held against `carrier/grammar.go` built and run on every line of up to four of
@@ -2360,11 +2375,22 @@ red before for a kill, and four sentences of these docs. What it taught:
   were cut early, and their logged proofs were findings all the same.
 
 Known and still open:
-- Two fallbacks of pi, named in full, lead into the store beside `pkg` (pi-tui's native addon,
-  photon's wasm): tried only when the package's own copy fails to load.
-- gc removes an extraction in progress (that start then fails with 74); the lock is held by every
-  process pi starts, so a background job keeps a store in use; `<store>/node` run by hand takes no
-  lock; `self verify` and `self path` do not refuse a `store` link.
+- pi-tui's native addon and photon's wasm have fallbacks named in full; photon's third is
+  `process.cwd()/photon_rs_bg.wasm`, the session's working directory, and photon's glue hands its
+  wasm `new Function`: a wasm there runs any JavaScript in pi once the store's own copy fails to
+  load (gone after the start).
+- Only the lead pi holds the lock of its store: its lines and its subagents hold none, and a job
+  that outlives the lead holds nothing; `<store>/node` run by hand takes no lock; `self verify`
+  and `self path` do not refuse a `store` link; a `<id>.lock` an earlier build left is left alone.
+- The guarantee at a reload: between the shutdown's look and pi's read of the package (some 1.5
+  ms) a same-user process that takes the whole package away gives a session in which no package
+  extension loads; under `--pi=system` a subagent's own load is held by no table; `pkg/node_modules`
+  is not looked at; in bypass a program the engine does not read may still write the store (the
+  next reload ends the process).
+- A checkout (`bin/pi`) and a GUI's thread hand pi the environment as it is: an exported bash
+  function, a `PS4` under a trace run on pi's lines there (older than the round).
+- `extensions/subagents/runner.ts` reads a child's records with no bound and decodes each chunk
+  apart (a UTF-8 character cut across two chunks becomes two U+FFFD in a relayed dialog).
 - The data root of the gate lies under the checkout, whose `node_modules` is an ancestor of the
   store: what held a module of the store to it there before this round was not looked at in full
   sessions.
@@ -2632,6 +2658,17 @@ through the binary, the comparers, a re-review of the round's fixes.
 - OpenAI's cybersecurity filter ends a Codex review whose probes delete, escape or bypass
   ("flagged for possible cybersecurity risk"): rephrasing a prompt to get past it is getting past
   a control, and is not done.
+
+- Chrome writes the address it opens, its fragment included, to `History`, `Sessions` and
+  `ukm_db`: a secret in a fragment is on disk. An address opened in the tab that holds the page
+  changes only its fragment: the page hears it on `hashchange`, never by a new load.
+- node enforces `headersTimeout` and `requestTimeout` once per `connectionsCheckingInterval` (30 s
+  by default).
+- pi emits `session_shutdown` (reason `reload`, `new`, `resume`, `fork`) and waits for it before it
+  reads the package again; it passes in silence over an `-e` path or a manifest entry that is not
+  there, so a launcher never sees an entry file that went away.
+- `flock` on a folder's descriptor locks the folder itself: a rename of anything beside it changes
+  nothing of the lock.
 
 ## Working on it
 

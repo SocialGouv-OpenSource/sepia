@@ -193,7 +193,10 @@ sur plusieurs pages s'il le faut. Dans le terminal de pi tu vois donc le changem
 fois, dessiné par pi au-dessus puis repris par la question : ce que pi dessine n'est pas
 ce qui fait foi (il replie une longue écriture, laisse défiler ce qui dépasse l'écran, et
 dessine un appel d'après des arguments qui ne sont pas toujours ceux qui s'exécutent). Les
-caractères de contrôle sont écrits en clair (`\x1b[2K`) au lieu d'être envoyés au
+caractères qui ne s'affichent pas comme eux-mêmes (contrôles, formats, invisibles, sélecteurs de
+variante d'un emoji, étiquettes d'un drapeau, séparateurs de ligne) sont écrits en clair
+(`\x1b[2K`, `\u061c`), et « Toujours autoriser » n'est pas proposé pour une ligne qui en
+contient, au lieu d'être envoyés au
 terminal : ceux d'une commande, du contenu d'une écriture, et ceux d'un plan, que la
 question reprend alors elle-même plutôt que de s'en remettre à l'affichage de pi (un plan
 sans tels caractères reste, lui, dessiné par pi). Il en va de même de ce que
@@ -1691,7 +1694,9 @@ serveur MCP de Playwright.
 
 L'environnement que le binaire donne à pi perd des familles entières de variables : `LD_*`,
 `NODE_*` (sauf `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` et `NODE_USE_ENV_PROXY`), `OPENSSL_*`,
-`JITI_*`, avec `GCONV_PATH` et `PI_PACKAGE_DIR`. Les lignes de shell de l'agent les perdent
+`JITI_*`, avec `GCONV_PATH` et `PI_PACKAGE_DIR`, et ce par quoi bash exécute du code tiré de
+l'environnement (`BASH_FUNC_*`, `PS0` à `PS2`, `PS4`, `PROMPT_COMMAND`, `ENV`, et un `BASH_ENV` qui
+contient `$`, une apostrophe inverse ou une barre oblique inverse). Les lignes de shell de l'agent les perdent
 aussi : une variable dont elles ont besoin se pose dans le préfixe de shell de pi
 (`shellCommandPrefix`). Le PATH commence par le dossier des programmes du store : les outils
 `grep` et `find` de pi lancent le ripgrep et le fd du binaire, sauf si `<data root>/agent/bin`
@@ -1712,13 +1717,22 @@ Un dossier de données qui est un lien est suivi (si tu as déplacé `~/.local/s
 dossier `store` qui est un lien est refusé, et un dossier de données inutilisable est dit tel
 (statut 78). Un module du store ne charge rien hors du store : un nom qu'il ne porte pas est
 refusé comme absent, même si un `node_modules` au-dessus du store ou un dossier global de node le
-contient. Une source de pi-claw modifiée dans le store pendant une session arrête le processus
-au rechargement suivant (statut 127), au lieu de laisser la session continuer sans ses
-contrôles.
+contient. Un store qui a changé pendant une session (une source ôtée, déplacée ou modifiée, le
+`package.json` modifié, un fichier ajouté, le store ou son dossier de données déplacé ou retiré)
+arrête le processus avant que pi ne relise le paquet : au rechargement, à `/new`, `/resume` et
+`/fork` (statut 127, le premier fichier manquant, modifié ou ajouté nommé), avec le pi du payload
+comme avec `--pi=system`, pour la session et chaque sous-agent ; un sous-agent n'est pas lancé sur
+un store qui a changé ; une session où pi n'a pas chargé les contrôles du paquet s'arrête de même.
+Les dépendances (`pkg/node_modules`) ne sont pas regardées. L'agent n'écrit dans le dossier des
+stores dans aucun mode, sans contrôle compris (règle intégrée) ; il peut les lire. Un démarrage
+verrouille le dossier de son store : `self gc` garde un store dont un pi tourne ; un démarrage qui
+trouve le store verrouillé par un autre l'attend une minute, puis s'arrête (statut 75, `lslocks`
+nomme qui le tient).
 
 Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
-vérification et le chargement, y compris celui d'un sous-agent lancé plus tard dans la session,
-qui ne repasse pas par la vérification (le démarrage suivant du binaire refuse) ; et rien n'a été
+vérification et le chargement : la session regarde le store avant de lancer un sous-agent, mais
+pas entre ce regard et le chargement du sous-agent, ni entre le regard de fin de session et la
+relecture du paquet par pi (le démarrage suivant du binaire refuse) ; et rien n'a été
 essayé hors de Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
 qui lance toutes les suites du dépôt avec le binaire comme pi sous test, là où le pi épinglé du
 dépôt ne peut pas démarrer : les sessions passent par le binaire, tandis que les tests unitaires
@@ -1735,8 +1749,13 @@ node gui/server.ts
 ```
 
 démarre, avec le dépôt, une interface web locale (`--port N` pour choisir le port) : ouvre
-l'adresse complète qu'il affiche. La clé après `#` reste dans le navigateur et authentifie
-chacune de ses requêtes ; garde cette adresse pour toi. Le serveur n'écoute que sur
+l'adresse complète qu'il affiche. Elle porte un code à usage unique, que la page échange une
+fois contre une clé qu'elle garde en mémoire seulement : l'historique du navigateur ne garde
+qu'un code déjà dépensé. Une page rechargée a perdu sa clé : ouvre-la de nouveau, dans le même
+onglet ou un autre, à l'adresse suivante que le serveur affiche. Les commandes, les règles
+proposées et les appels d'outils s'affichent dans l'ordre du texte ; un enregistrement trop long
+pour un fil est sauté (le fil continue), et une commande sans réponse au bout de 60 s échoue sans
+arrêter le fil. Le serveur n'écoute que sur
 `127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne, sans MCP et sans
 fichier de session, dans le mode que donne ton `defaultMode`, comme une session du terminal.
 Le bouton « Permissions » ouvre la question du mode : la page ne change jamais le mode autrement.
