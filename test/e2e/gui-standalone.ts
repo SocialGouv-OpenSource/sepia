@@ -1,7 +1,7 @@
 /** The carried GUI, started through piStart and opened through its printed one-time code. */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { packageUnderTest, piStart } from "../pi-under-test.ts";
@@ -14,10 +14,12 @@ export async function waitFor<T>(read: () => T | undefined, message: string, tim
 	throw new Error(message);
 }
 
-export function carriedFixture(options: SandboxOptions = { script: { lead: [{ echo: "Reply: " }] } }, sharedAgent = false) {
+/** `linkedData`: the data root is a link to a folder beside it, as a home or an XDG_DATA_HOME reached through a link is. */
+export function carriedFixture(options: SandboxOptions = { script: { lead: [{ echo: "Reply: " }] } }, sharedAgent = false, linkedData = false) {
 	const sandbox = createSandbox(options);
 	const root = path.dirname(sandbox.project);
 	const data = path.join(root, "data");
+	if (linkedData) { mkdirSync(path.join(root, "data-behind-a-link")); symlinkSync(path.join(root, "data-behind-a-link"), data); }
 	const agent = sharedAgent ? path.join(data, "pi-claw", "agent") : sandbox.agentDir;
 	mkdirSync(path.join(agent, "claw"), { recursive: true });
 	writeFileSync(path.join(agent, "claw/permissions.json"), JSON.stringify(options.permissions ?? {}));

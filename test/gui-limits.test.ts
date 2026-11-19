@@ -210,3 +210,61 @@ describe("the bounds of the GUI's server", () => {
 		} finally { controller.abort(); await g.close(); }
 	});
 });
+
+describe("a GUI server that stops", () => {
+	/** A launch that counts its starts: each child reads the request it is asked, then `then` (a line of sh). */
+	const counted = (then: string) => {
+		const starts = { count: 0 };
+		return { starts, launch: () => { starts.count++; return { program: "/bin/sh", args: ["-c", `IFS= read -r line; ${then}`] }; } };
+	};
+	const until = async (holds: () => boolean, what: string): Promise<void> => {
+		for (const deadline = Date.now() + 10_000; !holds(); await new Promise((resolve) => setTimeout(resolve, 10))) if (Date.now() > deadline) assert.fail(`never: ${what}`);
+	};
+
+	it("answers a thread's start in flight with 503 before it closes the connections", async () => {
+		// The child never proves itself: the start is still in flight when the server stops.
+		const { starts, launch } = counted("exec cat >/dev/null");
+		const g = await gui(launch);
+		const started = g.post("new", "{}").then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
+		await until(() => starts.count === 1, "the thread's child is started");
+		await g.close();
+		assert.deepEqual(await started, { status: 503, body: { error: "Le serveur s’arrête." } });
+	});
+
+	it("answers a command in flight with 503 before it closes the connections", async (t) => {
+		const logged = t.mock.method(console, "error", () => {});
+		// The child proves itself, then says on its error output that a prompt came, and never answers it.
+		const { launch } = counted(`printf '%s\\n' '${PROOF}'; IFS= read -r prompt; echo MARK-prompt >&2; exec cat >/dev/null`);
+		const g = await gui(launch);
+		const { id } = await (await g.post("new", "{}")).json() as { id: string };
+		const commanded = g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } })).then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
+		await until(() => logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-prompt")), "the prompt reached the child");
+		await g.close();
+		assert.deepEqual(await commanded, { status: 503, body: { error: "Le serveur s’arrête." } });
+	});
+
+	it("starts nothing for a request whose body arrives once it stops, and answers it 503", async () => {
+		// The first child proves itself, then outlives the end of its input and SIGTERM: the server stops it by SIGKILL, which takes it 1.5 s.
+		const { starts, launch } = counted(`trap '' TERM; printf '%s\\n' '${PROOF}'; while :; do sleep 1; done`);
+		const g = await gui(launch);
+		assert.equal((await g.post("new", "{}")).status, 201);
+		const { port, host } = new URL(g.origin);
+		let answer = "";
+		const socket = connect(Number(port), "127.0.0.1");
+		socket.on("data", (chunk) => { answer += chunk.toString(); });
+		socket.on("error", () => undefined);
+		const ended = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+		// The server says it waits for the body once its handler has the request: that handler is then reading the body.
+		socket.write(`POST /api/new HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Pi-Claw-Key: ${g.key}\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n`);
+		await until(() => answer.includes("100 Continue"), "the server waits for the body");
+		const closed = g.close();
+		let stopping = false;
+		for (const deadline = Date.now() + 10_000; !stopping && Date.now() < deadline;) stopping = (await fetch(g.origin)).status === 503;
+		assert.ok(stopping, "the server says it stops");
+		socket.write("{}");
+		await ended;
+		assert.match(answer, /^HTTP\/1\.1 503 /m);
+		await closed;
+		assert.equal(starts.count, 1);
+	});
+});

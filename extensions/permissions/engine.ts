@@ -68,6 +68,7 @@ import {
 	wordsThatMayBeStarted,
 } from "./bash-analysis.ts";
 import { hookOfAReadIn, namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun, workedFrom } from "./git-repository.ts";
+import { readJsonFile } from "./json-file.ts";
 import { expandWord, isInside, isOrHolds, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, placeOf, shellPath, shellPaths } from "./paths.ts";
 import {
 	allowRuleForSegment,
@@ -310,6 +311,16 @@ const AGENT_PROGRAMS = new Map([
 ]);
 /** A file inside the installed package of an agent, as an interpreter would be given it. */
 const AGENT_PACKAGE_FILE = /(?:^|\/)(pi-coding-agent|claude-code|gemini-cli|opencode-ai|aider-chat)\/./;
+
+/**
+ * This package, by the name its manifest gives it, and the files of it that start pi: the
+ * launcher of a checkout, the one of a store, and the GUI's server, which starts a pi for each
+ * thread a page opens and answers that pi's questions for whoever holds the page's address.
+ */
+export const THIS_PACKAGE = "pi-claw";
+export const LAUNCHERS_OF_THIS_PACKAGE: readonly string[] = ["bin/pi", "bin/pi-store", "gui/server.ts"];
+/** A manifest larger than this is not read: a folder that holds one is no checkout of this package. */
+const LARGEST_MANIFEST = 1 << 20;
 
 /** git subcommands that write `.git/config` or install hooks: what git runs next depends on them. */
 const GIT_CONFIGURATION_COMMANDS = new Set(["config", "remote", "submodule", "init", "lfs", "maintenance"]);
@@ -1569,6 +1580,38 @@ function linkTargetPlaces(link: Transfer | undefined, directories: readonly stri
 	);
 }
 
+/**
+ * Whether a segment starts pi through a launcher of this package, wherever the package lies: a
+ * word that names a program it starts (`startedWords`: the command, every word behind a program
+ * that runs another, the file an interpreter reads as a script, what find is told to run, a
+ * command line one of them holds) leads, from a directory the line runs in, to a launcher of a
+ * folder whose manifest names this package. The file is the one the kernel reaches: a link of
+ * another name leads to it, and so does the value of an option written `--option=file`. A name
+ * without a slash that only the PATH resolves, a word a variable hides, a copy of the package
+ * under another name and a checkout the line itself makes are not followed.
+ */
+function startsALauncher(words: readonly string[], directories: readonly string[], home: string): boolean {
+	const started = startedWords(words);
+	// What a find the segment starts is told to run is a command of its own, with the file its interpreter reads.
+	const told = (at: number): boolean => at >= 0 && runByFind(words, at).some((run) => startsALauncher(run, directories, home));
+	if (started.some(({ word }) => programOf(word) === "find" && told(words.indexOf(word)))) return true;
+	return started.some(({ word, asScript }) => {
+		// Asked for its version or its help alone, a launcher starts nothing, as pi does not.
+		const behind = words.slice(words.indexOf(word) + 1);
+		if (behind.length === 1 && (behind[0] === "--version" || behind[0] === "--help")) return false;
+		const named = word.startsWith("-") && word.includes("=") ? word.slice(word.indexOf("=") + 1) : word;
+		// A command word without a slash is looked up in the PATH: only a file an interpreter reads opens such a name from the directory.
+		if (named === "" || (!named.includes("/") && asScript !== true && named === word)) return false;
+		return directories.some((directory) => {
+			const file = physicalPath(shellPath(named, directory, home));
+			const launcher = file === undefined ? undefined : LAUNCHERS_OF_THIS_PACKAGE.find((name) => file.endsWith(`/${name}`));
+			if (file === undefined || launcher === undefined) return false;
+			const manifest = readJsonFile(path.join(file.slice(0, -launcher.length - 1), "package.json"), LARGEST_MANIFEST);
+			return "value" in manifest && typeof manifest.value === "object" && manifest.value !== null && (manifest.value as { name?: unknown }).name === THIS_PACKAGE;
+		});
+	});
+}
+
 /** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. The forms asked of a segment are the ones it starts a program by (`commandForms`, `started`). */
 function agentOf(form: readonly string[]): string | undefined {
 	const agent = AGENT_PROGRAMS.get(form[0]);
@@ -2133,7 +2176,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		fileCommandsOnly:
 			plain && segments.every((segment) => segment.fileCommand) && (segments.length === 1 || segments.every((segment) => segment.words[0] === "mkdir" || segment.words[0] === "touch")),
 		recursiveSearch: plain && segments.every((segment) => segment.readOnly || segment.searchesDirectory) && segments.some((segment) => segment.searchesDirectory),
-		startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean),
+		startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ?? (lines.some((words) => startsALauncher(words, directories.known, env.home)) ? "pi" : undefined),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
 		// A path of the line that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads

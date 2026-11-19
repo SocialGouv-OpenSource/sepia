@@ -15,7 +15,7 @@ import (
 func TestAStartExtractsVerifiesAndHoldsItsStore(t *testing.T) {
 	m, raw := smallManifest(t)
 	data := filepath.Join(t.TempDir(), "pi-claw")
-	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 	}
 	for _, one := range cases {
 		t.Run(one.name, func(t *testing.T) {
-			_, _, err := prepare(m, raw, archiveOpener(goodArchive()), one.data(t), time.Now())
+			_, _, err := prepare(m, raw, archiveOpener(goodArchive()), one.data(t), time.Now(), "pi")
 			var ending *exitError
 			if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "cannot be used") || strings.Contains(err.Error(), "self gc") {
 				t.Fatalf("answered %v", err)
@@ -99,7 +99,7 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 		storeOf(t, storesFolderOf(t, data), m.id)
 		root := rootOf(t, stores)
 		locked(t, stores, 0o600)
-		_, err := holdStore(m, raw, archiveOpener(goodArchive()), data, root)
+		_, err := holdStore(m, raw, archiveOpener(goodArchive()), data, root, "pi")
 		var ending *exitError
 		if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "cannot be used") || strings.Contains(err.Error(), "self gc") {
 			t.Fatalf("answered %v", err)

@@ -43,7 +43,7 @@ func heldShared(t *testing.T, stores, id string) *storeHold {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := lockShared(fd, filepath.Join(stores, id)); err != nil {
+	if err := lockShared(fd, filepath.Join(stores, id), "pi"); err != nil {
 		syscall.Close(fd)
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestHelperProcessThatStartsFromAStore(t *testing.T) {
 		t.Skip("the helper process of TestTheLockOfAStoreGoesOnWithPi")
 	}
 	m, raw, archive := sleeperStore(t)
-	store, hold, err := prepare(m, raw, archiveOpener(archive), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(archive), data, time.Now(), "pi")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(3)
@@ -263,7 +263,7 @@ func TestTheLockOfAStoreGoesOnWithPi(t *testing.T) {
 	m, raw, archive := sleeperStore(t)
 	store := storeDir(data, m.id)
 	// The store is there before the start: the start locks it as a store, not as an extraction.
-	_, first, err := prepare(m, raw, archiveOpener(archive), data, time.Now())
+	_, first, err := prepare(m, raw, archiveOpener(archive), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused(t *testing.T) {
 			elsewhere := one.plant(t, name)
 			answered := make(chan error, 1)
 			go func() {
-				_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+				_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 				answered <- err
 			}()
 			select {
@@ -380,7 +380,7 @@ func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
 	m, raw := smallManifest(t)
 	data := filepath.Join(t.TempDir(), "pi-claw")
 	t.Cleanup(func() { writableAgain(data) })
-	store, first, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	store, first, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
 	t.Cleanup(func() { waiting = func(string) {} })
 	waited := make(chan *storeHold)
 	go func() {
-		_, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+		_, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 		if err != nil {
 			t.Error(err)
 		}
@@ -477,7 +477,7 @@ func TestAFolderOfStoresThatIsALinkIsRefused(t *testing.T) {
 		t.Fatalf("gc through a link answered %v", err)
 	}
 	m, raw := smallManifest(t)
-	_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now().Add(2*staleIncoming))
+	_, _, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now().Add(2*staleIncoming), "pi")
 	var ending *exitError
 	if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), "is a symbolic link") {
 		t.Fatalf("a start through a link answered %v", err)

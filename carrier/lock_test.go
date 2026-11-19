@@ -84,7 +84,7 @@ func TestARenameBesideAStoreLeavesItHeld(t *testing.T) {
 	}
 
 	// A start after the rename holds the store as well: the first one ending leaves it kept.
-	_, second, err := prepare(m, raw, archiveOpener(archive), data, time.Now())
+	_, second, err := prepare(m, raw, archiveOpener(archive), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestWhatStandsBesideAStoreKeepsNoStartOut(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+			store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 			if err != nil {
 				t.Fatalf("a start with a %s beside its store answered %v", kind, err)
 			}
@@ -148,7 +148,7 @@ func TestALockHeldExclusivelyKeepsAStartOutForABoundedTime(t *testing.T) {
 	m, raw := smallManifest(t)
 	data := filepath.Join(t.TempDir(), "pi-claw")
 	t.Cleanup(func() { writableAgain(data) })
-	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestALockHeldExclusivelyKeepsAStartOutForABoundedTime(t *testing.T) {
 	})
 	answered := make(chan error, 1)
 	go func() {
-		_, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+		_, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 		if hold != nil {
 			hold.release()
 		}
@@ -198,7 +198,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 	m, raw := smallManifest(t)
 	data := filepath.Join(t.TempDir(), "pi-claw")
 	t.Cleanup(func() { writableAgain(data) })
-	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 	}
 	wayOut := "chmod u+rx " + store
 
-	_, _, err = prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	_, _, err = prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	var ending *exitError
 	if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), wayOut) || !strings.Contains(err.Error(), "pi-claw self gc") {
 		t.Fatalf("a start whose store cannot be opened answered %v", err)
@@ -238,7 +238,7 @@ func TestGcKeepsAnExtractionInProgress(t *testing.T) {
 	}
 	t.Cleanup(func() { whileExtracting = func(string) {} })
 
-	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatalf("a start whose extraction ran beside gc answered %v; gc then %v", err, during)
 	}

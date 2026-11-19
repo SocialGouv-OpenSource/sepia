@@ -23,7 +23,7 @@ func TestGuiExecProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := os.Getenv("XDG_DATA_HOME")
-	store, hold, err := prepare(m, raw, archiveOpener(archiveOf([]member{{name: "node", flag: tar.TypeReg, body: body}})), data, time.Now())
+	store, hold, err := prepare(m, raw, archiveOpener(archiveOf([]member{{name: "node", flag: tar.TypeReg, body: body}})), data, time.Now(), whatStarts(Selection{Mode: "embedded", Own: true, Rest: []string{"gui"}}))
 	if err != nil {
 		t.Fatal(err)
 	}

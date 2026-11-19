@@ -8,7 +8,7 @@
 //	--pi=system        the first pi of the PATH, once it is seen to be the pi the gate certified
 //	--pi=system-untested   the same, of any version, saying what is not held
 //	--                 the end of its own words: everything after is pi's
-//	self …             its own commands: verify, path, version, gc
+//	self …             its own commands: verify, path, version, gc, gui
 //
 // Everything else is pi's, unchanged.
 package main
@@ -24,6 +24,24 @@ import (
 
 // carrierVersion is the version of this program; a build may set it with -ldflags.
 var carrierVersion = "dev"
+
+// ownCommands are the carrier's own commands, the words `self` takes: what the carrier says it
+// knows is this list, and the package comment names it.
+var ownCommands = []string{"verify", "path", "version", "gc", "gui"}
+
+// ownCommandList is the list as a sentence says it: "verify, path, version, gc or gui".
+func ownCommandList() string {
+	return strings.Join(ownCommands[:len(ownCommands)-1], ", ") + " or " + ownCommands[len(ownCommands)-1]
+}
+
+// whatStarts names what a command line of the carrier starts, as a refusal before the start says
+// it: the local interface for `self gui`, pi for anything else.
+func whatStarts(chosen Selection) string {
+	if guiCommand(chosen) {
+		return "the local interface"
+	}
+	return "pi"
+}
 
 func main() {
 	chosen, err := parseArguments(os.Args[1:])
@@ -48,7 +66,7 @@ func main() {
 	if err != nil {
 		stop(78, err.Error())
 	}
-	store, hold, err := prepare(manifest, manifestRaw, openPayload, data, time.Now())
+	store, hold, err := prepare(manifest, manifestRaw, openPayload, data, time.Now(), whatStarts(chosen))
 	if err != nil {
 		end(err)
 	}
@@ -66,30 +84,31 @@ func main() {
 // prepare is what a start does before pi: the folder of stores opened, the extractions of dead
 // starts removed, the store extracted if it is not there and locked, then verified. It answers
 // the store and the lock, held. A store that does not hold is refused, with what is wrong:
-// nothing is repaired, and `self gc` removes it.
-func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, now time.Time) (string, *storeHold, error) {
+// nothing is repaired, and `self gc` removes it. `starts` is what the start starts (`whatStarts`),
+// as a refusal names what is not started.
+func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, now time.Time, starts string) (string, *storeHold, error) {
 	stores, err := openStores(data, true)
 	if err != nil {
 		return "", nil, err
 	}
 	defer stores.Close()
 	cleanCut(stores, now)
-	hold, err := holdStore(m, raw, payload, data, stores)
+	hold, err := holdStore(m, raw, payload, data, stores, starts)
 	if err != nil {
 		return "", nil, err
 	}
 	store := storeDir(data, m.id)
 	if problems := verifyStore(store, m, raw); len(problems) > 0 {
 		hold.release()
-		return "", nil, refusal(store, problems)
+		return "", nil, refusal(store, problems, starts)
 	}
 	return store, hold, nil
 }
 
 // refusal says what of the store is not as this binary made it, and starts nothing.
-func refusal(store string, problems []problem) error {
+func refusal(store string, problems []problem, starts string) error {
 	var said strings.Builder
-	fmt.Fprintf(&said, "the store %s is not as this binary made it; pi is not started.\n", store)
+	fmt.Fprintf(&said, "the store %s is not as this binary made it; %s is not started.\n", store, starts)
 	said.WriteString("  `pi-claw self gc` removes it, and the next start extracts it again.")
 	for i, p := range problems {
 		if i == 20 {
@@ -112,7 +131,7 @@ func end(err error) {
 
 func self(words []string) int {
 	if len(words) == 0 {
-		return say("pi-claw self: verify, path, version, gc or gui")
+		return say("pi-claw self: " + ownCommandList())
 	}
 	switch words[0] {
 	case "version":
@@ -186,7 +205,7 @@ func self(words []string) int {
 		}
 		return 0
 	}
-	return say(fmt.Sprintf("pi-claw self: %q is not known: verify, path, version or gc", words[0]))
+	return say(fmt.Sprintf("pi-claw self: %q is not known: %s", words[0], ownCommandList()))
 }
 
 func payloadAndData() (*Manifest, string, bool) {

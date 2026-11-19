@@ -156,8 +156,9 @@ var lockWaits = time.Minute
 const lockPolls = 50 * time.Millisecond
 
 // holdStore takes the shared lock of the store, and extracts the store first when it is not
-// there. It answers once the lock is held on the folder the name of the store leads to.
-func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, stores *os.Root) (*storeHold, error) {
+// there. It answers once the lock is held on the folder the name of the store leads to. `starts`
+// is what the start starts, as a refusal names what is not started.
+func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data string, stores *os.Root, starts string) (*storeHold, error) {
 	store := storeDir(data, m.id)
 	for range timesTheStoreIsLocked {
 		fd, err := openFolder(stores, m.id)
@@ -174,7 +175,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 		case errors.Is(err, syscall.ENOTDIR):
 			// A link, a file or a pipe under the name of the store, unless it changed since.
 			if info, look := stores.Lstat(m.id); look == nil && !info.IsDir() {
-				return nil, refusal(store, []problem{{store, "the store is a " + kindOf(info.Mode()) + ", not a folder"}})
+				return nil, refusal(store, []problem{{store, "the store is a " + kindOf(info.Mode()) + ", not a folder"}}, starts)
 			}
 			continue
 		case err != nil:
@@ -184,7 +185,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 			}
 			return nil, failed(78, "the store "+store+" cannot be opened to be locked: "+wayOut(store, err))
 		}
-		if err := lockShared(fd, store); err != nil {
+		if err := lockShared(fd, store, starts); err != nil {
 			syscall.Close(fd)
 			return nil, err
 		}
@@ -194,7 +195,7 @@ func holdStore(m *Manifest, raw []byte, payload func() (io.Reader, error), data 
 		}
 		syscall.Close(fd)
 	}
-	return nil, failed(75, fmt.Sprintf("the store %s was removed or replaced %d times while it was being locked; pi is not started", store, timesTheStoreIsLocked))
+	return nil, failed(75, fmt.Sprintf("the store %s was removed or replaced %d times while it was being locked; %s is not started", store, timesTheStoreIsLocked, starts))
 }
 
 // extractStore extracts the store, which is not there, and answers it held. It answers no
@@ -216,7 +217,7 @@ func extractStore(m *Manifest, raw []byte, payload func() (io.Reader, error), st
 
 // lockShared takes the shared lock of the folder of a store. While another process holds it
 // exclusively, the start says that it waits, and waits `lockWaits` at most.
-func lockShared(fd int, store string) error {
+func lockShared(fd int, store string, starts string) error {
 	err := flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 	if err == syscall.EWOULDBLOCK {
 		waiting(store)
@@ -225,7 +226,7 @@ func lockShared(fd int, store string) error {
 			err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 		}
 		if err == syscall.EWOULDBLOCK {
-			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `pi-claw self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; pi is not started", store, lockWaits))
+			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `pi-claw self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; %s is not started", store, lockWaits, starts))
 		}
 	}
 	if err != nil {

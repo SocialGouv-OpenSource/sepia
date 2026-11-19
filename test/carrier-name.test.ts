@@ -212,6 +212,17 @@ describe("the carrier started from the shell", () => {
 		}
 	});
 
+	it("is a launcher of a checkout of this package too, as the real extension judges a line of a session there", async () => {
+		const { project } = place();
+		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n" });
+		for (const mode of ["default", "acceptEdits", "auto"]) {
+			const loaded = await load(project, mode);
+			for (const command of ["nohup node gui/server.ts > gui.log 2>&1 &", "cd gui && node server.ts --port 0"]) {
+				assert.match((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent \(pi\)/, `${mode}: ${command}`);
+			}
+		}
+	});
+
 	it("starts nothing when it is asked for its version or its help, behind its own word too", async () => {
 		const { project } = place();
 		const loaded = await load(project, "default");

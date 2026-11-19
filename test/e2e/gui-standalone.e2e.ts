@@ -87,6 +87,18 @@ describe("the carried GUI server and its independently verified children", { ski
 		} finally { await gui.stop(); await f.cleanup(); }
 	});
 
+	it("runs the carried server and a thread from a data root reached through a link", async () => {
+		const f = carriedFixture(undefined, false, true);
+		const gui = await f.start();
+		try {
+			assert.equal(readFileSync(`/proc/${gui.child.pid}/cmdline`, "utf8").split("\0")[1], path.join(f.pkg, "gui/server.ts"));
+			const thread = await gui.newThread();
+			assert.deepEqual((await gui.command(thread, { type: "get_messages" })).messages, []);
+			assert.deepEqual(await gui.stop(), { code: 143, signal: null });
+			assert.equal(f.control(["self", "gc"]).status, 0); assert.equal(existsSync(f.store), false);
+		} finally { await gui.stop(); await f.cleanup(); }
+	});
+
 	it("keeps real consent across reconnect and allows one write while refusing the next", async () => {
 		const f = carriedFixture({ script: { lead: [{ tool: "bash", args: { command: "touch allowed.txt" } }, { tool: "bash", args: { command: "touch refused.txt" } }, { text: "done" }] } });
 		const gui = await f.start();
@@ -156,7 +168,10 @@ describe("the carried GUI server and its independently verified children", { ski
 				assert.deepEqual(await (await gui.api("threads")).json(), { threads: [] });
 				await waitFor(() => gui.errors().includes("is not as this binary made it") || undefined, "the carrier's refusal on the server's console");
 				await gui.stop();
+				// The refusal says what is not started: the interface at `self gui`, pi for pi's words.
 				const retry = f.control(["self", "gui"]); assert.equal(retry.status, 65, retry.stderr);
+				assert.match(retry.stderr, /the local interface is not started/); assert.doesNotMatch(retry.stderr, /pi is not started/);
+				const asPi = f.control(["--version"]); assert.equal(asPi.status, 65, asPi.stderr); assert.match(asPi.stderr, /; pi is not started/);
 			} finally { await gui.stop(); await f.cleanup(); }
 		}
 	});

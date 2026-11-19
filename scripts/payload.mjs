@@ -659,11 +659,40 @@ function startTree(tree, scratch, timeout) {
 	return commands;
 }
 
+/**
+ * What the import check of the GUI runs: a hook of node's that refuses every resolution, by
+ * import or by require, of a module outside the tree (a name found in a `node_modules` above
+ * it, a relative path above it, a link of the tree that leads out of it), then the server,
+ * imported. node resolves a module to the path the kernel reaches, links followed, and every
+ * static import before it runs any module: a module outside the tree never runs. The tree is
+ * named the same way, since the build may reach it through a link. A builtin and a file of the
+ * tree are all the graph may resolve to: no `data:` module either.
+ */
+function guiImportCheck(tree) {
+	return `import { realpathSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { sep } from "node:path";
+import { fileURLToPath } from "node:url";
+const tree = realpathSync(${JSON.stringify(tree)});
+registerHooks({
+	resolve(specifier, context, nextResolve) {
+		const resolved = nextResolve(specifier, context);
+		if (resolved.url.startsWith("node:")) return resolved;
+		const file = resolved.url.startsWith("file:") ? fileURLToPath(resolved.url) : undefined;
+		if (file === undefined || !file.startsWith(tree + sep)) throw new Error(\`\${JSON.stringify(context.parentURL)} asks for \${JSON.stringify(specifier)}, which leads out of the tree, to \${JSON.stringify(file ?? resolved.url)}: the GUI runs from a store, which holds the tree alone\`);
+		return resolved;
+	},
+});
+await import(${JSON.stringify(pathToFileURL(path.join(tree, "pkg/gui/server.ts")).href)});
+`;
+}
+
 /** Imports the GUI with the assembled runtime, without starting a listener or pi. */
 export function checkGui(tree, scratch, timeout = 120_000) {
-	// The GUI runs under plain Node, outside jiti's table. Importing starts no listener
-	// and no pi, and checks native TypeScript and the local/builtin runtime graph.
-	const gui = spawnSync(path.join(tree, "node"), ["--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(path.join(tree, "pkg/gui/server.ts")).href)})`], {
+	// The GUI runs under plain Node, outside jiti's table. Importing starts no listener and no pi,
+	// and checks native TypeScript and that every module of its graph is a builtin or a file of
+	// the tree (`guiImportCheck`).
+	const gui = spawnSync(path.join(tree, "node"), ["--input-type=module", "-e", guiImportCheck(tree)], {
 		cwd: scratch, env: { PATH: "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8", PI_OFFLINE: "1", XDG_DATA_HOME: scratch },
 		encoding: "utf8", timeout, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"],
 	});
@@ -846,6 +875,8 @@ function fail(message) {
 	process.exit(2);
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+// node runs the file a link leads to, and keeps the link in the script it hands this one: the
+// script is this program when it reaches this very file.
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	process.exit(main(process.argv.slice(2)));
 }

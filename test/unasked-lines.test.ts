@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -20,11 +20,13 @@ import {
 	scriptSegments,
 	UNKNOWN_COMMAND,
 } from "../extensions/permissions/bash-analysis.ts";
-import { type Decision, decide, isReadOnlyCommand, type Mode } from "../extensions/permissions/engine.ts";
+import { type Decision, decide, isReadOnlyCommand, LAUNCHERS_OF_THIS_PACKAGE, type Mode, THIS_PACKAGE } from "../extensions/permissions/engine.ts";
 import { matchesPathGlob, matchesTextGlob, pathGlobCovers, textGlobMayStartWith } from "../extensions/permissions/glob.ts";
 import { expandWord, mayHoldAPattern } from "../extensions/permissions/paths.ts";
 import { parseRules, pathRuleMatches, pathRuleMayMatch, type RuleSet } from "../extensions/permissions/rules.ts";
+import { CARRIED } from "../scripts/payload.mjs";
 import { createSandbox, DENY_RULES } from "./guarantee/sandbox.ts";
+import { REPO_ROOT } from "./pi-under-test.ts";
 
 const sandbox = createSandbox();
 const rulesWith = (extra: Partial<Record<keyof RuleSet, string[]>>): RuleSet => ({
@@ -560,6 +562,73 @@ describe("another agent", () => {
 		const rules = rulesWith({ deny: ["bash(pi auth:*)"], ask: ["bash(git push:*)"] });
 		for (const line of ["command -v pi auth print-api-key", "sh -c 'command -V pi auth print-api-key'"]) for (const mode of ["default", "plan", "auto", "bypass"] as const) assert.deepEqual(judge(mode, line, rules), { action: "deny", reason: "Denied by rule bash(pi auth:*)" }, `${mode}: ${line}`);
 		assert.equal(judge("auto", "command -v git push origin", rules).reason, "Matches ask rule bash(git push:*)");
+	});
+});
+
+describe("a launcher of this package started from the shell", () => {
+	// The launchers a store carries beside the package (`bin/…`), and the GUI's server, which starts a pi for each thread a page opens.
+	const [checkoutLauncher, storeLauncher] = CARRIED.filter((name) => name.startsWith("bin/")).sort();
+	const server = "gui/server.ts";
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-launchers-")));
+	/** A folder laid out as a checkout of a package of that name: its manifest and its launchers. */
+	const checkout = (folder: string, name: string): string => {
+		for (const file of [checkoutLauncher, storeLauncher, server]) {
+			mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+			writeFileSync(path.join(folder, file), "#!/usr/bin/env node\n", { mode: 0o755 });
+		}
+		writeFileSync(path.join(folder, "package.json"), `${JSON.stringify({ name, type: "module" })}\n`);
+		return folder;
+	};
+	const ours = checkout(path.join(root, "project"), "pi-claw");
+	const elsewhere = checkout(path.join(root, "elsewhere"), "pi-claw");
+	const another = checkout(path.join(root, "another"), "another-tool");
+	// A link of the project under another name, to the server of the checkout elsewhere.
+	symlinkSync(path.join(elsewhere, server), path.join(ours, "dev-server.ts"));
+	const at = (cwd: string) => ({ ...sandbox.env, cwd, ruleBase: cwd, workspaceRoots: [cwd] });
+	/** The lines that start pi through a launcher, from a folder: the program, the file an interpreter or a wrapper is handed, what a script handed to a shell or a find runs. */
+	const starting = [
+		`node ${server}`, `node ${server} --port 0 > gui.log 2>&1 &`, `nohup node ${server} > gui.log 2>&1 &`, `setsid -f node ${server} > gui.log 2>&1`, `env node ${server}`,
+		`timeout 600 node ${server}`, `bash -c 'node ${server}'`, `bash <<'EOF'\nnode ${server}\nEOF`, `cd gui && node server.ts`, `npx tsx ${server}`, `bun ${server}`,
+		`node ${path.join(elsewhere, server)} --port 0`, `node ./dev-server.ts`, `find . -maxdepth 0 -exec node ${server} ';'`,
+		`node ${storeLauncher} --mode rpc --no-session`, `./${storeLauncher} -p 'write the file'`, `node --import=./${storeLauncher} other.js`, `node ${checkoutLauncher}`,
+	];
+
+	it("starts another agent: asked about in default, acceptEdits and auto, refused in plan, allowed in bypass, wherever the checkout lies", () => {
+		for (const line of starting) {
+			for (const mode of ["default", "acceptEdits", "auto"] as const) {
+				const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours));
+				assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `${mode}: ${line}`);
+			}
+			assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).action, "deny", line);
+			assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).action, "allow", line);
+		}
+	});
+
+	it("is a word behind a program that runs another, or a script handed to an interpreter, whatever that program then does with it: the cost", () => {
+		// Behind a runner every word may be the program it runs, and a shell or node told to only check a script is still handed it.
+		for (const line of [`npx prettier --check ${server}`, `npx tsc --noEmit ${server}`, `npx eslint ${server} ${storeLauncher}`, `node --check ${server}`, `bash -n ${storeLauncher}`]) {
+			assert.deepEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
+	it("is a file of a package of that name: the same files of a package named otherwise are programs like any other", () => {
+		for (const line of [`node ${server}`, `nohup node ${server} > gui.log 2>&1 &`, `node ${storeLauncher} --mode rpc`, `./${storeLauncher} -p hi`]) {
+			const decision = decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(another));
+			assert.equal(decision.action, "classify", `${line}: ${decision.reason}`);
+		}
+	});
+
+	it("is what the engine holds: the name of this checkout, and its launchers, each a file of it that a store carries", () => {
+		assert.equal((JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { name: string }).name, THIS_PACKAGE);
+		assert.deepEqual([...LAUNCHERS_OF_THIS_PACKAGE].sort(), [checkoutLauncher, storeLauncher, server].sort());
+		for (const launcher of LAUNCHERS_OF_THIS_PACKAGE) assert.ok(statSync(path.join(REPO_ROOT, launcher)).isFile(), launcher);
+		assert.ok(CARRIED.includes(path.dirname(server)), "a store carries the GUI");
+	});
+
+	it("is no program of a line that only reads it, edits it or hands it to a program as data, and starts nothing asked for its version or its help alone", () => {
+		for (const line of [`sed -n 1,20p ${server}`, `cat ${storeLauncher}`, `git add ${server} ${storeLauncher}`, `git diff ${server}`, `vim ${server}`, `less ${storeLauncher}`, `wc -l ${server}`, "node --version", `./${storeLauncher} --version`, `node ${server} --help`]) {
+			assert.doesNotMatch(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).reason, /another agent/, line);
+		}
 	});
 });
 

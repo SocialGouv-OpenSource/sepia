@@ -18,7 +18,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -107,6 +107,8 @@ function main(argv) {
 	return status;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
+// node runs the file a link leads to, and keeps the link in the script it hands this one: the
+// script is this program when it reaches this very file.
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	process.exit(main(process.argv.slice(2)));
 }

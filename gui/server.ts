@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readRegularFile } from "../extensions/shared/regular-file.ts";
@@ -13,6 +14,7 @@ import { untilShutdown } from "./shutdown.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
+const STOPPING = "Le serveur s’arrête.";
 /** The files the page is made of, by the path the page asks for them at; `strip` is a TypeScript module served as JavaScript. */
 const PAGE = new Map<string, { file: URL; type: string; strip?: true }>([
 	["/", { file: new URL("./page/index.html", import.meta.url), type: "text/html; charset=utf-8" }],
@@ -86,8 +88,11 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let origin = "";
 	let ending = false;
 	let count = 0;
+	/** The requests read whole that act on the threads, until they are answered: a server that stops answers each before it closes the connections. */
+	const acting = new Set<Promise<void>>();
 	// Node looks for requests past their time once in this many milliseconds: 30 000 unless told.
 	const server = createServer({ connectionsCheckingInterval: 1_000 }, async (request, response) => {
+		let answered: (() => void) | undefined;
 		response.setHeader("Content-Security-Policy", CSP);
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
@@ -98,7 +103,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			const route = request.url ?? "";
 			const api = route.startsWith("/api/");
 			if (!allowedRequest(request, origin, route === "/api/key" ? undefined : key, api)) throw new GuiError(403, "Accès refusé.");
-			if (ending) throw new GuiError(503, "Le serveur s’arrête.");
+			if (ending) throw new GuiError(503, STOPPING);
 			if (!api) {
 				const asset = PAGE.get(route);
 				if (request.method !== "GET" || !asset) throw new GuiError(404, "Page introuvable.");
@@ -111,6 +116,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (request.method !== "POST") throw new GuiError(405, "Utilisez POST.");
 			if (request.headers["content-type"] !== "application/json") throw new GuiError(415, "JSON requis.");
 			const data = await body(request);
+			// Nothing begins once the server stops: a body that arrives meanwhile starts no thread.
+			if (ending) throw new GuiError(503, STOPPING);
+			let settle!: () => void;
+			const answering = new Promise<void>((resolve) => { settle = resolve; });
+			acting.add(answering);
+			answered = () => { acting.delete(answering); settle(); };
 			if (!object(data)) throw new GuiError(400, "Objet JSON requis.");
 			if (route === "/api/key") {
 				if (Object.keys(data).join(",") !== "code") throw new GuiError(400, "Code requis.");
@@ -140,7 +151,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				} });
 				starting.add(thread.child);
 				try { await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT); } finally { starting.delete(thread.child); }
-				if (ending) { await thread.child.stop(); throw new GuiError(503, "Le serveur s’arrête."); }
+				if (ending) { await thread.child.stop(); throw new GuiError(503, STOPPING); }
 				threads.set(thread.id, thread);
 				json(response, 201, { id: thread.id, name: thread.name, permissionCommand: thread.child.permissionCommand }); return;
 			}
@@ -165,8 +176,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			throw new GuiError(404, "Adresse introuvable.");
 		} catch (error) {
 			if (response.headersSent || response.destroyed) { response.destroy(); return; }
+			// What fails while the server stops fails because it stops: the children it waited for are the ones it ended.
+			if (ending && answered !== undefined) { json(response, 503, { error: STOPPING }); return; }
 			json(response, error instanceof GuiError ? error.status : 500, { error: error instanceof GuiError ? error.message : "Erreur du serveur." });
-		}
+		} finally { answered?.(); }
 	});
 	server.requestTimeout = 30_000;
 	server.headersTimeout = 10_000;
@@ -184,6 +197,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			ending = true;
 			closing = (async () => {
 				await Promise.all([...threads.values()].map((thread) => thread.child.stop()).concat([...starting].map((child) => child.stop())));
+				// Each request that acts on a thread answers before the connections are cut: once the
+				// children are stopped, nothing it waits for is left.
+				if (acting.size > 0) await Promise.all(acting);
 				for (const thread of threads.values()) for (const client of thread.clients) client.end();
 				threads.clear();
 				const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
@@ -194,7 +210,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	};
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// node runs the file a link leads to, and keeps the link in the script it hands this one: the
+// script is this server when it reaches this very file (a data root reached through a link).
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	try {
 		const configuration = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
 		process.exitCode = await untilShutdown(async () => {

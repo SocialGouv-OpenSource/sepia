@@ -8,8 +8,7 @@
  * that loader stands, and the carrier of the standalone binary must start anywhere.
  */
 
-import { closeSync, openSync, readSync } from "node:fs";
-import * as path from "node:path";
+import { closeSync, existsSync, openSync, readSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const PT_INTERP = 3;
@@ -50,7 +49,9 @@ export function interpreterOf(file) {
 	}
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// node runs the file a link leads to, and keeps the link in the script it hands this one: the
+// script is this program when it reaches this very file.
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	const [word, file] = process.argv.slice(2);
 	if (word !== "static" || file === undefined) {
 		console.error("usage: node scripts/elf.mjs static <file>");

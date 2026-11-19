@@ -38,7 +38,7 @@
  * `PI_CLAW_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
  */
 import { spawn } from "node:child_process";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -260,7 +260,9 @@ function waitForTheGroupToEnd(pid) {
 	}
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// node runs the file a link leads to, and keeps the link in the script it hands this one: the
+// script is this program when it reaches this very file.
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	const [command, ...args] = process.argv.slice(2);
 	if (command === undefined) {
 		console.error("Usage: node scripts/scratch.mjs <command> [arguments...]");
