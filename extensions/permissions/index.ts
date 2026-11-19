@@ -35,6 +35,7 @@ import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
+import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
@@ -75,6 +76,11 @@ const OWN_ENTRY = "extensions/permissions/index.ts";
  * which pi reads by itself.
  */
 const SHIPPED = runsFromAStore(PACKAGE_ROOT) ? { rules: path.join(PACKAGE_ROOT, "config", "permissions.json"), instructions: path.join(PACKAGE_ROOT, "config", "AGENTS.md") } : undefined;
+/**
+ * The folder of stores the package runs from, `<data root>/store`: the store, the other versions,
+ * the locks a start holds. Its files are for the carrier alone to write, in every mode.
+ */
+const STORES = SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));
 /** The instructions a store ships are a page of prose. */
 const LARGEST_INSTRUCTIONS = 1 << 20;
 /** pi's switches that tell it to read no context file. */
@@ -243,6 +249,8 @@ function followedMode(): Mode {
 }
 
 export default function (pi: ExtensionAPI) {
+	// A store is held, from this load on, to what the start of the process verified.
+	const store = holdToTheVerifiedStore();
 	let mode: Mode = DEFAULT_CONFIG.defaultMode;
 	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
 	let configSources: string[] = [];
@@ -816,6 +824,9 @@ export default function (pi: ExtensionAPI) {
 			// The carrier's own commands verify, repair and apply the installation: the user's
 			// to run. What the carrier hands pi is read as pi's (`pi-claw auth …`).
 			`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
+			// The stores are written by the carrier alone: a store changed under a session is one
+			// its next reload ends, and a lock taken away lets a gc remove a store in use.
+			...(STORES === undefined ? [] : [`edit(${realOrSelf(STORES)}/**)`]),
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),
@@ -902,6 +913,7 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	pi.on("session_start", (event, ctx) => {
+		store?.atSessionStart(event, pi);
 		// pi goes on when this handler throws. The session would then run with what this
 		// extension was created with, no rule and the default mode: nothing runs instead.
 		notStarted = "the session is starting";
@@ -995,6 +1007,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_shutdown", (event, ctx) => {
+		store?.atSessionShutdown(event);
 		leaveSession(event, ctx.sessionManager);
 	});
 

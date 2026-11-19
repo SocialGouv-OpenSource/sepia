@@ -25,6 +25,7 @@ import { type ExtensionAPI, type ExtensionCommandContext, getAgentDir } from "@e
 import { ask, type Dialogs, notify } from "./shared/dialogs.ts";
 import { holdsJsonComments, parsedAsPi } from "./permissions/json-file.ts";
 import { readRegularFile } from "./shared/regular-file.ts";
+import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
 const SCHEMA = "https://pi.dev/schemas/models.schema.json";
 const DISCOVERY_TIMEOUT_MS = 15_000;
@@ -175,6 +176,7 @@ async function discoverModels(baseUrl: string, api: string, keyVariable: string 
 }
 
 export default function (pi: ExtensionAPI) {
+	holdSessionsToTheVerifiedStore(pi);
 	/**
 	 * The models the session can use, read from models.json as it is on disk now. pi re-reads
 	 * that file only when /model opens, so every path here that lists models goes through this

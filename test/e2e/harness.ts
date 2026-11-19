@@ -231,6 +231,11 @@ export class Session {
 		return this.transcript;
 	}
 
+	/** How the pi process ended, with what it wrote on its error output; undefined while it runs. */
+	get ended(): string | undefined {
+		return this.exit;
+	}
+
 	async close(): Promise<void> {
 		await this.process.stop();
 	}

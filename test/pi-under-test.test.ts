@@ -546,8 +546,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/started-programs.test.ts": 1,
 			// The launcher of this checkout and the link npm makes in a checkout of the test's own, each started where its pi is the decoy.
 			"test/standalone-gate.test.ts": 2,
-			// The launcher of a store hands over to bin/pi beside it, copied into a store of the test's own.
-			"test/pi-store.test.ts": 1,
+			// The launcher of a store hands over to bin/pi beside it, copied into a store of the test's own, and taken away from one, which the launcher is seen to name.
+			"test/pi-store.test.ts": 3,
 			// The name of a tmux session.
 			"test/e2e/terminal.ts": 4,
 			// A command line put in the place of this process's own.

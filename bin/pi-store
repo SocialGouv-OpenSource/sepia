@@ -28,8 +28,9 @@ void (async () => {
 	// makes a transform that answers from the table. A file of this package the table does not
 	// hold ends the process, never compiled in its place: the table was made for this very store,
 	// and pi, which takes a load that fails at a reload for an extension that did not load, would
-	// go on without the permission checks. A file of another package (the user's own extensions)
-	// is compiled by jiti as before.
+	// go on without the permission checks. So does a load that fails, of a source of this package
+	// or asked by one, whatever failed: a file that is not there, a text that throws. A file of
+	// another package (the user's own extensions) is compiled by jiti as before.
 	//
 	// Every jiti made that way has its file cache off, whatever the environment and the loader say.
 	//
@@ -137,6 +138,17 @@ void (async () => {
 		return `${createHash("sha256").update(source).digest("hex")} ${canonical(options)}`;
 	};
 	const own = (file) => typeof file === "string" && held.own(file);
+	/** A path where the kernel puts it: its deepest folder that is there, then the rest as written. */
+	const reachedOf = (file) => {
+		if (typeof file !== "string" || !path.isAbsolute(file)) return file;
+		for (let folder = file; ; folder = path.dirname(folder)) {
+			try {
+				return path.join(realpathSync(folder), path.relative(folder, file));
+			} catch {
+				if (folder === path.dirname(folder)) return file;
+			}
+		}
+	};
 
 	/**
 	 * jiti resolves what a module it runs asks for with a resolver of its own (mlly's, over the
@@ -161,6 +173,23 @@ void (async () => {
 			}
 			if (!held.inside(reached)) throw held.refused(specifier, parent, reached, imported);
 		};
+		// A load of a source of this package that fails, asked by one of them or of one of them,
+		// ends the process, whatever failed: a file that is not there, a text that throws, a
+		// resolution refused. pi takes a load that fails at a reload for an extension that did not
+		// load, and goes on without it.
+		const failed = (specifier, error, resolve) => {
+			const asFile = (found) => (typeof found === "string" ? (found.startsWith("file:") ? fileURLToPath(found) : found) : undefined);
+			let file;
+			try {
+				file = held.named(specifier) ? asFile(specifier) : asFile(resolve());
+			} catch {
+				file = undefined;
+			}
+			const reached = reachedOf(file);
+			if (!own(parent) && !own(reached)) return;
+			const detail = String(error?.message ?? error).split("\n")[0].slice(0, 400);
+			stop(`${shown(parent)} could not load ${shown(specifier)}${reached !== undefined && reached !== specifier ? `, ${shown(reached)}` : ""} (${shown(detail)}): a source of this package that does not load is a session without its checks, and the store no longer holds what this process verified.`);
+		};
 		// A name jiti cannot resolve is left to jiti, which then fails with its own error.
 		const before = (specifier, imported, resolve) => {
 			if (!loads(specifier)) return;
@@ -174,7 +203,12 @@ void (async () => {
 		};
 		const require = function require(specifier) {
 			before(specifier, false, () => jiti.resolve(specifier));
-			return jiti(specifier);
+			try {
+				return jiti(specifier);
+			} catch (error) {
+				failed(specifier, error, () => jiti.resolve(specifier));
+				throw error;
+			}
 		};
 		const resolve = function resolve(specifier, options) {
 			const found = jiti.resolve(specifier, options);
@@ -190,7 +224,12 @@ void (async () => {
 			},
 			async import(specifier, options) {
 				before(specifier, true, () => jiti.esmResolve(specifier, options));
-				return jiti.import(specifier, options);
+				try {
+					return await jiti.import(specifier, options);
+				} catch (error) {
+					failed(specifier, error, () => jiti.esmResolve(specifier, options));
+					throw error;
+				}
 			},
 		});
 	};
@@ -246,5 +285,6 @@ void (async () => {
 		const from = typeof id === "string" && id.startsWith("file:") ? fileURLToPath(id) : id;
 		return typeof from === "string" && held.inside(from) ? heldJiti(made, from) : made;
 	};
-	await import(pathToFileURL(path.join(path.dirname(here), "pi")).href);
+	const pi = path.join(path.dirname(here), "pi");
+	await import(pathToFileURL(pi).href).catch((error) => stop(`${shown(pi)} could not be loaded (${shown(String(error?.message ?? error).split("\n")[0].slice(0, 400))}).`));
 })();

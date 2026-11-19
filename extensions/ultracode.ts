@@ -12,6 +12,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { notify } from "./shared/dialogs.ts";
 import { isSubagent } from "./shared/env.ts";
+import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
 const MESSAGE_TYPE = "claw-ultracode";
 const STATUS_KEY = "claw-ultracode";
@@ -37,6 +38,7 @@ Mechanics:
 Finish with what was done, what was verified and how, and what remains open.`;
 
 export default function (pi: ExtensionAPI) {
+	holdSessionsToTheVerifiedStore(pi);
 	// Orchestration belongs to the session the user drives; a subagent executes its task.
 	if (isSubagent()) return;
 

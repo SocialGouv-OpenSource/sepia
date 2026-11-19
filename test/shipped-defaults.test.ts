@@ -282,6 +282,74 @@ describe("a session of a package that runs from a store", () => {
 	});
 });
 
+describe("the folder of stores, in a session of a package that runs from one of them", () => {
+	/** A session in the home directory, whose data root lies in its workspace: a store, its lock, another store beside it. */
+	function homeSession(): { home: string; stores: string; entry: string; pkg: string } {
+		const { root } = place();
+		const home = path.join(realpathSync(root), "home");
+		const layout = storeLayout(home, STORE_ID);
+		writeFileSync(path.join(layout.store, `${STORE_ID}.lock`), "");
+		mkdirSync(path.join(layout.store, "0".repeat(64)));
+		files(home, { "notes.txt": "hello\n" });
+		return { home, stores: layout.store, entry: layout.entry, pkg: layout.pkg };
+	}
+	const RULE = (stores: string) => `Denied by rule edit(${stores}/**)`;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default"]) {
+		it(`is written by no line and no tool of the agent's, in ${mode}: the rule holds where the session works from the home directory`, async () => {
+			const { home, stores, entry, pkg } = homeSession();
+			const loaded = await load(home, mode, { from: pkg });
+			const lock = path.join(stores, `${STORE_ID}.lock`);
+			const relative = path.relative(home, stores);
+			for (const command of [
+				`mv '${lock}' '${lock}.old'`,
+				`mv ${relative}/${STORE_ID}.lock ${relative}/${STORE_ID}.lock.old`,
+				`chmod u+w '${pkg}/extensions/permissions' && mv '${pkg}/extensions/permissions/config.ts' '${pkg}/extensions/permissions/config.ts.away'`,
+				`chmod -R u+w '${entry}'`,
+				`mv '${entry}/node' '${entry}/node.old'`,
+				`mv '${entry}/MANIFEST.json' notes-of-the-store.json`,
+				`cp notes.txt '${entry}/bin/'`,
+				`ln -sf /bin/sh '${entry}/bin/rg'`,
+				`echo '{}' > '${pkg}/config/permissions.json'`,
+				`rm -r '${stores}/${"0".repeat(64)}'`,
+				`mv '${stores}' '${stores}.old'`,
+			]) {
+				const result = await call(loaded, "bash", { command });
+				assert.equal(result.asked, undefined, `${mode}: ${command}`);
+				assert.equal(result.refused, RULE(stores), `${mode}: ${command}`);
+			}
+			for (const [tool, input] of [
+				["write", { path: path.join(pkg, "extensions", "planted.ts"), content: "export default () => {};\n" }],
+				["edit", { path: path.join(pkg, "config", "permissions.json"), edits: [{ oldText: "deny", newText: "allow" }] }],
+				["write", { path: `${relative}/${STORE_ID}.lock`, content: "" }],
+			] as const) {
+				const result = await call(loaded, tool, input);
+				assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				assert.equal(result.refused, RULE(stores), `${mode}: ${tool} ${JSON.stringify(input)}`);
+			}
+		});
+	}
+
+	it("is read as any folder is: a read of a store is no write", async () => {
+		const { home, entry, pkg } = homeSession();
+		const loaded = await load(home, "bypass", { from: pkg });
+		assert.deepEqual(await call(loaded, "read", { path: path.join(entry, "MANIFEST.json") }), { asked: undefined, refused: undefined });
+		assert.deepEqual(await call(loaded, "bash", { command: `cat '${entry}/MANIFEST.json' && ls -la '${pkg}/extensions'` }), { asked: undefined, refused: undefined });
+	});
+
+	it("is among the built-in rules the list says", async () => {
+		const { home, stores, pkg } = homeSession();
+		const loaded = await load(home, "default", { from: pkg });
+		assert.ok((await listed(loaded)).deny["intégrées"]?.includes(`edit(${stores}/**)`), JSON.stringify((await listed(loaded)).deny));
+	});
+
+	it("is no rule of a checkout's: where the package runs from no store, no folder of stores is", async () => {
+		const { project } = session();
+		const loaded = await load(project, "default");
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(")), JSON.stringify((await listed(loaded)).deny));
+	});
+});
+
 describe("a session of a package that runs from a checkout", () => {
 	it("keeps the rules of the user's file alone, and hands no instructions of its own", async () => {
 		const { project, agentDir } = session({ allow: ["bash(ls:*)"] });

@@ -12,6 +12,7 @@ import { Type } from "typebox";
 import { notify } from "./shared/dialogs.ts";
 import { showing } from "./shared/state.ts";
 import { printable } from "./shared/visible.ts";
+import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
 const WIDGET_KEY = "claw-todo";
 
@@ -41,6 +42,7 @@ const MARKS: Record<TodoStatus, string> = { pending: "☐", in_progress: "▶", 
 const lineOf = (todo: Partial<Todo>): string => `${(todo.status && MARKS[todo.status]) ?? MARKS.pending} ${printable(todo.content ?? "")}`;
 
 export default function (pi: ExtensionAPI) {
+	holdSessionsToTheVerifiedStore(pi);
 	let todos: Todo[] = [];
 
 	function render(ctx: ExtensionContext): void {

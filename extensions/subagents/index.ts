@@ -46,6 +46,7 @@ import { stricterMode } from "../shared/modes.ts";
 import { ask, notify } from "../shared/dialogs.ts";
 import { countsAgents, enterSession, publishMode, type SessionState } from "../shared/state.ts";
 import { printable, visible } from "../shared/visible.ts";
+import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgentWithMcp } from "./agents.ts";
 import { AgentProcess, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
@@ -215,6 +216,7 @@ const AgentOutput = Type.Object({
 });
 
 export default function (pi: ExtensionAPI) {
+	const store = holdSessionsToTheVerifiedStore(pi);
 	const depth = Number.parseInt(process.env[ENV_DEPTH] ?? "0", 10) || 0;
 	const selfName = currentAgentName();
 	const live = new Map<string, LiveAgent>();
@@ -440,6 +442,11 @@ export default function (pi: ExtensionAPI) {
 		if (signal?.aborted) return { ...run, status: "aborted", error: "Aborted before starting" };
 		if (live.size >= MAX_LIVE_AGENTS) {
 			return fail(`${MAX_LIVE_AGENTS} agents are already running; wait for one to finish or stop one with stop_agent`);
+		}
+		// The agent loads this package again: from a store, only as this process verified it.
+		const changed = store?.change();
+		if (changed !== undefined) {
+			return fail(`The agent was not started: the store pi-claw runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`pi-claw self verify\` says what changed in the store.`);
 		}
 
 		const team = ensureTeam();

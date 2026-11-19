@@ -10,6 +10,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "./html.ts";
 
 const USER_AGENT = "Mozilla/5.0 (compatible; pi-claw/0.1; +https://pi.dev)";
@@ -119,6 +120,7 @@ function requireHttpUrl(value: string): URL {
 }
 
 export default function (pi: ExtensionAPI) {
+	holdSessionsToTheVerifiedStore(pi);
 	pi.registerTool({
 		name: "web_fetch",
 		label: "Web fetch",

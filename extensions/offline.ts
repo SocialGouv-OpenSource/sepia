@@ -14,8 +14,10 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-export default function (_pi: ExtensionAPI): void {
+export default function (pi: ExtensionAPI): void {
+	holdSessionsToTheVerifiedStore(pi);
 	if (process.env.PI_CLAW_ONLINE) return;
 	// pi takes any value of PI_OFFLINE for "offline", so one the user set is left as it is.
 	process.env.PI_OFFLINE ??= "1";

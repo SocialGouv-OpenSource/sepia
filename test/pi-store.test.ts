@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, it } from "node:test";
 import * as os from "node:os";
@@ -29,7 +29,7 @@ const JITI = path.dirname(path.dirname(realpathSync(createRequire(path.join(REPO
  */
 const LOADER = `import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 const require2 = createRequire(import.meta.url);
 const args = process.argv.slice(2);
@@ -66,10 +66,12 @@ if (args.includes("--mode")) {
 			if (end === "held") spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: ["ignore", "inherit", "ignore"] }).unref();
 		}
 	}
-} else if (args[1] === "ask") {
+} else if (args[1] === "ask" || args[1] === "ask-at-once") {
+	// A name asked of jiti as pi asks it, or at once: what a loader that calls jiti itself does.
 	let result;
 	try {
-		await jiti.import(args[2]);
+		if (args[1] === "ask") await jiti.import(args[2]);
+		else jiti(args[2]);
 		result = "loaded";
 	} catch (error) {
 		result = "refused " + error.code;
@@ -79,8 +81,11 @@ if (args.includes("--mode")) {
 	const factory = await jiti.import(args[0], { default: true });
 	const result = await factory();
 	let reloaded;
-	if (args[1] === "reload") {
-		appendFileSync(args[2], "\\n// changed after the start\\n");
+	// A reload after the store changed: a source given another line, taken away, or a file made beside it.
+	if (args[1] === "reload" || args[1] === "reload-gone" || args[1] === "reload-made") {
+		if (args[1] === "reload") appendFileSync(args[2], "\\n// changed after the start\\n");
+		else if (args[1] === "reload-gone") renameSync(args[2], args[2] + ".gone");
+		else writeFileSync(args[2], "");
 		try {
 			reloaded = await (await createJiti(import.meta.url, options).import(args[0], { default: true }))();
 		} catch (error) {
@@ -221,6 +226,78 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
 		assert.match(run.stderr, /the store holds no transform of .*b\.ts.* for these options: the table does not match the store it is in/);
 		assert.equal(run.out, undefined, "the loader went on after the reload failed");
+	});
+
+	it("ends the process at a source of the package taken away after the start, which a reload asks for", () => {
+		const at = store();
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
+		// The source a source of the package imports, then the one the loader asks for itself.
+		for (const [name, asker] of [["b.ts", "a.ts"], ["a.ts", "loader.mjs"]]) {
+			const run = start(at, at.file("a.ts"), "reload-gone", at.file(name));
+			renameSync(`${at.file(name)}.gone`, at.file(name));
+			assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+			assert.match(run.stderr, new RegExp(`${asker.replace(".", "\\.")}" could not load .*${name.replace(".", "\\.")}.*a source of this package that does not load is a session without its checks`), run.stderr);
+			assert.equal(run.out, undefined, "the loader went on after the reload failed");
+		}
+	});
+
+	it("ends the process at a source of the package that throws when a reload runs it", () => {
+		const at = store();
+		// A source that throws when it runs, once a file stands beside it.
+		writeFileSync(at.file("trips.ts"), 'import { existsSync } from "node:fs";\nif (existsSync(new URL("./trip", import.meta.url))) throw new Error("tripped");\nexport default (): string => "trips";\n');
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "trips.ts") }));
+		const run = start(at, at.file("trips.ts"), "reload-made", at.file("trip"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, /could not load .*trips\.ts.*tripped/);
+		assert.equal(run.out, undefined, "the loader went on after the reload failed");
+	});
+
+	it("ends the process at a load a source of the package asks for that fails, of a file of its dependencies too", () => {
+		const at = store();
+		writeFileSync(at.file("uses-dep.ts"), 'import dependency from "dep/x.ts";\nexport default (): string => `uses ${dependency()}`;\n');
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "uses-dep.ts") }));
+		const run = start(at, at.file("uses-dep.ts"), "reload-gone", path.join(at.root, "node_modules", "dep", "x.ts"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, /uses-dep\.ts" could not load "dep\/x\.ts"/);
+		assert.equal(run.out, undefined, "the loader went on after the reload failed");
+	});
+
+	it("ends with 127 when the pi beside it cannot be loaded", () => {
+		const at = store();
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: {} }));
+		renameSync(path.join(at.root, "bin", "pi"), path.join(at.root, "bin", "pi.away"));
+		const run = start(at, at.file("a.ts"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, /pi-claw: ".*bin\/pi" could not be loaded/);
+	});
+
+	it("leaves the loader a load that fails of a file of no source of the package, and ends the process at one of a source", () => {
+		const at = store();
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
+		const other = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-")));
+		for (const foreign of [path.join(other, "not-there.ts"), path.join(at.root, "node_modules", "dep", "not-there.ts")]) {
+			const run = start(at, at.file("a.ts"), "ask", foreign);
+			assert.equal(run.status, 0, run.stderr);
+			assert.match(String(run.out?.result), /^refused /, foreign);
+		}
+		for (const how of ["ask", "ask-at-once"]) {
+			const run = start(at, at.file("a.ts"), how, at.file("not-there.ts"));
+			assert.equal(run.status, 127, `${how}: ${run.stdout}${run.stderr}`);
+			assert.match(run.stderr, /could not load .*not-there\.ts/, how);
+		}
+		const foreign = start(at, at.file("a.ts"), "ask-at-once", path.join(other, "not-there.ts"));
+		assert.equal(foreign.status, 0, foreign.stderr);
+		assert.match(String(foreign.out?.result), /^refused /);
+	});
+
+	it("knows a source of the package asked for through a link, where the kernel puts it", () => {
+		const at = store();
+		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
+		const link = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-"))), "the-store");
+		symlinkSync(at.root, link);
+		const run = start(at, at.file("a.ts"), "ask", path.join(link, "extensions", "not-there", "x.ts"));
+		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
+		assert.match(run.stderr, new RegExp(`could not load .*the-store/extensions/not-there/x\\.ts", "${at.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/extensions/not-there/x\\.ts"`));
 	});
 
 	it("keeps jiti's file cache off when the loader asks for it: what a plain jiti left there is not read in the place of the table", () => {

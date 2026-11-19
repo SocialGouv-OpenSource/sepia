@@ -6,7 +6,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export type Handler = (event: unknown, ctx: unknown) => unknown;
 
@@ -63,6 +63,8 @@ export async function load(project: string, mode: string, { from, answer }: { fr
 				if (name === "registerCommand") return (command: string, options: { handler: (args: string, ctx: unknown) => unknown }) => commands.set(command, options.handler);
 				if (name === "appendEntry") return (customType: string, data: unknown) => entries.push({ type: "custom", customType, data });
 				if (name === "getAllTools" || name === "getActiveTools") return () => [];
+				// What pi lists: each command with the file of the extension that registered it.
+				if (name === "getCommands") return () => [...commands.keys()].map((command) => ({ name: command, sourceInfo: { path: fileURLToPath(entry) } }));
 				if (name === "getFlag") return (flag: string) => (flag === "permission-mode" ? mode : undefined);
 				return () => undefined;
 			},
