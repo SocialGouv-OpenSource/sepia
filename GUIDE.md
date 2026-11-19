@@ -1687,7 +1687,8 @@ vérification et le chargement (le démarrage suivant refuse), et rien n'a été
 Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
 qui fait passer toutes les suites par lui, là où le pi épinglé du dépôt ne peut pas démarrer :
 ses programmes y sont remplacés par un leurre, et un test qui le lancerait par son propre
-chemin au lieu du binaire fait échouer la porte.
+chemin au lieu du binaire fait échouer la porte. Elle est passée en entier le 19 novembre 2026,
+en 2 heures environ.
 
 ## Maintenance
 

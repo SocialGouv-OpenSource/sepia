@@ -2265,8 +2265,27 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   were run there first; the nine mutations of the script are killed.
 - `task egress` through the binary, after the gate (the same data root): no connection
   attempt at the interactive start, none at the bare RPC start, where `bin/pi` made three to
-  pi.dev in the run of part A — the carrier writes `PI_OFFLINE=1` before anything of pi runs. Not run on this
-  tree: `task egress -- --online` through the binary, `task test:real`, a review of this step.
+  pi.dev in the run of part A — the carrier writes `PI_OFFLINE=1` before anything of pi runs.
+- Verified on `e2e19b1`, the gate where the pinned pi cannot be started and the store that
+  carries its transforms: `task check:standalone` green in 2 h 06 min, the payload and the binary
+  built again first (the same store, `4c0b7be8…`, 18 591 entries; 71 transforms asked by pi, 34
+  in the table), the store extracted by the gate's first command (`1.5.2`). Not with nothing
+  else on the machine: a load that came from outside the run reached 101 during the unit tests
+  and the sample of the guarantee, and was 4 at its end. Types; the carrier's Go tests; the 1825
+  unit tests; the 48 tests of the guarantee suite; every family in full, none broken (421 744
+  lines of `options`, 81 118 of `pairs`, 239 670 of `denied`, 178 337 of git, 20 956 of `keys`,
+  15 701 of `started`, 7 050 calls of pi's own file tools, and `spellings`, `globs`,
+  `operators`, `pieces`, `files`, `copies`, `discovery`): 150 lines of `options` and 30 of
+  `pairs` timed out, the six the log names for each being `tail -f` and its spellings, 14 of
+  git, the six it names under the filter of Git LFS, and the 12 of `started` that never end, ten
+  `tail` and two `rev src`; then the 211 sessions through the binary, 207 passed and the 4
+  skipped above. The decoy's journal stayed empty: no test started the pinned pi. After the
+  gate, `task egress` through the binary on the same data root: no connection attempt at the
+  interactive start, none at the bare RPC start. The 2354 mutations of `test/mutations.mjs`
+  each have their line, none planted or stale; the nine of the gate and the sixteen of the
+  store's launcher and its table were killed on this tree's sources, before the gate. Not run
+  on this tree: `task egress -- --online` through the binary, `task test:real`, the comparers,
+  a review of this step.
 
 ## Pitfalls paid for
 
