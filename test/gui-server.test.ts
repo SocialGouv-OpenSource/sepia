@@ -54,6 +54,78 @@ describe("the GUI server and the error output of a thread's child", () => {
 	});
 });
 
+/** A child that proves this package and runs `onPrompt` and `onEnd` (sources of functions of `request` and `send`) at a prompt and when its input ends. */
+function ending(onPrompt: string, onEnd: string): string {
+	return `import { spawn } from 'node:child_process'; import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
+const input = createInterface({ input: process.stdin });
+input.on('line', (line) => {
+	const request = JSON.parse(line);
+	if (request.type === 'get_commands') send({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${JSON.stringify(permissions)} } }] } });
+	else (${onPrompt})(request, send);
+});
+input.on('close', () => (${onEnd})(send));`;
+}
+
+/** A request of the page's, with its status and its answer. */
+async function asked(gui: { origin: string; key: string }, route: string, data: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+	const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+	return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+/** Whether a promise settles within `ms`. */
+const within = (promise: Promise<unknown>, ms: number): Promise<"settled" | "pending"> => {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<"pending">((resolve) => { timer = setTimeout(() => resolve("pending"), ms); });
+	return Promise.race([promise.then(() => "settled" as const, () => "settled" as const), late]).finally(() => clearTimeout(timer));
+};
+
+describe("the GUI server and the end of a thread", () => {
+	it("ends a thread and closes while a process its child left behind holds the child's output", async () => {
+		// At a prompt the child leaves behind a process that holds the output the prompt names, and it ends when its input does, as pi does.
+		const script = ending(`(request, send) => { const kept = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: request.message === 'stdout' ? ['ignore', 'inherit', 'ignore'] : ['ignore', 'ignore', 'inherit'], detached: true }); kept.unref(); send({ type: 'response', id: request.id, success: true, data: kept.pid }); }`, `() => process.exit(0)`);
+		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-server-"));
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const kept: number[] = [];
+		try {
+			const ended = await asked(gui, "new", {});
+			const closed = await asked(gui, "new", {});
+			for (const [thread, output] of [[ended, "stderr"], [closed, "stdout"]] as const) kept.push((await asked(gui, "command", { thread: thread.body.id, command: { type: "prompt", message: output } })).body.data as number);
+			assert.equal(await within(asked(gui, "end", { thread: ended.body.id }), 8000), "settled", "/api/end of a thread whose child's error output is held");
+			assert.equal(await within(gui.close(), 8000), "settled", "the close of the server, with a thread whose child's output is held");
+		} finally {
+			for (const pid of kept) process.kill(pid, "SIGKILL");
+			await gui.close();
+		}
+	});
+
+	it("shows no question written once the thread's input has ended, and takes no answer to it", async () => {
+		// When its input ends the child asks a question, then notifies; it lets a first SIGTERM pass, as pi does while it shuts down.
+		const script = ending(`() => {}`, `(send) => { process.on('SIGTERM', () => {}); send({ type: 'extension_ui_request', id: 'late-q', method: 'confirm', title: 'Asked while ending', message: 'm' }); send({ type: 'extension_ui_request', id: 'after', method: 'notify', message: 'after the question' }); setTimeout(() => process.exit(0), 1200); }`);
+		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-server-"));
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		try {
+			const { body: { id } } = await asked(gui, "new", {});
+			const controller = new AbortController();
+			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
+			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+			let streamed = "";
+			const end = asked(gui, "end", { thread: id });
+			while (!streamed.includes("after the question")) {
+				const chunk = await reader.read(); if (chunk.done) break;
+				streamed += chunk.value;
+			}
+			const seen = streamed.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; dialogs?: { id: string }[] });
+			assert.deepEqual(seen.flatMap((record) => record.dialogs ?? []).map((dialog) => dialog.id), []);
+			assert.deepEqual(((await asked(gui, "threads", {})).body.threads as { questions: number }[]).map((thread) => thread.questions), [0]);
+			const answer = await asked(gui, "answer", { thread: id, response: { type: "extension_ui_response", id: "late-q", confirmed: true } });
+			assert.equal(answer.status, 409, JSON.stringify(answer.body));
+			assert.equal((await end).status, 200);
+			controller.abort();
+		} finally { await gui.close(); }
+	});
+});
+
 describe("the page the GUI server serves", () => {
 	it("spells text out with the package's own printable(), from the file the server serves at the URL text.js imports", async () => {
 		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });

@@ -50,7 +50,7 @@ import { printable, visible } from "../shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { physicalPath } from "../permissions/paths.ts";
 import { type AgentDefinition, discoverAgentFiles, discoverAgents, startsAnAgentWithMcp } from "./agents.ts";
-import { AgentProcess, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
+import { AgentProcess, DIALOG_METHODS, handedOnByName, loadedPermissions, passedOn, reachableMcpTools, runsAsPi, serversAProjectDefines } from "./runner.ts";
 import {
 	BROADCAST,
 	createTeamDir,
@@ -71,18 +71,36 @@ const MAX_TASKS = 12;
 const MAX_LIVE_AGENTS = 12;
 /** Messages from other agents that may start a turn here; later ones wait for the user. */
 const MAX_INBOUND_MESSAGES = 60;
-/** What a record of each kind the runner reads held, said when one was passed over. */
-const SKIPPED_MEANS: Record<string, string> = {
-	message_end: "the result above may lack that message",
-	response: "the command it answered failed",
-	extension_ui_request: "the question it asked was cancelled",
-	agent_settled: "the end of the agent's turn was not seen",
-};
+/** What a record of each kind the runner reads held, said when one was passed over; a UI request is said by its method. */
+const SKIPPED_MEANS = new Map([
+	["agent_start", "the start of the agent's turn was not seen"],
+	["message_end", "the result above may lack that message"],
+	["response", "the command it answered failed"],
+	["agent_settled", "the end of the agent's turn was not seen"],
+]);
 const IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 /** Tools every subagent keeps, whatever its definition lists. */
 const TEAM_TOOLS = ["send_message", "list_agents", "todo"];
 /** Tools of the session the user talks to that make no sense in a subagent. */
 const LEAD_ONLY_TOOLS = new Set(["exit_plan_mode"]);
+
+/**
+ * What the calling model is told of a record of an agent's that passed the bound of a record and
+ * was skipped. A UI request is said by what this session does with it (`relayDialog`): it puts a
+ * question to the user and shows a notification; any other request it never shows, and one
+ * skipped loses nothing, which is said to nobody (undefined).
+ */
+export function skippedNote(agentName: string, skipped: { type?: unknown; method?: unknown; length: number }): string | undefined {
+	const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
+	let means = SKIPPED_MEANS.get(kind) ?? "what it held is missing";
+	if (kind === "extension_ui_request" && typeof skipped.method === "string") {
+		if (DIALOG_METHODS.has(skipped.method)) means = "the question it asked was cancelled";
+		else if (skipped.method === "notify") means = "a notification of the agent's was not shown";
+		else return undefined;
+	}
+	// The kind is the agent's text, shown on the terminal with the result: spelled out here.
+	return `${/^[aeiou]/i.test(kind) ? "An" : "A"} ${printable(kind)} record of agent "${printable(agentName)}" (${skipped.length} characters) passed the ${MAX_RECORD}-character limit of a record and was skipped: ${means}.`;
+}
 
 type RunStatus = "running" | "completed" | "failed" | "aborted";
 
@@ -108,6 +126,7 @@ interface AgentRun {
 	/**
 	 * Records of the agent's that passed the bound of a record during its turn: said to the
 	 * calling model in English (`notes`) and on the terminal in French (`skipNotice`, the last).
+	 * With `output` and `error`, what the run says of its latest turn.
 	 */
 	notes: string[];
 	skipNotice?: string;
@@ -124,6 +143,8 @@ interface LiveAgent {
 	aborted: boolean;
 	/** Set once this process decided to end the agent, so its exit is not reported as a failure. */
 	stopping: boolean;
+	/** Set when a turn of the agent ends: what the agent does next belongs to its next turn. */
+	turnEnded: boolean;
 	idleTimer: ReturnType<typeof setTimeout> | undefined;
 	startedAt: number;
 }
@@ -187,6 +208,12 @@ function clipOutput(text: string): string {
 	return result.truncated ? `${result.content}\n\n[Output truncated: ${result.totalBytes - result.outputBytes} bytes omitted.]` : text;
 }
 
+/** What of the agents' records was skipped, said after their results: a long result never cuts it. */
+function notesOf(runs: readonly AgentRun[]): string {
+	const notes = runs.flatMap((run) => run.notes);
+	return notes.length ? `\n\n${clipOutput(notes.join("\n"))}` : "";
+}
+
 async function mapWithConcurrency<TIn, TOut>(items: TIn[], limit: number, run: (item: TIn, index: number) => Promise<TOut>): Promise<TOut[]> {
 	const results: TOut[] = new Array(items.length);
 	let next = 0;
@@ -225,6 +252,7 @@ const AgentOutput = Type.Object({
 			status: Type.String({ description: "completed, failed, aborted, or running for a background agent" }),
 			output: Type.String(),
 			error: Type.Optional(Type.String()),
+			notes: Type.Optional(Type.Array(Type.String(), { description: "Records of the agent's that passed the bound of a record and were skipped: what each lost" })),
 		}),
 	),
 });
@@ -393,12 +421,13 @@ export default function (pi: ExtensionAPI) {
 
 	function notifyCaller(agent: LiveAgent): void {
 		const { run } = agent;
+		const result = run.status === "failed" ? `It failed: ${run.error ?? "no details"}${run.output ? `\n\n${run.output}` : ""}` : run.output || "(no output)";
 		// Shown as well as sent to the model: what the agent wrote must not act on the terminal.
-		const body = printable(withNotes(run, run.status === "failed" ? `It failed: ${run.error ?? "no details"}\n\n${run.output}` : run.output || "(no output)"));
+		const body = `${clipOutput(printable(result))}${notesOf([run])}`;
 		pi.sendMessage(
 			{
 				customType: "claw-agent-result",
-				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${clipOutput(body)}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
+				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
 				display: true,
 				details: { name: run.name, status: run.status },
 			},
@@ -511,10 +540,31 @@ export default function (pi: ExtensionAPI) {
 		const childMode = state.mode && definition.permissionMode ? stricterMode(state.mode, definition.permissionMode) : (state.mode ?? definition.permissionMode);
 		const inherited = { ...process.env };
 		for (const name of HARNESS_STATE_VARIABLES) delete inherited[name];
+		/**
+		 * Whether the agent is a foreground one whose turn has ended. Its run is that turn, which the
+		 * caller is handed: a turn it starts after it (a message from another agent arrived), which
+		 * nobody waits for, changes nothing of the run.
+		 */
+		const afterItsTurn = (): boolean => !run.background && agent.turnEnded;
+		/**
+		 * The first thing of a background agent's turn after a reported one clears what the run said
+		 * of that turn: its output, error and what of its records was lost. pi's run begins before
+		 * the loop it starts (`before_agent_start`, which may ask a question), so what comes after
+		 * a report belongs to the next turn, whatever comes first.
+		 */
+		const nextTurn = (): void => {
+			if (!agent.turnEnded) return;
+			agent.turnEnded = false;
+			run.output = "";
+			run.error = undefined;
+			run.notes = [];
+			run.skipNotice = undefined;
+		};
 		const agent: LiveAgent = {
 			run,
 			aborted: false,
 			stopping: false,
+			turnEnded: false,
 			settle: undefined,
 			idleTimer: undefined,
 			startedAt: Date.now(),
@@ -530,15 +580,16 @@ export default function (pi: ExtensionAPI) {
 					[ENV_SESSION_ALLOW]: JSON.stringify(state.sessionAllow),
 					...(childMode ? { [ENV_PERMISSION_MODE]: childMode } : {}),
 				},
+				onTurnStart: () => {
+					// The agent is at work from the start of its loop, before any message of it: a
+					// background agent's next turn, on a message, or pi's continuing a run.
+					if (afterItsTurn()) return;
+					run.status = "running";
+					recordMember(agent, "running");
+				},
 				onMessage: (message: Message) => {
-					if (message.role !== "assistant") return;
-					if (run.status !== "running") {
-						// A background agent started another turn, for example on a message.
-						run.status = "running";
-						run.notes = [];
-						run.skipNotice = undefined;
-						recordMember(agent, "running");
-					}
+					if (message.role !== "assistant" || afterItsTurn()) return;
+					nextTurn();
 					run.usage.turns++;
 					run.usage.input += message.usage.input;
 					run.usage.output += message.usage.output;
@@ -556,11 +607,14 @@ export default function (pi: ExtensionAPI) {
 					run.error = message.stopReason === "error" || message.stopReason === "aborted" ? (message.errorMessage ?? message.stopReason) : undefined;
 					onProgress(run);
 				},
-				onRecordSkipped: ({ type, length }) => {
-					const kind = typeof type === "string" ? type : "unknown";
+				onRecordSkipped: (skipped) => {
+					const note = skippedNote(run.name, skipped);
+					if (note === undefined || afterItsTurn()) return;
+					nextTurn();
 					// What was lost goes with the result to the calling model; the status stays the run's.
-					run.notes.push(`A ${kind} record of the agent's (${length} characters) passed the ${MAX_RECORD}-character limit of a record and was skipped: ${SKIPPED_MEANS[kind] ?? "what it held is missing"}.`);
-					run.skipNotice = `L’agent ${printable(run.name)} a écrit un enregistrement ${printable(kind)} de ${length} caractères, au-delà de la limite de ${MAX_RECORD} : il a été ignoré.`;
+					run.notes.push(note);
+					const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
+					run.skipNotice = `L’agent ${printable(run.name)} a écrit un enregistrement ${printable(kind)} de ${skipped.length} caractères, au-delà de la limite de ${MAX_RECORD} : il a été ignoré.`;
 					if (latestCtx?.hasUI) notify(latestCtx, run.skipNotice, "warning");
 					else console.error(`pi-claw subagents: ${run.skipNotice}`);
 					onProgress(run);
@@ -568,6 +622,7 @@ export default function (pi: ExtensionAPI) {
 				onUiRequest: (request) => relayDialog(run.name, request),
 				onSettled: () => {
 					run.status = agent.aborted ? "aborted" : run.error ? "failed" : "completed";
+					agent.turnEnded = true;
 					const waiting = agent.settle;
 					agent.settle = undefined;
 					if (waiting) {
@@ -600,6 +655,7 @@ export default function (pi: ExtensionAPI) {
 						return;
 					}
 					const stderr = agent.process.stderr.trim();
+					nextTurn();
 					run.status = "failed";
 					run.error =
 						exit.error?.message ??
@@ -659,17 +715,12 @@ export default function (pi: ExtensionAPI) {
 		return run;
 	}
 
-	/** A run's result with what of the agent's records was skipped, said after it. */
-	function withNotes(run: AgentRun, text: string): string {
-		return run.notes.length ? `${text}\n\n${run.notes.join("\n")}` : text;
-	}
-
 	function formatRunForModel(run: AgentRun): string {
 		if (run.status === "running") {
 			return `Agent "${run.name}" (${run.agent}) is running in the background. Its result will arrive as a message. Reach it with send_message, end it with stop_agent.`;
 		}
-		if (run.status === "completed") return withNotes(run, run.output || "(no output)");
-		return withNotes(run, `Agent "${run.name}" ${run.status}: ${run.error ?? "no details"}${run.output ? `\n\nLast output:\n${run.output}` : ""}`);
+		if (run.status === "completed") return run.output || "(no output)";
+		return `Agent "${run.name}" ${run.status}: ${run.error ?? "no details"}${run.output ? `\n\nLast output:\n${run.output}` : ""}`;
 	}
 
 	function registerAgentTool(definitions: AgentDefinition[]): void {
@@ -728,7 +779,7 @@ export default function (pi: ExtensionAPI) {
 						? formatRunForModel(runs[0])
 						: runs.map((run) => `### ${run.name} (${run.agent}) — ${run.status}\n\n${formatRunForModel(run)}`).join("\n\n---\n\n");
 				return {
-					content: [{ type: "text", text: clipOutput(text) }],
+					content: [{ type: "text", text: `${clipOutput(text)}${notesOf(runs)}` }],
 					details: { runs },
 					structuredContent: {
 						results: runs.map((run) => ({
@@ -737,6 +788,7 @@ export default function (pi: ExtensionAPI) {
 							status: run.status,
 							output: run.output,
 							...(run.error ? { error: run.error } : {}),
+							...(run.notes.length ? { notes: run.notes } : {}),
 						})),
 					},
 					usage: toUsage(runs.map((run) => run.usage)),

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { MAX_RECORD } from "../../extensions/shared/record-reader.ts";
 import { createTeamDir, sendMessage, writeMember } from "../../extensions/subagents/team.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE } from "../pi-under-test.ts";
 import { createSandbox, runSession, type ScriptStep, Session } from "./harness.ts";
@@ -12,6 +13,8 @@ const say = (text: string): ScriptStep => ({ text });
 const agent = (args: Record<string, unknown>): ScriptStep => ({ tool: "agent", args });
 const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
 const created = (run: { sandbox: { project: string } }, name: string) => existsSync(path.join(run.sandbox.project, name));
+/** The source of a pattern for what the calling model is told of a message of an agent's that passed the bound of a record. */
+const LOST_MESSAGE = (name: string): string => `A message_end record of agent "${name}" \\(\\d+ characters\\) passed the ${MAX_RECORD}-character limit of a record and was skipped: the result above may lack that message\\.`;
 
 describe("a subagent", () => {
 	it("returns its final message to the caller", async () => {
@@ -103,6 +106,130 @@ describe("a subagent", () => {
 		assert.equal(run.toolResults[0].isError, false);
 		assert.equal(run.toolResults[0].text, "read it all");
 		assert.equal(run.assistantTexts.at(-1), "lead done");
+	});
+
+	it("says what of its records was lost after its result, however long the result", async () => {
+		const long = Array.from({ length: 1500 }, (_, index) => `line ${String(index).padStart(4, "0")} of the agent's long first answer`).join("\n");
+		const run = await runSession({
+			script: { lead: [agent({ agent: "general", task: "report" }), say("lead done")], "general-1": [{ calls: [{ tool: "bash", args: { command: "ls" } }], text: long }, say("x".repeat(MAX_RECORD + 1000))] },
+		});
+		const note = new RegExp(`^${LOST_MESSAGE("general-1")}$`);
+		const [result] = run.toolResults;
+		// The answer cut as long answers are, then what was lost, whole.
+		const [clipped, cut, ...said] = result.text.split("\n\n");
+		assert.ok(long.startsWith(clipped) && clipped.length < long.length, result.text.slice(0, 200));
+		assert.match(cut, /^\[Output truncated: \d+ bytes omitted\.\]$/);
+		assert.equal(said.length, 1, result.text.slice(-500));
+		assert.match(said[0], note);
+		const structured = result.structured as { results: { output: string; notes?: string[] }[] };
+		assert.equal(structured.results[0].output, long);
+		assert.equal(structured.results[0].notes?.length, 1);
+		assert.match(structured.results[0].notes?.[0] ?? "", note);
+	});
+
+	it("keeps the result of its turn when it starts another one nobody waits for", async () => {
+		// An extension of the test's own makes the agent start another turn the moment its first one
+		// ends, as a message from another agent would, and notify past the bound of a record in it.
+		// That turn is cut by the end of the agent's input, which pi reads at once, or, where the
+		// agent reads the end of its input only once the turn has answered (a model that answers at
+		// once), it answers first: pi writes nothing more once it has read that end.
+		for (const answered of [false, true]) {
+			const later = answered ? [say("a turn nobody waits for")] : [bash("sleep 5"), say("a turn nobody waits for")];
+			const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "report" }), say("lead done")], "general-1": [say("the answer"), ...later] } });
+			const extension = path.join(path.dirname(sandbox.project), "again.ts");
+			writeFileSync(extension, `export default function (pi) {
+	let turns = 0;
+	pi.on("agent_start", (_event, ctx) => {
+		if (!process.env.PI_CLAW_AGENT_NAME || ++turns !== 2) return;
+		if (${answered}) process.stdin.pause();
+		ctx.ui.notify("n".repeat(${MAX_RECORD} + 10), "info");
+	});
+	pi.on("message_end", (event) => { if (turns === 2 && event.message.role === "assistant") setTimeout(() => process.stdin.resume(), 100); });
+	pi.on("agent_settled", () => { if (process.env.PI_CLAW_AGENT_NAME && turns === 1) pi.sendMessage({ customType: "again", content: "another turn", display: false }, { triggerTurn: true }); });
+}
+`);
+			const session = new Session(sandbox, () => undefined, ["-e", extension]);
+			try {
+				const transcript = await session.prompt("go");
+				const what = answered ? "a later turn that answered" : "a later turn cut short";
+				assert.equal(transcript.toolResults[0]?.text, "the answer", what);
+				assert.equal(transcript.toolResults[0]?.isError, false, what);
+				assert.equal((transcript.toolResults[0]?.structured as { results: { status: string }[] }).results[0].status, "completed", what);
+				assert.deepEqual(transcript.notifications.filter((notification) => notification.includes("au-delà de la limite")), [], what);
+			} finally {
+				await session.close();
+			}
+		}
+	});
+
+	it("says that a notification of its that passed the bound was not shown, and nothing of a status it drew", async () => {
+		// An extension of the test's own, which the lead is given and passes on to its agent, notifies and draws a status past the bound in the agent.
+		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "report" }), say("lead done")], "general-1": [say("the agent's answer")] } });
+		const extension = path.join(path.dirname(sandbox.project), "loud.ts");
+		writeFileSync(extension, `export default function (pi) { pi.on("agent_start", (_event, ctx) => { if (!process.env.PI_CLAW_AGENT_NAME) return; ctx.ui.setStatus("loud", "s".repeat(${MAX_RECORD} + 10)); ctx.ui.notify("n".repeat(${MAX_RECORD} + 10), "info"); }); }\n`);
+		const session = new Session(sandbox, () => undefined, ["-e", extension]);
+		try {
+			const transcript = await session.prompt("go");
+			assert.match(transcript.toolResults[0]?.text ?? "", new RegExp(`^the agent's answer\\n\\nAn extension_ui_request record of agent "general-1" \\(\\d+ characters\\) passed the ${MAX_RECORD}-character limit of a record and was skipped: a notification of the agent's was not shown\\.$`));
+			assert.equal(transcript.notifications.filter((notification) => notification.includes("au-delà de la limite")).length, 1, JSON.stringify(transcript.notifications.map((notification) => notification.slice(0, 200))));
+		} finally {
+			await session.close();
+		}
+	});
+
+	it("reports each later turn in the background with what that turn wrote, and what of it was lost", async () => {
+		const big = "x".repeat(MAX_RECORD + 1000);
+		const sandbox = createSandbox({
+			script: {
+				lead: [
+					agent({ agent: "general", name: "worker", task: "report", background: true }),
+					say("worker started"),
+					// Each report of the worker starts a run of the lead, which asks for the next turn.
+					...[2, 3, 4, 5, 6, 7].flatMap((turn) => [{ tool: "send_message", args: { to: "worker", message: `turn ${turn}` } }, say(`asked for turn ${turn}`)]),
+					say("lead saw turn seven"),
+					say("lead saw the worker end"),
+				],
+				worker: [
+					say("TURN-ONE-RESULT"),
+					// Turn 2: its first message passes the bound of a record, its last one holds no text.
+					{ calls: [{ tool: "bash", args: { command: "ls" } }], text: big },
+					say(""),
+					// Turn 3: the model fails.
+					{ error: "the scripted model gave up" },
+					// Turn 4: its only message passes the bound.
+					say(big),
+					// Turn 5: its first message passes the bound, and the agent lists the team while it works.
+					{ calls: [{ tool: "list_agents", args: {} }], text: big },
+					{ echoResult: "listed: " },
+					// Turn 6: every message arrives, and none holds text.
+					bash("ls"),
+					say(""),
+					// Turn 7: an answer, then the agent's process is killed while it waits for the next message.
+					bash("(sleep 3; kill -9 $PPID) >/dev/null 2>&1 &"),
+					say("TURN-SEVEN-RESULT"),
+				],
+			},
+		});
+		const session = new Session(sandbox, () => "Autoriser une fois");
+		try {
+			await session.prompt("go");
+			const reports = (seen: { customMessages: string[] }) => seen.customMessages.filter((message) => message.startsWith('Background agent "worker" (general) finished a turn.'));
+			const seen = await session.until((transcript) => reports(transcript).length >= 8, "the worker's report of its end");
+			const results = reports(seen).map((report) => /<result>\n([\s\S]*)\n<\/result>/.exec(report)?.[1]);
+			const lost = LOST_MESSAGE("worker");
+			assert.equal(results[0], "TURN-ONE-RESULT");
+			assert.match(results[1] ?? "", new RegExp(`^\\(no output\\)\\n\\n${lost}$`));
+			assert.equal(results[2], "It failed: the scripted model gave up");
+			assert.match(results[3] ?? "", new RegExp(`^\\(no output\\)\\n\\n${lost}$`));
+			// The agent is at work from the start of its turn, before any message of it arrives.
+			assert.match(results[4] ?? "", new RegExp(`^listed: [\\s\\S]*- worker \\(you\\) \\[general, running\\] — report\\n\\n${lost}$`));
+			assert.equal(results[5], "(no output)");
+			assert.equal(results[6], "TURN-SEVEN-RESULT");
+			assert.match(results[7] ?? "", /^It failed: The agent process ended unexpectedly \(signal SIGKILL\)/);
+			assert.doesNotMatch(results[7] ?? "", /TURN-SEVEN-RESULT/);
+		} finally {
+			await session.close();
+		}
 	});
 
 	it("cannot be addressed once it has ended", async () => {

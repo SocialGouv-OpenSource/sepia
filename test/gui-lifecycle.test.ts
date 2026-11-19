@@ -70,6 +70,67 @@ it("delivers what the child wrote between its exit and the close of its output",
 	await child.stop();
 });
 
+/** A child whose error output is logged too, for the tests of what a process it leaves behind holds. */
+function leaving(onPrompt: string, records: RecordData[], logged: string[]): ThreadChild {
+	const permissions = JSON.stringify(`${REPO_ROOT}/extensions/permissions/index.ts`);
+	const code = `import { spawn } from 'node:child_process'; import { createInterface } from 'node:readline'; const write = (record) => process.stdout.write(JSON.stringify(record) + '\\n'); createInterface({ input: process.stdin }).on('line', (line) => { const request = JSON.parse(line); if (request.type === 'get_commands') write({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${permissions} } }] } }); if (request.type === 'prompt') (${onPrompt})(request.id, write, spawn); });`;
+	return new ThreadChild({ launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", code] }), cwd: REPO_ROOT, env: { PATH: process.env.PATH }, emit: (record) => records.push(record), log: (line) => logged.push(line) });
+}
+
+/** Ends a process of the test's own that may have ended by itself. */
+function killed(pid: number | undefined): void {
+	if (pid === undefined) return;
+	try { process.kill(pid, "SIGKILL"); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
+}
+
+it("ends a thread whose child exited while a process it left holds its output, with that output read to its end and the exit's status", async () => {
+	for (const held of ["stdout", "stderr"]) {
+		const records: RecordData[] = [];
+		const logged: string[] = [];
+		// The process left behind holds one output for a minute and writes on it after 2 s, past the grace; the child's last record and last line of error output have no line end.
+		const stdio = held === "stdout" ? "['ignore', 'inherit', 'ignore']" : "['ignore', 'ignore', 'inherit']";
+		const late = held === "stdout" ? `JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: 'too late' } }) + '\\n'` : "'too late\\n'";
+		const holder = `setTimeout(() => process.${held}.write(${late}), 2000); setTimeout(() => {}, 60000);`;
+		const child = leaving(`(id, write, spawn) => { const kept = spawn(process.execPath, ['-e', ${JSON.stringify(holder)}], { stdio: ${stdio}, detached: true }); kept.unref(); write({ type: 'response', id, success: true, data: kept.pid }); process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: 'last words' } })); process.stderr.write('last line', () => process.exit(3)); }`, records, logged);
+		let kept: number | undefined;
+		try {
+			await child.trust(REPO_ROOT);
+			kept = (await child.command({ type: "prompt", message: "leave a process behind" })) as number;
+			const asked = Date.now();
+			await until(() => child.exited, `the thread ends while a process holds its ${held}`);
+			await child.stop();
+			// What the process left behind writes once the thread has ended is not read.
+			await new Promise((resolve) => setTimeout(resolve, Math.max(0, asked + 2500 - Date.now())));
+			assert.deepEqual(records.flatMap((record) => (record.type === "message_end" ? [(record.message as { content: string }).content] : record.type === "child_exit" ? ["exit"] : [])), ["last words", "exit"], held);
+			assert.equal(records.find((record) => record.type === "child_exit")?.code, 3);
+			assert.deepEqual(logged, ["last line"], held);
+		} finally {
+			killed(kept);
+			await child.stop();
+		}
+	}
+});
+
+it("reads a process the child left behind for as long as it writes, the grace taken again at each chunk of either output", async () => {
+	for (const writes of ["stdout", "stderr"]) {
+		const records: RecordData[] = [];
+		const logged: string[] = [];
+		// Once the child has exited, the process it left writes every 400 ms, three times on one output and then a last record: 1.6 s, past the grace of one write alone.
+		const chunk = writes === "stdout" ? "JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: 'chunk ' + count } }) + '\\n'" : "'chunk ' + count + '\\n'";
+		const later = `let count = 0; const timer = setInterval(() => { count++; if (count < 4) process.${writes}.write(${chunk}); else { clearInterval(timer); process.stdout.write(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: 'last' } }) + '\\n'); } }, 400);`;
+		const child = leaving(`(id, write, spawn) => { spawn(process.execPath, ['-e', ${JSON.stringify(later)}], { stdio: ['ignore', 'inherit', 'inherit'], detached: true }).unref(); write({ type: 'response', id, success: true }); process.exit(5); }`, records, logged);
+		try {
+			await child.trust(REPO_ROOT);
+			await child.command({ type: "prompt", message: "write after the exit" });
+			await until(() => child.exited, "the thread ends");
+			const said = records.flatMap((record) => (record.type === "message_end" ? [(record.message as { content: string }).content] : record.type === "child_exit" ? ["exit"] : []));
+			assert.deepEqual(said, [...(writes === "stdout" ? ["chunk 1", "chunk 2", "chunk 3"] : []), "last", "exit"], writes);
+			if (writes === "stderr") assert.deepEqual(logged, ["chunk 1", "chunk 2", "chunk 3"]);
+			assert.equal(records.find((record) => record.type === "child_exit")?.code, 5);
+		} finally { await child.stop(); }
+	}
+});
+
 it("keeps both signal handlers until cleanup finishes even during startup", async () => {
 	for (const duringStart of [false, true]) {
 		const signals = new EventEmitter();

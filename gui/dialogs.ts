@@ -7,12 +7,15 @@ export const QUESTIONS = new Set(["select", "confirm", "input", "editor"]);
 /** Questions stay pending across subscribers; only the first may be answered, once. */
 export class DialogQueue {
 	private pending = new Map<string, { request: RecordData; timer?: ReturnType<typeof setTimeout> }>();
+	private closed = false;
 	private send: (response: RecordData) => void;
 	private changed: () => void;
 	constructor(send: (response: RecordData) => void, changed: () => void) { this.send = send; this.changed = changed; }
 
 	add(request: RecordData): boolean {
 		if (!QUESTIONS.has(String(request.method)) || typeof request.id !== "string") return false;
+		// Taken and not queued: nobody may be shown a question nobody can answer.
+		if (this.closed) return true;
 		if (this.pending.has(request.id)) return true;
 		const id = request.id;
 		const entry: { request: RecordData; timer?: ReturnType<typeof setTimeout> } = { request: structuredClone(request) };
@@ -50,6 +53,12 @@ export class DialogQueue {
 		this.pending.delete(id);
 		this.send(response);
 		this.changed();
+	}
+
+	/** Every question cancelled, and no later one queued: the input that would carry an answer ends. */
+	close(): void {
+		this.closed = true;
+		this.cancelAll();
 	}
 
 	cancelAll(): void {

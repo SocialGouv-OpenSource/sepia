@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { isAbsolute } from "node:path";
+import { whenOutputEnds } from "../extensions/shared/child-output.ts";
 import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/record-reader.ts";
 import { printable } from "../extensions/shared/visible.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
@@ -44,7 +45,7 @@ export class ThreadChild {
 		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }));
 		this.child.stdin.on("error", () => {});
 		// stderr can hold local configuration: it goes to the server's console, never to the page.
-		this.logErrors(options.log);
+		const flushErrors = this.logErrors(options.log);
 		// A record past MAX_RECORD is passed over with its head kept, and the thread goes on.
 		const reader = new RecordReader(
 			(complete) => {
@@ -53,17 +54,20 @@ export class ThreadChild {
 			({ head, length }) => this.passOver(head, length),
 		);
 		this.child.stdout.on("data", (chunk: Buffer) => reader.write(chunk));
-		this.child.stdout.on("end", () => reader.end());
 		this.closed = new Promise((resolve) => {
 			this.child.on("error", () => this.fail());
-			// The output is whole only at close, which comes after the exit: it ends the thread.
-			this.child.on("close", (code, signal) => { this.fail(code, signal); resolve(); });
+			// The output is whole only at close, which comes after the exit: it ends the thread,
+			// or the exit does once a process the child left behind holds the output idle.
+			whenOutputEnds(this.child, (code, signal) => { reader.end(); flushErrors(); this.fail(code, signal); resolve(); });
 		});
 	}
 
-	/** Each line of stderr as text: colours taken off, every other control spelled out, a long line cut. */
-	private logErrors(log: ((line: string) => void) | undefined): void {
-		if (!log) { this.child.stderr.resume(); return; }
+	/**
+	 * Each line of stderr as text: colours taken off, every other control spelled out, a long line
+	 * cut. Gives what logs the last line, which may have no line end, once the output is over.
+	 */
+	private logErrors(log: ((line: string) => void) | undefined): () => void {
+		if (!log) { this.child.stderr.resume(); return () => {}; }
 		const line = (text: string) => log(printable(withoutColours(text.length > MAX_LOG_LINE ? `${text.slice(0, MAX_LOG_LINE)}…` : text)));
 		const decoder = new StringDecoder("utf8");
 		let pending = "";
@@ -73,7 +77,7 @@ export class ThreadChild {
 			while ((end = pending.indexOf("\n")) !== -1) { line(pending.slice(0, end)); pending = pending.slice(end + 1); }
 			if (pending.length > MAX_LOG_LINE) { line(pending); pending = ""; }
 		});
-		this.child.stderr.on("end", () => { pending += decoder.end(); if (pending) line(pending); pending = ""; });
+		return () => { pending += decoder.end(); if (pending) line(pending); pending = ""; };
 	}
 
 	private fail(code: number | null = null, signal: NodeJS.Signals | null = null): void {
@@ -176,11 +180,12 @@ export class ThreadChild {
 		return this.request(command);
 	}
 
-	/** End stdin, then terminate, then kill; close observes the reaped child and its pipes. */
+	/** End stdin, then terminate, then kill; the thread ends when the child's output is over (`whenOutputEnds`). */
 	stop(): Promise<void> {
 		if (this.stopping) return this.stopping;
 		this.ready = false;
-		this.dialogs.cancelAll();
+		// The input ends here: a question the child writes from now on could not be answered.
+		this.dialogs.close();
 		this.child.stdin.end();
 		this.stopping = (async () => {
 			const terminate = setTimeout(() => this.child.kill("SIGTERM"), 300);

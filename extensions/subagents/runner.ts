@@ -13,6 +13,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { Message } from "@earendil-works/pi-ai";
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from "@earendil-works/pi-coding-agent";
 import { readJsonFile } from "../permissions/json-file.ts";
+import { whenOutputEnds } from "../shared/child-output.ts";
 import { leadingFields, MAX_RECORD, RecordReader, type SkippedRecord } from "../shared/record-reader.ts";
 
 export interface AgentExit {
@@ -35,14 +36,17 @@ export interface AgentProcessOptions {
 	onMessage(message: Message): void;
 	/** A dialog the child wants answered. Resolve with undefined for requests that need no answer. */
 	onUiRequest(request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined>;
+	/** The child started its agent loop: once at the start of a run, and again each time pi continues the run. */
+	onTurnStart?(): void;
 	/** The child finished its run and will not continue by itself. */
 	onSettled(): void;
 	onExit(exit: AgentExit): void;
 }
 
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+/** The methods of pi's UI requests that wait for an answer. */
+export const DIALOG_METHODS: ReadonlySet<string> = new Set(["select", "confirm", "input", "editor"]);
 /** The kinds of record `handleLine` interprets: one of them passed over is reported. */
-export const READ_RECORDS: ReadonlySet<string> = new Set(["response", "extension_ui_request", "message_end", "agent_settled"]);
+export const READ_RECORDS: ReadonlySet<string> = new Set(["response", "extension_ui_request", "agent_start", "message_end", "agent_settled"]);
 /** What is kept of a child's error output: its caller shows the last 2000 characters. */
 const STDERR_TAIL = 2000;
 
@@ -252,6 +256,8 @@ export class AgentProcess {
 	private requestCount = 0;
 	private readonly pending = new Map<string, PendingRequest>();
 	private exit: AgentExit | undefined;
+	/** Set once this process ended the child's input: no answer reaches the child after it. */
+	private inputEnded = false;
 	private readonly exitWaiters: (() => void)[] = [];
 	private readonly stderrDecoder = new StringDecoder("utf8");
 	stderr = "";
@@ -293,7 +299,8 @@ export class AgentProcess {
 			const missing = (error as NodeJS.ErrnoException).code === "ENOENT" && !path.isAbsolute(invocation.command);
 			this.finish({ code: null, signal: null, error: missing ? new Error(`"${invocation.command}" was not found on PATH (${this.options.env?.PATH ?? process.env.PATH ?? ""})`) : error });
 		});
-		child.on("close", (code, signal) => {
+		// The output is whole only at close; a process the agent left behind may hold it open.
+		whenOutputEnds(child, (code, signal) => {
 			reader.end();
 			this.appendStderr(this.stderrDecoder.end());
 			this.finish({ code, signal });
@@ -344,6 +351,8 @@ export class AgentProcess {
 			return;
 		}
 		if (record.type === "extension_ui_request") {
+			// A question the child asks once its input has ended could not be answered: it is put to nobody.
+			if (this.inputEnded && DIALOG_METHODS.has(String(record.method))) return;
 			void this.answerUiRequest(record as unknown as RpcExtensionUIRequest);
 			return;
 		}
@@ -354,6 +363,7 @@ export class AgentProcess {
 			}
 			return;
 		}
+		if (record.type === "agent_start") this.options.onTurnStart?.();
 		if (record.type === "agent_settled") this.options.onSettled();
 	}
 
@@ -426,6 +436,7 @@ export class AgentProcess {
 	/** Orderly shutdown: close stdin, then SIGTERM, then SIGKILL, waiting `graceMs` at each step. */
 	async stop(graceMs = 5000): Promise<void> {
 		if (this.exited || !this.process) return;
+		this.inputEnded = true;
 		this.process.stdin?.end();
 		if (await this.waitForExit(graceMs)) return;
 		this.process.kill("SIGTERM");

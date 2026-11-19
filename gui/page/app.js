@@ -87,11 +87,11 @@ function event(record) {
 		if (record.active) event(record.active);
 		dialogs(record.dialogs); enabled(!record.exited); $("end").disabled = false;
 		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
-		if (record.exited) putText($("connection"), childExitText(record.code));
+		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		return;
 	}
 	if (record.type === "dialogs") { dialogs(record.dialogs); void list().catch(error); return; }
-	if (record.type === "child_exit") { enabled(false); $("end").disabled = false; putText($("connection"), childExitText(record.code)); return; }
+	if (record.type === "child_exit") { enabled(false); $("end").disabled = false; putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "message_end") { $("active").replaceChildren(); drawMessage(record.message); }
 	if (record.type === "record_skipped") drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
 	if (record.type === "message_update" || record.type === "message_start") { $("active").replaceChildren(); drawMessage(record.message, $("active")); }

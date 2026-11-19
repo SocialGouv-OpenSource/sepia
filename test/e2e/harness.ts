@@ -29,6 +29,8 @@ export interface ScriptStep {
 	tool?: string;
 	args?: Record<string, unknown>;
 	calls?: { tool: string; args?: Record<string, unknown> }[];
+	/** Answer with an error of the model's, with this message: a turn that ends on an error. */
+	error?: string;
 }
 
 export interface SandboxOptions {
@@ -114,6 +116,8 @@ export interface ToolResult {
 	toolName: string;
 	isError: boolean;
 	text: string;
+	/** What the tool gave programmatic callers (`structuredContent` of pi's `tool_execution_end`). */
+	structured?: unknown;
 }
 
 export interface Transcript {
@@ -148,6 +152,7 @@ export class Session {
 	/** `saved` keeps the session in a file under the sandbox agent directory, so that a later process can continue it. */
 	constructor(sandbox: Sandbox, answer: DialogAnswer, extraArgs: string[] = [], options: { saved?: boolean } = {}) {
 		const pi = piStart(["--mode", "rpc", ...(options.saved ? [] : ["--no-session"]), "--model", "fake/main", ...extraArgs]);
+		const structured = new Map<string, unknown>();
 		this.process = new AgentProcess({
 			command: pi.program,
 			cwd: sandbox.project,
@@ -155,11 +160,13 @@ export class Session {
 			args: pi.args,
 			onMessage: () => {},
 			onRecord: (record) => {
+				// pi gives a tool's structured content with the end of its execution, before its result message.
+				if (record.type === "tool_execution_end") structured.set(String(record.toolCallId), (record.result as { structuredContent?: unknown } | undefined)?.structuredContent);
 				if (record.type !== "message_end") return;
-				const message = record.message as { role: string; content: unknown; toolName?: string; isError?: boolean };
+				const message = record.message as { role: string; content: unknown; toolName?: string; toolCallId?: string; isError?: boolean };
 				if (message.role === "assistant") this.transcript.assistantTexts.push(textOf(message.content));
 				else if (message.role === "toolResult") {
-					this.transcript.toolResults.push({ toolName: String(message.toolName), isError: message.isError === true, text: textOf(message.content) });
+					this.transcript.toolResults.push({ toolName: String(message.toolName), isError: message.isError === true, text: textOf(message.content), structured: structured.get(String(message.toolCallId)) });
 				} else if (message.role === "custom") this.transcript.customMessages.push(textOf(message.content));
 			},
 			onUiRequest: async (request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> => {

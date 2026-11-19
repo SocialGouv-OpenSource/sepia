@@ -38,11 +38,14 @@ interface ScriptStep {
 	tool?: string;
 	args?: JsonObject;
 	calls?: ScriptCall[];
+	/** Answer with an error of the model's, with this message. */
+	error?: string;
 }
 
 type Response = AssistantMessage | ((context: TranscriptContext) => AssistantMessage);
 
 function toMessage(step: ScriptStep): Response {
+	if (step.error !== undefined) return fauxAssistantMessage("", { stopReason: "error", errorMessage: step.error });
 	if (step.echo !== undefined) return (context) => fauxAssistantMessage(`${step.echo}${lastUserText(context)}`);
 	if (step.echoResult !== undefined) return (context) => fauxAssistantMessage(`${step.echoResult}${lastToolResult(context)}`);
 	if (step.echoSystem !== undefined) return (context) => fauxAssistantMessage(`${step.echoSystem}${systemPrompt(context)}`);

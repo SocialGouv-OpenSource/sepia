@@ -2,11 +2,12 @@
 // disk for node and, from /text.js, the URL the server serves that file at, types stripped.
 import { editable, printable } from "../../extensions/shared/visible.ts";
 
-/** The page receives a numeric status and a fixed explanation, never diagnostic output. */
-export function childExitText(code) {
+/** The page receives a numeric status or the name of a signal, and a fixed explanation, never diagnostic output. */
+export function childExitText(code, signal) {
 	// pi ends with 127 when the package it runs changed since it was verified: a restart is refused too.
 	if (code === 127) return "Le processus de ce fil est terminé (code 127) : le paquet qu’il exécutait a changé depuis sa vérification. Ses questions ne sont plus utilisables et il ne redémarre pas ; le terminal du serveur en donne la raison.";
-	return Number.isInteger(code) ? `Le processus de ce fil est terminé (code ${code}).` : "Le processus de ce fil est terminé.";
+	if (Number.isInteger(code)) return `Le processus de ce fil est terminé (code ${code}).`;
+	return typeof signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(signal) ? `Le processus de ce fil est terminé (signal ${signal}).` : "Le processus de ce fil est terminé.";
 }
 
 /** All content from pi is plain text: every character printable() spells out is spelled out here too. */

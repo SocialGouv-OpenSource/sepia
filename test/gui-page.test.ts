@@ -117,6 +117,13 @@ describe("GUI page behavior", () => {
 			assert.equal(p.element("end").disabled, false);
 		}
 	});
+	it("names the signal that ended a thread, on its end and on reconnection", () => {
+		for (const type of ["child_exit", "snapshot"]) {
+			const p = page();
+			p.event({ type, exited: true, code: null, signal: "SIGKILL", dialogs: [], events: [], permissionCommand: "permissions" });
+			assert.equal(p.element("connection").textContent, "Le processus de ce fil est terminé (signal SIGKILL).", type);
+		}
+	});
 	it("draws a tool call in a block of its own, marked as a command, and prose in blocks of their own", () => {
 		const p = page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je lance" }, { type: "toolCall", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);
