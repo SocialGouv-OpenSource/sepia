@@ -10,6 +10,7 @@
  * the tests finds a decoy for the name `pi` first on its PATH (scripts/scratch.mjs), and
  * fails when the decoy was started.
  */
+import { spawnSync } from "node:child_process";
 import { accessSync, constants, type Stats, statSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,6 +71,33 @@ export function piUnderTest(env: NodeJS.ProcessEnv = process.env): string {
 
 /** The launcher the tests and the scripts of this process start. */
 const LAUNCHER = piUnderTest();
+
+/** The folder of a store that holds the package: `storePackage` of carrier/environment.go. */
+export const STORE_PACKAGE = "pkg";
+
+/**
+ * The root of the package a pi started by `launcher` with `env` loads: what a test that proves
+ * which package a pi loaded proves it against. A launcher that does not carry the package loads
+ * the one a test hands it, and a test hands it this checkout. One that carries it hands pi the
+ * package of its store, and the store is the one of the data root `env` gives: the launcher
+ * names it itself (`self path`). A launcher that does not name one absolute path is an error,
+ * never a reason to take the checkout in its place.
+ */
+export function packageRunBy(launcher: string, carriesThePackage: boolean, env: NodeJS.ProcessEnv): string {
+	if (!carriesThePackage) return PACKAGE_ROOT;
+	const asked = spawnSync(launcher, ["self", "path"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 30_000, killSignal: "SIGKILL" });
+	const [store, ...rest] = (asked.stdout ?? "").split("\n");
+	if (asked.status !== 0 || rest.some((line) => line !== "") || !path.isAbsolute(store)) {
+		const said = `${asked.stdout ?? ""}${asked.stderr ?? ""}${asked.error ? String(asked.error) : ""}`;
+		throw new Error(`${JSON.stringify(launcher)} self path ended with status ${asked.status} and named no store of one absolute path: ${JSON.stringify(said)}`);
+	}
+	return path.join(store, STORE_PACKAGE);
+}
+
+/** The root of the package the pi under test loads when it is started with `env`. */
+export function packageUnderTest(env: NodeJS.ProcessEnv): string {
+	return packageRunBy(LAUNCHER, LAUNCHER_CARRIES_THE_PACKAGE, env);
+}
 
 /** Words as one line of a shell: each in single quotes. */
 export function shellLine(words: readonly string[]): string {

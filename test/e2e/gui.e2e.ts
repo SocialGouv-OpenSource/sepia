@@ -7,26 +7,47 @@ import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
-import { createSandbox, type SandboxOptions } from "./harness.ts";
-import { PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
+import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
+import { LAUNCHER_CARRIES_THE_PACKAGE, packageUnderTest, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
 const FAKE_PROVIDER = path.join(REPO_ROOT, "test/fixtures/fake-provider.ts");
 
-/** `extraArgs` is given the folder of the sandbox, where a test may write an extension of its own. */
-async function fixture(options: SandboxOptions, extraArgs: (root: string) => string[] = () => []) {
-	const sandbox = createSandbox(options);
-	const extra = extraArgs(path.dirname(sandbox.project));
-	// Every child here has an explicit environment, a throwaway home and the scripted model.
+/**
+ * Why a child that does not load this package cannot be made: the launcher of the pi under test
+ * brings the package itself, whatever the arguments it is given.
+ */
+const BROUGHT_BY_THE_LAUNCHER = LAUNCHER_CARRIES_THE_PACKAGE
+	? "the launcher of the pi under test brings the package itself: no child it starts is one without this package"
+	: false;
+
+/**
+ * The whole environment of a child: the folder of the sandbox for a throwaway home, and the
+ * scripted model. A launcher that carries the package keeps its store under the data root the
+ * run gives, not one more in each home.
+ */
+function childEnvironment(sandbox: Sandbox): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
 		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir,
 		PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
 	};
+	if (process.env.XDG_DATA_HOME !== undefined) env.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
+	return env;
+}
+
+/** A flag of no pi and of no extension. */
+const UNKNOWN_FLAG = "--registered-by-no-extension";
+
+/** `extraArgs` is given the folder of the sandbox, where a test may write an extension of its own. */
+async function fixture(options: SandboxOptions, extraArgs: (root: string) => string[] = () => []) {
+	const sandbox = createSandbox(options);
+	const extra = extraArgs(path.dirname(sandbox.project));
+	const env = childEnvironment(sandbox);
 	const pids = path.join(path.dirname(sandbox.project), "pids.jsonl");
 	const probe = path.join(path.dirname(sandbox.project), "observe.ts");
 	// Written when pi loads it, before pi validates its flags: a pi that ends at its start is counted too.
 	writeFileSync(probe, `import { appendFileSync } from 'node:fs';\nexport default function() { appendFileSync(${JSON.stringify(pids)}, JSON.stringify(process.pid)+'\\n'); }\n`);
-	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: PACKAGE_ROOT, launch: (args) => {
+	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => {
 		const pi = piStart([...args, "--model", "fake/main", "-e", probe, ...extra]);
 		return { program: pi.program, args: pi.args };
 	} });
@@ -190,7 +211,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		} finally { await f.gui.close(); }
 	});
 
-	it("never exposes or prompts a child that does not load this package", async () => {
+	it("never exposes or prompts a child that does not load this package", { skip: BROUGHT_BY_THE_LAUNCHER }, async () => {
 		// A pi without the package, with an extension of its own that registers a `permissions`
 		// command: it comes up and answers.
 		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, (root) => {
@@ -210,15 +231,15 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 
 	it("reports a child that ends before its proof as one that did not load this package", async (t) => {
 		const logged = t.mock.method(console, "error", () => {});
-		// `--permission-mode` is a flag of this package, handed here by the test's own launcher: a pi
-		// without the package refuses it ("Unknown option") and ends at its start.
-		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, () => ["--no-extensions", "-e", FAKE_PROVIDER, "--permission-mode", "default"]);
+		// A flag that no pi and no extension registers, handed here by the test's own launcher: pi
+		// refuses it ("Unknown option") and ends at its start, whatever it loaded.
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, () => [UNKNOWN_FLAG]);
 		try {
 			const response = await f.api("new");
 			assert.equal(response.status, 502, await response.clone().text());
 			assert.deepEqual(await response.json(), { error: "Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet." });
 			// What pi said of it went to the server's console, under the thread, and not to the page.
-			assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["[Fil 1] Error: Unknown option: --permission-mode"]]);
+			assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [[`[Fil 1] Error: Unknown option: ${UNKNOWN_FLAG}`]]);
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
 			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
 			await reaped(f.pids);
@@ -230,16 +251,14 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 it("runs the GUI child protocol with real package permission dialogs over pipes", { timeout: 120_000 }, async () => {
 	const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "touch allowed.txt" } }, { tool: "bash", args: { command: "touch refused.txt" } }, { text: "Réponse complète" }] } });
 	const records: RecordData[] = [];
-	const child = new ThreadChild({ cwd: sandbox.project, env: {
-		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
-		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir, PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
-	}, launch: (args) => { const start = piStart([...args, "--model", "fake/main"]); return { program: start.program, args: start.args }; }, emit: (record) => records.push(record) });
+	const env = childEnvironment(sandbox);
+	const child = new ThreadChild({ cwd: sandbox.project, env, launch: (args) => { const start = piStart([...args, "--model", "fake/main"]); return { program: start.program, args: start.args }; }, emit: (record) => records.push(record) });
 	async function until(check: () => boolean) {
 		const deadline = Date.now() + 60_000;
 		while (!check()) { if (child.exited || Date.now() > deadline) throw new Error("GUI child does not produce the expected event"); await setTimeout(20); }
 	}
 	try {
-		await child.trust(PACKAGE_ROOT); await child.command({ type: "prompt", message: "go" });
+		await child.trust(packageUnderTest(env)); await child.command({ type: "prompt", message: "go" });
 		await until(() => child.dialogs.replay().length > 0);
 		const first = child.dialogs.replay()[0]; assert.match(String(first.title), /allowed.txt/);
 		child.dialogs.answer({ type: "extension_ui_response", id: first.id, value: "Autoriser une fois" });

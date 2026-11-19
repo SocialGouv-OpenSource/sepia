@@ -9406,6 +9406,76 @@
 		]
 	},
 	{
+		"name": "the package of a launcher that does not carry it is asked of the launcher",
+		"file": "test/pi-under-test.ts",
+		"find": "\tif (!carriesThePackage) return PACKAGE_ROOT;\n",
+		"replace": "",
+		"expect": "is this checkout for a launcher that does not carry the package, which is not asked",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the store of the pi under test is asked under the environment of the tests' own process",
+		"file": "test/pi-under-test.ts",
+		"find": "spawnSync(launcher, [\"self\", \"path\"], { env, encoding",
+		"replace": "spawnSync(launcher, [\"self\", \"path\"], { env: process.env, encoding",
+		"expect": "for the data root of the environment it is started with",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the package of a launcher that carries it is taken for its store",
+		"file": "test/pi-under-test.ts",
+		"find": "\treturn path.join(store, STORE_PACKAGE);",
+		"replace": "\treturn store;",
+		"expect": "for the data root of the environment it is started with",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a launcher that fails is taken at its word for the store of the pi under test",
+		"file": "test/pi-under-test.ts",
+		"find": "asked.status !== 0 || rest.some",
+		"replace": "rest.some",
+		"expect": "is never taken from a launcher that fails or names no store of one absolute path",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a launcher that names two stores is taken for the first",
+		"file": "test/pi-under-test.ts",
+		"find": " || rest.some((line) => line !== \"\") || ",
+		"replace": " || ",
+		"expect": "is never taken from a launcher that fails or names no store of one absolute path",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "a relative path is taken for the store of the pi under test",
+		"file": "test/pi-under-test.ts",
+		"find": " || !path.isAbsolute(store)) {",
+		"replace": ") {",
+		"expect": "is never taken from a launcher that fails or names no store of one absolute path",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
+		"name": "the package of a store is another folder than the one the carrier hands pi",
+		"file": "test/pi-under-test.ts",
+		"find": "export const STORE_PACKAGE = \"pkg\";",
+		"replace": "export const STORE_PACKAGE = \"package\";",
+		"expect": "is under the folder of the store the carrier hands pi as its package",
+		"tests": [
+			"test/pi-under-test.test.ts"
+		]
+	},
+	{
 		"name": "a session of the suite is started by the pi the runner chooses when it is given none",
 		"file": "test/e2e/harness.ts",
 		"find": "\t\t\tcommand: pi.program,\n",

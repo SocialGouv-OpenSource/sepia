@@ -6,12 +6,12 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { searchProgram } from "./fixtures/pi-package.ts";
-import { PINNED_PI_OUT_OF_REACH, piStart, piUnderTest, REPO_ROOT, shellLine } from "./pi-under-test.ts";
+import { PACKAGE_ROOT, packageRunBy, PINNED_PI_OUT_OF_REACH, piStart, piUnderTest, REPO_ROOT, shellLine, STORE_PACKAGE } from "./pi-under-test.ts";
 
 /** The launcher of this repository, found by this file itself: the definition hands it to no one. */
 const REPO_PI = path.join(realpathSync(new URL("..", import.meta.url).pathname), "bin", "pi");
@@ -378,6 +378,54 @@ describe("the pi under test", () => {
 		const named = launcher("it's a 'launcher' $HOME *");
 		const run = spawnSync("sh", ["-c", `${shellLine([named, "a b", "c'd"])} last`], { encoding: "utf8", cwd: place });
 		assert.equal(`${run.status}: ${run.stdout}${run.stderr}`, "0: a b\nc'd\nlast\n");
+	});
+});
+
+describe("the package the pi under test loads", () => {
+	const place = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-package-")));
+	/** A launcher of a test's own: a shell script that writes the words it is given to a file, then runs `body`. */
+	const launcher = (name: string, body: string): { file: string; asked: string } => {
+		const file = path.join(place, name);
+		const asked = path.join(place, `${name}.asked`);
+		writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${asked}'\n${body}`);
+		chmodSync(file, 0o755);
+		return { file, asked };
+	};
+	/** What a carrier answers to `self path`: the store under the data root of its environment, and on its error output whether it is extracted. */
+	const ANSWERS_AS_A_CARRIER = `[ "$*" = "self path" ] || exit 9\nprintf '%s/pi-claw/store/%s\\n' "$XDG_DATA_HOME" 0123abc\necho extracted >&2\n`;
+
+	it("is this checkout for a launcher that does not carry the package, which is not asked", () => {
+		const { file, asked } = launcher("plain", ANSWERS_AS_A_CARRIER);
+		assert.equal(packageRunBy(file, false, { XDG_DATA_HOME: "/data" }), PACKAGE_ROOT);
+		assert.equal(existsSync(asked), false);
+	});
+
+	it("is the package folder of the store a launcher that carries the package names, for the data root of the environment it is started with", () => {
+		const { file, asked } = launcher("carrier", ANSWERS_AS_A_CARRIER);
+		for (const data of ["/data one", "/data two"]) {
+			assert.equal(packageRunBy(file, true, { XDG_DATA_HOME: data }), `${data}/pi-claw/store/0123abc/pkg`);
+		}
+		assert.equal(readFileSync(asked, "utf8"), "self path\nself path\n");
+	});
+
+	it("is never taken from a launcher that fails or names no store of one absolute path, and never the checkout in its place", () => {
+		const cases: [string, string][] = [
+			[launcher("fails", `printf '%s\\n' /data/pi-claw/store/x\nexit 1\n`).file, "a launcher that fails"],
+			[launcher("silent", "exit 0\n").file, "a launcher that names nothing"],
+			[launcher("relative", `printf '%s\\n' data/pi-claw/store/x\n`).file, "a relative path"],
+			[launcher("two", `printf '%s\\n' /data/pi-claw/store/x /data/pi-claw/store/y\n`).file, "two paths"],
+			[path.join(place, "no such launcher"), "a launcher that is not there"],
+		];
+		for (const [file, what] of cases) {
+			assert.throws(() => packageRunBy(file, true, { XDG_DATA_HOME: "/data" }), /self path ended with status (?:\d+|null) and named no store of one absolute path/, what);
+		}
+	});
+
+	it("is under the folder of the store the carrier hands pi as its package", () => {
+		const source = readFileSync(path.join(REPO_ROOT, "carrier", "environment.go"), "utf8");
+		const named = /^func storePackage\(store string\) string\s*\{\s*return filepath\.Join\(store, "([^"]*)"\)\s*\}$/m.exec(source);
+		assert.ok(named, "storePackage of carrier/environment.go is not read as it should be");
+		assert.equal(STORE_PACKAGE, named[1]);
 	});
 });
 

@@ -64,4 +64,7 @@ task test
 
 The e2e suite uses the existing sandbox harness and scripted provider, an explicit child
 environment and a temporary home. Its HTTP tests require loopback listeners and child pipes
-permitted by the execution environment; a denied syscall is a failure, never a skipped test.
+permitted by the execution environment; a denied syscall is a failure, never a skipped test. Through a launcher that carries the package (the standalone binary), the children use the
+run's data root (`XDG_DATA_HOME`), the proof is held against the package that launcher loads
+(`packageUnderTest` of `test/pi-under-test.ts`), and the session of a child without this package
+is skipped: such a launcher brings the package to every child it starts.
