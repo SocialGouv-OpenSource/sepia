@@ -24,23 +24,104 @@ class Element {
 	replaceChildren(...children: Element[]) { this.text = ""; this.children = children; }
 	setAttribute(name: string, value: string) { this.attributes.set(name, value); }
 }
-function page() {
+/** What the page asked of the server, and what the history of its tab was told, in order. */
+type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[] };
+/** `answer` is the server, by the URL a request goes to. */
+function page(hash = "", answer?: (url: string) => { status: number; body: unknown }) {
 	const elements = new Map<string, Element>();
+	const seen: Seen[] = [];
+	const listeners = new Map<string, () => void>();
+	const location = { hash, pathname: "/" };
 	const context = createContext({
+		addEventListener(name: string, listener: () => void) { listeners.set(name, listener); },
 		document: { getElementById(id: string) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); }, createElement() { return new Element(); } },
-		location: { hash: "" }, ...text,
-		fetch() { throw new Error("No request is needed to render a snapshot"); },
+		location, ...text,
+		history: { replaceState(...args: unknown[]) { seen.push({ replaceState: args }); } },
+		async fetch(url: string, init: { headers: Record<string, string>; body: string }) {
+			if (!answer) throw new Error("No request is needed to render a snapshot");
+			seen.push({ fetch: { url, headers: init.headers, body: JSON.parse(init.body) } });
+			const { status, body } = answer(url);
+			return { ok: status === 200, status, json: async () => body };
+		},
 	});
 	const script = readFileSync(new URL("../gui/page/app.js", import.meta.url), "utf8").replace(/^import .*;\n/, "");
 	runInContext(script, context);
 	return {
+		seen,
+		/** The address of the tab gets another fragment, as when an address is opened in it. */
+		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
 		element: (id: string) => elements.get(id)!,
 		snapshot(dialogs: unknown[] = [], events: unknown[] = []) { context.packet = { type: "snapshot", dialogs, events, permissionCommand: "permissions", exited: false }; runInContext("event(packet)", context); },
 		event(value: unknown) { context.packet = value; runInContext("event(packet)", context); },
 	};
 }
 
+/** Until the page has taken every step it takes by itself. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+const NO_KEY = /^Cette page n’a pas de clé : une page rechargée la perd\. Ouvrez la dernière adresse à usage unique/;
+
+describe("GUI page and its key", () => {
+	it("takes the one-time code out of its tab's URL, trades it for the key, and sends the key alone", async () => {
+		const p = page("#one-time-code", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: { threads: [] } });
+		await settled();
+		// The URL of the tab loses its code before any request. (Objects of the page's realm, read as data.)
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
+			{ replaceState: [null, "", "/"] },
+			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
+			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Pi-Claw-Key": "the-key" }, body: {} } },
+		]);
+		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
+		assert.equal(p.element("new").disabled, false);
+	});
+	it("says that a page opened without a code, a reloaded one, has no key, and asks nothing", async () => {
+		const p = page("", () => { throw new Error("a page without a key asks nothing"); });
+		await settled();
+		assert.deepEqual(p.seen, []);
+		assert.match(p.element("connection").textContent, NO_KEY);
+		assert.equal(p.element("new").disabled, true);
+	});
+	it("takes the code of an address opened in its own tab, which changes the fragment alone", async () => {
+		const p = page("", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: { threads: [] } });
+		await settled();
+		assert.match(p.element("connection").textContent, NO_KEY);
+		p.open("#next-code");
+		await settled();
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
+			{ replaceState: [null, "", "/"] },
+			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
+			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Pi-Claw-Key": "the-key" }, body: {} } },
+		]);
+		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
+		// A page that has its key spends another code as well, and stays as it is.
+		p.open("#third-code");
+		await settled();
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(3))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+	});
+	it("says that an address that has served opens nothing", async () => {
+		const p = page("#spent", () => ({ status: 403, body: { error: "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée." } }));
+		await settled();
+		assert.equal(p.seen.filter((step) => step.fetch).length, 1);
+		assert.match(p.element("error").textContent, /^Cette adresse a déjà servi/);
+		assert.match(p.element("connection").textContent, NO_KEY);
+		assert.equal(p.element("new").disabled, true);
+	});
+});
+
 describe("GUI page behavior", () => {
+	it("draws a tool call in a block of its own, marked as a command, and prose in blocks of their own", () => {
+		const p = page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je lance" }, { type: "toolCall", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);
+		const blocks = p.element("messages").children[0].children.slice(1);
+		assert.deepEqual(blocks.map((block) => [block.className, block.textContent]), [["", "je lance"], ["call", 'bash\n{\n  "command": "echo a > b"\n}'], ["", "pourquoi"]]);
+	});
+	it("says what a record too long for it was, and that a question too long was refused", () => {
+		const p = page();
+		p.snapshot([], [{ type: "record_skipped", recordType: "message_end", length: 4194305 }, { type: "record_skipped", recordType: "extension_ui_request", length: 5000000, refused: true }]);
+		assert.deepEqual(p.element("messages").children.map((child) => child.textContent), [
+			"InformationPi a écrit un enregistrement trop long pour cette page (4194305 caractères) : il n’est pas affiché.",
+			"InformationPi a posé une question trop longue pour cette page (5000000 caractères) : elle a été refusée.",
+		]);
+	});
 	it("renders conversation, dialogs and extension UI as inert text", () => {
 		const p = page(); const dangerous = '<img src="https://evil"><script>bad()</script>\x1b[2J\u202e';
 		p.snapshot([{ id: "q", method: "select", title: dangerous, options: [dangerous] }], [

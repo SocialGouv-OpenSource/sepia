@@ -16,13 +16,14 @@ export function withoutColours(value) { return String(value ?? "").replace(COLOU
 
 export function putText(element, value) { element.textContent = visibleText(value); return element; }
 
-export function messageText(message) {
-	if (!message) return "";
-	if (typeof message.content === "string") return message.content;
+/** A message as the blocks the page draws, each a text; a tool call is marked: what it holds is a command, drawn in the order of its text. */
+export function messageBlocks(message) {
+	if (!message) return [];
+	if (typeof message.content === "string") return [{ text: message.content }];
 	return (message.content ?? []).map((block) => {
-		if (block.type === "text") return block.text;
-		if (block.type === "thinking") return block.thinking;
-		if (block.type === "toolCall") return `${block.name}\n${JSON.stringify(block.arguments, null, 2)}`;
-		return "[Contenu non textuel]";
-	}).join("\n");
+		if (block.type === "text") return { text: block.text };
+		if (block.type === "thinking") return { text: block.thinking };
+		if (block.type === "toolCall") return { text: `${block.name}\n${JSON.stringify(block.arguments, null, 2)}`, call: true };
+		return { text: "[Contenu non textuel]" };
+	});
 }

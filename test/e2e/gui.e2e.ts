@@ -195,6 +195,28 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		} finally { await f.gui.close(); }
 	});
 
+	it("keeps a thread whose run ends with a record longer than a thread reads", async (t) => {
+		const logged = t.mock.method(console, "error", () => {});
+		// pi's agent_end carries every message of the run: 90 outputs of 60 000 bytes go past what a thread reads.
+		const calls = Array.from({ length: 90 }, () => ({ tool: "bash", args: { command: "yes abcdefghij | head -c 60000" } }));
+		const f = await fixture({ permissions: { defaultMode: "bypass" }, script: { lead: [...calls, { text: "run complete" }, { echo: "second: " }] } });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "go" });
+				await stream.until((record) => record.type === "agent_settled" || record.type === "child_exit");
+				assert.equal(stream.records.filter((record) => record.type === "tool_execution_end").length, 90);
+				assert.deepEqual(stream.records.filter((record) => ["agent_end", "child_exit", "record_skipped"].includes(String(record.type))), []);
+				// It is said on the server's console, under the thread; the page is told of nothing it would show.
+				assert.ok(logged.mock.calls.some((call) => /^\[Fil 1\] Pi a écrit un enregistrement de \d+ caractères \(agent_end\)/.test(String(call.arguments[0]))), JSON.stringify(logged.mock.calls.map((call) => String(call.arguments[0]).slice(0, 200))));
+				const from = stream.records.length;
+				await f.command(thread, { type: "prompt", message: "encore" });
+				await stream.until((record) => record.type === "message_end" && JSON.stringify(record.message).includes("second: encore"), from);
+				assert.deepEqual((await (await f.api("threads")).json() as { threads: RecordData[] }).threads.map((entry) => entry.exited), [false]);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
 	it("rejects unauthenticated HTTP, forged Origin and Host, RPC bash and unknown commands", async () => {
 		const f = await fixture({ script: { lead: [{ text: "done" }] } });
 		try {

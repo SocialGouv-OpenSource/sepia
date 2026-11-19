@@ -1114,6 +1114,10 @@ describe("what \"always allow\" offers", () => {
 	it("is nothing when the rule would carry a control character into the dialog", () => {
 		assert.equal(offered("touch a.txt \u001b[2K\r\u001b[1A"), undefined);
 		assert.equal(offered("touch a.txt\ntouch b.txt"), undefined);
+		// A rule saved with a character that does not show as itself reads as another line in a
+		// file, and a page draws `tee \u061c>\u061c notes.txt` as `tee < notes.txt`.
+		for (const command of ["tee \u061c>\u061c notes.txt", "rm a\ufe0f.txt", "rm a\u{e0041}.txt", "rm a\u2060.txt"]) assert.equal(offered(command), undefined, JSON.stringify(command));
+		assert.equal(offered("rm caf\u00e9.txt"), "bash(rm caf\u00e9.txt)");
 	});
 
 	it("offers the file itself, not the folder, at the root and in the home directory", () => {

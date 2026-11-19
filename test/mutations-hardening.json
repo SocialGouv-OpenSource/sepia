@@ -30,14 +30,14 @@
 	{
 		"name": "always-allow saves a line with glob characters",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\treturn /[*?]/.test(command) || CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
-		"replace": "\treturn CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
+		"find": "\treturn /[*?]/.test(command) || !showsAsItself(command) ? undefined : `bash(${command.trim()})`;",
+		"replace": "\treturn !showsAsItself(command) ? undefined : `bash(${command.trim()})`;",
 		"expect": "is nothing when the line contains a glob character"
 	},
 	{
 		"name": "always-allow saves a line with a control character",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\treturn /[*?]/.test(command) || CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;",
+		"find": "\treturn /[*?]/.test(command) || !showsAsItself(command) ? undefined : `bash(${command.trim()})`;",
 		"replace": "\treturn /[*?]/.test(command) ? undefined : `bash(${command.trim()})`;",
 		"expect": "is nothing when the rule would carry a control character"
 	},
@@ -345,8 +345,8 @@
 	{
 		"name": "escape sequences reach the terminal",
 		"file": "extensions/shared/visible.ts",
-		"find": "\treturn text.replace(UNPRINTABLE, (char) => {",
-		"replace": "\treturn text.replace(/(?!)/g, (char) => {",
+		"find": "\treturn text.replace(EACH_NOT_SHOWN, (char) => (char === \"\\n\" ? char : spelledOut(char)));",
+		"replace": "\treturn text.replace(/(?!)/g, (char) => (char === \"\\n\" ? char : spelledOut(char)));",
 		"expect": "spells out escape sequences and other control characters"
 	},
 	{
@@ -2986,7 +2986,7 @@
 	{
 		"name": "a tab of a text to edit is spelled out",
 		"file": "extensions/shared/visible.ts",
-		"find": "return text.replace(UNPRINTABLE, (char) => (char === \"\\t\" ? char : printable(char)));",
+		"find": "return text.replace(EACH_NOT_SHOWN, (char) => (char === \"\\n\" || char === \"\\t\" ? char : spelledOut(char)));",
 		"replace": "return printable(text);",
 		"expect": "comes back as it was but for what would act on the screen"
 	},

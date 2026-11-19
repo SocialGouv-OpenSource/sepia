@@ -21,6 +21,8 @@ pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow
 #question { margin: 22px 0; padding: 20px; border: 2px solid #dab978; border-radius: 10px; background: #29291f; }
 #question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
 #question .actions { margin-top: 16px; display: grid; }
+/* A command is drawn in the order of its text, where a question asks about it, in the rules it offers and in a tool call: the bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. */
+#question *, pre.call { unicode-bidi: bidi-override; direction: ltr; }
 textarea, input { width: 100%; background: #111820; color: inherit; border: 1px solid #65798b; border-radius: 7px; font: inherit; padding: 12px; }
 textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; }
 #composer { border-top: 1px solid #34424e; margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }

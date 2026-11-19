@@ -3,7 +3,7 @@ import { StringDecoder } from "node:string_decoder";
 import { isAbsolute } from "node:path";
 import { printable } from "../extensions/shared/visible.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
-import { DialogQueue, type RecordData } from "./dialogs.ts";
+import { DialogQueue, QUESTIONS, type RecordData } from "./dialogs.ts";
 import { withoutColours } from "./page/text.js";
 import { forwardedCommand, GuiError, object } from "./protocol.ts";
 
@@ -14,8 +14,35 @@ export type Launch = (args: readonly string[]) => { program: string; args: strin
  * user's configuration gives (`defaultMode`). A flag would replace it, plan by a looser mode too.
  */
 export const THREAD_ARGS = ["--mode", "rpc", "--no-session", "--no-mcp"] as const;
-const MAX_RECORD = 4 * 1024 * 1024;
+/**
+ * The longest record of pi's a thread reads, in characters: a bound on what one line holds in
+ * memory. A longer one is passed over and the thread goes on: pi's `agent_end` carries every
+ * message of a run, and a long run writes one past it.
+ */
+export const MAX_RECORD = 4 * 1024 * 1024;
+/** What is kept of a record passed over: enough to tell its type, its id and its method. */
+const HEAD = 1024;
 const MAX_LOG_LINE = 4096;
+
+/**
+ * The type, the id and the method of a record, from the head of its line: the members of the
+ * object up to the first whose value is no string, number, boolean or null. pi writes a
+ * response's id, an event's type and a question's type, id and method first.
+ */
+export function leadingFields(head: string): { type?: unknown; id?: unknown; method?: unknown } {
+	const fields: { type?: unknown; id?: unknown; method?: unknown } = {};
+	const opening = /^\s*\{/.exec(head);
+	if (!opening) return fields;
+	const member = /\s*("(?:[^"\\]|\\.)*")\s*:\s*("(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|true|false|null)\s*([,}])/y;
+	member.lastIndex = opening[0].length;
+	for (let match = member.exec(head); match !== null; match = match[3] === "," ? member.exec(head) : null) {
+		let name: unknown;
+		let value: unknown;
+		try { name = JSON.parse(match[1]); value = JSON.parse(match[2]); } catch { break; }
+		if (name === "type" || name === "id" || name === "method") fields[name] = value;
+	}
+	return fields;
+}
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
@@ -25,6 +52,7 @@ export class ThreadChild {
 	private stopping?: Promise<void>;
 	private closed: Promise<void>;
 	private emit: (record: RecordData) => void;
+	private log?: (line: string) => void;
 	private requestMs: number;
 	readonly dialogs: DialogQueue;
 	permissionCommand = "permissions";
@@ -33,6 +61,7 @@ export class ThreadChild {
 	/** `log` is given the child's error output, a line at a time; without it the output is drained. */
 	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number }) {
 		this.emit = options.emit;
+		this.log = options.log;
 		this.requestMs = options.requestMs ?? 60_000;
 		const invocation = options.launch(THREAD_ARGS);
 		if (!isAbsolute(invocation.program)) throw new GuiError(500, "Le lanceur doit être un chemin absolu.");
@@ -42,16 +71,25 @@ export class ThreadChild {
 		// stderr can hold local configuration: it goes to the server's console, never to the page.
 		this.logErrors(options.log);
 		const decoder = new StringDecoder("utf8");
-		let buffer = "";
+		let line = "";
+		// A line past MAX_RECORD: what of it is kept, and how long it is so far.
+		let over: { head: string; length: number } | undefined;
 		this.child.stdout.on("data", (chunk: Buffer) => {
-			buffer += decoder.write(chunk);
-			let end: number;
-			while ((end = buffer.indexOf("\n")) !== -1) {
-				const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
-				if (line.length > MAX_RECORD) { void this.stop(); return; }
-				try { const record: unknown = JSON.parse(line); if (object(record)) this.record(record); } catch { /* Non-protocol output is ignored. */ }
+			const text = decoder.write(chunk);
+			for (let from = 0; ;) {
+				const end = text.indexOf("\n", from);
+				const part = text.slice(from, end === -1 ? undefined : end);
+				if (over) over.length += part.length;
+				else if (line.length + part.length > MAX_RECORD) {
+					over = { head: (line.length >= HEAD ? line : line + part.slice(0, HEAD - line.length)).slice(0, HEAD), length: line.length + part.length };
+					line = "";
+				} else line += part;
+				if (end === -1) return;
+				from = end + 1;
+				if (over) { this.passOver(over.head, over.length); over = undefined; continue; }
+				const complete = line; line = "";
+				try { const record: unknown = JSON.parse(complete); if (object(record)) this.record(record); } catch { /* Non-protocol output is ignored. */ }
 			}
-			if (buffer.length > MAX_RECORD) { buffer = ""; void this.stop(); }
 		});
 		this.closed = new Promise((resolve) => {
 			this.child.on("error", () => this.fail());
@@ -101,6 +139,23 @@ export class ThreadChild {
 		} else this.emit(record);
 	}
 
+	/**
+	 * A record longer than a thread reads: passed over and said on the server's console, the
+	 * thread going on. What waits on it is answered: the command it responds to fails, and a
+	 * question nobody can read is refused.
+	 */
+	private passOver(head: string, length: number): void {
+		const { type, id, method } = leadingFields(head);
+		const refused = type === "extension_ui_request" && typeof id === "string" && QUESTIONS.has(String(method));
+		const kind = typeof type === "string" ? type : "";
+		this.log?.(`Pi a écrit un enregistrement de ${length} caractères (${printable(kind.slice(0, 80))}), plus qu’un fil n’en lit (${MAX_RECORD}) : il est ignoré${refused ? ", et sa question refusée" : ""}.`);
+		if (type === "response" && typeof id === "string") {
+			const waiter = this.pending.get(id);
+			if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "La réponse de pi dépasse ce qu’un fil lit : elle est ignorée.")); }
+		} else if (refused) this.write({ type: "extension_ui_response", id, cancelled: true });
+		this.emit({ type: "record_skipped", recordType: kind, length, ...(refused ? { refused: true } : {}) });
+	}
+
 	private request(command: RecordData): Promise<unknown> {
 		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "Ce fil est terminé."));
 		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "Trop de commandes en attente."));
@@ -112,6 +167,10 @@ export class ThreadChild {
 				// Choosing a mode can keep prompt() pending while the person reads its dialog.
 				if (this.ready && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, this.requestMs); return; }
 				this.pending.delete(id);
+				// Before its proof a silent child proved nothing, and goes. After it, pi may be at
+				// work before it answers (it compacts the conversation before a prompt runs): the
+				// request fails, the thread lives, and a late answer is passed over.
+				if (this.ready) { reject(new GuiError(504, "Pi n’a pas encore répondu ; le fil continue, et ce qu’il fait s’affiche ici.")); return; }
 				reject(new GuiError(504, "Pi ne répond plus ; le fil est arrêté."));
 				void this.stop();
 			};

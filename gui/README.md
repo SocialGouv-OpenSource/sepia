@@ -6,24 +6,47 @@ Start from the project directory with Node 24:
 node /absolute/path/to/pi-claw/gui/server.ts [--port N]
 ```
 
-The default port is chosen by the OS. Open the printed `http://127.0.0.1:PORT/#KEY`
-address. The fragment stays in the tab URL so reloads can reconnect. It is never part of an
-HTTP request; JavaScript sends its value in `X-Pi-Claw-Key`. There are no cookies or browser
-storage entries. The four static assets are public, contain no private state and are the
-only paths served as files. All API requests are POST with JSON, the exact Origin and Host,
-and the header key. POST also makes browsers supply Origin for the streaming fetch. The
+The default port is chosen by the OS. Open the printed `http://127.0.0.1:PORT/#CODE`
+address. Its fragment is a one-time code, never part of an HTTP request. The browser writes
+the address it opens, fragment included, to its history and its session files, so the code
+opens one page only: the page takes it out of the tab's URL (`history.replaceState`), then
+trades it once at `POST /api/key` (exact Origin and Host, no key) for the server's key, which
+it keeps in memory and sends in `X-Pi-Claw-Key`. A spent code is refused (403). Each time a
+code is spent, the server prints a new one-time address on its console: a reloaded page has
+lost its key and says so, and is opened again at that address, in the same tab (the page
+takes a code from a fragment change too) or another. There are no cookies or browser storage
+entries. The static assets are public, contain no private state and are the only paths
+served as files. All other API requests are POST with JSON (`Content-Type` exactly
+`application/json`, at most 256 000 characters), the exact Origin and Host, and the header
+key. POST also makes browsers supply Origin for the streaming fetch. The
 server sends newline-delimited JSON, with a snapshot before live events and a heartbeat.
 No CORS permission is granted. The CSP permits scripts, styles and connections only from
 this origin; all content from pi uses text sinks, including dialog titles and choices.
+Every character that does not show as itself is spelled out, by `printable()` of
+`extensions/shared/visible.ts`, the definition the terminal's dialogs use: Unicode's controls,
+format characters, default-ignorable code points and line and paragraph separators (an
+emoji's variation selector and a flag's tags included). A question, the rules it offers and
+a tool call are drawn in the order of their text (`unicode-bidi: bidi-override`), so that
+right-to-left letters cannot reorder a command or mirror its `>`; prose keeps the bidi
+algorithm.
 
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
 working directory. The child starts offline, without MCP and without a session file, in
 the permission mode a terminal session would start in: the one the user's configuration
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
 never looser than that configuration; the page changes it only through the mode question. The configured pi model/provider is used. This version has no model
-picker, session resume, file pane, terminal or diff view. The server keeps at most 16 threads;
-it retains the most recent 1000 conversation/UI records, bounded to 8 million characters per
-thread. Pending questions are separate from that history. Restarting the server loses the
+picker, session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
+those still proving themselves counted, streams a thread to at most 8 pages, and cuts a page
+that does not read once 16 MB wait for it (the page reconnects to a snapshot). It retains the
+most recent 1000 conversation/UI records, bounded to 8 million characters per thread.
+Pending questions are separate from that history. A record of pi longer than 4 MiB (pi's
+`agent_end` carries every message of a run) is passed over and said on the server's console;
+the thread goes on. The command whose response it was fails, a question nobody can read is
+refused, and a message or a notification the page would have shown is replaced there by a
+notice. A command pi has not answered after 60 s fails and the thread goes on (pi answers a
+prompt once its preflight is over, which may compact the conversation first); before its
+proof, a child that does not answer is stopped. Headers must arrive within 10 s and a whole
+request within 30 s. Restarting the server loses the
 threads. Closing a browser tab leaves them running; ending a thread or stopping the server
 closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the child to close.
 
@@ -51,19 +74,23 @@ Notifications, statuses, widgets, titles and editor text are relayed without an 
 
 The host and its installed extensions remain trusted code, as with subagents: the handshake
 is evidence of the registered package, not a sandbox against a malicious local process.
-The launch link is private to its holder and is valid until the server stops.
+The printed address is private until a page has opened at it; the server's console holds
+the address that opens the next page.
 
 Tests run through `scripts/scratch.mjs`, with the worktree's devbox tools first on PATH:
 
 ```sh
 node scripts/scratch.mjs node --test 'test/gui-*.test.ts'
-node scripts/scratch.mjs node --test test/e2e/gui.e2e.ts
+node scripts/scratch.mjs node --test test/e2e/gui.e2e.ts test/e2e/gui-browser.e2e.ts
 task typecheck
 task test
 ```
 
 The e2e suite uses the existing sandbox harness and scripted provider, an explicit child
-environment and a temporary home. Its HTTP tests require loopback listeners and child pipes
+environment and a temporary home. `gui-browser.e2e.ts` drives the host's headless Chromium
+over the DevTools protocol (`PI_CLAW_BROWSER`, or the first of `google-chrome`,
+`google-chrome-stable`, `chromium`, `chromium-browser` on the PATH; none is a failure), with a
+profile, a home and a temporary folder of its own and no keyring. Its HTTP tests require loopback listeners and child pipes
 permitted by the execution environment; a denied syscall is a failure, never a skipped test. Through a launcher that carries the package (the standalone binary), the children use the
 run's data root (`XDG_DATA_HOME`), the proof is held against the package that launcher loads
 (`packageUnderTest` of `test/pi-under-test.ts`), and the session of a child without this package

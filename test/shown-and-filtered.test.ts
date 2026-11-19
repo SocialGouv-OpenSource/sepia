@@ -12,9 +12,15 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { conversationForJudge } from "../extensions/permissions/classifier-prompt.ts";
 import { withoutDeniedLines } from "../extensions/permissions/grep-filter.ts";
-import { pages, printable, visible } from "../extensions/shared/visible.ts";
+import { actsOnScreen, editable, pages, printable, showsAsItself, visible } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
 import { download, RedirectElsewhere } from "../extensions/web/index.ts";
+
+/** How a character that does not show as itself is written instead: by its code point, as JavaScript writes it. */
+function spelledOut(code: number): string {
+	const hex = code.toString(16);
+	return code < 0x100 ? `\\x${hex.padStart(2, "0")}` : code <= 0xffff ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
+}
 
 describe("text shown to the user", () => {
 	it("spells out escape sequences and other control characters", () => {
@@ -26,6 +32,38 @@ describe("text shown to the user", () => {
 		for (const char of ["\u202e", "\u200b", "\u2066", "\ufeff", "\u2028"]) {
 			assert.ok(!printable(`a${char}b`).includes(char), char.charCodeAt(0).toString(16));
 		}
+		// An invisible strong right-to-left mark on each side of `>`: a page that runs the bidi
+		// algorithm draws the line as `tee < notes.txt`.
+		assert.equal(printable("tee \u061c>\u061c notes.txt"), "tee \\u061c>\\u061c notes.txt");
+		// A variation selector, a tag, an interlinear annotation, a Hangul filler, a soft hyphen,
+		// a grapheme joiner, a Mongolian vowel separator, an invisible operator, a word joiner.
+		assert.equal(printable("a\ufe0fb\u{e0041}c\ufff9d\u3164e\u00adf\u034fg\u180eh\u2064i\u2060j"), "a\\ufe0fb\\u{e0041}c\\ufff9d\\u3164e\\xadf\\u034fg\\u180eh\\u2064i\\u2060j");
+	});
+
+	it("spells out every character Unicode says does not show as itself, and no other", () => {
+		// The statement, read from Unicode's properties as this engine knows them: the controls,
+		// the format characters, the default-ignorable code points, the line and paragraph
+		// separators; the marks that set the direction of text are format characters.
+		const property = (name: string) => new RegExp(`^\\p{${name}}$`, "u");
+		const [control, format, ignorable, line, paragraph, direction] = ["Cc", "Cf", "Default_Ignorable_Code_Point", "Zl", "Zp", "Bidi_Control"].map(property);
+		let spelled = 0;
+		for (let code = 0; code <= 0x10ffff; code++) {
+			if (code >= 0xd800 && code <= 0xdfff) continue;
+			const char = String.fromCodePoint(code);
+			const hidden = [control, format, ignorable, line, paragraph, direction].some((test) => test.test(char));
+			const name = `U+${code.toString(16).padStart(4, "0")}`;
+			const shown = printable(`a${char}b`);
+			const edited = editable(`a${char}b`);
+			if (code === 0x0a) { assert.equal(shown, "a\nb"); assert.equal(edited, "a\nb"); assert.equal(actsOnScreen(char), false); assert.equal(showsAsItself(char), false); continue; }
+			if (shown !== (hidden ? `a${spelledOut(code)}b` : `a${char}b`)) assert.fail(`${name}: printable() gives ${JSON.stringify(shown)}`);
+			// The tab of a text the user edits stays a tab; every other such character is spelled out there too.
+			if (edited !== (code === 0x09 || !hidden ? `a${char}b` : shown)) assert.fail(`${name}: editable() gives ${JSON.stringify(edited)}`);
+			if (actsOnScreen(char) !== (hidden && code !== 0x09)) assert.fail(`${name}: actsOnScreen() says ${actsOnScreen(char)}`);
+			if (showsAsItself(`a${char}b`) === hidden) assert.fail(`${name}: showsAsItself() says ${!hidden}`);
+			if (hidden) spelled++;
+		}
+		// More than four thousand: the default-ignorable code points alone are 4174 in Unicode 17.
+		assert.ok(spelled > 4000, String(spelled));
 	});
 
 	it("marks a line break inside one value, so that the next line cannot pass for a new item", () => {

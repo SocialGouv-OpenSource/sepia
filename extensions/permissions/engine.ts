@@ -24,6 +24,7 @@ import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { CARRIER_PROGRAM } from "../shared/carrier.ts";
 import type { Mode } from "../shared/modes.ts";
+import { showsAsItself } from "../shared/visible.ts";
 import {
 	analyzeBash,
 	argumentsFromInput,
@@ -2337,15 +2338,13 @@ function composedAllow(facts: BashFacts, rules: readonly Rule[], env: EngineEnv)
 	return used;
 }
 
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
-
 /**
  * The rule that allows this exact line, or undefined when no rule can say what was approved:
  * a saved rule is read back as a pattern and shown in a dialog, so a line with a glob or a
- * control character cannot be saved as itself.
+ * character that does not show as itself cannot be saved as itself.
  */
 function exactLineRule(command: string): string | undefined {
-	return /[*?]/.test(command) || CONTROL_CHARACTER.test(command) ? undefined : `bash(${command.trim()})`;
+	return /[*?]/.test(command) || !showsAsItself(command) ? undefined : `bash(${command.trim()})`;
 }
 
 /** The rule "always allow" would save for a shell command. */

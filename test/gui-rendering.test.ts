@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { printable } from "../extensions/shared/visible.ts";
-import { editableText, messageText, putText, visibleText, withoutColours } from "../gui/page/text.js";
+import { editableText, messageBlocks, putText, visibleText, withoutColours } from "../gui/page/text.js";
 
 describe("GUI text rendering", () => {
 	it("writes HTML and remote images as text without invoking an HTML sink", () => {
@@ -22,9 +22,9 @@ describe("GUI text rendering", () => {
 	it("spells out every character printable() of the package spells out, and no other", () => {
 		// Zero-width characters, line and paragraph separators and the byte order mark hide or move text in a page too.
 		assert.equal(visibleText("a\u200bb\u200cc\u200dd\u200ee\u200ff\u2028g\u2029h\ufeffi"), "a\\u200bb\\u200cc\\u200dd\\u200ee\\u200ff\\u2028g\\u2029h\\ufeffi");
-		// Every UTF-16 code unit: the pattern of printable() reads code units, so these are all it can tell apart.
-		for (let code = 0; code <= 0xffff; code++) {
-			const text = `a${String.fromCharCode(code)}b`;
+		// Every code point, those beyond the first plane included (tags, variation selectors), and every lone surrogate.
+		for (let code = 0; code <= 0x10ffff; code++) {
+			const text = `a${String.fromCodePoint(code)}b`;
 			if (visibleText(text) !== printable(text)) assert.fail(`U+${code.toString(16).padStart(4, "0")}: ${JSON.stringify(visibleText(text))} where printable() gives ${JSON.stringify(printable(text))}`);
 		}
 		assert.equal(visibleText(undefined), "");
@@ -40,8 +40,11 @@ describe("GUI text rendering", () => {
 		assert.equal(withoutColours(undefined), "");
 	});
 	it("renders assistant, tool and reasoning content without creating markup", () => {
-		const value = messageText({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }] });
+		const blocks = messageBlocks({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }] });
+		assert.deepEqual(blocks.map((block) => block.call === true), [false, false, true, false]);
+		const value = blocks.map((block) => block.text).join("\n");
 		assert.match(value, /<b>text<\/b>\nreason\nwrite/); assert.match(value, /\[Contenu non textuel\]/);
-		assert.equal(messageText({ content: "plain" }), "plain");
+		assert.deepEqual(messageBlocks({ content: "plain" }), [{ text: "plain" }]);
+		assert.deepEqual(messageBlocks(undefined), []);
 	});
 });

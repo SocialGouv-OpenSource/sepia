@@ -32,6 +32,32 @@ describe("GUI request boundary", () => {
 		assert.match(CSP, /frame-ancestors 'none'/);
 		assert.doesNotMatch(CSP, /unsafe-|https:|data:/);
 	});
+	it("opens with a one-time code, traded once for the key and replaced by a new address", async () => {
+		const announced: string[] = [];
+		const gui = await startGui({ launch: () => { throw new Error("must not start"); }, announce: (url) => announced.push(url) });
+		const trade = (code: unknown, headers: Record<string, string> = { Origin: gui.origin }, extra: Record<string, unknown> = {}) => fetch(`${gui.origin}/api/key`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ code, ...extra }) });
+		try {
+			const first = new URL(gui.url).hash.slice(1);
+			assert.match(first, /^[A-Za-z0-9_-]{43}$/); assert.notEqual(first, gui.key);
+			// A code is no key, and the key is no code.
+			assert.equal((await fetch(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": first, "Content-Type": "application/json" }, body: "{}" })).status, 403);
+			assert.equal((await trade(gui.key)).status, 403);
+			// A request from elsewhere spends nothing.
+			for (const headers of [{}, { Origin: "http://127.0.0.1:1" }] as Record<string, string>[]) assert.equal((await trade(first, headers)).status, 403);
+			assert.equal((await trade(first, { Origin: gui.origin }, { more: 1 })).status, 400);
+			assert.deepEqual(announced, []);
+			const traded = await trade(first);
+			assert.equal(traded.status, 200); assert.equal(traded.headers.get("cache-control"), "no-store");
+			assert.deepEqual(await traded.json(), { key: gui.key });
+			// Spent: it opens nothing again, and the server says the address that does.
+			assert.equal((await trade(first)).status, 403);
+			assert.equal(announced.length, 1); assert.equal(gui.url, announced[0]);
+			const second = new URL(announced[0]).hash.slice(1);
+			assert.match(second, /^[A-Za-z0-9_-]{43}$/); assert.notEqual(second, first); assert.notEqual(second, gui.key);
+			assert.deepEqual(await (await trade(second)).json(), { key: gui.key });
+			assert.equal(announced.length, 2);
+		} finally { await gui.close(); }
+	});
 	it("listens on 127.0.0.1 alone", async () => {
 		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
 		try {

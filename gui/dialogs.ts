@@ -1,7 +1,8 @@
 import { GuiError, object } from "./protocol.ts";
 
 export type RecordData = Record<string, unknown>;
-const QUESTIONS = new Set(["select", "confirm", "input", "editor"]);
+/** The methods of pi's UI requests that wait for an answer. */
+export const QUESTIONS = new Set(["select", "confirm", "input", "editor"]);
 
 /** Questions stay pending across subscribers; only the first may be answered, once. */
 export class DialogQueue {

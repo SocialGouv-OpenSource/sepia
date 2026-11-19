@@ -7,7 +7,7 @@ import { readRegularFile } from "../extensions/shared/regular-file.ts";
 import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { GuiError, object } from "./protocol.ts";
-import { allowedRequest, CSP } from "./security.ts";
+import { allowedRequest, CSP, sameSecret } from "./security.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
@@ -47,6 +47,12 @@ async function body(request: IncomingMessage): Promise<unknown> {
 	try { return JSON.parse(text); } catch { throw new GuiError(400, "JSON invalide."); }
 }
 
+/** The records a snapshot keeps: what the page shows of a conversation once it is over. */
+const KEPT = new Set(["message_end", "extension_ui_request"]);
+
+/** A secret of the server's, for the URL of the page or for its requests. */
+function secret(): string { return randomBytes(32).toString("base64url"); }
+
 function json(response: ServerResponse, status: number, value: unknown): void {
 	response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
 	response.end(JSON.stringify(value));
@@ -59,8 +65,16 @@ function stream(response: ServerResponse, record: RecordData): void {
 	response.write(`${JSON.stringify(record)}\n`);
 }
 
-export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; requestMs?: number } = {}) {
-	const key = randomBytes(32).toString("base64url");
+/**
+ * `announce` is told each new one-time address, once the one before has opened a page: the
+ * address a page that lost its key (a reload) is opened at again.
+ */
+export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; requestMs?: number; announce?: (url: string) => void } = {}) {
+	// The key never leaves the server but in the answer that trades a one-time code for it: the
+	// browser writes the address it opens, fragment included, to its history and its sessions,
+	// and a code written there has opened its page already.
+	const key = secret();
+	let code = secret();
 	const threads = new Map<string, Thread>();
 	const starting = new Set<ThreadChild>();
 	const cwd = options.cwd ?? process.cwd();
@@ -70,7 +84,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let origin = "";
 	let ending = false;
 	let count = 0;
-	const server = createServer(async (request, response) => {
+	// Node looks for requests past their time once in this many milliseconds: 30 000 unless told.
+	const server = createServer({ connectionsCheckingInterval: 1_000 }, async (request, response) => {
 		response.setHeader("Content-Security-Policy", CSP);
 		response.setHeader("X-Content-Type-Options", "nosniff");
 		response.setHeader("Referrer-Policy", "no-referrer");
@@ -80,7 +95,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		try {
 			const route = request.url ?? "";
 			const api = route.startsWith("/api/");
-			if (!allowedRequest(request, origin, key, api)) throw new GuiError(403, "Accès refusé.");
+			if (!allowedRequest(request, origin, route === "/api/key" ? undefined : key, api)) throw new GuiError(403, "Accès refusé.");
 			if (ending) throw new GuiError(503, "Le serveur s’arrête.");
 			if (!api) {
 				const asset = PAGE.get(route);
@@ -95,6 +110,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (request.headers["content-type"] !== "application/json") throw new GuiError(415, "JSON requis.");
 			const data = await body(request);
 			if (!object(data)) throw new GuiError(400, "Objet JSON requis.");
+			if (route === "/api/key") {
+				if (Object.keys(data).join(",") !== "code") throw new GuiError(400, "Code requis.");
+				if (!sameSecret(data.code, code)) throw new GuiError(403, "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée.");
+				code = secret();
+				options.announce?.(`${origin}/#${code}`);
+				json(response, 200, { key }); return;
+			}
 			if (route === "/api/threads") {
 				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: thread.name, exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;
 			}
@@ -103,9 +125,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, clients: new Set<ServerResponse>() } as unknown as Thread;
 				// A child's error output is the server's own: its console, under the name of the thread.
 				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+					// A record passed over that the page would not have kept is said on the console alone.
+					const passedOver = record.type === "record_skipped";
+					if (passedOver && !KEPT.has(String(record.recordType))) return;
 					if (record.type === "message_update" || record.type === "message_start") thread.active = record;
 					if (record.type === "message_end") thread.active = undefined;
-					if (record.type === "message_end" || record.type === "extension_ui_request") {
+					if (passedOver || KEPT.has(String(record.type))) {
 						thread.events.push(record); thread.bytes += JSON.stringify(record).length;
 						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= JSON.stringify(thread.events.shift()).length; thread.truncated = true; }
 					}
@@ -149,7 +174,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	origin = `http://127.0.0.1:${address.port}`;
 	let closing: Promise<void> | undefined;
 	return {
-		origin, key, url: `${origin}/#${key}`,
+		origin, key,
+		/** The one-time address that opens a page now. */
+		get url(): string { return `${origin}/#${code}`; },
 		close(): Promise<void> {
 			if (closing) return closing;
 			ending = true;
@@ -171,8 +198,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 		console.error("Usage : node gui/server.ts [--port N]"); process.exitCode = 1;
 	} else {
 		try {
-			const gui = await startGui({ port: args.length ? Number(args[1]) : 0 });
-			console.log(`Ouvrez cette adresse privée dans votre navigateur :\n${gui.url}`);
+			const gui = await startGui({ port: args.length ? Number(args[1]) : 0, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
+			console.log(`Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu’une fois :\n${gui.url}`);
 			for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { void gui.close(); });
 		} catch { console.error("Impossible de démarrer l’interface locale."); process.exitCode = 1; }
 	}

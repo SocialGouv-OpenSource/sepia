@@ -1,8 +1,12 @@
-import { putText, visibleText, editableText, messageText, withoutColours } from "/text.js";
+import { putText, visibleText, editableText, messageBlocks, withoutColours } from "/text.js";
 
 const $ = (id) => document.getElementById(id);
-// The fragment never reaches HTTP. It stays in this tab's URL so a reload can reconnect.
-const key = location.hash.slice(1);
+// The address the server prints carries a one-time code in its fragment, which never reaches
+// HTTP. The browser writes that address to its history: the page takes the code out of the
+// tab's URL at once, trades it for the key, and keeps the key in its memory alone. A reloaded
+// page has no key, and is opened again at the next address the server prints.
+let key = "";
+const NO_KEY = "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
 let selected;
 let controller;
 let permissionCommand = "permissions";
@@ -17,6 +21,18 @@ async function api(route, data = {}, signal) {
 	return response;
 }
 function error(cause) { putText($("error"), cause.message ?? cause); }
+/** The code of the tab's address, taken out of the address before anything else is done. */
+function codeOfTheAddress() {
+	const code = location.hash.slice(1);
+	if (code) history.replaceState(null, "", location.pathname);
+	return code;
+}
+/** The key, for a one-time code. */
+async function open(code) {
+	const response = await fetch("/api/key", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), cache: "no-store" });
+	if (!response.ok) throw new Error((await response.json()).error ?? "Requête refusée.");
+	({ key } = await response.json());
+}
 function action(run) { return () => { putText($("error"), ""); Promise.resolve().then(run).catch(error); }; }
 function button(label, run) { const node = putText(document.createElement("button"), label); node.type = "button"; node.onclick = action(run); return node; }
 function enabled(value) { for (const id of ["permissions", "end", "message", "send", "abort"]) $(id).disabled = !value; }
@@ -32,7 +48,8 @@ async function list() {
 function drawMessage(message, target = $("messages")) {
 	const article = document.createElement("article");
 	const labels = { user: "Vous", assistant: "Assistant", toolResult: "Résultat de l’outil", custom: "Information" };
-	article.append(putText(document.createElement("strong"), labels[message?.role] ?? "Message"), putText(document.createElement("pre"), messageText(message)));
+	const blocks = messageBlocks(message).map((block) => { const node = putText(document.createElement("pre"), block.text); if (block.call) node.className = "call"; return node; });
+	article.append(putText(document.createElement("strong"), labels[message?.role] ?? "Message"), ...blocks);
 	target.append(article);
 }
 
@@ -75,6 +92,7 @@ function event(record) {
 	if (record.type === "dialogs") { dialogs(record.dialogs); void list().catch(error); return; }
 	if (record.type === "child_exit") { enabled(false); $("end").disabled = false; putText($("connection"), "Le processus de ce fil est terminé."); return; }
 	if (record.type === "message_end") { $("active").replaceChildren(); drawMessage(record.message); }
+	if (record.type === "record_skipped") drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
 	if (record.type === "message_update" || record.type === "message_start") { $("active").replaceChildren(); drawMessage(record.message, $("active")); }
 	if (record.type !== "extension_ui_request") return;
 	if (record.method === "notify") drawMessage({ role: "custom", content: record.message });
@@ -129,5 +147,18 @@ $("composer").onsubmit = (submit) => {
 	$("send").disabled = true;
 	void api("command", { thread, command: { type: "prompt", message } }).then(() => { if (selected === thread && $("message").value === message) { $("message").value = ""; drafts.set(thread, ""); } }).catch(error).finally(() => { if (selected === thread) $("send").disabled = false; });
 };
-if (!key) { enabled(false); $("new").disabled = true; putText($("connection"), "Ouvrez l’adresse complète affichée par le serveur, avec sa clé après #."); }
-else void list().then(() => putText($("connection"), "Serveur local prêt · choisissez ou créez un fil.")).catch(error);
+/** Trades a code; a page that had no key yet then lists the threads. */
+function begin(code) {
+	const first = !key;
+	void open(code).then(async () => {
+		if (!first) return;
+		$("new").disabled = false; await list();
+		putText($("connection"), "Serveur local prêt · choisissez ou créez un fil.");
+	}).catch((cause) => { if (!key) putText($("connection"), NO_KEY); error(cause); });
+}
+// An address opened in the tab that holds the page changes its fragment alone: the page is not
+// loaded again, and takes the code from there.
+addEventListener("hashchange", () => { const code = codeOfTheAddress(); if (code) begin(code); });
+enabled(false); $("new").disabled = true;
+const opening = codeOfTheAddress();
+if (opening) begin(opening); else putText($("connection"), NO_KEY);

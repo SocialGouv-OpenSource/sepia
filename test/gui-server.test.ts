@@ -71,8 +71,8 @@ describe("the page the GUI server serves", () => {
 			const asData = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
 			const linked = text.replace(`"${specifiers[0]}"`, JSON.stringify(asData(visible)));
 			const page = await import(asData(linked)) as { visibleText(value: unknown): string; editableText(value: unknown): string };
-			for (let code = 0; code <= 0xffff; code++) {
-				const sample = `a${String.fromCharCode(code)}b`;
+			for (let code = 0; code <= 0x10ffff; code++) {
+				const sample = `a${String.fromCodePoint(code)}b`;
 				if (page.visibleText(sample) !== printable(sample) || page.editableText(sample) !== editable(sample)) assert.fail(`U+${code.toString(16).padStart(4, "0")}: the page gives ${JSON.stringify([page.visibleText(sample), page.editableText(sample)])}, the package ${JSON.stringify([printable(sample), editable(sample)])}`);
 			}
 		} finally { await gui.close(); }

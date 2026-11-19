@@ -6,15 +6,28 @@
  * reads, up to making "allow" read "refuse". Everything of that kind goes through here first.
  */
 
-/** Control characters other than the line feed, and the invisible characters that reorder or hide text. */
-const UNPRINTABLE = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+/**
+ * The characters that do not show as themselves, read from Unicode's own properties as the
+ * running engine knows them, never listed by hand: the controls (Cc), the format characters
+ * (Cf, the marks that set the direction of text among them), the code points a renderer draws
+ * as nothing (`Default_Ignorable_Code_Point`: zero-width characters, variation selectors, tags,
+ * fillers) and the line and paragraph separators (Zl, Zp). Each of them can act on a terminal,
+ * or hide or reorder the text around it on a page.
+ */
+const NOT_SHOWN = String.raw`[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}]`;
+const EACH_NOT_SHOWN = new RegExp(NOT_SHOWN, "gu");
+const ONE_NOT_SHOWN = new RegExp(NOT_SHOWN, "u");
 
-/** Spell out every character that would act on the terminal instead of being shown. Line feeds stay. */
+/** A character written by its code point, as JavaScript writes it in a string. */
+function spelledOut(char: string): string {
+	const code = char.codePointAt(0) as number;
+	const hex = code.toString(16);
+	return code < 0x100 ? `\\x${hex.padStart(2, "0")}` : code <= 0xffff ? `\\u${hex.padStart(4, "0")}` : `\\u{${hex}}`;
+}
+
+/** Spell out every character that would act on the terminal, or hide or move text, instead of being shown. Line feeds stay. */
 export function printable(text: string): string {
-	return text.replace(UNPRINTABLE, (char) => {
-		const code = char.charCodeAt(0);
-		return code < 0x100 ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
-	});
+	return text.replace(EACH_NOT_SHOWN, (char) => (char === "\n" ? char : spelledOut(char)));
 }
 
 /**
@@ -22,7 +35,15 @@ export function printable(text: string): string {
  * only what would act on the screen or hide in the text is spelled out.
  */
 export function editable(text: string): string {
-	return text.replace(UNPRINTABLE, (char) => (char === "\t" ? char : printable(char)));
+	return text.replace(EACH_NOT_SHOWN, (char) => (char === "\n" || char === "\t" ? char : spelledOut(char)));
+}
+
+/**
+ * Whether every character of a text shows as itself: none is one printable() spells out, nor a
+ * line feed or a tab. A rule saved for a line is read back as text and shown in a dialog.
+ */
+export function showsAsItself(text: string): boolean {
+	return !ONE_NOT_SHOWN.test(text);
 }
 
 /**
@@ -41,8 +62,8 @@ export function oneItem(text: string): string {
 	return printable(text.replace(/(?<!\u23ce)\r?\n/g, "\u23ce\n    "));
 }
 
-/** Control characters other than the tab and the line feed, and the invisible characters that reorder or hide text. */
-const ACTS_ON_SCREEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+/** What does not show as itself but the line feed and the tab, which a terminal shows as a line break and blanks. */
+const ACTS_ON_SCREEN = new RegExp(String.raw`(?![\n\t])${NOT_SHOWN}`, "u");
 
 /** Whether a text, written to a terminal as it is, would do something other than show its characters. */
 export function actsOnScreen(text: string): boolean {
@@ -198,3 +219,4 @@ export function dialogPages(title: string, choices: readonly (readonly string[])
 	const all = [...parts, ...last];
 	return all.map((part, index) => `${header} — page ${index + 1}/${all.length}\n\n${part}`);
 }
+
