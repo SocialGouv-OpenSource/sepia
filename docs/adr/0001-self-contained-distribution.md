@@ -155,6 +155,16 @@ repository for a manifest.
 - Credentials entered for the binary live in its own agent directory: one more login.
 - The repository owns a GUI and its local security surface. Its first version has no file
   pane, no terminal and no diff view.
+- Step 5 carries the GUI in the payload, as sources and page files outside jiti's table (the
+  server runs on the store's Node with its type stripping). `pi-claw self gui [--port N]`
+  verifies and locks the store, keeps the lock across the exec of the store's Node on the
+  server, and each thread re-enters the carrier by its absolute path with `--pi=embedded`: a
+  thread verifies and locks the store on its own and gets the carrier's environment. The
+  system modes are refused (status 2). A carrier moved or replaced while the GUI runs is seen
+  by its identity at the next thread, which is refused with a word to restart the GUI; no
+  executable is pinned. The GUI is a consent channel: an authenticated page answers the
+  permission questions, which proves no person read them. The same-user limit above holds for
+  the GUI too, its page files reread at each request included.
 - Locked decision 4 keeps its meaning for the checkout. The binary writes no `AGENTS.md` link
   and merges nothing (the review of step 4: a merge into the agent directory raced pi's own
   writers and doubled the package): when the package runs from a store, the permissions

@@ -1764,8 +1764,41 @@ actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termin
 historique. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
 caractères invisibles et de contrôle écrits en clair, comme dans les dialogues du terminal ; la
 sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette première
-version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue diff, et n'est pas
-encore dans le binaire autonome.
+version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue diff.
+
+### Avec le binaire autonome
+
+```bash
+pi-claw self gui              # ou : pi-claw self gui --port 8080
+```
+
+lancé depuis le répertoire du projet, démarre la même interface depuis le store du binaire. Le
+binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serveur tourne), puis
+exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
+chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
+donne à pi (les variables de bash et de Node qu'il écarte n'atteignent aucun fil). Les fils
+partagent le dossier d'agent du binaire, que `PI_CODING_AGENT_DIR` remplace comme pour une session
+du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statut 2, comme un port
+hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre.
+
+- Un nouveau fil qui trouve le store changé (un fichier modifié, retiré ou ajouté) ne démarre
+  pas : la page dit que pi s'est arrêté avant d'avoir chargé les permissions, et le terminal du
+  serveur donne la raison du binaire. `pi-claw self gc` retire ce store une fois l'interface
+  arrêtée, et le démarrage suivant l'extrait de nouveau.
+- Un fil que pi termine avec le statut 127 (le store a changé sous lui, au rechargement par
+  exemple) perd ses questions et ne redémarre pas ; la page le dit, le terminal du serveur dit
+  pourquoi.
+- Déplacer ou remplacer le binaire pendant que l'interface tourne : les fils ouverts continuent,
+  un nouveau fil est refusé et la page dit de redémarrer l'interface avec `pi-claw self gui`.
+- Ctrl+C (SIGINT) ou SIGTERM arrête les fils puis le serveur, qui sort avec le statut 130 ou 143.
+- Modifier le dépôt ne change rien à un store déjà extrait : reconstruis le binaire.
+
+L'interface est un canal de consentement : une page authentifiée répond aux questions de
+permission, et rien ne prouve qu'une personne les a lues ; une page compromise pourrait y
+répondre. Un programme qui tourne sous ton utilisateur peut prendre le code ou la clé, ou
+remplacer des fichiers : le verrou empêche `self gc` de retirer le store pendant que l'interface
+tourne, pas qu'on le modifie. Hors du binaire (`node gui/server.ts`), un fil reçoit
+l'environnement du serveur tel quel.
 
 ## Maintenance
 
