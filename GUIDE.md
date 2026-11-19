@@ -1661,15 +1661,17 @@ task standalone
 .scratch/standalone/pi-claw
 ```
 
-`task payload` construit ce que le binaire transporte (l'arbre et son manifeste, ~300 Mo,
-`carrier/payload/`) ; `task standalone` le compile dedans (~80 Mo). Le premier démarrage
+`task payload` construit ce que le binaire transporte : l'arbre (~300 Mo, sous
+`.scratch/payload/tree`), puis son manifeste et son archive compressée (~75 Mo, dans
+`carrier/payload/`) ; `task standalone` compile l'archive dans le binaire (~80 Mo). Le premier démarrage
 extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/pi-claw/store/<id>` (2 à 3 secondes) ;
 les suivants le vérifient en entier avant de lancer pi, qui répond en une demi-seconde environ
 sur une machine calme, et refusent de démarrer s'il a changé — `pi-claw self gc` le retire, et le démarrage suivant le
 réextrait.
 
 Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/agent` n'est lu
-ni modifié, et il faut donc s'y connecter une fois de plus.
+ni modifié, et il faut donc s'y connecter une fois de plus. `PI_CODING_AGENT_DIR` en désigne
+toujours un autre, comme pour pi.
 
 | Mot | Effet |
 |---|---|
@@ -1685,9 +1687,12 @@ démarre hors ligne, comme le reste de pi-claw.
 Ce qui n'est pas couvert : un processus du même utilisateur peut modifier le store entre la
 vérification et le chargement (le démarrage suivant refuse), et rien n'a été essayé hors de
 Linux x86-64 avec glibc. Le binaire n'est déclaré vérifié qu'après `task check:standalone`,
-qui fait passer toutes les suites par lui, là où le pi épinglé du dépôt ne peut pas démarrer :
-ses programmes y sont remplacés par un leurre, et un test qui le lancerait par son propre
-chemin au lieu du binaire fait échouer la porte. Elle est passée en entier le 19 novembre 2026,
+qui lance toutes les suites du dépôt avec le binaire comme pi sous test, là où le pi épinglé du
+dépôt ne peut pas démarrer : les sessions passent par le binaire, tandis que les tests unitaires
+et ceux de la garantie jugent le moteur du dépôt. Les programmes du pi épinglé y sont remplacés
+par un leurre, et un test qui le lancerait par son propre chemin au lieu du binaire fait échouer
+la porte ; ne sont pas vus un test qui importerait sa bibliothèque pour en appeler le `main`, et
+un pi installé ailleurs. Elle est passée en entier le 19 novembre 2026,
 en 2 heures environ.
 
 ## Maintenance

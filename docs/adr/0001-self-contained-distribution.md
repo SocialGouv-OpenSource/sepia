@@ -82,8 +82,11 @@ What shapes the options:
   `~/.pi/agent` is read or changed, and `PI_CODING_AGENT_DIR` still selects another one.
 - **The system pi of another version than the tested one is refused**, both versions named;
   `--pi=system-untested` runs it for that start and says what is not held. The version that
-  counts is the one of the pi that runs, read by the extension when the session starts, not
-  the answer of a name on the PATH asked beforehand.
+  counts is the one the program says of itself: the carrier takes the first `pi` of the PATH
+  given by a full path, asks it `--version` with the environment pi will get, and hands the
+  package to that path only on the certified answer (one number of three parts). Not held: a
+  program that answers one version and runs another, and a file put under that path between
+  the question and the start.
 - **ripgrep and fd come from devbox**, pinned, and go into the payload at the same versions:
   they are the two programs pi needs at run time, and today they are another tool's copies.
   pi takes them from `<agent directory>/bin` before the PATH when that folder holds them, and
@@ -143,7 +146,8 @@ repository for a manifest.
   taking `createJiti` from `jiti` when it first loads an extension; a pi that stops doing so
   fails the build of the store.
 - Go enters the repository and devbox. The mutation runner covers it.
-- The binary takes about 340 MB on disk per version (an estimate) and needs a glibc host
+- The binary takes about 380 MB on disk per version (measured on pi 1.5.2: 77 MB of binary, 302
+  MB of store) and needs a glibc host
   with a data directory that allows execution.
 - Credentials entered for the binary live in its own agent directory: one more login.
 - The repository owns a GUI and its local security surface. Its first version has no file
