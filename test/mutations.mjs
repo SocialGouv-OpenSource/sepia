@@ -4,6 +4,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { guiMutations } from "./mutations-gui.mjs";
 import { reviewMutations } from "./mutations-review.mjs";
 
 /** Defects planted for the guards of the second review round, kept as data: each `find` is exact text. */
@@ -31,6 +32,7 @@ const permissionSessions = ["test/e2e/permissions.e2e.ts"];
 const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
+	...guiMutations,
 	{
 		name: "bypass mode skips deny rules",
 		file: engine,

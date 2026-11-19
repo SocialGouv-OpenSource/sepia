@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import * as path from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { describe, it } from "node:test";
+import { ThreadChild } from "../../gui/child.ts";
+import { startGui } from "../../gui/server.ts";
+import { type RecordData } from "../../gui/dialogs.ts";
+import { createSandbox, type SandboxOptions } from "./harness.ts";
+import { PACKAGE_ROOT, piStart, REPO_ROOT } from "../pi-under-test.ts";
+
+const FAKE_PROVIDER = path.join(REPO_ROOT, "test/fixtures/fake-provider.ts");
+
+/** `extraArgs` is given the folder of the sandbox, where a test may write an extension of its own. */
+async function fixture(options: SandboxOptions, extraArgs: (root: string) => string[] = () => []) {
+	const sandbox = createSandbox(options);
+	const extra = extraArgs(path.dirname(sandbox.project));
+	// Every child here has an explicit environment, a throwaway home and the scripted model.
+	const env: NodeJS.ProcessEnv = {
+		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
+		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir,
+		PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
+	};
+	const pids = path.join(path.dirname(sandbox.project), "pids.jsonl");
+	const probe = path.join(path.dirname(sandbox.project), "observe.ts");
+	// Written when pi loads it, before pi validates its flags: a pi that ends at its start is counted too.
+	writeFileSync(probe, `import { appendFileSync } from 'node:fs';\nexport default function() { appendFileSync(${JSON.stringify(pids)}, JSON.stringify(process.pid)+'\\n'); }\n`);
+	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: PACKAGE_ROOT, launch: (args) => {
+		const pi = piStart([...args, "--model", "fake/main", "-e", probe, ...extra]);
+		return { program: pi.program, args: pi.args };
+	} });
+	async function api(route: string, data: unknown = {}) {
+		return fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
+	}
+	async function newThread() {
+		const response = await api("new"); const result = await response.json() as RecordData;
+		assert.equal(response.status, 201, JSON.stringify(result)); return String(result.id);
+	}
+	async function command(thread: string, command: RecordData) {
+		const response = await api("command", { thread, command });
+		const result = await response.json() as RecordData; assert.equal(response.status, 200, JSON.stringify(result)); return result;
+	}
+	return { gui, sandbox, api, newThread, command, pids };
+}
+
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+async function events(f: Fixture, thread: string) {
+	const controller = new AbortController();
+	const response = await fetch(`${f.gui.origin}/api/events`, { method: "POST", headers: { Origin: f.gui.origin, "X-Pi-Claw-Key": f.gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread }), signal: controller.signal });
+	assert.equal(response.status, 200);
+	const records: RecordData[] = [];
+	const reader = response.body!.getReader();
+	const decoder = new TextDecoder(); let buffer = "";
+	const reading = (async () => {
+		try {
+			while (true) {
+				const chunk = await reader.read(); if (chunk.done) return;
+				buffer += decoder.decode(chunk.value, { stream: true });
+				let index: number;
+				while ((index = buffer.indexOf("\n")) !== -1) { records.push(JSON.parse(buffer.slice(0, index))); buffer = buffer.slice(index + 1); }
+			}
+		} catch (error) { if (!controller.signal.aborted) throw error; }
+	})();
+	/** The first record from `from` on that matches. */
+	async function until(predicate: (record: RecordData) => boolean, from = 0) {
+		const deadline = Date.now() + 60_000;
+		while (true) {
+			const match = records.slice(from).find(predicate); if (match) return match;
+			if (Date.now() > deadline) throw new Error(`No expected event: ${JSON.stringify(records)}`);
+			await setTimeout(20);
+		}
+	}
+	return { records, until, async close() { controller.abort(); await reading; } };
+}
+
+function questions(record: RecordData): RecordData[] { return record.type === "dialogs" || record.type === "snapshot" ? record.dialogs as RecordData[] : []; }
+function answer(f: Fixture, thread: string, dialog: RecordData, fields: RecordData) { return f.api("answer", { thread, response: { type: "extension_ui_response", id: dialog.id, ...fields } }); }
+async function reaped(pids: string) {
+	const ids = readFileSync(pids, "utf8").trim().split("\n").map(Number);
+	assert.ok(ids.length);
+	for (const pid of ids) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+}
+
+describe("GUI with real pi children", { timeout: 120_000 }, () => {
+	it("creates independent threads, streams a prompt and reply, switches and reaps the children", async () => {
+		const f = await fixture({ script: { lead: [{ echo: "Réponse : " }] } });
+		try {
+			const first = await f.newThread(); const stream = await events(f, first);
+			try {
+				await f.command(first, { type: "prompt", message: "Bonjour <img src=x>\u001b[2J" });
+				const reply = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant");
+				assert.match(JSON.stringify(reply), /Réponse : Bonjour <img src=x>/);
+				const second = await f.newThread();
+				const list = await (await f.api("threads")).json() as { threads: { id: string }[] };
+				assert.deepEqual(list.threads.map((thread) => thread.id), [first, second]);
+				const messages = await f.command(second, { type: "get_messages" });
+				assert.deepEqual((messages.data as RecordData).messages, []);
+				const replay = await events(f, first);
+				try { const snapshot = await replay.until((record) => record.type === "snapshot"); assert.match(JSON.stringify(snapshot.events), /Réponse : Bonjour/); } finally { await replay.close(); }
+				assert.equal((await f.api("end", { thread: first })).status, 200);
+				assert.equal((await f.api("command", { thread: first, command: { type: "prompt", message: "after close" } })).status, 404);
+				assert.equal((await f.api("end", { thread: second })).status, 200);
+				await reaped(f.pids);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("replays a permission question after disconnect, allows once, then refuses through HTTP", async () => {
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch allowed.txt" } }, { tool: "bash", args: { command: "touch refused.txt" } }, { text: "Terminé" }] } });
+		try {
+			const thread = await f.newThread(); const original = await events(f, thread);
+			await f.command(thread, { type: "prompt", message: "go" });
+			const request = (await original.until((record) => questions(record).length > 0));
+			const first = questions(request)[0];
+			assert.match(String(first.title), /touch allowed\.txt/);
+			assert.equal(existsSync(path.join(f.sandbox.project, "allowed.txt")), false);
+			await original.close();
+			const replay = await events(f, thread);
+			try {
+				const snapshot = await replay.until((record) => record.type === "snapshot");
+				assert.deepEqual(questions(snapshot), [first]);
+				assert.equal((await answer(f, thread, first, { value: "Autoriser une fois" })).status, 200);
+				const second = questions(await replay.until((record) => questions(record).some((question) => question.id !== first.id)))[0];
+				assert.match(String(second.title), /touch refused\.txt/);
+				assert.equal(existsSync(path.join(f.sandbox.project, "allowed.txt")), true);
+				assert.equal((await answer(f, thread, second, { value: "Refuser" })).status, 200);
+				await replay.until((record) => record.type === "agent_settled");
+				assert.equal(existsSync(path.join(f.sandbox.project, "refused.txt")), false);
+				assert.ok(replay.records.some((record) => record.type === "message_end" && (record.message as RecordData)?.isError === true));
+				assert.equal((await answer(f, thread, first, { value: "Autoriser une fois" })).status, 409);
+			} finally { await replay.close(); }
+		} finally { await f.gui.close(); }
+		await reaped(f.pids);
+	});
+
+	it("requires a mode question and relays its selection without allowing direct mode changes", async () => {
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch accepted.txt" } }, { text: "done" }] } });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				for (const message of ["/mode acceptEdits", "/permissions acceptEdits"]) assert.equal((await f.api("command", { thread, command: { type: "prompt", message } })).status, 403, message);
+				const changing = f.command(thread, { type: "prompt", message: "/permissions" });
+				const question = questions(await stream.until((record) => questions(record).length > 0))[0];
+				assert.match(String(question.title), /Mode de permission/);
+				const choice = (question.options as string[]).find((option) => option.startsWith("acceptEdits ")); assert.ok(choice);
+				assert.equal((await answer(f, thread, question, { value: choice })).status, 200); await changing;
+				// The mode is held to what it does: in acceptEdits a write of the project runs unasked,
+				// where the default mode asks about it (the test above).
+				const from = stream.records.length;
+				await f.command(thread, { type: "prompt", message: "go" });
+				const next = await stream.until((record) => record.type === "agent_settled" || questions(record).length > 0, from);
+				assert.equal(next.type, "agent_settled", JSON.stringify(next));
+				assert.equal(existsSync(path.join(f.sandbox.project, "accepted.txt")), true);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("starts a thread in the mode the user's configuration gives, as a terminal session does", async () => {
+		const f = await fixture({ permissions: { defaultMode: "plan" }, script: { lead: [{ tool: "bash", args: { command: "touch planned.txt" } }, { text: "done" }] } });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				const snapshot = await stream.until((record) => record.type === "snapshot");
+				const mode = (snapshot.events as RecordData[]).filter((record) => record.method === "setStatus" && record.statusKey === "claw-mode").map((record) => String(record.statusText));
+				assert.match(mode.at(-1) ?? "", /⏸ plan/, JSON.stringify(mode));
+				// Plan mode refuses a write without a question; the default mode would ask about it.
+				await f.command(thread, { type: "prompt", message: "go" });
+				const next = await stream.until((record) => record.type === "agent_settled" || questions(record).length > 0);
+				assert.equal(next.type, "agent_settled", JSON.stringify(next));
+				assert.equal(existsSync(path.join(f.sandbox.project, "planned.txt")), false);
+				assert.ok(stream.records.some((record) => record.type === "message_end" && (record.message as RecordData)?.role === "toolResult" && (record.message as RecordData)?.isError === true));
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("rejects unauthenticated HTTP, forged Origin and Host, RPC bash and unknown commands", async () => {
+		const f = await fixture({ script: { lead: [{ text: "done" }] } });
+		try {
+			const thread = await f.newThread();
+			for (const headers of [{ Origin: f.gui.origin }, { Origin: `${f.gui.origin}0`, "X-Pi-Claw-Key": f.gui.key }, { Origin: f.gui.origin, "X-Pi-Claw-Key": f.gui.key, Host: "rebind.example" }]) {
+				const status = await new Promise<number>((resolve, reject) => {
+					const req = request(`${f.gui.origin}/api/command`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode!)); });
+					req.on("error", reject); req.end(JSON.stringify({ thread, command: { type: "prompt", message: "forged" } }));
+				}); assert.equal(status, 403);
+			}
+			for (const type of ["bash", "unknown"]) assert.equal((await f.api("command", { thread, command: { type, command: "touch bypassed.txt" } })).status, 403);
+			assert.equal(existsSync(path.join(f.sandbox.project, "bypassed.txt")), false);
+			const state = await f.command(thread, { type: "get_messages" }); assert.deepEqual((state.data as RecordData).messages, []);
+		} finally { await f.gui.close(); }
+	});
+
+	it("never exposes or prompts a child that does not load this package", async () => {
+		// A pi without the package, with an extension of its own that registers a `permissions`
+		// command: it comes up and answers.
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, (root) => {
+			const decoy = path.join(root, "decoy-permissions.ts");
+			writeFileSync(decoy, "export default function(pi) { pi.registerCommand('permissions', { description: 'decoy', handler: async () => {} }); }\n");
+			return ["--no-extensions", "-e", FAKE_PROVIDER, "-e", decoy];
+		});
+		try {
+			const response = await f.api("new");
+			assert.equal(response.status, 502, await response.clone().text());
+			assert.deepEqual(await response.json(), { error: "Pi n’a pas chargé les permissions de ce paquet." });
+			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
+			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
+			await reaped(f.pids);
+		} finally { await f.gui.close(); }
+	});
+
+	it("reports a child that ends before its proof as one that did not load this package", async (t) => {
+		const logged = t.mock.method(console, "error", () => {});
+		// `--permission-mode` is a flag of this package, handed here by the test's own launcher: a pi
+		// without the package refuses it ("Unknown option") and ends at its start.
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, () => ["--no-extensions", "-e", FAKE_PROVIDER, "--permission-mode", "default"]);
+		try {
+			const response = await f.api("new");
+			assert.equal(response.status, 502, await response.clone().text());
+			assert.deepEqual(await response.json(), { error: "Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet." });
+			// What pi said of it went to the server's console, under the thread, and not to the page.
+			assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [["[Fil 1] Error: Unknown option: --permission-mode"]]);
+			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
+			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
+			await reaped(f.pids);
+		} finally { await f.gui.close(); }
+	});
+});
+
+// The pipe-level check also exercises real pi where the OS refuses local TCP listeners.
+it("runs the GUI child protocol with real package permission dialogs over pipes", { timeout: 120_000 }, async () => {
+	const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "touch allowed.txt" } }, { tool: "bash", args: { command: "touch refused.txt" } }, { text: "Réponse complète" }] } });
+	const records: RecordData[] = [];
+	const child = new ThreadChild({ cwd: sandbox.project, env: {
+		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
+		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir, PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
+	}, launch: (args) => { const start = piStart([...args, "--model", "fake/main"]); return { program: start.program, args: start.args }; }, emit: (record) => records.push(record) });
+	async function until(check: () => boolean) {
+		const deadline = Date.now() + 60_000;
+		while (!check()) { if (child.exited || Date.now() > deadline) throw new Error("GUI child does not produce the expected event"); await setTimeout(20); }
+	}
+	try {
+		await child.trust(PACKAGE_ROOT); await child.command({ type: "prompt", message: "go" });
+		await until(() => child.dialogs.replay().length > 0);
+		const first = child.dialogs.replay()[0]; assert.match(String(first.title), /allowed.txt/);
+		child.dialogs.answer({ type: "extension_ui_response", id: first.id, value: "Autoriser une fois" });
+		await until(() => child.dialogs.replay().length > 0);
+		const second = child.dialogs.replay()[0]; assert.match(String(second.title), /refused.txt/);
+		child.dialogs.answer({ type: "extension_ui_response", id: second.id, value: "Refuser" });
+		await until(() => records.some((record) => record.type === "agent_settled"));
+		assert.equal(existsSync(path.join(sandbox.project, "allowed.txt")), true);
+		assert.equal(existsSync(path.join(sandbox.project, "refused.txt")), false);
+		assert.ok(records.some((record) => record.type === "message_end" && JSON.stringify(record.message).includes("Réponse complète")));
+		const modeChange = child.command({ type: "prompt", message: "/permissions" });
+		await until(() => child.dialogs.replay().length > 0);
+		const choice = child.dialogs.replay()[0]; assert.match(String(choice.title), /Mode de permission/);
+		child.dialogs.answer({ type: "extension_ui_response", id: choice.id, cancelled: true }); await modeChange;
+	} finally { await child.stop(); }
+	assert.equal(child.exited, true);
+});

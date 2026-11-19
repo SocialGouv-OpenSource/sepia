@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { describe, it } from "node:test";
+import { printable } from "../extensions/shared/visible.ts";
+import { editableText, messageText, putText, visibleText, withoutColours } from "../gui/page/text.js";
+
+describe("GUI text rendering", () => {
+	it("writes HTML and remote images as text without invoking an HTML sink", () => {
+		const element = { textContent: "", set innerHTML(_value: string) { throw new Error("HTML sink"); } };
+		const text = '<img src="https://outside.example/a" onerror="alert(1)"><script>bad()</script>';
+		assert.equal(putText(element, text), element); assert.equal(element.textContent, text);
+		const app = readFileSync(new URL("../gui/page/app.js", import.meta.url), "utf8");
+		assert.doesNotMatch(app, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+	});
+	it("makes terminal escapes, carriage returns and bidi overrides visible", () => {
+		const text = "a\x1b[2J\x1b]8;;https://evil\x07link\rhidden\u202ereversed\u2066x\x9b31m";
+		assert.equal(visibleText(text), "a\\x1b[2J\\x1b]8;;https://evil\\x07link\\x0dhidden\\u202ereversed\\u2066x\\x9b31m");
+		// A line feed stays; a tab is spelled out as printable() spells it, but in a text the user edits.
+		assert.equal(visibleText("é漢字\n\ttexte"), "é漢字\n\\x09texte");
+		assert.equal(editableText("é漢字\n\ttexte\x1b\u200b"), "é漢字\n\ttexte\\x1b\\u200b");
+	});
+	it("spells out every character printable() of the package spells out, and no other", () => {
+		// Zero-width characters, line and paragraph separators and the byte order mark hide or move text in a page too.
+		assert.equal(visibleText("a\u200bb\u200cc\u200dd\u200ee\u200ff\u2028g\u2029h\ufeffi"), "a\\u200bb\\u200cc\\u200dd\\u200ee\\u200ff\\u2028g\\u2029h\\ufeffi");
+		// Every UTF-16 code unit: the pattern of printable() reads code units, so these are all it can tell apart.
+		for (let code = 0; code <= 0xffff; code++) {
+			const text = `a${String.fromCharCode(code)}b`;
+			if (visibleText(text) !== printable(text)) assert.fail(`U+${code.toString(16).padStart(4, "0")}: ${JSON.stringify(visibleText(text))} where printable() gives ${JSON.stringify(printable(text))}`);
+		}
+		assert.equal(visibleText(undefined), "");
+	});
+	it("takes the colours off a status and leaves every other control to be shown", () => {
+		assert.equal(withoutColours("\x1b[39m\x1b[2mdemander\x1b[22;39m"), "demander");
+		assert.equal(withoutColours("\x1b[38;5;5m⏵⏵ éditions acceptées\x1b[39m"), "⏵⏵ éditions acceptées");
+		assert.equal(withoutColours("\x1b[38:2::255:0:0mrouge\x1b[m"), "rouge");
+		// An erase, a link, a sequence left open and the one-byte CSI are no colours.
+		assert.equal(visibleText(withoutColours("\x1b[2Ja\x1b]8;;https://evil\x07b\x9b31mc\x1b[31")), "\\x1b[2Ja\\x1b]8;;https://evil\\x07b\\x9b31mc\\x1b[31");
+		// What taking a sequence out brings together is shown, never run.
+		assert.equal(visibleText(withoutColours("\x1b\x1b[m[2J")), "\\x1b[2J");
+		assert.equal(withoutColours(undefined), "");
+	});
+	it("renders assistant, tool and reasoning content without creating markup", () => {
+		const value = messageText({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }] });
+		assert.match(value, /<b>text<\/b>\nreason\nwrite/); assert.match(value, /\[Contenu non textuel\]/);
+		assert.equal(messageText({ content: "plain" }), "plain");
+	});
+});

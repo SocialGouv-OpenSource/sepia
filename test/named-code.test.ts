@@ -374,6 +374,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		const sources = [
 			...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)),
 			...readdirSync(path.join(root, "scripts")).filter((name) => name.endsWith(".ts")).map((name) => path.join("scripts", name)),
+			...(readdirSync(path.join(root, "gui"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("gui", name)),
 		];
 		assert.ok(sources.length >= 27, `${sources.length} sources`);
 		// Every way node gives of reading what a file holds: by its name, by a descriptor, as a stream, as a module.
@@ -381,6 +382,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		const readers = sources.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
 		// The merge of the defaults, which the user runs on the agent directory, is among the sources: it opens no file by itself either.
 		assert.ok(sources.includes("scripts/apply.ts"));
+		assert.ok(sources.includes("gui/server.ts"));
 		assert.deepEqual(readers.sort(), ["extensions/shared/regular-file.ts", ...lookFirst].sort());
 	});
 

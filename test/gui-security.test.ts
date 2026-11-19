@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import { request } from "node:http";
+import { connect } from "node:net";
+import { describe, it } from "node:test";
+import { allowedRequest, CSP, KEY_HEADER } from "../gui/security.ts";
+import { startGui } from "../gui/server.ts";
+
+const origin = "http://127.0.0.1:43123";
+const key = "AbC-test-key";
+function check(headers: Record<string, string> = {}, api = true, raw?: string[]) {
+	const given = { host: "127.0.0.1:43123", origin, [KEY_HEADER]: key, ...headers };
+	return allowedRequest({ headers: given, rawHeaders: raw ?? Object.entries(given).flat() }, origin, key, api);
+}
+
+describe("GUI request boundary", () => {
+	it("accepts only the exact Host, Origin and case-sensitive key", () => {
+		assert.equal(check(), true);
+		for (const host of ["localhost:43123", "rebind.example:43123", "127.0.0.1", "127.0.0.1:43124", "127.0.0.1:43123.evil"]) assert.equal(check({ host }), false);
+		for (const from of ["http://127.0.0.1:43124", "https://127.0.0.1:43123", "null", "", `${origin}/`]) assert.equal(check({ origin: from }), false);
+		for (const value of ["", "wrong", key.toLowerCase(), key.toUpperCase()]) assert.equal(check({ [KEY_HEADER]: value }), false);
+		assert.equal(allowedRequest({ headers: { host: "127.0.0.1:43123", origin }, rawHeaders: [] }, origin, key, true), false);
+		assert.equal(allowedRequest({ headers: { host: "127.0.0.1:43123", [KEY_HEADER]: key }, rawHeaders: [] }, origin, key, true), false);
+	});
+	it("refuses duplicate security headers and cross-site requests", () => {
+		for (const name of ["Host", "Origin", "X-Pi-Claw-Key"]) assert.equal(check({}, true, [name, "one", name.toLowerCase(), "two"]), false);
+		assert.equal(check({ "sec-fetch-site": "cross-site" }), false);
+	});
+	it("allows a navigation without Origin or key, but checks a supplied Origin", () => {
+		assert.equal(allowedRequest({ headers: { host: "127.0.0.1:43123" }, rawHeaders: [] }, origin, key, false), true);
+		assert.equal(check({ origin: "http://elsewhere" }, false), false);
+		assert.match(CSP, /default-src 'none'/);
+		assert.match(CSP, /frame-ancestors 'none'/);
+		assert.doesNotMatch(CSP, /unsafe-|https:|data:/);
+	});
+	it("listens on 127.0.0.1 alone", async () => {
+		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
+		try {
+			assert.match(gui.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+			const port = Number(new URL(gui.origin).port);
+			// Another address of the loopback reaches a socket bound to every address, and not one bound to 127.0.0.1.
+			const reached = (host: string) => new Promise<string>((resolve) => {
+				const socket = connect({ host, port }, () => { socket.destroy(); resolve("connected"); });
+				socket.on("error", (error: NodeJS.ErrnoException) => resolve(error.code ?? "error"));
+			});
+			assert.equal(await reached("127.0.0.1"), "connected");
+			assert.equal(await reached("127.0.0.2"), "ECONNREFUSED");
+		} finally { await gui.close(); }
+	});
+	it("protects every HTTP API, serves only fixed assets and never sets a cookie", async () => {
+		let launches = 0;
+		const gui = await startGui({ launch: () => { launches++; throw new Error("must not start"); } });
+		try {
+			assert.match(gui.url, new RegExp(`^${gui.origin}/#[A-Za-z0-9_-]{43}$`));
+			const page = await fetch(gui.origin);
+			assert.equal(page.status, 200); assert.equal(page.headers.get("content-security-policy"), CSP); assert.equal(page.headers.get("set-cookie"), null);
+			assert.doesNotMatch(await page.text(), new RegExp(gui.key));
+			for (const route of ["threads", "new", "events", "command", "answer", "end"]) {
+				const result = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { origin: gui.origin, "Content-Type": "application/json" }, body: "{}" });
+				assert.equal(result.status, 403); await result.text();
+			}
+			assert.equal((await fetch(`${gui.origin}/server.ts`)).status, 404);
+			const result = await new Promise<number>((resolve, reject) => {
+				const req = request(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-PI-CLAW-KEY": gui.key, "Content-Type": "application/json" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode!)); });
+				req.on("error", reject); req.end("{}");
+			});
+			assert.equal(result, 200, "header names follow HTTP case insensitivity, their values do not");
+			assert.equal(launches, 0);
+		} finally { await gui.close(); }
+	});
+});

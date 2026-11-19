@@ -1,0 +1,27 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; background: #111820; color: #e1e7ed; }
+* { box-sizing: border-box; }
+body { margin: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+aside { background: #17222c; padding: 24px 18px; border-right: 1px solid #34424e; }
+h1 { font-size: 1.5rem; margin-top: 0; } h1 span { font-size: .7rem; color: #93c7b0; }
+nav { display: grid; gap: 8px; margin: 24px 0; }
+nav button { text-align: left; overflow-wrap: anywhere; } nav button[aria-current="true"] { border-color: #82dbb4; background: #214436; }
+main { width: 100%; max-width: 1100px; padding: 24px 36px; margin: 0 auto; }
+header, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } header { justify-content: space-between; }
+h2 { font-size: 1.2rem; }
+button { font: inherit; border: 1px solid #536778; border-radius: 7px; padding: 9px 13px; color: inherit; background: #243340; cursor: pointer; white-space: pre-wrap; }
+button:hover:enabled { background: #344b5c; } button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #82dbb4; outline-offset: 3px; }
+#new, #send { background: #246449; border-color: #65bc93; }
+.hint, #connection { color: #a1b2c2; font-size: .85rem; line-height: 1.5; }
+#error { color: #ffb8ac; white-space: pre-wrap; overflow-wrap: anywhere; }
+article { margin: 16px 0; padding: 16px 20px; background: #182530; border: 1px solid #31404e; border-radius: 10px; }
+article strong { color: #98c7b4; font-size: .8rem; }
+pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
+#active { opacity: .8; } #status { color: #a9c7b8; font-size: .85rem; }
+#question { margin: 22px 0; padding: 20px; border: 2px solid #dab978; border-radius: 10px; background: #29291f; }
+#question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
+#question .actions { margin-top: 16px; display: grid; }
+textarea, input { width: 100%; background: #111820; color: inherit; border: 1px solid #65798b; border-radius: 7px; font: inherit; padding: 12px; }
+textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; }
+#composer { border-top: 1px solid #34424e; margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }
+@media (max-width: 720px) { body { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid #34424e; padding: 16px; } nav { display: flex; flex-wrap: wrap; margin: 12px 0; } main { padding: 16px; } .hint { margin-bottom: 0; } }

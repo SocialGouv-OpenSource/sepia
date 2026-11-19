@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi-claw · Conversations</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<aside>
+ <h1>pi-claw <span>local</span></h1>
+ <button id="new">Nouveau fil</button>
+ <nav id="threads" aria-label="Conversations"></nav>
+ <p class="hint">Fils conservés pendant cette ouverture du serveur. Aucun historique sur disque.</p>
+</aside>
+<main>
+ <header><h2 id="heading">Conversations</h2><div class="actions"><button id="permissions" disabled>Permissions</button><button id="end" disabled>Terminer le fil</button></div></header>
+ <p id="connection" role="status">Connexion locale…</p>
+ <p id="error" role="alert"></p>
+ <section id="messages" aria-label="Messages"><p>Créez un fil pour commencer.</p></section>
+ <section id="active" aria-label="Réponse en cours"></section>
+ <section id="status" aria-label="État des extensions"></section>
+ <section id="question" aria-label="Question en attente" hidden></section>
+ <form id="composer"><label for="message">Votre message</label><textarea id="message" rows="3" placeholder="Écrivez votre demande…" disabled></textarea><div class="actions"><button id="send" disabled>Envoyer</button><button id="abort" type="button" disabled>Interrompre</button></div></form>
+</main>
+</body>
+</html>

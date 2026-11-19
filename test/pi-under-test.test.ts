@@ -438,7 +438,7 @@ describe("devbox", () => {
 
 /** The sources of the tests and of the scripts, but the text of the defects the mutation runner plants. */
 function sources(): string[] {
-	const planted = ["test/mutations.mjs", "test/mutations-review.mjs"];
+	const planted = ["test/mutations.mjs", "test/mutations-review.mjs", "test/mutations-gui.mjs"];
 	return ["scripts", "test"]
 		.flatMap((folder) => (readdirSync(path.join(REPO_ROOT, folder), { recursive: true }) as string[]).filter((name) => /\.(?:ts|mjs|mts)$/.test(name)).map((name) => path.join(folder, name)))
 		.filter((file) => !planted.includes(file))
@@ -487,6 +487,8 @@ describe("a pi that a test or a script starts, as far as reading the sources sho
 			"test/embedding.test.ts": 9,
 			// The title a pi gives its process, given to this one for the time of a test.
 			"test/shipped-defaults.test.ts": 1,
+			// A relative launcher is rejected before the GUI starts any process.
+			"test/gui-protocol.test.ts": 1,
 			// The launcher of this repository, copied to a checkout where pi is not installed.
 			"test/e2e/egress.e2e.ts": 1,
 			// The title a pi gives its process; a program of that name in the project of a session, and the decoy of the run, named and never started.
