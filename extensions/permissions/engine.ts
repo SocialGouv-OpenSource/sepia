@@ -73,7 +73,6 @@ import {
 	wordsThatMayBeStarted,
 } from "./bash-analysis.ts";
 import { hookOfAReadIn, namesAProgramGitStarts, programGitStarts, TELLS_GIT_TO_SIGN, whatAWritingGitLineReads, whatGitMayRun, workedFrom } from "./git-repository.ts";
-import { readRegularBytes } from "../shared/regular-file.ts";
 import { readJsonFile } from "./json-file.ts";
 import { expandWord, isInside, isOrHolds, leftToItsOpener, type Location, mayHoldAPattern, physicalPath, placeOf, shellPath, shellPaths } from "./paths.ts";
 import {
@@ -1597,18 +1596,12 @@ interface Launching {
 	hidden: boolean;
 	/** Where a place leads through a link the line makes, at the link or below it, toward a launcher (`throughLinks`). */
 	throughLinks: (lexical: string) => (string | undefined)[];
-	/** What the segment reads names from its input, as far as the line shows (`namesFromInput`), and the words of the commands that may feed it. */
+	/** What an xargs of the segment is handed from its input, as far as the line shows (`namesFromInput`), and the words of the commands that may feed it. */
 	fed: { handed: readonly string[]; feeding: readonly string[] };
-	/** Whether the files may change before the segment starts: a command of the line, or another call, may write a list it reads. */
-	mayChange: () => boolean;
 }
 
-/** A list of starting points a find reads (`-files0-from`) is read up to this many bytes; a longer one is not known. */
-const LARGEST_LIST_OF_NAMES = 1 << 20;
 /** How deep a command a find or an xargs is told to run is followed, through the ones it is told to run in its turn. */
 const MOST_RUNS_FOLLOWED = 4;
-/** The builtins of bash that move the directory a line runs in, and write no file: whatever the order of a line counts them for, none writes a list. */
-const MOVES_ITS_DIRECTORY: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
 
 /**
  * Whether a segment starts pi through a launcher of this package, wherever the package lies.
@@ -1618,15 +1611,15 @@ const MOVES_ITS_DIRECTORY: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]
  * - a word that names a program the segment starts (`startedWords`: the command, every word
  *   behind a program that runs another, the file an interpreter reads as a script, what find is
  *   told to run, a command line one of them holds), and the value of an option written
- *   `--option=file`; a program of the read-only tables run behind one that runs another reads
- *   the words behind it (`readerBehindAWrapper`), which start nothing;
+ *   `--option=file`; a program of the read-only tables that env, stdbuf, nice or timeout runs,
+ *   standing where the grammar of that program puts the program it runs, reads the words behind
+ *   it (`readerBehindAWrapper`), which start nothing;
  * - each name a pattern stands for as bash expands it from a directory of the line, and the
  *   folder bash lists where its names cannot be listed (a launcher may be among them);
  * - a link the line makes, by the name of the link or a path below it: where its text leads;
  * - what a find finds, where `{}` stands in such a place: a launcher is among it when a
- *   starting point is one, or its folder, or its package's folder, a starting point a list file
- *   names (`-files0-from`) included; a list that cannot be read in advance (one the line or
- *   another call may write, one that is not there or too long) may name one;
+ *   starting point is one, or its folder, or its package's folder; and whatever a list of
+ *   starting points holds (`-files0-from`), in any project, since the list is not read;
  * - what xargs is handed: the words the line shows it (what a command that prints its own words
  *   prints, a here-string), each in its place; where `{}` or what it appends stands in such a
  *   place, a launcher is among what it is handed when a command that feeds it names one, its
@@ -1646,12 +1639,9 @@ function startsALauncher(words: readonly string[], at: Launching, depth = 0): bo
 	const fromFind = (index: number): boolean => {
 		if (index < 0 || depth >= MOST_RUNS_FOLLOWED) return false;
 		if (runByFind(words, index).some((run) => startsALauncher(run, at, depth + 1))) return true;
-		const { starts, runs } = findStartsAndRuns(words, index);
+		const { starts, runs, listed } = findStartsAndRuns(words, index);
 		if (!runs.some((run) => launchedWords(run).some(({ word }) => word.includes("{}")))) return false;
-		const listed = words.indexOf("-files0-from", index + 1);
-		if (listed < 0) return starts.some((point) => namesALauncherFolder(point, at, at.isPattern(point)));
-		const names = listedNames(words[listed + 1], at);
-		return names === undefined || names.some((name) => namesALauncherFolder(name, at, false));
+		return listed || starts.some((point) => namesALauncherFolder(point, at, at.isPattern(point)));
 	};
 	// What an xargs of the segment runs: a command of its own, handed the words the line shows in their places, and what a feeding command names where it does not.
 	const fromXargs = (index: number): boolean => {
@@ -1676,13 +1666,13 @@ function startsALauncher(words: readonly string[], at: Launching, depth = 0): bo
 	});
 }
 
-/** The words of a segment up to a program of the read-only tables run behind one that runs another: the words behind it are operands it reads, and start nothing (`readerBehindAWrapper`). */
+/** The words of a segment up to a program of the read-only tables run behind one whose grammar is held: the words behind it are operands it reads, and start nothing (`readerBehindAWrapper`). */
 function upToTheReader(words: readonly string[]): readonly string[] {
 	const reader = readerBehindAWrapper(words);
 	return reader === undefined ? words : words.slice(0, reader + 1);
 }
 
-/** The words of a segment that name a program it starts, as `startsALauncher` reads them: none behind a program of the read-only tables run behind one that runs another. */
+/** The words of a segment that name a program it starts, as `startsALauncher` reads them: none behind a program of the read-only tables run behind one whose grammar is held. */
 function launchedWords(words: readonly string[]): StartedWord[] {
 	return startedWords(upToTheReader(words));
 }
@@ -1751,28 +1741,6 @@ function holdsALauncher(place: string | undefined): boolean {
 /** Whether a word may name, from a directory of the line, a launcher of this package, its folder or its package's folder: what a find may find from there is then one. */
 function namesALauncherFolder(word: string, at: Launching, pattern: boolean): boolean {
 	return reached(word, at, pattern).some(holdsALauncher);
-}
-
-/**
- * The names a list of starting points holds (`find -files0-from LIST`), each ended by a NUL:
- * the ones fed to it for `-`, and what the commands that feed it name; the list read from each
- * directory of the line where it stands, none where it stands in none (find then refuses to
- * start). Undefined where they cannot be known in advance: no list, nothing fed, a list a
- * command of the line or another call may write before the find reads it, one that is no
- * regular file, cannot be read or is longer than what is read of it.
- */
-function listedNames(list: string | undefined, at: Launching): string[] | undefined {
-	if (list === undefined) return undefined;
-	if (list === "-") return at.fed.handed.length + at.fed.feeding.length === 0 ? undefined : [...at.fed.handed, ...at.fed.feeding];
-	if (at.mayChange()) return undefined;
-	const names: string[] = [];
-	for (const directory of at.directories) {
-		const read = readRegularBytes(shellPath(list, directory, at.home), LARGEST_LIST_OF_NAMES);
-		if ("missing" in read) continue;
-		if (!("bytes" in read)) return undefined;
-		names.push(...read.bytes.toString("utf8").split("\0").filter((name) => name !== ""));
-	}
-	return names;
 }
 
 /** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. The forms asked of a segment are the ones it starts a program by (`commandForms`, `started`). */
@@ -2325,7 +2293,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	];
 	// What a segment of the line, or of a script it hands on, is judged with for a launcher of this package it may start. A script a
 	// shell is handed is read with the line (`withItsScripts`): its segments are the line's, its patterns among its glob words; of a
-	// script read beside them, what feeds an xargs or a find is not told, and nothing is fed.
+	// script read beside them, what feeds an xargs is not told, and nothing is fed.
 	const namesFed = namesFromInput(analysis);
 	const linkedTowardALauncher = throughLinks(madeLinks);
 	const launching = (index: number): Launching => {
@@ -2337,12 +2305,6 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			hidden,
 			throughLinks: linkedTowardALauncher,
 			fed: top ? { handed: namesFed.handed[index], feeding: namesFed.feeders[index].flatMap((feeder) => lineSegments[feeder]) } : { handed: [], feeding: [] },
-			// What the segment runs itself, a command a find is told to run among it, comes after what it reads at its start.
-			// A redirection of the line may write the list whatever command it stands with.
-			mayChange: () =>
-				env.foldersMayAppear === true ||
-				analysis.redirections.length > 0 ||
-				(top ? behindOneOf(analysis, commands.map((command, other) => command.changes && other !== index && !MOVES_ITS_DIRECTORY.has(commandBehindReservedWords(lineSegments[other])[0] ?? "")))[index] === true : behindChanges.includes(true)),
 		};
 	};
 	// Every place the line names, whoever names it: its commands, its redirections, the values of its arrays, what git reads for it.

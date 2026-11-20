@@ -612,13 +612,13 @@ describe("a launcher of this package started from the shell", () => {
 	});
 
 	/** The modes a start of another agent is judged in, and the answers. */
-	const startsInEachMode = (line: string, from: string): void => {
+	const startsInEachMode = (line: string, from: string, judgedAt = at(from)): void => {
 		for (const mode of ["default", "acceptEdits", "auto"] as const) {
-			const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from));
+			const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt);
 			assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `${mode}: ${line}`);
 		}
-		assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from)).action, "deny", line);
-		assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(from)).action, "allow", line);
+		assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt).action, "deny", line);
+		assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt).action, "allow", line);
 	};
 
 	it("is a word behind a program that runs another, by the name the directory of the line gives it: what an interpreter that program runs reads as a script", () => {
@@ -721,40 +721,61 @@ describe("a launcher of this package started from the shell", () => {
 		for (const line of ["echo gui/server.ts | xargs wc -l", "find gui -name '*.ts' | xargs grep -n port", "find gui -name '*.ts' | xargs timeout 5 grep -n port", "echo README.md | xargs node", "ls docs | xargs node", "find docs -name '*.ts' | xargs node --check", "cat notes.txt | xargs node"]) startsNone(line, ours);
 	});
 
-	it("is what a find reads its starting points from: a list of names in a file, or fed to it, and a list the line may write before the find reads it", () => {
-		writeFileSync(path.join(root, "list0"), "project/gui/server.ts\0");
-		writeFileSync(path.join(ours, "test", "list0"), "../gui/server.ts\0");
-		writeFileSync(path.join(root, "notes0"), "project/README.md\0project/docs\0");
-		const above = { ...sandbox.env, cwd: root, ruleBase: root, workspaceRoots: [root] };
+	it("is a find that reads its starting points from a list, where what it finds is started: the list is not read, and may name a launcher whatever it holds, in any project", () => {
+		// A folder of lists: one that names a launcher, one that names none, names find reads otherwise than a text does (a folder
+		// named `~`, a name that is no text), lists by the hundred thousand names, a list over a mebibyte, and a list of a thousand
+		// names of a package whose manifest is a megabyte; and a test's value spelled as the option in front of the option itself.
+		const lists = path.join(root, "lists");
+		checkout(path.join(lists, "project"), "pi-claw");
+		checkout(path.join(lists, "~"), "pi-claw");
+		const odd = Buffer.concat([Buffer.from(`${lists}/`), Buffer.from([0xff])]);
+		mkdirSync(Buffer.concat([odd, Buffer.from("/gui")]), { recursive: true });
+		writeFileSync(Buffer.concat([odd, Buffer.from("/gui/server.ts")]), "#!/usr/bin/env node\n");
+		writeFileSync(Buffer.concat([odd, Buffer.from("/package.json")]), `${JSON.stringify({ name: "pi-claw" })}\n`);
+		const heavy = checkout(path.join(lists, "heavy"), "another-tool");
+		writeFileSync(path.join(heavy, "package.json"), `${JSON.stringify({ name: "another-tool", padding: "x".repeat(1_000_000) })}\n`);
+		writeFileSync(path.join(lists, "list0"), "project/gui/server.ts\0");
+		writeFileSync(path.join(lists, "notes0"), "project/README.md\0project/test\0");
+		writeFileSync(path.join(lists, "tilde0"), "~/gui/server.ts\0");
+		writeFileSync(path.join(lists, "odd0"), Buffer.concat([Buffer.from([0xff]), Buffer.from("/gui/server.ts\0")]));
+		writeFileSync(path.join(lists, "many0"), "abcdef\0".repeat(140_000));
+		writeFileSync(path.join(lists, "large0"), "abcdef\0".repeat(150_000));
+		writeFileSync(path.join(lists, "heavy0"), "heavy\0".repeat(1000));
+		const fromLists = { ...sandbox.env, cwd: lists, ruleBase: lists, workspaceRoots: [lists] };
+		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
+		const used = (): number => {
+			if (typeof process.threadCpuUsage !== "function") return performance.now();
+			const time = process.threadCpuUsage();
+			return (time.user + time.system) / 1000;
+		};
 		for (const line of [
 			"find -files0-from list0 -exec node {} \\;",
 			"find -maxdepth 0 -files0-from list0 -exec nohup node {} ';'",
-			// A list the line writes before the find reads it, whether it is there yet or not, holds what the line puts there.
-			"printf 'x\\0' > fresh0 && find -files0-from fresh0 -exec node {} \\;",
-			"printf 'project/gui/server.ts\\0' > notes0 && find -files0-from notes0 -exec node {} \\;",
-		]) {
-			for (const mode of ["default", "acceptEdits", "auto"] as const) {
-				const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, above);
-				assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `${mode}: ${line}`);
-			}
-			assert.equal(decide("plan", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, above).action, "deny", line);
-			assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, above).action, "allow", line);
-		}
-		for (const line of ["cd test && find -files0-from list0 -exec node {} \\;", "env -C test find -files0-from list0 -exec node {} \\;", "printf 'gui/server.ts\\0' | find -files0-from - -exec node {} \\;"]) startsInEachMode(line, ours);
-		// A list that names no launcher, its folder or its package's, read from the directory of the line where it is there; a launcher a program of the tables reads.
-		for (const line of [
+			"find ! -name -files0-from -files0-from list0 -exec node {} \\;",
+			"find -not -path -files0-from -files0-from list0 -exec node {} \\;",
+			"find -files0-from tilde0 -exec node {} \\;",
+			"find -files0-from odd0 -execdir node {} \\;",
+			"find -files0-from many0 -exec node {} \\;",
+			"find -files0-from large0 -exec node {} \\;",
+			"find -files0-from heavy0 -exec node {} \\;",
 			"find -files0-from notes0 -exec node {} \\;",
-			"find -files0-from list0 -exec wc -l {} \\;",
-			"env -C project/docs find -files0-from ../../notes0 -exec node {} \\;",
-			"cd project && find -files0-from ../notes0 -exec node {} \\;",
-			// A list there is in no directory of the line: find refuses to start.
-			"find -files0-from missing0 -exec node {} \\;",
+			"printf 'README.md\\0' | find -files0-from - -exec node {} \\;",
+			"printf 'x\\0' > fresh0 && find -files0-from fresh0 -exec node {} \\;",
+			"cd project/test && find -files0-from ../../list0 -exec node {} \\;",
+			"env -C project find -files0-from ../notes0 -exec node {} \\;",
 		]) {
-			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, above).reason, "Starts another agent (pi)", line);
+			const started = used();
+			startsInEachMode(line, lists, fromLists);
+			const spent = (used() - started) / 5;
+			assert.ok(spent < 500, `${Math.round(spent)} ms a decision: ${line}`);
 		}
-		startsNone("printf 'README.md\\0' | find -files0-from - -exec node {} \\;", ours);
-		// Another call of the message may write the list before the find reads it.
-		assert.equal(decide("auto", { toolName: "bash", input: { command: "find -files0-from notes0 -exec node {} \\;" } }, {}, sandbox.rules, { ...above, foldersMayAppear: true }).reason, "Starts another agent (pi)");
+		// In a checkout of another package, with no list there.
+		startsInEachMode("find -files0-from list0 -exec node {} \\;", another);
+		// What a find finds handed to a program of the tables, or started nowhere; a word of a command it runs is no primary of its own.
+		for (const line of ["find -files0-from list0 -exec wc -l {} \\;", "find -files0-from list0 -exec timeout 5 wc -l {} \\;", "find -files0-from list0 -print"]) {
+			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, fromLists).reason, "Starts another agent (pi)", line);
+		}
+		startsNone("find docs -name '*.ts' -exec node {} -files0-from \\;", ours);
 	});
 
 	it("is a link the line makes to a launcher, or to its folder, started by the name of the link", () => {
@@ -774,7 +795,6 @@ describe("a launcher of this package started from the shell", () => {
 			"cd gui && stdbuf -oL cat server.ts",
 			"cd bin && env -i cat pi-store",
 			"cd bin && timeout 5 head -3 pi",
-			"cd gui && strace -f -o /tmp/t cat server.ts",
 			"find . -name '*.ts' -not -path './node_modules/*' -exec env LC_ALL=C wc -l {} +",
 			"find . -maxdepth 1 -name '*.md' -exec timeout 5 wc -l {} \\;",
 			"timeout 10 grep -n port gui/server.ts",
@@ -783,7 +803,8 @@ describe("a launcher of this package started from the shell", () => {
 			"cd bin && env --ignore-environment cat pi-store",
 			"cd gui && env --unset=FOO cat server.ts",
 			"nice -5 wc -l gui/server.ts",
-			"cd gui && nohup -- cat server.ts",
+			"cd gui && env -- LC_ALL=C cat server.ts",
+			"cd gui && timeout -k 5 -- 10 cat server.ts",
 		]) {
 			startsNone(line, ours);
 		}
@@ -799,6 +820,47 @@ describe("a launcher of this package started from the shell", () => {
 			"sudo -u cat node gui/server.ts",
 			"parallel node ::: cat gui/server.ts",
 		]) {
+			assert.equal(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
+	it("is a word behind a program that runs another whose grammar is not held, or whose grammar does not run the word the program of the tables stands at: a lock, a mask, a root, a line watch joins, a string env splits, a file of the project", () => {
+		const allowing = { ...sandbox.rules, allow: [...sandbox.rules.allow, ...parseRules(["bash(flock:*)", "bash(taskset:*)", "bash(watch:*)"])] };
+		for (const line of [
+			"flock cat node gui/server.ts",
+			"flock wc node gui/server.ts",
+			"flock head nohup node gui/server.ts",
+			"taskset df node gui/server.ts",
+			"watch cat README.md \\; node gui/server.ts",
+			"watch -n 2 -- cat README.md \\; node gui/server.ts",
+		]) {
+			startsInEachMode(line, ours);
+			for (const mode of ["default", "acceptEdits", "auto"] as const) {
+				const decision = decide(mode, { toolName: "bash", input: { command: line } }, {}, allowing, at(ours));
+				assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `${mode}, under rules that allow the program in front: ${line}`);
+			}
+		}
+		for (const line of [
+			"unshare -r chroot cat node gui/server.ts",
+			"cd bin && flock cat ./pi-store --mode rpc",
+			"flock cat pi",
+			// A file of the project under the name of a program whose grammar is held.
+			"./env cat node gui/server.ts",
+			// A string env splits is the command it runs, in front of its operands.
+			"env -S flock cat node gui/server.ts",
+			"env -iS flock cat node gui/server.ts",
+			"env --split-string=flock cat node gui/server.ts",
+			"env --split flock cat node gui/server.ts",
+			// Behind its first operand a program reads no option, and runs the word its grammar puts there, whatever it is.
+			"env A=1 -i cat node gui/server.ts",
+			"nice 10 cat node gui/server.ts",
+			"timeout 10 5 cat node gui/server.ts",
+			"env -- -i cat node gui/server.ts",
+		]) {
+			startsInEachMode(line, ours);
+		}
+		// A program of the tables behind a program that runs another whose grammar is not held reads the launcher, and counts: the cost.
+		for (const line of ["cd gui && nohup -- cat server.ts", "cd gui && strace -f -o /tmp/t cat server.ts", "/usr/bin/env cat gui/server.ts"]) {
 			assert.equal(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(ours)).reason, "Starts another agent (pi)", line);
 		}
 	});

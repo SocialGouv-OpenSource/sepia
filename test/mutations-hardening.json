@@ -17623,8 +17623,8 @@
 	{
 		"name": "a command of find with no word is one",
 		"file": "extensions/permissions/bash-analysis.ts",
-		"find": "\treturn { starts, runs: runs.filter((run) => run.length > 0) };\n",
-		"replace": "\treturn { starts, runs };\n",
+		"find": "\treturn { starts, runs: runs.filter((run) => run.length > 0), listed };\n",
+		"replace": "\treturn { starts, runs, listed };\n",
 		"expect": "is a command of the segment for each -exec, -execdir, -ok and -okdir",
 		"tests": [
 			"test/bash-analysis.test.ts"

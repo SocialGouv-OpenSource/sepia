@@ -214,7 +214,7 @@ describe("the carrier started from the shell", () => {
 
 	it("is a launcher of a checkout of this package too, as the real extension judges a line of a session there", async () => {
 		const { project } = place();
-		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n", "bin/pi-store": "#!/usr/bin/env node\n", "test/list0": "../gui/server.ts\0" });
+		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n", "bin/pi-store": "#!/usr/bin/env node\n", "test/a.test.ts": "export {};\n" });
 		for (const mode of ["default", "acceptEdits", "auto"]) {
 			const loaded = await load(project, mode);
 			for (const command of [
@@ -224,7 +224,7 @@ describe("the carrier started from the shell", () => {
 				"env -C gui nohup node server.ts > gui.log 2>&1 &",
 				"cd bin && nohup node pi-store --mode rpc &",
 				"find gui -name server.ts -exec node {} \\;",
-				// By a pattern, through xargs, a list of starting points, a link the line makes.
+				// By a pattern, through xargs, a list of starting points whatever it holds, a link the line makes, behind a wrapper whose grammar is not held.
 				"node gu*/server.ts",
 				"nohup node g?i/server.ts &",
 				"echo gui/server.ts | xargs node",
@@ -232,11 +232,14 @@ describe("the carrier started from the shell", () => {
 				"ls gui/server.ts | xargs -I{} node {}",
 				"cd gui && xargs node <<< server.ts",
 				"cd test && find -files0-from list0 -exec node {} \\;",
+				"find ! -name -files0-from -files0-from list0 -exec node {} \\;",
 				"ln -s gui/server.ts dev.ts && node dev.ts",
+				"flock cat node gui/server.ts",
+				"watch cat README.md \\; node gui/server.ts",
 			]) {
 				assert.match((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent \(pi\)/, `${mode}: ${command}`);
 			}
-			// A program of the read-only tables, behind one that runs another, reads the launcher it is handed.
+			// A program of the read-only tables, behind env, stdbuf, nice or timeout, reads the launcher it is handed.
 			for (const command of ["cd gui && timeout 10 grep -n port server.ts", "cd gui && stdbuf -oL cat server.ts", "cd bin && env -i cat pi-store"]) {
 				assert.doesNotMatch((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent/, `${mode}: ${command}`);
 			}

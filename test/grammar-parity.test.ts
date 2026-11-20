@@ -9,11 +9,11 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { separateValueOptions, wrapperOptions } from "../extensions/permissions/bash-analysis.ts";
+import { readerBehindAWrapper, separateValueOptions, wrapperOptions } from "../extensions/permissions/bash-analysis.ts";
 
 /** How the programs of the tables say that an option was given without its value. */
 const VALUE_REQUIRED = [
@@ -107,5 +107,42 @@ describe("the options of a program that runs another, as the grammar the engine 
 			return run.stdout !== "ran" && !/cannot specify --null \(-0\) with command/.test(run.stderr);
 		});
 		assert.deepEqual(consumed.map(({ command, option }) => `${command[0]} ${option}`), [], "these took the word behind them, or ran nothing");
+	});
+
+	it("are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word", () => {
+		/** The words each program may be given in front of the one it runs: its options, with a value where one is taken, and the end of its options. */
+		const options: Record<string, string[][]> = {
+			env: [["-i"], ["-v"], ["-0"], ["-u", "A"], ["-uA"], ["--unset=A"], ["--unset", "A"], ["-C", "/"], ["--chdir=/"], ["-S", "mark"], ["-Smark"], ["-iS", "mark"], ["--split-string=mark"], ["--split-string", "mark"], ["--split", "mark"], ["--ignore-environment"], ["--ignore-env"], ["--debug"]],
+			stdbuf: [["-oL"], ["-o", "L"], ["-i0"], ["-e", "0"], ["--output=L"], ["--output", "L"], ["--out", "L"]],
+			nice: [["-n", "1"], ["-n1"], ["-1"], ["--adjustment=1"], ["--adjustment", "1"], ["--adj", "1"]],
+			timeout: [["-v"], ["-k", "1"], ["-k1"], ["-s", "TERM"], ["-sTERM"], ["--signal=TERM"], ["--sig", "TERM"], ["--kill-after=1"], ["--foreground"], ["--preserve-status"], ["--verbose"]],
+		};
+		/** Words each of them may read as an operand in front of the program, or run: an assignment, a count or a time, a dash, a name. */
+		const operands = [["--"], ["A=1"], ["5"], ["-"], ["mark"], ["-i"]];
+		// Every word in front of the program of the tables is, on the PATH, a program that prints a mark.
+		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-wrapper-cut-"));
+		const names = new Set(Object.values(options).flat(2).concat(operands.flat()).filter((word) => !word.includes("/")));
+		for (const name of names) {
+			writeFileSync(path.join(folder, name), `#!/bin/sh\nprintf 'ran %s' ${JSON.stringify(name)}\n`);
+			chmodSync(path.join(folder, name), 0o755);
+		}
+		const wrong: string[] = [];
+		const cut = new Map<string, number>();
+		for (const [program, own] of Object.entries(options)) {
+			if (!installed(program)) continue;
+			const tokens = [...own, ...operands];
+			const lines = [[], ...tokens.map((one) => [one]), ...tokens.flatMap((one) => tokens.map((two) => [one, two]))].map((sequence) => [program, ...sequence.flat()]);
+			for (const front of lines) {
+				const at = readerBehindAWrapper([...front, "cat", "notes.txt"]);
+				if (at === undefined) continue;
+				assert.equal(at, front.length, front.join(" "));
+				const run = spawnSync(front[0], [...front.slice(1), "printf", "ran"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000, env: { PATH: `${folder}:${process.env.PATH}`, LC_ALL: "C" } });
+				// A program that runs nothing has refused what it was given; one that ran a mark, or found nothing under a name or could not run it (127, 126), took another word for the program.
+				if (run.stdout !== "ran" && (run.stdout !== "" || run.status === 126 || run.status === 127)) wrong.push(`${front.join(" ")}: ${run.stdout}${run.stderr}`);
+				if (run.stdout === "ran") cut.set(program, (cut.get(program) ?? 0) + 1);
+			}
+		}
+		assert.deepEqual(wrong, [], "the program ran another word than the one the cut stands at");
+		for (const program of Object.keys(options)) if (installed(program)) assert.ok((cut.get(program) ?? 0) >= 5, `${program}: ${cut.get(program) ?? 0} lines cut and run`);
 	});
 });
