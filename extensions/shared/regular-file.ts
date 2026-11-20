@@ -6,9 +6,13 @@
  * /proc, which says its size is 0 and has no end; a link to any of them; and it may put one there
  * between a look at the file and its read. Every such read goes through here, so that a start or
  * a check ends whatever stands there. `test/named-code.test.ts` reads the sources to keep it so.
+ *
+ * A regular file is read as pi, node and git read it: an open that another process's write lease
+ * holds waits for the lease to be given up, or for the kernel to break it
+ * (`/proc/sys/fs/lease-break-time`), and what is read then is the file.
  */
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
 export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable"; detail: string };
 export type FileBytes = { bytes: Buffer } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable"; detail: string };
@@ -19,33 +23,54 @@ const FIRST_READ = 64 << 10;
 /** Every read asks for a multiple of this: a file of /proc may refuse another count (`pagemap` reads by 8 bytes). */
 const READ_UNIT = 4096;
 const inUnits = (bytes: number): number => Math.ceil(bytes / READ_UNIT) * READ_UNIT;
+/** The architectures on which Linux's O_PATH has this value, which node's constants do not hold. */
+const O_PATH_ARCHITECTURES: ReadonlySet<string> = new Set(["x64", "ia32", "arm", "arm64", "riscv64", "loong64", "ppc64", "s390x"]);
+/**
+ * Linux's O_PATH, where it is known: a descriptor that names a file and opens nothing of it, so
+ * that a device does not act, a writer that waits on a pipe goes on waiting and a lease is not
+ * broken. Elsewhere a file is opened without waiting, and a lease reads as "unreadable".
+ */
+const O_PATH = process.platform === "linux" && O_PATH_ARCHITECTURES.has(process.arch) ? 0o10000000 : undefined;
 
 const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", detail: error instanceof Error ? error.message : String(error) });
 
 /**
- * The bytes of the regular file at `file`, when it holds at most `limit` of them. The file is
- * looked at by its name, so that what is no regular file there is not opened (a device may act
- * when it is), then opened once without waiting, and what is read is the file that was opened:
- * what is no regular file by then is refused, and no more than `limit` bytes and one are read,
- * whatever size the kernel gives. `follow`: a link is followed to what it leads to, or refused.
- * `cut`: of a larger file, its first `limit` bytes are what is read.
+ * The bytes of the regular file at `file`, when it holds at most `limit` of them. What stands
+ * there is looked at once, through a descriptor that opens nothing of it (`O_PATH`): what is no
+ * regular file is never opened (a device may act when it is, and a writer that waits on a pipe
+ * for a reader would go on), and a regular file is opened for reading through that very
+ * descriptor (`/proc/self/fd/N`): the file that was looked at, whatever is put under its name
+ * meanwhile, by an open that waits only for a lease to be given up, as pi's own would. Where
+ * O_PATH is not known the look is by the name; where /proc holds no descriptor the file is
+ * opened by its name without waiting; either way what was opened is what is judged, and read.
+ * Each read asks for whole units of 4096 bytes, and no read goes past the first whole unit that
+ * holds `limit` bytes and one, whatever size the kernel gives: more than `limit` bytes is a file
+ * too large, or, with `cut`, its first `limit` bytes. `follow`: a link is followed to what it
+ * leads to, or refused.
  */
 export function readRegularBytes(file: string, limit: number, { follow = true, cut = false }: { follow?: boolean; cut?: boolean } = {}): FileBytes {
-	try {
-		const looked = (follow ? statSync : lstatSync)(file, { throwIfNoEntry: false });
-		if (looked === undefined) return { missing: true };
-		// What is no regular file is not opened: a device may act when it is, and a writer that waits on a pipe for a reader goes on.
-		if (!looked.isFile()) return NOT_REGULAR;
-	} catch (error) {
-		return unreadable(error);
-	}
+	let named: number | undefined;
 	let opened: number | undefined;
 	try {
-		opened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));
-		// Something else may stand there since the look: what was opened is what is judged, and read.
+		let looked: Stats | undefined;
+		try {
+			if (O_PATH === undefined) looked = (follow ? statSync : lstatSync)(file, { throwIfNoEntry: false });
+			else {
+				named = openSync(file, O_PATH | (follow ? 0 : constants.O_NOFOLLOW));
+				looked = fstatSync(named);
+			}
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code === "ENOENT" || code === "ENOTDIR") return { missing: true };
+			throw error;
+		}
+		if (looked === undefined) return { missing: true };
+		if (!looked.isFile()) return NOT_REGULAR;
+		opened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));
+		// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.
 		const stats = fstatSync(opened);
 		if (!stats.isFile()) return NOT_REGULAR;
-		// The size the kernel gives sizes the first read, and bounds nothing: no more is read than the limit and one byte, in whole units.
+		// The size the kernel gives sizes the first read, and bounds nothing.
 		const most = limit + 1;
 		const room = inUnits(most);
 		let buffer = Buffer.allocUnsafe(Math.min(room, stats.size > 0 ? inUnits(stats.size + 1) : FIRST_READ));
@@ -66,6 +91,21 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		return unreadable(error);
 	} finally {
 		if (opened !== undefined) closeSync(opened);
+		if (named !== undefined) closeSync(named);
+	}
+}
+
+/**
+ * The file a descriptor that opens nothing names, opened for reading through /proc: the very
+ * file, which is a regular one. Undefined where /proc does not hold the descriptors of this
+ * process (none is mounted there): the file is then opened by its name.
+ */
+function reopened(named: number): number | undefined {
+	try {
+		return openSync(`/proc/self/fd/${named}`, constants.O_RDONLY | constants.O_NOCTTY);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
 	}
 }
 

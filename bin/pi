@@ -25,13 +25,15 @@ void (async () => {
 	// dash is an option for node.
 	//
 	// The manifest is looked at once: opened without waiting, so that a pipe in its place holds
-	// nothing, and what is checked and read is the file that one look opened. The program it
+	// nothing, and what is checked and read is the file that one look opened, no more of it than
+	// a bound no manifest of pi comes near: a file of /proc says nothing of its size and may have
+	// no end. The program it
 	// names is a file of pi's package by the path the kernel reaches, every link followed, for
 	// the program and for the folder of the package alike: a link of the package that leads out
 	// of it is not run, and a package that is itself behind a link is. One window stays: the
 	// program is checked, then handed to node by the path that was checked: node imports a file
 	// by its name and by no descriptor. What stands under that name by then is what runs.
-	const { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } = await import("node:fs");
+	const { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } = await import("node:fs");
 	const path = await import("node:path");
 	const { pathToFileURL } = await import("node:url");
 
@@ -45,6 +47,10 @@ void (async () => {
 	const root = path.dirname(path.dirname(realpathSync(process.argv[1])));
 	const manifest = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", "package.json");
 	const setup = `If ${shown(root)} is the pi-claw repository, run \`task setup\` in it`;
+	/** The most a manifest of pi holds: pi's own is a few kilobytes. */
+	const LARGEST_MANIFEST = 1 << 20;
+	/** Every read asks for whole units of this: a file of /proc may refuse another count (`pagemap` reads by 8 bytes). */
+	const UNIT = 4096;
 	let text;
 	let pack;
 	try {
@@ -52,8 +58,13 @@ void (async () => {
 		const opened = openSync(manifest, constants.O_RDONLY | constants.O_NONBLOCK);
 		// Only a file is read, and the one that was opened: no second look by its name.
 		if (!fstatSync(opened).isFile()) stop(`${shown(manifest)} is no file. ${setup}.`);
-		text = readFileSync(opened, "utf8");
+		// In whole units, and no further than the first unit past the bound.
+		const buffer = Buffer.allocUnsafe(LARGEST_MANIFEST + UNIT);
+		let length = 0;
+		for (let read = -1; read !== 0 && length <= LARGEST_MANIFEST; length += read) read = readSync(opened, buffer, length, UNIT, null);
 		closeSync(opened);
+		if (length > LARGEST_MANIFEST) stop(`${shown(manifest)} holds more than ${LARGEST_MANIFEST} bytes, which no manifest of pi does. ${setup}.`);
+		text = buffer.toString("utf8", 0, length);
 		// The folder of pi's package as the kernel reaches it: node_modules, or the package, may be a link.
 		pack = realpathSync(path.dirname(manifest));
 	} catch (error) {

@@ -13,7 +13,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { separateValueOptions } from "../extensions/permissions/bash-analysis.ts";
+import { separateValueOptions, wrapperOptions } from "../extensions/permissions/bash-analysis.ts";
 
 /** How the programs of the tables say that an option was given without its value. */
 const VALUE_REQUIRED = [
@@ -77,4 +77,35 @@ describe("an option the tables let take the next word requires a value in the in
 			assert.deepEqual(optional, [], "the program accepts these without a value, so it would not consume the next word");
 		});
 	}
+});
+
+describe("the options of a program that runs another, as the grammar the engine holds of them says", () => {
+	const entries = wrapperOptions();
+
+	it("cover the programs whose options say which word in front of the program run is a value", () => {
+		assert.deepEqual([...new Set(entries.map((entry) => entry.command[0]))].sort(), ["env", "nice", "stdbuf", "timeout"]);
+	});
+
+	it("take a value where the grammar says so: the installed program requires one", () => {
+		const optional = entries
+			.filter((entry) => entry.kind === "value" && installed(entry.command[0]))
+			.filter(({ command, option }) => {
+				const run = spawnSync(command[0], [option], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000, env: { PATH: process.env.PATH, LC_ALL: "C" } });
+				return !VALUE_REQUIRED.some((pattern) => pattern.test(`${run.stdout ?? ""}${run.stderr ?? ""}`));
+			});
+		assert.deepEqual(optional.map(({ command, option }) => `${command[0]} ${option}`), [], "the program accepts these without a value, so it would not consume the next word");
+	});
+
+	it("take no word of their own where the grammar says so: the program behind such an option is the one run", () => {
+		/** What a program reads in front of the one it runs, besides its options. */
+		const between: Record<string, string[]> = { timeout: ["5"] };
+		const flags = [...entries.filter((entry) => entry.kind !== "value"), { command: ["nice"], option: "-5", kind: "flag" as const }];
+		const consumed = flags.filter(({ command, option }) => {
+			if (!installed(command[0])) return false;
+			const run = spawnSync(command[0], [option, ...(between[command[0]] ?? []), "printf", "ran"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000, env: { PATH: process.env.PATH, LC_ALL: "C" } });
+			// env refuses to run a command with --null: it takes no word for that, and runs nothing.
+			return run.stdout !== "ran" && !/cannot specify --null \(-0\) with command/.test(run.stderr);
+		});
+		assert.deepEqual(consumed.map(({ command, option }) => `${command[0]} ${option}`), [], "these took the word behind them, or ran nothing");
+	});
 });

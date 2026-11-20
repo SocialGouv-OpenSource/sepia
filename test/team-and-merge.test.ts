@@ -99,7 +99,7 @@ describe("team mailbox", () => {
 		assert.deepEqual(readdirSync(outside), ["package.json"]);
 	});
 
-	it("ends, and takes no message, on what is put in the place of one between its look and its read: a pipe, a link to a device", () => {
+	it("ends, and takes the message it looked at, never what is put in the place of one between its look and its read: a pipe, a link to a device", () => {
 		const fixture = new URL("./fixtures/swapped-read.ts", import.meta.url).pathname;
 		for (const [what, make] of [
 			["a pipe no one writes to", (beside: string) => (spawnSync("mkfifo", [path.join(beside, "fifo")]).status === 0 ? path.join(beside, "fifo") : assert.fail("mkfifo"))],
@@ -113,7 +113,8 @@ describe("team mailbox", () => {
 			assert.equal(run.status, 0, `${what}: taking the messages never ended, or took the memory it was given (${run.signal ?? ""} ${run.stderr.slice(-300)})`);
 			const outcome = JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") as { read: unknown; swapped: boolean; ms: number };
 			assert.equal(outcome.swapped, true, `${what}: the message was not looked at before it was read`);
-			assert.deepEqual(outcome.read, [], what);
+			// The message is read through the descriptor of its look: the one that was sent.
+			assert.deepEqual(outcome.read, [message], what);
 			assert.ok(outcome.ms < 5_000, `${what}: ${JSON.stringify(outcome)}`);
 		}
 	});

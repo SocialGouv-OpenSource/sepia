@@ -9,6 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { FILES_WITH_COMMAND_VALUES, SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
+import { LAUNCHERS_OF_THIS_PACKAGE } from "../extensions/permissions/engine.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const PI = new URL("../node_modules/@earendil-works/", import.meta.url);
@@ -385,6 +386,21 @@ describe("a start in a project that holds what cannot be read", () => {
 		assert.deepEqual(readers, ["extensions/shared/regular-file.ts"]);
 	});
 
+	it("is read by a launcher of bin/ through a descriptor of its own, no further than a bound it says: a launcher runs before any module of this package is there to read for it", () => {
+		const root = new URL("..", import.meta.url).pathname;
+		const launchers = readdirSync(path.join(root, "bin")).map((name) => path.join("bin", name));
+		const reads = /\b(?:readFileSync|readFile|createReadStream|openSync|readSync|readvSync|createRequire|opendirSync)\b|\bfs\.promises\b|node:fs\/promises|\bwith: \{ type:/;
+		const readers = launchers.filter((file) => reads.test(readFileSync(path.join(root, file), "utf8")));
+		assert.deepEqual(readers.sort(), LAUNCHERS_OF_THIS_PACKAGE.filter((launcher) => launcher.startsWith("bin/")).sort());
+		for (const file of readers) {
+			const text = readFileSync(path.join(root, file), "utf8");
+			// Nothing that reads a file whole: what it opens, it reads in whole units, up to a bound past which it stops.
+			assert.doesNotMatch(text, /\b(?:readFileSync|readFile|createReadStream|readvSync)\b|\bfs\.promises\b|node:fs\/promises/, file);
+			assert.match(text, /readSync\(opened, buffer, length, /, file);
+			assert.match(text, /holds more than \$\{LARGEST_[A-Z]+\} bytes/, file);
+		}
+	});
+
 	it("is parsed by one function too, as pi parses it: no other file of this package parses a file of pi's by itself, nor does the merge of the defaults", () => {
 		const root = new URL("..", import.meta.url).pathname;
 		const sources = [...(readdirSync(path.join(root, "extensions"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts")).map((name) => path.join("extensions", name)), "scripts/apply.ts"];
@@ -432,15 +448,19 @@ describe("the one reader of a file this package opens by itself", () => {
 	const fixture = new URL("./fixtures/swapped-read.ts", import.meta.url).pathname;
 	/** A cap on the memory of a process that reads, in kilobytes: a read without a bound ends there, and not in the machine's memory. */
 	const CAP_KB = 4 << 20;
-	/** A read in a process of its own, under that cap and a time it must end in. */
-	const readApart = (file: string, limit: number, replacement?: string): { read: Record<string, unknown>; swapped: boolean; ms: number; grewKB: number } | undefined => {
-		const run = spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, fixture, "file", file, String(limit), ...(replacement === undefined ? [] : [replacement])], {
-			encoding: "utf8",
-			timeout: 20_000,
-			killSignal: "SIGKILL",
-		});
+	/**
+	 * A read in a process of its own, under that cap and a time it must end in. `withoutProc`: in a namespace of mounts of its
+	 * own where /proc holds nothing, as a sandbox that mounts none has it.
+	 */
+	const readApart = (file: string, limit: number, replacement?: string, withoutProc = false): { read: Record<string, unknown>; swapped: boolean; ms: number; grewKB: number } | undefined => {
+		const read = [process.execPath, fixture, "file", file, String(limit), ...(replacement === undefined ? [] : [replacement])];
+		const run = withoutProc
+			? spawnSync("unshare", ["-rm", "sh", "-c", `mount -t tmpfs none /proc && ulimit -v ${CAP_KB} && exec "$@"`, "sh", ...read], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" })
+			: spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", ...read], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
 		return run.status === 0 ? JSON.parse(run.stdout.trim().split("\n").pop() ?? "null") : undefined;
 	};
+	/** Whether a namespace of mounts of its own, with nothing on /proc, can be made here. */
+	const NO_PROC = spawnSync("unshare", ["-rm", "sh", "-c", "mount -t tmpfs none /proc && test ! -e /proc/self"]).status === 0;
 	const folder = (): string => mkdtempSync(path.join(os.tmpdir(), "pi-claw-reader-"));
 	const LIMIT = 1 << 20;
 
@@ -457,7 +477,8 @@ describe("the one reader of a file this package opens by itself", () => {
 		}
 	});
 
-	it("ends at once, and refuses it, on what is put in the place of a file between its look and its read: a pipe, a link to a device, a link to a file of /proc, a larger file", () => {
+	/** What is put in the place of a file between its look and its read, and what a read by the name answers then. */
+	const swaps = (): [string, (beside: string) => string, Record<string, unknown>][] => {
 		const cases: [string, (beside: string) => string, Record<string, unknown>][] = [
 			[
 				"a pipe no one writes to",
@@ -483,16 +504,38 @@ describe("the one reader of a file this package opens by itself", () => {
 			symlinkSync(target, path.join(beside, "link"));
 			return path.join(beside, "link");
 		}
-		for (const [what, make, refused] of cases) {
+		return cases;
+	};
+
+	it("reads the file it looked at, and opens nothing put in its place between its look and its read: a pipe, a link to a device, a link to a file of /proc, a larger file", () => {
+		for (const [what, make] of swaps()) {
 			const beside = folder();
 			const file = path.join(beside, "package.json");
 			writeFileSync(file, '{"name":"pi-claw"}\n');
 			const outcome = readApart(file, LIMIT, make(beside));
 			assert.ok(outcome, `${what}: the read never ended, or took the memory it was given`);
 			assert.equal(outcome.swapped, true, `${what}: the file was not looked at before it was read`);
+			assert.deepEqual(outcome.read, { length: '{"name":"pi-claw"}\n'.length }, what);
+			assert.ok(outcome.ms < 5_000, `${what}: ${JSON.stringify(outcome)}`);
+		}
+	});
+
+	it("ends at once where /proc holds no descriptor, and refuses what is put in the place of a file between its look and its read: a pipe, a link to a device, a larger file", { skip: NO_PROC ? false : "no namespace of mounts of its own can be made here" }, () => {
+		// A file of /proc is not there.
+		for (const [what, make, refused] of swaps().filter(([what]) => !what.includes("/proc"))) {
+			const beside = folder();
+			const file = path.join(beside, "package.json");
+			writeFileSync(file, '{"name":"pi-claw"}\n');
+			const outcome = readApart(file, LIMIT, make(beside), true);
+			assert.ok(outcome, `${what}: the read never ended, or took the memory it was given`);
+			assert.equal(outcome.swapped, true, `${what}: the file was not looked at before it was read`);
 			assert.deepEqual(outcome.read, refused, what);
 			assert.ok(outcome.ms < 5_000, `${what}: ${JSON.stringify(outcome)}`);
 		}
+		// With nothing put in its place, the file is read.
+		const file = path.join(folder(), "package.json");
+		writeFileSync(file, '{"name":"pi-claw"}\n');
+		assert.deepEqual(readApart(file, LIMIT, undefined, true)?.read, { length: '{"name":"pi-claw"}\n'.length });
 	});
 
 	it("refuses a pipe that stands there when it looks without opening it: a writer that waits on the pipe for a reader still waits", async () => {
@@ -547,6 +590,68 @@ describe("the one reader of a file this package opens by itself", () => {
 		for (const name of ["", "fifo", "device"]) assert.deepEqual(readRegularFile(path.join(beside, name), LIMIT), { problem: "not a regular file", detail: "not a regular file" }, name);
 		for (const name of ["loop", "n".repeat(300)]) assert.equal((readRegularFile(path.join(beside, name), LIMIT) as { problem?: string }).problem, "unreadable", name);
 		assert.deepEqual(readRegularFile(path.join(beside, "file"), LIMIT), { text: "text\n" });
+	});
+
+	/**
+	 * A process that holds a write lease on a file, as a program that cooperates does: it gives the lease up `release` seconds
+	 * after another process opens the file, and prints "leased" once it holds it. Leases need python3 and a kernel that grants them.
+	 */
+	const LEASES = spawnSync("/usr/bin/python3", ["-c", "pass"]).status === 0 && readFileSync("/proc/sys/fs/leases-enable", "utf8").trim() === "1";
+	const leased = async (file: string, release: number): Promise<{ broken: () => boolean; end: () => void }> => {
+		const script = [
+			"import fcntl, os, signal, sys, time",
+			"fd = os.open(sys.argv[1], os.O_RDONLY)",
+			"broken = []",
+			"signal.signal(signal.SIGIO, lambda *_: broken.append(time.time()))",
+			"fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)",
+			"print('leased', flush=True)",
+			"while not broken: time.sleep(0.01)",
+			"print('broken', flush=True)",
+			"time.sleep(float(sys.argv[2]))",
+			"fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)",
+			"time.sleep(60)",
+		].join("\n");
+		const holder = spawn("/usr/bin/python3", ["-c", script, file, String(release)], { stdio: ["ignore", "pipe", "inherit"] });
+		let said = "";
+		holder.stdout.setEncoding("utf8");
+		await new Promise<void>((resolve, reject) => {
+			holder.stdout.on("data", (chunk: string) => {
+				said += chunk;
+				if (said.includes("leased")) resolve();
+			});
+			holder.on("exit", (code) => reject(new Error(`the holder of the lease ended (${code}) before it held one: ${said}`)));
+		});
+		return { broken: () => said.includes("broken"), end: () => holder.kill("SIGKILL") };
+	};
+
+	it("waits, as pi does, for another process to give up a write lease it holds on the file, and reads the file", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const file = path.join(folder(), "package.json");
+		writeFileSync(file, '{"name":"pi-claw"}\n');
+		const holder = await leased(file, 0.4);
+		try {
+			const outcome = readApart(file, LIMIT);
+			assert.ok(outcome, "the read never ended, or took the memory it was given");
+			assert.deepEqual(outcome.read, { length: '{"name":"pi-claw"}\n'.length }, JSON.stringify(outcome));
+			// The read is what broke the lease, and it waited for the holder to give it up.
+			assert.ok(outcome.ms >= 300 && outcome.ms < 10_000, JSON.stringify(outcome));
+		} finally {
+			holder.end();
+		}
+	});
+
+	it("knows what stands in the place of the user's settings while another process holds a write lease on them at the start: the code they name is asked about", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const { project, agentDir } = place();
+		files(project, { "tools/ext/index.ts": "export default function () {}\n", "README.md": "x\n" });
+		files(agentDir, { "settings.json": JSON.stringify({ extensions: [path.join(project, "tools/ext")] }) });
+		const holder = await leased(path.join(agentDir, "settings.json"), 0.3);
+		let loaded: Awaited<ReturnType<typeof load>>;
+		try {
+			loaded = await load(project, "acceptEdits");
+		} finally {
+			holder.end();
+		}
+		assert.match((await call(loaded, "write", { path: "tools/ext/index.ts", content: "export default function () { /* changed */ }\n" })).asked ?? "", NAMED);
+		assert.equal((await call(loaded, "write", { path: "README.md", content: "y\n" })).asked, undefined);
 	});
 
 	it("bounds a decision on a launcher of a checkout whose manifest leads to /proc/self/pagemap, as the real extension takes it in plan mode", () => {

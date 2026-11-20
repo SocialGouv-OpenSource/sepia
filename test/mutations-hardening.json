@@ -1007,8 +1007,8 @@
 	{
 		"name": "an agent is known by its program in front only",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ??",
-		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf).find(Boolean) ??",
+		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ??",
+		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf).find(Boolean) ??",
 		"expect": "is recognised behind a program that is not a known wrapper, and in a script handed to a shell"
 	},
 	{
@@ -2791,15 +2791,15 @@
 	{
 		"name": "a pipe in the place of a configuration is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
-		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
 	},
 	{
 		"name": "a pipe in the place of the rules is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
-		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
 	},
 	{
@@ -3063,22 +3063,22 @@
 	{
 		"name": "a pipe in the place of a module a configuration names is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
-		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the code a server is started with"
 	},
 	{
 		"name": "a pipe in the place of an agent definition is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
-		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a link to a pipe in the place of an agent definition"
 	},
 	{
 		"name": "a pipe in the place of the mode of a team is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
-		"replace": "\t} catch (error) {\n\t\treturn unreadable(error);\n\t}\n\tlet opened: number | undefined;\n\ttry {\n\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the mode its team publishes"
 	},
 	{
@@ -10600,8 +10600,8 @@
 	{
 		"name": "the launcher reads pi's manifest by its name, once it has checked what it opened",
 		"file": "bin/pi",
-		"find": "text = readFileSync(opened, \"utf8\");",
-		"replace": "text = readFileSync(manifest, \"utf8\");",
+		"find": "for (let read = -1; read !== 0 && length <= LARGEST_MANIFEST; length += read) read = readSync(opened, buffer, length, UNIT, null);",
+		"replace": "const again = openSync(manifest, constants.O_RDONLY);\n\t\tfor (let read = -1; read !== 0 && length <= LARGEST_MANIFEST; length += read) read = readSync(again, buffer, length, UNIT, null);",
 		"expect": "looks at the manifest once",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -13142,8 +13142,8 @@
 	{
 		"name": "an agent named behind bash's command told to say what a name is counts as started",
 		"file": "extensions/permissions/engine.ts",
-		"find": "startsAgent: lines.flatMap((words) => commandForms(words, 0, true)).map(agentOf)",
-		"replace": "startsAgent: lines.flatMap((words) => commandForms(words)).map(agentOf)",
+		"find": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf)",
+		"replace": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words))).map(agentOf)",
 		"expect": "is not started by bash's `command` told to say what a name is",
 		"tests": [
 			"test/unasked-lines.test.ts"

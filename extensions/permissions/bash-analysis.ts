@@ -2629,6 +2629,96 @@ function whenItRuns(words: readonly string[]): { again: boolean; beside: boolean
 	return runs;
 }
 
+/**
+ * The options some programs that run another read in front of it, as GNU coreutils has them:
+ * the ones that take no value, and the ones that take one attached or in the next word. They
+ * say which word in front of the program run is a value of theirs and which cannot be:
+ * `test/grammar-parity.test.ts` runs each against the installed program.
+ */
+const WRAPPER_GRAMMARS: Readonly<Record<string, Grammar>> = {
+	env: { short: "i0v", shortValue: "uCS", long: ["ignore-environment", "null", "debug", "list-signal-handling"], longValue: ["unset", "chdir", "split-string"], longOptional: ["block-signal", "default-signal", "ignore-signal"] },
+	stdbuf: { shortValue: "ioe", longValue: ["input", "output", "error"] },
+	nice: { shortValue: "n", longValue: ["adjustment"], numeric: true },
+	timeout: { short: "v", shortValue: "ks", long: ["preserve-status", "foreground", "verbose"], longValue: ["kill-after", "signal"] },
+};
+
+/** The options of the programs that run another that a grammar is held for: see `WRAPPER_GRAMMARS`. */
+export function wrapperOptions(): { command: string[]; option: string; kind: OptionKind }[] {
+	return Object.entries(WRAPPER_GRAMMARS).flatMap(([name, grammar]) => [
+		...[...(grammar.short ?? "")].map((letter) => ({ command: [name], option: `-${letter}`, kind: "flag" as const })),
+		...[...(grammar.shortValue ?? "")].map((letter) => ({ command: [name], option: `-${letter}`, kind: "value" as const })),
+		...(grammar.long ?? []).map((option) => ({ command: [name], option: `--${option}`, kind: "flag" as const })),
+		...(grammar.longValue ?? []).map((option) => ({ command: [name], option: `--${option}`, kind: "value" as const })),
+		...(grammar.longOptional ?? []).map((option) => ({ command: [name], option: `--${option}`, kind: "optional" as const })),
+	]);
+}
+
+/**
+ * Whether an option a program that runs another reads in front of it may take the next word
+ * for its value: by the program's grammar where one is held, and for any option written
+ * without `=` otherwise. A cluster of short flags gives its value to the first letter that
+ * takes one: the rest of the word, or the next word when that letter ends it. An option the
+ * grammar does not hold, an abbreviation among them, may.
+ */
+function mayTakeTheNextWord(program: string, option: string): boolean {
+	if (option === "--") return false;
+	const grammar = Object.hasOwn(WRAPPER_GRAMMARS, program) ? WRAPPER_GRAMMARS[program] : undefined;
+	if (option.startsWith("--")) {
+		if (option.includes("=")) return false;
+		const name = option.slice(2);
+		return grammar === undefined || !((grammar.long ?? []).includes(name) || (grammar.longOptional ?? []).includes(name));
+	}
+	if (grammar === undefined) return true;
+	if (grammar.numeric === true && /^-[0-9]+$/.test(option)) return false;
+	for (let at = 1; at < option.length; at++) {
+		if ((grammar.shortValue ?? "").includes(option[at])) return at === option.length - 1;
+		if (!(grammar.short ?? "").includes(option[at])) return true;
+	}
+	return false;
+}
+
+/** A word a program that runs another reads in front of it as a count or a time: `10`, `1.5`, `5s`. */
+const A_NUMBER = /^[0-9]+(?:\.[0-9]+)?[smhd]?$/;
+
+/**
+ * Whether the words of a command are those of a program that reads every operand it is given
+ * and starts none of them: an invocation of the read-only tables, or sed read by its grammar
+ * (`filesOfSed`), whose operands are files it reads. What a sed script runs by its `e` command
+ * is not read, here as for a sed that runs alone.
+ */
+function readsItsOperands(words: readonly string[]): boolean {
+	return isReadOnlyInvocation(words) || (words[0] === "sed" && filesOfSed(words.slice(1)) !== undefined);
+}
+
+/**
+ * Where a program that reads its operands stands behind a program that runs another, as the
+ * command that one runs: the index of its word, behind which every word is an operand it reads
+ * (`readsItsOperands` of the words from there). Undefined where the segment is no such
+ * program's, or where which word it runs cannot be told: a word in front that may be the
+ * program run (any word but an option, an assignment, a count or a time, or a value an option
+ * in front of it may take), or an option right in front that may take the program's word for
+ * its value (`mayTakeTheNextWord`).
+ */
+export function readerBehindAWrapper(words: readonly string[]): number | undefined {
+	let start = 0;
+	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
+	if (start >= words.length) return undefined;
+	const wrapper = programNamed(words[start]);
+	if (!WRAPPERS.has(wrapper)) return undefined;
+	let valueMayFollow = false;
+	for (let at = start + 1; at < words.length; at++) {
+		const word = words[at];
+		if (word.startsWith("-") && word !== "-") {
+			valueMayFollow = mayTakeTheNextWord(wrapper, word);
+			continue;
+		}
+		if (!valueMayFollow && readsItsOperands(words.slice(at))) return at;
+		if (!valueMayFollow && !ASSIGNMENT.test(word) && !A_NUMBER.test(word)) return undefined;
+		valueMayFollow = false;
+	}
+	return undefined;
+}
+
 /** A rule names a command by its first words; a form keeps no more than this many. A command `find` is told to run is kept whole. */
 const FORM_WORDS = 16;
 /** A word holds a command line when bash, reading it as one, would end a word inside it. */
@@ -3547,9 +3637,8 @@ function fedTo(analysis: BashAnalysis, reads: (words: readonly string[]) => bool
  * file. What the here-documents of a line hold is given to the first command no pipe feeds:
  * what a line is handed is judged for the line.
  */
-export function argumentsFromInput(analysis: BashAnalysis): string[][] {
+export function argumentsFromInput(analysis: BashAnalysis, reads: (words: readonly string[]) => boolean = readsArguments): string[][] {
 	const handed: string[][] = analysis.segments.map(() => []);
-	const reads = (words: readonly string[]): boolean => !runsNothingElse(words) && words.some((word) => READS_ARGUMENTS.has(word.slice(word.lastIndexOf("/") + 1)));
 	// Only a command that prints its own words shows what it prints: the pattern of a search, the name of a folder to list are not what comes out.
 	const printed = (feeder: number): string[] => {
 		const feeding = analysis.segments[feeder];
@@ -3568,6 +3657,24 @@ export function argumentsFromInput(analysis: BashAnalysis): string[][] {
 		}
 	}
 	return handed;
+}
+
+/** Whether a segment runs a program that takes the rest of its command from its input. */
+const readsArguments = (words: readonly string[]): boolean => !runsNothingElse(words) && words.some((word) => READS_ARGUMENTS.has(word.slice(word.lastIndexOf("/") + 1)));
+/** Whether a segment reads names from its input: a program that hands them a command, or a `find` told to read its starting points there (`-files0-from -`). */
+const readsNames = (words: readonly string[]): boolean =>
+	readsArguments(words) || (words.some((word) => programNamed(word) === "find") && words.some((word, at) => word === "-files0-from" && words[at + 1] === "-"));
+
+/**
+ * For each segment of a line that reads names from its input (`xargs`, `parallel`, a `find`
+ * told `-files0-from -`): the names it is handed as far as the line shows them (see
+ * `argumentsFromInput`), and the segments that may feed it, whose own words say what they
+ * print where nothing else does.
+ */
+export function namesFromInput(analysis: BashAnalysis): { handed: string[][]; feeders: number[][] } {
+	const feeders: number[][] = analysis.segments.map(() => []);
+	for (const [index, fed] of fedTo(analysis, readsNames)) feeders[index] = fed;
+	return { handed: argumentsFromInput(analysis, readsNames), feeders };
 }
 
 const isGitWord = (word: string): boolean => word === "git" || word.endsWith("/git");

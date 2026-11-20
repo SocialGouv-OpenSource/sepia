@@ -2,9 +2,10 @@
  * One read of a file this package opens by itself, in a process of its own: a read that never
  * ends, or one that takes the machine's memory, is then seen by whoever waits for this one,
  * which runs it under a cap. Given something to put in the place of the file, it is put there
- * right after the nth look at the file by its name (`statSync`, `lstatSync`), in every module:
- * a file swapped between a look and a read. Prints as JSON what was read, whether the swap was
- * made, the time the read took and what it added to the memory the process held at its peak.
+ * right after the nth look at the file by its name, in every module: `statSync`, `lstatSync`,
+ * and an open that opens nothing of it (`O_PATH`, the look of the one reader on Linux): a file
+ * swapped between a look and a read. Prints as JSON what was read, whether the swap was made,
+ * the time the read took and what it added to the memory the process held at its peak.
  *
  *   node swapped-read.ts file <file> <limit> [<put in its place>]
  *     the one reader of a regular file, the swap after its first look
@@ -20,12 +21,15 @@ import * as path from "node:path";
 const [what, ...words] = process.argv.slice(2);
 const swap = what === "file" ? { file: words[0], replacement: words[2], nth: 1 } : what === "git" ? { file: words[1], replacement: words[2], nth: Number(words[3]) } : { file: words[2], replacement: words[3], nth: 1 };
 let looks = 0;
+/** Linux's O_PATH: an open with it is a look, and opens nothing. */
+const O_PATH = 0o10000000;
 if (swap.replacement !== undefined) {
-	for (const name of ["statSync", "lstatSync"] as const) {
+	for (const name of ["statSync", "lstatSync", "openSync"] as const) {
 		const look = fs[name];
 		const looking = function (this: unknown, ...given: unknown[]): unknown {
 			const stats = Reflect.apply(look, this, given);
-			if (given[0] === swap.file && ++looks === swap.nth) renameSync(swap.replacement, swap.file);
+			const isALook = name !== "openSync" || (typeof given[1] === "number" && (given[1] & O_PATH) !== 0);
+			if (isALook && given[0] === swap.file && ++looks === swap.nth) renameSync(swap.replacement, swap.file);
 			return stats;
 		};
 		(fs as unknown as Record<string, unknown>)[name] = Object.assign(looking, look);

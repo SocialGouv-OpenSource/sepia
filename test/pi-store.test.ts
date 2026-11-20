@@ -183,6 +183,21 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		}
 	});
 
+	it("reads no more of the table than a bound that no table of a store comes near, and ends with 127 past it: a table that leads to /proc/self/pagemap, one of 33 megabytes", () => {
+		/** The memory the launcher is given, in kilobytes: a read without a bound ends there, and not in the machine's memory. */
+		const CAP_KB = 4 << 20;
+		const pagemap = store();
+		symlinkSync("/proc/self/pagemap", pagemap.table);
+		const large = store();
+		writeFileSync(large.table, JSON.stringify({ format: 1, transforms: {}, padding: "x".repeat(33 << 20) }));
+		for (const at of [pagemap, large]) {
+			const started = Date.now();
+			const run = spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, path.join(at.root, "bin", "pi-store"), at.file("a.ts")], { cwd: at.root, encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi-claw: ${JSON.stringify(at.table)} holds more than 33554432 bytes, which no table of a store does: this launcher runs in a store of the standalone binary only.\n`]);
+			assert.ok(Date.now() - started < 20_000, `${at.table}: ${Date.now() - started} ms`);
+		}
+	});
+
 	it("answers jiti from the table: a source of the package is never compiled in its place", () => {
 		const at = store();
 		const table = tableOf(at, "a.ts");

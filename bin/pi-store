@@ -41,7 +41,7 @@ void (async () => {
 	// The script of the process stays this file: pi-claw starts a subagent as node on that script,
 	// which leads here again. Nothing is read from the environment. node takes this file for a
 	// CommonJS or for an ES module, as it does `bin/pi`: only what both have is used.
-	const { appendFileSync, closeSync, constants, fstatSync, openSync, readFileSync, realpathSync } = await import("node:fs");
+	const { appendFileSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } = await import("node:fs");
 	const path = await import("node:path");
 	const { createHash } = await import("node:crypto");
 	const { builtinModules, createRequire } = await import("node:module");
@@ -109,13 +109,22 @@ void (async () => {
 	}
 
 	const tableFile = path.join(path.dirname(here), "transforms.json");
+	/** The most a table of a store holds: the transforms of this package's sources come to about a megabyte. */
+	const LARGEST_TABLE = 32 << 20;
+	/** Every read asks for whole units of this: a file of /proc may refuse another count (`pagemap` reads by 8 bytes). */
+	const UNIT = 4096;
 	let table;
 	try {
-		// Opened without waiting, and only a file is read: the one that was opened.
+		// Opened without waiting, and only a file is read: the one that was opened, no more of it than the bound, since a file of /proc says nothing of its size and may have no end.
 		const opened = openSync(tableFile, constants.O_RDONLY | constants.O_NONBLOCK);
 		if (!fstatSync(opened).isFile()) stop(`${shown(tableFile)} is no file: this launcher runs in a store of the standalone binary only.`);
-		table = JSON.parse(readFileSync(opened, "utf8"));
+		// In whole units, and no further than the first unit past the bound.
+		const buffer = Buffer.allocUnsafe(LARGEST_TABLE + UNIT);
+		let length = 0;
+		for (let read = -1; read !== 0 && length <= LARGEST_TABLE; length += read) read = readSync(opened, buffer, length, UNIT, null);
 		closeSync(opened);
+		if (length > LARGEST_TABLE) stop(`${shown(tableFile)} holds more than ${LARGEST_TABLE} bytes, which no table of a store does: this launcher runs in a store of the standalone binary only.`);
+		table = JSON.parse(buffer.toString("utf8", 0, length));
 	} catch (error) {
 		stop(`${shown(tableFile)} cannot be read (${error.code ?? error.message}): this launcher runs in a store of the standalone binary only.`);
 	}

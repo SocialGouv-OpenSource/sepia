@@ -312,6 +312,29 @@ describe("bin/pi, the pi of this repository,", () => {
 		}
 	});
 
+	it("reads no more of the manifest than a bound that no manifest of pi comes near, and ends with 127 past it: a manifest that leads to /proc/self/pagemap, one of two megabytes", () => {
+		/** The memory the launcher is given, in kilobytes: a read without a bound ends there, and not in the machine's memory. */
+		const CAP_KB = 4 << 20;
+		const pagemap = repository("plain");
+		unlinkSync(pagemap.manifest);
+		symlinkSync("/proc/self/pagemap", pagemap.manifest);
+		// A manifest that names the program of pi as any other, then two megabytes of a key pi does not read.
+		const large = repository("plain");
+		writeFileSync(large.manifest, JSON.stringify({ type: "module", bin: { [path.basename(REPO_PI)]: "main/pi.js" }, padding: "x".repeat(2 << 20) }));
+		for (const made of [pagemap, large]) {
+			const started = Date.now();
+			const run = start("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, made.pi], { cwd: made.elsewhere });
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi: ${JSON.stringify(made.manifest)} holds more than 1048576 bytes, which no manifest of pi does. ${setUp(made.root)}.\n`]);
+			assert.ok(Date.now() - started < 10_000, `${made.manifest}: ${Date.now() - started} ms`);
+		}
+		// A manifest of the bound itself is read.
+		const atTheBound = repository("plain");
+		const text = JSON.stringify({ type: "module", bin: { [path.basename(REPO_PI)]: "main/pi.js" }, padding: "" });
+		writeFileSync(atTheBound.manifest, text.replace('"padding":""', `"padding":"${"x".repeat((1 << 20) - Buffer.byteLength(text))}"`));
+		assert.equal(readFileSync(atTheBound.manifest).length, 1 << 20);
+		assert.equal(reached(start(atTheBound.pi, [], { cwd: atTheBound.elsewhere })), atTheBound.entry);
+	});
+
 	it("looks at the manifest once: it opens it without waiting, and what it checks and reads is what that one look opened", { skip: spawnSync("strace", ["-V"]).error ? "strace is not on the PATH" : false }, () => {
 		const made = repository("plain");
 		const trace = path.join(made.base, "trace.txt");
