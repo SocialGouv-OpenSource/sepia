@@ -231,16 +231,21 @@ pas lui parler.
   gui/server.ts dev.ts && node dev.ts`), ou derrière un programme qui en lance un autre, nom
   nu compris (`cd gui && nohup node server.ts`, `cd gui && npx tsx server.ts`) ; ce qu'un
   `find` trouve et lance quand un point de départ est un lanceur, son dossier ou celui du
-  paquet (`find gui -name server.ts -exec node {} \;`), points de départ lus dans une liste
-  compris (`find -files0-from liste -exec node {} \;` : la liste est lue à la décision, et
-  une liste que la ligne ou un autre appel peut écrire avant compte comme pouvant en nommer
-  un) ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
+  paquet (`find gui -name server.ts -exec node {} \;`), et tout `find` qui lit ses points de
+  départ dans une liste (`-files0-from`) et lance ce qu'il trouve, quoi que la liste
+  contienne et dans n'importe quel projet : la liste n'est pas lue (`find -files0-from liste
+  -exec node {} \;`) ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
   here-string lui donne (`echo gui/server.ts | xargs node`, `cd gui && xargs node <<<
   server.ts`), et, quand la ligne ne les montre pas, ce que nomme la commande qui l'alimente
   si c'est un lanceur, son dossier ou celui du paquet (`find gui -name server.ts | xargs
-  node`). Un programme des tables de lecture lancé derrière un autre lit ce qu'on lui donne
-  et ne le lance pas (`cd gui && timeout 10 grep -n port server.ts`, `cd bin && env -i cat
-  pi-store`).
+  node`). Un programme des tables de lecture lit ce qu'on lui donne et ne le lance pas quand
+  `env`, `stdbuf`, `nice` ou `timeout`, nommés tels que le PATH les trouve, le lancent à la
+  place où leur grammaire met le programme lancé (derrière leurs options, les affectations
+  d'`env`, la durée de `timeout`) : `cd gui && timeout 10 grep -n port server.ts`, `cd bin &&
+  env -i cat pi-store`. Derrière tout autre programme qui en lance un autre (`flock`,
+  `taskset`, `watch`, `chroot`, `nohup`, `strace`, `sudo`…), derrière `env -S`, une option
+  que leur grammaire ne connaît pas ou abrégée, ou un fichier du projet nommé comme eux
+  (`./env`), tout mot peut être le programme lancé, et compte.
 - Une action qui nomme la configuration de l'agent te revient toujours, quel que soit le
   mode hors `bypass` : `.pi/`, `.git/`, le répertoire de pi, les fichiers d'instructions
   (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), et tout ce que cette configuration
@@ -1277,8 +1282,17 @@ un processus :
   (`cd gui && npx prettier --check server.ts` compris), `node --check gui/server.ts`, `bash
   -n bin/pi-store`, un `find` qui lance sur ce qu'il trouve, depuis la racine, `gui` ou
   `bin`, un programme hors des tables de lecture (`-exec node --check {} \;`, `-exec bash -n
-  {}`, `-exec node --test {} +`, `find . -name '*.test.ts' | xargs node --test`), et `sudo
-  -E cat gui/server.ts` ou `flock verrou cat gui/server.ts` te sont posés en `auto` ;
+  {}`, `-exec node --test {} +`, `find . -name '*.test.ts' | xargs node --test`), et un
+  programme des tables de lecture derrière un autre programme que `env`, `stdbuf`, `nice` ou
+  `timeout` (`sudo -E cat gui/server.ts`, `flock verrou cat …`, `nohup cat …`, `strace -o t
+  cat …`, `/usr/bin/env cat …`) te sont posés en `auto` ; dans n'importe quel projet, un
+  `find -files0-from` qui lance ce qu'il trouve l'est aussi. Restent invisibles : un tilde
+  entre guillemets ou échappé, que node ouvre comme un dossier `~` (`node '~/gui/server.ts'`,
+  le même donné à `xargs`), ce qu'un tuyau donne à `script` (`echo 'node gui/server.ts' |
+  script -q /dev/null`), un motif extglob après `shopt -s extglob`, et `env -S` collé à sa
+  chaîne (`env -S'node gui/server.ts' cat`). Lire un fichier qu'un autre processus tient sous
+  bail retient une décision jusqu'à `lease-break-time` (45 s ici) par fichier lu, pi
+  bloqué pendant ce temps ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre

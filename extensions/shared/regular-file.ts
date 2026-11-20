@@ -43,8 +43,9 @@ const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", deta
  * meanwhile, by an open that waits only for a lease to be given up, as pi's own would. Where
  * O_PATH is not known the look is by the name; where /proc holds no descriptor the file is
  * opened by its name without waiting; either way what was opened is what is judged, and read.
- * Each read asks for whole units of 4096 bytes, and no read goes past the first whole unit that
- * holds `limit` bytes and one, whatever size the kernel gives: more than `limit` bytes is a file
+ * It reads into a buffer of whole units of 4096 bytes (a short read is followed by a read of
+ * what the buffer has left), never past the first whole unit that holds `limit` bytes and one,
+ * whatever size the kernel gives: more than `limit` bytes is a file
  * too large, or, with `cut`, its first `limit` bytes. `follow`: a link is followed to what it
  * leads to, or refused.
  */
