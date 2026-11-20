@@ -2538,6 +2538,15 @@ run again on the merged tree before its commit (`e145781`, `f69944c`). What it t
   list of its own commands lacked `gui`; the build's check of the GUI checked an import, not where
   it led.
 
+Verified on `bf6527c`, after the step 5 fixes and the final bounded review: `task check:standalone`
+exited 0 in 1 h 29 min under `env -i` (2047 unit tests, 48 guarantee tests, all 14 guarantee
+families with no violation observed, and 248 sessions through the binary with 9 skipped).
+The families recorded 150 timeouts in `options`, 30 in `pairs`, 16 in `git`, and 12 in
+`started`; the last 12 were not judged because they never ended. A separate `task egress`
+run through the gated binary counted zero connection attempts at both the interactive and
+bare RPC starts. The earlier gate failed four sessions, which passed on isolated reruns;
+a second attempt was interrupted during `test:guarantee`.
+
 Known and still open:
 - A thread re-enters the carrier by the path the server was given at its start; the identity of
   that file is compared at each new thread, and nothing pins it between that look and the start.
