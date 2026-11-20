@@ -2506,8 +2506,11 @@ run again on the merged tree before its commit (`e145781`, `f69944c`). What it t
   user chose to simplify and close (`b9e22fd`): no list of starting points is read (a find that
   reads one and starts what it finds counts, in any project), and a program of the read-only
   tables reads its operands only behind env, stdbuf, nice and timeout named as the PATH finds
-  them, at the word their grammar puts the program run, each cut held against the installed
-  program (`test/grammar-parity.test.ts`: 214 wrong cuts on the code before). What it taught:
+  them, at the word their grammar puts the program run as the words are written, each cut held
+  against the installed program (`test/grammar-parity.test.ts`: 214 wrong cuts on the code before;
+  the last bounded round ran 50 976 generated lines against the installed programs, none cut
+  wrongly). That last round found 1 medium and 3 lows and, by the user's rule that only a high
+  reopens the loop, they are open points below. What it taught:
   a reader added to close a form is surface of its own, and its defects were closed by no
   longer reading; "the first operand is the program run" held for four wrappers and was applied
   to about forty.
@@ -2553,9 +2556,17 @@ Known and still open:
   '*.test.ts' | xargs node --test`), and a reader behind a wrapper other than env, stdbuf, nice or
   timeout (`sudo -E cat gui/server.ts`, `nohup cat …`, `strace -o t cat …`, `/usr/bin/env cat
   …`) are a question in auto; in any project, so is a find that reads its starting points from a
-  list (`-files0-from`) and starts what it finds. Not seen: a tilde in quotes or escaped, which
+  list (`-files0-from`) and starts what it finds, where the line shows the option (a find xargs
+  builds from printed words does not: words that start with `-` are not handed on). Not seen: a tilde in quotes or escaped, which
   node opens as a folder `~` (`node '~/gui/server.ts'`, the same handed to xargs), what a pipe
   feeds `script`, an extglob pattern after `shopt -s extglob`, `env -S` with its string attached.
+- The cut behind env, stdbuf, nice and timeout reads the words as written: a word in front of the
+  reader that may expand to none (`env -u $X cat node gui/server.ts` with `X` empty, `-u$X`, `"$@"`,
+  `$(true)`) moves the cut, and the line goes to the classifier in auto where a88a09c asked
+  "Starts another agent (pi)" (a regression of the lot launchers, kept by the simplification).
+  The cut also trusts GNU's grammar for whatever the PATH finds under the bare name: a project file
+  `bin/env` in a kept folder of the PATH runs the launcher behind `env cat`, allowed under
+  `bash(env:*)`.
 - A lease holds a decision up to `lease-break-time` (45 s here) per leased file it reads, pi's
   loop held meanwhile (three leased manifests: 135 s); it needs a live process of the same user
   that takes leases.
@@ -2923,4 +2934,4 @@ Known and still open:
 - Which folders are above the files of a rule is `isAboveRule` of `rules.ts`, and which folders a pattern reads is `belowBeginnings`, nowhere else: a change to either runs `test/above-rule.test.ts`, which holds each shape of pattern against both bash, and its cost is measured on a folder that only shares a name with the rule (`src/agent` under the rule on `agent/auth.json`) and with the named paths `index.ts` writes (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`).
 - A file of this package that starts pi joins `LAUNCHERS_OF_THIS_PACKAGE` (`engine.ts`); a program that asks whether node runs it gets its line in `test/entry-points.test.ts`; a command of the carrier's own joins `ownCommands` (`carrier/main.go`).
 - The one reader of a file has no exception: `git-repository.ts` and `team.ts` read through `readRegularBytes` too, and `test/named-code.test.ts` allows no other opener; the launchers of `bin/` read by a descriptor of their own, in units of 4096, up to a bound they state (`LARGEST_MANIFEST`, `LARGEST_TABLE`), which that test holds too.
-- Which files a line may start or hand an interpreter, for the recogniser of this package's launchers, is taken from the readers of the rules on paths (`locations`, `runByXargs`, `throughLinks`); no file is read at a decision for it. A cut of a reader behind a program that runs another is only for `WRAPPER_GRAMMARS`: a program joins it with its grammar and its lines in the cut test of `test/grammar-parity.test.ts`, run against the installed program.
+- Which files a line may start or hand an interpreter, for the recogniser of this package's launchers, is taken from the readers of the rules on paths (`locations`, `runByXargs`, `throughLinks`); no list of starting points is read for it (a folder's `package.json` is, for a word that reaches a launcher's name). A cut of a reader behind a program that runs another is only for `WRAPPER_GRAMMARS`: a program joins it with its grammar and its lines in the cut test of `test/grammar-parity.test.ts`, run against the installed program.

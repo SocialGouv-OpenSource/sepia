@@ -233,15 +233,15 @@ pas lui parler.
   `find` trouve et lance quand un point de départ est un lanceur, son dossier ou celui du
   paquet (`find gui -name server.ts -exec node {} \;`), et tout `find` qui lit ses points de
   départ dans une liste (`-files0-from`) et lance ce qu'il trouve, quoi que la liste
-  contienne et dans n'importe quel projet : la liste n'est pas lue (`find -files0-from liste
-  -exec node {} \;`) ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
+  contienne et dans n'importe quel projet, quand la ligne montre l'option : la liste n'est pas
+  lue (`find -files0-from liste -exec node {} \;`) ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
   here-string lui donne (`echo gui/server.ts | xargs node`, `cd gui && xargs node <<<
   server.ts`), et, quand la ligne ne les montre pas, ce que nomme la commande qui l'alimente
   si c'est un lanceur, son dossier ou celui du paquet (`find gui -name server.ts | xargs
   node`). Un programme des tables de lecture lit ce qu'on lui donne et ne le lance pas quand
   `env`, `stdbuf`, `nice` ou `timeout`, nommés tels que le PATH les trouve, le lancent à la
-  place où leur grammaire met le programme lancé (derrière leurs options, les affectations
-  d'`env`, la durée de `timeout`) : `cd gui && timeout 10 grep -n port server.ts`, `cd bin &&
+  place où leur grammaire met le programme lancé, mots lus tels qu'écrits (derrière leurs
+  options, les affectations d'`env`, la durée de `timeout`) : `cd gui && timeout 10 grep -n port server.ts`, `cd bin &&
   env -i cat pi-store`. Derrière tout autre programme qui en lance un autre (`flock`,
   `taskset`, `watch`, `chroot`, `nohup`, `strace`, `sudo`…), derrière `env -S`, une option
   que leur grammaire ne connaît pas ou abrégée, ou un fichier du projet nommé comme eux
@@ -1290,7 +1290,11 @@ un processus :
   entre guillemets ou échappé, que node ouvre comme un dossier `~` (`node '~/gui/server.ts'`,
   le même donné à `xargs`), ce qu'un tuyau donne à `script` (`echo 'node gui/server.ts' |
   script -q /dev/null`), un motif extglob après `shopt -s extglob`, et `env -S` collé à sa
-  chaîne (`env -S'node gui/server.ts' cat`). Lire un fichier qu'un autre processus tient sous
+  chaîne (`env -S'node gui/server.ts' cat`), un mot qui peut ne rien donner devant le programme
+  lu (`env -u $X cat node gui/server.ts` avec `X` vide), un `env` du projet trouvé par le PATH
+  sous ce nom nu (`bin/env` dans un dossier du PATH que tu gardes), et un `find` que `xargs`
+  construit à partir de mots imprimés (`echo -files0-from liste | xargs find -exec node {}
+  \;`). Lire un fichier qu'un autre processus tient sous
   bail retient une décision jusqu'à `lease-break-time` (45 s ici) par fichier lu, pi
   bloqué pendant ce temps ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
