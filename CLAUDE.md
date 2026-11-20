@@ -2493,13 +2493,28 @@ run again on the merged tree before its commit (`e145781`, `f69944c`). What it t
   (`2e82104`): a bare word behind a program that runs another is followed from the directory of
   the line (an interpreter's script behind a wrapper was never marked), and a find whose command
   starts what it finds (`{}` where a program or a script stands) starts a launcher where a
-  starting point is one, its folder or the package's folder.
+  starting point is one, its folder or the package's folder. A second bounded round found it
+  missed again, where a reader of the rules on paths knew the file: a pattern, what xargs is
+  handed, a list of starting points, a link the line makes. Three rounds had listed forms of one
+  recogniser; the user chose to fix all (`bccbd5e`), and the recogniser stopped listing them:
+  `startsALauncher` takes its files from the readers the rules on paths trust (`locations`,
+  `runByXargs` with `namesFromInput`, the `-files0-from` list read by the one reader,
+  `throughLinks`), and where a reader cannot tell, the feeding command's words count when they
+  name a launcher, its folder or its package's. A program of the read-only tables behind a
+  wrapper reads its operands and starts none of them (`readerBehindAWrapper`; the grammars of
+  env, stdbuf, nice and timeout held against the installed programs).
 - **The one reader read by name what it had looked at by name**: the size came from `stat` and the
   text from a second open, so a file of /proc (empty by its size, endless) was read whole and a
   pipe swapped in between waited for good; a project whose `package.json` linked to
-  `/proc/self/pagemap` made pi run out of memory in plan mode. `readRegularBytes` reads from the
-  descriptor it checked, at most the limit and one byte; the git directory's files and a team's
-  messages, read by name until then, go through it.
+  `/proc/self/pagemap` made pi run out of memory in plan mode. `readRegularBytes` looks once
+  through a descriptor that opens nothing (O_PATH) and reads the very file through
+  `/proc/self/fd/N`, waiting for a lease to break as pi does (its first fix opened without
+  waiting, and a leased file was unreadable at once: callers that take that for nothing there let
+  through what pi then loads); each read asks for whole units of 4096 bytes, and no read goes past
+  the first whole unit that holds the limit and one byte; a file swapped in after the look is not
+  read, the one looked at is. The git directory's files and a team's messages, read by name until
+  then, go through it; `bin/pi` and `bin/pi-store` read their manifest and their table in bounded
+  loops (`LARGEST_MANIFEST`, `LARGEST_TABLE`).
 - **A turn is what was written since the last report**: a background agent's later turn reported
   the turn before, and its note was lost. pi writes `agent_start` at every loop of a run, so
   nothing is cleared there; the first thing of a turn that adds to the report clears it.
@@ -2519,10 +2534,19 @@ Known and still open:
 - A launcher of this package is not recognised when the binary or the package bears another name
   (`claw-copy self gui`), when a variable names it, when the same line makes the checkout it
   starts, when only the PATH finds its name (`pi-store`), behind an interpreter the engine does
-  not know written alone (`tsx gui/server.ts`), or found by a find that starts above the package.
+  not know written alone (`tsx gui/server.ts`), found by a find that starts above the package, in
+  a copy under another name, through a link the line's own `ln` does not make (a hard link, `cp
+  -s`, an `ln` run by find or xargs, another call), in what xargs is fed by a command that names
+  no launcher or from a file (`cat list | xargs node`, `xargs -a`), or by what sed's `e` runs.
   The cost, in a pi-claw checkout: `npx prettier`, `npx eslint`, `npx tsc`, `node --check` or
-  `bash -n` on a launcher, and a find that runs a program on what it finds from the root, `gui` or
-  `bin` (`-exec node --check {} \;`, `-exec node --test {} +`), are a question in auto.
+  `bash -n` on a launcher, a find or an xargs that runs a program outside the read-only tables on
+  what it finds from the root, `gui` or `bin` (`-exec node --check {} \;`, `find . -name
+  '*.test.ts' | xargs node --test`), and a wrapper with no grammar in front of a reader (`sudo -E
+  cat gui/server.ts`) are a question in auto. A `-files0-from` list that is a FIFO, larger than
+  1 MiB or written by the line counts as naming one.
+- A read of a leased file waits up to `lease-break-time` (45 s here) per file, in a decision as
+  in a start. Without O_PATH or descriptors in /proc, the reader opens without waiting and a leased
+  file is unreadable; `bin/pi`, `bin/pi-store` and `digestOfRegularFile` refuse a leased file.
 - A team's message is read whole, with no bound on its size (only the race of a pipe swapped in is
   closed); a bound would need `sendMessage` to refuse long messages too.
 - The GUI server runs on the store's Node with no hold on its resolutions: its graph is static and
@@ -2787,7 +2811,9 @@ Known and still open:
 - node's `fetch` sends the host of the address whatever `Host` header it is given: a test that forges a Host sends it by `http.request`.
 - A program that asks whether node runs it (`process.argv[1]` against `import.meta.url`) compares the two by `realpathSync`: node keeps a link in the first and follows it in the second.
 - A `statSync` then a `readFileSync` by name reads whatever stands there at the open: a pipe swapped in waits for a writer for good, and a file of /proc says its size is 0 and has no end. Read from the descriptor that was checked (`readRegularBytes`).
-- `/proc/self/pagemap` refuses (EINVAL) a read whose count is not a multiple of 8. Opening a pipe, even with `O_NONBLOCK`, lets a writer blocked in `open` go on: a reader looks by name before it opens; such a writer's `/proc/<pid>/wchan` reads `wait_for_partner`.
+- `/proc/self/pagemap` refuses (EINVAL) a read whose count is not a multiple of 8. Opening a pipe, even with `O_NONBLOCK`, lets a writer blocked in `open` go on (the reader's fallback without O_PATH looks by name before it opens); such a writer's `/proc/<pid>/wchan` reads `wait_for_partner`.
+- `O_NONBLOCK` on a regular file under another process's write lease fails at once with EAGAIN, where a plain open waits up to `lease-break-time` (45 s). An O_PATH open neither breaks a lease nor wakes a waiting pipe writer; node has no constant for it (`0o10000000` on x86 and arm).
+- `env` refuses `-0` together with a command. The engine counts `cd` as a change in the order of a line, though it writes no file.
 - A mutation can plant a reader without an import through `process.getBuiltinModule("node:fs")`.
 - Inside `unshare --map-user` a process keeps its capabilities over its own files: a file it made with mode 000 is read there, and the tests of what cannot be read fail. The unit suite runs as the gate runs it, `env -i … devbox run -- task test`; outside devbox the host's bash alone is on the PATH, and the tests that compare both bash say "no /bin/bash on this machine".
 
@@ -2881,4 +2907,5 @@ Known and still open:
 - Where an `ln` makes its links is `linkPlaces` of `engine.ts`, nowhere else: a spelling added there gets its line in `test/link-entries.test.ts`, which runs it with the installed `ln`.
 - Which folders are above the files of a rule is `isAboveRule` of `rules.ts`, and which folders a pattern reads is `belowBeginnings`, nowhere else: a change to either runs `test/above-rule.test.ts`, which holds each shape of pattern against both bash, and its cost is measured on a folder that only shares a name with the rule (`src/agent` under the rule on `agent/auth.json`) and with the named paths `index.ts` writes (`.scratch/selfcontained/attack3/final/fix/links/resume/named-compare.ts`).
 - A file of this package that starts pi joins `LAUNCHERS_OF_THIS_PACKAGE` (`engine.ts`); a program that asks whether node runs it gets its line in `test/entry-points.test.ts`; a command of the carrier's own joins `ownCommands` (`carrier/main.go`).
-- The one reader of a file has no exception: `git-repository.ts` and `team.ts` read through `readRegularBytes` too, and `test/named-code.test.ts` allows no other opener.
+- The one reader of a file has no exception: `git-repository.ts` and `team.ts` read through `readRegularBytes` too, and `test/named-code.test.ts` allows no other opener; the launchers of `bin/` read by a descriptor of their own, in units of 4096, up to a bound they state (`LARGEST_MANIFEST`, `LARGEST_TABLE`), which that test holds too.
+- Which files a line may start or hand an interpreter, for the recogniser of this package's launchers, is taken from the readers of the rules on paths (`locations`, `runByXargs`, `throughLinks`, the `-files0-from` list), never from a list of forms.
