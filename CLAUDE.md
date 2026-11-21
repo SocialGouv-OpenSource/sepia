@@ -2569,13 +2569,15 @@ Known and still open:
   builds from printed words does not: words that start with `-` are not handed on). Not seen: a tilde in quotes or escaped, which
   node opens as a folder `~` (`node '~/gui/server.ts'`, the same handed to xargs), what a pipe
   feeds `script`, an extglob pattern after `shopt -s extglob`, `env -S` with its string attached.
-- The cut behind env, stdbuf, nice and timeout reads the words as written: a word in front of the
-  reader that may expand to none (`env -u $X cat node gui/server.ts` with `X` empty, `-u$X`, `"$@"`,
-  `$(true)`) moves the cut, and the line goes to the classifier in auto where a88a09c asked
-  "Starts another agent (pi)" (a regression of the lot launchers, kept by the simplification).
-  The cut also trusts GNU's grammar for whatever the PATH finds under the bare name: a project file
-  `bin/env` in a kept folder of the PATH runs the launcher behind `env cat`, allowed under
-  `bash(env:*)`.
+- The cut behind env, stdbuf, nice and timeout stands only where every word its grammar consumed
+  is one word whatever bash expands it to (`mayChangeTheWordCount`, read one character at a time
+  with bash's quotes): a substitution outside quotes, a backquote, an unquoted glob or brace
+  list, and `"$@"`/`"${name[@]}"` refuse it, and the line goes to the agent and launcher checks
+  that a88a09c asked "Starts another agent (pi)" with (`env -u $X cat node gui/server.ts` with
+  `X` empty, `-u$X`, `"$@"`, `$(true)`, the ten lines of the bounded round; what quotes and
+  escapes hold keeps the cut — `'$X'`, `"\$X"`, `"$*"`, `"$name"`). The cut still trusts GNU's
+  grammar for whatever the PATH finds under the bare name: a project file `bin/env` in a kept
+  folder of the PATH runs the launcher behind `env cat`, allowed under `bash(env:*)` (open).
 - A decision, the answer about what a shell line changes, and a session start each wait once for
   another process's write lease (`withOneLeaseWait` of the shared reader, up to `lease-break-time`,
   45 s here; pi's loop held during the wait, which needs a live process of the same user that

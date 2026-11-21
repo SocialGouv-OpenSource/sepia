@@ -144,5 +144,13 @@ describe("the options of a program that runs another, as the grammar the engine 
 		}
 		assert.deepEqual(wrong, [], "the program ran another word than the one the cut stands at");
 		for (const program of Object.keys(options)) if (installed(program)) assert.ok((cut.get(program) ?? 0) >= 5, `${program}: ${cut.get(program) ?? 0} lines cut and run`);
+		// A word the grammar consumed that bash may expand to any number of them moves the cut: none stands there, whatever the reader behind. What quotes and escapes hold is one word whatever it expands to, and the cut stands.
+		for (const [program, own] of Object.entries(options)) {
+			if (!installed(program)) continue;
+			const unsafe = program === "env" ? [["-u", "$X"], ["-u$X"], ["--unset", "$X"], ["--unset=${X}"], ["-u", '"$@"'], ["-iu", "$X"], ["-u", "*.conf"], ["-u", "{a,b}"], ["-u", "[a-c][0-9]"]] : program === "timeout" ? [["-k", "$X"], ["--kill-after=$X"]] : program === "nice" ? [["-n", "$X"]] : [["-o", "$X"]];
+			for (const expansion of unsafe) assert.equal(readerBehindAWrapper([program, ...expansion, "cat", "notes.txt"]), undefined, `${program} ${expansion.join(" ")}`);
+			const safe = program === "env" ? [["-u", '"$X"'], ["-u", "'$X'"], ["-u", "\\$X"], ["-u", '"$*"'], ["-u", "x.y"]] : program === "timeout" ? [["-k", '"$X"'], ["-v", "5"]] : program === "nice" ? [["-n", '"$X"']] : [["-o", '"$X"']];
+			for (const stable of safe) assert.equal(readerBehindAWrapper([program, ...stable, "cat", "notes.txt"]), stable.length + 1, `${program} ${stable.join(" ")}`);
+		}
 	});
 });

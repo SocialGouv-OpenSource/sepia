@@ -242,7 +242,10 @@ pas lui parler.
   `env`, `stdbuf`, `nice` ou `timeout`, nommés tels que le PATH les trouve, le lancent à la
   place où leur grammaire met le programme lancé, mots lus tels qu'écrits (derrière leurs
   options, les affectations d'`env`, la durée de `timeout`) : `cd gui && timeout 10 grep -n port server.ts`, `cd bin &&
-  env -i cat pi-store`. Derrière tout autre programme qui en lance un autre (`flock`,
+  env -i cat pi-store`. Si un mot que leur grammaire a consommé peut devenir plusieurs mots une
+  fois développé par bash (`env -u $X cat …` avec `X` vide ou à blancs, `"$@"`, un glob non
+  quoté), la coupe est refusée : chaque mot compte de nouveau, et le lanceur est demandé.
+  Derrière tout autre programme qui en lance un autre (`flock`,
   `taskset`, `watch`, `chroot`, `nohup`, `strace`, `sudo`…), derrière `env -S`, une option
   que leur grammaire ne connaît pas ou abrégée, ou un fichier du projet nommé comme eux
   (`./env`), tout mot peut être le programme lancé, et compte.

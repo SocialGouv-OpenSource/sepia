@@ -621,6 +621,26 @@ describe("a launcher of this package started from the shell", () => {
 		assert.equal(decide("bypass", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt).action, "allow", line);
 	};
 
+	it("is asked about behind a wrapper whose words bash may expand to any number of them: the cut would stand at the word bash drops", () => {
+		for (const line of [
+			"env -u $X cat node gui/server.ts",
+			"env -u$X cat node gui/server.ts",
+			"env --unset $X cat node gui/server.ts",
+			"env -iu $X cat node gui/server.ts",
+			"X=; env -u $X cat node gui/server.ts",
+			"for x in ''; do env -u $x cat node gui/server.ts; done",
+			'env -u "$@" cat node gui/server.ts',
+			"env -u $X cat pi",
+			"find gui -name server.ts -exec env -u $X cat node {} \\;",
+			"echo gui/server.ts | xargs env -u $X cat node",
+		]) {
+			startsInEachMode(line, ours);
+			// The same lines name no launcher of another package; the agent is asked by its name alone wherever the checkout lies.
+			if (/(?:^|[ /])pi(?: |$)/.test(line)) continue;
+			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, at(another)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
 	it("is a word behind a program that runs another, by the name the directory of the line gives it: what an interpreter that program runs reads as a script", () => {
 		for (const line of [
 			"cd gui && nohup node server.ts > ../gui.log 2>&1 &",

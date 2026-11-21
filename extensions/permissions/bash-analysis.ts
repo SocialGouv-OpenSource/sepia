@@ -2712,6 +2712,62 @@ function readsItsOperands(words: readonly string[]): boolean {
 }
 
 /**
+ * Whether one word may stand for any number of them once bash has expanded it: a substitution
+ * outside quotes (`$name`, `$(…)`, a backquote) may be empty or hold blanks bash splits at, an
+ * unquoted glob may name several files, an unquoted brace list is several words, and `"$@"` or
+ * `"${name[@]}"` are several words wherever they stand. What quotes and escapes hold is one
+ * word whatever it expands to: `'$X'`, `"\$X"`, `\*`, `"$*"`, `"$name"`, `$(…)` and `$'a b'`
+ * stay one. The cut behind a program that runs another is refused where a word its grammar
+ * consumed may change the count: which word is the one it runs is then not the word as written.
+ * The bracket and brace rules are bash's own, read as `mayHoldAPattern` and the tokenizer read
+ * them: a `[` is a pattern only once a `]` follows it before the next slash, and a brace list
+ * needs a `,` or `..` behind its `{`.
+ */
+function mayChangeTheWordCount(word: string): boolean {
+	let quote: "'" | '"' | undefined;
+	for (let at = 0; at < word.length; at++) {
+		const character = word[at];
+		if (quote === undefined && character === "\\") { at++; continue; }
+		if (quote === undefined && (character === "'" || character === '"')) { quote = character; continue; }
+		if (quote === "'") continue;
+		if (quote === '"' && character === "\\" && /[$`"\\]/.test(word[at + 1] ?? "")) { at++; continue; }
+		if (quote === '"' && character === '"') { quote = undefined; continue; }
+		if (quote === undefined && character === "`") return true;
+		if (character === "$") {
+			if (quote === '"') {
+				if (word[at + 1] === "@" || word[at + 1] === "`") return true;
+				if (word[at + 1] === "{") {
+					const closing = word.indexOf("}", at);
+					if (closing === -1) return false;
+					if (word.slice(at, closing + 1).endsWith("[@]}")) return true;
+					at = closing;
+				}
+				continue;
+			}
+			// `$'…'` and `$"…"` are quoted words of their own: one word, whatever they hold.
+			if (word[at + 1] === "'" || word[at + 1] === '"') { quote = word[at + 1] as "'" | '"'; at++; continue; }
+			return true;
+		}
+		if (quote !== undefined) continue;
+		if (character === "*" || character === "?") return true;
+		if (character === "[") {
+			const closing = word.indexOf("]", at);
+			if (closing !== -1 && !word.slice(at, closing).includes("/")) return true;
+			continue;
+		}
+		if (character === "{") {
+			const closing = word.indexOf("}", at);
+			if (closing !== -1) {
+				const inside = word.slice(at + 1, closing);
+				if (inside.includes(",") || inside.includes("..")) return true;
+				at = closing;
+			}
+		}
+	}
+	return false;
+}
+
+/**
  * Where a program that reads its operands stands behind a program that runs another, as the
  * command that one runs: the index of its word, behind which every word is an operand it reads
  * (`readsItsOperands` of the words from there). Only behind a program whose grammar is held
@@ -2720,7 +2776,9 @@ function readsItsOperands(words: readonly string[]): boolean {
  * in front of the program. Undefined anywhere else: behind another program that runs another,
  * whose first operand may be a lock, a mask, a folder or a line it joins with the words behind;
  * behind a file of that name; behind an option the grammar cannot tell the words of, or whose
- * value is the command line it runs (`wordsTakenBy`).
+ * value is the command line it runs (`wordsTakenBy`); and wherever a word the grammar consumed
+ * may expand to any number of words (`mayChangeTheWordCount`): bash then runs another word than
+ * the one the cut stands at.
  */
 export function readerBehindAWrapper(words: readonly string[]): number | undefined {
 	let start = 0;
@@ -2741,6 +2799,7 @@ export function readerBehindAWrapper(words: readonly string[]): number | undefin
 	const inFront = wrapper.inFront;
 	const first = at;
 	while (inFront !== undefined && at < words.length && at - first !== inFront.most && inFront.is.test(words[at])) at++;
+	for (let consumed = start + 1; consumed < at; consumed++) if (mayChangeTheWordCount(words[consumed])) return undefined;
 	return at < words.length && readsItsOperands(words.slice(at)) ? at : undefined;
 }
 

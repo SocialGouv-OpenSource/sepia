@@ -682,6 +682,61 @@ export const mutations = [
 		tests: ["test/started-by-itself.test.ts"],
 	},
 	{
+		name: "the cut behind a wrapper survives a word bash may expand",
+		file: bash,
+		find: `	for (let consumed = start + 1; consumed < at; consumed++) if (mayChangeTheWordCount(words[consumed])) return undefined;`,
+		replace: "",
+		expect: "is asked about behind a wrapper whose words bash may expand to any number of them: the cut would stand at the word bash drops",
+		tests: ["test/unasked-lines.test.ts"],
+	},
+	{
+		name: "a quoted splat keeps the cut behind a wrapper",
+		file: bash,
+		find: `				if (word[at + 1] === "@" || word[at + 1] === "\`") return true;`,
+		replace: `				if (false) return true;`,
+		expect: "are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word",
+		tests: ["test/grammar-parity.test.ts"],
+	},
+	{
+		name: "a substitution outside quotes keeps the cut behind a wrapper",
+		file: bash,
+		find: `			// \`$'…'\` and \`$"…"\` are quoted words of their own: one word, whatever they hold.
+			if (word[at + 1] === "'" || word[at + 1] === '"') { quote = word[at + 1] as "'" | '"'; at++; continue; }
+			return true;`,
+		replace: `			// \`$'…'\` and \`$"…"\` are quoted words of their own: one word, whatever they hold.
+			if (word[at + 1] === "'" || word[at + 1] === '"') { quote = word[at + 1] as "'" | '"'; at++; continue; }
+			return false;`,
+		expect: "are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word",
+		tests: ["test/grammar-parity.test.ts"],
+	},
+	{
+		name: "an unquoted glob keeps the cut behind a wrapper",
+		file: bash,
+		find: `		if (character === "*" || character === "?") return true;`,
+		replace: `		if (false) return true;`,
+		expect: "are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word",
+		tests: ["test/grammar-parity.test.ts"],
+	},
+	{
+		name: "an unquoted brace list keeps the cut behind a wrapper",
+		file: bash,
+		find: `				const inside = word.slice(at + 1, closing);
+				if (inside.includes(",") || inside.includes("..")) return true;`,
+		replace: `				const inside = word.slice(at + 1, closing);`,
+		expect: "are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word",
+		tests: ["test/grammar-parity.test.ts"],
+	},
+	{
+		name: "an unquoted bracket pattern keeps the cut behind a wrapper",
+		file: bash,
+		find: `			const closing = word.indexOf("]", at);
+			if (closing !== -1 && !word.slice(at, closing).includes("/")) return true;
+			continue;`,
+		replace: `			const closing = word.indexOf("]", at);`,
+		expect: "are cut where the installed program runs the program of the tables the cut stands at, and nowhere it runs another word",
+		tests: ["test/grammar-parity.test.ts"],
+	},
+	{
 		name: "apply overwrites a value the user changed",
 		file: merge,
 		find: `		if (options.force) {`,
