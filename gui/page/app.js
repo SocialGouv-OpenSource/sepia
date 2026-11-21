@@ -91,10 +91,17 @@ function event(record) {
 		return;
 	}
 	if (record.type === "dialogs") { dialogs(record.dialogs); void list().catch(error); return; }
+	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) $("active").replaceChildren();
 	if (record.type === "child_exit") { enabled(false); $("end").disabled = false; putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "message_end") { $("active").replaceChildren(); drawMessage(record.message); }
 	if (record.type === "record_skipped") drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
-	if (record.type === "message_update" || record.type === "message_start") { $("active").replaceChildren(); drawMessage(record.message, $("active")); }
+	if (record.type === "assistant_preview") {
+		const active = $("active");
+		active.replaceChildren();
+		const content = record.blocks.map((text) => ({ type: "text", text }));
+		if (record.limit) content.push({ type: "text", text: record.limit === "truncated" ? "Aperçu tronqué." : "Aperçu incomplet." });
+		if (content.length) drawMessage({ role: "assistant", content }, active);
+	}
 	if (record.type !== "extension_ui_request") return;
 	if (record.method === "notify") drawMessage({ role: "custom", content: record.message });
 	if (record.method === "setTitle") putText($("heading"), record.title);
@@ -112,6 +119,7 @@ function event(record) {
 async function select(id, name) {
 	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
 	if (selected) drafts.set(selected, $("message").value);
+	$("active").replaceChildren();
 	selected = id; currentQuestion = undefined; $("message").value = drafts.get(id) ?? ""; $("question").hidden = true;
 	putText($("heading"), name); enabled(false); await list();
 	void (async () => {
@@ -138,7 +146,7 @@ async function select(id, name) {
 
 $("message").oninput = () => { if (selected) drafts.set(selected, $("message").value); };
 $("new").onclick = action(async () => { $("new").disabled = true; try { const thread = await (await api("new")).json(); await select(thread.id, thread.name); } finally { $("new").disabled = false; } });
-$("end").onclick = action(async () => { const id = selected; await api("end", { thread: id }); if (selected === id) { controller?.abort(); drafts.delete(id); selected = undefined; enabled(false); dialogs([]); putText($("connection"), "Fil terminé."); } await list(); });
+$("end").onclick = action(async () => { const id = selected; await api("end", { thread: id }); if (selected === id) { controller?.abort(); drafts.delete(id); selected = undefined; $("active").replaceChildren(); enabled(false); dialogs([]); putText($("connection"), "Fil terminé."); } await list(); });
 $("permissions").onclick = action(() => api("command", { thread: selected, command: { type: "prompt", message: `/${permissionCommand}` } }));
 $("abort").onclick = action(() => api("command", { thread: selected, command: { type: "abort" } }));
 $("composer").onsubmit = (submit) => {

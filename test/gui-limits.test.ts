@@ -51,6 +51,70 @@ function raw(origin: string, write: (socket: Socket) => void, ms: number): Promi
 }
 
 describe("the bounds of the GUI's server", () => {
+	it("replays a streamed assistant preview and retains only the authoritative final", async () => {
+		const g = await gui(nodeChild(`
+			if (request.message === 'finish') {
+				send({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Final answer' }] } });
+			} else if (request.message === 'settle') {
+				send({ type: 'agent_settled' });
+			} else {
+				send({ type: 'message_start', message: { role: 'assistant', content: [] } });
+				for (const event of [{ type: 'text_start', contentIndex: 0 }, { type: 'text_delta', contentIndex: 0, delta: 'Bon' }, { type: 'text_delta', contentIndex: 0, delta: 'jour' }])
+					send({ type: 'message_update', assistantMessageEvent: event });
+				send({ type: 'fixture_checkpoint' });
+			}
+		`));
+		try {
+			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const open = async () => {
+				const answer = await g.post("events", JSON.stringify({ thread: id }), {}, AbortSignal.timeout(5000));
+				return answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+			};
+			const firstRecord = async (reader: ReadableStreamDefaultReader<string>) => {
+				let text = "";
+				while (!text.includes("\n")) {
+					const chunk = await reader.read(); assert.equal(chunk.done, false); text += chunk.value;
+				}
+				return JSON.parse(text.slice(0, text.indexOf("\n")));
+			};
+			const command = (message: string) => g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message } }));
+			const live = await open();
+			await command("start");
+			let received = "";
+			while (!received.includes('"type":"fixture_checkpoint"')) {
+				const chunk = await live.read(); assert.equal(chunk.done, false); received += chunk.value;
+			}
+			while (!received.includes('"blocks":["Bonjour"]')) {
+				const chunk = await live.read(); assert.equal(chunk.done, false); received += chunk.value;
+			}
+			assert.doesNotMatch(received, /"type":"message_update"/);
+			const reconnect = await open();
+			const snapshot = await firstRecord(reconnect);
+			assert.deepEqual(snapshot.active, { type: "assistant_preview", blocks: ["Bonjour"] });
+			assert.deepEqual(snapshot.events, []);
+			await command("finish");
+			while (!received.includes("Final answer")) {
+				const chunk = await live.read(); assert.equal(chunk.done, false); received += chunk.value;
+			}
+			const after = await open();
+			const final = await firstRecord(after);
+			assert.equal(final.active, undefined);
+			assert.equal(final.events.length, 1);
+			assert.equal(final.events[0].message.content[0].text, "Final answer");
+			await command("start");
+			let next = "";
+			while (!next.includes('"blocks":["Bonjour"]')) {
+				const chunk = await after.read(); assert.equal(chunk.done, false); next += chunk.value;
+			}
+			await command("settle");
+			while (!next.includes('"type":"agent_settled"')) {
+				const chunk = await after.read(); assert.equal(chunk.done, false); next += chunk.value;
+			}
+			const settled = await open();
+			assert.equal((await firstRecord(settled)).active, undefined);
+			await Promise.all([live.cancel(), reconnect.cancel(), after.cancel(), settled.cancel()]);
+		} finally { await g.close(); }
+	});
 	it("refuses a body past 256 000 characters with 413, and takes one of that size", async () => {
 		const g = await gui(shellChild(0));
 		try {
@@ -111,7 +175,7 @@ describe("the bounds of the GUI's server", () => {
 
 	it("cuts a page that does not read once the server holds 16 MB for it, and the thread goes on", async () => {
 		// 48 records of a megabyte, then a mark: more than the cut and every buffer of the loopback.
-		const g = await gui(nodeChild("const big = 'x'.repeat(1_000_000); for (let index = 0; index < 48; index++) send({ type: 'message_update', message: { role: 'assistant', content: big } }); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });"));
+		const g = await gui(nodeChild("const big = 'x'.repeat(1_000_000); for (let index = 0; index < 48; index++) send({ type: 'message_end', message: { role: 'assistant', content: big } }); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });"));
 		try {
 			const { id } = await (await g.post("new", "{}")).json() as { id: string };
 			const body = JSON.stringify({ thread: id });

@@ -57,6 +57,32 @@ function holding(folder: string, text: string): string[] {
 }
 
 describe("the GUI in a real browser", { timeout: 180_000 }, () => {
+	it("displays a real pi text stream before replacing it with one final answer", async () => {
+		const answer = "Preview begins. " + "More text follows. ".repeat(9) + "Final marker.";
+		const sandbox = createSandbox({ script: { lead: [{ text: answer }] } });
+		const env = { ...childEnvironment(sandbox), PI_CLAW_FAKE_SLOW_STREAM: "1" };
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.evaluate(`(() => {
+				const active = document.getElementById("active");
+				new MutationObserver((records) => {
+					if (records.some(record => Array.from(record.addedNodes).some(node => node.textContent.includes("Preview begins.")))) active.dataset.sawPreview = "yes";
+				}).observe(active, { childList: true });
+				document.getElementById("message").value = "go";
+				document.getElementById("composer").requestSubmit();
+				return true;
+			})()`);
+			await browser.until(`document.getElementById("active").dataset.sawPreview === "yes"`);
+			await browser.until(`document.querySelector("#messages pre:last-child") && document.getElementById("messages").textContent.includes("Final marker.")`);
+			assert.equal(await browser.evaluate(`document.getElementById("active").textContent`), "");
+			assert.equal(await browser.evaluate(`Array.from(document.querySelectorAll("#messages pre")).filter(node => node.textContent === ${JSON.stringify(answer)}).length`), 1);
+		} finally { await browser.close(); await gui.close(); }
+	});
 	it("draws a command in the order of its text, in a question, its rules and a tool call, and spells out its invisible characters", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: `echo ${HEBREW}.txt` } }, { tool: "bash", args: { command: MARKED } }, { text: "fini" }] }, files: { "notes.txt": "contenu précieux\n" } });
 		const env = childEnvironment(sandbox);

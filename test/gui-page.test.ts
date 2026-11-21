@@ -108,6 +108,18 @@ describe("GUI page and its key", () => {
 });
 
 describe("GUI page behavior", () => {
+	it("draws live assistant text without disturbing a draft or an active question", () => {
+		const p = page();
+		p.snapshot([{ id: "q", method: "confirm", title: "Continuer ?" }]);
+		p.element("message").value = "brouillon";
+		p.event({ type: "assistant_preview", blocks: ["Bonjour"], limit: "incomplete" });
+		assert.match(p.element("active").textContent, /Bonjour.*Aperçu incomplet\./s);
+		assert.equal(p.element("question").hidden, false);
+		assert.equal(p.element("message").value, "brouillon");
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Réponse finale" }] } });
+		assert.equal(p.element("active").textContent, "");
+		assert.match(p.element("messages").textContent, /Réponse finale/);
+	});
 	it("shows the child status and disables prompts on exit and reconnection", () => {
 		for (const type of ["child_exit", "snapshot"]) {
 			const p = page();

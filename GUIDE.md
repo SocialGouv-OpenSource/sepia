@@ -1817,6 +1817,11 @@ arrêter le fil. Le serveur n'écoute que sur
 `127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne, sans MCP et sans
 fichier de session, dans le mode que donne ton `defaultMode`, comme une session du terminal.
 Le bouton « Permissions » ouvre la question du mode : la page ne change jamais le mode autrement.
+La page affiche le texte de la réponse pendant sa rédaction et retrouve cet aperçu à la
+reconnexion. L’aperçu conserve jusqu’à 32 Kio de texte UTF‑8 et 128 blocs ; s’il est tronqué
+ou incomplet, la page le signale. Certains fournisseurs envoient du texte initial que pi ne
+transmet pas dans les fragments : il apparaît à la fin du bloc. Seule la réponse finale entre
+dans l’historique.
 Les questions en attente reviennent quand la page se reconnecte. Fermer l'onglet laisse les fils
 actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termine tous et perd leur
 historique. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les

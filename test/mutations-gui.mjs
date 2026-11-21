@@ -1,5 +1,37 @@
 /** Guards of the local GUI, each paired with the test that observes its removal. */
 export const guiMutations = [
+	{
+		name: "GUI preview survives a settled turn without a final message",
+		file: "gui/server.ts",
+		find: '|| record.type === "agent_settled" ||',
+		replace: '||',
+		expect: "replays a streamed assistant preview and retains only the authoritative final",
+		tests: ["test/gui-limits.test.ts"],
+	},
+	{
+		name: "GUI preview ignores the UTF-8 byte cap",
+		file: "gui/assistant-preview.ts",
+		find: 'if (added > available) {',
+		replace: 'if (false) {',
+		expect: "bounds the preview by UTF-8 bytes including a pair split across updates",
+		tests: ["test/gui-preview.test.ts"],
+	},
+	{
+		name: "GUI preview ignores the block cap",
+		file: "gui/assistant-preview.ts",
+		find: 'if (index >= MAX_BLOCKS) { this.limit = "truncated"; return true; }',
+		replace: '',
+		expect: "caps the block index without allocating sparse preview entries",
+		tests: ["test/gui-preview.test.ts"],
+	},
+	{
+		name: "GUI preview is absent on reconnect",
+		file: "gui/server.ts",
+		find: 'active: thread.preview.snapshot(),',
+		replace: '',
+		expect: "replays a streamed assistant preview and retains only the authoritative final",
+		tests: ["test/gui-limits.test.ts"],
+	},
 {
   "name": "GUI integration: smoke uses host Node",
   "file": "scripts/payload.mjs",

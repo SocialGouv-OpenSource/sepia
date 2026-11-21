@@ -109,7 +109,8 @@ export default function (pi: ExtensionAPI, scriptFile = process.env.PI_CLAW_FAKE
 	const agentName = process.env.PI_CLAW_AGENT_NAME || "lead";
 	const steps = script[agentName] ?? script["*"] ?? [];
 
-	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }] });
+	const slow = process.env.PI_CLAW_FAKE_SLOW_STREAM === "1";
+	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : {}) });
 	// A script that runs out keeps answering, so a test fails on its assertion rather than on
 	// a queue. A request to summarise is not a turn of the script.
 	let next = 0;

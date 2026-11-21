@@ -5,6 +5,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { readRegularFile } from "../extensions/shared/regular-file.ts";
+import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { GuiError, object } from "./protocol.ts";
@@ -37,8 +38,24 @@ interface Thread {
 	events: RecordData[];
 	bytes: number;
 	truncated: boolean;
-	active?: RecordData;
+	preview: AssistantPreview;
+	previewTimer?: ReturnType<typeof setTimeout>;
 	clients: Set<ServerResponse>;
+}
+
+function clearPreview(thread: Thread): void {
+	clearTimeout(thread.previewTimer);
+	thread.previewTimer = undefined;
+	thread.preview.clear();
+}
+
+function publishPreview(thread: Thread): void {
+	if (thread.previewTimer !== undefined || thread.clients.size === 0) return;
+	thread.previewTimer = setTimeout(() => {
+		thread.previewTimer = undefined;
+		const preview = thread.preview.snapshot() ?? { type: "assistant_preview", blocks: [] };
+		for (const client of thread.clients) stream(client, preview);
+	}, 50);
 }
 
 async function body(request: IncomingMessage): Promise<unknown> {
@@ -135,14 +152,32 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			if (route === "/api/new") {
 				if (threads.size + starting.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
-				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, clients: new Set<ServerResponse>() } as unknown as Thread;
+				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, preview: new AssistantPreview(), clients: new Set<ServerResponse>() } as unknown as Thread;
 				// A child's error output is the server's own: its console, under the name of the thread.
 				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					// A record passed over that the page would not have kept is said on the console alone.
 					const passedOver = record.type === "record_skipped";
+					if (record.type === "message_start") {
+						clearPreview(thread);
+						if (ending) return;
+						thread.preview.start(record.message);
+						for (const client of thread.clients) stream(client, thread.preview.snapshot() ?? { type: "assistant_preview", blocks: [] });
+						return;
+					}
+					if (passedOver && record.recordType === "message_start") {
+						clearPreview(thread);
+						if (!ending) {
+							thread.preview.start({ role: "assistant" });
+							publishPreview(thread);
+						}
+						return;
+					}
+					if (record.type === "message_update" || (passedOver && record.recordType === "message_update")) {
+						if (!ending && (passedOver ? thread.preview.miss() : thread.preview.update(record.assistantMessageEvent))) publishPreview(thread);
+						return;
+					}
 					if (passedOver && !KEPT.has(String(record.recordType))) return;
-					if (record.type === "message_update" || record.type === "message_start") thread.active = record;
-					if (record.type === "message_end") thread.active = undefined;
+					if (record.type === "message_end" || record.type === "child_exit" || record.type === "agent_settled" || (passedOver && record.recordType === "message_end")) clearPreview(thread);
 					if (passedOver || KEPT.has(String(record.type))) {
 						thread.events.push(record); thread.bytes += JSON.stringify(record).length;
 						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= JSON.stringify(thread.events.shift()).length; thread.truncated = true; }
@@ -161,7 +196,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (thread.clients.size >= 8) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
-				stream(response, { type: "snapshot", events: thread.events, active: thread.active, dialogs: thread.child.dialogs.replay(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: thread.truncated });
+				stream(response, { type: "snapshot", events: thread.events, active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: thread.truncated });
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); thread.clients.delete(response); });
 				return;
@@ -200,7 +235,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// Each request that acts on a thread answers before the connections are cut: once the
 				// children are stopped, nothing it waits for is left.
 				if (acting.size > 0) await Promise.all(acting);
-				for (const thread of threads.values()) for (const client of thread.clients) client.end();
+				for (const thread of threads.values()) {
+					clearPreview(thread);
+					for (const client of thread.clients) client.end();
+				}
 				threads.clear();
 				const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
 				server.closeAllConnections(); await stopped;
