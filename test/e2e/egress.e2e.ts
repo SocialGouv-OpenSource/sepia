@@ -18,49 +18,103 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { LAUNCHER_CARRIES_THE_PACKAGE, piStart, REPO_ROOT, shellLine } from "../pi-under-test.ts";
-import { atMost, egressOf, launcherThat, SCRIPT } from "./egress-check.ts";
+import { atMost, comesUpAsPiThen, countedAt, egressOf, launcherThat, SCRIPT, timingEnv } from "./egress-check.ts";
 import { createSandbox, Session } from "./harness.ts";
 
-const egress = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "6" }, ...atMost(6) });
+const egress = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: "utf8", env: { ...process.env, ...timingEnv(6, 12) }, ...atMost(6, 12) });
 
 describe("what pi contacts on its own", () => {
 	it("is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare", () => {
 		const starts = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-starts-")), "starts.log");
 		// A launcher that writes down how it is started, then is the pi under test.
 		const launcher = launcherThat(`if [ -t 0 ]; then where=terminal; else where=bare; fi\nprintf '%s\\n' "$where: $*" >> ${shellLine([starts])}\nexec ${piStart().line} "$@"`);
-		const run = egressOf(launcher, 6);
+		const run = egressOf(launcher, 6, 12);
 		assert.equal(run.status, 0, run.stdout + run.stderr);
 		assert.deepEqual(readFileSync(starts, "utf8").split("\n").filter(Boolean), ["terminal: ", "bare: --mode rpc --no-session"]);
 	});
 
+	it("accepts readiness later than the observation budget at both starts", () => {
+		const run = egressOf(comesUpAsPiThen("", [], 3600), 3, 8);
+		assert.equal(run.status, 0, run.stdout + run.stderr);
+		assert.deepEqual(countedAt("interactive", run.stdout), ["interactive: 0 connection attempts"]);
+		assert.deepEqual(countedAt("rpc, started bare by another program", run.stdout), ["rpc, started bare by another program: 0 connection attempts"]);
+	});
+
+	it("counts loopback connections before readiness and inside the full window after each readiness signal", () => {
+		const connect = `setTimeout(() => connectLoopback(bare ? 9 : 8), 2100);`;
+		const beforeReady = `function connectLoopback(port) {
+	const socket = connectTo(port, "127.0.0.1");
+	socket.on("error", () => {});
+	socket.setTimeout(300, () => socket.destroy());
+}
+connectLoopback(bare ? 7 : 6);`;
+		const run = egressOf(comesUpAsPiThen(connect, [], 1700, ['import { connect as connectTo } from "node:net";'], beforeReady), 3, 8);
+		assert.equal(run.status, 1, run.stdout + run.stderr);
+		assert.deepEqual(countedAt("interactive", run.stdout), [
+			"interactive: 2 connection attempts",
+			"  1 x connect 127.0.0.1:6 (not through the proxy)",
+			"  1 x connect 127.0.0.1:8 (not through the proxy)",
+		]);
+		assert.deepEqual(countedAt("rpc, started bare by another program", run.stdout), [
+			"rpc, started bare by another program: 2 connection attempts",
+			"  1 x connect 127.0.0.1:7 (not through the proxy)",
+			"  1 x connect 127.0.0.1:9 (not through the proxy)",
+			"  (startup catalog requests can precede package loading; PI_OFFLINE=1 or --offline disables those requests)",
+		]);
+	});
+
+	for (const start of ["interactive", "bare RPC"]) {
+		it(`does not count an early exit from the ${start} observation window after readiness`, () => {
+			// The exit falls after the original launch-relative deadline, but before observation ends.
+			const early = `if (bare === ${start === "bare RPC"}) setTimeout(() => process.exit(7), 2000);`;
+			const run = egressOf(comesUpAsPiThen(early, [], 1500), 3, 3);
+			assert.equal(run.status, 3, run.stdout + run.stderr);
+			assert.match(run.stderr, new RegExp(`did not complete the ${start} observation: it ended by itself during the 3 s observation window \\(status 7\\)`));
+			assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
+		});
+	}
+
+	for (const start of ["interactive", "bare RPC"]) {
+		it(`does not count the ${start} observation when the launcher exits but leaves a traced descendant`, () => {
+			const early = `if (bare === ${start === "bare RPC"}) setTimeout(() => {
+	const descendant = spawn("/bin/sleep", ["15"], { detached: true, stdio: "ignore" });
+	descendant.unref();
+	process.exit(7);
+}, 500);`;
+			const run = egressOf(comesUpAsPiThen(early, [], 0, ['import { spawn } from "node:child_process";']), 3, 5);
+			assert.equal(run.status, 3, run.stdout + run.stderr);
+			assert.match(run.stderr, new RegExp(`did not complete the ${start} observation: it ended by itself during the 3 s observation window \\(status 7\\)`));
+			assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
+		});
+	}
+
 	it("is not counted for a pi that ended by itself: a launcher that fails at once, the launcher of a checkout where pi is not installed", () => {
-		const fails = egressOf(launcherThat('echo "the launcher fell over" >&2\nexit 7'), 6);
+		const fails = egressOf(launcherThat('echo "the launcher fell over" >&2\nexit 7'), 6, 3);
 		assert.equal(fails.status, 3, fails.stdout + fails.stderr);
-		assert.match(fails.stderr, /did not come up at the interactive start: it ended by itself after less than 6 s \(status 7\)\. Its output: "the launcher fell over/);
+		assert.match(fails.stderr, /did not come up at the interactive start: it ended by itself before readiness \(status 7\)\. Its output: "the launcher fell over/);
 		assert.doesNotMatch(fails.stdout + fails.stderr, /connection attempt/);
 		// The launcher of this repository, in a checkout where `task setup` has not run.
 		const checkout = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-checkout-"));
 		mkdirSync(path.join(checkout, "bin"));
 		copyFileSync(path.join(REPO_ROOT, "bin", "pi"), path.join(checkout, "bin", "launcher"));
-		const notSetUp = egressOf(path.join(checkout, "bin", "launcher"), 6);
+		const notSetUp = egressOf(path.join(checkout, "bin", "launcher"), 6, 3);
 		assert.equal(notSetUp.status, 3, notSetUp.stdout + notSetUp.stderr);
-		assert.match(notSetUp.stderr, /did not come up at the interactive start: it ended by itself after less than 6 s \(status 127\)\. Its output: "pi: no pi is installed beside this launcher/);
+		assert.match(notSetUp.stderr, /did not come up at the interactive start: it ended by itself before readiness \(status 127\)\. Its output: "pi: no pi is installed beside this launcher/);
 		assert.doesNotMatch(notSetUp.stdout + notSetUp.stderr, /connection attempt/);
 	});
 
 	it("is not counted for a start on a terminal that draws no interface: a program that waits there is not a pi that came up", () => {
-		// On a terminal it waits; started bare it is the pi under test.
-		const run = egressOf(launcherThat(`if [ -t 0 ]; then exec sleep 60; fi\nexec ${piStart().line} "$@"`), 3);
+		// Ordinary output reaches the readiness detector without drawing the interface.
+		const run = egressOf(launcherThat('printf "starting\\n"\nexec /bin/sleep 60'), 2, 3);
 		assert.equal(run.status, 3, run.stdout + run.stderr);
 		assert.match(run.stderr, /did not come up at the interactive start: it drew no interface on its terminal for 3 s/);
 		assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
 	});
 
 	it("is not counted for a bare start that leaves an RPC command without a response: a program that stays up is not a pi that came up", () => {
-		// On a terminal it is the pi under test; started bare it waits.
-		const run = egressOf(launcherThat(`if [ -t 0 ]; then exec ${piStart().line} "$@"; fi\nexec sleep 60`), 6);
+		const run = egressOf(launcherThat('if [ -t 0 ]; then printf "\\033[?2004h"; fi\nexec /bin/sleep 60'), 2, 4);
 		assert.equal(run.status, 3, run.stdout + run.stderr);
-		assert.match(run.stderr, /did not come up at the bare RPC start: it left the RPC command get_state without a response for 6 s/);
+		assert.match(run.stderr, /did not come up at the bare RPC start: it left the RPC command get_state without a response for 4 s/);
 		assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
 	});
 
@@ -71,10 +125,11 @@ describe("what pi contacts on its own", () => {
 			JSON.stringify({ id: "egress", type: "response", command: "get_state", success: false, error: "refused" }),
 			JSON.stringify({ id: "egress", type: "extension_ui_request", success: true }),
 		];
-		// On a terminal it is the pi under test; started bare it writes these lines, then stays up.
-		const run = egressOf(launcherThat(`if [ -t 0 ]; then exec ${piStart().line} "$@"; fi\nprintf '%s\\n' ${shellLine(written)}\necho "said on the error output" >&2\nexec sleep 60`), 6);
+		const partial = JSON.stringify({ id: "egress", type: "response", command: "get_state", success: true });
+		// The last response has valid JSON but no LF to complete its record.
+		const run = egressOf(launcherThat(`if [ -t 0 ]; then printf '\\033[?2004h'; else\nprintf '%s\\n' ${shellLine(written)}\nprintf '%s' ${shellLine([partial])}\necho "said on the error output" >&2\nfi\nexec /bin/sleep 60`), 2, 4);
 		assert.equal(run.status, 3, run.stdout + run.stderr);
-		assert.match(run.stderr, /did not come up at the bare RPC start: it left the RPC command get_state without a response for 6 s\. Its output: "no record at all\\n.*"; its error output: "said on the error output\\n"$/m);
+		assert.match(run.stderr, /did not come up at the bare RPC start: it left the RPC command get_state without a response for 4 s\. Its output: "no record at all\\n.*"; its error output: "said on the error output\\n"$/m);
 		assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
 	});
 
@@ -82,9 +137,9 @@ describe("what pi contacts on its own", () => {
 		// A PATH that holds strace and no other program: `script`, which gives the interactive start its terminal, is not found.
 		const only = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-strace-alone-"));
 		symlinkSync(spawnSync("sh", ["-c", "command -v strace"], { encoding: "utf8" }).stdout.trim(), path.join(only, "strace"));
-		const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, PI_CLAW_EGRESS_SECONDS: "3", PATH: only }, ...atMost(3) });
+		const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, ...timingEnv(6, 3), PATH: only }, ...atMost(6, 3) });
 		assert.equal(run.status, 3, run.stdout + run.stderr);
-		assert.match(run.stderr, /did not come up at the interactive start: it ended by itself after less than 3 s \(status 1\)\. Its output: ""; its error output: "strace: [^"]*script/);
+		assert.match(run.stderr, /did not come up at the interactive start: it ended by itself before readiness \(status 1\)\. Its output: ""; its error output: "strace: [^"]*script/);
 		assert.doesNotMatch(run.stdout + run.stderr, /connection attempt/);
 	});
 
@@ -94,7 +149,7 @@ describe("what pi contacts on its own", () => {
 		assert.match(run.stdout, /interactive: 0 connection attempts/);
 		// The check says what it counts, and what it does not see.
 		assert.match(run.stdout, /^Counted, for each start and until every process it left has ended: what reached the proxy its environment names, and each connect, sendto, sendmsg and sendmmsg to an IPv4 or IPv6 address beside that proxy, a loopback one included\.$/m);
-		assert.match(run.stdout, /^Not seen: what a pi that is left running does after the 6 s a start is watched for; what a unix socket leads to; a connection made through io_uring; what another program of the machine does for pi without being started by it; what a process that was killed would have done later\.$/m);
+		assert.match(run.stdout, /^Not seen: what a pi that is left running does after the 6 s a start is watched for after readiness; what a unix socket leads to; a connection made through io_uring; what another program of the machine does for pi without being started by it; what a process that was killed would have done later\.$/m);
 	});
 
 	it("is pi's own behaviour again when the switch is turned off", () => {

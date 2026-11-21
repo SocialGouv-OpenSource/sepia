@@ -2357,17 +2357,17 @@
 		]
 	},
 	{
-		"name": "a member is whoever its file says it is",
+		"name": "a member with a malformed timestamp is listed",
 		"file": "extensions/subagents/team.ts",
-		"find": "member !== undefined && isValidMemberName(member.name) && file === `${member.name}.json`",
-		"replace": "member !== undefined",
+		"find": "&& typeof member.startedAt === \"number\" && Number.isFinite(member.startedAt)",
+		"replace": "",
 		"expect": "does not take a member's name from what its file says: a file another agent rewrote names nobody"
 	},
 	{
 		"name": "a member file may be named after another member",
 		"file": "extensions/subagents/team.ts",
-		"find": "isValidMemberName(member.name) && file === `${member.name}.json`",
-		"replace": "isValidMemberName(member.name)",
+		"find": "isMember(member) && member.name === name ? member : undefined",
+		"replace": "isMember(member) ? member : undefined",
 		"expect": "does not take a member's name from what its file says: a file another agent rewrote names nobody"
 	},
 	{
@@ -2958,9 +2958,10 @@
 	{
 		"name": "a message that is a link is read",
 		"file": "extensions/subagents/team.ts",
-		"find": "readRegularBytes(file, Number.POSITIVE_INFINITY, { follow: false })",
-		"replace": "readRegularBytes(file, Number.POSITIVE_INFINITY)",
-		"expect": "does not follow a link put in the place of a folder or a file of the team"
+		"find": "readRegularBytes(file, MAX_TEAM_RECORD_BYTES, { follow: false })",
+		"replace": "readRegularBytes(file, MAX_TEAM_RECORD_BYTES)",
+		"expect": "does not follow a link put in the place of a folder or a file of the team",
+		"tests": ["test/team-and-merge.test.ts"]
 	},
 	{
 		"name": "a message that was read is moved through a link",
@@ -9518,9 +9519,9 @@
 	{
 		"name": "the egress check takes a pi that ended by itself for one that is still up",
 		"file": "scripts/egress.mjs",
-		"find": "\t\t\tresolve(`ended by itself after less than ${seconds} s (${signal === null ? `status ${code}` : signal})`);",
-		"replace": "\t\t\tresolve(undefined);",
-		"expect": "is not counted for a pi that ended by itself",
+		"find": "reason = `ended by itself during the ${seconds} s observation window (${observation.status})`;",
+		"replace": "reason = undefined;",
+		"expect": "does not count an early exit from the bare RPC observation window after readiness",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
 		]
@@ -9528,7 +9529,7 @@
 	{
 		"name": "the egress check goes on to the bare start when the interactive one did not come up",
 		"file": "scripts/egress.mjs",
-		"find": "if (interactive.reason !== undefined) didNotComeUp(\"interactive\", interactive.reason);\n",
+		"find": "if (interactive.reason !== undefined) incompleteStart(\"interactive\", interactive);\n",
 		"replace": "",
 		"expect": "is not counted for a pi that ended by itself",
 		"tests": [
@@ -9538,7 +9539,7 @@
 	{
 		"name": "a pi that did not come up ends the egress check as a count does",
 		"file": "scripts/egress.mjs",
-		"find": "\tprocess.exit(DID_NOT_COME_UP);",
+		"find": "\tprocess.exit(INCOMPLETE_START);",
 		"replace": "\tprocess.exit(0);",
 		"expect": "is not counted for a pi that ended by itself",
 		"tests": [
@@ -9558,7 +9559,7 @@
 	{
 		"name": "the egress check drops what a pi that did not come up wrote on its error output",
 		"file": "scripts/egress.mjs",
-		"find": "\t\tstderr += chunk;\n",
+		"find": "\t\tstderr = (stderr + chunk).slice(-1500);\n",
 		"replace": "",
 		"expect": "takes for the response of a bare start a record that is one",
 		"tests": [
@@ -9570,7 +9571,7 @@
 		"file": "scripts/egress.mjs",
 		"find": "\tlet answered = answers === undefined;",
 		"replace": "\tlet answered = true;",
-		"expect": "is not counted for a bare start that leaves an RPC command without a response",
+		"expect": "takes for the response of a bare start a record that is one",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
 		]
@@ -9578,7 +9579,7 @@
 	{
 		"name": "the egress check gives a count when the bare start did not come up",
 		"file": "scripts/egress.mjs",
-		"find": "if (rpc.reason !== undefined) didNotComeUp(\"bare RPC\", rpc.reason);\n",
+		"find": "if (rpc.reason !== undefined) incompleteStart(\"bare RPC\", rpc);\n",
 		"replace": "",
 		"expect": "is not counted for a bare start that leaves an RPC command without a response",
 		"tests": [
@@ -9832,8 +9833,8 @@
 	{
 		"name": "the egress check counts a start on a terminal that drew no interface",
 		"file": "scripts/egress.mjs",
-		"find": "const drew = draws === undefined || stdout.includes(draws);",
-		"replace": "const drew = true;",
+		"find": "let drew = draws === undefined;",
+		"replace": "let drew = true;",
 		"expect": "is not counted for a start on a terminal that draws no interface",
 		"tests": [
 			"test/e2e/egress.e2e.ts"
@@ -10831,8 +10832,8 @@
 	{
 		"name": "a start is over as soon as it is told to end: what it does afterwards is nobody's",
 		"file": "scripts/egress.mjs",
-		"find": "const killed = await Promise.race([over.then(() => false), new Promise(",
-		"replace": "const killed = await Promise.race([Promise.resolve(false), new Promise(",
+		"find": "killed = (await waitFor(seconds, over.then(() => ({ kind: \"close\" })))).kind === \"deadline\";",
+		"replace": "killed = false;",
 		"expect": "is credited to the start that made it",
 		"tests": [
 			"test/e2e/egress-check.e2e.ts"
@@ -10851,8 +10852,8 @@
 	{
 		"name": "what a start left when it does not end is left running behind the egress check",
 		"file": "scripts/egress.mjs",
-		"find": "\tif (killed) {\n\t\tchild.kill(\"SIGKILL\");\n\t\tawait over;\n\t}",
-		"replace": "\tif (killed) child.unref();",
+		"find": "\t\t\tif (killed) {\n\t\t\t\tchild.kill(\"SIGKILL\");\n\t\t\t\tawait over;\n\t\t\t}",
+		"replace": "\t\t\tif (killed) child.unref();",
 		"expect": "ends what a start left when it does not end once it is told to",
 		"tests": [
 			"test/e2e/egress-check.e2e.ts"

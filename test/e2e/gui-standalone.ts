@@ -31,6 +31,11 @@ export function carriedFixture(options: SandboxOptions = { script: { lead: [{ ec
 import fake from ${JSON.stringify(FAKE_PROVIDER)};
 export default function(pi) {
   fake(pi, ${JSON.stringify(path.join(root, "script.json"))});
+  pi.on('session_start', async (_event, ctx) => {
+    await ctx.modelRegistry.refresh({ allowNetwork: false });
+    const model = ctx.modelRegistry.find('fake', 'main');
+    if (!model || !(await pi.setModel(model))) throw new Error('Could not select fake/main in the carried GUI fixture');
+  });
   appendFileSync(${JSON.stringify(observations)}, JSON.stringify({pid:process.pid,exec:process.execPath,args:process.argv,cwd:process.cwd(),offline:process.env.PI_OFFLINE,team:process.env.PI_CLAW_AGENT_NAME??null,cache:process.env.JITI_FS_CACHE,nodeCache:process.env.NODE_DISABLE_COMPILE_CACHE,bash:process.env.BASH_ENV??null,agent:process.env.PI_CODING_AGENT_DIR})+'\\n');
 }
 `);

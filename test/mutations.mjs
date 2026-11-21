@@ -221,7 +221,7 @@ export const mutations = [
 	{
 		name: "a background agent is not at work from the start of its turn",
 		file: subagents,
-		find: "\t\t\t\t\trun.status = \"running\";\n\t\t\t\t\trecordMember(agent, \"running\");\n\t\t\t\t},\n\t\t\t\tonMessage",
+		find: "\t\t\t\t\trun.status = \"running\";\n\t\t\t\t\tupdateMember(agent, \"running\");\n\t\t\t\t},\n\t\t\t\tonMessage",
 		replace: "\t\t\t\t},\n\t\t\t\tonMessage",
 		expect: "reports each later turn in the background with what that turn wrote, and what of it was lost",
 		tests: agentSessions,
@@ -494,6 +494,108 @@ export const mutations = [
 		find: `.filter((member) => member.name !== from && isReachable(member))`,
 		replace: `.filter((member) => member.name !== from)`,
 		expect: "broadcasts to every live member except the sender",
+	},
+	{
+		name: "team records count UTF-16 units instead of encoded bytes",
+		file: team,
+		find: `const bodyBytes = Buffer.byteLength(encodedBody, "utf8");`,
+		replace: `const bodyBytes = encodedBody.length;`,
+		expect: "sends exactly one MiB including the encoded message envelope, but not one byte more",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "team records reject the exact byte limit",
+		file: team,
+		find: `if (bytes > MAX_TEAM_RECORD_BYTES) {`,
+		replace: `if (bytes >= MAX_TEAM_RECORD_BYTES) {`,
+		expect: "sends exactly one MiB including the encoded message envelope, but not one byte more",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "team records are read without a byte limit",
+		file: team,
+		find: `readRegularBytes(file, MAX_TEAM_RECORD_BYTES, { follow: false })`,
+		replace: `readRegularBytes(file, Number.POSITIVE_INFINITY, { follow: false })`,
+		expect: "archives an oversized inbox record without delivering it and takes the next one",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "team records exceeding the limit stay in the inbox",
+		file: team,
+		find: `if (record === undefined) continue;`,
+		replace: `if (record === undefined || record.oversized) continue;`,
+		expect: "archives an oversized inbox record without delivering it and takes the next one",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "team broadcasts validate each record as it is deposited",
+		file: team,
+		find: `		requireRecordSize(Buffer.byteLength(prefix, "utf8") + bodyBytes + 1);
+		return { envelope, prefix };
+	});
+	return records.map(({ envelope, prefix }) => {`,
+		replace: `		return { envelope, prefix };
+	});
+	return records.map(({ envelope, prefix }) => {
+		requireRecordSize(Buffer.byteLength(prefix, "utf8") + bodyBytes + 1);`,
+		expect: "validates every broadcast envelope before depositing any message",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "an agent team record rejection is reported as an unhandled error",
+		file: subagents,
+		find: `		try {
+			recordMember(agent, "running");
+		} catch (error) {
+			fs.unlinkSync(promptFile);
+			fs.rmdirSync(promptDir);
+			return fail(\`Could not register agent "\${run.name}": \${error instanceof Error ? error.message : String(error)}\`);
+		}
+		live.set(run.name, agent);`,
+		replace: `		live.set(run.name, agent);
+		recordMember(agent, "running");`,
+		expect: "refuses an oversized team record without reserving the agent name",
+		tests: agentSessions,
+	},
+	{
+		name: "team member writes skip the byte limit",
+		file: team,
+		find: `, encodeRecord(member));`,
+		replace: `, JSON.stringify(member));`,
+		expect: "rejects an oversized member update without replacing the saved record",
+		tests: ["test/team-and-merge.test.ts"],
+	},
+	{
+		name: "egress accepts invalid explicit timer delays",
+		file: "scripts/egress.mjs",
+		find: `if (!Number.isFinite(delay) || delay < 1 || delay > 2_147_483_647) {`,
+		replace: `if (false) {`,
+		expect: "rejects invalid explicit values of PI_CLAW_EGRESS_SECONDS before starting strace",
+		tests: ["test/e2e/egress-check.e2e.ts"],
+	},
+	{
+		name: "egress uses the observation budget as its readiness deadline",
+		file: "scripts/egress.mjs",
+		find: `const startup = await waitFor(READY_SECONDS, exited, ready);`,
+		replace: `const startup = await waitFor(seconds, exited, ready);`,
+		expect: "accepts readiness later than the observation budget at both starts",
+		tests: ["test/e2e/egress.e2e.ts"],
+	},
+	{
+		name: "egress observation ends before the full window after readiness",
+		file: "scripts/egress.mjs",
+		find: `const observation = await waitFor(seconds, exited);`,
+		replace: `const observation = await waitFor(seconds / 2, exited);`,
+		expect: "counts loopback connections before readiness and inside the full window after each readiness signal",
+		tests: ["test/e2e/egress.e2e.ts"],
+	},
+	{
+		name: "egress counts an observation after the traced leader has exited",
+		file: "scripts/egress.mjs",
+		find: `: tracedExit(snapshot.text);`,
+		replace: `: {};`,
+		expect: "does not count the bare RPC observation when the launcher exits but leaves a traced descendant",
+		tests: ["test/e2e/egress.e2e.ts"],
 	},
 	{
 		name: "apply overwrites a value the user changed",

@@ -58,6 +58,8 @@ This pi installation loads the `pi-claw` package. Every file below lives in the 
 
 Markdown with frontmatter: `name`, `description`, and optionally `tools`, `model` (`provider/id`), `thinking`, `permissionMode` (can only tighten the caller's mode) and `mcp`. The body is appended to the agent's system prompt. A `permissionMode` that is not a mode makes the agent read-only, and a `tools` field that names nothing leaves it without tools; `/agents` lists such problems, and the files it could not read. A key that restricts under a spelling that is not read (`allowed-tools`, `mode`) makes the agent read-only and leaves it without tools. A file here replaces a built-in agent of the same name. A project can add agents in `<project>/.pi/agents/`; it cannot replace an existing one, and its `mcp: true` is ignored. `/agents` lists them.
 
+`send_message` accepts at most 1 MiB of UTF-8 JSON per message, including its envelope. A broadcast rejected for size deposits no messages. Team member records have the same limit, including the task text.
+
 ## Model endpoints: `models.json`
 
 Custom endpoints and model overrides, in pi's own format. `/provider add` writes an entry interactively; `/provider remove` deletes one. Keys are never written here in clear: use `"apiKey": "$ENV_NAME"` or `/login`. A file that holds `//` comments is read, and not rewritten by these commands or by `task apply`: change it by hand.

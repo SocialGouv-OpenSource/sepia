@@ -72,6 +72,21 @@ describe("a subagent", () => {
 		assert.equal(run.toolResults[0].text.match(/Unknown agent "nope"\. Available: [^\n.]*/)?.[0], `Unknown agent "nope". Available: ${available}`);
 	});
 
+	it("refuses an oversized team record without reserving the agent name", async () => {
+		const run = await runSession({
+			script: {
+				lead: [
+					agent({ agent: "explore", name: "worker", task: "é".repeat(512 * 1024) }),
+					agent({ agent: "explore", name: "worker", task: "short task" }),
+					say("lead done"),
+				],
+				worker: [say("started with the short task")],
+			},
+		});
+		assert.match(run.toolResults[0].text, /Could not register agent "worker": Team record exceeds 1048576 bytes/);
+		assert.equal(run.toolResults[1].text, "started with the short task");
+	});
+
 	it("runs in parallel with others when given tasks", async () => {
 		const run = await runSession({
 			script: {

@@ -12,7 +12,7 @@ get going. The user guide is `GUIDE.md` (French).
 | Path | Role |
 |---|---|
 | `extensions/permissions/` | modes, rules, bash analysis, decision engine, classifier |
-| `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox |
+| `extensions/subagents/` | `agent`, `send_message`, `list_agents`, `stop_agent`; RPC runner; team mailbox: reads and writes at most 1 MiB of UTF-8 JSON per message or member record, including the envelope; validates the full broadcast before depositing messages; archives oversized inbox records without delivering them |
 | `extensions/*.ts`, `extensions/web/` | `todo`, `ask_user`, `/ultracode`, `/provider`, `web_fetch`, `web_search` |
 | `extensions/offline.ts`, `scripts/egress.mjs` | keeps pi from reaching out on its own at startup, and the check that shows it: the pi under test started on a terminal, then bare over RPC, each start under strace and behind a proxy of its own that lets nothing out; counted are what reached that proxy and every connect, sendto, sendmsg and sendmmsg to an IPv4 or IPv6 address beside it, credited to the start that made it, which is over when every process it left has ended; without a strace that traces a program the check ends with status 2; a pi that did not come up ends the check with status 3 and what it wrote, never with a count |
 | `scripts/egress-trace.mjs`, `test/egress-trace.test.ts` | how strace is started for a start of the egress check, and what its trace holds beside the proxy; the reader held on calls strace wrote of real programs |
@@ -2582,8 +2582,6 @@ Known and still open:
 - A read of a leased file waits up to `lease-break-time` (45 s here) per file, in a decision as
   in a start. Without O_PATH or descriptors in /proc, the reader opens without waiting and a leased
   file is unreadable; `bin/pi`, `bin/pi-store` and `digestOfRegularFile` refuse a leased file.
-- A team's message is read whole, with no bound on its size (only the race of a pipe swapped in is
-  closed); a bound would need `sendMessage` to refuse long messages too.
 - The GUI server runs on the store's Node with no hold on its resolutions: its graph is static and
   checked at the build; a dynamic import added later would need the store's hold as a preload.
 - A process a child left behind that writes without a pause keeps the thread or the run reading;

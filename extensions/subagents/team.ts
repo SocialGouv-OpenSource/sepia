@@ -79,21 +79,37 @@ function isOwnFolder(teamDir: string, ...below: string[]): boolean {
 	return true;
 }
 
-function writeJsonAtomically(file: string, value: unknown): void {
+const MAX_TEAM_RECORD_BYTES = 1024 * 1024;
+
+type TeamRecord = TeamMember | TeamMessage;
+
+function requireRecordSize(bytes: number): void {
+	if (bytes > MAX_TEAM_RECORD_BYTES) {
+		throw new Error(`Team record exceeds ${MAX_TEAM_RECORD_BYTES} bytes of UTF-8 JSON`);
+	}
+}
+
+function encodeRecord(value: TeamRecord): string {
+	const json = JSON.stringify(value);
+	requireRecordSize(Buffer.byteLength(json, "utf8"));
+	return json;
+}
+
+function writeJsonAtomically(file: string, json: string): void {
 	mkdirSync(path.dirname(file), { recursive: true });
 	const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
-	writeFileSync(temporary, JSON.stringify(value), { encoding: "utf8", mode: 0o600 });
+	writeFileSync(temporary, json, { encoding: "utf8", mode: 0o600 });
 	renameSync(temporary, file);
 }
 
-function readJson<T>(file: string): T | undefined {
-	// A link in the place of a file of the team is not read: it leads to a file of someone's choosing. What is
-	// read is the file that was opened, whatever is put there after the look; a message is read whole, as it was written.
-	const read = readRegularBytes(file, Number.POSITIVE_INFINITY, { follow: false });
-	// A file that vanished or is being replaced is simply not there yet for this reader.
-	if (!("bytes" in read)) return undefined;
+type RecordRead<T> = { value: T; oversized?: never } | { value?: never; oversized: true };
+
+function readJson<T>(file: string): RecordRead<T> | undefined {
+	// Read the opened regular file without following links or parsing a truncated record.
+	const read = readRegularBytes(file, MAX_TEAM_RECORD_BYTES, { follow: false });
+	if (!("bytes" in read)) return "problem" in read && read.problem === "too large" ? { oversized: true } : undefined;
 	try {
-		return JSON.parse(read.bytes.toString("utf8")) as T;
+		return { value: JSON.parse(read.bytes.toString("utf8")) as T };
 	} catch {
 		return undefined;
 	}
@@ -101,11 +117,30 @@ function readJson<T>(file: string): T | undefined {
 
 export function writeMember(teamDir: string, member: TeamMember): void {
 	requireValidName(member.name);
-	writeJsonAtomically(path.join(teamDir, "members", `${member.name}.json`), member);
+	writeJsonAtomically(path.join(teamDir, "members", `${member.name}.json`), encodeRecord(member));
+}
+
+function isMember(value: unknown): value is TeamMember {
+	if (typeof value !== "object" || value === null) return false;
+	const member = value as Record<string, unknown>;
+	return typeof member.name === "string" && typeof member.agent === "string" && typeof member.task === "string"
+		&& (member.status === "running" || member.status === "idle" || member.status === "failed" || member.status === "stopped")
+		&& typeof member.startedAt === "number" && Number.isFinite(member.startedAt)
+		&& typeof member.updatedAt === "number" && Number.isFinite(member.updatedAt)
+		&& (member.parent === undefined || typeof member.parent === "string")
+		&& (member.model === undefined || typeof member.model === "string");
+}
+
+/** A malformed or oversized member record still reserves its filename. */
+export function memberNameTaken(teamDir: string, name: string): boolean {
+	requireValidName(name);
+	return lstatSync(path.join(teamDir, "members", `${name}.json`), { throwIfNoEntry: false }) !== undefined;
 }
 
 export function readMember(teamDir: string, name: string): TeamMember | undefined {
-	return isValidMemberName(name) ? readJson<TeamMember>(path.join(teamDir, "members", `${name}.json`)) : undefined;
+	if (!isValidMemberName(name)) return undefined;
+	const member = readJson<unknown>(path.join(teamDir, "members", `${name}.json`))?.value;
+	return isMember(member) && member.name === name ? member : undefined;
 }
 
 export function listMembers(teamDir: string): TeamMember[] {
@@ -119,9 +154,8 @@ export function listMembers(teamDir: string): TeamMember[] {
 	// the team may write to, and a name read from one would be a path of that agent's choosing.
 	return files
 		.filter((file) => file.endsWith(".json") && !file.startsWith("."))
-		.map((file) => ({ file, member: readJson<TeamMember>(path.join(teamDir, "members", file)) }))
-		.filter(({ file, member }) => member !== undefined && isValidMemberName(member.name) && file === `${member.name}.json`)
-		.map(({ member }) => member as TeamMember)
+		.map((file) => readMember(teamDir, file.slice(0, -5)))
+		.filter((member) => member !== undefined)
 		.sort((a, b) => a.startedAt - b.startedAt || a.name.localeCompare(b.name));
 }
 
@@ -166,13 +200,22 @@ export function sendMessage(teamDir: string, from: string, to: string, body: str
 		recipients = [to];
 	}
 	const sentAt = Date.now();
-	return recipients.map((recipient) => {
-		const id = nextMessageId();
-		const message: TeamMessage = { id, from, to: recipient, body, sentAt };
+	if (recipients.length === 0) return [];
+	const encodedBody = JSON.stringify(body);
+	const bodyBytes = Buffer.byteLength(encodedBody, "utf8");
+	// Keep one copy of the encoded body and validate every envelope before publishing any of them.
+	const records = recipients.map((to) => {
+		const envelope = { id: nextMessageId(), from, to, sentAt };
+		const prefix = `${JSON.stringify(envelope).slice(0, -1)},"body":`;
+		requireRecordSize(Buffer.byteLength(prefix, "utf8") + bodyBytes + 1);
+		return { envelope, prefix };
+	});
+	return records.map(({ envelope, prefix }) => {
+		const { to: recipient, id } = envelope;
 		mkdirSync(path.join(teamDir, "inbox", recipient), { recursive: true });
 		if (!isOwnFolder(teamDir, "inbox", recipient)) throw new Error(`The inbox of "${recipient}" is not a folder of this team: nothing was written`);
-		writeJsonAtomically(path.join(teamDir, "inbox", recipient, `${id}.json`), message);
-		return message;
+		writeJsonAtomically(path.join(teamDir, "inbox", recipient, `${id}.json`), `${prefix}${encodedBody}}`);
+		return { ...envelope, body };
 	});
 }
 
@@ -191,8 +234,8 @@ export function takeMessages(teamDir: string, name: string): TeamMessage[] {
 	const archive = path.join(teamDir, "read", name);
 	for (const file of files.filter((entry) => entry.endsWith(".json") && !entry.startsWith(".")).sort()) {
 		const source = path.join(inbox, file);
-		const message = readJson<unknown>(source);
-		if (message === undefined) continue;
+		const record = readJson<unknown>(source);
+		if (record === undefined) continue;
 		mkdirSync(archive, { recursive: true });
 		if (!isOwnFolder(teamDir, "read", name)) continue;
 		try {
@@ -202,6 +245,7 @@ export function takeMessages(teamDir: string, name: string): TeamMessage[] {
 			continue;
 		}
 		// What any agent of the team may have written there is a message only if it is one, for this reader: anything else is put aside unread.
+		const message = record.value;
 		if (isMessage(message) && message.to === name) taken.push(message);
 	}
 	return taken;

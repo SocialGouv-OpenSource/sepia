@@ -12,6 +12,7 @@ import {
 	isValidMemberName,
 	listMembers,
 	messageId,
+	readMember,
 	sendMessage,
 	takeMessages,
 	type TeamMember,
@@ -34,7 +35,73 @@ function team(...names: string[]): string {
 	return dir;
 }
 
+const TEAM_RECORD_BYTES = 1024 * 1024;
+
+function fillRecord<K extends string, T extends Record<K, string>>(record: T, key: K, bytes: number): T {
+	const withEscapes = { ...record, [key]: "é\n\"" };
+	return { ...withEscapes, [key]: withEscapes[key] + "x".repeat(bytes - Buffer.byteLength(JSON.stringify(withEscapes))) };
+}
+
 describe("team mailbox", () => {
+	it("sends exactly one MiB including the encoded message envelope, but not one byte more", () => {
+		const dir = team("lead", "a");
+		const [sample] = sendMessage(dir, "lead", "a", "");
+		takeMessages(dir, "a");
+		const { body } = fillRecord(sample, "body", TEAM_RECORD_BYTES);
+		const [sent] = sendMessage(dir, "lead", "a", body);
+		const inbox = path.join(dir, "inbox", "a");
+		assert.equal(readFileSync(path.join(inbox, `${sent.id}.json`)).length, TEAM_RECORD_BYTES);
+		assert.throws(() => sendMessage(dir, "lead", "a", body + "x"), /Team record exceeds 1048576 bytes/);
+		assert.deepEqual(readdirSync(inbox), [`${sent.id}.json`]);
+		assert.equal(takeMessages(dir, "a")[0]?.body === body, true);
+	});
+
+	it("validates every broadcast envelope before depositing any message", () => {
+		const dir = team("lead");
+		writeMember(dir, { ...member("a"), startedAt: 1 });
+		writeMember(dir, { ...member("longer"), startedAt: 2 });
+		const [sample] = sendMessage(dir, "lead", "a", "");
+		takeMessages(dir, "a");
+		const { body } = fillRecord(sample, "body", TEAM_RECORD_BYTES);
+		assert.throws(() => sendMessage(dir, "lead", "*", body), /Team record exceeds 1048576 bytes/);
+		assert.deepEqual(readdirSync(path.join(dir, "inbox", "a")), []);
+		assert.equal(existsSync(path.join(dir, "inbox", "longer")), false);
+	});
+
+	it("archives an oversized inbox record without delivering it and takes the next one", () => {
+		const dir = team("lead", "a");
+		const inbox = path.join(dir, "inbox", "lead");
+		mkdirSync(inbox);
+		const message = { id: "1", from: "a", to: "lead", body: "", sentAt: 1 };
+		const oversized = fillRecord(message, "body", TEAM_RECORD_BYTES + 1);
+		const next = { ...message, id: "2", body: "hello" };
+		writeFileSync(path.join(inbox, "1.json"), JSON.stringify(oversized));
+		writeFileSync(path.join(inbox, "2.json"), JSON.stringify(next));
+		assert.deepEqual(takeMessages(dir, "lead").map(({ id }) => id), [next.id]);
+		assert.deepEqual(readdirSync(inbox), []);
+		assert.deepEqual(readdirSync(path.join(dir, "read", "lead")).sort(), ["1.json", "2.json"]);
+	});
+
+	it("rejects an oversized member update without replacing the saved record", () => {
+		const dir = team("lead");
+		const exact = fillRecord(member("a"), "task", TEAM_RECORD_BYTES);
+		const file = path.join(dir, "members", "a.json");
+		writeMember(dir, exact);
+		assert.equal(readFileSync(file).length, TEAM_RECORD_BYTES);
+		assert.equal(readMember(dir, "a")?.task === exact.task, true);
+		const oversized = { ...exact, task: exact.task + "x" };
+		assert.throws(() => writeMember(dir, oversized), /Team record exceeds 1048576 bytes/);
+		assert.equal(readMember(dir, "a")?.task === exact.task, true);
+	});
+
+	it("ignores an oversized member record both by name and when listing the team", () => {
+		const dir = team("lead");
+		const oversized = fillRecord(member("b"), "task", TEAM_RECORD_BYTES + 1);
+		writeFileSync(path.join(dir, "members", "b.json"), JSON.stringify(oversized));
+		assert.equal(readMember(dir, "b") === undefined, true);
+		assert.deepEqual(listMembers(dir).map(({ name }) => name), ["lead"]);
+	});
+
 	it("rejects names that could escape the team directory", () => {
 		for (const name of ["../x", "a/b", "..", "", ".hidden", "a b", "x".repeat(41), "a\\b", "a\0b"]) {
 			assert.equal(isValidMemberName(name), false, JSON.stringify(name));
@@ -53,7 +120,10 @@ describe("team mailbox", () => {
 		mkdirSync(path.join(dir, "..", "protected"), { recursive: true });
 		writeFileSync(path.join(dir, "members", "b.json"), JSON.stringify({ ...member("b"), name: "../../protected" }));
 		writeFileSync(path.join(dir, "members", "c.json"), JSON.stringify({ ...member("c"), name: "a" }));
+		writeFileSync(path.join(dir, "members", "d.json"), "null");
+		writeFileSync(path.join(dir, "members", "e.json"), JSON.stringify({ ...member("e"), startedAt: "soon" }));
 		assert.deepEqual(listMembers(dir).map((entry) => entry.name).sort(), ["a", "lead"]);
+		for (const name of ["b", "c", "d", "e"]) assert.equal(readMember(dir, name), undefined);
 		const sent = sendMessage(dir, "lead", "*", "to everyone");
 		assert.deepEqual(sent.map((message) => message.to), ["a"]);
 		assert.deepEqual(readdirSync(path.join(dir, "..", "protected")), []);

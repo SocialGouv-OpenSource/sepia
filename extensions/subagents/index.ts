@@ -57,7 +57,7 @@ import {
 	isValidMemberName,
 	listMembers,
 	type MemberStatus,
-	readMember,
+	memberNameTaken,
 	sendMessage,
 	type TeamMessage,
 	watchInbox,
@@ -147,6 +147,8 @@ interface LiveAgent {
 	turnEnded: boolean;
 	idleTimer: ReturnType<typeof setTimeout> | undefined;
 	startedAt: number;
+	/** The mailbox records the launch model; model metadata learned during the run cannot grow the record. */
+	configuredModel: string | undefined;
 }
 
 interface AgentDetails {
@@ -323,10 +325,23 @@ export default function (pi: ExtensionAPI) {
 			task: agent.run.task,
 			status,
 			parent: selfName,
-			model: agent.run.model,
+			model: agent.configuredModel,
 			startedAt: agent.startedAt,
 			updatedAt: Date.now(),
 		});
+	}
+
+	function updateMember(agent: LiveAgent, status: MemberStatus): boolean {
+		try {
+			recordMember(agent, status);
+			return true;
+		} catch (error) {
+			// An update to the mailbox must not interrupt result delivery or process cleanup.
+			const message = `Impossible de mettre à jour la fiche de l’agent ${agent.run.name} (${status}) : ${String(error)}`;
+			if (latestCtx?.hasUI) notify(latestCtx, message, "warning");
+			else console.error(`pi-claw subagents: ${printable(message)}`);
+			return false;
+		}
 	}
 
 	/**
@@ -375,15 +390,16 @@ export default function (pi: ExtensionAPI) {
 
 	function uniqueName(requested: string | undefined, agentType: string): string {
 		const team = ensureTeam();
+		const taken = (name: string) => live.has(name) || memberNameTaken(team, name);
 		if (requested) {
 			if (!isValidMemberName(requested)) throw new Error(`Invalid agent name "${requested}": use letters, digits, "-" and "_"`);
-			if (readMember(team, requested)) throw new Error(`An agent named "${requested}" already exists on this team`);
+			if (taken(requested)) throw new Error(`An agent named "${requested}" already exists on this team`);
 			return requested;
 		}
 		const base = isValidMemberName(agentType) ? agentType : "agent";
 		for (;;) {
 			const candidate = `${base}-${++nameCounter}`;
-			if (!readMember(team, candidate)) return candidate;
+			if (!taken(candidate)) return candidate;
 		}
 	}
 
@@ -441,12 +457,13 @@ export default function (pi: ExtensionAPI) {
 		agent.idleTimer.unref();
 	}
 
-	async function stopAgent(agent: LiveAgent, status: MemberStatus): Promise<void> {
+	async function stopAgent(agent: LiveAgent, status: MemberStatus): Promise<boolean> {
 		if (agent.idleTimer) clearTimeout(agent.idleTimer);
 		agent.stopping = true;
-		live.delete(agent.run.name);
 		await agent.process.stop();
-		recordMember(agent, status);
+		const published = updateMember(agent, status);
+		if (live.get(agent.run.name) === agent) live.delete(agent.run.name);
+		return published;
 	}
 
 	interface StartOptions {
@@ -568,6 +585,7 @@ export default function (pi: ExtensionAPI) {
 			settle: undefined,
 			idleTimer: undefined,
 			startedAt: Date.now(),
+			configuredModel: model,
 			process: new AgentProcess({
 				cwd: childDir,
 				args: childArgs(definition, model, thinking, promptFile, childDir === callerDir && ctx.isProjectTrusted(), ctx.cwd),
@@ -585,7 +603,7 @@ export default function (pi: ExtensionAPI) {
 					// background agent's next turn, on a message, or pi's continuing a run.
 					if (afterItsTurn()) return;
 					run.status = "running";
-					recordMember(agent, "running");
+					updateMember(agent, "running");
 				},
 				onMessage: (message: Message) => {
 					if (message.role !== "assistant" || afterItsTurn()) return;
@@ -632,7 +650,7 @@ export default function (pi: ExtensionAPI) {
 						notifyCaller(agent);
 					}
 					if (run.background) {
-						recordMember(agent, "idle");
+						updateMember(agent, "idle");
 						armIdleTimer(agent);
 					}
 				},
@@ -645,7 +663,7 @@ export default function (pi: ExtensionAPI) {
 					} catch (error) {
 						console.error(`pi-claw subagents: could not remove ${promptDir}: ${String(error)}`);
 					}
-					live.delete(run.name);
+					if (!agent.stopping && live.get(run.name) === agent) live.delete(run.name);
 					const waiting = agent.settle;
 					agent.settle = undefined;
 					if (agent.stopping) {
@@ -660,15 +678,21 @@ export default function (pi: ExtensionAPI) {
 					run.error =
 						exit.error?.message ??
 						`The agent process ended unexpectedly (${exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code}`})${stderr ? `: ${stderr.slice(-2000)}` : ""}`;
-					recordMember(agent, "failed");
+					updateMember(agent, "failed");
 					if (waiting) waiting();
 					else if (run.background) notifyCaller(agent);
 				},
 			}),
 		};
 
+		try {
+			recordMember(agent, "running");
+		} catch (error) {
+			fs.unlinkSync(promptFile);
+			fs.rmdirSync(promptDir);
+			return fail(`Could not register agent "${run.name}": ${error instanceof Error ? error.message : String(error)}`);
+		}
 		live.set(run.name, agent);
-		recordMember(agent, "running");
 		onProgress(run);
 		agent.process.start();
 
@@ -898,8 +922,9 @@ export default function (pi: ExtensionAPI) {
 				const agent = live.get(params.name);
 				if (!agent) throw new Error(`No running agent named "${params.name}". Running: ${[...live.keys()].join(", ") || "none"}`);
 				agent.aborted = true;
-				await stopAgent(agent, "stopped");
-				return { content: [{ type: "text", text: `Agent "${params.name}" stopped.` }], details: { name: params.name } };
+				const published = await stopAgent(agent, "stopped");
+				const status = published ? "" : " Its mailbox status could not be updated and may still show it as reachable.";
+				return { content: [{ type: "text", text: `Agent "${params.name}" stopped.${status}` }], details: { name: params.name } };
 			},
 		});
 

@@ -1568,6 +1568,10 @@ Un agent lancé en arrière-plan reste vivant après son tour. `send_message` lu
 écrire au `lead` (ta session) ou à un autre agent, et chaque résultat revient comme un message.
 `list_agents` montre qui est là, `stop_agent` en arrête un.
 
+Un message ou une fiche d’agent est limité à 1 Mio de JSON UTF‑8, enveloppe comprise.
+Si un message collectif dépasse la limite pour un seul destinataire, personne ne le reçoit.
+Un message hors limite déjà présent dans une boîte est archivé sans être livré.
+
 ## Ultracode
 
 Écris `ultracode` dans une demande, ou lance `/ultracode <demande>`. L'agent reçoit une
@@ -1667,11 +1671,16 @@ une adresse IPv4 ou IPv6 à côté du proxy, adresse locale comprise (le résolv
 écoute souvent sur l'une d'elles). Une tentative est comptée au démarrage qui l'a faite, qui
 n'est terminé que lorsque tous les processus qu'il a laissés le sont. Au démarrage
 interactif, il n'y en a aucune. `task egress -- --online` montre ce que pi ferait sans
-pi-claw : vérification de version et catalogues de modèles sur `pi.dev`. Si pi ne démarre pas
-(rien d'installé, un lanceur qui échoue, rien d'affiché sur son terminal), la commande échoue
-en le disant au lieu de compter zéro (code 3 de `scripts/egress.mjs`, que `task` rend en 201
-en écrivant « exit status 3 »). Il lui faut `strace` : sans lui, elle échoue en le disant
-(code 2 du script, 201 par `task`), sans compter.
+pi-claw : vérification de version et catalogues de modèles sur `pi.dev`. La trace commence dès
+le lancement. Le délai pour que pi soit prêt est de 15 s avec le lanceur du dépôt, 30 s avec le
+binaire autonome (`PI_CLAW_EGRESS_READY_SECONDS`). Une fois pi prêt, le contrôle l’observe
+pendant la durée complète (`PI_CLAW_EGRESS_SECONDS`, 15 s par défaut). Cette même valeur règle
+le délai de nettoyage après l’ordre d’arrêt, indépendamment du délai de démarrage.
+Si l’un des deux démarrages ne devient pas prêt ou si le processus suivi (`script` pour le
+terminal, le lanceur en RPC) s’arrête pendant l’observation, la commande échoue sans donner de
+décompte (code 3 de `scripts/egress.mjs`, que `task` rend en 201 en écrivant
+« exit status 3 »). Sans `strace` opérationnel, elle échoue également sans compter (code 2 du
+script, 201 par `task`).
 
 Elle dit dans sa sortie ce qu'elle ne voit pas : ce à quoi mène un socket unix (ceux qu'un
 démarrage a joints sont nommés), une connexion faite par `io_uring`, ce qu'un autre programme
