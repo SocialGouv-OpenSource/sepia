@@ -57,7 +57,7 @@ import { FILES_WITH_COMMAND_VALUES, PACKAGE_RUNNERS, RUNNER_FLAGS, SERVER_KEYS_T
 import { grepErrorWithoutContent, namesAsPrinted, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "./grep-filter.ts";
 import { parsedAsPi, readJsonFile } from "./json-file.ts";
 import { folderEntries } from "../shared/folder-entries.ts";
-import { readRegularFile, textOfRegularFile } from "../shared/regular-file.ts";
+import { readRegularFile, textOfRegularFile, withOneLeaseWait } from "../shared/regular-file.ts";
 import { filePath, isOrHolds, locate, physicalPath, placeOf } from "./paths.ts";
 import { parseRule, parseRules, pathRuleMatches, type Rule, type RuleSet, type ToolCall, targetLocation } from "./rules.ts";
 import { entriesInside, programOnPath, type SearchPath, searchPathOf, shellEntries } from "./search-path.ts";
@@ -429,11 +429,14 @@ export default function (pi: ExtensionAPI) {
 	/**
 	 * A JSON file as an object, or undefined when there is none or pi itself could not read
 	 * it. Something that is no regular file (a pipe would never end) is not read. A file too
-	 * large to be read here is one pi may still read: that stops the start.
+	 * large to be read here, or one another process's write lease holds past the one wait
+	 * (`held`), is one pi may still read: what it names cannot be known, and that stops the
+	 * start.
 	 */
 	function jsonObject(file: string): Record<string, unknown> | undefined {
 		const read = readJsonFile(file, LARGEST_CONFIGURATION);
-		if ("problem" in read && read.problem === "too large") throw new Error(`${file} is too large to be read for the code it names`);
+		if ("problem" in read && (read.problem === "too large" || read.problem === "held"))
+			throw new Error(read.problem === "held" ? `${file} is held by another process's write lease, so the code it names cannot be read` : `${file} is too large to be read for the code it names`);
 		return "value" in read && isRecord(read.value) ? read.value : undefined;
 	}
 
@@ -473,7 +476,8 @@ export default function (pi: ExtensionAPI) {
 	 */
 	function commandsIn(file: string): string[] {
 		const read = readRegularFile(file, LARGEST_CONFIGURATION);
-		if ("problem" in read && read.problem === "too large") throw new Error(`${file} is too large to be read for the code it names`);
+		if ("problem" in read && (read.problem === "too large" || read.problem === "held"))
+			throw new Error(read.problem === "held" ? `${file} is held by another process's write lease, so the commands it names cannot be read` : `${file} is too large to be read for the code it names`);
 		if (!("text" in read)) return [];
 		// As pi takes them: from the value it parses, where the mark may be written as an escape and
 		// a comment may stand between a key and its value.
@@ -918,7 +922,8 @@ export default function (pi: ExtensionAPI) {
 		// extension was created with, no rule and the default mode: nothing runs instead.
 		notStarted = "the session is starting";
 		try {
-			start(event, ctx);
+			// The reads of the start wait for another process's write lease once at most: past it a leased file is held, and the start fails closed on what it names.
+			withOneLeaseWait(() => start(event, ctx));
 			notStarted = undefined;
 		} catch (error) {
 			notStarted = error instanceof Error ? error.message : String(error);

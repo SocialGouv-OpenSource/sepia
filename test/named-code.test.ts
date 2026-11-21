@@ -10,6 +10,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { FILES_WITH_COMMAND_VALUES, SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
 import { LAUNCHERS_OF_THIS_PACKAGE } from "../extensions/permissions/engine.ts";
+import { readRegularBytes, withOneLeaseWait } from "../extensions/shared/regular-file.ts";
+import { LEASES, leased } from "./fixtures/lease-holder.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const PI = new URL("../node_modules/@earendil-works/", import.meta.url);
@@ -592,38 +594,6 @@ describe("the one reader of a file this package opens by itself", () => {
 		assert.deepEqual(readRegularFile(path.join(beside, "file"), LIMIT), { text: "text\n" });
 	});
 
-	/**
-	 * A process that holds a write lease on a file, as a program that cooperates does: it gives the lease up `release` seconds
-	 * after another process opens the file, and prints "leased" once it holds it. Leases need python3 and a kernel that grants them.
-	 */
-	const LEASES = spawnSync("/usr/bin/python3", ["-c", "pass"]).status === 0 && readFileSync("/proc/sys/fs/leases-enable", "utf8").trim() === "1";
-	const leased = async (file: string, release: number): Promise<{ broken: () => boolean; end: () => void }> => {
-		const script = [
-			"import fcntl, os, signal, sys, time",
-			"fd = os.open(sys.argv[1], os.O_RDONLY)",
-			"broken = []",
-			"signal.signal(signal.SIGIO, lambda *_: broken.append(time.time()))",
-			"fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)",
-			"print('leased', flush=True)",
-			"while not broken: time.sleep(0.01)",
-			"print('broken', flush=True)",
-			"time.sleep(float(sys.argv[2]))",
-			"fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_UNLCK)",
-			"time.sleep(60)",
-		].join("\n");
-		const holder = spawn("/usr/bin/python3", ["-c", script, file, String(release)], { stdio: ["ignore", "pipe", "inherit"] });
-		let said = "";
-		holder.stdout.setEncoding("utf8");
-		await new Promise<void>((resolve, reject) => {
-			holder.stdout.on("data", (chunk: string) => {
-				said += chunk;
-				if (said.includes("leased")) resolve();
-			});
-			holder.on("exit", (code) => reject(new Error(`the holder of the lease ended (${code}) before it held one: ${said}`)));
-		});
-		return { broken: () => said.includes("broken"), end: () => holder.kill("SIGKILL") };
-	};
-
 	it("waits, as pi does, for another process to give up a write lease it holds on the file, and reads the file", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
 		const file = path.join(folder(), "package.json");
 		writeFileSync(file, '{"name":"pi-claw"}\n');
@@ -652,6 +622,87 @@ describe("the one reader of a file this package opens by itself", () => {
 		}
 		assert.match((await call(loaded, "write", { path: "tools/ext/index.ts", content: "export default function () { /* changed */ }\n" })).asked ?? "", NAMED);
 		assert.equal((await call(loaded, "write", { path: "README.md", content: "y\n" })).asked, undefined);
+	});
+
+	it("spends one blocking wait per lease scope, and says held of the next file without waiting again", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const first = path.join(folder(), "first.json");
+		const second = path.join(folder(), "second.json");
+		writeFileSync(first, '{"a":1}\n');
+		writeFileSync(second, '{"b":2}\n');
+		const holderOfFirst = await leased(first, 0.4);
+		const holderOfSecond = await leased(second, 120);
+		try {
+			const began = Date.now();
+			const outcome = withOneLeaseWait(() => ({ first: readRegularBytes(first, 1 << 20), second: readRegularBytes(second, 1 << 20), ms: Date.now() - began }));
+			assert.deepEqual(outcome.first, { bytes: Buffer.from('{"a":1}\n') });
+			assert.ok("problem" in outcome.second && outcome.second.problem === "held", JSON.stringify(outcome.second));
+			assert.ok(outcome.ms < 10_000, `${outcome.ms} ms`);
+		} finally {
+			holderOfFirst.end();
+			holderOfSecond.end();
+		}
+	});
+
+	it("does not reset the budget of a lease scope opened inside another", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const outer = path.join(folder(), "outer.json");
+		const inner = path.join(folder(), "inner.json");
+		writeFileSync(outer, "1\n");
+		writeFileSync(inner, "2\n");
+		const holderOfOuter = await leased(outer, 0.4);
+		const holderOfInner = await leased(inner, 120);
+		try {
+			const began = Date.now();
+			// The first read spends the budget of the outer scope: the inner one inherits what is left, which is nothing.
+			const outcome = withOneLeaseWait(() => {
+				const read = readRegularBytes(outer, 1 << 20);
+				const held = withOneLeaseWait(() => readRegularBytes(inner, 1 << 20));
+				return { read, held, ms: Date.now() - began };
+			});
+			assert.deepEqual(outcome.read, { bytes: Buffer.from("1\n") });
+			assert.ok("problem" in outcome.held && outcome.held.problem === "held", JSON.stringify(outcome.held));
+			assert.ok(outcome.ms < 10_000, `${outcome.ms} ms`);
+		} finally {
+			holderOfOuter.end();
+			holderOfInner.end();
+		}
+	});
+
+	it("does not wait past one lease at the start: a second file held stops the start, and nothing runs", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const { project, agentDir } = place();
+		files(project, { "README.md": "x\n" });
+		files(agentDir, { "claw/permissions.json": "{}", "settings.json": '{"extensions":[]}' });
+		const holderOfRules = await leased(path.join(agentDir, "claw/permissions.json"), 0.3);
+		const holderOfSettings = await leased(path.join(agentDir, "settings.json"), 120);
+		let loaded: Awaited<ReturnType<typeof load>>;
+		const began = Date.now();
+		try {
+			loaded = await load(project, "acceptEdits");
+		} finally {
+			holderOfRules.end();
+			holderOfSettings.end();
+		}
+		assert.ok(Date.now() - began < 10_000, `${Date.now() - began} ms to load`);
+		const answer = await call(loaded, "write", { path: "README.md", content: "y\n" });
+		assert.match(String(answer.refused ?? ""), /did not start/);
+	});
+
+	it("stops the start when a file of command values is held past the one wait", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const { project, agentDir } = place();
+		files(project, { "README.md": "x\n" });
+		files(agentDir, { "claw/permissions.json": "{}", "models.json": '{"providers":{}}' });
+		const holderOfRules = await leased(path.join(agentDir, "claw/permissions.json"), 0.3);
+		const holderOfModels = await leased(path.join(agentDir, "models.json"), 120);
+		let loaded: Awaited<ReturnType<typeof load>>;
+		const began = Date.now();
+		try {
+			loaded = await load(project, "acceptEdits");
+		} finally {
+			holderOfRules.end();
+			holderOfModels.end();
+		}
+		assert.ok(Date.now() - began < 10_000, `${Date.now() - began} ms to load`);
+		const answer = await call(loaded, "write", { path: "README.md", content: "y\n" });
+		assert.match(String(answer.refused ?? ""), /did not start/);
 	});
 
 	it("bounds a decision on a launcher of a checkout whose manifest leads to /proc/self/pagemap, as the real extension takes it in plan mode", () => {

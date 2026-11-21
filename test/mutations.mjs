@@ -598,6 +598,90 @@ export const mutations = [
 		tests: ["test/e2e/egress.e2e.ts"],
 	},
 	{
+		name: "a decision waits again past its lease budget",
+		file: engine,
+		find: `	return withOneLeaseWait(() => decideReads(mode, call, meta, rules, given));`,
+		replace: `	return decideReads(mode, call, meta, rules, given);`,
+		expect: "waits once for a lease, asks about the next file held, and does not wait again",
+		tests: ["test/started-by-itself.test.ts"],
+	},
+	{
+		name: "the answer about what a shell line changes waits again past its lease budget",
+		file: engine,
+		find: `	return withOneLeaseWait(() => {
+		// What is found out about the files is kept under an environment of this answer's own, and goes with it.
+		const facts = bashFacts(command, { ...env });
+		return facts.readOnly || facts.recursiveSearch;
+	});`,
+		replace: `	// What is found out about the files is kept under an environment of this answer's own, and goes with it.
+	const facts = bashFacts(command, { ...env });
+	return facts.readOnly || facts.recursiveSearch;`,
+		expect: "what a shell line changes waits once too",
+		tests: ["test/started-by-itself.test.ts"],
+	},
+	{
+		name: "a reader waits again past the budget of its lease scope",
+		file: "extensions/shared/regular-file.ts",
+		find: `		if (leaseWaitsLeft > 0) {`,
+		replace: `		if (true) {`,
+		expect: "spends one blocking wait per lease scope, and says held of the next file without waiting again",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "a lease scope opened inside another resets the budget",
+		file: "extensions/shared/regular-file.ts",
+		find: `	if (leaseScopes === 1) leaseWaitsLeft = 1;`,
+		replace: `	leaseWaitsLeft = 1;`,
+		expect: "does not reset the budget of a lease scope opened inside another",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "a held file is said unreadable",
+		file: "extensions/shared/regular-file.ts",
+		find: `		return "held";`,
+		replace: `		return { problem: "unreadable", detail: HELD.detail };`,
+		expect: "spends one blocking wait per lease scope, and says held of the next file without waiting again",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "the start reads past its lease budget",
+		file: "extensions/permissions/index.ts",
+		find: `			withOneLeaseWait(() => start(event, ctx));`,
+		replace: `			start(event, ctx);`,
+		expect: "does not wait past one lease at the start: a second file held stops the start, and nothing runs",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "a held settings file is taken for one that names nothing",
+		file: "extensions/permissions/index.ts",
+		find: `		if ("problem" in read && (read.problem === "too large" || read.problem === "held"))
+			throw new Error(read.problem === "held" ? \`\${file} is held by another process's write lease, so the code it names cannot be read\` : \`\${file} is too large to be read for the code it names\`);
+		return "value" in read && isRecord(read.value) ? read.value : undefined;`,
+		replace: `		if ("problem" in read && read.problem === "too large") throw new Error(\`\${file} is too large to be read for the code it names\`);
+		return "value" in read && isRecord(read.value) ? read.value : undefined;`,
+		expect: "does not wait past one lease at the start: a second file held stops the start, and nothing runs",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "a held file of command values is taken for one that names no command",
+		file: "extensions/permissions/index.ts",
+		find: `		if ("problem" in read && (read.problem === "too large" || read.problem === "held"))
+			throw new Error(read.problem === "held" ? \`\${file} is held by another process's write lease, so the commands it names cannot be read\` : \`\${file} is too large to be read for the code it names\`);
+		if (!("text" in read)) return [];`,
+		replace: `		if ("problem" in read && read.problem === "too large") throw new Error(\`\${file} is too large to be read for the code it names\`);
+		if (!("text" in read)) return [];`,
+		expect: "stops the start when a file of command values is held past the one wait",
+		tests: ["test/named-code.test.ts"],
+	},
+	{
+		name: "a held script of git is taken for nothing a shell reads",
+		file: "extensions/permissions/started-by-itself.ts",
+		find: `	if ("problem" in found && (found.problem === "unreadable" || found.problem === "held")) return { unread: \`\${file}, a script git may run or read, cannot be read: \${found.detail}\` };`,
+		replace: `	if ("problem" in found && found.problem === "unreadable") return { unread: \`\${file}, a script git may run or read, cannot be read: \${found.detail}\` };`,
+		expect: "asks about a git line whose script of its own is held past the one wait",
+		tests: ["test/started-by-itself.test.ts"],
+	},
+	{
 		name: "apply overwrites a value the user changed",
 		file: merge,
 		find: `		if (options.force) {`,
@@ -2630,8 +2714,8 @@ export const mutations = [
 	{
 		name: "the reader waits on what it opens",
 		file: "extensions/shared/regular-file.ts",
-		find: "constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY",
-		replace: "constants.O_RDONLY | constants.O_NOCTTY",
+		find: "\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));",
+		replace: "\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));",
 		expect: "ends at once where /proc holds no descriptor, and refuses what is put in the place of a file between its look and its read",
 		tests: ["test/named-code.test.ts"],
 	},
@@ -2767,7 +2851,7 @@ export const mutations = [
 	{
 		name: "the reader opens by its name what it looked at through a descriptor",
 		file: "extensions/shared/regular-file.ts",
-		find: "\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(",
+		find: "\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(",
 		replace: "\t\topened = openSync(",
 		expect: "reads the file it looked at, and opens nothing put in its place between its look and its read",
 		tests: ["test/named-code.test.ts"],
@@ -2783,7 +2867,7 @@ export const mutations = [
 	{
 		name: "the reader takes a /proc that holds no descriptor for a file it cannot read",
 		file: "extensions/shared/regular-file.ts",
-		find: "\t\tif ((error as NodeJS.ErrnoException).code === \"ENOENT\") return undefined;\n",
+		find: "\t\tif (code === \"ENOENT\") return undefined;\n",
 		replace: "",
 		expect: "ends at once where /proc holds no descriptor, and refuses what is put in the place of a file between its look and its read",
 		tests: ["test/named-code.test.ts"],

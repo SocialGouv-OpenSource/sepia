@@ -24,6 +24,7 @@ import { type Dirent, lstatSync, readdirSync, statSync } from "node:fs";
 import * as path from "node:path";
 import { CARRIER_PROGRAM } from "../shared/carrier.ts";
 import type { Mode } from "../shared/modes.ts";
+import { withOneLeaseWait } from "../shared/regular-file.ts";
 import { showsAsItself } from "../shared/visible.ts";
 import {
 	analyzeBash,
@@ -2597,12 +2598,19 @@ function isMutating(call: ToolCall, meta: ToolMeta, bash: BashFacts | undefined)
 
 /** Whether a shell command changes nothing, as far as its text and the files it names tell. For callers that only need that. */
 export function isReadOnlyCommand(command: string, env: EngineEnv): boolean {
-	// What is found out about the files is kept under an environment of this answer's own, and goes with it.
-	const facts = bashFacts(command, { ...env });
-	return facts.readOnly || facts.recursiveSearch;
+	return withOneLeaseWait(() => {
+		// What is found out about the files is kept under an environment of this answer's own, and goes with it.
+		const facts = bashFacts(command, { ...env });
+		return facts.readOnly || facts.recursiveSearch;
+	});
 }
 
 export function decide(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Decision {
+	// At most one read of this decision waits for another process's write lease; past it a leased file is said held, and what it may name is asked about.
+	return withOneLeaseWait(() => decideReads(mode, call, meta, rules, given));
+}
+
+function decideReads(mode: Mode, call: ToolCall, meta: ToolMeta, rules: RuleSet, given: EngineEnv): Decision {
 	// One decision looks at the files once: what it finds out about them is kept under this object, and goes with it.
 	const env: EngineEnv = { ...given };
 	const command = call.toolName === "bash" ? String(call.input.command ?? "") : "";

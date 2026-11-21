@@ -1295,8 +1295,11 @@ un processus :
   sous ce nom nu (`bin/env` dans un dossier du PATH que tu gardes), et un `find` que `xargs`
   construit à partir de mots imprimés (`echo -files0-from liste | xargs find -exec node {}
   \;`). Lire un fichier qu'un autre processus tient sous
-  bail retient une décision jusqu'à `lease-break-time` (45 s ici) par fichier lu, pi
-  bloqué pendant ce temps ;
+  bail coûte une seule attente (`lease-break-time`, 45 s ici) par décision, par réponse
+  « que change cette ligne » et par démarrage de session ; au-delà, le fichier tenu sous bail
+  est traité comme présent mais illisible : ce qu'il nomme est demandé (refusé en mode plan),
+  et un démarrage qui le rencontre s'arrête en demandant de corriger puis de recharger.
+  Le reste (boîte d'équipe, pages de l'interface, empreinte du store) attend comme avant ;
 - `cd dossier && commande` n'est pas reconnu comme lecture seule ; ses chemins relatifs sont
   en revanche bien lus depuis `dossier` pour les règles `deny`, de même qu'avec `env -C`,
   `git -C` ou `make -C`, et depuis tout dossier donné à un programme qui en lance un autre

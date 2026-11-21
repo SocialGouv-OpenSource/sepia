@@ -9,7 +9,7 @@
  */
 import { readRegularFile } from "../shared/regular-file.ts";
 
-export type JsonFile = { value: unknown } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "not JSON"; detail: string };
+export type JsonFile = { value: unknown } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held" | "not JSON"; detail: string };
 
 /**
  * A text without its `//` comments and the commas before a closing bracket, as pi's

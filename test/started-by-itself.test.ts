@@ -11,13 +11,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { type Decision, decide, type EngineEnv, type Mode, MODES } from "../extensions/permissions/engine.ts";
+import { changeOf, type Decision, decide, type EngineEnv, type Mode, MODES } from "../extensions/permissions/engine.ts";
 import { INERT, workedFrom } from "../extensions/permissions/git-repository.ts";
 import type { RuleSet, ToolCall } from "../extensions/permissions/rules.ts";
 import { programOnPath } from "../extensions/permissions/search-path.ts";
 import * as reading from "../extensions/permissions/started-by-itself.ts";
 import { configurationFilesOfGit, DECOMPRESSION_PROGRAMS, namedForGit, namedForRipgrep, ownProgramsOfGit, readConfigurationOfGit, RUNS_A_SCRIPT_OF_GIT, SIGNATURE_PROGRAMS, wordsAsBashCuts } from "../extensions/permissions/started-by-itself.ts";
 import { generatedConfigurations, homesOf, INCLUDED, type Listed, listsOfGit } from "./fixtures/git-configurations.ts";
+import { LEASES, leased } from "./fixtures/lease-holder.ts";
 
 // Every folder of these tests is made under one of this file's own.
 const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-started-by-itself-")));
@@ -2119,6 +2120,74 @@ describe("what a decision on a git line costs, each size measured in a process o
 			assert.equal(one.readings, 1, `${what}, two directories: ${JSON.stringify(one)}`);
 			assert.equal(many.readings, 1, `${what}, thirteen directories: ${JSON.stringify(many)}`);
 			assert.ok(many.looks > one.looks, `${what}: ${JSON.stringify({ one, many })}`);
+		}
+	});
+});
+
+describe("a decision under the write leases of another process", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, () => {
+	/** A home whose git configuration includes a second file, and holders for both: the first lease is given up, the second is held. */
+	const leasedConfigs = async (home: string) => {
+		writeFileSync(path.join(home, ".gitconfig"), "[include]\n\tpath = held.conf\n");
+		writeFileSync(path.join(home, "held.conf"), "[user]\n\temail = test@example.com\n");
+		const holderOfConfig = await leased(path.join(home, ".gitconfig"), 0.4);
+		const holderOfHeld = await leased(path.join(home, "held.conf"), 120);
+		return { holderOfConfig, holderOfHeld };
+	};
+
+	it("waits once for a lease, asks about the next file held, and does not wait again", async () => {
+		const { home, env } = project();
+		const { holderOfConfig, holderOfHeld } = await leasedConfigs(home);
+		try {
+			const began = Date.now();
+			// What the held configuration may name asks about in every mode but plan, where it is refused; this is the ask.
+			const decision = decide("acceptEdits", bash("git status"), {}, NO_RULES, env);
+			const ms = Date.now() - began;
+			assert.equal(decision.action, "ask", JSON.stringify(decision));
+			assert.ok(ms < 10_000, `${ms} ms`);
+		} finally {
+			holderOfConfig.end();
+			holderOfHeld.end();
+		}
+	});
+
+	it("what a shell line changes waits once too", async () => {
+		const { home, env } = project();
+		const { holderOfConfig, holderOfHeld } = await leasedConfigs(home);
+		try {
+			const began = Date.now();
+			const change = changeOf(bash("git status"), {}, env);
+			const ms = Date.now() - began;
+			assert.equal(change, "anything");
+			assert.ok(ms < 10_000, `${ms} ms`);
+		} finally {
+			holderOfConfig.end();
+			holderOfHeld.end();
+		}
+	});
+
+	it("asks about a git line whose script of its own is held past the one wait", async () => {
+		const { home, env, workspace } = project();
+		writeFileSync(path.join(home, ".gitconfig"), "[status]\n\tsubmoduleSummary = true\n");
+		const programs = path.join(home, "git-programs");
+		mkdirSync(programs, { recursive: true });
+		const script = path.join(programs, "git-submodule");
+		writeFileSync(script, "#!/bin/sh\necho hi\n");
+		// The texts of the scripts are read only where an entry of the PATH leads into the workspace: the project's own bin is one.
+		const bin = path.join(workspace, "bin");
+		mkdirSync(bin, { recursive: true });
+		const holderOfConfig = await leased(path.join(home, ".gitconfig"), 0.4);
+		const holderOfScript = await leased(script, 120);
+		try {
+			const given: EngineEnv = { ...env, searchPath: { entries: [bin, ...MACHINE] }, environment: { ...env.environment, GIT_EXEC_PATH: programs } };
+			const began = Date.now();
+			// The held script may name anything: asked about in acceptEdits, refused in plan.
+			const decision = decide("acceptEdits", bash("git status"), {}, NO_RULES, given);
+			const ms = Date.now() - began;
+			assert.equal(decision.action, "ask", JSON.stringify(decision));
+			assert.ok(ms < 10_000, `${ms} ms`);
+		} finally {
+			holderOfConfig.end();
+			holderOfScript.end();
 		}
 	});
 });

@@ -1865,8 +1865,8 @@
 	{
 		"name": "a session stays stopped after a start that went through",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\t\tstart(event, ctx);\n\t\t\tnotStarted = undefined;\n",
-		"replace": "\t\t\tstart(event, ctx);\n",
+		"find": "\t\t\twithOneLeaseWait(() => start(event, ctx));\n\t\t\tnotStarted = undefined;\n",
+		"replace": "\t\t\twithOneLeaseWait(() => start(event, ctx));\n",
 		"expect": "checks calls as usual once a start has gone through"
 	},
 	{
@@ -2791,21 +2791,21 @@
 	{
 		"name": "a pipe in the place of a configuration is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
 		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the settings"
 	},
 	{
 		"name": "a pipe in the place of the rules is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
 		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "ends, and leaves the session able to work: a pipe in the place of the project's rules"
 	},
 	{
 		"name": "a configuration too large to be read is passed over",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst read = readJsonFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"find": "\t\tconst read = readJsonFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && (read.problem === \"too large\" || read.problem === \"held\"))\n\t\t\tthrow new Error(read.problem === \"held\" ? `${file} is held by another process's write lease, so the code it names cannot be read` : `${file} is too large to be read for the code it names`);\n",
 		"replace": "\t\tconst read = readJsonFile(file, LARGEST_CONFIGURATION);\n",
 		"expect": "does not start where a configuration is too large to be read for the code it names: nothing runs"
 	},
@@ -2961,7 +2961,9 @@
 		"find": "readRegularBytes(file, MAX_TEAM_RECORD_BYTES, { follow: false })",
 		"replace": "readRegularBytes(file, MAX_TEAM_RECORD_BYTES)",
 		"expect": "does not follow a link put in the place of a folder or a file of the team",
-		"tests": ["test/team-and-merge.test.ts"]
+		"tests": [
+			"test/team-and-merge.test.ts"
+		]
 	},
 	{
 		"name": "a message that was read is moved through a link",
@@ -3064,21 +3066,21 @@
 	{
 		"name": "a pipe in the place of a module a configuration names is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
 		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the code a server is started with"
 	},
 	{
 		"name": "a pipe in the place of an agent definition is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
 		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a link to a pipe in the place of an agent definition"
 	},
 	{
 		"name": "a pipe in the place of the mode of a team is opened and waited on",
 		"file": "extensions/shared/regular-file.ts",
-		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\topened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
+		"find": "\t\tif (!looked.isFile()) return NOT_REGULAR;\n\t\tconst throughDescriptor = named === undefined ? undefined : reopened(named);\n\t\tif (throughDescriptor === \"held\") return HELD;\n\t\topened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\t// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.\n\t\tconst stats = fstatSync(opened);\n\t\tif (!stats.isFile()) return NOT_REGULAR;\n",
 		"replace": "\t\topened = openSync(file, constants.O_RDONLY | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));\n\t\tconst stats = fstatSync(opened);\n",
 		"expect": "a pipe in the place of the mode its team publishes"
 	},
@@ -3106,7 +3108,7 @@
 	{
 		"name": "a file of commands too large to be read is passed over",
 		"file": "extensions/permissions/index.ts",
-		"find": "\t\tconst read = readRegularFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && read.problem === \"too large\") throw new Error(`${file} is too large to be read for the code it names`);\n",
+		"find": "\t\tconst read = readRegularFile(file, LARGEST_CONFIGURATION);\n\t\tif (\"problem\" in read && (read.problem === \"too large\" || read.problem === \"held\"))\n\t\t\tthrow new Error(read.problem === \"held\" ? `${file} is held by another process's write lease, so the commands it names cannot be read` : `${file} is too large to be read for the code it names`);\n",
 		"replace": "\t\tconst read = readRegularFile(file, LARGEST_CONFIGURATION);\n",
 		"expect": "does not start where the file of the providers is too large"
 	},

@@ -2576,12 +2576,17 @@ Known and still open:
   The cut also trusts GNU's grammar for whatever the PATH finds under the bare name: a project file
   `bin/env` in a kept folder of the PATH runs the launcher behind `env cat`, allowed under
   `bash(env:*)`.
-- A lease holds a decision up to `lease-break-time` (45 s here) per leased file it reads, pi's
-  loop held meanwhile (three leased manifests: 135 s); it needs a live process of the same user
-  that takes leases.
-- A read of a leased file waits up to `lease-break-time` (45 s here) per file, in a decision as
-  in a start. Without O_PATH or descriptors in /proc, the reader opens without waiting and a leased
-  file is unreadable; `bin/pi`, `bin/pi-store` and `digestOfRegularFile` refuse a leased file.
+- A decision, the answer about what a shell line changes, and a session start each wait once for
+  another process's write lease (`withOneLeaseWait` of the shared reader, up to `lease-break-time`,
+  45 s here; pi's loop held during the wait, which needs a live process of the same user that
+  takes leases). Past it a leased file is said `held`, and every reader of what a file may name
+  treats that as present: a held file of the configuration of git or a held script of git asks
+  about the line in every mode but plan, refused in plan; a held settings file, a held file of
+  command values or a held rules file stops the start (`notStarted`, nothing runs). A bashrc held
+  at the start keeps the files its dot commands source unlisted, the class of a dot command whose
+  word a variable hides. The readers that decide nothing keep the old wait: the team's mailbox,
+  the GUI's page files, `digestOfRegularFile` (and `bin/pi`, `bin/pi-store`, which refuse a leased
+  file). Without O_PATH or descriptors in /proc, a leased file answers `held` at once.
 - The GUI server runs on the store's Node with no hold on its resolutions: its graph is static and
   checked at the build; a dynamic import added later would need the store's hold as a preload.
 - A process a child left behind that writes without a pause keeps the thread or the run reading;

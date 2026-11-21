@@ -799,7 +799,8 @@ let lastScriptTexts: ReadonlyMap<string, ReadText> = new Map();
  */
 function scriptAt(file: string, texts: Map<string, ReadText>): ScriptText | undefined | { unread: string } {
 	const found = readRegularFile(file, LARGEST_TEXT);
-	if ("problem" in found && found.problem === "unreadable") return { unread: `${file}, a script git may run or read, cannot be read: ${found.detail}` };
+	// A file another process's write lease holds past the one wait is one git reads as soon as the lease is gone: it may name anything.
+	if ("problem" in found && (found.problem === "unreadable" || found.problem === "held")) return { unread: `${file}, a script git may run or read, cannot be read: ${found.detail}` };
 	if (!("text" in found) || found.text.includes("\0")) return undefined;
 	const last = lastScriptTexts.get(file);
 	const read = last !== undefined && last.text === found.text ? last.read : { words: wordsAsBashCuts(found.text), dotted: givenToADotCommand(found.text) };

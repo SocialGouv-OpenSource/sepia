@@ -14,10 +14,34 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
-export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable"; detail: string };
-export type FileBytes = { bytes: Buffer } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable"; detail: string };
+export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
+export type FileBytes = { bytes: Buffer } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
 
 const NOT_REGULAR = { problem: "not a regular file", detail: "not a regular file" } as const;
+const HELD = { problem: "held", detail: "another process holds a write lease on this file" } as const;
+
+/**
+ * At most one open of the reads inside `run` waits for another process's write lease to be
+ * given up (`lease-break-time` at most): the reads of one decision, of one answer about what a
+ * shell line changes, or of one session start. Past it a leased file is said `held`, which
+ * every reader of what a file may name treats as one whose contents name anything. A scope
+ * opened inside another does not reset the budget of the one already running. Outside a scope
+ * a read waits as it did: the readers that decide nothing (the team's mailbox, the GUI's page
+ * files) keep today's behaviour.
+ */
+let leaseWaitsLeft = Number.POSITIVE_INFINITY;
+let leaseScopes = 0;
+export function withOneLeaseWait<T>(run: () => T): T {
+	leaseScopes++;
+	const saved = leaseWaitsLeft;
+	if (leaseScopes === 1) leaseWaitsLeft = 1;
+	try {
+		return run();
+	} finally {
+		leaseScopes--;
+		leaseWaitsLeft = saved;
+	}
+}
 /** What is read first of a file whose size says nothing: a file of /proc says 0. */
 const FIRST_READ = 64 << 10;
 /** Every read asks for a multiple of this: a file of /proc may refuse another count (`pagemap` reads by 8 bytes). */
@@ -67,7 +91,9 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		}
 		if (looked === undefined) return { missing: true };
 		if (!looked.isFile()) return NOT_REGULAR;
-		opened = (named === undefined ? undefined : reopened(named)) ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));
+		const throughDescriptor = named === undefined ? undefined : reopened(named);
+		if (throughDescriptor === "held") return HELD;
+		opened = throughDescriptor ?? openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY | (follow ? 0 : constants.O_NOFOLLOW));
 		// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.
 		const stats = fstatSync(opened);
 		if (!stats.isFile()) return NOT_REGULAR;
@@ -89,6 +115,8 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		if (length <= limit) return { bytes: buffer.subarray(0, length) };
 		return cut ? { bytes: buffer.subarray(0, limit) } : { problem: "too large", detail: `larger than ${limit} bytes` };
 	} catch (error) {
+		// A regular file under a write lease refuses a non-blocking open at once (`EAGAIN`): that is a held file, not an unreadable one.
+		if ((error as NodeJS.ErrnoException).code === "EAGAIN") return HELD;
 		return unreadable(error);
 	} finally {
 		if (opened !== undefined) closeSync(opened);
@@ -99,14 +127,27 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 /**
  * The file a descriptor that opens nothing names, opened for reading through /proc: the very
  * file, which is a regular one. Undefined where /proc does not hold the descriptors of this
- * process (none is mounted there): the file is then opened by its name.
+ * process (none is mounted there): the file is then opened by its name. `"held"` where another
+ * process's write lease refuses the non-blocking open and the budget of blocking waits
+ * (`withOneLeaseWait`) is spent: the plain open would wait up to `lease-break-time`.
  */
-function reopened(named: number): number | undefined {
+function reopened(named: number): number | "held" | undefined {
 	try {
-		return openSync(`/proc/self/fd/${named}`, constants.O_RDONLY | constants.O_NOCTTY);
+		return openSync(`/proc/self/fd/${named}`, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOCTTY);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-		throw error;
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT") return undefined;
+		if (code !== "EAGAIN") throw error;
+		if (leaseWaitsLeft > 0) {
+			leaseWaitsLeft--;
+			try {
+				return openSync(`/proc/self/fd/${named}`, constants.O_RDONLY | constants.O_NOCTTY);
+			} catch (again) {
+				if ((again as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+				throw again;
+			}
+		}
+		return "held";
 	}
 }
 
