@@ -12,7 +12,7 @@ import { parseRules, type RuleSet, type ToolCall } from "../extensions/permissio
  * every spelling that reaches a file must be judged as that file.
  */
 function fixture() {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-paths-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-paths-")));
 	const workspace = path.join(root, "workspace");
 	const outside = path.join(root, "outside");
 	const agentDir = path.join(root, "agent");

@@ -20,7 +20,7 @@ import { REPO_ROOT } from "./pi-under-test.ts";
 
 const SCRIPT = path.join(REPO_ROOT, "scripts", "payload.mjs");
 
-const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-payload-"));
+const root = mkdtempSync(path.join(os.tmpdir(), "sepia-payload-"));
 after(() => {
 	allowRemoval(root);
 	rmSync(root, { recursive: true, force: true });
@@ -370,7 +370,7 @@ describe("the payload tree of this repository", () => {
 		// The two launchers a store carries: bin/pi, and bin/pi-store the carrier starts.
 		for (const launcher of ["pi", "pi-store"]) writeFileSync(path.join(made, "bin", launcher), "#!/usr/bin/env node\n", { mode: 0o755 });
 		// What the package's extensions import: where the needs of a store start.
-		writeFileSync(path.join(made, "package.json"), JSON.stringify({ name: "pi-claw", peerDependencies: { "@earendil-works/pi-coding-agent": "*" } }));
+		writeFileSync(path.join(made, "package.json"), JSON.stringify({ name: "sepia", peerDependencies: { "@earendil-works/pi-coding-agent": "*" } }));
 		for (const [packageName, manifest] of Object.entries(dependencies)) {
 			// A name that holds `/node_modules/` is a copy nested under another package.
 			const at = path.join(made, "node_modules", packageName);
@@ -690,7 +690,7 @@ describe("the payload tree of this repository", () => {
 		const pinned = (version: string) =>
 			writeFileSync(
 				path.join(packageRoot, "package.json"),
-				JSON.stringify({ name: "pi-claw", version: "0.1.0", peerDependencies: { "@earendil-works/pi-coding-agent": "*" }, devDependencies: { "@earendil-works/pi-coding-agent": version } }),
+				JSON.stringify({ name: "sepia", version: "0.1.0", peerDependencies: { "@earendil-works/pi-coding-agent": "*" }, devDependencies: { "@earendil-works/pi-coding-agent": version } }),
 			);
 		pinned("1.5.2");
 		const target = path.join(root, "versions-tree");
@@ -700,7 +700,7 @@ describe("the payload tree of this repository", () => {
 			rg: program("rg-v", "#!/bin/sh\necho 'ripgrep 15.0.0'\n"),
 			fd: program("fd-v", "#!/bin/sh\necho 'fd 10.4.2'\n"),
 		});
-		assert.deepEqual(carriesOf(target, packageRoot, { nodeVersion: "v24.21.0" }), { node: "24.21.0", pi: "1.5.2", package: "pi-claw-0.1.0", rg: "15.0.0", fd: "10.4.2" });
+		assert.deepEqual(carriesOf(target, packageRoot, { nodeVersion: "v24.21.0" }), { node: "24.21.0", pi: "1.5.2", package: "sepia-0.1.0", rg: "15.0.0", fd: "10.4.2" });
 		assert.deepEqual(carriesOf(target, packageRoot, {}).node, "24.21.0");
 		assert.throws(() => carriesOf(target, packageRoot, { nodeVersion: "v99.0.0" }), /the Node program the payload carries answers 24\.21\.0, not the v99\.0\.0 it is said to be/);
 		pinned("1.6.0");

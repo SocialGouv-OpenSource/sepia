@@ -33,7 +33,7 @@ const NOT_COMPARABLE = new Set(["npm"]);
 const TAKES_NEXT_WORD_OR_DEFAULT = new Set(["--contains", "--no-contains", "--merged", "--no-merged"]);
 
 function scratchRepository(): string {
-	const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-parity-"));
+	const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-parity-"));
 	writeFileSync(path.join(directory, "file.txt"), "text\n");
 	const git = (...args: string[]) => execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false", ...args], { cwd: directory, stdio: "ignore" });
 	git("init", "-q");
@@ -120,7 +120,7 @@ describe("the options of a program that runs another, as the grammar the engine 
 		/** Words each of them may read as an operand in front of the program, or run: an assignment, a count or a time, a dash, a name. */
 		const operands = [["--"], ["A=1"], ["5"], ["-"], ["mark"], ["-i"]];
 		// Every word in front of the program of the tables is, on the PATH, a program that prints a mark.
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-wrapper-cut-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-wrapper-cut-"));
 		const names = new Set(Object.values(options).flat(2).concat(operands.flat()).filter((word) => !word.includes("/")));
 		for (const name of names) {
 			writeFileSync(path.join(folder, name), `#!/bin/sh\nprintf 'ran %s' ${JSON.stringify(name)}\n`);

@@ -22,7 +22,7 @@ func guiPort(chosen Selection) (string, error) {
 	if len(words) == 1 {
 		return "0", nil
 	}
-	usage := fmt.Errorf("usage : pi-claw self gui [--port N], avec N entre 0 et 65535")
+	usage := fmt.Errorf("usage : sepia self gui [--port N], avec N entre 0 et 65535")
 	if len(words) != 3 || words[1] != "--port" || words[2] == "" {
 		return "", usage
 	}

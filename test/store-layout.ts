@@ -24,7 +24,7 @@ export interface StoreLayout {
 const CARRIED = ["extensions", "agents", "skills", "prompts", "config", "package.json"];
 
 export function storeLayout(home: string, id = "5f0c1e9a", manifest = true): StoreLayout {
-	const dataRoot = path.join(home, ".local", "share", "pi-claw");
+	const dataRoot = path.join(home, ".local", "share", "sepia");
 	const store = path.join(dataRoot, "store");
 	const entry = path.join(store, id);
 	const pkg = path.join(entry, "pkg");
@@ -37,6 +37,6 @@ export function storeLayout(home: string, id = "5f0c1e9a", manifest = true): Sto
 	writeFileSync(path.join(entry, "node"), "#!/bin/sh\n");
 	mkdirSync(path.join(entry, "bin"), { recursive: true });
 	for (const program of ["rg", "fd"]) writeFileSync(path.join(entry, "bin", program), "#!/bin/sh\n");
-	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 	return { home, dataRoot, store, entry, pkg, agentDir };
 }

@@ -17,7 +17,7 @@ const NO_KEY = "Cette page n’a pas de clé";
 function childEnvironment(sandbox: Sandbox): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
-		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir, PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
+		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir, SEPIA_FAKE_SCRIPT: sandbox.env.SEPIA_FAKE_SCRIPT,
 	};
 	if (process.env.XDG_DATA_HOME !== undefined) env.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
 	return env;
@@ -60,7 +60,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 	it("displays a real pi text stream before replacing it with one final answer", async () => {
 		const answer = "Preview begins. " + "More text follows. ".repeat(9) + "Final marker.";
 		const sandbox = createSandbox({ script: { lead: [{ text: answer }] } });
-		const env = { ...childEnvironment(sandbox), PI_CLAW_FAKE_SLOW_STREAM: "1" };
+		const env = { ...childEnvironment(sandbox), SEPIA_FAKE_SLOW_STREAM: "1" };
 		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
 		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
 		try {
@@ -95,7 +95,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`!document.getElementById("message").disabled`);
 			await browser.evaluate(`document.getElementById("message").value = ${JSON.stringify(`go ${HEBREW}`)}; document.getElementById("composer").requestSubmit(); true`);
 			await browser.until(`!document.getElementById("question").hidden && document.querySelector("#question h3").textContent.includes(${JSON.stringify(HEBREW)})`);
-			if (process.env.PI_CLAW_GUI_SHOTS) { mkdirSync(process.env.PI_CLAW_GUI_SHOTS, { recursive: true }); await browser.screenshot(path.join(process.env.PI_CLAW_GUI_SHOTS, "hebrew-question.png")); }
+			if (process.env.SEPIA_GUI_SHOTS) { mkdirSync(process.env.SEPIA_GUI_SHOTS, { recursive: true }); await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, "hebrew-question.png")); }
 			// Prose keeps the bidi algorithm: the message of the user is drawn out of the order of its
 			// text, which says that the measure sees a reordering.
 			const prose = await browser.evaluate<number[] | null>(edges("#messages pre:not(.call)", HEBREW));
@@ -113,7 +113,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
 			// The marks are spelled out, in the question and in the rules it offers.
 			await browser.until(`document.querySelector("#question h3")?.textContent.includes("tee \\\\u061c>\\\\u061c notes.txt")`);
-			if (process.env.PI_CLAW_GUI_SHOTS) await browser.screenshot(path.join(process.env.PI_CLAW_GUI_SHOTS, "marked-question.png"));
+			if (process.env.SEPIA_GUI_SHOTS) await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, "marked-question.png"));
 			assert.equal(await browser.evaluate(`document.getElementById("question").textContent.includes("\\u061c")`), false);
 			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
 			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini"))`);

@@ -17,7 +17,7 @@ import { decoyPi, makeScratch, removeScratch, type Scratch, STARTED_A_BARE_PI } 
 const script = path.join(import.meta.dirname, "../scripts/scratch.mjs");
 /** A folder outside any run, with folders whose modes a removal must leave alone. */
 function outside(): { folder: string; modes: () => string } {
-	const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-not-a-run-"));
+	const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-not-a-run-"));
 	mkdirSync(path.join(folder, "keep", "deeper"), { recursive: true });
 	writeFileSync(path.join(folder, "keep", "deeper", "file.txt"), "x\n");
 	for (const name of ["", "keep", "keep/deeper"]) chmodSync(path.join(folder, name), 0o755);
@@ -37,7 +37,7 @@ describe("the temporary directory of a run", () => {
 	it("is made for the run and removed with what the run left, a folder that cannot be entered included", () => {
 		const scratch = makeScratch();
 		assert.equal(scratch.env.TMPDIR, scratch.folder);
-		assert.match(scratch.folder, /\/pi-claw-scratch\/run-[A-Za-z0-9]{6}$/);
+		assert.match(scratch.folder, /\/sepia-scratch\/run-[A-Za-z0-9]{6}$/);
 		mkdirSync(path.join(scratch.folder, "left", "closed", "inner"), { recursive: true });
 		writeFileSync(path.join(scratch.folder, "left", "closed", "inner", "file.txt"), "x\n");
 		// A folder whose name is no text, with one below it that cannot be entered either.
@@ -161,8 +161,8 @@ describe("the temporary directory of a run", () => {
 
 	it("starts no run where a link stands in the place of the folder that holds the runs", () => {
 		const elsewhere = outside();
-		const temporary = mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-tmp-"));
-		symlinkSync(elsewhere.folder, path.join(temporary, "pi-claw-scratch"));
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "sepia-other-tmp-"));
+		symlinkSync(elsewhere.folder, path.join(temporary, "sepia-scratch"));
 		const kept = process.env.TMPDIR;
 		process.env.TMPDIR = temporary;
 		try {
@@ -175,7 +175,7 @@ describe("the temporary directory of a run", () => {
 	});
 
 	it("starts no run in a folder that is another user's", () => {
-		const temporary = mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-tmp-"));
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "sepia-other-tmp-"));
 		const keptDirectory = process.env.TMPDIR;
 		const keptUser = process.getuid;
 		process.env.TMPDIR = temporary;
@@ -194,12 +194,12 @@ describe("the temporary directory of a run", () => {
 		const run = spawnSync(process.execPath, [script, process.execPath, "-e", "const os = require('node:os'); const fs = require('node:fs'); fs.writeFileSync(os.tmpdir() + '/made.txt', 'x'); console.log(os.tmpdir()); process.exit(7);"], { encoding: "utf8" });
 		assert.equal(run.status, 7);
 		const used = run.stdout.trim();
-		assert.match(used, /\/pi-claw-scratch\/run-[A-Za-z0-9]{6}$/);
+		assert.match(used, /\/sepia-scratch\/run-[A-Za-z0-9]{6}$/);
 		assert.equal(existsSync(used), false);
 	});
 
 	it("ends what the command left running before it removes the folder", () => {
-		const notes = mkdtempSync(path.join(os.tmpdir(), "pi-claw-left-running-"));
+		const notes = mkdtempSync(path.join(os.tmpdir(), "sepia-left-running-"));
 		// A process of the run that goes on writing in the folder after the command has ended. It
 		// holds none of the command's own output open, so that the command ends for whoever waits for it.
 		const command = `(echo $BASHPID > "${notes}/pid"; while :; do mkdir -p "$TMPDIR/again" && date > "$TMPDIR/again/$RANDOM"; sleep 0.01; done) >/dev/null 2>&1 & while [ ! -s "${notes}/pid" ]; do sleep 0.01; done; echo "$TMPDIR"`;
@@ -217,7 +217,7 @@ describe("the temporary directory of a run", () => {
 
 	it("hands the command what a terminal sends: the command is in a group of its own, and a signal reaches it through the script alone", async () => {
 		for (const signal of ["SIGTERM", "SIGQUIT", "SIGINT", "SIGHUP"] as const) {
-			const notes = mkdtempSync(path.join(os.tmpdir(), "pi-claw-signals-"));
+			const notes = mkdtempSync(path.join(os.tmpdir(), "sepia-signals-"));
 			const got = path.join(notes, "got");
 			const command = `trap 'echo ${signal} > "${got}"; exit 3' ${signal.slice(3)}; echo "$TMPDIR $$"; while :; do sleep 0.05; done`;
 			const child = spawn(process.execPath, [script, "bash", "-c", command], { stdio: ["ignore", "pipe", "inherit"] });
@@ -237,11 +237,11 @@ describe("the temporary directory of a run", () => {
 	});
 
 	it("removes the folder and says so when the command cannot be started", () => {
-		const temporary = mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-tmp-"));
+		const temporary = mkdtempSync(path.join(os.tmpdir(), "sepia-other-tmp-"));
 		const run = spawnSync(process.execPath, [script, path.join(temporary, "no-such-program")], { encoding: "utf8", env: { ...process.env, TMPDIR: temporary } });
 		assert.equal(run.status, 127);
 		assert.match(run.stderr, /Could not start/);
-		assert.deepEqual(readdirSync(path.join(temporary, "pi-claw-scratch")), []);
+		assert.deepEqual(readdirSync(path.join(temporary, "sepia-scratch")), []);
 	});
 
 	it("does not call a command a signal ended a success", () => {
@@ -251,7 +251,7 @@ describe("the temporary directory of a run", () => {
 
 	it("ends a command that runs longer than it is given, with everything it started", () => {
 		const started = Date.now();
-		const run = spawnSync(process.execPath, [script, "bash", "-c", 'echo "$TMPDIR"; sleep 30 >/dev/null 2>&1 & sleep 30'], { encoding: "utf8", env: { ...process.env, PI_CLAW_SCRATCH_TIMEOUT_MS: "300" } });
+		const run = spawnSync(process.execPath, [script, "bash", "-c", 'echo "$TMPDIR"; sleep 30 >/dev/null 2>&1 & sleep 30'], { encoding: "utf8", env: { ...process.env, SEPIA_SCRATCH_TIMEOUT_MS: "300" } });
 		assert.equal(run.status, 124);
 		assert.ok(Date.now() - started < 10_000, `${Date.now() - started} ms`);
 		assert.equal(existsSync(run.stdout.trim()), false);
@@ -261,7 +261,7 @@ describe("the temporary directory of a run", () => {
 describe("the name pi during a run", () => {
 	/** A folder that holds a program of that name which answers and succeeds, as the PATH of a machine may. */
 	const withAPi = (): string => {
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-a-pi-on-the-path-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-a-pi-on-the-path-"));
 		writeFileSync(path.join(folder, "pi"), "#!/bin/sh\necho 'the pi of the PATH answered'\n");
 		chmodSync(path.join(folder, "pi"), 0o755);
 		return folder;
@@ -287,7 +287,7 @@ describe("the name pi during a run", () => {
 		try {
 			const decoy = decoyPi(scratch);
 			// The file the decoy made a moment ago, in the folder this test made for a run.
-			unlinkSync(path.join(scratch.folder, "pi-claw-bare-pi", "starts"));
+			unlinkSync(path.join(scratch.folder, "sepia-bare-pi", "starts"));
 			assert.deepEqual(decoy.started(), ["(the file the decoy writes its starts in cannot be read: ENOENT)"]);
 		} finally {
 			removeScratch(scratch);
@@ -299,8 +299,8 @@ describe("the name pi during a run", () => {
 		try {
 			delete scratch.env.PATH;
 			const decoy = decoyPi(scratch);
-			assert.equal(decoy.env.PATH, decoy.env.PI_CLAW_BARE_PI_DECOY);
-			assert.equal(decoy.env.PATH, path.join(scratch.folder, "pi-claw-bare-pi"));
+			assert.equal(decoy.env.PATH, decoy.env.SEPIA_BARE_PI_DECOY);
+			assert.equal(decoy.env.PATH, path.join(scratch.folder, "sepia-bare-pi"));
 			assert.deepEqual(decoy.started(), []);
 		} finally {
 			removeScratch(scratch);
@@ -308,7 +308,7 @@ describe("the name pi during a run", () => {
 	});
 
 	it("is made in the folder the run holds, never in what stands under the name of the run: a link put there before the decoy is made receives nothing, and no command is started behind it", () => {
-		const theirs = mkdtempSync(path.join(os.tmpdir(), "pi-claw-not-a-run-"));
+		const theirs = mkdtempSync(path.join(os.tmpdir(), "sepia-not-a-run-"));
 		const scratch = makeScratch();
 		// What another process does once the folder of the run is made: it moves it aside and puts a link to a folder of its own under the name.
 		renameSync(scratch.folder, `${scratch.folder}.moved`);
@@ -321,16 +321,16 @@ describe("the name pi during a run", () => {
 		}
 		assert.deepEqual(readdirSync(theirs), []);
 		// The folder that was held, moved aside, is the one that received the decoy.
-		assert.deepEqual(readdirSync(`${scratch.folder}.moved`), ["pi-claw-bare-pi"]);
-		assert.deepEqual(readdirSync(path.join(`${scratch.folder}.moved`, "pi-claw-bare-pi")).sort(), ["pi", "starts"]);
+		assert.deepEqual(readdirSync(`${scratch.folder}.moved`), ["sepia-bare-pi"]);
+		assert.deepEqual(readdirSync(path.join(`${scratch.folder}.moved`, "sepia-bare-pi")).sort(), ["pi", "starts"]);
 		assert.match(said, /^The folder made for this run is no longer at .*: no command is started with names that lead elsewhere$/);
 	});
 
 	it("is made new, through its folder as the folder it is: a link put in the place of that folder, and a link put in it under the name of a file of the decoy, lead nowhere", () => {
-		const elsewhere = mkdtempSync(path.join(os.tmpdir(), "pi-claw-not-a-run-"));
+		const elsewhere = mkdtempSync(path.join(os.tmpdir(), "sepia-not-a-run-"));
 		const kept = path.join(elsewhere, "kept.txt");
 		writeFileSync(kept, "x\n");
-		const folderOf = (scratch: Scratch): string => path.join(scratch.folder, "pi-claw-bare-pi");
+		const folderOf = (scratch: Scratch): string => path.join(scratch.folder, "sepia-bare-pi");
 		// What another process does once the folder of the decoy is made: it puts a link to a folder of its own in its place.
 		const first = makeScratch();
 		const putALinkThere = () => {
@@ -359,17 +359,17 @@ describe("the name pi during a run", () => {
 	});
 });
 
-describe("the launcher PI_CLAW_PI_UNDER_TEST names", () => {
+describe("the launcher SEPIA_PI_UNDER_TEST names", () => {
 	it("is said once by a run, on its error output: a run inside it does not say it again, and a run with no launcher named says nothing", () => {
 		// The environment of a run that is inside no other, and names no launcher.
-		const { PI_CLAW_BARE_PI_DECOY: _decoy, PI_CLAW_PI_UNDER_TEST: _launcher, ...plain } = process.env;
+		const { SEPIA_BARE_PI_DECOY: _decoy, SEPIA_PI_UNDER_TEST: _launcher, ...plain } = process.env;
 		const launcher = "/a launcher/named for\nthis test";
-		const says = `PI_CLAW_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}\n`;
+		const says = `SEPIA_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}\n`;
 		const command = ["sh", "-c", "exit 7"];
-		const named = spawnSync(process.execPath, [script, ...command], { encoding: "utf8", env: { ...plain, PI_CLAW_PI_UNDER_TEST: launcher } });
+		const named = spawnSync(process.execPath, [script, ...command], { encoding: "utf8", env: { ...plain, SEPIA_PI_UNDER_TEST: launcher } });
 		assert.deepEqual([named.status, named.stdout, named.stderr], [7, "", says]);
 		// The command of the run is a run of its own.
-		const inside = spawnSync(process.execPath, [script, process.execPath, script, ...command], { encoding: "utf8", env: { ...plain, PI_CLAW_PI_UNDER_TEST: launcher } });
+		const inside = spawnSync(process.execPath, [script, process.execPath, script, ...command], { encoding: "utf8", env: { ...plain, SEPIA_PI_UNDER_TEST: launcher } });
 		assert.deepEqual([inside.status, inside.stdout, inside.stderr], [7, "", says]);
 		const none = spawnSync(process.execPath, [script, process.execPath, script, ...command], { encoding: "utf8", env: plain });
 		assert.deepEqual([none.status, none.stdout, none.stderr], [7, "", ""]);

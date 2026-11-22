@@ -47,7 +47,7 @@ func aStartThatRuns(t *testing.T, data string) *exec.Cmd {
 // runs from leaves that store held: `self gc` keeps it, and a start after the rename holds it
 // too.
 func TestARenameBesideAStoreLeavesItHeld(t *testing.T) {
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	m, raw, archive := sleeperStore(t)
 	store := storeDir(data, m.id)
@@ -105,7 +105,7 @@ func TestWhatStandsBesideAStoreKeepsNoStartOut(t *testing.T) {
 	for _, kind := range []string{"folder", "link"} {
 		t.Run(kind, func(t *testing.T) {
 			m, raw := smallManifest(t)
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			t.Cleanup(func() { writableAgain(data) })
 			beside := filepath.Join(storesFolderOf(t, data), m.id+".lock")
 			var err error
@@ -146,7 +146,7 @@ func lockedExclusively(t *testing.T, folder string) {
 // says that it waits, then ends naming the store and the cause.
 func TestALockHeldExclusivelyKeepsAStartOutForABoundedTime(t *testing.T) {
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
@@ -196,7 +196,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 		t.Skip("the rights of a folder do not hold for root")
 	}
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
@@ -210,7 +210,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 
 	_, _, err = prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	var ending *exitError
-	if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), wayOut) || !strings.Contains(err.Error(), "pi-claw self gc") {
+	if !errors.As(err, &ending) || ending.code != 78 || !strings.Contains(err.Error(), wayOut) || !strings.Contains(err.Error(), "sepia self gc") {
 		t.Fatalf("a start whose store cannot be opened answered %v", err)
 	}
 	done, err := gc(data)
@@ -226,7 +226,7 @@ func TestAStoreThatCannotBeLockedIsNamedWithTheWayOut(t *testing.T) {
 // store is being extracted keeps it, and the start then holds the store it became.
 func TestGcKeepsAnExtractionInProgress(t *testing.T) {
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	var during collected
 	whileExtracting = func(string) {

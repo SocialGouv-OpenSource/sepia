@@ -8,7 +8,7 @@
  *   bypass       nothing is asked; deny rules still apply
  *
  * Switch with Shift+Tab, Alt+M, /permissions, or --permission-mode. Rules live in
- * <agent-dir>/claw/permissions.json. Run from a store of the standalone binary, this package
+ * <agent-dir>/sepia/permissions.json. Run from a store of the standalone binary, this package
  * also reads the deny and ask rules the store ships, and hands the model the instructions of
  * its version.
  *
@@ -86,10 +86,10 @@ const LARGEST_INSTRUCTIONS = 1 << 20;
 /** pi's switches that tell it to read no context file. */
 const NO_CONTEXT_FILES = ["--no-context-files", "-nc"];
 /** Where the rules of a file come from, as `/permissions rules` says it. */
-const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: "livrées avec pi-claw, en lecture seule", user: "ton fichier", project: "le projet" };
+const RULE_ORIGINS: Record<RuleLayer["kind"], string> = { shipped: "livrées avec sepia, en lecture seule", user: "ton fichier", project: "le projet" };
 
-const MODE_ENTRY = "claw-permission-mode";
-const STATUS_KEY = "claw-mode";
+const MODE_ENTRY = "sepia-permission-mode";
+const STATUS_KEY = "sepia-mode";
 const PLAN_TOOL = "exit_plan_mode";
 
 /** Harness tools that talk to the user, the task list or other agents: never a permission question. */
@@ -781,7 +781,7 @@ export default function (pi: ExtensionAPI) {
 	function reloadConfig(ctx: ExtensionContext): void {
 		const report = (message: string) => {
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`pi-claw permissions: ${message}`);
+			else console.error(`sepia permissions: ${message}`);
 		};
 		// A project file can only add deny and ask rules, so it is read whether or not pi
 		// considers the project trusted: tightening needs no trust.
@@ -826,7 +826,7 @@ export default function (pi: ExtensionAPI) {
 			"read(/**/agent/mcp-auth.json)",
 			"bash(pi auth:*)",
 			// The carrier's own commands verify, repair and apply the installation: the user's
-			// to run. What the carrier hands pi is read as pi's (`pi-claw auth …`).
+			// to run. What the carrier hands pi is read as pi's (`sepia auth …`).
 			`bash(${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND}:*)`,
 			// The stores are written by the carrier alone: a store changed under a session is one
 			// its next reload ends, and a lock taken away lets a gc remove a store in use.
@@ -866,7 +866,7 @@ export default function (pi: ExtensionAPI) {
 				// shown here no longer describes them.
 				const detail = printable(error instanceof Error ? error.message : String(error));
 				if (ctx.hasUI) notify(ctx, `Le mode n'a pas pu être transmis aux agents en cours, qui passent en lecture seule. ${detail}`, "error");
-				else console.error(`pi-claw permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
+				else console.error(`sepia permissions: could not publish the mode to ${state.teamDir}: ${detail}`);
 			}
 		}
 		consecutiveBlocks = 0;
@@ -911,7 +911,7 @@ export default function (pi: ExtensionAPI) {
 			}
 			const message = `${source}: mode inconnu « ${value} » (attendu : ${MODES.join(", ")})`;
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`pi-claw permissions: ${message}`);
+			else console.error(`sepia permissions: ${message}`);
 		}
 		return startingMode(requested, config.defaultMode, restoredMode(ctx));
 	}
@@ -929,7 +929,7 @@ export default function (pi: ExtensionAPI) {
 			notStarted = error instanceof Error ? error.message : String(error);
 			const message = `Permissions : le contrôle des actions n'a pas pu démarrer (${printable(notStarted)}). Aucune action ne s'exécute dans cette session ; corrige puis recharge-la (/reload).`;
 			if (ctx.hasUI) notify(ctx, message, "error");
-			else console.error(`pi-claw permissions: ${message}`);
+			else console.error(`sepia permissions: ${message}`);
 		}
 	});
 
@@ -949,8 +949,8 @@ export default function (pi: ExtensionAPI) {
 		const places = [...new Set(files)].map((file) => (file.endsWith(`/${OWN_ENTRY}`) ? file.slice(0, -OWN_ENTRY.length - 1) : file));
 		throw new Error(
 			places.length > 1
-				? `pi-claw is loaded from ${places.length} places in this session: ${places.join(" and ")}. Leave one: take the other out of "packages" in settings.json or off the command line (-e)`
-				: `pi-claw is loaded ${files.length} times in this session, from ${places[0]}`,
+				? `sepia is loaded from ${places.length} places in this session: ${places.join(" and ")}. Leave one: take the other out of "packages" in settings.json or off the command line (-e)`
+				: `sepia is loaded ${files.length} times in this session, from ${places[0]}`,
 		);
 	}
 
@@ -959,9 +959,9 @@ export default function (pi: ExtensionAPI) {
 		if (SHIPPED === undefined) return undefined;
 		const read = readRegularFile(SHIPPED.instructions, LARGEST_INSTRUCTIONS);
 		if ("text" in read) return { path: SHIPPED.instructions, content: read.text };
-		const message = `Instructions : ${printable(SHIPPED.instructions)} ne peut pas être lu (${"missing" in read ? "absent" : printable(read.detail)}) ; cette session n'a pas les consignes de pi-claw. \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` dit ce qui a changé dans le store.`;
+		const message = `Instructions : ${printable(SHIPPED.instructions)} ne peut pas être lu (${"missing" in read ? "absent" : printable(read.detail)}) ; cette session n'a pas les consignes de sepia. \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` dit ce qui a changé dans le store.`;
 		if (ctx.hasUI) notify(ctx, message, "warning");
-		else console.error(`pi-claw permissions: ${message}`);
+		else console.error(`sepia permissions: ${message}`);
 		return undefined;
 	}
 
@@ -993,7 +993,7 @@ export default function (pi: ExtensionAPI) {
 					state.sessionAllow = parsed as string[];
 					sessionAllow.push(...parseRules(state.sessionAllow));
 				} catch (error) {
-					console.error(`pi-claw permissions: ignoring malformed ${ENV_SESSION_ALLOW}: ${String(error)}`);
+					console.error(`sepia permissions: ignoring malformed ${ENV_SESSION_ALLOW}: ${String(error)}`);
 				}
 			}
 		}
@@ -1122,12 +1122,12 @@ export default function (pi: ExtensionAPI) {
 		if (!actionFitsInFull({ tool: call.toolName, input: call.input })) {
 			return askUser(ctx, call, `${decision.reason}; too long for the classifier to see in full`, decision.suggestedRule);
 		}
-		if (ctx.hasUI) ctx.ui.setStatus("claw-classifier", ctx.ui.theme.fg("dim", "classification…"));
+		if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", ctx.ui.theme.fg("dim", "classification…"));
 		let outcome: Awaited<ReturnType<typeof runClassifier>>;
 		try {
 			outcome = await runClassifier(ctx, config.classifier, classifierInput(ctx, call, toolCallId));
 		} finally {
-			if (ctx.hasUI) ctx.ui.setStatus("claw-classifier", undefined);
+			if (ctx.hasUI) ctx.ui.setStatus("sepia-classifier", undefined);
 		}
 		// The user stopped the agent while the judge was thinking: there is nothing left to ask.
 		if (ctx.signal?.aborted) return { block: true, reason: "The user interrupted the agent before this action was decided." };
@@ -1162,7 +1162,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("tool_call", async (event, ctx) => {
 		if (notStarted !== undefined) {
-			return { block: true, reason: `pi-claw's permission checks did not start (${notStarted}), so nothing runs in this session. Tell the user: the session has to be reloaded once the cause is fixed.` };
+			return { block: true, reason: `sepia's permission checks did not start (${notStarted}), so nothing runs in this session. Tell the user: the session has to be reloaded once the cause is fixed.` };
 		}
 		const call: ToolCall = { toolName: event.toolName, input: event.input as Record<string, unknown> };
 		const meta = toolMeta(event.toolName);

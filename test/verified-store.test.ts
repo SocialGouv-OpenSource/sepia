@@ -27,7 +27,7 @@ const ENTRIES = (JSON.parse(readFileSync(path.join(PACKAGE_ROOT, "package.json")
 
 /** A store of this package under a home directory of its own, and a project beside it. */
 function aStore(): StoreLayout & { project: string } {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-held-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-held-")));
 	const layout = storeLayout(path.join(root, "home"), STORE_ID);
 	const project = path.join(root, "project");
 	mkdirSync(project);
@@ -56,7 +56,7 @@ function held(store: StoreLayout & { project: string }, entry: string, steps: St
 
 const START: Step = ["start", "startup"];
 const RELOAD: Step = ["shutdown", "reload"];
-const ENDS_AT_THE_RELOAD = /pi-claw: the store this process runs from is no longer what it verified when it started: .*The reload would read it again, so the process ends here rather than run a session without the checks it was started with/;
+const ENDS_AT_THE_RELOAD = /sepia: the store this process runs from is no longer what it verified when it started: .*The reload would read it again, so the process ends here rather than run a session without the checks it was started with/;
 
 describe("a store held to what the start of its process verified", () => {
 	it("is what was kept, entry by entry, until something of it changes: a file, a folder, a link", () => {
@@ -169,7 +169,7 @@ describe("a store held to what the start of its process verified", () => {
 
 	it("is none for a package that runs from no store, as a checkout", () => {
 		assert.equal(holdToTheVerifiedStore(PACKAGE_ROOT), undefined);
-		const copy = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-held-"))), "pkg");
+		const copy = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-held-"))), "pkg");
 		mkdirSync(copy);
 		assert.equal(holdToTheVerifiedStore(copy), undefined);
 	});
@@ -183,7 +183,7 @@ describe("a process that runs a session from a store", () => {
 			assert.equal(run.status, 127, run.stderr);
 			assert.equal(run.past, 2, "a step after the change ran");
 			assert.match(run.stderr, /engine\.ts" is missing/);
-			assert.match(run.stderr, /`pi-claw self verify` says what changed in the store/);
+			assert.match(run.stderr, /`sepia self verify` says what changed in the store/);
 		});
 	}
 
@@ -206,9 +206,9 @@ describe("a process that runs a session from a store", () => {
 	it("ends at the reload after each way a store was seen to change under a session", () => {
 		for (const [name, change, said] of [
 			["a source moved", ["rename", PERMISSIONS, "extensions/permissions/index.ts.old"], /index\.ts" is missing/],
-			["the data root renamed", ["rename", "../../../../pi-claw", "../../../../pi-claw.moved"], /pkg" cannot be listed \(ENOENT\)/],
+			["the data root renamed", ["rename", "../../../../sepia", "../../../../sepia.moved"], /pkg" cannot be listed \(ENOENT\)/],
 			["a source given the text of another", ["copy", "extensions/offline.ts", PERMISSIONS], /index\.ts" has changed/],
-			["the manifest edited", ["write", "package.json", JSON.stringify({ name: "pi-claw", pi: { extensions: ["./extensions/todo.ts"] } })], /package\.json" has changed/],
+			["the manifest edited", ["write", "package.json", JSON.stringify({ name: "sepia", pi: { extensions: ["./extensions/todo.ts"] } })], /package\.json" has changed/],
 			["the store taken away, as a gc does once its lock is renamed", ["rename", `../../${STORE_ID}`, `../../${STORE_ID}.removed`], /pkg" cannot be listed \(ENOENT\)/],
 		] as const) {
 			const store = aStore();
@@ -261,7 +261,7 @@ describe("a process that runs a session from a store", () => {
 
 describe("a session of a package that runs from no store", () => {
 	it("reloads a source changed under it, as a checkout is worked on", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-held-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-held-")));
 		// The package as a checkout lays it out, under no name of a store.
 		const layout = storeLayout(path.join(root, "home"), "not-a-store");
 		const project = path.join(root, "project");

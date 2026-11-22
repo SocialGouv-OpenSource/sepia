@@ -315,7 +315,7 @@ describe("a folder of the PATH inside the project", () => {
 
 	it("offers, for a line that starts a program of the project by its name, a rule for the session and none to save: the rule answers in this session, and nothing is written to the user's file", async () => {
 		const sandbox = project([bash("cat README.md"), bash("cat README.md"), bash("head -1 README.md")], ["cat", "head"]);
-		const rules = path.join(sandbox.agentDir, "claw", "permissions.json");
+		const rules = path.join(sandbox.agentDir, "sepia", "permissions.json");
 		const before = readFileSync(rules, "utf8");
 		const offered: string[][] = [];
 		const transcript = await run(sandbox, "default", (options) => {

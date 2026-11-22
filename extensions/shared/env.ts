@@ -5,20 +5,20 @@
  */
 
 /** Name of this agent inside its team. Unset in the session the user talks to. */
-export const ENV_AGENT_NAME = "PI_CLAW_AGENT_NAME";
+export const ENV_AGENT_NAME = "SEPIA_AGENT_NAME";
 /** Permission mode the agent starts in. */
-export const ENV_PERMISSION_MODE = "PI_CLAW_PERMISSION_MODE";
+export const ENV_PERMISSION_MODE = "SEPIA_PERMISSION_MODE";
 /** JSON list of allow rules granted for the session. */
-export const ENV_SESSION_ALLOW = "PI_CLAW_SESSION_ALLOW";
+export const ENV_SESSION_ALLOW = "SEPIA_SESSION_ALLOW";
 /** Directory of the team mailbox shared by an agent and its subagents. */
-export const ENV_TEAM_DIR = "PI_CLAW_TEAM_DIR";
+export const ENV_TEAM_DIR = "SEPIA_TEAM_DIR";
 /**
  * Root of the project the user's session works in. A subagent started in a subdirectory keeps
  * this as its workspace and takes the project's rules from here.
  */
-export const ENV_PROJECT_ROOT = "PI_CLAW_PROJECT_ROOT";
+export const ENV_PROJECT_ROOT = "SEPIA_PROJECT_ROOT";
 /** How many agents sit between this one and the user. */
-export const ENV_DEPTH = "PI_CLAW_DEPTH";
+export const ENV_DEPTH = "SEPIA_DEPTH";
 
 /** The variables above that carry a caller's state, as opposed to the agent's own name. */
 export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH] as const;

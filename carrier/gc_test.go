@@ -159,7 +159,7 @@ func TestGcSaysWhatItCouldNotRemove(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", home)
-	data := filepath.Join(home, "pi-claw")
+	data := filepath.Join(home, "sepia")
 	stores := storesFolderOf(t, data)
 	store := storeOf(t, stores, oldStore)
 	if err := os.WriteFile(filepath.Join(store, "file"), []byte("x"), 0o444); err != nil {
@@ -258,7 +258,7 @@ func TestHelperProcessThatStartsFromAStore(t *testing.T) {
 // The lock a start takes is handed to the program it becomes: `self gc` keeps the store as
 // long as that program runs, and removes it once it has ended.
 func TestTheLockOfAStoreGoesOnWithPi(t *testing.T) {
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	m, raw, archive := sleeperStore(t)
 	store := storeDir(data, m.id)
@@ -324,7 +324,7 @@ func TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused(t *testing.T) {
 	}
 	for _, one := range cases {
 		t.Run(one.kind, func(t *testing.T) {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			t.Cleanup(func() { writableAgain(data) })
 			name := filepath.Join(storesFolderOf(t, data), m.id)
 			elsewhere := one.plant(t, name)
@@ -336,7 +336,7 @@ func TestWhatIsNoFolderUnderTheNameOfAStoreIsRefused(t *testing.T) {
 			select {
 			case err := <-answered:
 				var ending *exitError
-				if !errors.As(err, &ending) || ending.code != 65 || !strings.Contains(err.Error(), "the store is a "+one.kind+", not a folder") || !strings.Contains(err.Error(), "pi-claw self gc") {
+				if !errors.As(err, &ending) || ending.code != 65 || !strings.Contains(err.Error(), "the store is a "+one.kind+", not a folder") || !strings.Contains(err.Error(), "sepia self gc") {
 					t.Fatalf("a start with a %s under the name of its store answered %v", one.kind, err)
 				}
 			case <-time.After(10 * time.Second):
@@ -378,7 +378,7 @@ func free(folder string) bool {
 // extracts, not of the folder gc removed.
 func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	t.Cleanup(func() { writableAgain(data) })
 	store, first, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
@@ -523,7 +523,7 @@ func TestAFolderOfStoresSwappedForALinkIsRefused(t *testing.T) {
 func TestADataRootThatIsALinkIsFollowed(t *testing.T) {
 	real := t.TempDir()
 	store := storeOf(t, storesFolderOf(t, real), oldStore)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	if err := os.Symlink(real, data); err != nil {
 		t.Fatal(err)
 	}

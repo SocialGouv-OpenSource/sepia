@@ -63,7 +63,7 @@ const REPLACES: ReadonlySet<string> = new Set(["new", "resume", "fork"]);
 
 function store(): Store {
 	const holder = globalThis as { [key: symbol]: Store | undefined };
-	const key = Symbol.for("pi-claw.sessions");
+	const key = Symbol.for("sepia.sessions");
 	holder[key] ??= { live: new WeakMap(), handoff: new Map(), questions: new WeakMap() };
 	return holder[key];
 }
@@ -76,7 +76,7 @@ export interface Shown {
 
 function shownLists(): WeakMap<object, Shown> {
 	const holder = globalThis as { [key: symbol]: WeakMap<object, Shown> | undefined };
-	const key = Symbol.for("pi-claw.shown");
+	const key = Symbol.for("sepia.shown");
 	holder[key] ??= new WeakMap();
 	return holder[key];
 }
@@ -95,14 +95,14 @@ export function showing(manager: object, shown: Shown | undefined): boolean {
 
 function questionsOpen(): WeakMap<object, number> {
 	const holder = globalThis as { [key: symbol]: WeakMap<object, number> | undefined };
-	const key = Symbol.for("pi-claw.questions");
+	const key = Symbol.for("sepia.questions");
 	holder[key] ??= new WeakMap();
 	return holder[key];
 }
 
 function agentCounts(): WeakMap<object, () => number> {
 	const holder = globalThis as { [key: symbol]: WeakMap<object, () => number> | undefined };
-	const key = Symbol.for("pi-claw.agents");
+	const key = Symbol.for("sepia.agents");
 	holder[key] ??= new WeakMap();
 	return holder[key];
 }

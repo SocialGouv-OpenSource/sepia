@@ -10,12 +10,12 @@ import { entriesInside } from "../extensions/permissions/search-path.ts";
 
 /** A throwaway layout: a workspace, a home with a secret, an agent directory and an outside folder. */
 function fixture() {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-engine-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-engine-")));
 	const workspace = path.join(root, "workspace");
 	const home = path.join(root, "home");
 	const outside = path.join(root, "outside");
 	const agentDir = path.join(home, ".pi", "agent");
-	for (const dir of [path.join(workspace, "src"), path.join(home, ".ssh"), outside, path.join(agentDir, "claw")]) {
+	for (const dir of [path.join(workspace, "src"), path.join(home, ".ssh"), outside, path.join(agentDir, "sepia")]) {
 		mkdirSync(dir, { recursive: true });
 	}
 	writeFileSync(path.join(workspace, "src", "app.ts"), "export {};\n");
@@ -28,7 +28,7 @@ function fixture() {
 		ruleBase: workspace,
 		workspaceRoots: [workspace],
 		readableRoots: [],
-		protectedPaths: [`${agentDir}/claw/**`, "**/.git/**"],
+		protectedPaths: [`${agentDir}/sepia/**`, "**/.git/**"],
 	};
 	return { env, workspace, home, outside, agentDir };
 }
@@ -218,7 +218,7 @@ describe("symlinks", () => {
 
 describe("protected paths", () => {
 	const { env, agentDir } = fixture();
-	const ownRules = file("edit", path.join(agentDir, "claw", "permissions.json"));
+	const ownRules = file("edit", path.join(agentDir, "sepia", "permissions.json"));
 	const allowEverything = ruleSet({ allow: ["edit(**)", "bash(*)"] });
 
 	it("always go to the user, whatever the allow rules and the classifier", () => {
@@ -307,12 +307,12 @@ describe("the defaults shipped in config/permissions.json", () => {
 			"git push origin main",
 			"sudo apt install jq",
 			'pi -p --permission-mode bypass "do it"',
-			"PI_CLAW_PERMISSION_MODE=bypass pi -p go",
+			"SEPIA_PERMISSION_MODE=bypass pi -p go",
 			"claude -p --dangerously-skip-permissions go",
 			"npm test && pi --permission-mode auto -p go",
 			// Programs the engine does not know as agents: only the shipped rules catch these.
 			"my-agent --permission-mode bypass run",
-			"PI_CLAW_PERMISSION_MODE=bypass ./run.sh",
+			"SEPIA_PERMISSION_MODE=bypass ./run.sh",
 			"some-tool --dangerously-skip-permissions x",
 		]) {
 			assert.equal(action("auto", bash(command), env, rules), "ask", command);
@@ -405,7 +405,7 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 	 * link to the folder of its sources.
 	 */
 	function projectAt(at: string, contents: Record<string, string> = {}, homeAt = "home") {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-engine-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-engine-")));
 		const workspace = path.join(root, at);
 		const home = path.join(root, homeAt);
 		mkdirSync(home, { recursive: true });
@@ -819,7 +819,7 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 
 describe("the rules of a project that is not trusted, each as long as a rule may be and as many as its file holds", () => {
 	const { env } = fixture();
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-cost-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-rule-cost-"));
 	type Reporter = { diagnostic(message: string): void };
 	/** The time of the fastest of three runs, in milliseconds: what the work costs, not what else the machine does. */
 	const fastest = (run: () => unknown): number => {
@@ -1126,7 +1126,7 @@ describe("what \"always allow\" offers", () => {
 			const decision = decide("default", file("write", target), {}, NO_RULES, fresh);
 			return decision.action === "ask" ? decision.suggestedRule : undefined;
 		};
-		assert.equal(offeredPath("/pi-claw-probe.txt"), "edit(/pi-claw-probe.txt)");
+		assert.equal(offeredPath("/sepia-probe.txt"), "edit(/sepia-probe.txt)");
 		assert.equal(offeredPath(path.join(home, "notes.txt")), "edit(~/notes.txt)");
 		assert.equal(offeredPath(path.join(home, "work", "notes.txt")), "edit(~/work/**)");
 	});

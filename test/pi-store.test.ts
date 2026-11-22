@@ -103,7 +103,7 @@ interface Store {
 }
 
 /** A package laid out as a store's: the two launchers copied, the extensions, pi as the loader above, jiti copied. */
-function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-store-"))), registers = "permissions"): Store {
+function store(root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-store-"))), registers = "permissions"): Store {
 	mkdirSync(root, { recursive: true });
 	const files: Record<string, string> = {
 		"package.json": JSON.stringify({ name: "fixture", type: "module", pi: { extensions: ["./extensions/registers.ts"] } }),
@@ -193,7 +193,7 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		for (const at of [pagemap, large]) {
 			const started = Date.now();
 			const run = spawnSync("sh", ["-c", `ulimit -v ${CAP_KB} && exec "$@"`, "sh", process.execPath, path.join(at.root, "bin", "pi-store"), at.file("a.ts")], { cwd: at.root, encoding: "utf8", timeout: 60_000, killSignal: "SIGKILL" });
-			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `pi-claw: ${JSON.stringify(at.table)} holds more than 33554432 bytes, which no table of a store does: this launcher runs in a store of the standalone binary only.\n`]);
+			assert.deepEqual([run.status, run.stdout, run.stderr], [127, "", `sepia: ${JSON.stringify(at.table)} holds more than 33554432 bytes, which no table of a store does: this launcher runs in a store of the standalone binary only.\n`]);
 			assert.ok(Date.now() - started < 20_000, `${at.table}: ${Date.now() - started} ms`);
 		}
 	});
@@ -284,13 +284,13 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		renameSync(path.join(at.root, "bin", "pi"), path.join(at.root, "bin", "pi.away"));
 		const run = start(at, at.file("a.ts"));
 		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
-		assert.match(run.stderr, /pi-claw: ".*bin\/pi" could not be loaded/);
+		assert.match(run.stderr, /sepia: ".*bin\/pi" could not be loaded/);
 	});
 
 	it("leaves the loader a load that fails of a file of no source of the package, and ends the process at one of a source", () => {
 		const at = store();
 		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
-		const other = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-")));
+		const other = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-other-")));
 		for (const foreign of [path.join(other, "not-there.ts"), path.join(at.root, "node_modules", "dep", "not-there.ts")]) {
 			const run = start(at, at.file("a.ts"), "ask", foreign);
 			assert.equal(run.status, 0, run.stderr);
@@ -309,7 +309,7 @@ describe("bin/pi-store, the launcher of a store,", () => {
 	it("knows a source of the package asked for through a link, where the kernel puts it", () => {
 		const at = store();
 		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: tableOf(at, "a.ts") }));
-		const link = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-"))), "the-store");
+		const link = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-other-"))), "the-store");
 		symlinkSync(at.root, link);
 		const run = start(at, at.file("a.ts"), "ask", path.join(link, "extensions", "not-there", "x.ts"));
 		assert.equal(run.status, 127, `${run.stdout}${run.stderr}`);
@@ -349,7 +349,7 @@ describe("bin/pi-store, the launcher of a store,", () => {
 		const at = store();
 		const table = tableOf(at, "a.ts");
 		writeFileSync(at.table, JSON.stringify({ format: 1, transforms: table }));
-		const other = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-other-")));
+		const other = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-other-")));
 		writeFileSync(path.join(other, "foreign.ts"), 'export default (): string => "foreign";\n');
 		const run = start(at, path.join(other, "foreign.ts"));
 		assert.equal(run.status, 0, run.stderr);
@@ -492,7 +492,7 @@ interface Planted {
  * ask for them, a source of the package among them, and a module outside the store does too.
  */
 function planted(): Planted {
-	const top = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-resolution-")));
+	const top = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-resolution-")));
 	const at = store(path.join(top, "store", "id", "pkg"));
 	const home = path.join(top, "home");
 	const named = (name: string) => ({ [`${name}/package.json`]: JSON.stringify({ name, main: "index.js" }), [`${name}/index.js`]: `module.exports = ${JSON.stringify(name)};\n` });
@@ -692,7 +692,7 @@ describe("writeTransforms, the step of the build that makes the table", () => {
 	});
 	/** A tree as the build has it: node, and the package under pkg. */
 	function tree(registers = "permissions"): { tree: string; at: Store } {
-		const made = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-tree-")));
+		const made = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-tree-")));
 		symlinkSync(process.execPath, path.join(made, "node"));
 		return { tree: made, at: store(path.join(made, "pkg"), registers) };
 	}

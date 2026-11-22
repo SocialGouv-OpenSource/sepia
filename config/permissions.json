@@ -13,7 +13,7 @@
     "bash(git push:*)",
     "bash(sudo:*)",
     "bash(*--permission-mode*)",
-    "bash(*PI_CLAW_PERMISSION_MODE*)",
+    "bash(*SEPIA_PERMISSION_MODE*)",
     "bash(*--dangerously-skip-permissions*)"
   ],
   "deny": [

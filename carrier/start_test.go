@@ -14,7 +14,7 @@ import (
 
 func TestAStartExtractsVerifiesAndHoldsItsStore(t *testing.T) {
 	m, raw := smallManifest(t)
-	data := filepath.Join(t.TempDir(), "pi-claw")
+	data := filepath.Join(t.TempDir(), "sepia")
 	store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), "pi")
 	if err != nil {
 		t.Fatal(err)
@@ -60,15 +60,15 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 			if err := os.WriteFile(file, nil, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			return filepath.Join(file, "pi-claw")
+			return filepath.Join(file, "sepia")
 		}},
 		{"the data root may not be entered", func(t *testing.T) string {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			locked(t, data, 0o600)
 			return data
 		}},
 		{"the folder of stores may not be entered", func(t *testing.T) string {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			locked(t, storesDir(data), 0o600)
 			return data
 		}},
@@ -83,7 +83,7 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 		})
 	}
 	t.Run("the store may not be looked at, for `self path`", func(t *testing.T) {
-		data := filepath.Join(t.TempDir(), "pi-claw")
+		data := filepath.Join(t.TempDir(), "sepia")
 		stores := storesFolderOf(t, data)
 		if state, err := extractedOrNot(data, storeDir(data, m.id)); err != nil || state != "not extracted yet" {
 			t.Fatalf("a store not there yet is said as %q, %v", state, err)
@@ -94,7 +94,7 @@ func TestAnUnreachableDataRootIsNoTamperedStore(t *testing.T) {
 		}
 	})
 	t.Run("the store may not be looked at", func(t *testing.T) {
-		data := filepath.Join(t.TempDir(), "pi-claw")
+		data := filepath.Join(t.TempDir(), "sepia")
 		stores := storesDir(data)
 		storeOf(t, storesFolderOf(t, data), m.id)
 		root := rootOf(t, stores)

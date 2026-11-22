@@ -623,7 +623,7 @@ function startTree(tree, scratch, timeout) {
 	writeFileSync(script, JSON.stringify({ lead: [] }));
 	const run = spawnSync(path.join(tree, "node"), [path.join(pkg, "bin", "pi-store"), "-e", pkg, "-e", provider, "--model", "fake/main", "--mode", "rpc", "--no-session", "--no-mcp"], {
 		cwd: scratch,
-		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8", XDG_DATA_HOME: scratch, PI_CLAW_FAKE_SCRIPT: script, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
+		env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: scratch, TMPDIR: scratch, LANG: "C.UTF-8", XDG_DATA_HOME: scratch, SEPIA_FAKE_SCRIPT: script, PI_CODING_AGENT_DIR: path.join(scratch, "agent"), PI_OFFLINE: "1", JITI_FS_CACHE: "0", NODE_DISABLE_COMPILE_CACHE: "1" },
 		input: `${JSON.stringify({ id: "payload", type: "get_commands" })}\n`,
 		encoding: "utf8",
 		timeout,
@@ -707,7 +707,7 @@ export function checkGui(tree, scratch, timeout = 120_000) {
  */
 export function writeTransforms(tree, { timeout = 120_000 } = {}) {
 	const table = path.join(tree, TRANSFORMS);
-	const scratch = mkdtempSync(path.join(os.tmpdir(), "pi-claw-transforms-"));
+	const scratch = mkdtempSync(path.join(os.tmpdir(), "sepia-transforms-"));
 	let written = false;
 	try {
 		checkGui(tree, scratch, timeout);

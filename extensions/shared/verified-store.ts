@@ -139,7 +139,7 @@ interface Held {
 	answered: WeakSet<object>;
 }
 
-const HELD = Symbol.for("pi-claw: the store of this process, as its start verified it");
+const HELD = Symbol.for("sepia: the store of this process, as its start verified it");
 
 function realOrSelf(target: string): string {
 	try {
@@ -165,7 +165,7 @@ export interface StoreHold {
 }
 
 function end(reason: string): never {
-	process.stderr.write(`pi-claw: ${reason}\n`);
+	process.stderr.write(`sepia: ${reason}\n`);
 	process.exit(STORE_CHANGED_STATUS);
 }
 
@@ -187,7 +187,7 @@ export function holdToTheVerifiedStore(packageRoot: string = PACKAGE_ROOT): Stor
 	const endIfChanged = (moment: string): void => {
 		const changed = change();
 		if (changed !== undefined) {
-			end(`the store this process runs from is no longer what it verified when it started: ${changed}. ${moment} would read it again, so the process ends here rather than run a session without the checks it was started with. \`pi-claw self verify\` says what changed in the store.`);
+			end(`the store this process runs from is no longer what it verified when it started: ${changed}. ${moment} would read it again, so the process ends here rather than run a session without the checks it was started with. \`sepia self verify\` says what changed in the store.`);
 		}
 	};
 	return {

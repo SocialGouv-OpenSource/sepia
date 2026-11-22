@@ -203,7 +203,7 @@ describe("agent definitions that restrict the agent and cannot be read", () => {
 	});
 
 	it("reports a file that cannot be parsed and still loads the others", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-agents-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-agents-"));
 		const previous = process.env.PI_CODING_AGENT_DIR;
 		process.env.PI_CODING_AGENT_DIR = path.join(root, "nowhere");
 		try {

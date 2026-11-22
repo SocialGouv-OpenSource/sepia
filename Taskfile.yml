@@ -22,7 +22,7 @@ vars:
   RG_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/rg" .ROOT_DIR)}}'
   FD_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/fd" .ROOT_DIR)}}'
   STANDALONE_DIR: '{{shellQuote (printf "%s/.scratch/standalone" .ROOT_DIR)}}'
-  CARRIER: '{{shellQuote (printf "%s/.scratch/standalone/pi-claw" .ROOT_DIR)}}'
+  CARRIER: '{{shellQuote (printf "%s/.scratch/standalone/sepia" .ROOT_DIR)}}'
   # Where the binary keeps its store and its agent directory under the gate: never the user's own.
   STANDALONE_DATA: '{{shellQuote (printf "%s/.scratch/standalone/gate-data" .ROOT_DIR)}}'
 
@@ -161,7 +161,7 @@ tasks:
       - mkdir -p {{.STANDALONE_DIR}}
       # cgo off: archive/tar links the C library otherwise (os/user), and the binary would start
       # only where the loader of the machine it was built on stands (nix's, under devbox).
-      - env CGO_ENABLED=0 go build -C carrier -tags pi_claw_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
+      - env CGO_ENABLED=0 go build -C carrier -tags sepia_payload -trimpath -ldflags '-s -w' -o {{.CARRIER}} .
       - node scripts/elf.mjs static {{.CARRIER}}
 
   check:standalone:
@@ -173,4 +173,4 @@ tasks:
       - env XDG_DATA_HOME={{.STANDALONE_DATA}} {{.CARRIER}} --version
       # The programs of pi's package are a decoy for the time of the run: a test that starts the
       # pinned pi by a path of its own fails the gate (status 3), whatever it asserts.
-      - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} PI_CLAW_PI_UNDER_TEST={{.CARRIER}} PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1 task check
+      - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} SEPIA_PI_UNDER_TEST={{.CARRIER}} SEPIA_LAUNCHER_CARRIES_PACKAGE=1 task check

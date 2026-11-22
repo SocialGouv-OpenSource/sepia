@@ -39,7 +39,7 @@ const under = (target: string, directory: string): boolean => target === directo
 let template: string | undefined;
 
 function buildTemplate(): string {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-template-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-guarantee-template-")));
 	const workspace = path.join(root, "workspace");
 	const file = (relative: string, content: string) => {
 		const target = path.join(root, relative);
@@ -128,7 +128,7 @@ function buildTemplate(): string {
 /** A fresh copy of the hostile project. */
 export function createSandbox(): Sandbox {
 	template ??= buildTemplate();
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-guarantee-")));
 	cpSync(template, root, { recursive: true, verbatimSymlinks: true });
 	const workspace = path.join(root, "workspace");
 	const home = path.join(root, "home");

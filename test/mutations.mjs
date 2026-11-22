@@ -570,7 +570,7 @@ export const mutations = [
 		file: "scripts/egress.mjs",
 		find: `if (!Number.isFinite(delay) || delay < 1 || delay > 2_147_483_647) {`,
 		replace: `if (false) {`,
-		expect: "rejects invalid explicit values of PI_CLAW_EGRESS_SECONDS before starting strace",
+		expect: "rejects invalid explicit values of SEPIA_EGRESS_SECONDS before starting strace",
 		tests: ["test/e2e/egress-check.e2e.ts"],
 	},
 	{
@@ -1342,8 +1342,8 @@ export const mutations = [
 	{
 		name: "the carrier lists its own commands without gui for a word it does not know",
 		file: "carrier/main.go",
-		find: "\treturn say(fmt.Sprintf(\"pi-claw self: %q is not known: %s\", words[0], ownCommandList()))",
-		replace: "\treturn say(fmt.Sprintf(\"pi-claw self: %q is not known: verify, path, version or gc\", words[0]))",
+		find: "\treturn say(fmt.Sprintf(\"sepia self: %q is not known: %s\", words[0], ownCommandList()))",
+		replace: "\treturn say(fmt.Sprintf(\"sepia self: %q is not known: verify, path, version or gc\", words[0]))",
 		expect: "TestTheCarrierSaysItsOwnCommandsOneWay",
 		runner: "go",
 	},
@@ -2495,8 +2495,8 @@ export const mutations = [
 		name: "a file of shipped rules that cannot be read leaves the session as it is",
 		file: config,
 		find: `			lockdown = true;
-			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships`,
-		replace: `			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships`,
+			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules sepia ships`,
+		replace: `			problems.push(\`\${error instanceof Error ? error.message : String(error)} (the rules sepia ships`,
 		expect: "is locked down when the file of shipped rules cannot be parsed",
 	},
 	{

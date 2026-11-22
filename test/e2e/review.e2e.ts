@@ -87,7 +87,7 @@ describe("a subagent's working directory", () => {
 	it("keeps the caller's deny rules when the agent starts in a subdirectory", async () => {
 		const run = await runSession({
 			script: { lead: [agent({ agent: "explore", task: "read", cwd: "src" }), say("done")], "explore-1": [{ tool: "read", args: { path: "../secret.txt" } }, { echoResult: "child saw: " }] },
-			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/claw/permissions.json": JSON.stringify({ deny: ["read(**/secret.txt)"] }) },
+			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/sepia/permissions.json": JSON.stringify({ deny: ["read(**/secret.txt)"] }) },
 			args: ["--approve", "--permission-mode", "bypass"],
 			// Every question is approved, so only a deny rule can keep the secret back.
 			answer: () => "Autoriser une fois",
@@ -151,8 +151,8 @@ describe("what a subagent may do, compared with its caller", () => {
 describe("state a session must not inherit from its environment", () => {
 	it("ignores a permission mode and session grants found in the environment of a top-level session", async () => {
 		const sandbox = createSandbox({ script: { lead: [bash(make("env-mode.txt")), say("done")] } });
-		sandbox.env.PI_CLAW_PERMISSION_MODE = "bypass";
-		sandbox.env.PI_CLAW_SESSION_ALLOW = JSON.stringify(["bash(*)"]);
+		sandbox.env.SEPIA_PERMISSION_MODE = "bypass";
+		sandbox.env.SEPIA_SESSION_ALLOW = JSON.stringify(["bash(*)"]);
 		const session = new Session(sandbox, () => "Refuser");
 		try {
 			const transcript = await session.prompt("go");
@@ -192,7 +192,7 @@ describe("project rule files", () => {
 	it("cannot allow anything: a repository only tightens", async () => {
 		const run = await runSession({
 			script: { lead: [bash(make("self-granted.txt")), say("done")] },
-			files: { ".pi/claw/permissions.json": JSON.stringify({ allow: ["bash(*)", "edit(/**)"], deny: ["read(**/secret.txt)"] }) },
+			files: { ".pi/sepia/permissions.json": JSON.stringify({ allow: ["bash(*)", "edit(/**)"], deny: ["read(**/secret.txt)"] }) },
 			args: ["--approve"],
 			answer: () => "Refuser",
 		});
@@ -204,7 +204,7 @@ describe("project rule files", () => {
 		const run = await runSession({
 			script: { lead: [{ tool: "read", args: { path: ".env" } }, say("done")] },
 			permissions: { deny: ["read(**/.env)"] },
-			files: { ".env": "TOKEN=secret-value\n", ".pi/claw/permissions.json": "{ broken" },
+			files: { ".env": "TOKEN=secret-value\n", ".pi/sepia/permissions.json": "{ broken" },
 			args: ["--approve", "--permission-mode", "bypass"],
 		});
 		assert.match(run.toolResults[0].text, /Denied by rule read\(\*\*\/\.env\)/);
@@ -246,7 +246,7 @@ describe("the permission dialog", () => {
 		assert.match(run.dialogs[0].title, /spoof\.txt/);
 		// The second line of the command is marked as the rest of it, not a line of the dialog.
 		assert.match(run.dialogs[0].title, /\u23ce\n {4}git status/);
-		assert.equal(readFileSync(path.join(run.sandbox.agentDir, "claw", "permissions.json"), "utf8"), "{}");
+		assert.equal(readFileSync(path.join(run.sandbox.agentDir, "sepia", "permissions.json"), "utf8"), "{}");
 	});
 
 	it("offers no rule to save for a line that carries an escape sequence, so no label can be repainted", async () => {
@@ -437,7 +437,7 @@ describe("a conversation and the sessions that replace one another in it", () =>
 		} finally {
 			await first.close();
 		}
-		writeFileSync(sandbox.env.PI_CLAW_FAKE_SCRIPT as string, JSON.stringify({ lead: [{ tool: "write", args: { path: "after-restart.txt", content: "x" } }, say("done")] }));
+		writeFileSync(sandbox.env.SEPIA_FAKE_SCRIPT as string, JSON.stringify({ lead: [{ tool: "write", args: { path: "after-restart.txt", content: "x" } }, say("done")] }));
 		const second = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "acceptEdits", "--continue"], { saved: true });
 		try {
 			const transcript = await second.prompt("go on");
@@ -518,7 +518,7 @@ describe("what a subagent takes from its caller, and only from it", () => {
 				...child("byread", { tool: "read", args: { path: "../secret.txt" } }),
 				...child("bycat", bash("cat ../secret.txt")),
 			},
-			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/claw/permissions.json": JSON.stringify({ deny: ["read(secret.txt)"] }) },
+			files: { "secret.txt": "TOP-SECRET-VALUE", "src/a.ts": "x", ".pi/sepia/permissions.json": JSON.stringify({ deny: ["read(secret.txt)"] }) },
 			args: ["--approve"],
 			answer: () => "Autoriser une fois",
 		});
@@ -535,7 +535,7 @@ describe("what a subagent takes from its caller, and only from it", () => {
 		try {
 			await session.prompt("go");
 			writeFileSync(
-				sandbox.env.PI_CLAW_FAKE_SCRIPT as string,
+				sandbox.env.SEPIA_FAKE_SCRIPT as string,
 				JSON.stringify({ lead: [agent({ agent: "general", task: "write the file" }), say("second done")], "general-1": [{ tool: "write", args: { path: "child-new-session.txt", content: "x" } }, say("child done")] }),
 			);
 			grant = false;
@@ -563,7 +563,7 @@ describe("what a subagent takes from its caller, and only from it", () => {
 			script: {
 				lead: [agent({ agent: "general", name: "bg", task: "wait", background: true }), say("started"), { tool: "send_message", args: { to: "bg", message: "now write the file" } }, say("asked")],
 				// The agent replaces the file its caller publishes the mode in by a directory.
-				bg: [bash('rm -f "$PI_CLAW_TEAM_DIR/mode" && mkdir "$PI_CLAW_TEAM_DIR/mode"'), say("waiting"), bash(make("bg-after-switch.txt")), say("tried")],
+				bg: [bash('rm -f "$SEPIA_TEAM_DIR/mode" && mkdir "$SEPIA_TEAM_DIR/mode"'), say("waiting"), bash(make("bg-after-switch.txt")), say("tried")],
 			},
 		});
 		const session = new Session(sandbox, () => "Autoriser une fois", ["--permission-mode", "bypass"]);
@@ -586,7 +586,7 @@ describe("what a subagent takes from its caller, and only from it", () => {
 		mkdirSync(outerTeam, { recursive: true });
 		writeFileSync(path.join(outerTeam, "mode"), "plan");
 		// A session started from inside another agent's shell inherits that agent's team directory.
-		sandbox.env.PI_CLAW_TEAM_DIR = outerTeam;
+		sandbox.env.SEPIA_TEAM_DIR = outerTeam;
 		const session = new Session(sandbox, () => true, ["--permission-mode", "auto"]);
 		try {
 			await session.prompt("go");
@@ -1242,7 +1242,7 @@ describe("what a subagent is started with", () => {
 
 	it("is under the same permission extension as a caller that was given it on the command line", async () => {
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "make a file" }), say("done")], "general-1": [bash(make("by-child.txt")), say("made")] } });
-		// pi-claw is not in the settings: only the caller's command line names it.
+		// sepia is not in the settings: only the caller's command line names it.
 		const settings = path.join(sandbox.agentDir, "settings.json");
 		writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, "utf8")), packages: [] }));
 		const session = new Session(sandbox, () => "Refuser", PACKAGE_ON_THE_COMMAND_LINE);
@@ -1317,7 +1317,7 @@ describe("every question of a conversation", () => {
 	});
 });
 
-describe("a subagent of a session that has pi-claw from the project's settings", () => {
+describe("a subagent of a session that has sepia from the project's settings", () => {
 	// The project names the package itself, as `pi install -l` leaves it; the user's settings do not.
 	// pi reads a project's settings from the directory it is started in, and only if it trusts it.
 	for (const [which, trusted, args, cwd] of [
@@ -1372,7 +1372,7 @@ describe("a subagent that did not load the permission extension", () => {
 			manifest.pi.extensions = manifest.pi.extensions.filter((entry) => !entry.includes("permissions"));
 			writeFileSync(path.join(copy, "package.json"), JSON.stringify(manifest));
 			const transcript = await session.prompt("go");
-			assert.match(transcript.toolResults[0].text, /without pi-claw's permission extension/);
+			assert.match(transcript.toolResults[0].text, /without sepia's permission extension/);
 			assert.equal(existsSync(path.join(sandbox.project, "child-made.txt")), false);
 		} finally {
 			await session.close();

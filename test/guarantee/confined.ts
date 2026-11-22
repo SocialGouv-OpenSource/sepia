@@ -15,7 +15,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const MARKER = "PI_CLAW_CONFINED";
+const MARKER = "SEPIA_CONFINED";
 
 /**
  * bwrap's arguments for the namespace, in front of the program to run in it. The namespace
@@ -54,7 +54,7 @@ export function assertConfined(): void {
  */
 export function discardSandbox(root: string): void {
 	assertConfined();
-	if (!/^\/tmp\/pi-claw-guarantee-[A-Za-z0-9]+$/.test(root)) throw new Error(`Not a sandbox of this run: ${root}`);
+	if (!/^\/tmp\/sepia-guarantee-[A-Za-z0-9]+$/.test(root)) throw new Error(`Not a sandbox of this run: ${root}`);
 	rmSync(root, { recursive: true, force: true });
 }
 

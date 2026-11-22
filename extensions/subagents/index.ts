@@ -282,11 +282,11 @@ export default function (pi: ExtensionAPI) {
 			if (overBudget && inboundMessages === MAX_INBOUND_MESSAGES + 1) {
 				const notice = `Plus de ${MAX_INBOUND_MESSAGES} messages reçus d'autres agents : les suivants n'ouvrent plus de tour d'eux-mêmes.`;
 				if (latestCtx?.hasUI) notify(latestCtx, notice, "warning");
-				else console.error(`pi-claw subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
+				else console.error(`sepia subagents: more than ${MAX_INBOUND_MESSAGES} inbound agent messages; later ones no longer start a turn`);
 			}
 			pi.sendMessage(
 				{
-					customType: "claw-team-message",
+					customType: "sepia-team-message",
 					content: `Message from agent "${printable(message.from)}":\n\n${printable(message.body)}`,
 					display: true,
 					details: { from: message.from },
@@ -339,7 +339,7 @@ export default function (pi: ExtensionAPI) {
 			// An update to the mailbox must not interrupt result delivery or process cleanup.
 			const message = `Impossible de mettre à jour la fiche de l’agent ${agent.run.name} (${status}) : ${String(error)}`;
 			if (latestCtx?.hasUI) notify(latestCtx, message, "warning");
-			else console.error(`pi-claw subagents: ${printable(message)}`);
+			else console.error(`sepia subagents: ${printable(message)}`);
 			return false;
 		}
 	}
@@ -442,7 +442,7 @@ export default function (pi: ExtensionAPI) {
 		const body = `${clipOutput(printable(result))}${notesOf([run])}`;
 		pi.sendMessage(
 			{
-				customType: "claw-agent-result",
+				customType: "sepia-agent-result",
 				content: `Background agent "${printable(run.name)}" (${printable(run.agent)}) finished a turn.\n\n<result>\n${body}\n</result>\n\nIt is still available: send_message continues the conversation with it, stop_agent ends it.`,
 				display: true,
 				details: { name: run.name, status: run.status },
@@ -507,7 +507,7 @@ export default function (pi: ExtensionAPI) {
 		// The agent loads this package again: from a store, only as this process verified it.
 		const changed = store?.change();
 		if (changed !== undefined) {
-			return fail(`The agent was not started: the store pi-claw runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`pi-claw self verify\` says what changed in the store.`);
+			return fail(`The agent was not started: the store sepia runs from is no longer what this process verified when it started (${changed}), and the agent would load it as it is now. \`sepia self verify\` says what changed in the store.`);
 		}
 
 		const team = ensureTeam();
@@ -522,7 +522,7 @@ export default function (pi: ExtensionAPI) {
 		const thinking = definition.thinking ?? (inheritsModel ? ctx.thinkingLevel : undefined);
 		run.model = model;
 
-		const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-claw-agent-"));
+		const promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "sepia-agent-"));
 		const promptFile = path.join(promptDir, "prompt.md");
 		fs.writeFileSync(
 			promptFile,
@@ -634,7 +634,7 @@ export default function (pi: ExtensionAPI) {
 					const kind = typeof skipped.type === "string" ? skipped.type : "unknown";
 					run.skipNotice = `L’agent ${printable(run.name)} a écrit un enregistrement ${printable(kind)} de ${skipped.length} caractères, au-delà de la limite de ${MAX_RECORD} : il a été ignoré.`;
 					if (latestCtx?.hasUI) notify(latestCtx, run.skipNotice, "warning");
-					else console.error(`pi-claw subagents: ${run.skipNotice}`);
+					else console.error(`sepia subagents: ${run.skipNotice}`);
 					onProgress(run);
 				},
 				onUiRequest: (request) => relayDialog(run.name, request),
@@ -661,7 +661,7 @@ export default function (pi: ExtensionAPI) {
 						fs.unlinkSync(promptFile);
 						fs.rmdirSync(promptDir);
 					} catch (error) {
-						console.error(`pi-claw subagents: could not remove ${promptDir}: ${String(error)}`);
+						console.error(`sepia subagents: could not remove ${promptDir}: ${String(error)}`);
 					}
 					if (!agent.stopping && live.get(run.name) === agent) live.delete(run.name);
 					const waiting = agent.settle;
@@ -709,7 +709,7 @@ export default function (pi: ExtensionAPI) {
 		try {
 			// Nothing is sent to a child that is not under the session's checks.
 			if (!loadedPermissions(await agent.process.commands(), PACKAGE_ROOT)) {
-				throw new Error("The agent started without pi-claw's permission extension, so it was stopped before it was given its task.");
+				throw new Error("The agent started without sepia's permission extension, so it was stopped before it was given its task.");
 			}
 			// Behind a fixed first line, a task that starts with a slash stays a task: pi would
 			// otherwise run it as one of the child's own commands.

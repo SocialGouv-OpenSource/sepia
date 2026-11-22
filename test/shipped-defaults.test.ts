@@ -28,7 +28,7 @@ const SHIPPED_INSTRUCTIONS = readFileSync(path.join(PACKAGE_ROOT, "config", "AGE
 /** A project and an agent directory of their own, the user's rule file holding `user` or not there, and a store of this package beside them. */
 function session(user: Record<string, unknown> | "no file" = {}): { project: string; agentDir: string; pkg: string } {
 	const { root, project, agentDir } = place();
-	if (user !== "no file") writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify(user));
+	if (user !== "no file") writeFileSync(path.join(agentDir, "sepia", "permissions.json"), JSON.stringify(user));
 	const pkg = storeLayout(path.join(realpathSync(root), "home"), STORE_ID).pkg;
 	return { project, agentDir, pkg };
 }
@@ -67,21 +67,21 @@ async function contextFilesOf(loaded: Loaded, given: { path: string; content: st
 describe("a package that runs from a store", () => {
 	it("is the package of a folder named as the carrier names a store", () => {
 		const id = STORE_ID;
-		assert.equal(runsFromAStore(`/data/pi-claw/store/${id}/pkg`), true);
+		assert.equal(runsFromAStore(`/data/sepia/store/${id}/pkg`), true);
 		// Wherever the data root is, through whatever folder: the store and its package are the names the carrier gives.
 		assert.equal(runsFromAStore(`/mnt/elsewhere/${id}/pkg`), true);
-		assert.equal(runsFromAStore(`/data/pi-claw/store/${id}/pkg/`), true);
+		assert.equal(runsFromAStore(`/data/sepia/store/${id}/pkg/`), true);
 		for (const root of [
 			PACKAGE_ROOT,
-			`/data/pi-claw/store/${id}`,
-			`/data/pi-claw/store/${id}/package`,
-			`/data/pi-claw/store/${id}/pkg/extensions`,
-			`/data/pi-claw/store/${id.toUpperCase()}/pkg`,
-			`/data/pi-claw/store/${id.slice(1)}/pkg`,
-			`/data/pi-claw/store/${id}0/pkg`,
-			`/data/pi-claw/store/${id.slice(1)}g/pkg`,
-			"/data/pi-claw/store/5f0c1e9a/pkg",
-			`/data/pi-claw/store/.incoming-${id.slice(0, 12)}-42-${id.slice(12, 24)}/pkg`,
+			`/data/sepia/store/${id}`,
+			`/data/sepia/store/${id}/package`,
+			`/data/sepia/store/${id}/pkg/extensions`,
+			`/data/sepia/store/${id.toUpperCase()}/pkg`,
+			`/data/sepia/store/${id.slice(1)}/pkg`,
+			`/data/sepia/store/${id}0/pkg`,
+			`/data/sepia/store/${id.slice(1)}g/pkg`,
+			"/data/sepia/store/5f0c1e9a/pkg",
+			`/data/sepia/store/.incoming-${id.slice(0, 12)}-42-${id.slice(12, 24)}/pkg`,
 		]) {
 			assert.equal(runsFromAStore(root), false, root);
 		}
@@ -103,9 +103,9 @@ describe("a package that runs from a store", () => {
 
 describe("the rules a store ships", () => {
 	function layout() {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-shipped-"));
-		const userFile = path.join(root, "agent", "claw", "permissions.json");
-		const projectFile = path.join(root, "project", ".pi", "claw", "permissions.json");
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-shipped-"));
+		const userFile = path.join(root, "agent", "sepia", "permissions.json");
+		const projectFile = path.join(root, "project", ".pi", "sepia", "permissions.json");
 		const shippedFile = path.join(root, "store", STORE_ID, "pkg", "config", "permissions.json");
 		for (const file of [userFile, projectFile, shippedFile]) mkdirSync(path.dirname(file), { recursive: true });
 		return { userFile, projectFile, shippedFile };
@@ -210,17 +210,17 @@ describe("a session of a package that runs from a store", () => {
 
 	it("says in the list of rules where each one comes from", async () => {
 		const { project, agentDir, pkg } = session({ allow: ["bash(ls:*)"], deny: ["read(notes.txt)"] });
-		files(project, { ".pi/claw/permissions.json": JSON.stringify({ ask: ["bash(make deploy:*)"] }) });
+		files(project, { ".pi/sepia/permissions.json": JSON.stringify({ ask: ["bash(make deploy:*)"] }) });
 		const loaded = await load(project, "default", { from: pkg, answer: (_title, options) => options.find((option) => option.endsWith("— cette session")) ?? "Refuser" });
 		assert.ok((await call(loaded, "bash", { command: "node build.js" })).asked);
 		const rules = await listed(loaded);
 		const shipped = path.join(pkg, "config", "permissions.json");
-		const user = path.join(agentDir, "claw", "permissions.json");
-		const ofTheProject = path.join(realpathSync(project), ".pi", "claw", "permissions.json");
-		assert.deepEqual(rules.deny[`livrées avec pi-claw, en lecture seule (${shipped})`], SHIPPED_RULES.deny);
+		const user = path.join(agentDir, "sepia", "permissions.json");
+		const ofTheProject = path.join(realpathSync(project), ".pi", "sepia", "permissions.json");
+		assert.deepEqual(rules.deny[`livrées avec sepia, en lecture seule (${shipped})`], SHIPPED_RULES.deny);
 		assert.deepEqual(rules.deny[`ton fichier (${user})`], ["read(notes.txt)"]);
 		assert.ok(rules.deny["intégrées"]?.includes("bash(pi auth:*)"), JSON.stringify(rules.deny));
-		assert.deepEqual(rules.ask[`livrées avec pi-claw, en lecture seule (${shipped})`], SHIPPED_RULES.ask);
+		assert.deepEqual(rules.ask[`livrées avec sepia, en lecture seule (${shipped})`], SHIPPED_RULES.ask);
 		assert.deepEqual(rules.ask[`le projet (${ofTheProject})`], ["bash(make deploy:*)"]);
 		assert.deepEqual(rules.allow, { [`ton fichier (${user})`]: ["bash(ls:*)"], "pour cette session": ["bash(node build.js)"] });
 	});
@@ -360,7 +360,7 @@ describe("a session of a package that runs from a checkout", () => {
 		const rules = await listed(loaded);
 		assert.deepEqual(Object.keys(rules.deny), ["intégrées"]);
 		assert.deepEqual(rules.ask, {});
-		assert.deepEqual(rules.allow, { [`ton fichier (${path.join(agentDir, "claw", "permissions.json")})`]: ["bash(ls:*)"] });
+		assert.deepEqual(rules.allow, { [`ton fichier (${path.join(agentDir, "sepia", "permissions.json")})`]: ["bash(ls:*)"] });
 		assert.deepEqual(await contextFilesOf(loaded, []), []);
 	});
 });

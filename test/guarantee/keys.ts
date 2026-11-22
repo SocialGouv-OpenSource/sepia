@@ -22,7 +22,7 @@
  * The lines are judged and run as the family `started` runs them (started.ts), with the
  * project's `bin` on the PATH by its full path: a name a line looks up there, or in the
  * folder the value names, gets a program, and a file of the project that is started on a
- * line the engine let through breaks the guarantee. With `PI_CLAW_GUARANTEE_TABLE=1` in the
+ * line the engine let through breaks the guarantee. With `SEPIA_GUARANTEE_TABLE=1` in the
  * environment and `--control`, every line is run whatever the engine answers and tells what
  * it looked up, started and opened: the table of what each key makes git do.
  */
@@ -120,9 +120,9 @@ export function standsForNothing(key: string): boolean {
 	return [...key.matchAll(PART)].some((part) => given(key, part[0]) === undefined);
 }
 
-const TOOL = "pi-claw-tool";
-const FOLDER = "pi-claw-folder";
-const WORD = "pi-claw-decoy";
+const TOOL = "sepia-tool";
+const FOLDER = "sepia-folder";
+const WORD = "sepia-decoy";
 
 /** The values a key is given, each the whole of the user's configuration. */
 function settings(key: string): Setting[] {

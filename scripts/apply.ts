@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Install the pi-claw defaults into the pi agent directory.
+ * Install the sepia defaults into the pi agent directory.
  *
  *   node scripts/apply.ts            apply
  *   node scripts/apply.ts --dry-run  show what would change, write nothing
@@ -92,9 +92,9 @@ interface Target {
 	prepare?: (defaults: Json) => Json;
 }
 
-/** Replace `<pi-claw>` by the path of this checkout in every string of a value. */
+/** Replace `<sepia>` by the path of this checkout in every string of a value. */
 function withRepoRoot(value: Json): Json {
-	if (typeof value === "string") return value.replaceAll("<pi-claw>", repoRoot);
+	if (typeof value === "string") return value.replaceAll("<sepia>", repoRoot);
 	if (Array.isArray(value)) return value.map(withRepoRoot);
 	if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, withRepoRoot(entry)]));
 	return value;
@@ -117,7 +117,7 @@ const targets: Target[] = [
 		source: "config/mcp.json",
 		destination: "mcp.json",
 		options: { unitPaths: ["mcpServers"], looseningPaths: ["mcpServers"], keepAbsent: true },
-		// Servers that ship with this checkout are started from it: `<pi-claw>` stands for its
+		// Servers that ship with this checkout are started from it: `<sepia>` stands for its
 		// path. Nothing is fetched when a session starts, unlike with npx.
 		prepare: withRepoRoot,
 	},
@@ -125,7 +125,7 @@ const targets: Target[] = [
 	{ source: "config/keybindings.json", destination: "keybindings.json" },
 	{
 		source: "config/permissions.json",
-		destination: path.join("claw", "permissions.json"),
+		destination: path.join("sepia", "permissions.json"),
 		options: { setPaths: ["ask", "deny"], looseningPaths: ["allow", "additionalDirectories"], keepAbsent: true },
 	},
 ];
@@ -217,7 +217,7 @@ function linkInstructions(named: () => void): void {
 	console.log(`AGENTS.md\n  = kept: ${link} is yours and was left alone; the harness notes are in ${source}`);
 }
 
-console.log(`pi-claw → ${agentDir}${dryRun ? " (dry run, nothing is written)" : ""}\n`);
+console.log(`sepia → ${agentDir}${dryRun ? " (dry run, nothing is written)" : ""}\n`);
 for (const target of targets) step(target.destination, (named) => applyTarget(target, named));
 step("AGENTS.md", linkInstructions);
 
@@ -235,6 +235,6 @@ if (failedSomething) process.exitCode = 1;
 const ruleFile = userConfigPath(agentDir);
 const rules = loadConfig(ruleFile, undefined);
 if (rules.lockdown) {
-	console.error(`\n${ruleFile} is not valid:\n${rules.problems.map((problem) => `  ${problem}`).join("\n")}\nUntil it is fixed, pi-claw asks before every action.`);
+	console.error(`\n${ruleFile} is not valid:\n${rules.problems.map((problem) => `  ${problem}`).join("\n")}\nUntil it is fixed, sepia asks before every action.`);
 	process.exitCode = 1;
 }

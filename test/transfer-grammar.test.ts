@@ -68,7 +68,7 @@ function listedByHelp(help: string): { option: string; kind: "flag" | "value" | 
 }
 
 describe("the options a cp, an mv and an ln are read with, held against the installed programs", () => {
-	const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-transfer-grammar-")));
+	const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-transfer-grammar-")));
 	const empty = path.join(scratch, "empty");
 	mkdirSync(empty);
 

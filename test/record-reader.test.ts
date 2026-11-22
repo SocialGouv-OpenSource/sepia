@@ -40,7 +40,7 @@ describe("RPC record reader", () => {
 	});
 
 	it("passes over an oversize random record and reads the next record", () => {
-		const huge = `{"type":"response","id":"claw-1","data":"${randomBytes(MAX_RECORD).toString("base64url")}"}`;
+		const huge = `{"type":"response","id":"sepia-1","data":"${randomBytes(MAX_RECORD).toString("base64url")}"}`;
 		const next = '{"type":"agent_settled"}';
 		const result = collect([Buffer.from(huge.slice(0, MAX_RECORD + 1)), Buffer.from(`${huge.slice(MAX_RECORD + 1)}\n${next}\n`)]);
 		assert.deepEqual(result.lines, [next]);

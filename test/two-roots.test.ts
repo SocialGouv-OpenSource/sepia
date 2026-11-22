@@ -82,11 +82,11 @@ async function session(roots: readonly string[], mode: string, project: string):
 }
 
 describe("this package loaded from two roots in one session", () => {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-two-roots-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-two-roots-")));
 	const project = path.join(root, "project");
 	mkdirSync(project, { recursive: true });
 	process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
-	mkdirSync(path.join(root, "agent", "claw"), { recursive: true });
+	mkdirSync(path.join(root, "agent", "sepia"), { recursive: true });
 	// A second copy of the package somewhere else, as a store beside a checkout is.
 	const other = storeLayout(path.join(root, "home")).pkg;
 
@@ -108,7 +108,7 @@ describe("this package loaded from two roots in one session", () => {
 			] as [string, Record<string, unknown>][]) {
 				const answer = await both.call(tool, input);
 				assert.equal(answer?.block, true, tool);
-				assert.match(answer?.reason ?? "", /pi-claw is loaded from 2 places in this session/);
+				assert.match(answer?.reason ?? "", /sepia is loaded from 2 places in this session/);
 				for (const place of roots) assert.ok(answer?.reason?.includes(place), `${answer?.reason} names ${place}`);
 			}
 			// The first copy asked ends the call: neither lets it through.
@@ -130,6 +130,6 @@ describe("this package loaded from two roots in one session", () => {
 	it("runs nothing when the same root is loaded twice", async () => {
 		const twice = await session([PACKAGE_ROOT, PACKAGE_ROOT], "bypass", project);
 		assert.equal((await twice.call("bash", { command: "ls" }))?.block, true);
-		assert.match(twice.shown.join("\n"), /pi-claw is loaded 2 times in this session/);
+		assert.match(twice.shown.join("\n"), /sepia is loaded 2 times in this session/);
 	});
 });

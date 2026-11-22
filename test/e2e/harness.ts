@@ -16,7 +16,7 @@ import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, piStart, REPO_ROOT } from "
 
 /** The scripted providers: an extension the sandbox loads, or a session is handed with `-e`. */
 export const FAKE_PROVIDER = path.join(REPO_ROOT, "test", "fixtures", "fake-provider.ts");
-const SETTLE_TIMEOUT_MS = Number(process.env.PI_CLAW_E2E_TIMEOUT_MS) || 60_000;
+const SETTLE_TIMEOUT_MS = Number(process.env.SEPIA_E2E_TIMEOUT_MS) || 60_000;
 
 export interface ScriptStep {
 	/** Answer with this prefix followed by the latest user-side text the model was given. */
@@ -36,7 +36,7 @@ export interface ScriptStep {
 export interface SandboxOptions {
 	/** Steps per agent name; "lead" is the session under test. A function receives the sandbox paths. */
 	script: Record<string, ScriptStep[]> | ((paths: { project: string; agentDir: string }) => Record<string, ScriptStep[]>);
-	/** Content of claw/permissions.json. */
+	/** Content of sepia/permissions.json. */
 	permissions?: Record<string, unknown>;
 	/** Files to create in the project, by relative path. */
 	files?: Record<string, string>;
@@ -60,10 +60,10 @@ export interface Sandbox {
 }
 
 export function createSandbox(options: SandboxOptions): Sandbox {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-e2e-"));
 	const agentDir = path.join(root, "agent");
 	const project = path.join(root, "project");
-	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 	mkdirSync(project, { recursive: true });
 	writeFileSync(
 		path.join(agentDir, "settings.json"),
@@ -76,7 +76,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 			enableInstallTelemetry: false,
 		}),
 	);
-	writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify(options.permissions ?? {}));
+	writeFileSync(path.join(agentDir, "sepia", "permissions.json"), JSON.stringify(options.permissions ?? {}));
 	const scriptFile = path.join(root, "script.json");
 	const script = typeof options.script === "function" ? options.script({ project, agentDir }) : options.script;
 	writeFileSync(scriptFile, JSON.stringify(script));
@@ -90,9 +90,9 @@ export function createSandbox(options: SandboxOptions): Sandbox {
 		writeFileSync(path.join(agentDir, "agents", name), content);
 	}
 	// The harness state of the surrounding session must not leak into the process under test.
-	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_CLAW_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };
+	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, SEPIA_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };
 	for (const name of Object.keys(env)) {
-		if (name.startsWith("PI_CLAW_") && name !== "PI_CLAW_FAKE_SCRIPT") delete env[name];
+		if (name.startsWith("SEPIA_") && name !== "SEPIA_FAKE_SCRIPT") delete env[name];
 	}
 	return { project, agentDir, env };
 }
@@ -106,7 +106,7 @@ export function createSandbox(options: SandboxOptions): Sandbox {
  * no program there.
  */
 export function pathBehindTheDecoy(...folders: string[]): string {
-	const decoy = process.env.PI_CLAW_BARE_PI_DECOY;
+	const decoy = process.env.SEPIA_BARE_PI_DECOY;
 	const given = process.env.PATH;
 	if (decoy === undefined || given === undefined) throw new Error("This run has no decoy for the name pi on a PATH: a run of the tests goes through scripts/scratch.mjs, which gives both");
 	return [decoy, ...folders, ...given.split(path.delimiter).filter((entry) => entry !== decoy)].join(path.delimiter);

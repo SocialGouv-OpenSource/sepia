@@ -226,7 +226,7 @@ func lockShared(fd int, store string, starts string) error {
 			err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 		}
 		if err == syscall.EWOULDBLOCK {
-			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `pi-claw self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; %s is not started", store, lockWaits, starts))
+			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `sepia self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; %s is not started", store, lockWaits, starts))
 		}
 	}
 	if err != nil {
@@ -237,13 +237,13 @@ func lockShared(fd int, store string, starts string) error {
 
 // waiting says that a start waits for the lock of its store.
 var waiting = func(store string) {
-	fmt.Fprintf(os.Stderr, "pi-claw: another process holds %s locked (`pi-claw self gc` does while it removes it): waiting for it, %s at most\n", store, lockWaits)
+	fmt.Fprintf(os.Stderr, "sepia: another process holds %s locked (`sepia self gc` does while it removes it): waiting for it, %s at most\n", store, lockWaits)
 }
 
 // wayOut says why the folder of a store cannot be locked, and how to get past it.
 func wayOut(store string, err error) string {
 	if errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
-		return fmt.Sprintf("%v. `chmod u+rx %s` gives the folder back the rights its lock takes, and `pi-claw self gc` then removes it", err, store)
+		return fmt.Sprintf("%v. `chmod u+rx %s` gives the folder back the rights its lock takes, and `sepia self gc` then removes it", err, store)
 	}
 	return fmt.Sprintf("%v. XDG_DATA_HOME can name a data root elsewhere", err)
 }

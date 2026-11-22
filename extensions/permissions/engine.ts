@@ -324,7 +324,7 @@ const AGENT_PACKAGE_FILE = /(?:^|\/)(pi-coding-agent|claude-code|gemini-cli|open
  * launcher of a checkout, the one of a store, and the GUI's server, which starts a pi for each
  * thread a page opens and answers that pi's questions for whoever holds the page's address.
  */
-export const THIS_PACKAGE = "pi-claw";
+export const THIS_PACKAGE = "sepia";
 export const LAUNCHERS_OF_THIS_PACKAGE: readonly string[] = ["bin/pi", "bin/pi-store", "gui/server.ts"];
 /** A manifest larger than this is not read: a folder that holds one is no checkout of this package. */
 const LARGEST_MANIFEST = 1 << 20;

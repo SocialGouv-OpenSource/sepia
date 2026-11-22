@@ -14,8 +14,8 @@ import { notify } from "./shared/dialogs.ts";
 import { isSubagent } from "./shared/env.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-const MESSAGE_TYPE = "claw-ultracode";
-const STATUS_KEY = "claw-ultracode";
+const MESSAGE_TYPE = "sepia-ultracode";
+const STATUS_KEY = "sepia-ultracode";
 const KEYWORD = /\bultracode\b/i;
 
 const PLAYBOOK = `Ultracode is on for this request: carry it out as an orchestrator of subagents rather than alone.

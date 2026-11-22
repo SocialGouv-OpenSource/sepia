@@ -2,7 +2,7 @@
  * Runs a command with a temporary directory of its own, and removes that directory when the
  * command ends. The tests make their folders under `TMPDIR` and leave them there: one run of
  * the unit suite leaves hundreds, a mutation pass one such run for each mutation. A run is
- * given a folder made for it under `<temporary directory>/pi-claw-scratch/`.
+ * given a folder made for it under `<temporary directory>/sepia-scratch/`.
  *
  * What is removed is what the folder that was made holds: the folder is held by a descriptor
  * once it is made (and must then be this user's, closed to others and empty), and each entry
@@ -30,12 +30,12 @@
  * started when the folder of the run is not what stands under its name, and the starts are read
  * by that name when the run ends, where one that cannot be read counts as a start.
  *
- * With `PI_CLAW_PI_UNDER_TEST` set, the tests and the scripts of a run start the launcher it
+ * With `SEPIA_PI_UNDER_TEST` set, the tests and the scripts of a run start the launcher it
  * names (test/pi-under-test.ts): the run says so once, on its error output. A run started
  * inside a run, which finds the decoy of the first in its environment, does not say it again.
  *
  * Usage: node scripts/scratch.mjs <command> [arguments...]
- * `PI_CLAW_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
+ * `SEPIA_SCRATCH_TIMEOUT_MS` ends a command that runs longer, with status 124.
  */
 import { spawn } from "node:child_process";
 import { chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
@@ -57,7 +57,7 @@ const made = new Map();
 
 /** The folder the runs are kept in: a real directory of this user's, or nothing is made in it. */
 function home() {
-	const folder = path.join(realpathSync(os.tmpdir()), "pi-claw-scratch");
+	const folder = path.join(realpathSync(os.tmpdir()), "sepia-scratch");
 	const known = homes.get(folder);
 	if (known !== undefined) return { folder, fd: known };
 	mkdirSync(folder, { recursive: true, mode: 0o700 });
@@ -189,7 +189,7 @@ export const STARTED_A_BARE_PI = 3;
 /**
  * The decoy for the name `pi`, in the folder of a run `makeScratch` made: the environment
  * that puts it first on the PATH, and the starts it wrote down so far, one a line.
- * `PI_CLAW_BARE_PI_DECOY` names its folder, for a test that asks what the PATH holds behind it.
+ * `SEPIA_BARE_PI_DECOY` names its folder, for a test that asks what the PATH holds behind it.
  * A file of starts that cannot be read is a start too: the run may not take away what tells of
  * it. `between` is called once the folder of the decoy is made and before it is opened: a
  * test plays there the process that puts something else in its place, or in it.
@@ -197,7 +197,7 @@ export const STARTED_A_BARE_PI = 3;
 export function decoyPi(scratch, between) {
 	const known = made.get(scratch);
 	if (known === undefined) throw new Error("Not a folder made for a run: no decoy is made for it");
-	const folder = path.join(scratch.folder, "pi-claw-bare-pi");
+	const folder = path.join(scratch.folder, "sepia-bare-pi");
 	const starts = path.join(folder, "starts");
 	// Made in the folder that is held, whatever stands under the name of the run by now, and
 	// made new: mkdir makes nothing where a name is taken, the folder is opened as the folder it
@@ -236,7 +236,7 @@ export function decoyPi(scratch, between) {
 	// An empty entry of a PATH is the working directory: none is made of a PATH that is not set.
 	const behind = scratch.env.PATH ? [scratch.env.PATH] : [];
 	return {
-		env: { ...scratch.env, PATH: [folder, ...behind].join(path.delimiter), PI_CLAW_BARE_PI_DECOY: folder },
+		env: { ...scratch.env, PATH: [folder, ...behind].join(path.delimiter), SEPIA_BARE_PI_DECOY: folder },
 		started: () => {
 			try {
 				return readFileSync(starts, "utf8").split("\n").filter(Boolean);
@@ -285,11 +285,11 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
 	const scratch = makeScratch();
 	const decoy = decoyPi(scratch);
 	// Said once: a run started inside a run finds the decoy of the first in its environment.
-	const launcher = process.env.PI_CLAW_PI_UNDER_TEST;
-	if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(`PI_CLAW_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}`);
+	const launcher = process.env.SEPIA_PI_UNDER_TEST;
+	if (launcher !== undefined && process.env.SEPIA_BARE_PI_DECOY === undefined) console.error(`SEPIA_PI_UNDER_TEST is set: the pi a test or a script of this run starts is the launcher ${JSON.stringify(launcher)}`);
 	// A group of its own: what the command starts and leaves running is ended with it.
 	child = spawn(command, args, { stdio: "inherit", env: decoy.env, detached: true });
-	const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);
+	const limit = Number(process.env.SEPIA_SCRATCH_TIMEOUT_MS ?? 0);
 	let timedOut = false;
 	const timer =
 		limit > 0

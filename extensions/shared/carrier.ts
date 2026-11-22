@@ -10,10 +10,10 @@
 import * as path from "node:path";
 
 /** The name the carrier is started by. */
-export const CARRIER_PROGRAM = "pi-claw";
+export const CARRIER_PROGRAM = "sepia";
 /** The carrier's own command: what follows it never reaches pi. */
 export const CARRIER_OWN_COMMAND = "self";
-/** The word after which nothing is the carrier's: `pi-claw -- auth status` hands pi `auth status`. */
+/** The word after which nothing is the carrier's: `sepia -- auth status` hands pi `auth status`. */
 const END_OF_ITS_OWN = "--";
 /**
  * The word that selects which pi the carrier starts. The carrier refuses the word alone, a
@@ -25,9 +25,9 @@ const SELECTS_A_PI = /^--pi(=|$)/;
 
 /**
  * What a command line of the carrier is, read through the carrier's own words: the words it
- * hands pi, or its own command with what follows. `pi-claw --pi=system auth status` and
- * `pi-claw --pi=system -- auth status` hand pi `auth status`; `pi-claw --pi=system self apply`
- * is the carrier's `self apply`, and `pi-claw -- self apply` hands pi `self apply`.
+ * hands pi, or its own command with what follows. `sepia --pi=system auth status` and
+ * `sepia --pi=system -- auth status` hand pi `auth status`; `sepia --pi=system self apply`
+ * is the carrier's `self apply`, and `sepia -- self apply` hands pi `self apply`.
  * `test/carrier-name.test.ts` holds this reading against carrier/grammar.go on every line of
  * up to four of its words.
  */

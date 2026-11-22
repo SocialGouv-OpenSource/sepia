@@ -3,7 +3,7 @@
  * of a pi is made of what `piStart` gives: the program, its arguments, and the same as a line
  * of a shell.
  *
- * The pi is the one this repository pins, through `bin/pi`. `PI_CLAW_PI_UNDER_TEST` names
+ * The pi is the one this repository pins, through `bin/pi`. `SEPIA_PI_UNDER_TEST` names
  * another launcher by an absolute path: the same suites then run through that one.
  *
  * That no test and no script starts a pi otherwise is held by the runs themselves: a run of
@@ -35,7 +35,7 @@ const REPO_PI = path.join(REPO_ROOT, "bin", "pi");
  * package of its store. A sandbox that listed the checkout as well would be two roots, which a
  * session refuses — so the gate of the standalone binary says so, and the sandbox lists none.
  */
-export const LAUNCHER_CARRIES_THE_PACKAGE = process.env.PI_CLAW_LAUNCHER_CARRIES_PACKAGE === "1";
+export const LAUNCHER_CARRIES_THE_PACKAGE = process.env.SEPIA_LAUNCHER_CARRIES_PACKAGE === "1";
 
 /**
  * Whether this run is one where the pi this checkout pins cannot be started: the gate of the
@@ -50,21 +50,21 @@ export const PINNED_PI_OUT_OF_REACH = process.env[OUT_OF_REACH] === "1";
  * run, is an error, never a reason to start the repository's own pi in its place.
  */
 export function piUnderTest(env: NodeJS.ProcessEnv = process.env): string {
-	const named = env.PI_CLAW_PI_UNDER_TEST;
+	const named = env.SEPIA_PI_UNDER_TEST;
 	if (named === undefined) return REPO_PI;
-	if (!path.isAbsolute(named)) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);
+	if (!path.isAbsolute(named)) throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);
 	const inPlace = "no pi is started in its place";
 	let found: Stats;
 	try {
 		found = statSync(named);
 	} catch (error) {
-		throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);
+		throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);
 	}
-	if (!found.isFile()) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which is no file: ${inPlace}`);
+	if (!found.isFile()) throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which is no file: ${inPlace}`);
 	try {
 		accessSync(named, constants.X_OK);
 	} catch {
-		throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);
+		throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);
 	}
 	return named;
 }

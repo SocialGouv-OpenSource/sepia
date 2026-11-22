@@ -14,7 +14,7 @@ import { showing } from "./shared/state.ts";
 import { printable } from "./shared/visible.ts";
 import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
-const WIDGET_KEY = "claw-todo";
+const WIDGET_KEY = "sepia-todo";
 
 const STATUSES = ["pending", "in_progress", "completed"] as const;
 type TodoStatus = (typeof STATUSES)[number];

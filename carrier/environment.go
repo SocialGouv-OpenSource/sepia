@@ -120,7 +120,7 @@ const pathWhenUnset = "/bin:/usr/bin"
 // environment is what pi starts with: `from` — the caller's environment — with the names
 // above taken out, and the ones the carrier decides put back once.
 //
-// pi is offline unless PI_CLAW_ONLINE is set, and the switch is here rather than in the
+// pi is offline unless SEPIA_ONLINE is set, and the switch is here rather than in the
 // package because pi asks for the model catalogs before it loads any package when it is
 // started over RPC. The agent directory is the binary's own, under its data root, unless the
 // caller named one.
@@ -136,7 +136,7 @@ func environment(data, store string, from []string) []string {
 	}
 	env = append(env, "PATH="+searchPath(store, seen))
 	env = append(env, "JITI_FS_CACHE=0", "NODE_DISABLE_COMPILE_CACHE=1")
-	if seen["PI_CLAW_ONLINE"] == "" {
+	if seen["SEPIA_ONLINE"] == "" {
 		env = append(env, "PI_OFFLINE=1")
 	} else if value, set := seen["PI_OFFLINE"]; set {
 		env = append(env, "PI_OFFLINE="+value)
@@ -191,7 +191,7 @@ func firstPairs(from []string) map[string]string {
 }
 
 // dataRoot is where the binary keeps its stores and its agent directory:
-// `${XDG_DATA_HOME:-$HOME/.local/share}/pi-claw`. A data root is an absolute path: a store is
+// `${XDG_DATA_HOME:-$HOME/.local/share}/sepia`. A data root is an absolute path: a store is
 // a place a session runs code from, and a relative one would be a place of the caller's
 // choosing.
 func dataRoot() (string, error) {
@@ -199,7 +199,7 @@ func dataRoot() (string, error) {
 		if !filepath.IsAbs(named) {
 			return "", errors.New("XDG_DATA_HOME is " + named + ", which is not an absolute path")
 		}
-		return filepath.Join(named, "pi-claw"), nil
+		return filepath.Join(named, "sepia"), nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -208,7 +208,7 @@ func dataRoot() (string, error) {
 	if !filepath.IsAbs(home) {
 		return "", errors.New("the home directory is " + home + ", which is not an absolute path")
 	}
-	return filepath.Join(home, ".local", "share", "pi-claw"), nil
+	return filepath.Join(home, ".local", "share", "sepia"), nil
 }
 
 func storesDir(data string) string       { return filepath.Join(data, "store") }

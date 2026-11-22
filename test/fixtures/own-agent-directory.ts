@@ -10,4 +10,4 @@ import { mkdtempSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-process.env.PI_CODING_AGENT_DIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-own-agent-"));
+process.env.PI_CODING_AGENT_DIR = mkdtempSync(path.join(os.tmpdir(), "sepia-own-agent-"));

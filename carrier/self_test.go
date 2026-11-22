@@ -39,7 +39,7 @@ func listed(t *testing.T, line string, after string) []string {
 }
 
 func TestTheCarrierSaysItsOwnCommandsOneWay(t *testing.T) {
-	told := listed(t, ownWords(t), "pi-claw self: ")
+	told := listed(t, ownWords(t), "sepia self: ")
 	if unknown := listed(t, ownWords(t, "GUI"), `"GUI" is not known: `); strings.Join(unknown, " ") != strings.Join(told, " ") {
 		t.Fatalf("a word the carrier does not know is answered with %q, where it lists %q", unknown, told)
 	}
@@ -75,7 +75,7 @@ func TestARefusalBeforeTheStartNamesWhatIsNotStarted(t *testing.T) {
 	}
 	for _, starts := range []string{"pi", gui} {
 		t.Run(starts+": a file under the name of the store", func(t *testing.T) {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			t.Cleanup(func() { writableAgain(data) })
 			if err := os.WriteFile(filepath.Join(storesFolderOf(t, data), m.id), nil, 0o600); err != nil {
 				t.Fatal(err)
@@ -84,7 +84,7 @@ func TestARefusalBeforeTheStartNamesWhatIsNotStarted(t *testing.T) {
 			names(t, err, 65, starts)
 		})
 		t.Run(starts+": a store that does not hold", func(t *testing.T) {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			t.Cleanup(func() { writableAgain(data) })
 			store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), starts)
 			if err != nil {
@@ -98,7 +98,7 @@ func TestARefusalBeforeTheStartNamesWhatIsNotStarted(t *testing.T) {
 			names(t, err, 65, starts)
 		})
 		t.Run(starts+": a store another process holds locked", func(t *testing.T) {
-			data := filepath.Join(t.TempDir(), "pi-claw")
+			data := filepath.Join(t.TempDir(), "sepia")
 			t.Cleanup(func() { writableAgain(data) })
 			store, hold, err := prepare(m, raw, archiveOpener(goodArchive()), data, time.Now(), starts)
 			if err != nil {

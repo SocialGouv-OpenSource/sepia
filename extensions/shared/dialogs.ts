@@ -1,5 +1,5 @@
 /**
- * The one place from which pi-claw puts a question to the user.
+ * The one place from which sepia puts a question to the user.
  *
  * pi's terminal interface puts a new dialog over the one that is open and gives it the
  * keyboard: a question that arrives meanwhile takes the answer meant for the other. So every

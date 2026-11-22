@@ -38,7 +38,7 @@ void (async () => {
 	// that way, and every request for a file of this package is written there, one line each, with
 	// the transform made without a file name, which is also what that run evaluates.
 	//
-	// The script of the process stays this file: pi-claw starts a subagent as node on that script,
+	// The script of the process stays this file: sepia starts a subagent as node on that script,
 	// which leads here again. Nothing is read from the environment. node takes this file for a
 	// CommonJS or for an ES module, as it does `bin/pi`: only what both have is used.
 	const { appendFileSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } = await import("node:fs");
@@ -48,7 +48,7 @@ void (async () => {
 	const { fileURLToPath, pathToFileURL } = await import("node:url");
 
 	const stop = (reason) => {
-		process.stderr.write(`pi-claw: ${reason}\n`);
+		process.stderr.write(`sepia: ${reason}\n`);
 		process.exit(127);
 	};
 	const shown = (file) => JSON.stringify(file);
@@ -77,7 +77,7 @@ void (async () => {
 		const refused = (specifier, parent, file, imported) => {
 			const reason = `${shown(parent)} asks for ${shown(specifier)}, which leads out of the store, to ${shown(file)}`;
 			if (own(parent)) {
-				process.stderr.write(`pi-claw: ${reason}: this package needs what its store does not hold.\n`);
+				process.stderr.write(`sepia: ${reason}: this package needs what its store does not hold.\n`);
 				process.exit(127);
 			}
 			return Object.assign(new Error(`Cannot find module ${shown(specifier)}: ${reason}, and a module of the store loads only what the store holds.`), { code: imported ? "ERR_MODULE_NOT_FOUND" : "MODULE_NOT_FOUND" });
@@ -244,7 +244,7 @@ void (async () => {
 	};
 	// What the code of a module of the store is handed in the place of jiti's own: the module's
 	// `require`, `jitiImport` and `jitiESMResolve`, held.
-	const HELD = "pi-claw: what a module of the store resolves";
+	const HELD = "sepia: what a module of the store resolves";
 	Object.defineProperty(globalThis, Symbol.for(HELD), {
 		value: (given) => {
 			const [exports, jitiOfModule, module, filename, dirname] = given;

@@ -3,7 +3,7 @@
 Start the standalone binary from the project directory:
 
 ```sh
-pi-claw self gui [--port N]
+sepia self gui [--port N]
 ```
 
 This command requires embedded pi. `--pi=system self gui` and
@@ -12,7 +12,7 @@ are accepted; omission and zero ask the OS to select one. A bare `gui` and
 `-- self gui` remain pi arguments. For checkout development, use Node 24:
 
 ```sh
-node /absolute/path/to/pi-claw/gui/server.ts [--port N]
+node /absolute/path/to/sepia/gui/server.ts [--port N]
 ```
 
 The default port is chosen by the OS. Open the printed `http://127.0.0.1:PORT/#CODE`
@@ -20,7 +20,7 @@ address. Its fragment is a one-time code, never part of an HTTP request. The bro
 the address it opens, fragment included, to its history and its session files, so the code
 opens one page only: the page takes it out of the tab's URL (`history.replaceState`), then
 trades it once at `POST /api/key` (exact Origin and Host, no key) for the server's key, which
-it keeps in memory and sends in `X-Pi-Claw-Key`. A spent code is refused (403). Each time a
+it keeps in memory and sends in `X-Sepia-Key`. A spent code is refused (403). Each time a
 code is spent, the server prints a new one-time address on its console: a reloaded page has
 lost its key and says so, and is opened again at that address, in the same tab (the page
 takes a code from a fragment change too) or another. There are no cookies or browser storage
@@ -72,7 +72,7 @@ path as `--launcher` and its own package as `--package-root`. These internal arg
 a required pair, and the root must identify the package containing the server. A server
 started directly from a store without them refuses to fall back to checkout execution.
 `env` is host configuration, never
-HTTP input; absent it, the server inherits its environment, removes inherited `PI_CLAW_*`
+HTTP input; absent it, the server inherits its environment, removes inherited `SEPIA_*`
 team state and forces `PI_OFFLINE=1` before starting pi.
 
 The carrier preserves the working directory and standard streams and uses its normal
@@ -135,7 +135,7 @@ task test
 
 The e2e suite uses the existing sandbox harness and scripted provider, an explicit child
 environment and a temporary home. `gui-browser.e2e.ts` drives the host's headless Chromium
-over the DevTools protocol (`PI_CLAW_BROWSER`, or the first of `google-chrome`,
+over the DevTools protocol (`SEPIA_BROWSER`, or the first of `google-chrome`,
 `google-chrome-stable`, `chromium`, `chromium-browser` on the PATH; none is a failure), with a
 profile, a home and a temporary folder of its own and no keyring. Its HTTP tests require loopback listeners and child pipes
 permitted by the execution environment; a denied syscall is a failure, never a skipped test. Through a launcher that carries the package (the standalone binary), the children use the

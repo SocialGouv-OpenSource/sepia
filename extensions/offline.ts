@@ -9,7 +9,7 @@
  * asks for the model catalogs before it loads any package: only `PI_OFFLINE=1` in that
  * program's environment, or the --offline option, prevents that.
  *
- * `PI_CLAW_ONLINE=1` leaves pi's own behaviour untouched. `scripts/egress.mjs` shows what pi
+ * `SEPIA_ONLINE=1` leaves pi's own behaviour untouched. `scripts/egress.mjs` shows what pi
  * tries to reach, with and without this.
  */
 
@@ -18,7 +18,7 @@ import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
 
 export default function (pi: ExtensionAPI): void {
 	holdSessionsToTheVerifiedStore(pi);
-	if (process.env.PI_CLAW_ONLINE) return;
+	if (process.env.SEPIA_ONLINE) return;
 	// pi takes any value of PI_OFFLINE for "offline", so one the user set is left as it is.
 	process.env.PI_OFFLINE ??= "1";
 }

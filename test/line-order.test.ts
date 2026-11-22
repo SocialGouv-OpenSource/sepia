@@ -30,7 +30,7 @@ function put(file: string, content = "x\n", runs = false): void {
 
 /** A project where no folder a shipped rule names stands yet: an archive of the line would make one. */
 function ordinaryProject(): EngineEnv {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-line-order-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-line-order-")));
 	const project = path.join(root, "project");
 	for (const name of ["Dockerfile", "README.md", "a.txt", "b.txt", "list.txt", "backup.tar", "src/app.ts", "src/util.ts"]) put(path.join(project, name));
 	mkdirSync(path.join(root, "home"));
@@ -39,7 +39,7 @@ function ordinaryProject(): EngineEnv {
 
 /** A project with a folder of the PATH at `later/bin`, and a folder `stash` that holds a program under a name of that folder. */
 function projectWithAFolderOfThePath(): EngineEnv {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-line-order-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-line-order-")));
 	const project = path.join(root, "project");
 	const machine = path.join(root, "machine");
 	put(path.join(project, "later/bin/npm"), "#!/bin/sh\n", true);
@@ -386,7 +386,7 @@ describe("a read behind what bash expands or performs before it, wherever that i
 	const SHOWN = "LINE_ORDER_FIXTURE=under-a-folder";
 	/** The bash the gate finds first, and the one a session starts. */
 	const SHELLS = ["bash", "/bin/bash"];
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-line-order-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-line-order-")));
 	put(path.join(root, "staged/made/.env/token"), `${SHOWN}\n`);
 	/**
 	 * Whether each bash prints the file an archive holds under a folder named as a shipped rule

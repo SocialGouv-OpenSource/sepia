@@ -1,4 +1,4 @@
-# pi-claw
+# sepia
 
 A pi package and its installer: makes [pi](https://pi.dev) behave like Claude Code. Permission
 modes with an auto classifier, subagents over RPC, agent-to-agent messaging, ultracode
@@ -21,7 +21,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `config/` | defaults merged into the agent directory by `task apply` |
 | `scripts/apply.ts` | the merge; `scripts/mutate.mjs` the mutation check; `scripts/tap-results.mjs` what a run of the tests says of them and what that makes of a mutant (a test marked todo or skipped is neither passed nor failed, a suite is no test, a file that did not load is a mutant that did not run); `test/mutation-runner.test.ts` the runner on a copy made of its scripts and of tests of its own |
 | `bin/pi` | pi as `package.json` pins it: a node script that finds the repository from its own real path, reads in the manifest of pi's npm package which program is `pi` (the manifest opened once, without waiting, checked and read by that descriptor; the program a file of pi's package by the path the kernel reaches, the package folder followed through its links too), and runs it in its own process; the script of that process stays `bin/pi`, so a subagent, started as node on that script, comes through it again; the `pi` of a devbox shell, where `devbox.json` puts `bin/` first on the PATH |
-| `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`piStart`: `bin/pi`, or the launcher `PI_CLAW_PI_UNDER_TEST` names), and `PACKAGE_ROOT`, the root the end-to-end tests hand this package to a pi from (an agent directory that `scripts/apply.ts` makes lists the checkout that script is in); `packageUnderTest(env)`, the root of the package the pi under test loads (the checkout for `bin/pi`, the store's `pkg` a launcher that carries the package names by `self path` for that environment's data root); `bin/pi` held to the pinned version and to how it starts pi; the sources and the tasks read for a pi started any other way, which is an early warning: the decoy of `scripts/scratch.mjs` is what holds it |
+| `test/pi-under-test.ts`, `test/pi-under-test.test.ts` | the one definition of the pi the tests and the scripts start (`piStart`: `bin/pi`, or the launcher `SEPIA_PI_UNDER_TEST` names), and `PACKAGE_ROOT`, the root the end-to-end tests hand this package to a pi from (an agent directory that `scripts/apply.ts` makes lists the checkout that script is in); `packageUnderTest(env)`, the root of the package the pi under test loads (the checkout for `bin/pi`, the store's `pkg` a launcher that carries the package names by `self path` for that environment's data root); `bin/pi` held to the pinned version and to how it starts pi; the sources and the tasks read for a pi started any other way, which is an early warning: the decoy of `scripts/scratch.mjs` is what holds it |
 | `docs/adr/` | the decision records |
 | `test/*.test.ts` | unit tests of pure logic |
 | `test/screen.test.ts`, `test/startup.test.ts` | every extension loaded with a pi that records: what a tool draws, a notification, the task list, fed text that acts on a terminal; a start of the permission checks that fails |
@@ -53,14 +53,14 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/everyday-lines.test.ts`, `test/fixtures/everyday-lines.ts` | the lines people and agents write every day, held to "allowed" in bypass with the rules a new installation has, but the ones a stated reason holds back; and, with the lines that name the programs of a project (`LINES_AROUND_PROGRAMS`), judged as before in acceptEdits, auto and plan in three layouts where the session's own programs lie in its workspace: this repository started from `bin/pi`, a session in the home directory, a relative entry at a monorepo root, but the lines each layout holds back, with what is said of them |
 | `extensions/shared/folder-entries.ts` | the one listing of a folder by the bytes of its names |
 | `test/web.test.ts`, `test/e2e/web.e2e.ts` | a page read in a time that grows as it does, a redirect held to the address asked; real pi against servers of the machine |
-| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `PI_CLAW_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
+| `scripts/scratch.mjs` | a temporary directory for each run of the tests, removed when it ends, and a decoy for the name `pi` first on the PATH of the run: a run in which `pi` was started by its name alone ends with status 3, its starts listed; the decoy is made through the descriptor that holds the folder of the run, and no command is started when another object stands under the name of the run; with `SEPIA_PI_UNDER_TEST` set, a run says once on its error output which launcher its tests start; every test task, the egress check and the mutation runner go through it |
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
 | `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold ending the process (127), every resolution a module of the store asks for held to the store (node's resolve hook, in every worker too, and jiti's own resolver), then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
 | `carrier/`, `scripts/elf.mjs`, `test/static-carrier.test.ts` | the carrier of the standalone binary (Go, standard library, built static: `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names a program interpreter); `hold.go` the folder of stores and the lock a start holds on its store, `defaults.go` the comfort files it creates when absent |
 | `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
 | `extensions/shared/verified-store.ts`, `test/verified-store.test.ts`, `test/fixtures/hold-a-store.ts`, `test/e2e/store-reload.e2e.ts` | the guarantee that a reload never runs on a store that changed: the package's entries kept at its first load, looked at again before a reload, `/new`, `/resume`, `/fork`, a later start and a subagent's start, a change ending the process (127); the built-in deny on writing into the folder of stores |
-| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/e2e/gui-browser.e2e.ts`, `test/e2e/browser.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone; the printed address carries a one-time code the page trades once (`/api/key`) for a key it keeps in memory and sends in a header, a new address printed each time one is spent; held in the host's headless Chromium (`PI_CLAW_BROWSER`; a missing browser is a failure); exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; a thread ends at the close of its child's output, never at its exit (or 1 s of idle output after it, `child-output.ts`), and no question is queued once its input has ended; `close()` answers the requests in flight 503; `checkGui` of the build refuses a module of the GUI's graph that resolves outside the tree; its sessions run through the binary too, the one of a child without this package skipped there |
-| `carrier/gui.go`, `gui/launch.ts`, `gui/shutdown.ts`, `test/gui-launch.test.ts`, `test/gui-lifecycle.test.ts`, `test/gui-exit.test.ts`, `test/gui-payload.test.ts`, `test/e2e/gui-standalone.e2e.ts`, `test/e2e/gui-standalone.ts` | step 5: `pi-claw self gui [--port N]` (embedded only, the system modes refused with 2) verifies and locks the store, keeps the lock across the exec of the store's Node on `gui/server.ts`, and each thread re-enters the carrier by its absolute path (`--pi=embedded --`), verifying and locking the store on its own; a carrier moved or replaced is seen by its identity at the next thread; SIGINT and SIGTERM end the threads, then the server, with 130 and 143; the carried sessions, skipped on a checkout |
+| `gui/`, `test/gui-*.test.ts`, `test/e2e/gui.e2e.ts`, `test/e2e/gui-browser.e2e.ts`, `test/e2e/browser.ts`, `test/mutations-gui.mjs` | the web UI of ADR decision C1: `node gui/server.ts [--port N]`, a server on 127.0.0.1 alone; the printed address carries a one-time code the page trades once (`/api/key`) for a key it keeps in memory and sends in a header, a new address printed each time one is spent; held in the host's headless Chromium (`SEPIA_BROWSER`; a missing browser is a failure); exact Host and Origin, a list of forwarded RPC commands (never `bash`), one `pi --mode rpc` child per thread used once it shows this package's `permissions` (the subagent runner's proof), dialogs queued and replayed, text spelled out by `printable()` of `extensions/shared/visible.ts` served to the page; a thread ends at the close of its child's output, never at its exit (or 1 s of idle output after it, `child-output.ts`), and no question is queued once its input has ended; `close()` answers the requests in flight 503; `checkGui` of the build refuses a module of the GUI's graph that resolves outside the tree; its sessions run through the binary too, the one of a child without this package skipped there |
+| `carrier/gui.go`, `gui/launch.ts`, `gui/shutdown.ts`, `test/gui-launch.test.ts`, `test/gui-lifecycle.test.ts`, `test/gui-exit.test.ts`, `test/gui-payload.test.ts`, `test/e2e/gui-standalone.e2e.ts`, `test/e2e/gui-standalone.ts` | step 5: `sepia self gui [--port N]` (embedded only, the system modes refused with 2) verifies and locks the store, keeps the lock across the exec of the store's Node on `gui/server.ts`, and each thread re-enters the carrier by its absolute path (`--pi=embedded --`), verifying and locking the store on its own; a carrier moved or replaced is seen by its identity at the next thread; SIGINT and SIGTERM end the threads, then the server, with 130 and 143; the carried sessions, skipped on a checkout |
 | `extensions/shared/record-reader.ts`, `test/record-reader.test.ts`, `test/runner-records.test.ts` | the one reader of pi's RPC records, for the subagent runner and the GUI: decoded across chunks, cut on LF alone, a record bounded by `MAX_RECORD` (4 Mi UTF-16 characters) and passed over with its head kept; the runner rejects the response waiting on one, answers a question cancelled, says what was lost after the clipped result and in the structured one (a skipped notification said not shown, a status line not said), passes over a kind it never reads (`agent_end`) without a word, and reads `agent_start`, from which a run is at work; a later turn of a background agent reports what that turn wrote alone; stderr kept as a tail of 2000 characters |
 | `extensions/shared/child-output.ts` | when the output of a child is over, for the GUI's threads and the subagent runner: at its close, or once it has stayed idle 1 s after the exit, each chunk restarting the wait (a process the child left may hold it open), the output read to its end |
 | `scripts/standalone-gate.mjs`, `test/standalone-gate.test.ts` | the gate of the standalone binary, run where the pi this checkout pins cannot be started: the programs of pi's package are a decoy for the time of the command, a start of one ends the gate with status 3 and is listed, and the library the tests import stays |
@@ -135,7 +135,7 @@ plan mode, auto mode where the classifier lets a routine line through and stops 
 file of the project asked for (five runs in a row), a subagent, `web_fetch`, a switch of
 model in the session, a navigation by the `browser` agent through Playwright with its
 questions relayed to the session;
-pi-claw run inside pi-gui (permission dialog, a mode per thread kept across reload and
+sepia run inside pi-gui (permission dialog, a mode per thread kept across reload and
 restart, a subagent); the TUI driven through tmux (mode cycling, subagent rendering; the
 permission dialog and its pages are tests of the suite since round 4); `pi mcp list`
 connecting Playwright; one search and one fetch through the web tools on the live network;
@@ -148,7 +148,7 @@ Not verified:
 - the classifier with another provider than OpenCode Go, and how often a real model's reply is no verdict over many calls: five runs of one scenario held;
 - `/login` itself and the model ids of the four other subscriptions: the sessions above took their credentials from the environment (`OPENCODE_API_KEY`), which pi reads for `opencode-go`;
 - typed classifier models (`classify()`) against a real server: a test reaches that path since round 6, with a registry that answers in its place; their request carries no session, which a gateway may refuse as it refused the chat one;
-- pi-claw inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
+- sepia inside pi-gui beyond one run of a development build with a scripted model (`.scratch/pigui/verification.md`): no packaged app, no auto mode, no MCP, no background agents there.
 
 ## Locked decisions
 
@@ -176,7 +176,7 @@ the code now does because of it:
 - pi's `isProjectTrusted()` is true for a project that has nothing pi asks trust for. Never
   take permission from a project file: it can only add deny and ask rules.
 - A subagent's `cwd` moved the workspace, the trust and the rules with it. It is now confined
-  to the caller's project, which the child receives as `PI_CLAW_PROJECT_ROOT`.
+  to the caller's project, which the child receives as `SEPIA_PROJECT_ROOT`.
 - The classifier must see the whole action or not be asked, and its reply must be the verdict
   and nothing else. A judge that explains itself quotes the text it judges.
 - State read from the environment belongs to whoever starts the process. Only a subagent reads
@@ -368,7 +368,7 @@ Known and still open:
   is off screen. Pages are cut once, when the question opens: a terminal resized meanwhile
   is not followed.
 - tmux, strace and bwrap come from the host, not from `devbox.json`. A sandbox of the e2e
-  tests stays in /tmp after the run (`pi-claw-e2e-*`).
+  tests stays in /tmp after the run (`sepia-e2e-*`).
 
 ## Adversarial review, round 5 (2026-11-12)
 
@@ -2003,7 +2003,7 @@ Known and still open:
   beside it. The session test of a start that reaches out beside the proxy is skipped on
   a machine without user namespaces (`unshare -rn`); the reader of a trace is then held
   by its unit tests alone.
-- With another launcher under test (`PI_CLAW_PI_UNDER_TEST`) that is no node script
+- With another launcher under test (`SEPIA_PI_UNDER_TEST`) that is no node script
   staying the script of its process, a subagent is not started through it: a gate run
   through such a launcher does not exercise it for subagents.
   `test/e2e/pi-under-test.e2e.ts` says so in a diagnostic.
@@ -2118,13 +2118,13 @@ its prototype (`.scratch/selfcontained/spike/engine-result.json`, `patch.diff`),
   own question. `oneCopy()` at the top of `start()` reads what pi lists as registered: more
   than one `permissions` or `permissions:<n>`, and the session runs nothing, the refusal
   naming each root. The same root twice is one pi deduped, and is refused as two files.
-- **`pi-claw` is a carrier, and what it hands pi is pi's.** `extensions/shared/carrier.ts`
+- **`sepia` is a carrier, and what it hands pi is pi's.** `extensions/shared/carrier.ts`
   holds its name, its own command (`self`) and the word that selects a pi (`--pi=…`, its first
   argument alone). `formAt` reads a line of the carrier as the line pi is handed — a rule on
-  `pi auth:*` covers `pi-claw --pi=system auth …`, and its own words are `pi-claw self …` —
+  `pi auth:*` covers `sepia --pi=system auth …`, and its own words are `sepia self …` —
   and reads pi's npm package (`pi-coding-agent`, and a file of it given to an interpreter) as
-  `pi`. `pi-claw` joins `AGENT_PROGRAMS`: starting it starts another agent. A built-in deny,
-  `bash(pi-claw self:*)`, refuses the carrier's own commands in every mode.
+  `pi`. `sepia` joins `AGENT_PROGRAMS`: starting it starts another agent. A built-in deny,
+  `bash(sepia self:*)`, refuses the carrier's own commands in every mode.
 - Verified on this tree: types; the 1778 unit tests (11 of them new, in
   `test/carrier-name.test.ts` and `test/two-roots.test.ts`, with `test/store-layout.ts` for
   the second root); the 5 mutations of these guards, each killed; the 211 sessions of
@@ -2165,7 +2165,7 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   refused — and is kept as the assertion that found it; `misplaced` itself is held by a
   forged placement.
 - **`carrier/` is the program**: Go 1.26, standard library only. It extracts the store once
-  under `<data root>/store/<id>` (`${XDG_DATA_HOME:-$HOME/.local/share}/pi-claw`), verifies it
+  under `<data root>/store/<id>` (`${XDG_DATA_HOME:-$HOME/.local/share}/sepia`), verifies it
   in full at every start, and execs node on the store's launcher. The spike's conditions are
   here: the environment is REPLACED and never appended (whole families leave it: `LD_*`,
   `NODE_*` but `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA` and `NODE_USE_ENV_PROXY`, `OPENSSL_*`,
@@ -2234,13 +2234,13 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   store extracted, the same file passed twice. In a whole gate the unit tests extracted it first,
   which no order of the tasks promised.
 - **`task payload`, `task standalone`, `task check:standalone`**; `task carrier:test` is in
-  `check`, and Go 1.26 is in `devbox.json`. The binary is built with `-tags pi_claw_payload`: a
+  `check`, and Go 1.26 is in `devbox.json`. The binary is built with `-tags sepia_payload`: a
   binary without a payload says so and starts nothing. The mutation runner knows Go
   (`runner: "go"`, `go test -run`), and a mutant that does not compile is not a kill.
 - **A sandbox does not list the package when the launcher brings it.** The carrier hands the
   store's package; a sandbox that also listed the checkout was two roots, which `oneCopy()`
   refuses: the first run of the e2e suite through the binary failed its sessions one after the
-  other until it was stopped. `PI_CLAW_LAUNCHER_CARRIES_PACKAGE=1`, which `check:standalone`
+  other until it was stopped. `SEPIA_LAUNCHER_CARRIES_PACKAGE=1`, which `check:standalone`
   sets, is that statement, read by `test/e2e/harness.ts` and `scripts/egress.mjs`. The second
   run held 200 of 211: five sessions failed on the harness change itself (a list of packages
   spread where the sandbox had none), five handed pi the package themselves. Two of those keep
@@ -2274,7 +2274,7 @@ and the nine conditions of the spike (`.scratch/selfcontained/spike/critic-resul
   lists it, whatever the test asserted. The library stays: the unit tests and the guarantee
   import it. Run so, the unit suite showed one test that started the pinned pi, through
   `bin/pi`: the test of its version, which under the gate holds the pi under test alone
-  (`PINNED_PI_OUT_OF_REACH`, from the `PI_CLAW_PINNED_PI_OUT_OF_REACH=1` the gate sets) and
+  (`PINNED_PI_OUT_OF_REACH`, from the `SEPIA_PINNED_PI_OUT_OF_REACH=1` the gate sets) and
   leaves `bin/pi` to `task check`. Not seen: a test that imports the library and calls its
   `main`, a pi installed elsewhere (`~/.pi/agent/install`, a global npm) started by its path,
   a copy of the package outside `node_modules`. bwrap inside it, `unshare -rn`, strace and tmux
@@ -2346,7 +2346,7 @@ highs on the product, each replayed here before anything was changed:
   `permissions` of this package; the launcher ends on any failed load of a source; the lock is on
   the store folder itself; and a built-in deny refuses writing into the folder of stores in every
   mode, bypass included.
-- **`pi-claw -- auth print-api-key`** escaped the rule on pi's credentials: the extension's
+- **`sepia -- auth print-api-key`** escaped the rule on pi's credentials: the extension's
   reader of the carrier's words kept the `--` the carrier ends its words at. It is now the
   carrier's loop, held against `carrier/grammar.go` built and run on every line of up to four of
   its words.
@@ -2361,7 +2361,7 @@ links, an archive held to the manifest by size, the mutation runner taking a Go 
 red before for a kill, and four sentences of these docs. What it taught:
 
 - **A reviewer's environment is a place secrets leak from.** A probe of the carrier's reviewer ran
-  `pi-claw -- auth print-api-key` with the environment of its shell and printed a real key; the
+  `sepia -- auth print-api-key` with the environment of its shell and printed a real key; the
   network, said off in the brief, was on for Claude subagents. Every brief now has each process
   that runs pi or the binary start under `env -i` with named variables and `unshare -rn` (with
   `ip link set lo up` where the tests use local servers), and no `auth` command.
@@ -2392,14 +2392,14 @@ Known and still open:
   next reload ends the process).
 - A checkout (`bin/pi`) and a thread of the GUI run from a checkout (`node gui/server.ts`) hand
   pi the environment as it is: an exported bash function, a `PS4` under a trace run on pi's lines
-  there (older than the round). A thread of `pi-claw self gui` re-enters the carrier, which
+  there (older than the round). A thread of `sepia self gui` re-enters the carrier, which
   hands it the carrier's environment.
 - The data root of the gate lies under the checkout, whose `node_modules` is an ancestor of the
   store: what held a module of the store to it there before this round was not looked at in full
   sessions.
 - `NODE_TLS_REJECT_UNAUTHORIZED` leaves the environment with its family (a CA is given with
   `NODE_EXTRA_CA_CERTS`); `GCONV_PATH` leaves it from glibc's documentation, with no probe.
-- The GUI of decision C1 is in the payload since step 5 and starts with `pi-claw self gui`: see
+- The GUI of decision C1 is in the payload since step 5 and starts with `sepia self gui`: see
   the section of step 5 below.
 
 Verified on `5d368cd`, the round's fixes with the GUI: `task check:standalone` green in 1 h 54 min
@@ -2434,7 +2434,7 @@ binary, the comparers, a review of the re-review's own fixes.
 
 ## Self-contained, part B, step 5 (2026-11-19)
 
-The GUI of decision C1 inside the binary (`pi-claw self gui [--port N]`), written by Codex
+The GUI of decision C1 inside the binary (`sepia self gui [--port N]`), written by Codex
 (gpt-6-astra) in a work tree of its own from the plan of `.scratch/gui-integration/plan.md` and
 the user's three answers (the system modes refused, a carrier moved or replaced asks for a restart
 of the GUI, the same-user limit kept and written), then applied here and run again outside its
@@ -2480,14 +2480,14 @@ written apart (`launch`, `thread`) by agents in work trees of their own, applied
 run again on the merged tree before its commit (`e145781`, `f69944c`). What it taught:
 
 - **A program that asks whether node runs it compares what the kernel reaches**: `process.argv[1]`
-  keeps a link, `import.meta.url` follows it, and `pi-claw self gui` from a data root reached
+  keeps a link, `import.meta.url` follows it, and `sepia self gui` from a data root reached
   through a link ended with 0 and started nothing; four scripts did the same.
   `test/entry-points.test.ts` runs each such program through a link and fails for one it does
   not know.
 - **This package's own launchers start an agent**: `node gui/server.ts` of a checkout that is not
   the loaded package was a shell command, and an agent in auto, judged by the scripted classifier,
   started it, read its address and answered its thread's question itself. A word that reaches
-  `gui/server.ts`, `bin/pi-store` or `bin/pi` of a folder whose `package.json` names pi-claw
+  `gui/server.ts`, `bin/pi-store` or `bin/pi` of a folder whose `package.json` names sepia
   (`LAUNCHERS_OF_THIS_PACKAGE`) is a start of another agent. The bounded round after it found the
   same impact in two forms the fix missed, and the user chose to fix them before the merge
   (`2e82104`): a bare word behind a program that runs another is followed from the directory of
@@ -2553,13 +2553,13 @@ Known and still open:
 - The page files of the store are read again at each request: a same-user process that changes
   one between the start's verification and a request is served (the limit of step 4).
 - A launcher of this package is not recognised when the binary or the package bears another name
-  (`claw-copy self gui`), when a variable names it, when the same line makes the checkout it
+  (`sepia-copy self gui`), when a variable names it, when the same line makes the checkout it
   starts, when only the PATH finds its name (`pi-store`), behind an interpreter the engine does
   not know written alone (`tsx gui/server.ts`), found by a find that starts above the package, in
   a copy under another name, through a link the line's own `ln` does not make (a hard link, `cp
   -s`, an `ln` run by find or xargs, another call), in what xargs is fed by a command that names
   no launcher or from a file (`cat list | xargs node`, `xargs -a`), or by what sed's `e` runs.
-  The cost, in a pi-claw checkout: `npx prettier`, `npx eslint`, `npx tsc`, `node --check` or
+  The cost, in a sepia checkout: `npx prettier`, `npx eslint`, `npx tsc`, `node --check` or
   `bash -n` on a launcher, a find or an xargs that runs a program outside the read-only tables on
   what it finds from the root, `gui` or `bin` (`-exec node --check {} \;`, `find . -name
   '*.test.ts' | xargs node --test`), and a reader behind a wrapper other than env, stdbuf, nice or
@@ -2606,7 +2606,7 @@ Known and still open:
 - Two mailbox messages sent in the same millisecond were read in random order. Ids now carry microseconds and a per-process sequence; `messageId` is tested in both orders.
 - The dialog once offered "always allow `bash(node:*)`". `EXACT_RULE_ONLY` in the engine lists the commands that only ever get an exact-line rule.
 - pi re-reads `models.json` only when `/model` opens. After writing it, `/provider` calls `modelRegistry.refresh({ allowNetwork: false })`, or the new endpoint is unusable until restart.
-- A pi started from an agent's shell inherits `PI_CLAW_TEAM_DIR`. Only a subagent (one with `PI_CLAW_AGENT_NAME`) may use it; anything else would read the outer lead's mailbox.
+- A pi started from an agent's shell inherits `SEPIA_TEAM_DIR`. Only a subagent (one with `SEPIA_AGENT_NAME`) may use it; anything else would read the outer lead's mailbox.
 - Each subagent with `mcp: true` starts its own MCP servers. Only the `browser` agent sets it.
 - `--tools` is an allowlist that also drops extension tools. The runner re-adds the team tools to every subagent.
 - A subagent in plan mode must not be told about `exit_plan_mode`: it has nobody to approve a plan. It gets a read-only prompt instead.
@@ -2679,7 +2679,7 @@ Known and still open:
 - A `.` of a regular expression without the `s` flag stands for no end of line: LF, CR, U+2028, U+2029.
 - `os.homedir()` follows `$HOME` at each call. In the guarantee harness the process's home is not the sandbox's.
 - Text handed to a file through a here-document may carry a character that cannot be seen: `grep -nP "[\x{2028}\x{2029}\x{00a0}]"` over what was written.
-- A probe of a reviewer runs as `confined.sh <surface> env PI_CLAW_CONFINED=1 HOME=/nonexistent TMPDIR=/tmp node probe.ts`.
+- A probe of a reviewer runs as `confined.sh <surface> env SEPIA_CONFINED=1 HOME=/nonexistent TMPDIR=/tmp node probe.ts`.
 - A full mutation pass is hours by the dozen when each mutation runs the whole files it names (`--whole`), an hour and a quarter when it runs the one test it expects. It is run by kind, from lists of names (`.scratch/mutation-pass/names.mjs`), the mutations of `scripts/scratch.mjs` apart, in the confinement; a lot is run by `node scripts/mutate.mjs --names FILE`.
 - OpenCode's gateway refuses a request without the header pi makes from `sessionId` (400 `MissingSessionID`): a model call made outside pi's own loop passes `sessionId`, and `disableContinuation` when it is no turn of the conversation.
 - A model that reasons spends output tokens before its answer: a small `maxTokens` cuts the reply before it (`stopReason: "length"`).
@@ -2870,7 +2870,7 @@ Known and still open:
 - A mutation is data in `test/mutations-hardening.json`: `find` is exact text that occurs once.
 - Anything that depends on pi's runtime gets an e2e test: script the model in the test, assert on files and dialogs.
 - Each guard needs a line in `test/mutations.mjs`. A test that was never seen red proves nothing.
-- Changing how subagents or permissions behave for the user means updating `GUIDE.md` and `skills/pi-claw/SKILL.md`.
+- Changing how subagents or permissions behave for the user means updating `GUIDE.md` and `skills/sepia/SKILL.md`.
 - A question goes through `ask()` and a notification through `notify()` of `shared/dialogs.ts`. A question is given whole, its header above the first blank line: the dialogs page it. A tool that draws its own call or result gets a sample in `CALLS` of `test/screen.test.ts`.
 - What a dialog shows on pi's own terminal is checked on a screen: add the case to `test/e2e/terminal.e2e.ts`.
 - A test that runs generated commands runs them through `test/guarantee/confined.ts`, never with the user's rights.

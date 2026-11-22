@@ -11,6 +11,6 @@
     "PATH": "$PWD/bin:$PATH"
   },
   "shell": {
-    "init_hook": ["echo 'pi-claw: run `task` to list the commands'"]
+    "init_hook": ["echo 'sepia: run `task` to list the commands'"]
   }
 }

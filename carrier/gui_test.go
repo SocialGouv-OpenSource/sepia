@@ -115,7 +115,7 @@ func TestGuiArgumentsBeforeStartup(t *testing.T) {
 				if group.status == 2 && args[1] != "--" && !strings.Contains(string(out), "gui") {
 					t.Fatalf("no GUI diagnostic: %s", out)
 				}
-				if _, err := os.Stat(filepath.Join(root, "pi-claw")); !os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Join(root, "sepia")); !os.IsNotExist(err) {
 					t.Fatal("invalid GUI arguments reach data initialization")
 				}
 			})

@@ -25,7 +25,7 @@ const egress = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...ar
 
 describe("what pi contacts on its own", () => {
 	it("is asked of the pi under test, at both starts: the launcher the environment names, on a terminal and bare", () => {
-		const starts = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-starts-")), "starts.log");
+		const starts = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-starts-")), "starts.log");
 		// A launcher that writes down how it is started, then is the pi under test.
 		const launcher = launcherThat(`if [ -t 0 ]; then where=terminal; else where=bare; fi\nprintf '%s\\n' "$where: $*" >> ${shellLine([starts])}\nexec ${piStart().line} "$@"`);
 		const run = egressOf(launcher, 6, 12);
@@ -94,7 +94,7 @@ connectLoopback(bare ? 7 : 6);`;
 		assert.match(fails.stderr, /did not come up at the interactive start: it ended by itself before readiness \(status 7\)\. Its output: "the launcher fell over/);
 		assert.doesNotMatch(fails.stdout + fails.stderr, /connection attempt/);
 		// The launcher of this repository, in a checkout where `task setup` has not run.
-		const checkout = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-checkout-"));
+		const checkout = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-checkout-"));
 		mkdirSync(path.join(checkout, "bin"));
 		copyFileSync(path.join(REPO_ROOT, "bin", "pi"), path.join(checkout, "bin", "launcher"));
 		const notSetUp = egressOf(path.join(checkout, "bin", "launcher"), 6, 3);
@@ -135,7 +135,7 @@ connectLoopback(bare ? 7 : 6);`;
 
 	it("is not counted when a start cannot be made: no program gives pi a terminal", () => {
 		// A PATH that holds strace and no other program: `script`, which gives the interactive start its terminal, is not found.
-		const only = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-strace-alone-"));
+		const only = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-strace-alone-"));
 		symlinkSync(spawnSync("sh", ["-c", "command -v strace"], { encoding: "utf8" }).stdout.trim(), path.join(only, "strace"));
 		const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, ...timingEnv(6, 3), PATH: only }, ...atMost(6, 3) });
 		assert.equal(run.status, 3, run.stdout + run.stderr);

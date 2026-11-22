@@ -35,7 +35,7 @@ const HARMLESS = "cat data.txt";
 
 /** A folder of the run with a list of two lines, for the lines that are run in the real bash. */
 function folderOfLines(): string {
-	const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-late-"));
+	const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-late-"));
 	writeFileSync(path.join(directory, "list.txt"), "a\nb\n");
 	return directory;
 }

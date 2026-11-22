@@ -16,7 +16,7 @@ const drafts = new Map();
 const editorRequests = new Set();
 
 async function api(route, data = {}, signal) {
-	const response = await fetch(`/api/${route}`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", "X-Pi-Claw-Key": key }, body: JSON.stringify(data), signal, cache: "no-store" });
+	const response = await fetch(`/api/${route}`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", "X-Sepia-Key": key }, body: JSON.stringify(data), signal, cache: "no-store" });
 	if (!response.ok) throw new Error((await response.json()).error ?? "Requête refusée.");
 	return response;
 }

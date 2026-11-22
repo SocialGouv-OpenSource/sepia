@@ -6,7 +6,7 @@
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-if (process.env.FAKE_MCP_STARTS) appendFileSync(process.env.FAKE_MCP_STARTS, `${process.env.PI_CLAW_AGENT_NAME || "lead"}\n`);
+if (process.env.FAKE_MCP_STARTS) appendFileSync(process.env.FAKE_MCP_STARTS, `${process.env.SEPIA_AGENT_NAME || "lead"}\n`);
 
 const tools = [
 	{ name: "alpha", description: "Alpha probe tool: open the alpha page", inputSchema: { type: "object", properties: {} } },
@@ -31,7 +31,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 			});
 			return;
 		case "tools/list":
-			setTimeout(() => send({ jsonrpc: "2.0", id: request.id, result: { tools } }), process.env.PI_CLAW_AGENT_NAME ? 0 : Number(process.env.FAKE_MCP_SLOW_LEAD ?? 0));
+			setTimeout(() => send({ jsonrpc: "2.0", id: request.id, result: { tools } }), process.env.SEPIA_AGENT_NAME ? 0 : Number(process.env.FAKE_MCP_SLOW_LEAD ?? 0));
 			return;
 		case "tools/call":
 			send({ jsonrpc: "2.0", id: request.id, result: { content: [{ type: "text", text: `${request.params?.name} ran${label ? ` on ${label}` : ""}` }] } });

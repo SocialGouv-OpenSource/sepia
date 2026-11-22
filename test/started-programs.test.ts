@@ -14,7 +14,7 @@ import { call, files, load, place } from "./loaded-permissions.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 // Every project of these tests is made under a folder of this file's own.
-process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-started-programs-"));
+process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "sepia-started-programs-"));
 
 /** The PATH this file was started with: the machine's programs, none of them in a project made here. */
 const MACHINE = process.env.PATH ?? "";
@@ -246,7 +246,7 @@ describe("a session that works from the home directory", () => {
 		// The agent directory is the user's own, under the home.
 		process.env.PI_CODING_AGENT_DIR = path.join(home, ".pi/agent");
 		files(home, {
-			".pi/agent/claw/permissions.json": JSON.stringify({ allow: ["bash(rg:*)"] }),
+			".pi/agent/sepia/permissions.json": JSON.stringify({ allow: ["bash(rg:*)"] }),
 			".cargo/bin/rg": SCRIPT,
 			".local/bin/fd": SCRIPT,
 			".local/bin/git-lfs": SCRIPT,

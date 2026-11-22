@@ -13,7 +13,7 @@ import { Type } from "typebox";
 import { holdSessionsToTheVerifiedStore } from "../shared/verified-store.ts";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "./html.ts";
 
-const USER_AGENT = "Mozilla/5.0 (compatible; pi-claw/0.1; +https://pi.dev)";
+const USER_AGENT = "Mozilla/5.0 (compatible; sepia/0.1; +https://pi.dev)";
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_RESPONSE_BYTES = 3 * 1024 * 1024;
 const DEFAULT_MAX_CHARS = 40_000;

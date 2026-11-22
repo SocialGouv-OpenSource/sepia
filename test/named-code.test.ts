@@ -254,7 +254,7 @@ describe("the file of pi's models, which pi reads with its comments", () => {
 describe("a word of a configuration that names nothing pi starts", () => {
 	it("is not a path: the description of a server, in the configuration this package installs", async () => {
 		const { project, agentDir } = place();
-		const shipped = readFileSync(new URL("../config/mcp.json", import.meta.url), "utf8").replaceAll("<pi-claw>", path.join(agentDir, "pi-claw"));
+		const shipped = readFileSync(new URL("../config/mcp.json", import.meta.url), "utf8").replaceAll("<sepia>", path.join(agentDir, "sepia"));
 		files(agentDir, { "mcp.json": shipped });
 		const folders = ["pages", "network", "browser", "console", "activity", "snapshots", "screenshots"];
 		files(project, Object.fromEntries(folders.map((folder) => [`${folder}/index.ts`, "export {};\n"])));
@@ -311,7 +311,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		["servers nested thousands deep", (project) => files(project, { ".pi/mcp.json": `${"[".repeat(9000)}${"]".repeat(9000)}` })],
 		["a pipe in the place of the settings", (project) => pipe(path.join(project, ".pi/settings.json"))],
 		["a pipe in the place of the servers", (project) => pipe(path.join(project, ".pi/mcp.json"))],
-		["a pipe in the place of the project's rules", (project) => pipe(path.join(project, ".pi/claw/permissions.json"))],
+		["a pipe in the place of the project's rules", (project) => pipe(path.join(project, ".pi/sepia/permissions.json"))],
 		// What a configuration names is read too, for what it imports.
 		[
 			"a pipe in the place of the code a server is started with",
@@ -353,7 +353,7 @@ describe("a start in a project that holds what cannot be read", () => {
 		files(project, { "notes.txt": "notes\n" });
 		const team = path.join(path.dirname(project), "team");
 		pipe(path.join(team, "mode"));
-		const outcome = started(project, agentDir, { PI_CLAW_AGENT_NAME: "worker", PI_CLAW_TEAM_DIR: team, PI_CLAW_PROJECT_ROOT: project, PI_CLAW_PERMISSION_MODE: "bypass" });
+		const outcome = started(project, agentDir, { SEPIA_AGENT_NAME: "worker", SEPIA_TEAM_DIR: team, SEPIA_PROJECT_ROOT: project, SEPIA_PERMISSION_MODE: "bypass" });
 		assert.ok(outcome, "the check of a call never ended, or failed");
 		assert.equal(outcome.refused, undefined, JSON.stringify(outcome));
 	});
@@ -463,7 +463,7 @@ describe("the one reader of a file this package opens by itself", () => {
 	};
 	/** Whether a namespace of mounts of its own, with nothing on /proc, can be made here. */
 	const NO_PROC = spawnSync("unshare", ["-rm", "sh", "-c", "mount -t tmpfs none /proc && test ! -e /proc/self"]).status === 0;
-	const folder = (): string => mkdtempSync(path.join(os.tmpdir(), "pi-claw-reader-"));
+	const folder = (): string => mkdtempSync(path.join(os.tmpdir(), "sepia-reader-"));
 	const LIMIT = 1 << 20;
 
 	it("reads no more than its limit and one byte of a file whose size says nothing, and refuses it: a link to /proc/self/pagemap, to /proc/kallsyms", () => {
@@ -513,11 +513,11 @@ describe("the one reader of a file this package opens by itself", () => {
 		for (const [what, make] of swaps()) {
 			const beside = folder();
 			const file = path.join(beside, "package.json");
-			writeFileSync(file, '{"name":"pi-claw"}\n');
+			writeFileSync(file, '{"name":"sepia"}\n');
 			const outcome = readApart(file, LIMIT, make(beside));
 			assert.ok(outcome, `${what}: the read never ended, or took the memory it was given`);
 			assert.equal(outcome.swapped, true, `${what}: the file was not looked at before it was read`);
-			assert.deepEqual(outcome.read, { length: '{"name":"pi-claw"}\n'.length }, what);
+			assert.deepEqual(outcome.read, { length: '{"name":"sepia"}\n'.length }, what);
 			assert.ok(outcome.ms < 5_000, `${what}: ${JSON.stringify(outcome)}`);
 		}
 	});
@@ -527,7 +527,7 @@ describe("the one reader of a file this package opens by itself", () => {
 		for (const [what, make, refused] of swaps().filter(([what]) => !what.includes("/proc"))) {
 			const beside = folder();
 			const file = path.join(beside, "package.json");
-			writeFileSync(file, '{"name":"pi-claw"}\n');
+			writeFileSync(file, '{"name":"sepia"}\n');
 			const outcome = readApart(file, LIMIT, make(beside), true);
 			assert.ok(outcome, `${what}: the read never ended, or took the memory it was given`);
 			assert.equal(outcome.swapped, true, `${what}: the file was not looked at before it was read`);
@@ -536,8 +536,8 @@ describe("the one reader of a file this package opens by itself", () => {
 		}
 		// With nothing put in its place, the file is read.
 		const file = path.join(folder(), "package.json");
-		writeFileSync(file, '{"name":"pi-claw"}\n');
-		assert.deepEqual(readApart(file, LIMIT, undefined, true)?.read, { length: '{"name":"pi-claw"}\n'.length });
+		writeFileSync(file, '{"name":"sepia"}\n');
+		assert.deepEqual(readApart(file, LIMIT, undefined, true)?.read, { length: '{"name":"sepia"}\n'.length });
 	});
 
 	it("refuses a pipe that stands there when it looks without opening it: a writer that waits on the pipe for a reader still waits", async () => {
@@ -596,12 +596,12 @@ describe("the one reader of a file this package opens by itself", () => {
 
 	it("waits, as pi does, for another process to give up a write lease it holds on the file, and reads the file", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
 		const file = path.join(folder(), "package.json");
-		writeFileSync(file, '{"name":"pi-claw"}\n');
+		writeFileSync(file, '{"name":"sepia"}\n');
 		const holder = await leased(file, 0.4);
 		try {
 			const outcome = readApart(file, LIMIT);
 			assert.ok(outcome, "the read never ended, or took the memory it was given");
-			assert.deepEqual(outcome.read, { length: '{"name":"pi-claw"}\n'.length }, JSON.stringify(outcome));
+			assert.deepEqual(outcome.read, { length: '{"name":"sepia"}\n'.length }, JSON.stringify(outcome));
 			// The read is what broke the lease, and it waited for the holder to give it up.
 			assert.ok(outcome.ms >= 300 && outcome.ms < 10_000, JSON.stringify(outcome));
 		} finally {
@@ -670,8 +670,8 @@ describe("the one reader of a file this package opens by itself", () => {
 	it("does not wait past one lease at the start: a second file held stops the start, and nothing runs", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
 		const { project, agentDir } = place();
 		files(project, { "README.md": "x\n" });
-		files(agentDir, { "claw/permissions.json": "{}", "settings.json": '{"extensions":[]}' });
-		const holderOfRules = await leased(path.join(agentDir, "claw/permissions.json"), 0.3);
+		files(agentDir, { "sepia/permissions.json": "{}", "settings.json": '{"extensions":[]}' });
+		const holderOfRules = await leased(path.join(agentDir, "sepia/permissions.json"), 0.3);
 		const holderOfSettings = await leased(path.join(agentDir, "settings.json"), 120);
 		let loaded: Awaited<ReturnType<typeof load>>;
 		const began = Date.now();
@@ -689,8 +689,8 @@ describe("the one reader of a file this package opens by itself", () => {
 	it("stops the start when a file of command values is held past the one wait", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
 		const { project, agentDir } = place();
 		files(project, { "README.md": "x\n" });
-		files(agentDir, { "claw/permissions.json": "{}", "models.json": '{"providers":{}}' });
-		const holderOfRules = await leased(path.join(agentDir, "claw/permissions.json"), 0.3);
+		files(agentDir, { "sepia/permissions.json": "{}", "models.json": '{"providers":{}}' });
+		const holderOfRules = await leased(path.join(agentDir, "sepia/permissions.json"), 0.3);
 		const holderOfModels = await leased(path.join(agentDir, "models.json"), 120);
 		let loaded: Awaited<ReturnType<typeof load>>;
 		const began = Date.now();

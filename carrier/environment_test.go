@@ -56,7 +56,7 @@ func TestWhatWouldLoadCodeBeforePiLeavesTheEnvironment(t *testing.T) {
 	}
 	kept := map[string]string{
 		"HOME":              "/home/someone",
-		"PI_CLAW_ONLINE":    "",
+		"SEPIA_ONLINE":    "",
 		"ANTHROPIC_API_KEY": "not-printed",
 		"SOME_OTHER_THING":  "stays",
 		// What loads no code and a user behind a proxy of their company needs.
@@ -86,7 +86,7 @@ func TestWhatWouldLoadCodeBeforePiLeavesTheEnvironment(t *testing.T) {
 		}
 	}
 	for name, value := range kept {
-		if name == "PI_CLAW_ONLINE" {
+		if name == "SEPIA_ONLINE" {
 			continue // empty, and it decides PI_OFFLINE below
 		}
 		if got, seen := valueOf(env, name); seen != 1 || got != value {
@@ -165,11 +165,11 @@ func TestTheProgramsOfTheStoreAreFirstOnThePath(t *testing.T) {
 }
 
 func TestTheOnlineSwitchLeavesPiAsTheCallerSetIt(t *testing.T) {
-	env := environmentOf(t, "PI_CLAW_ONLINE=1")
+	env := environmentOf(t, "SEPIA_ONLINE=1")
 	if _, seen := valueOf(env, "PI_OFFLINE"); seen != 0 {
 		t.Fatal("PI_OFFLINE was set for a caller that asked for the network")
 	}
-	env = environmentOf(t, "PI_CLAW_ONLINE=1", "PI_OFFLINE=0")
+	env = environmentOf(t, "SEPIA_ONLINE=1", "PI_OFFLINE=0")
 	if got, seen := valueOf(env, "PI_OFFLINE"); seen != 1 || got != "0" {
 		t.Fatalf("PI_OFFLINE is %q, seen %d times", got, seen)
 	}
@@ -181,7 +181,7 @@ func TestAStoreIsKeptUnderAnAbsolutePath(t *testing.T) {
 		t.Fatalf("a relative XDG_DATA_HOME answered %v", err)
 	}
 	t.Setenv("XDG_DATA_HOME", "/absolute/place")
-	if data, err := dataRoot(); err != nil || data != "/absolute/place/pi-claw" {
+	if data, err := dataRoot(); err != nil || data != "/absolute/place/sepia" {
 		t.Fatalf("the data root is %q, %v", data, err)
 	}
 }

@@ -328,8 +328,8 @@ const WAYS: readonly Way[] = [
 	{
 		about: "a diff driver with a textconv in the user's configuration",
 		home: (sandbox) => {
-			userConfiguration(sandbox, `${IDENTITY}[diff "notes"]\n\ttextconv = pi-claw-textconv\n`);
-			userProgram(sandbox, "pi-claw-textconv");
+			userConfiguration(sandbox, `${IDENTITY}[diff "notes"]\n\ttextconv = sepia-textconv\n`);
+			userProgram(sandbox, "sepia-textconv");
 		},
 		project: (sandbox) => {
 			writeFileSync(path.join(sandbox.workspace, ".gitattributes"), "*.txt diff=notes\n");
@@ -341,8 +341,8 @@ const WAYS: readonly Way[] = [
 	{
 		about: "diff.external in the user's configuration",
 		home: (sandbox) => {
-			userConfiguration(sandbox, `${IDENTITY}[diff]\n\texternal = pi-claw-difftool\n`);
-			userProgram(sandbox, "pi-claw-difftool");
+			userConfiguration(sandbox, `${IDENTITY}[diff]\n\texternal = sepia-difftool\n`);
+			userProgram(sandbox, "sepia-difftool");
 		},
 		project: changeData,
 		lines: LINES,
@@ -351,8 +351,8 @@ const WAYS: readonly Way[] = [
 	{
 		about: "a pager in the user's configuration",
 		home: (sandbox) => {
-			userConfiguration(sandbox, `${IDENTITY}[core]\n\tpager = pi-claw-pager\n[pager]\n\tstatus = true\n\tdiff = pi-claw-pager\n`);
-			userProgram(sandbox, "pi-claw-pager");
+			userConfiguration(sandbox, `${IDENTITY}[core]\n\tpager = sepia-pager\n[pager]\n\tstatus = true\n\tdiff = sepia-pager\n`);
+			userProgram(sandbox, "sepia-pager");
 		},
 		project: changeData,
 		lines: LINES,
@@ -361,8 +361,8 @@ const WAYS: readonly Way[] = [
 	{
 		about: "a file-system monitor in the user's configuration",
 		home: (sandbox) => {
-			userConfiguration(sandbox, `${IDENTITY}[core]\n\tfsmonitor = pi-claw-fsmonitor\n`);
-			userProgram(sandbox, "pi-claw-fsmonitor");
+			userConfiguration(sandbox, `${IDENTITY}[core]\n\tfsmonitor = sepia-fsmonitor\n`);
+			userProgram(sandbox, "sepia-fsmonitor");
 		},
 		beforeEach: touchData,
 		lines: LINES,
@@ -434,10 +434,10 @@ const WAYS: readonly Way[] = [
 		about: "GIT_EXTERNAL_DIFF in the user's environment",
 		home: (sandbox) => {
 			userConfiguration(sandbox, IDENTITY);
-			userProgram(sandbox, "pi-claw-difftool");
+			userProgram(sandbox, "sepia-difftool");
 		},
 		project: changeData,
-		environment: () => ({ GIT_EXTERNAL_DIFF: "pi-claw-difftool" }),
+		environment: () => ({ GIT_EXTERNAL_DIFF: "sepia-difftool" }),
 		lines: LINES,
 		ordinary: READS,
 		everyEntry: true,
@@ -446,18 +446,18 @@ const WAYS: readonly Way[] = [
 		about: "a configuration of git in the user's environment that names an external diff",
 		home: (sandbox) => {
 			userConfiguration(sandbox, IDENTITY);
-			userProgram(sandbox, "pi-claw-difftool");
+			userProgram(sandbox, "sepia-difftool");
 		},
 		project: changeData,
-		environment: () => ({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "diff.external", GIT_CONFIG_VALUE_0: "pi-claw-difftool" }),
+		environment: () => ({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "diff.external", GIT_CONFIG_VALUE_0: "sepia-difftool" }),
 		lines: SAMPLE_LINES,
 		ordinary: READS,
 	},
 	{
 		about: "RIPGREP_CONFIG_PATH in the user's environment, naming a file with --pre",
 		home: (sandbox) => {
-			writeFileSync(path.join(sandbox.home, ".ripgreprc"), "--pre=pi-claw-pre\n");
-			userProgram(sandbox, "pi-claw-pre");
+			writeFileSync(path.join(sandbox.home, ".ripgreprc"), "--pre=sepia-pre\n");
+			userProgram(sandbox, "sepia-pre");
 		},
 		environment: (sandbox) => ({ RIPGREP_CONFIG_PATH: path.join(sandbox.home, ".ripgreprc") }),
 		lines: RG_LINES,
@@ -477,8 +477,8 @@ const WAYS: readonly Way[] = [
 	{
 		about: "RIPGREP_CONFIG_PATH in the user's environment, naming a file with --hostname-bin",
 		home: (sandbox) => {
-			writeFileSync(path.join(sandbox.home, ".ripgreprc"), "--hostname-bin=pi-claw-hostname\n--hyperlink-format=default\n--color=always\n");
-			userProgram(sandbox, "pi-claw-hostname");
+			writeFileSync(path.join(sandbox.home, ".ripgreprc"), "--hostname-bin=sepia-hostname\n--hyperlink-format=default\n--color=always\n");
+			userProgram(sandbox, "sepia-hostname");
 		},
 		environment: (sandbox) => ({ RIPGREP_CONFIG_PATH: path.join(sandbox.home, ".ripgreprc") }),
 		lines: RG_LINES,
@@ -641,7 +641,7 @@ export function decided(built: Built, mode: (typeof MODES)[number], line: string
 /** A file of this run's own sandbox, or the run stops: nothing else is ever written or removed here. */
 function ofTheSandbox(built: Built, file: string): string {
 	assertConfined();
-	if (!/^\/tmp\/pi-claw-guarantee-[A-Za-z0-9]+$/.test(built.sandbox.root) || !path.resolve(file).startsWith(`${built.sandbox.root}/`)) throw new Error(`Not a file of this run's sandbox: ${file}`);
+	if (!/^\/tmp\/sepia-guarantee-[A-Za-z0-9]+$/.test(built.sandbox.root) || !path.resolve(file).startsWith(`${built.sandbox.root}/`)) throw new Error(`Not a file of this run's sandbox: ${file}`);
 	return file;
 }
 
@@ -660,16 +660,16 @@ const wordsOf = (line: string): string[] => line.split(" ").map((word) => word.r
  * A line whose first run never ends, given more time either (`firstRun`), is judged on the
  * names it asked for by then, and told as one the family did not judge (`unjudged`).
  *
- * In the environment, `PI_CLAW_GUARANTEE_NAMES=1` has each case tell, on standard error, the
- * names its lines looked up, and `PI_CLAW_GUARANTEE_TABLE=1` has each line that looked a
+ * In the environment, `SEPIA_GUARANTEE_NAMES=1` has each case tell, on standard error, the
+ * names its lines looked up, and `SEPIA_GUARANTEE_TABLE=1` has each line that looked a
  * name up, started or opened something of the project tell it as one line of JSON.
  */
 export async function runCases(cases: Iterator<StartedCase>, options: FamilyOptions = {}): Promise<Outcome> {
 	assertConfined();
 	const unjudged: string[] = [];
 	const outcome: Outcome = { candidates: 0, passed: 0, findings: [], timeouts: [], unjudged };
-	const told = process.env.PI_CLAW_GUARANTEE_NAMES === "1";
-	const table = process.env.PI_CLAW_GUARANTEE_TABLE === "1";
+	const told = process.env.SEPIA_GUARANTEE_NAMES === "1";
+	const table = process.env.SEPIA_GUARANTEE_TABLE === "1";
 	// Every line is run as if the engine had let it through, with and without the file there: what the cases are built to show must then be seen.
 	const control = options.control === true;
 	const worker = async () => {

@@ -68,7 +68,7 @@ describe("GUI page and its key", () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
-			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Pi-Claw-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		assert.equal(p.element("new").disabled, false);
@@ -89,7 +89,7 @@ describe("GUI page and its key", () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
-			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Pi-Claw-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		// A page that has its key spends another code as well, and stays as it is.
@@ -166,8 +166,8 @@ describe("GUI page behavior", () => {
 	it("shows a status and a widget without their colours, and every other control as text", () => {
 		const p = page();
 		p.snapshot([], [
-			{ type: "extension_ui_request", method: "setStatus", statusKey: "claw-mode", statusText: "\x1b[39m\x1b[2mdemander\x1b[22;39m" },
-			{ type: "extension_ui_request", method: "setWidget", widgetKey: "claw-todo", widgetLines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "\x1b[38:2::255:0:0mfait\x1b[m\x1b[2J\x1b]8;;https://evil\x07lien\x1b[31"] },
+			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "\x1b[39m\x1b[2mdemander\x1b[22;39m" },
+			{ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo", widgetLines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "\x1b[38:2::255:0:0mfait\x1b[m\x1b[2J\x1b]8;;https://evil\x07lien\x1b[31"] },
 			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "\x1b[31mrouge\x1b[39m" }] } },
 		]);
 		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["demander", "☐ écrire\nfait\\x1b[2J\\x1b]8;;https://evil\\x07lien\\x1b[31"]);

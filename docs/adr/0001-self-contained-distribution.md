@@ -4,7 +4,7 @@ Status: accepted (2026-11-14).
 
 ## Context
 
-pi-claw is a pi package loaded from a checkout. pi itself comes from three places that nothing
+sepia is a pi package loaded from a checkout. pi itself comes from three places that nothing
 ties together: a managed install on the host (what a bare `pi` finds), an npm devDependency
 pinned at 1.5.2 (what the tests start), and nothing from devbox. The release gate is mixed:
 every session runs the npm pi, the egress check runs whichever `pi` the PATH holds.
@@ -70,7 +70,7 @@ What shapes the options:
   that script, passes through the launcher again, and a shell handed the file stops at its
   first line of code. The tests take the pi they start from one definition; no test or script starts a bare
   `pi`, which each run of the tests holds by a decoy for that name first on its PATH.
-  A gate run through another launcher (`PI_CLAW_PI_UNDER_TEST`) holds that launcher for the
+  A gate run through another launcher (`SEPIA_PI_UNDER_TEST`) holds that launcher for the
   starts the tests make themselves. A subagent is started as node on the script of its
   session's process, which a launcher that is no node script staying that script is not: such
   a gate does not exercise the launcher for subagents, and `test/e2e/pi-under-test.e2e.ts`
@@ -126,7 +126,7 @@ Before the payload is built (part B), a throwaway spike shows:
   a manifest that lists one is refused);
 - the deny rule on the store costs nothing on the lines of `test/everyday-lines.test.ts`;
 - the rule on pi's credentials covers every form the carrier accepts
-  (`pi-claw --pi=system auth …`).
+  (`sepia --pi=system auth …`).
 
 The checkout form does not guess that it is a store: `bin/pi` never takes a file beside the
 repository for a manifest.
@@ -156,7 +156,7 @@ repository for a manifest.
 - The repository owns a GUI and its local security surface. Its first version has no file
   pane, no terminal and no diff view.
 - Step 5 carries the GUI in the payload, as sources and page files outside jiti's table (the
-  server runs on the store's Node with its type stripping). `pi-claw self gui [--port N]`
+  server runs on the store's Node with its type stripping). `sepia self gui [--port N]`
   verifies and locks the store, keeps the lock across the exec of the store's Node on the
   server, and each thread re-enters the carrier by its absolute path with `--pi=embedded`: a
   thread verifies and locks the store on its own and gets the carrier's environment. The
@@ -191,7 +191,7 @@ repository for a manifest.
 1. One definition of the pi under test; `bin/pi`, the devbox PATH, the tasks, the guide;
    ripgrep and fd from devbox. Each behind `task check`.
 2. The class fixes a second root and a second name need (a session that finds `permissions`
-   from two roots runs nothing; `pi-claw` among the agent programs).
+   from two roots runs nothing; `sepia` among the agent programs).
 3. The spike above, thrown away.
 4. The payload tree and its manifest, the carrier, the first start, then
    `task check:standalone`.

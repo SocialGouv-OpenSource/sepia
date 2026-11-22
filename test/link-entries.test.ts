@@ -16,7 +16,7 @@ import { describe, it } from "node:test";
 import { decide } from "../extensions/permissions/engine.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
 
-const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-link-entries-")));
+const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-link-entries-")));
 
 /** A project with a folder that holds a file, a folder that holds none of that name, a link to a folder and one to a file. */
 function project(): string {

@@ -34,7 +34,7 @@ it("knows every program that decides whether it is the one node runs", () => {
 });
 
 it("runs a script of this repository reached through a link, as it runs by its own path", () => {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-entry-points-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-entry-points-"));
 	const link = path.join(root, "checkout");
 	symlinkSync(REPO_ROOT, link);
 	for (const script of USAGE) {
@@ -47,7 +47,7 @@ it("runs a script of this repository reached through a link, as it runs by its o
 });
 
 it("starts the checkout's GUI server reached through a link, as it starts by its own path", async () => {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-entry-points-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-entry-points-"));
 	const link = path.join(root, "checkout");
 	symlinkSync(REPO_ROOT, link);
 	for (const program of [path.join(REPO_ROOT, SERVER), path.join(link, SERVER)]) {

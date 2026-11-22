@@ -30,7 +30,7 @@ it("refuses a GUI any module of which resolves outside the tree, and takes one w
 	const tree = path.join(root, "tree");
 	mkdirSync(path.join(tree, "pkg/gui"), { recursive: true });
 	copyFileSync(process.execPath, path.join(tree, "node"));
-	writeFileSync(path.join(tree, "pkg/package.json"), '{"name":"pi-claw","type":"module"}\n');
+	writeFileSync(path.join(tree, "pkg/package.json"), '{"name":"sepia","type":"module"}\n');
 	const ran = path.join(root, "ran.txt");
 	/** A package under `folder`/node_modules that says where it ran from when it is loaded. */
 	const helper = (folder: string) => {

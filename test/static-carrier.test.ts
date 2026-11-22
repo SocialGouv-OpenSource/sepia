@@ -15,7 +15,7 @@ const ROOT = path.join(import.meta.dirname, "..");
 
 /** A Go program built in a folder of the test's own, with cgo on or off. It imports os/user, which links the C library when cgo is on. */
 function goProgram(cgo: boolean): string {
-	const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-static-"));
+	const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-static-"));
 	writeFileSync(path.join(folder, "go.mod"), "module probe\n\ngo 1.22\n");
 	writeFileSync(path.join(folder, "main.go"), 'package main\n\nimport (\n\t"fmt"\n\t"os/user"\n)\n\nfunc main() {\n\tu, err := user.Current()\n\tfmt.Println(u, err)\n}\n');
 	const out = path.join(folder, "probe");
@@ -38,7 +38,7 @@ describe("the program interpreter a binary names (scripts/elf.mjs)", () => {
 	});
 
 	it("is not read from a file that is no 64-bit ELF program", () => {
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-static-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-static-"));
 		const script = path.join(folder, "script");
 		writeFileSync(script, "#!/bin/sh\necho hi\n");
 		assert.throws(() => interpreterOf(script), /is no 64-bit little-endian ELF file/);

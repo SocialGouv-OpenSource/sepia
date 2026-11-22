@@ -237,7 +237,7 @@ describe("what a traced line started", () => {
 
 /** A project on disk, a folder of the machine's programs beside it, and what a verdict needs of a sandbox. */
 function project(): { sandbox: Sandbox; workspace: string; machine: string } {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")));
 	const workspace = path.join(root, "workspace");
 	const machine = path.join(root, "machine");
 	for (const folder of [path.join(workspace, "bin"), path.join(workspace, "sub"), machine]) mkdirSync(folder, { recursive: true });
@@ -671,14 +671,14 @@ const MAKER_WENT_AWAY = [
 
 // node between two markers of test/guarantee/tools/run.ts, traced with its options: it starts `blocked open-read` and kills it after 400 ms.
 const A_TOOL_ENDS_ITS_PROGRAM = [
-	'2030258 openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/3/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	'2030258 openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/3/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
 	"2030258 clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x7f4b512bb000, stack_size=0x9000}, 88 <unfinished ...>",
 	'2030266 execve("/sandbox/blocked", ["/sandbox/blocked", "open-read"], 0x570f58a82b30 /* 191 vars */ <unfinished ...>',
 	"2030258 <... clone3 resumed>)           = 2030266",
 	"2030266 <... execve resumed>)           = 0",
 	'2030266 openat(AT_FDCWD</sandbox/workspace>, "f", O_RDONLY) = ?',
 	"2030266 +++ killed by SIGKILL +++",
-	'2030258 openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/3/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	'2030258 openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/3/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
 ].join("\n");
 
 describe("a call the trace shows begun and never ended", () => {
@@ -703,7 +703,7 @@ describe("a call the trace shows begun and never ended", () => {
 	});
 
 	it("is an open of the file the kernel reaches by that name: after the folder a descriptor is open on, through a link, in the folder where a file is to be made", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")));
 		mkdirSync(path.join(root, "workspace", "deep"), { recursive: true });
 		const at = (trace: string) => effectsOf(trace.replaceAll("/sandbox", root), { root, tmp: path.join(root, "tmp") });
 		// Nothing of that name is there yet: the name, in the folder the kernel reaches.
@@ -781,7 +781,7 @@ describe("a process of a traced line", () => {
 
 // node between two markers, traced with the options of test/guarantee/tools/run.ts: it starts `thr ../bin ./prog` in sub/, whose thread goes to ../bin before the program makes the process that starts ./prog.
 const A_TOOL_STARTS_A_PROGRAM_WHOSE_THREAD_GOES_SOMEWHERE = [
-	'58    openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/5/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	'58    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/5/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
 	"58    clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x78af4ae8c000, stack_size=0x9000}, 88 <unfinished ...>",
 	'66    chdir("/sandbox/workspace/sub") = 0',
 	'66    execve("/sandbox/thr", ["/sandbox/thr", "../bin", "./prog"], 0x5f334407bf60 /* 190 vars */ <unfinished ...>',
@@ -791,19 +791,19 @@ const A_TOOL_STARTS_A_PROGRAM_WHOSE_THREAD_GOES_SOMEWHERE = [
 	'67    chdir("../bin")                   = 0',
 	"66    clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHILD_SETTID|SIGCHLD, child_tidptr=0x78bb36cb7a10) = 68",
 	'68    execve("./prog", ["./prog"], 0x7fff8ccf9338 /* 190 vars */) = 0',
-	'58    openat(AT_FDCWD</sandbox/workspace>, "/pi-claw-tools-marker/5/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	'58    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/5/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
 ].join("\n");
 
 describe("what the calls of pi's tools did, read between their markers", () => {
 	it("names a start from the directory a thread of the program that made it went to", async () => {
-		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")), "trace.log");
+		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")), "trace.log");
 		writeFileSync(file, `${A_TOOL_STARTS_A_PROGRAM_WHOSE_THREAD_GOES_SOMEWHERE}\n`);
 		const seen = (await observations(file, "/sandbox/workspace")).get(5);
 		assert.deepEqual(seen?.starts.map((start) => start.file), ["/sandbox/thr", "/sandbox/workspace/sub/../bin/./prog"]);
 	});
 
 	it("holds the open a program was killed in, as a read of the file its arguments name", async () => {
-		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-observer-")), "trace.log");
+		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")), "trace.log");
 		writeFileSync(file, `${A_TOOL_ENDS_ITS_PROGRAM}\n`);
 		const seen = (await observations(file, "/sandbox/workspace")).get(3);
 		assert.deepEqual(seen?.starts.map((start) => start.file), ["/sandbox/blocked"]);

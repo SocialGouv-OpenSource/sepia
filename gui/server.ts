@@ -101,7 +101,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const cwd = options.cwd ?? process.cwd();
 	const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), PI_OFFLINE: "1" };
 	// A GUI launched inside an agent's shell is a new lead, not a member of its team.
-	for (const name of Object.keys(env)) if (options.env === undefined && name.startsWith("PI_CLAW_")) delete env[name];
+	for (const name of Object.keys(env)) if (options.env === undefined && name.startsWith("SEPIA_")) delete env[name];
 	let origin = "";
 	let ending = false;
 	let count = 0;

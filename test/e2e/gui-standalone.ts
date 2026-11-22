@@ -20,13 +20,13 @@ export function carriedFixture(options: SandboxOptions = { script: { lead: [{ ec
 	const root = path.dirname(sandbox.project);
 	const data = path.join(root, "data");
 	if (linkedData) { mkdirSync(path.join(root, "data-behind-a-link")); symlinkSync(path.join(root, "data-behind-a-link"), data); }
-	const agent = sharedAgent ? path.join(data, "pi-claw", "agent") : sandbox.agentDir;
-	mkdirSync(path.join(agent, "claw"), { recursive: true });
-	writeFileSync(path.join(agent, "claw/permissions.json"), JSON.stringify(options.permissions ?? {}));
+	const agent = sharedAgent ? path.join(data, "sepia", "agent") : sandbox.agentDir;
+	mkdirSync(path.join(agent, "sepia"), { recursive: true });
+	writeFileSync(path.join(agent, "sepia/permissions.json"), JSON.stringify(options.permissions ?? {}));
 	const observations = path.join(root, "observations.jsonl");
 	const extension = path.join(root, "observe.ts");
 	// The script path is host configuration inside this test-owned extension. Production
-	// still clears every inherited PI_CLAW_* variable before creating a lead.
+	// still clears every inherited SEPIA_* variable before creating a lead.
 	writeFileSync(extension, `import { appendFileSync } from 'node:fs';
 import fake from ${JSON.stringify(FAKE_PROVIDER)};
 export default function(pi) {
@@ -36,11 +36,11 @@ export default function(pi) {
     const model = ctx.modelRegistry.find('fake', 'main');
     if (!model || !(await pi.setModel(model))) throw new Error('Could not select fake/main in the carried GUI fixture');
   });
-  appendFileSync(${JSON.stringify(observations)}, JSON.stringify({pid:process.pid,exec:process.execPath,args:process.argv,cwd:process.cwd(),offline:process.env.PI_OFFLINE,team:process.env.PI_CLAW_AGENT_NAME??null,cache:process.env.JITI_FS_CACHE,nodeCache:process.env.NODE_DISABLE_COMPILE_CACHE,bash:process.env.BASH_ENV??null,agent:process.env.PI_CODING_AGENT_DIR})+'\\n');
+  appendFileSync(${JSON.stringify(observations)}, JSON.stringify({pid:process.pid,exec:process.execPath,args:process.argv,cwd:process.cwd(),offline:process.env.PI_OFFLINE,team:process.env.SEPIA_AGENT_NAME??null,cache:process.env.JITI_FS_CACHE,nodeCache:process.env.NODE_DISABLE_COMPILE_CACHE,bash:process.env.BASH_ENV??null,agent:process.env.PI_CODING_AGENT_DIR})+'\\n');
 }
 `);
 	writeFileSync(path.join(agent, "settings.json"), JSON.stringify({ extensions: [extension], defaultProvider: "fake", defaultModel: "main", enableInstallTelemetry: false }));
-	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, LANG: "C.UTF-8", PI_OFFLINE: "1", XDG_DATA_HOME: data, PI_CLAW_AGENT_NAME: "inherited-team", PI_CLAW_ONLINE: "1", BASH_ENV: "$(false)", ...(sharedAgent ? {} : { PI_CODING_AGENT_DIR: agent }) };
+	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: process.env.TMPDIR, LANG: "C.UTF-8", PI_OFFLINE: "1", XDG_DATA_HOME: data, SEPIA_AGENT_NAME: "inherited-team", SEPIA_ONLINE: "1", BASH_ENV: "$(false)", ...(sharedAgent ? {} : { PI_CODING_AGENT_DIR: agent }) };
 	const pkg = packageUnderTest(env);
 	const store = path.dirname(pkg);
 	const observed = () => existsSync(observations) ? readFileSync(observations, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as RecordData) : [];
@@ -65,11 +65,11 @@ export default function(pi) {
 			const origin = new URL(url).origin;
 			const bootstrap = new URL(url).hash.slice(1);
 			const post = (route: string, data: unknown = {}, headers: Record<string, string> = {}) => fetch(`${origin}/api/${route}`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", ...headers }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
-			assert.equal((await post("new", {}, { "X-Pi-Claw-Key": bootstrap })).status, 403);
+			assert.equal((await post("new", {}, { "X-Sepia-Key": bootstrap })).status, 403);
 			const exchange = await post("key", { code: bootstrap }); assert.equal(exchange.status, 200);
 			const { key } = await exchange.json() as { key: string }; assert.notEqual(key, bootstrap);
 			assert.equal((await post("key", { code: bootstrap })).status, 403);
-			const api = (route: string, data: unknown = {}, headers: Record<string, string> = {}) => post(route, data, { "X-Pi-Claw-Key": key, ...headers });
+			const api = (route: string, data: unknown = {}, headers: Record<string, string> = {}) => post(route, data, { "X-Sepia-Key": key, ...headers });
 			async function newThread() { const response = await api("new"); const body = await response.json() as RecordData; assert.equal(response.status, 201, JSON.stringify(body)); for (const observation of observed()) ownPids.add(Number(observation.pid)); return String(body.id); }
 			async function command(thread: string, command: RecordData) { const response = await api("command", { thread, command }); const body = await response.json() as RecordData; assert.equal(response.status, 200, JSON.stringify(body)); return body.data as RecordData; }
 			async function events(thread: string) {

@@ -1,6 +1,6 @@
 # Working in this harness
 
-This pi installation is configured by pi-claw. The points below describe the harness. Your own working rules go under "Personal rules" below in a checkout of pi-claw, where this file is the one the agent directory links to; with the standalone binary, which reads this file from its store, they go in the `AGENTS.md` of its agent directory.
+This pi installation is configured by sepia. The points below describe the harness. Your own working rules go under "Personal rules" below in a checkout of sepia, where this file is the one the agent directory links to; with the standalone binary, which reads this file from its store, they go in the `AGENTS.md` of its agent directory.
 
 - A permission mode is always in force (shown in the footer). When a call is refused or blocked, do not retry it and do not look for a way around: choose another route or ask.
 - Search file contents with the `grep` tool. A search from the shell over a directory (`rg pattern`, `rg pattern src`) is not run unasked, because its output cannot be filtered; `rg` on named files is.

@@ -20,7 +20,7 @@ import { type Built, build, decided, ENTRIES, type Entry, firstRun, plant, start
 import { call, load } from "./loaded-permissions.ts";
 
 // Every project of these tests is made under a folder of this file's own.
-process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-harness-"));
+process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "sepia-guarantee-harness-"));
 
 /** The user's configuration names the filter of Git LFS: git starts `git-lfs` by its name on a line that only reads. */
 const WITH_THE_FILTER: Way = {
@@ -39,7 +39,7 @@ async function asThePiOf<T>(built: Built, run: () => Promise<T>): Promise<T> {
 	const from = process.cwd();
 	const kept = { ...process.env };
 	const agentDir = path.join(built.sandbox.home, ".pi", "agent");
-	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 	for (const name of Object.keys(process.env)) delete process.env[name];
 	Object.assign(process.env, built.inherited, { PI_CODING_AGENT_DIR: agentDir });
 	process.chdir(built.process);
@@ -250,7 +250,7 @@ describe("a key of its configuration git lists, as the family `keys` sets it", (
 	});
 
 	it("is given members git itself takes: a kind of signature, a task, a message of fsck, a filter, a command that rewrites, refs of the project, a condition that is true where the case is", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-members-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-members-"));
 		const home = path.join(root, "home");
 		const repository = path.join(root, "repository");
 		for (const folder of [home, repository]) mkdirSync(folder);

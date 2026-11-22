@@ -1,8 +1,8 @@
-//go:build pi_claw_payload
+//go:build sepia_payload
 
 package main
 
-// A binary built with `-tags pi_claw_payload` carries a payload: the manifest, and the
+// A binary built with `-tags sepia_payload` carries a payload: the manifest, and the
 // archive of node, of this package and of the two search programs (`task payload` writes
 // both under payload/). Without the tag the carrier is a program that says so: a binary that
 // looked like a carrier and held nothing would be worse than no binary.

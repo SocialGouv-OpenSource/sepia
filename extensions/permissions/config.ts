@@ -1,6 +1,6 @@
 /**
- * Permission configuration: `<agent-dir>/claw/permissions.json` for the user, and
- * `<project>/.pi/claw/permissions.json` for a project; for a package that runs from a store of
+ * Permission configuration: `<agent-dir>/sepia/permissions.json` for the user, and
+ * `<project>/.pi/sepia/permissions.json` for a project; for a package that runs from a store of
  * the standalone binary, the rules the store ships under both.
  *
  * The two files are not equals. The user's file sets the mode, the classifier and every kind
@@ -72,11 +72,11 @@ const CLASSIFIER_KEYS = new Set(["models", "useSessionModel", "blockThreshold", 
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 export function userConfigPath(agentDir: string): string {
-	return path.join(agentDir, "claw", "permissions.json");
+	return path.join(agentDir, "sepia", "permissions.json");
 }
 
 export function projectConfigPath(projectRoot: string, configDirName: string): string {
-	return path.join(projectRoot, configDirName, "claw", "permissions.json");
+	return path.join(projectRoot, configDirName, "sepia", "permissions.json");
 }
 
 /**
@@ -295,7 +295,7 @@ export function loadConfig(userFile: string, projectFile: string | undefined, sh
 			sources.push(shippedFile);
 		} catch (error) {
 			lockdown = true;
-			problems.push(`${error instanceof Error ? error.message : String(error)} (the rules pi-claw ships with this version cannot all be read: the ones that can are kept, and \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` says what of its store changed)`);
+			problems.push(`${error instanceof Error ? error.message : String(error)} (the rules sepia ships with this version cannot all be read: the ones that can are kept, and \`${CARRIER_PROGRAM} ${CARRIER_OWN_COMMAND} verify\` says what of its store changed)`);
 			shipped.deny = usableRules(raw?.deny, "deny", shippedFile);
 			shipped.ask = usableRules(raw?.ask, "ask", shippedFile);
 		}

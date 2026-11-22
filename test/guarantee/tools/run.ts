@@ -1,5 +1,5 @@
 /**
- * The outcome test of pi's file tools under pi-claw, as test/guarantee does for shell lines.
+ * The outcome test of pi's file tools under sepia, as test/guarantee does for shell lines.
  *
  *   node test/guarantee/tools/run.ts <family> [--from N] [--count N] [--every N]
  *   families: read ls find grep write edit hostile hostile-readable started (see calls.ts)
@@ -33,9 +33,9 @@ const count = flag("count") ?? Number.POSITIVE_INFINITY;
 const every = flag("every") ?? 1;
 /** Control: every call is judged as if default had let it through, and what no mode lets through is run too. The verdict must catch what the engine stopped. */
 const control = argv.includes("--control");
-const OUT = path.join(os.tmpdir(), "pi-claw-tools-out");
+const OUT = path.join(os.tmpdir(), "sepia-tools-out");
 const tag = `${family}-${from}${argv.includes("--control") ? "-control" : ""}`;
-const TRACE = path.join(os.tmpdir(), `pi-claw-tools-trace-${tag}.log`);
+const TRACE = path.join(os.tmpdir(), `sepia-tools-trace-${tag}.log`);
 const RESULTS = path.join(OUT, `${tag}.results.jsonl`);
 const WRITES = new Set(["write", "edit"]);
 
@@ -82,7 +82,7 @@ async function child(): Promise<void> {
 	};
 	const marker = (id: number, edge: string) => {
 		try {
-			openSync(`/pi-claw-tools-marker/${id}/${edge}`, "r");
+			openSync(`/sepia-tools-marker/${id}/${edge}`, "r");
 		} catch {
 			// The failed open is the marker in the trace.
 		}
@@ -260,7 +260,7 @@ async function parent(): Promise<void> {
 	writeFileSync(RESULTS, "");
 	const started = Date.now();
 	const run = spawnSync("strace", ["-f", "--seccomp-bpf", "-y", "-qq", "-s", "4096", "-e", `trace=${TRACED}`, "-o", TRACE, process.execPath, new URL(import.meta.url).pathname, ...argv], {
-		env: { ...process.env, PI_CLAW_TOOLS_TRACED: "1" },
+		env: { ...process.env, SEPIA_TOOLS_TRACED: "1" },
 		stdio: ["ignore", "inherit", "inherit"],
 		maxBuffer: 1 << 30,
 	});
@@ -313,5 +313,5 @@ async function parent(): Promise<void> {
 
 // Generated calls are run for real: never with the user's rights.
 assertConfined();
-if (process.env.PI_CLAW_TOOLS_TRACED === "1") await child();
+if (process.env.SEPIA_TOOLS_TRACED === "1") await child();
 else await parent();

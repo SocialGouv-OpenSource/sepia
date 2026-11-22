@@ -26,7 +26,7 @@ const ALLOW_ONCE = "Autoriser une fois";
 const DENY = "Refuser";
 
 function sandbox(files: Record<string, string> = {}) {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-real-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-real-"));
 	const agentDir = path.join(root, "agent");
 	const project = path.join(root, "project");
 	mkdirSync(agentDir, { recursive: true });
@@ -38,7 +38,7 @@ function sandbox(files: Record<string, string> = {}) {
 		writeFileSync(path.join(project, relative), content);
 	}
 	const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: "1" };
-	for (const name of Object.keys(env)) if (name.startsWith("PI_CLAW_")) delete env[name];
+	for (const name of Object.keys(env)) if (name.startsWith("SEPIA_")) delete env[name];
 	return { root, project, agentDir, env };
 }
 

@@ -188,7 +188,7 @@ function ran(shell: string, line: string, scratch: string): { differs: boolean; 
 }
 
 describe("the forms of a line taken for ones that change no file, run in bash", () => {
-	const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-changes-no-file-")));
+	const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-changes-no-file-")));
 	const both = shells();
 
 	it("finds a bash to run them in, and a line for each builtin of the list", () => {

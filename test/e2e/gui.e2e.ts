@@ -29,7 +29,7 @@ function childEnvironment(sandbox: Sandbox): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {
 		PATH: process.env.PATH, HOME: path.dirname(sandbox.project), TMPDIR: process.env.TMPDIR,
 		LANG: "C.UTF-8", PI_OFFLINE: "1", PI_CODING_AGENT_DIR: sandbox.agentDir,
-		PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT,
+		SEPIA_FAKE_SCRIPT: sandbox.env.SEPIA_FAKE_SCRIPT,
 	};
 	if (process.env.XDG_DATA_HOME !== undefined) env.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
 	return env;
@@ -52,7 +52,7 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 		return { program: pi.program, args: pi.args };
 	} });
 	async function api(route: string, data: unknown = {}) {
-		return fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
+		return fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
 	}
 	async function newThread() {
 		const response = await api("new"); const result = await response.json() as RecordData;
@@ -68,7 +68,7 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 async function events(f: Fixture, thread: string) {
 	const controller = new AbortController();
-	const response = await fetch(`${f.gui.origin}/api/events`, { method: "POST", headers: { Origin: f.gui.origin, "X-Pi-Claw-Key": f.gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread }), signal: controller.signal });
+	const response = await fetch(`${f.gui.origin}/api/events`, { method: "POST", headers: { Origin: f.gui.origin, "X-Sepia-Key": f.gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread }), signal: controller.signal });
 	assert.equal(response.status, 200);
 	const records: RecordData[] = [];
 	const reader = response.body!.getReader();
@@ -133,7 +133,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
 				await f.command(thread, { type: "prompt", message: "lance le sous-agent" });
-				const call = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record.message?.content).includes('"name":"agent"'));
+				const call = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify((record.message as RecordData)?.content).includes('"name":"agent"'));
 				assert.match(JSON.stringify(call), /look around/);
 				const result = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "toolResult", stream.records.indexOf(call));
 				assert.match(JSON.stringify(result), /\bvu\b/);
@@ -200,7 +200,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
 				const snapshot = await stream.until((record) => record.type === "snapshot");
-				const mode = (snapshot.events as RecordData[]).filter((record) => record.method === "setStatus" && record.statusKey === "claw-mode").map((record) => String(record.statusText));
+				const mode = (snapshot.events as RecordData[]).filter((record) => record.method === "setStatus" && record.statusKey === "sepia-mode").map((record) => String(record.statusText));
 				assert.match(mode.at(-1) ?? "", /⏸ plan/, JSON.stringify(mode));
 				// Plan mode refuses a write without a question; the default mode would ask about it.
 				await f.command(thread, { type: "prompt", message: "go" });
@@ -238,7 +238,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		const f = await fixture({ script: { lead: [{ text: "done" }] } });
 		try {
 			const thread = await f.newThread();
-			for (const headers of [{ Origin: f.gui.origin }, { Origin: `${f.gui.origin}0`, "X-Pi-Claw-Key": f.gui.key }, { Origin: f.gui.origin, "X-Pi-Claw-Key": f.gui.key, Host: "rebind.example" }]) {
+			for (const headers of [{ Origin: f.gui.origin }, { Origin: `${f.gui.origin}0`, "X-Sepia-Key": f.gui.key }, { Origin: f.gui.origin, "X-Sepia-Key": f.gui.key, Host: "rebind.example" }]) {
 				const status = await new Promise<number>((resolve, reject) => {
 					const req = request(`${f.gui.origin}/api/command`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode!)); });
 					req.on("error", reject); req.end(JSON.stringify({ thread, command: { type: "prompt", message: "forged" } }));

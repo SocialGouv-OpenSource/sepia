@@ -17,7 +17,7 @@ type Mode = "plan" | "default" | "acceptEdits" | "bypass";
 
 /** A project with a file a rule hides two folders down, and a link that leads through the directory of whoever follows it. */
 function project(): { dir: string; home: string } {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-paths-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-paths-")));
 	const dir = path.join(root, "project");
 	const home = path.join(root, "home");
 	mkdirSync(path.join(dir, "deploy", "secrets"), { recursive: true });

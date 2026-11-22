@@ -12,17 +12,17 @@ export const SCRIPT = path.join(REPO_ROOT, "scripts", "egress.mjs");
 /** Two starts, each with a readiness deadline, an observation window and as long again to end, plus setup slack. */
 export const atMost = (seconds: number, readySeconds: number) => ({ timeout: (2 * readySeconds + 4 * seconds + 30) * 1000, killSignal: "SIGKILL" as const });
 
-export const timingEnv = (seconds: number, readySeconds: number) => ({ PI_CLAW_EGRESS_SECONDS: String(seconds), PI_CLAW_EGRESS_READY_SECONDS: String(readySeconds) });
+export const timingEnv = (seconds: number, readySeconds: number) => ({ SEPIA_EGRESS_SECONDS: String(seconds), SEPIA_EGRESS_READY_SECONDS: String(readySeconds) });
 
 /** The check run on a launcher a test makes, with explicit observation and readiness budgets. */
 export function egressOf(launcher: string, seconds: number, readySeconds: number, overrides: NodeJS.ProcessEnv = {}): { status: number | null; stdout: string; stderr: string } {
-	const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, ...timingEnv(seconds, readySeconds), PI_CLAW_PI_UNDER_TEST: launcher, ...overrides }, ...atMost(seconds, readySeconds) });
+	const run = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, ...timingEnv(seconds, readySeconds), SEPIA_PI_UNDER_TEST: launcher, ...overrides }, ...atMost(seconds, readySeconds) });
 	return { status: run.status, stdout: run.stdout, stderr: `${run.stderr}${run.error ? String(run.error) : ""}` };
 }
 
 /** A program a test puts in the place of pi. */
 export function launcherThat(does: string): string {
-	const launcher = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-launcher-")), "launcher");
+	const launcher = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-launcher-")), "launcher");
 	writeFileSync(launcher, `#!/bin/sh\n${does}\n`);
 	chmodSync(launcher, 0o755);
 	return launcher;
@@ -36,7 +36,7 @@ export function launcherThat(does: string): string {
  * `beforeReady` runs before either signal.
  */
 export function comesUpAsPiThen(does: string, through: string[] = [], readyAfterMs = 0, imports: string[] = [], beforeReady = ""): string {
-	const program = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-program-")), "comes-up-as-pi.mjs");
+	const program = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-program-")), "comes-up-as-pi.mjs");
 	writeFileSync(
 		program,
 		[

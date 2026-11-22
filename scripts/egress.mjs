@@ -3,7 +3,7 @@
  * Shows which hosts pi contacts on its own, before any prompt is sent.
  *
  * The pi is the one the tests start (test/pi-under-test.ts): this repository's, through
- * bin/pi, unless PI_CLAW_PI_UNDER_TEST names another launcher. It is started twice against a
+ * bin/pi, unless SEPIA_PI_UNDER_TEST names another launcher. It is started twice against a
  * throwaway agent directory that holds this repository's defaults: once as the interactive
  * TUI, inside a pseudo-terminal, and once bare in RPC mode, as another program would start
  * it. One provider is made to look configured with a dummy key, so that requests which depend
@@ -37,12 +37,12 @@
  * prevent.
  *
  * Usage: node scripts/egress.mjs            exit 1 when the interactive start reached out
- *        node scripts/egress.mjs --online   the same with pi-claw's offline switch turned off,
+ *        node scripts/egress.mjs --online   the same with sepia's offline switch turned off,
  *                                           to see what it prevents; exit 0 whatever is contacted
  * Exit 2 when the check cannot be made (no strace that traces a program, no agent directory,
  * or an invalid timing setting), 3 when a start did not become ready or did not complete observation.
- * PI_CLAW_EGRESS_READY_SECONDS sets the readiness deadline (15 for the checkout, 30 for the
- * standalone carrier by default). PI_CLAW_EGRESS_SECONDS sets the observation window (default
+ * SEPIA_EGRESS_READY_SECONDS sets the readiness deadline (15 for the checkout, 30 for the
+ * standalone carrier by default). SEPIA_EGRESS_SECONDS sets the observation window (default
  * 15), and how long a start is given to end once it is told to. Explicit values must fit a Node timer.
  */
 
@@ -75,11 +75,11 @@ function timerSeconds(name, fallback) {
 	return seconds;
 }
 
-const SECONDS = timerSeconds("PI_CLAW_EGRESS_SECONDS", 15);
-const READY_SECONDS = timerSeconds("PI_CLAW_EGRESS_READY_SECONDS", LAUNCHER_CARRIES_THE_PACKAGE ? 30 : 15);
+const SECONDS = timerSeconds("SEPIA_EGRESS_SECONDS", 15);
+const READY_SECONDS = timerSeconds("SEPIA_EGRESS_READY_SECONDS", LAUNCHER_CARRIES_THE_PACKAGE ? 30 : 15);
 
 /** The traces strace writes, one a start. */
-const traces = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-trace-"));
+const traces = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-trace-"));
 
 // The first execve identifies the traced leader. Raw decoding records no launcher arguments;
 // exit records let us tell when that leader is gone even while strace follows descendants.
@@ -136,8 +136,8 @@ async function proxyThatLetsNothingOut() {
 	};
 }
 
-const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-agent-"));
-const project = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-project-"));
+const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-agent-"));
+const project = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-project-"));
 const applied = spawnSync(process.execPath, [path.join(REPO_ROOT, "scripts", "apply.ts")], { env: { ...process.env, PI_CODING_AGENT_DIR: agentDir }, encoding: "utf8" });
 if (applied.status !== 0) {
 	console.error(`apply failed:\n${applied.stdout}${applied.stderr}`);
@@ -155,8 +155,8 @@ if (LAUNCHER_CARRIES_THE_PACKAGE) {
 
 const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, NO_PROXY: "", no_proxy: "", ZAI_API_KEY: "dummy-key-for-the-egress-check" };
 // What pi does by default is what is measured: nothing the surrounding shell switched off.
-for (const name of ["PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "PI_TELEMETRY", "PI_CLAW_ONLINE"]) delete env[name];
-if (online) env.PI_CLAW_ONLINE = "1";
+for (const name of ["PI_OFFLINE", "PI_SKIP_VERSION_CHECK", "PI_TELEMETRY", "SEPIA_ONLINE"]) delete env[name];
+if (online) env.SEPIA_ONLINE = "1";
 
 /** The end of what a start wrote, with what acts on a terminal made visible. */
 const tail = (text) => JSON.stringify(text.slice(-1500));

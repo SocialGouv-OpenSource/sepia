@@ -44,7 +44,7 @@ export async function startTerminal(options: SandboxOptions & { columns: number;
 	const sandbox = createSandbox(options);
 	options.prepare?.(sandbox);
 	const root = path.dirname(sandbox.project);
-	// Without a file of key bindings pi warns on screen about the one pi-claw moves.
+	// Without a file of key bindings pi warns on screen about the one sepia moves.
 	writeFileSync(path.join(sandbox.agentDir, "keybindings.json"), "{}");
 	const runner = path.join(root, "run-pi.sh");
 	writeFileSync(

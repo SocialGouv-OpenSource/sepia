@@ -18,7 +18,7 @@ import { grepErrorWithoutContent, LIMITS, type Limits, MOST_BREAKS, MOST_NAMES_O
 import { files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 
 // Every project of these tests is made under a folder of this file's own.
-process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-search-tests-"));
+process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "sepia-search-tests-"));
 
 interface Block {
 	type: string;
@@ -92,7 +92,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back: the file by its path from the folder searched", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, { "services/api/.secrets/token.txt": `${SECRET}\n`, "services/api/main.py": "print('STRIPE_KEY is read')\n", "config/.env": `${SECRET}\n` });
 		const loaded = await load(project, "default");
 		const found = await grep(loaded, project, { pattern: "STRIPE_KEY" });
@@ -103,7 +103,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back when pi prints the name alone: a folder whose name starts with two dots", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, { "services/api/.secrets/token.txt": `${SECRET}\n`, "services/api/main.py": "print('STRIPE_KEY is read')\n", "token.txt": "STRIPE_KEY is documented here\n" });
 		// What a model does unasked in acceptEdits: the folder above the rule's own is moved.
 		renameSync(path.join(project, "services"), path.join(project, "..services"));
@@ -117,7 +117,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back when the name holds a line break, which pi prints as it is", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		// The break stands after the folder the rule names: the line pi prints last starts with what follows it.
 		files(project, { "api/.secrets/odd\nname/token.txt": `${SECRET}\n`, "name/token.txt": "nothing here\n", "notes.txt": "STRIPE_KEY is documented here\n" });
 		const loaded = await load(project, "plan");
@@ -129,7 +129,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("still come back for the files no rule covers, a file of the same name beside a folder with two dots included when no denied file has that name", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, { "..archive/2024/notes.txt": "STRIPE_KEY was rotated\n", "notes.txt": "STRIPE_KEY is documented here\n", "src/app.ts": "const STRIPE_KEY = process.env.STRIPE_KEY;\n" });
 		const loaded = await load(project, "default");
 		const found = await grep(loaded, project, { pattern: "STRIPE_KEY" });
@@ -144,7 +144,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 		];
 		for (const [what, parts] of layouts) {
 			const { project, agentDir } = place();
-			files(agentDir, { "claw/permissions.json": rules });
+			files(agentDir, { "sepia/permissions.json": rules });
 			// A file of the same name in the folder searched, which no rule covers: the line pi prints names both.
 			files(project, { "src/app.ts": "// STRIPE_KEY is read from the environment\n", "token.txt": "nothing of the kind\n" });
 			put(project, parts, `${SECRET}\n`);
@@ -159,7 +159,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back for a file below a folder a rule covers by its name, when a folder above it is named with bytes that are no valid UTF-8", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, { "src/app.ts": "// STRIPE_KEY is read from the environment\n" });
 		// A folder named in Latin-1, as an old archive leaves one: the rules are handed its name as text, which is not the name on disk.
 		put(project, [latin1("Cl\xe9s"), "kubeconfigs", "prod.yaml"], `${SECRET}\n`);
@@ -176,7 +176,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back when the name holds a line break and its first line names another entry", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		// The first line pi prints of the name reads as a line of the file `x`, which is there.
 		// And the last line of the name reads as a line of the file `b`, which no rule covers.
 		files(project, { "api/.secrets/x": "nothing here\n", "api/.secrets/x:1: y\nb": `${SECRET}\n`, b: "nothing here\n", "notes.txt": "STRIPE_KEY is documented here\n" });
@@ -188,7 +188,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back when pi prints the name alone and the name holds a line break", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, { "..services/.secrets/a\nb": `${SECRET}\n`, b: "nothing here\n", "notes.txt": "STRIPE_KEY is documented here\n" });
 		const found = await grep(await load(project, "default"), project, { pattern: "STRIPE_KEY" });
 		assert.match(found.raw, /^a\nb:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
@@ -199,7 +199,7 @@ describe("the lines pi's grep returns for a file a deny rule covers", () => {
 
 	it("do not come back when the name holds a backslash, which pi prints as a slash", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/id_rsa*)", "read(**/.env.*)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/id_rsa*)", "read(**/.env.*)"] }) });
 		files(project, { "keys/id_rsa\\old": `${SECRET}\n`, ".env.prod\\eu": `${SECRET}\n`, "notes.txt": "STRIPE_KEY is documented here\n" });
 		const found = await grep(await load(project, "default"), project, { pattern: "STRIPE_KEY" });
 		assert.match(found.raw, /^keys\/id_rsa\/old:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
@@ -346,7 +346,7 @@ describe("the lines pi's grep returns for the files no rule covers", () => {
 		];
 		for (const [what, build] of layouts) {
 			const { project, agentDir } = place();
-			files(agentDir, { "claw/permissions.json": SHIPPED });
+			files(agentDir, { "sepia/permissions.json": SHIPPED });
 			put(project, ["src", "app.ts"], needles(3, "app"));
 			build(project);
 			for (const mode of ["default", "bypass"]) {
@@ -359,7 +359,7 @@ describe("the lines pi's grep returns for the files no rule covers", () => {
 
 	it("all come back when their text holds what pi puts after a name, many times over", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		// A log of compiler messages: each line names nine places.
 		files(project, { "build/errors.log": Array.from({ length: 30 }, (_, index) => `NEEDLE ${index}${" src/a.ts:12: unused".repeat(9)}\n`).join(""), ".env": "NEEDLE=secret\n" });
 		const found = await grep(await load(project, "default"), project, { pattern: "NEEDLE" });
@@ -370,7 +370,7 @@ describe("the lines pi's grep returns for the files no rule covers", () => {
 
 	it("all come back under the names pi prints: a backslash printed as a slash, a line break, beside files of the same names", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, { "docs/a\\b.txt": needles(2, "backslash"), "docs/a/b.txt": needles(2, "slash"), "docs/c\nd.txt": needles(2, "break"), "d.txt": needles(2, "tail") });
 		const found = await grep(await load(project, "default"), project, { pattern: "NEEDLE" });
 		assert.equal(found.raw.split("\n").filter((line) => line.includes("NEEDLE")).length, 8);
@@ -379,7 +379,7 @@ describe("the lines pi's grep returns for the files no rule covers", () => {
 
 	it("are said to be left out for what is true: a line whose file cannot be told is not called a denied file's", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, { "src/app.ts": needles(2, "app"), "logs/gone.txt": needles(12, "gone") });
 		const loaded = await load(project, "default");
 		const tool = createGrepToolDefinition(project) as unknown as Tool;
@@ -398,7 +398,7 @@ describe("the time the extension takes over the result of a search", () => {
 	/** pi's real output for one file of `count` lines, each written by `line`, and the time the extension's own rules take over it. */
 	async function timed(folder: Name, line: (index: number) => string, count: number, limit: number): Promise<Searched> {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		put(project, [folder, "file.txt"], Array.from({ length: count }, (_, index) => `${line(index)}\n`).join(""));
 		const loaded = await load(project, "default");
 		// Once before the measure: the first look loads the rules.
@@ -435,7 +435,7 @@ describe("the names pi's find and ls return", () => {
 
 	it("do not come back for what a deny rule covers, under any pattern, and the result says how many were left out", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, layout);
 		// A link is the file it leads to.
 		symlinkSync("config/.env", path.join(project, "shortcut"));
@@ -463,7 +463,7 @@ describe("the names pi's find and ls return", () => {
 
 	it("all come back for what no rule covers, as pi prints them: names that are no valid UTF-8, folders named with two dots, pi's own notices", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": rules });
+		files(agentDir, { "sepia/permissions.json": rules });
 		files(project, { "..archive/2024/notes.txt": "x\n", "src/app.ts": "x\n" });
 		put(project, ["docs", latin1("r\xe9sum\xe9.txt")], "x\n");
 		put(project, [latin1("donn\xe9es"), "a.txt"], "x\n");
@@ -478,7 +478,7 @@ describe("the names pi's find and ls return", () => {
 
 	it("are checked up to as many as pi's find returns of itself, in a time that grows with the names, and the ones after are said to be unchecked", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, Object.fromEntries(Array.from({ length: LIMITS.entriesJudged + 40 }, (_, index) => [`f/n${index}.txt`, ""])));
 		files(project, { ".secrets/key.txt": "x\n" });
 		const loaded = await load(project, "default");
@@ -504,7 +504,7 @@ describe("the names pi's find and ls return", () => {
 describe("a result of a search that cannot be checked", () => {
 	it("is withheld: pi gives a result back as it is when the look at it fails", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		files(project, { ".env": `${SECRET}\n` });
 		const loaded = await load(project, "default");
 		// A block that cannot be read stands for whatever makes the look at a result fail.
@@ -532,7 +532,7 @@ describe("a result of a search that cannot be checked", () => {
 
 	it("keeps no line of a denied file beside the result either: what pi keeps of an output it cut", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		// More than pi returns of one search, whichever file ripgrep reads first: pi keeps the part it returns in the details of the result too.
 		files(project, {
 			".env": Array.from({ length: 300 }, (_, index) => `STRIPE_KEY_${index}=sk_live_CANARY\n`).join(""),
@@ -566,7 +566,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 	for (const [what, costly, count, extra] of layouts) {
 		it(`do not come back for a file a deny rule covers, in any mode: ${what}`, async () => {
 			const { project, agentDir } = place();
-			files(agentDir, { "claw/permissions.json": SHIPPED });
+			files(agentDir, { "sepia/permissions.json": SHIPPED });
 			spending(project, costly, count, 300);
 			for (const mode of ["default", "plan", "acceptEdits", "bypass"]) {
 				const found = await grep(await load(project, mode), project, { pattern: "CANARY", ...extra });
@@ -583,7 +583,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 
 	it("do not stay beside the result either: what pi keeps of an output it cut is read in a second pass, once nothing more is told of a name", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		// More than pi returns of one search: 300 lines of some 200 characters.
 		spending(project, (index) => [`pad\\${index}`], 2000, 300, 90);
 		const found = await grep(await load(project, "default"), project, { pattern: "CANARY", limit: 1000 });
@@ -598,7 +598,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 
 	it("do not come back when the folder that holds the file cannot be listed by the time its result is looked at", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, { ".secrets/a\nb": `${SECRET}\n`, b: "nothing here\n", "notes.txt": "STRIPE_KEY is documented here\n" });
 		const loaded = await load(project, "default");
 		const closed = path.join(project, ".secrets");
@@ -615,7 +615,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 
 	it("give no piece of the name of a file that is gone by the time its result is looked at: a line that ends no name comes back only with the line that ends its name", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, { ".secrets/a\nb": `${SECRET}\n`, "notes.txt": "STRIPE_KEY is documented here\n" });
 		const found = await search("grep", await load(project, "default"), project, { pattern: "STRIPE_KEY" }, () => renameSync(path.join(project, ".secrets"), path.join(project, "elsewhere")));
 		assert.match(found.raw, /^\.secrets\/a\nb:1: STRIPE_KEY=sk_live_CANARY$/m, found.raw);
@@ -624,7 +624,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 
 	it("give no piece of a name pi prints alone when there are more files printed so than are listed", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, Object.fromEntries(Array.from({ length: LIMITS.filesPrintedByName + 1 }, (_, index) => [`..big/f${index}.txt`, ""])));
 		// A name printed over two lines, and one over three.
 		files(project, { "..big/.secrets/a\nb": `${SECRET}\n`, "..big/.secrets/p\nq\nr": `${SECRET}\n`, "src/app.ts": "// STRIPE_KEY is read from the environment\n" });
@@ -637,7 +637,7 @@ describe("the lines pi's grep returns once one result holds more than is checked
 
 	it("still come back for the files below a folder when there are more files printed alone than are listed, behind any run of lines of files of the folder searched itself", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
 		files(project, Object.fromEntries(Array.from({ length: LIMITS.filesPrintedByName + 1 }, (_, index) => [`..big/f${index}.txt`, ""])));
 		const lines = (count: number, tag: string): string => Array.from({ length: count }, (_, index) => `NEEDLE ${tag} ${index}\n`).join("");
 		// Files of the folder searched, whose names hold no slash: nothing is told of them, and their lines are many more than a name is read back over.
@@ -669,7 +669,7 @@ describe("the lines pi writes of its own under a result", () => {
 
 	it("are the ones pi says it wrote: a name whose last lines read as a notice is a name, under a list pi did not cut", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/zz*)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/zz*)"] }) });
 		// The last name pi's ls prints: its two last lines are an empty one and one in brackets.
 		files(project, { "a.txt": "x\n", "zz\n\n[PROD-EU-WEST limit reached]": "x\n" });
 		const loaded = await load(project, "default");
@@ -681,7 +681,7 @@ describe("the lines pi writes of its own under a result", () => {
 
 	it("stay under a result that lost lines, for each way pi cuts one: a limit of matches, the size of the output, a line too long", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		files(project, {
 			".env": "NEEDLE=secret\n",
 			"src/few.txt": Array.from({ length: 5 }, (_, index) => `NEEDLE few ${index}\n`).join(""),
@@ -711,7 +711,7 @@ describe("the lines pi writes of its own under a result", () => {
 
 	it("are looked for under pi's own text, the first of a result: a text that follows it is read line by line to its end", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		files(project, { ".env": "TOKEN=a\nTOKEN=b\n", "src/app.ts": "const x = 1;\n" });
 		const loaded = await load(project, "default");
 		const notice = "[100 matches limit reached. Use limit=200 for more, or refine pattern]";
@@ -738,8 +738,8 @@ describe("the time the extension takes over the result of a search, whatever rul
 	/** A tree as a JavaScript project has it: 1000 files a few folders down, and the rules a session starts with beside the project's own. */
 	function monorepo(deny: string[]): string {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": SHIPPED });
-		files(project, { ".pi/claw/permissions.json": JSON.stringify({ deny }) });
+		files(agentDir, { "sepia/permissions.json": SHIPPED });
+		files(project, { ".pi/sepia/permissions.json": JSON.stringify({ deny }) });
 		for (let folder = 0; folder < 50; folder++) {
 			files(project, Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`node_modules/@scope/package-name-${folder}/dist/esm/internal/helpers/module-${index}.js`, `export const value${index} = "needle";\n`])));
 		}
@@ -809,7 +809,7 @@ describe("the time the extension takes over the result of a search, whatever rul
 describe("a search of one file", () => {
 	it("gives back every line of it: pi prints the name of the file alone, and the file is the one that was allowed", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.secrets/**)", "read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.secrets/**)", "read(**/.env)"] }) });
 		files(project, { "docs/big.txt": Array.from({ length: 60 }, (_, index) => `needle ${index}`).join("\n"), "..archive/big.txt": "needle elsewhere\n", "..archive/.secrets/big.txt": "needle hidden\n" });
 		const loaded = await load(project, "default");
 		for (const input of [{ pattern: "needle", path: "docs/big.txt" }, { pattern: "needle 1", path: "docs/big.txt", context: 1 }, { pattern: "needle", path: path.join(project, "docs/big.txt") }]) {
@@ -939,7 +939,7 @@ describe("what pi's grep says when ripgrep fails", () => {
 	for (const [what, name, input] of hostileNames) {
 		it(`does not quote a file through a folder whose name holds ${what}`, async () => {
 			const { project, agentDir } = place();
-			files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+			files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 			files(project, { ".env": "DB_PASSWORD=hunter2[CANARY-7f3a91\n{CANARY-open\n", "src/app.ts": "const needle = 1;\n" });
 			// The folder holds an ignore file that is a link to the denied file, and one entry ripgrep cannot read.
 			mkdirSync(path.join(project, name, "closed"), { recursive: true });
@@ -960,7 +960,7 @@ describe("what pi's grep says when ripgrep fails", () => {
 
 	it("does not quote the files ripgrep read for its own configuration: a link to a denied file in the place of an ignore file", async () => {
 		const { root, project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		// ripgrep quotes a line of an ignore file that is no pattern it can read: a range that runs backwards, a group left open.
 		files(project, { ".env": "DB_PASSWORD=hunter2[CANARY-7f3a91\nAPI_TOKEN=x\n", "docs/readme.md": "nothing here\n", "src/app.ts": "const needle = 1;\n" });
 		files(root, { "home-creds.json": '{\n  "token": "{CANARY-outside"\n}\n' });
@@ -999,7 +999,7 @@ describe("what pi's grep says when ripgrep fails", () => {
 
 	it("still says what is wrong with the call itself: a pattern or a glob ripgrep cannot read", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/.env)"] }) });
 		files(project, { "src/app.ts": "const needle = 1;\n" });
 		const loaded = await load(project, "default");
 		const pattern = await grep(loaded, project, { pattern: "needle(" });

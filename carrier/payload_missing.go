@@ -1,4 +1,4 @@
-//go:build !pi_claw_payload
+//go:build !sepia_payload
 
 package main
 

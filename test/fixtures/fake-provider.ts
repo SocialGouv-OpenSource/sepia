@@ -2,7 +2,7 @@
  * Test-only providers that replace the model with a script, so a real pi process can be
  * driven end to end without credentials.
  *
- *   fake/main        plays the steps listed for this agent in $PI_CLAW_FAKE_SCRIPT
+ *   fake/main        plays the steps listed for this agent in $SEPIA_FAKE_SCRIPT
  *   fakejudge/judge  an auto-mode classifier that blocks any pending action containing the
  *                    word DANGEROUS, or a word that a user message it is shown forbids with
  *                    "FORBIDDEN: word", and allows the rest
@@ -103,13 +103,13 @@ function judge(context: TranscriptContext, options: SimpleStreamOptions | undefi
 	return fauxAssistantMessage(JSON.stringify({ decision: block ? "block" : "allow", reason: word ? `the user forbade ${word}` : block ? "marked dangerous" : "routine" }));
 }
 
-export default function (pi: ExtensionAPI, scriptFile = process.env.PI_CLAW_FAKE_SCRIPT) {
+export default function (pi: ExtensionAPI, scriptFile = process.env.SEPIA_FAKE_SCRIPT) {
 	if (!scriptFile) return;
 	const script = JSON.parse(readFileSync(scriptFile, "utf8")) as Record<string, ScriptStep[]>;
-	const agentName = process.env.PI_CLAW_AGENT_NAME || "lead";
+	const agentName = process.env.SEPIA_AGENT_NAME || "lead";
 	const steps = script[agentName] ?? script["*"] ?? [];
 
-	const slow = process.env.PI_CLAW_FAKE_SLOW_STREAM === "1";
+	const slow = process.env.SEPIA_FAKE_SLOW_STREAM === "1";
 	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : {}) });
 	// A script that runs out keeps answering, so a test fails on its assertion rather than on
 	// a queue. A request to summarise is not a turn of the script.

@@ -1,4 +1,4 @@
-// pi-claw: one static file that holds node, pi and the pi-claw package, puts them once in a
+// sepia: one static file that holds node, pi and the sepia package, puts them once in a
 // read-only store named by its content, checks the store at every start and hands over to
 // node on pi.
 //
@@ -71,7 +71,7 @@ func main() {
 		end(err)
 	}
 	for _, warning := range startDefaults(data, os.Environ(), store) {
-		fmt.Fprintln(os.Stderr, "pi-claw: "+warning)
+		fmt.Fprintln(os.Stderr, "sepia: "+warning)
 	}
 	if err := run(chosen, data, store, manifest, hold); err != nil {
 		if guiCommand(chosen) {
@@ -109,7 +109,7 @@ func prepare(m *Manifest, raw []byte, payload func() (io.Reader, error), data st
 func refusal(store string, problems []problem, starts string) error {
 	var said strings.Builder
 	fmt.Fprintf(&said, "the store %s is not as this binary made it; %s is not started.\n", store, starts)
-	said.WriteString("  `pi-claw self gc` removes it, and the next start extracts it again.")
+	said.WriteString("  `sepia self gc` removes it, and the next start extracts it again.")
 	for i, p := range problems {
 		if i == 20 {
 			fmt.Fprintf(&said, "\n  … and %d more", len(problems)-20)
@@ -131,13 +131,13 @@ func end(err error) {
 
 func self(words []string) int {
 	if len(words) == 0 {
-		return say("pi-claw self: " + ownCommandList())
+		return say("sepia self: " + ownCommandList())
 	}
 	switch words[0] {
 	case "version":
-		fmt.Printf("pi-claw carrier %s\n", carrierVersion)
+		fmt.Printf("sepia carrier %s\n", carrierVersion)
 		if !carriesPayload {
-			fmt.Println("payload: none (built without -tags pi_claw_payload)")
+			fmt.Println("payload: none (built without -tags sepia_payload)")
 			return 0
 		}
 		manifest, err := parseManifest(manifestRaw)
@@ -198,14 +198,14 @@ func self(words []string) int {
 		}
 		fmt.Fprintf(os.Stderr, "%d removed\n", len(done.removed))
 		for _, left := range done.kept {
-			fmt.Fprintf(os.Stderr, "pi-claw: %s is not removed: %s\n", left.path, left.why)
+			fmt.Fprintf(os.Stderr, "sepia: %s is not removed: %s\n", left.path, left.why)
 		}
 		if len(done.kept) > 0 {
 			return 1
 		}
 		return 0
 	}
-	return say(fmt.Sprintf("pi-claw self: %q is not known: %s", words[0], ownCommandList()))
+	return say(fmt.Sprintf("sepia self: %q is not known: %s", words[0], ownCommandList()))
 }
 
 func payloadAndData() (*Manifest, string, bool) {
@@ -242,11 +242,11 @@ func extractedOrNot(data, store string) (string, error) {
 // say writes one line of what cannot be done, and answers the status of a word that was not
 // understood or could not be done.
 func say(message string) int {
-	fmt.Fprintln(os.Stderr, "pi-claw: "+message)
+	fmt.Fprintln(os.Stderr, "sepia: "+message)
 	return 2
 }
 
 func stop(code int, message string) {
-	fmt.Fprintln(os.Stderr, "pi-claw: "+message)
+	fmt.Fprintln(os.Stderr, "sepia: "+message)
 	os.Exit(code)
 }

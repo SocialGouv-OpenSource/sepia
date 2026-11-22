@@ -23,7 +23,7 @@ function installedRules(): RuleSet {
 }
 
 function ordinaryProject(): EngineEnv {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-everyday-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-everyday-")));
 	const project = path.join(root, "project");
 	const home = path.join(root, "home");
 	const file = (relative: string, content = "x\n") => {

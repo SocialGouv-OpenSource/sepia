@@ -26,7 +26,7 @@ import {
 
 // Every folder of these tests is made under one of this file's own, which is also the agent
 // directory pi's modules read when they are loaded below.
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-search-path-")));
+const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-search-path-")));
 const AGENT_DIR = path.join(ROOT, "agent");
 process.env.PI_CODING_AGENT_DIR = AGENT_DIR;
 const PI = new URL("../node_modules/@earendil-works/pi-coding-agent/dist/", import.meta.url);

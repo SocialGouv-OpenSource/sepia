@@ -155,12 +155,12 @@ describe("a subagent", () => {
 			writeFileSync(extension, `export default function (pi) {
 	let turns = 0;
 	pi.on("agent_start", (_event, ctx) => {
-		if (!process.env.PI_CLAW_AGENT_NAME || ++turns !== 2) return;
+		if (!process.env.SEPIA_AGENT_NAME || ++turns !== 2) return;
 		if (${answered}) process.stdin.pause();
 		ctx.ui.notify("n".repeat(${MAX_RECORD} + 10), "info");
 	});
 	pi.on("message_end", (event) => { if (turns === 2 && event.message.role === "assistant") setTimeout(() => process.stdin.resume(), 100); });
-	pi.on("agent_settled", () => { if (process.env.PI_CLAW_AGENT_NAME && turns === 1) pi.sendMessage({ customType: "again", content: "another turn", display: false }, { triggerTurn: true }); });
+	pi.on("agent_settled", () => { if (process.env.SEPIA_AGENT_NAME && turns === 1) pi.sendMessage({ customType: "again", content: "another turn", display: false }, { triggerTurn: true }); });
 }
 `);
 			const session = new Session(sandbox, () => undefined, ["-e", extension]);
@@ -181,7 +181,7 @@ describe("a subagent", () => {
 		// An extension of the test's own, which the lead is given and passes on to its agent, notifies and draws a status past the bound in the agent.
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "general", task: "report" }), say("lead done")], "general-1": [say("the agent's answer")] } });
 		const extension = path.join(path.dirname(sandbox.project), "loud.ts");
-		writeFileSync(extension, `export default function (pi) { pi.on("agent_start", (_event, ctx) => { if (!process.env.PI_CLAW_AGENT_NAME) return; ctx.ui.setStatus("loud", "s".repeat(${MAX_RECORD} + 10)); ctx.ui.notify("n".repeat(${MAX_RECORD} + 10), "info"); }); }\n`);
+		writeFileSync(extension, `export default function (pi) { pi.on("agent_start", (_event, ctx) => { if (!process.env.SEPIA_AGENT_NAME) return; ctx.ui.setStatus("loud", "s".repeat(${MAX_RECORD} + 10)); ctx.ui.notify("n".repeat(${MAX_RECORD} + 10), "info"); }); }\n`);
 		const session = new Session(sandbox, () => undefined, ["-e", extension]);
 		try {
 			const transcript = await session.prompt("go");
@@ -340,7 +340,7 @@ describe("a session started inside another agent's environment", () => {
 		sendMessage(outerTeam, "outsider", "lead", "this message belongs to the outer session");
 
 		const sandbox = createSandbox({ script: { lead: [agent({ agent: "explore", task: "look" }), say("lead done")], "explore-1": [say("looked")] } });
-		sandbox.env.PI_CLAW_TEAM_DIR = outerTeam;
+		sandbox.env.SEPIA_TEAM_DIR = outerTeam;
 		const session = new Session(sandbox, () => undefined);
 		try {
 			const transcript = await session.prompt("go");

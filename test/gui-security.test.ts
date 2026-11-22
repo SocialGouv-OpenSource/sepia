@@ -22,7 +22,7 @@ describe("GUI request boundary", () => {
 		assert.equal(allowedRequest({ headers: { host: "127.0.0.1:43123", [KEY_HEADER]: key }, rawHeaders: [] }, origin, key, true), false);
 	});
 	it("refuses duplicate security headers and cross-site requests", () => {
-		for (const name of ["Host", "Origin", "X-Pi-Claw-Key"]) assert.equal(check({}, true, [name, "one", name.toLowerCase(), "two"]), false);
+		for (const name of ["Host", "Origin", "X-Sepia-Key"]) assert.equal(check({}, true, [name, "one", name.toLowerCase(), "two"]), false);
 		assert.equal(check({ "sec-fetch-site": "cross-site" }), false);
 	});
 	it("allows a navigation without Origin or key, but checks a supplied Origin", () => {
@@ -40,7 +40,7 @@ describe("GUI request boundary", () => {
 			const first = new URL(gui.url).hash.slice(1);
 			assert.match(first, /^[A-Za-z0-9_-]{43}$/); assert.notEqual(first, gui.key);
 			// A code is no key, and the key is no code.
-			assert.equal((await fetch(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": first, "Content-Type": "application/json" }, body: "{}" })).status, 403);
+			assert.equal((await fetch(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": first, "Content-Type": "application/json" }, body: "{}" })).status, 403);
 			assert.equal((await trade(gui.key)).status, 403);
 			// A request from elsewhere spends nothing.
 			for (const headers of [{}, { Origin: "http://127.0.0.1:1" }] as Record<string, string>[]) assert.equal((await trade(first, headers)).status, 403);
@@ -86,7 +86,7 @@ describe("GUI request boundary", () => {
 			}
 			assert.equal((await fetch(`${gui.origin}/server.ts`)).status, 404);
 			const result = await new Promise<number>((resolve, reject) => {
-				const req = request(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-PI-CLAW-KEY": gui.key, "Content-Type": "application/json" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode!)); });
+				const req = request(`${gui.origin}/api/threads`, { method: "POST", headers: { Origin: gui.origin, "X-SEPIA-KEY": gui.key, "Content-Type": "application/json" } }, (res) => { res.resume(); res.on("end", () => resolve(res.statusCode!)); });
 				req.on("error", reject); req.end("{}");
 			});
 			assert.equal(result, 200, "header names follow HTTP case insensitivity, their values do not");

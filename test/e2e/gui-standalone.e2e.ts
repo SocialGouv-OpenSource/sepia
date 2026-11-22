@@ -47,7 +47,7 @@ describe("the carried GUI server and its independently verified children", { ski
 			// node's fetch sends the Host of the address whatever it is given: a forged Host goes by http.request.
 			for (const headers of [{ Origin: "https://unrelated.invalid" }, { Host: "rebind.invalid" }, { "Sec-Fetch-Site": "cross-site" }] as Record<string, string>[]) {
 				const status = await new Promise<number>((resolve, reject) => {
-					const sent = request(`${gui.origin}/api/new`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json", ...headers } }, (answer) => { answer.resume(); answer.on("end", () => resolve(answer.statusCode!)); });
+					const sent = request(`${gui.origin}/api/new`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json", ...headers } }, (answer) => { answer.resume(); answer.on("end", () => resolve(answer.statusCode!)); });
 					sent.on("error", reject); sent.end("{}");
 				});
 				assert.equal(status, 403, JSON.stringify(headers));
@@ -64,7 +64,7 @@ describe("the carried GUI server and its independently verified children", { ski
 				await gui.command(first, { type: "prompt", message: "instructions" });
 				const system = JSON.stringify((await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record.message).includes("SYSTEM:"))).message);
 				assert.match(system, /GUI shared agent instructions/);
-				assert.equal(system.split("This pi installation is configured by pi-claw").length - 1, 1);
+				assert.equal(system.split("This pi installation is configured by sepia").length - 1, 1);
 			} finally { await stream.close(); }
 			const second = await gui.newThread(); assert.notEqual(first, second);
 			assert.deepEqual((await gui.command(second, { type: "get_messages" })).messages, []);

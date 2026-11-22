@@ -70,7 +70,7 @@ describe("a call that needs an answer, behind one of the same message that was l
 describe("a call decided with another of the same message that may change the files", () => {
 	it("is held to a rule on a name for a folder that is not there yet: the other call may have made it, or a link to it, by the time this one runs", async () => {
 		const { project, agentDir } = place();
-		files(agentDir, { "claw/permissions.json": JSON.stringify({ deny: ["read(**/*kubeconfig*)"] }) });
+		files(agentDir, { "sepia/permissions.json": JSON.stringify({ deny: ["read(**/*kubeconfig*)"] }) });
 		files(project, { "deploy/kubeconfigs/prod.yaml": "KUBE\n", "notes.txt": "notes\n" });
 		const loaded = await load(project, "bypass");
 		// The link is not there when both calls are decided; it is by the time the second runs.

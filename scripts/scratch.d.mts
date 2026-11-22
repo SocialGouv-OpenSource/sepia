@@ -14,4 +14,4 @@ export const STARTED_A_BARE_PI: number;
  * starts it wrote down. `between` is for a test that plays a process putting something else in the place of the folder of the
  * decoy, or in it, once that folder is made and before it is opened.
  */
-export function decoyPi(scratch: Scratch, between?: () => void): { env: NodeJS.ProcessEnv & { PATH: string; PI_CLAW_BARE_PI_DECOY: string }; started(): string[] };
+export function decoyPi(scratch: Scratch, between?: () => void): { env: NodeJS.ProcessEnv & { PATH: string; SEPIA_BARE_PI_DECOY: string }; started(): string[] };

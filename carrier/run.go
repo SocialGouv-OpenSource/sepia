@@ -85,7 +85,7 @@ func holdToTheTestedOne(program string, manifest *Manifest, env []string, untest
 		return nil
 	}
 	if untested {
-		fmt.Fprintf(os.Stderr, "pi-claw: %s answers pi %s, where this binary was certified on pi %s.\n  Nothing of that certification holds for this start.\n", program, answer, tested)
+		fmt.Fprintf(os.Stderr, "sepia: %s answers pi %s, where this binary was certified on pi %s.\n  Nothing of that certification holds for this start.\n", program, answer, tested)
 		return nil
 	}
 	return fmt.Errorf("%s answers pi %s, and this binary was certified on pi %s.\n  --pi=system-untested runs it for one start and says what is not held", program, answer, tested)

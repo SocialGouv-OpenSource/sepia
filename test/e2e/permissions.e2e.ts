@@ -72,7 +72,7 @@ describe("default mode", () => {
 
 	it("writes a saved rule to permissions.json", async () => {
 		const run = await runSession({ script: { lead: [bash("touch saved.txt"), say("done")] }, answer: pick("enregistrer") });
-		const config = JSON.parse(readFileSync(path.join(run.sandbox.agentDir, "claw", "permissions.json"), "utf8"));
+		const config = JSON.parse(readFileSync(path.join(run.sandbox.agentDir, "sepia", "permissions.json"), "utf8"));
 		assert.deepEqual(config.allow, ["bash(touch saved.txt)"]);
 		assert.equal(created(run, "saved.txt"), true);
 	});

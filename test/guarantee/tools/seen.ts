@@ -83,7 +83,7 @@ export async function observations(traceFile: string, cwd = process.cwd()): Prom
 		// Every process is followed through the whole run: where it is and what led to it is not a matter of one call.
 		const start = processes.follow(call);
 		if (MAKES_A_PROCESS.includes(name) || GOES_SOMEWHERE.includes(name)) continue;
-		const mark = /"\/pi-claw-tools-marker\/(\d+)\/(start|end)"/.exec(text);
+		const mark = /"\/sepia-tools-marker\/(\d+)\/(start|end)"/.exec(text);
 		if (mark) {
 			current = mark[2] === "start" ? Number(mark[1]) : undefined;
 			if (current !== undefined) byCall.set(current, { programs: [], starts: [], reads: [], writes: [], changes: [], connections: [] });

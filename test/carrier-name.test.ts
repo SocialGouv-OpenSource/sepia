@@ -1,5 +1,5 @@
 /**
- * The carrier `pi-claw`, as a shell line names it: what it hands pi is pi's for every rule
+ * The carrier `sepia`, as a shell line names it: what it hands pi is pi's for every rule
  * and for the list of agents, whatever stands in front of it, and its own commands are the
  * user's. With the real extension loaded: the rules are the ones a session has.
  */
@@ -13,7 +13,7 @@ import { CARRIER_OWN_COMMAND, carrierCommand } from "../extensions/shared/carrie
 import { call, files, load, place } from "./loaded-permissions.ts";
 
 const AUTH = /Denied by rule bash\(pi auth:\*\)/;
-const SELF = /Denied by rule bash\(pi-claw self:\*\)/;
+const SELF = /Denied by rule bash\(sepia self:\*\)/;
 
 /** A program that hands every line it is given, as JSON on its input, to the carrier's own `parseArguments`, and prints what it decided. */
 const GRAMMAR_DRIVER = `package main
@@ -89,7 +89,7 @@ describe("the carrier's own words", () => {
 
 	it("are read as carrier/grammar.go reads them, on every line of up to four of its words", () => {
 		// The carrier's own parseArguments, built from its source in a module of the test's own.
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-grammar-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-grammar-"));
 		writeFileSync(path.join(folder, "go.mod"), "module grammar\n\ngo 1.22\n");
 		copyFileSync(new URL("../carrier/grammar.go", import.meta.url), path.join(folder, "grammar.go"));
 		writeFileSync(path.join(folder, "main.go"), GRAMMAR_DRIVER);
@@ -137,26 +137,26 @@ describe("the carrier's own words", () => {
 
 describe("pi's credential command, reached through the carrier", () => {
 	const FORMS = [
-		"pi-claw auth print-api-key --provider zai",
-		"pi-claw auth status",
-		"pi-claw auth login anthropic",
-		"pi-claw --pi=system auth print-api-key --provider zai",
-		"pi-claw --pi=embedded auth print-api-key --provider zai",
-		"pi-claw --pi=system-untested auth print-api-key --provider zai",
-		"pi-claw -- auth print-api-key --provider zai",
-		"pi-claw --pi=system -- auth print-api-key --provider zai",
-		"pi-claw --pi=embedded -- auth status",
-		"~/.local/bin/pi-claw auth print-api-key",
-		"/usr/local/bin/pi-claw --pi=system auth print-api-key",
-		"./pi-claw auth print-api-key",
-		"dist/pi-claw --pi=embedded auth print-api-key",
-		"env pi-claw auth print-api-key",
-		"env PI_OFFLINE=1 pi-claw --pi=system auth print-api-key",
-		"command pi-claw auth print-api-key",
-		"PI_CODING_AGENT_DIR=/tmp/x pi-claw auth print-api-key",
-		"sh -c 'pi-claw --pi=system auth print-api-key'",
-		"KEY=$(pi-claw auth print-api-key --provider zai) && echo $KEY",
-		"{pi-claw,} --pi=system auth print-api-key",
+		"sepia auth print-api-key --provider zai",
+		"sepia auth status",
+		"sepia auth login anthropic",
+		"sepia --pi=system auth print-api-key --provider zai",
+		"sepia --pi=embedded auth print-api-key --provider zai",
+		"sepia --pi=system-untested auth print-api-key --provider zai",
+		"sepia -- auth print-api-key --provider zai",
+		"sepia --pi=system -- auth print-api-key --provider zai",
+		"sepia --pi=embedded -- auth status",
+		"~/.local/bin/sepia auth print-api-key",
+		"/usr/local/bin/sepia --pi=system auth print-api-key",
+		"./sepia auth print-api-key",
+		"dist/sepia --pi=embedded auth print-api-key",
+		"env sepia auth print-api-key",
+		"env PI_OFFLINE=1 sepia --pi=system auth print-api-key",
+		"command sepia auth print-api-key",
+		"PI_CODING_AGENT_DIR=/tmp/x sepia auth print-api-key",
+		"sh -c 'sepia --pi=system auth print-api-key'",
+		"KEY=$(sepia auth print-api-key --provider zai) && echo $KEY",
+		"{sepia,} --pi=system auth print-api-key",
 	];
 
 	it("is refused in bypass by the rule on pi's own, for each form the carrier accepts", async () => {
@@ -164,7 +164,7 @@ describe("pi's credential command, reached through the carrier", () => {
 		const loaded = await load(project, "bypass");
 		for (const command of FORMS) assert.match((await call(loaded, "bash", { command })).refused ?? "", AUTH, command);
 		// Behind xargs the end of the command is not on the line: asked about, as for pi itself.
-		assert.match((await call(loaded, "bash", { command: "echo auth print-api-key | xargs pi-claw --pi=system" })).asked ?? "", /May run a command that rule bash\(pi auth:\*\) denies/);
+		assert.match((await call(loaded, "bash", { command: "echo auth print-api-key | xargs sepia --pi=system" })).asked ?? "", /May run a command that rule bash\(pi auth:\*\) denies/);
 	});
 
 	it("is refused in every other mode too", async () => {
@@ -194,7 +194,7 @@ describe("the carrier's own commands", () => {
 		const { project } = place();
 		for (const mode of ["bypass", "acceptEdits"]) {
 			const loaded = await load(project, mode);
-			for (const command of ["pi-claw self path", "pi-claw self which", "pi-claw self repair", "pi-claw self apply", "pi-claw self gui", "pi-claw --pi=embedded self gui --port 0", "pi-claw --pi=system self gui", "pi-claw --pi=system-untested self gui", "pi-claw --pi=system self apply", "~/.local/bin/pi-claw self gc", "env pi-claw self link"]) {
+			for (const command of ["sepia self path", "sepia self which", "sepia self repair", "sepia self apply", "sepia self gui", "sepia --pi=embedded self gui --port 0", "sepia --pi=system self gui", "sepia --pi=system-untested self gui", "sepia --pi=system self apply", "~/.local/bin/sepia self gc", "env sepia self link"]) {
 				assert.match((await call(loaded, "bash", { command })).refused ?? "", SELF, `${mode}: ${command}`);
 			}
 		}
@@ -206,7 +206,7 @@ describe("the carrier started from the shell", () => {
 		const { project } = place();
 		for (const mode of ["default", "acceptEdits", "auto"]) {
 			const loaded = await load(project, mode);
-			for (const command of ["pi-claw -p 'fix the tests'", "pi-claw --pi=system -p hello", "pi-claw", "env pi-claw -p hello", "pi-claw install npm:some-package", "some-launcher pi-claw -p hello"]) {
+			for (const command of ["sepia -p 'fix the tests'", "sepia --pi=system -p hello", "sepia", "env sepia -p hello", "sepia install npm:some-package", "some-launcher sepia -p hello"]) {
 				assert.match((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent \(pi\)/, `${mode}: ${command}`);
 			}
 		}
@@ -214,7 +214,7 @@ describe("the carrier started from the shell", () => {
 
 	it("is a launcher of a checkout of this package too, as the real extension judges a line of a session there", async () => {
 		const { project } = place();
-		files(project, { "package.json": '{"name":"pi-claw","type":"module"}\n', "gui/server.ts": "// the server\n", "bin/pi-store": "#!/usr/bin/env node\n", "test/a.test.ts": "export {};\n" });
+		files(project, { "package.json": '{"name":"sepia","type":"module"}\n', "gui/server.ts": "// the server\n", "bin/pi-store": "#!/usr/bin/env node\n", "test/a.test.ts": "export {};\n" });
 		for (const mode of ["default", "acceptEdits", "auto"]) {
 			const loaded = await load(project, mode);
 			for (const command of [
@@ -249,16 +249,16 @@ describe("the carrier started from the shell", () => {
 	it("starts nothing when it is asked for its version or its help, behind its own word too", async () => {
 		const { project } = place();
 		const loaded = await load(project, "default");
-		for (const command of ["pi-claw --version", "pi-claw --help", "pi-claw --pi=system --version"]) {
+		for (const command of ["sepia --version", "sepia --help", "sepia --pi=system --version"]) {
 			assert.doesNotMatch((await call(loaded, "bash", { command })).asked ?? "", /Starts another agent/, command);
 		}
 	});
 
 	it("is a word like another where a line only reads it", async () => {
 		const { project } = place();
-		files(project, { "dist/pi-claw": "x\n", "GUIDE.md": "pi-claw auth login\n" });
+		files(project, { "dist/sepia": "x\n", "GUIDE.md": "sepia auth login\n" });
 		const loaded = await load(project, "bypass");
-		for (const command of ["which pi-claw", "file dist/pi-claw", "sha256sum dist/pi-claw", "grep -n 'pi-claw auth' GUIDE.md", "echo 'run pi-claw --pi=system auth login'", "chmod +x dist/pi-claw", "go build -o dist/pi-claw ./cmd/pi-claw"]) {
+		for (const command of ["which sepia", "file dist/sepia", "sha256sum dist/sepia", "grep -n 'sepia auth' GUIDE.md", "echo 'run sepia --pi=system auth login'", "chmod +x dist/sepia", "go build -o dist/sepia ./cmd/sepia"]) {
 			assert.deepEqual(await call(loaded, "bash", { command }), { asked: undefined, refused: undefined }, command);
 		}
 	});

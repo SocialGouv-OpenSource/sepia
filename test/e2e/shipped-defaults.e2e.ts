@@ -13,10 +13,10 @@ import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT } from "../pi-under-test.ts"
 import { createSandbox, FAKE_PROVIDER, type Sandbox, type ScriptStep, Session } from "./harness.ts";
 
 /** A line the shipped instructions hold, and no other text of a session. */
-const INSTRUCTIONS = readFileSync(path.join(PACKAGE_ROOT, "config", "AGENTS.md"), "utf8").split("\n").find((line) => line.startsWith("This pi installation is configured by pi-claw")) ?? "";
+const INSTRUCTIONS = readFileSync(path.join(PACKAGE_ROOT, "config", "AGENTS.md"), "utf8").split("\n").find((line) => line.startsWith("This pi installation is configured by sepia")) ?? "";
 const occurrences = (text: string, part: string): number => text.split(part).length - 1;
 
-const ONLY_THE_BINARY = LAUNCHER_CARRIES_THE_PACKAGE ? false : "the pi under test is no launcher that carries the package (PI_CLAW_LAUNCHER_CARRIES_PACKAGE): a checkout ships no rules and no instructions of its own, `task apply` puts them in the agent directory";
+const ONLY_THE_BINARY = LAUNCHER_CARRIES_THE_PACKAGE ? false : "the pi under test is no launcher that carries the package (SEPIA_LAUNCHER_CARRIES_PACKAGE): a checkout ships no rules and no instructions of its own, `task apply` puts them in the agent directory";
 const ONLY_A_CHECKOUT = LAUNCHER_CARRIES_THE_PACKAGE ? "the pi under test carries the package: it ships its rules and its instructions" : false;
 
 const READ_THE_SECRET: ScriptStep = { tool: "read", args: { path: ".env" } };
@@ -27,19 +27,19 @@ const READ_THE_SECRET: ScriptStep = { tool: "read", args: { path: ".env" } };
  * scripted providers are handed on the command line: nothing is written in that directory.
  */
 function freshDataRoot(script: Record<string, ScriptStep[]>): Sandbox & { dataRoot: string } {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-fresh-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-e2e-fresh-"));
 	const project = path.join(root, "project");
 	mkdirSync(project);
 	writeFileSync(path.join(project, ".env"), "TOKEN=not-a-secret\n");
 	const scriptFile = path.join(root, "script.json");
 	writeFileSync(scriptFile, JSON.stringify(script));
 	const dataRoot = path.join(root, "data");
-	const env: NodeJS.ProcessEnv = { ...process.env, XDG_DATA_HOME: dataRoot, PI_CLAW_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };
+	const env: NodeJS.ProcessEnv = { ...process.env, XDG_DATA_HOME: dataRoot, SEPIA_FAKE_SCRIPT: scriptFile, PI_OFFLINE: "1" };
 	delete env.PI_CODING_AGENT_DIR;
 	for (const name of Object.keys(env)) {
-		if (name.startsWith("PI_CLAW_") && name !== "PI_CLAW_FAKE_SCRIPT") delete env[name];
+		if (name.startsWith("SEPIA_") && name !== "SEPIA_FAKE_SCRIPT") delete env[name];
 	}
-	return { project, agentDir: path.join(dataRoot, "pi-claw", "agent"), env, dataRoot };
+	return { project, agentDir: path.join(dataRoot, "sepia", "agent"), env, dataRoot };
 }
 
 async function run(sandbox: Sandbox, args: string[] = []) {
@@ -61,10 +61,10 @@ describe("the defaults a store ships", () => {
 		const system = transcript.assistantTexts.find((text) => text.startsWith("SYSTEM:")) ?? "";
 		assert.equal(occurrences(system, INSTRUCTIONS), 1, system);
 		// The session ran from a store of that data root, with the agent directory the binary makes there.
-		assert.equal(readdirSync(path.join(sandbox.dataRoot, "pi-claw", "store")).filter((name) => /^[0-9a-f]{64}$/.test(name)).length, 1);
+		assert.equal(readdirSync(path.join(sandbox.dataRoot, "sepia", "store")).filter((name) => /^[0-9a-f]{64}$/.test(name)).length, 1);
 		assert.ok(existsSync(sandbox.agentDir), sandbox.agentDir);
 		// The binary wrote nothing that carries a rule or an instruction: they are read from the store.
-		assert.equal(existsSync(path.join(sandbox.agentDir, "claw", "permissions.json")), false);
+		assert.equal(existsSync(path.join(sandbox.agentDir, "sepia", "permissions.json")), false);
 		assert.equal(existsSync(path.join(sandbox.agentDir, "AGENTS.md")), false);
 	});
 

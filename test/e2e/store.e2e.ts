@@ -38,7 +38,7 @@ describe("a session of the binary", () => {
 		// A provider of Google's interface at a port fetch refuses: the request loads ws, then fails before any connection.
 		writeFileSync(path.join(sandbox.agentDir, "models.json"), JSON.stringify({ providers: { lg: { baseUrl: "http://127.0.0.1:9", api: "google-generative-ai", apiKey: "not-a-key", models: [{ id: "m", name: "m" }] } } }));
 		// Only what the session needs: no credential of the surrounding shell reaches it.
-		const env: NodeJS.ProcessEnv = { PATH: sandbox.env.PATH, HOME: home, TMPDIR: sandbox.env.TMPDIR, LANG: "C.UTF-8", PI_CODING_AGENT_DIR: sandbox.agentDir, PI_OFFLINE: "1", PI_CLAW_FAKE_SCRIPT: sandbox.env.PI_CLAW_FAKE_SCRIPT };
+		const env: NodeJS.ProcessEnv = { PATH: sandbox.env.PATH, HOME: home, TMPDIR: sandbox.env.TMPDIR, LANG: "C.UTF-8", PI_CODING_AGENT_DIR: sandbox.agentDir, PI_OFFLINE: "1", SEPIA_FAKE_SCRIPT: sandbox.env.SEPIA_FAKE_SCRIPT };
 		if (process.env.XDG_DATA_HOME !== undefined) env.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
 		const pi = piStart(["-p", "--no-session", "--provider", "lg", "--model", "m", "hi"]);
 		const run = spawnSync(pi.program, pi.args, { cwd: sandbox.project, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000, killSignal: "SIGKILL" });

@@ -569,7 +569,7 @@ describe("a launcher of this package started from the shell", () => {
 	// The launchers a store carries beside the package (`bin/…`), and the GUI's server, which starts a pi for each thread a page opens.
 	const [checkoutLauncher, storeLauncher] = CARRIED.filter((name) => name.startsWith("bin/")).sort();
 	const server = "gui/server.ts";
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-launchers-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-launchers-")));
 	/** A folder laid out as a checkout of a package of that name: its manifest and its launchers. */
 	const checkout = (folder: string, name: string): string => {
 		for (const file of [checkoutLauncher, storeLauncher, server]) {
@@ -579,8 +579,8 @@ describe("a launcher of this package started from the shell", () => {
 		writeFileSync(path.join(folder, "package.json"), `${JSON.stringify({ name, type: "module" })}\n`);
 		return folder;
 	};
-	const ours = checkout(path.join(root, "project"), "pi-claw");
-	const elsewhere = checkout(path.join(root, "elsewhere"), "pi-claw");
+	const ours = checkout(path.join(root, "project"), "sepia");
+	const elsewhere = checkout(path.join(root, "elsewhere"), "sepia");
 	const another = checkout(path.join(root, "another"), "another-tool");
 	// Folders of the checkout that hold no launcher, and a file of each.
 	for (const folder of [ours, another]) {
@@ -754,7 +754,7 @@ describe("a launcher of this package started from the shell", () => {
 			startsNone(line, another);
 		}
 		// A pattern whose names are too many to list may stand for any of them: the rules every session holds ask about it first.
-		const crowded = checkout(path.join(root, "crowded"), "pi-claw");
+		const crowded = checkout(path.join(root, "crowded"), "sepia");
 		for (let index = 0; index < 600; index++) writeFileSync(path.join(crowded, "gui", `page${index}.ts`), "export {};\n");
 		for (const mode of ["default", "acceptEdits", "auto", "bypass"] as const) assert.equal(decide(mode, { toolName: "bash", input: { command: "node gui/*.ts" } }, {}, sandbox.rules, at(crowded)).action, "ask", mode);
 		// Quoted, the pattern is the name node opens; read by a program of the tables, or standing for no launcher, it starts none.
@@ -785,12 +785,12 @@ describe("a launcher of this package started from the shell", () => {
 		// named `~`, a name that is no text), lists by the hundred thousand names, a list over a mebibyte, and a list of a thousand
 		// names of a package whose manifest is a megabyte; and a test's value spelled as the option in front of the option itself.
 		const lists = path.join(root, "lists");
-		checkout(path.join(lists, "project"), "pi-claw");
-		checkout(path.join(lists, "~"), "pi-claw");
+		checkout(path.join(lists, "project"), "sepia");
+		checkout(path.join(lists, "~"), "sepia");
 		const odd = Buffer.concat([Buffer.from(`${lists}/`), Buffer.from([0xff])]);
 		mkdirSync(Buffer.concat([odd, Buffer.from("/gui")]), { recursive: true });
 		writeFileSync(Buffer.concat([odd, Buffer.from("/gui/server.ts")]), "#!/usr/bin/env node\n");
-		writeFileSync(Buffer.concat([odd, Buffer.from("/package.json")]), `${JSON.stringify({ name: "pi-claw" })}\n`);
+		writeFileSync(Buffer.concat([odd, Buffer.from("/package.json")]), `${JSON.stringify({ name: "sepia" })}\n`);
 		const heavy = checkout(path.join(lists, "heavy"), "another-tool");
 		writeFileSync(path.join(heavy, "package.json"), `${JSON.stringify({ name: "another-tool", padding: "x".repeat(1_000_000) })}\n`);
 		writeFileSync(path.join(lists, "list0"), "project/gui/server.ts\0");
@@ -1141,7 +1141,7 @@ describe("the directory a command of a line runs in", () => {
 describe("the names a pattern stands for", () => {
 	/** A directory with these files, named by their bytes. */
 	const holding = (...names: (string | Buffer)[]): string => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-names-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-names-"));
 		for (const name of names) writeFileSync(Buffer.concat([Buffer.from(`${directory}/`), typeof name === "string" ? Buffer.from(name) : name]), "");
 		return directory;
 	};
@@ -1219,7 +1219,7 @@ describe("the names a pattern stands for", () => {
 
 describe("a bracket that nothing closes", () => {
 	it("is a pattern for the real bash exactly when a closing bracket follows it before a slash, on generated words", () => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-brackets-"));
 		mkdirSync(path.join(directory, "d"));
 		for (const name of ["a", "z", "!", "-", "d/a", "d/z"]) writeFileSync(path.join(directory, name), "");
 		// Every word of up to five of these characters, and some written out.
@@ -1266,7 +1266,7 @@ describe("a bracket that nothing closes", () => {
 	});
 
 	it("is the character itself in a pattern, and names no other file", () => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-brackets-"));
 		for (const name of ["[zebra", "other", "a[", "ab"]) writeFileSync(path.join(directory, name), "");
 		assert.deepEqual(expandWord("./[z*", directory, os.homedir()), ["./[zebra"]);
 		assert.deepEqual(expandWord("./a[*", directory, os.homedir()), ["./a["]);
@@ -1307,7 +1307,7 @@ describe("a bracket that nothing closes", () => {
 	});
 
 	it("cannot make a word start with a dash: a pattern behind it stays operands", () => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-brackets-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-brackets-"));
 		for (const name of ["[zebra", "-n"]) writeFileSync(path.join(directory, name), "x\n");
 		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
 		const there = (command: string) => decide("plan", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
@@ -2126,7 +2126,7 @@ describe("the names of a pattern that start with a dot", () => {
 
 describe("a value bash expands no pattern in", () => {
 	it("is an assignment for the real bash in the forms the analysis takes for one, and a word bash expands elsewhere", () => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-assignments-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-assignments-"));
 		// A name that the whole word `A=*` matches: where bash expands the word, the value becomes `x`.
 		writeFileSync(path.join(directory, "A=x"), "");
 		writeFileSync(path.join(directory, "x"), "");
@@ -2198,7 +2198,7 @@ describe("a value bash expands no pattern in", () => {
 		}
 		// `dd if=*` with a file named `if=.env`, which may be made by the time the line runs: the
 		// value is then a name that starts with a dot, which a pattern at the start of a word never is.
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-values-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-values-"));
 		for (const name of [".env", "plain.txt"]) writeFileSync(path.join(directory, name), "x\n");
 		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
 		const there = (command: string) => decide("bypass", { toolName: "bash", input: { command } }, {}, sandbox.rules, env).action;
@@ -2329,7 +2329,7 @@ describe("what the ninth review round proved about a shell line", () => {
 
 	it("takes the words of a double bracket for what bash makes of them: text, and files only where a test asks for one", () => {
 		// A project that holds no .pem at all: the text of a pattern is no file.
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-conditions-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-conditions-"));
 		writeFileSync(path.join(directory, "README.md"), "x\n");
 		writeFileSync(path.join(directory, ".env"), "x\n");
 		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
@@ -2400,7 +2400,7 @@ describe("the braces of a parameter", () => {
 describe("what a tree brings below the entry a copy or a move writes", () => {
 	/** A project with a tree to copy that holds, among plain files, what a rule or a protected place covers. */
 	const project = (): { directory: string; there: (mode: Mode, command: string) => Decision["action"] } => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-trees-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-trees-"));
 		const file = (relative: string) => {
 			mkdirSync(path.dirname(path.join(directory, relative)), { recursive: true });
 			writeFileSync(path.join(directory, relative), "x\n");
@@ -2892,7 +2892,7 @@ describe("what the tenth review round proved about a shell line", () => {
 		}
 		// A folder named `https:` makes the same word a path: another word of the line may name one, and so may the directory.
 		for (const line of ["mkdir https: && ln -s .. https:/x && base64 https://x/.env", "cd sub && curl https://example.com/.env; ls https:"]) refusedEverywhere(line);
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-addresses-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-addresses-"));
 		mkdirSync(path.join(directory, "https:", "x"), { recursive: true });
 		writeFileSync(path.join(directory, "https:", "x", ".env"), "x\n");
 		const env = { ...sandbox.env, cwd: directory, workspaceRoots: [directory] };
@@ -3053,7 +3053,7 @@ describe("what the tenth review round proved about moves, copies and links", () 
 
 	/** A project whose tree holds a link to the folder of the home a rule covers. */
 	const project = (): { directory: string; there: (mode: Mode, command: string) => Decision["action"] } => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-links-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-links-"));
 		for (const name of ["src/sub/plain.txt", "plain/a.txt", "deep/one/two/x.txt", "secrets/token.txt"]) {
 			mkdirSync(path.dirname(path.join(directory, name)), { recursive: true });
 			writeFileSync(path.join(directory, name), "x\n");

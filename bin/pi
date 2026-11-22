@@ -14,7 +14,7 @@ void (async () => {
 	// of the path it is given before it follows a link: started as `folder/link/../bin/pi`, node
 	// runs the file that text names, which is not the one the kernel reached for the first line.
 	//
-	// The script of the process stays this file: pi-claw starts a subagent as node on that script,
+	// The script of the process stays this file: sepia starts a subagent as node on that script,
 	// which leads here again. Nothing is set, nothing is read from the environment, and the
 	// working directory is the caller's. node reads its own variables, as for any program it runs.
 	//
@@ -46,7 +46,7 @@ void (async () => {
 
 	const root = path.dirname(path.dirname(realpathSync(process.argv[1])));
 	const manifest = path.join(root, "node_modules", "@earendil-works", "pi-coding-agent", "package.json");
-	const setup = `If ${shown(root)} is the pi-claw repository, run \`task setup\` in it`;
+	const setup = `If ${shown(root)} is the sepia repository, run \`task setup\` in it`;
 	/** The most a manifest of pi holds: pi's own is a few kilobytes. */
 	const LARGEST_MANIFEST = 1 << 20;
 	/** Every read asks for whole units of this: a file of /proc may refuse another count (`pagemap` reads by 8 bytes). */

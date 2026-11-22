@@ -1,6 +1,6 @@
-# pi-claw — guide d'utilisation
+# sepia — guide d'utilisation
 
-pi-claw configure [pi](https://pi.dev) pour qu'il se comporte comme Claude Code : modes de
+sepia configure [pi](https://pi.dev) pour qu'il se comporte comme Claude Code : modes de
 permission avec classifieur automatique, subagents, messagerie entre agents, orchestration
 « ultracode », bascule de provider en cours de session, navigateur Playwright branché.
 
@@ -46,7 +46,7 @@ Quel pi répond quand tu tapes `pi` :
 | dans un shell devbox du dépôt (`devbox shell`, `devbox run`) | `bin/pi` : le pi épinglé par le dépôt, celui avec lequel ses tests tournent, sur le node de devbox |
 | partout ailleurs | le pi que ton `PATH` trouve, si tu en as installé un sur ta machine : par exemple l'installation gérée de pi (`~/.local/bin/pi`), à la version qu'elle se donne par `pi update`. Sans pi installé, la commande n'existe pas hors de devbox |
 
-Les deux lisent le même dossier d'agent (`~/.pi/agent`) et chargent pi-claw depuis ce dépôt :
+Les deux lisent le même dossier d'agent (`~/.pi/agent`) et chargent sepia depuis ce dépôt :
 `task apply` vaut pour l'un comme pour l'autre. Une installation de pi sur ta machine reste
 donc valable hors de devbox ; elle peut seulement être à une autre version que celle que le
 dépôt a testée.
@@ -84,7 +84,7 @@ Claude : pi prévient que l'abonnement utilisé depuis un harness tiers est fact
 « extra usage », pas sur les limites du forfait. C'est le choix retenu ici, en connaissance de
 cause.
 
-Les identifiants sont stockés par pi dans `~/.pi/agent/auth.json`. pi-claw interdit à l'agent
+Les identifiants sont stockés par pi dans `~/.pi/agent/auth.json`. sepia interdit à l'agent
 de lire ce fichier.
 
 ## Changer de modèle ou de provider en cours de session
@@ -146,8 +146,8 @@ Le mode courant est affiché dans le pied de page. `Shift+Tab` (ou `Alt+M`) pass
 | `bypass` | plus aucune question ; seules les règles `deny` restent |
 
 Le mode par défaut est `default`. Pour démarrer en `auto`, mets `"defaultMode": "auto"` dans
-`~/.pi/agent/claw/permissions.json` (avec le binaire autonome :
-`<data root>/agent/claw/permissions.json`).
+`~/.pi/agent/sepia/permissions.json` (avec le binaire autonome :
+`<data root>/agent/sepia/permissions.json`).
 
 Une session reprise (`pi --continue`, `/resume`) ne démarre jamais dans un mode plus souple
 que celui où tu l'as laissée, même avec `--permission-mode`, et même reprise depuis une
@@ -200,7 +200,7 @@ contient, au lieu d'être envoyés au
 terminal : ceux d'une commande, du contenu d'une écriture, et ceux d'un plan, que la
 question reprend alors elle-même plutôt que de s'en remettre à l'affichage de pi (un plan
 sans tels caractères reste, lui, dessiné par pi). Il en va de même de ce que
-pi-claw affiche hors dialogue : ses notifications, la liste de tâches, l'appel et le
+sepia affiche hors dialogue : ses notifications, la liste de tâches, l'appel et le
 résultat d'un agent. Une règle trop longue pour un choix est affichée avec la commande, et
 les choix disent « la règle proposée ».
 
@@ -223,8 +223,8 @@ pas lui parler.
   famille (`bash(codex exec:*)`) ne suffit pas : seule une règle pour la ligne exacte le
   laisse passer. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
   lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
-  command -v pi`), où tout mot compte. Les lanceurs de pi-claw lui-même comptent aussi, où
-  que soit leur dossier pourvu que son `package.json` porte le nom `pi-claw` : `node
+  command -v pi`), où tout mot compte. Les lanceurs de sepia lui-même comptent aussi, où
+  que soit leur dossier pourvu que son `package.json` porte le nom `sepia` : `node
   gui/server.ts` (l'interface, qui lance un pi par fil et répond à ses questions pour qui
   tient son adresse), `bin/pi-store`, `bin/pi`, nommés en entier, par un motif (`node
   gu*/server.ts`), par un lien, y compris un lien que la même ligne crée (`ln -s
@@ -327,7 +327,7 @@ pas lui parler.
   - dans un dépôt à plusieurs projets, le dossier `.pi/` d'un sous-projet est protégé comme
     tout `.pi/`, mais ce que sa configuration nomme ne l'est que dans une session lancée
     depuis ce sous-projet : depuis la racine, pi ne lit pas cette configuration, et
-    pi-claw non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
+    sepia non plus. Si tu lances pi tantôt à la racine, tantôt dans `paquets/api`,
     ajoute une règle `ask` sur le code que `paquets/api/.pi/` fait démarrer.
   - un `ln` crée son lien dans le dossier qu'on lui donne en dernier ou par `-t`, sous le
     nom que porte sa cible, et dans le dossier où la commande s'exécute quand il n'a qu'un
@@ -373,7 +373,7 @@ pas lui parler.
     sous-agent : un sous-agent à qui on donne `src` (`cwd`) n'écrit pas `../bin` sans ton
     accord, pas plus que celui à qui on donne le dossier du `PATH` lui-même.
   - Toute autre entrée que bash transforme en dossier (`~autre/…`, `~-`, `~1`) désigne un
-    dossier que pi-claw ne sait pas nommer : il n'est pas protégé, et une ligne dont un nom
+    dossier que sepia ne sait pas nommer : il n'est pas protégé, et une ligne dont un nom
     est cherché par bash jusqu'à cette entrée est demandée dans tous les modes hors
     `bypass` et refusée en `plan`, quel que soit le programme (« May start a program of a
     folder of the PATH this cannot name (cat is looked up in ~autre/bin, an entry bash
@@ -425,11 +425,11 @@ pas lui parler.
     dossier du `PATH` lui-même, un dossier de `additionalDirectories` qui est sur le
     `PATH`. Tout le projet s'y trouve : y écrire n'est pas demandé pour cette raison, et
     ce sont les lignes qui lancent un nom qui s'y résout qui le sont. N'importe quel nom
-    alors, pas seulement ceux que pi-claw connaît (`jq` qui mène à `./jq`) : la ligne est
+    alors, pas seulement ceux que sepia connaît (`jq` qui mène à `./jq`) : la ligne est
     demandée en `default`, `acceptEdits` et `auto`, refusée en `plan`, et une règle
     `allow` de famille (`bash(jq:*)`) ne suffit pas, puisque l'agent a pu poser le fichier
     lui-même.
-  - Sous une entrée relative, un nom que pi-claw ne connaît pas (`tsc`, `npm`) n'est une
+  - Sous une entrée relative, un nom que sepia ne connaît pas (`tsc`, `npm`) n'est une
     commande ordinaire que s'il se résout dans un dossier que la session et tous ses
     sous-agents protègent : celui que l'entrée désigne sous une racine. Un nom que cette
     entrée fait trouver ailleurs est demandé quand il est lancé, quelle que soit la règle
@@ -437,7 +437,7 @@ pas lui parler.
     packages/web && tsc --noEmit` donne « Starts a program of the workspace by its name
     (tsc is …/packages/web/./node_modules/.bin/tsc) »), ou sous le dossier de travail d'un
     sous-agent seul, que la session qui l'a lancé écrit comme le reste du projet.
-  - Un nom que pi-claw tient pour un programme de la machine (ceux des commandes en lecture
+  - Un nom que sepia tient pour un programme de la machine (ceux des commandes en lecture
     seule, `cat`, `ls`, `git`, `grep`, `rg`…, et `mkdir`, `touch`, `cp`, `mv`) et que le
     `PATH` résout vers un fichier du projet n'est pas ce programme. La ligne est demandée
     dans tous les modes hors `bypass` (« Starts a program of the workspace by its name
@@ -487,7 +487,7 @@ pas lui parler.
     `echo` : ce nom-là est cherché, de même qu'un nom placé derrière `time`, `eval` ou
     `coproc`, et qu'une commande interne que la ligne désactive (`enable -n echo; echo x` :
     « Starts a program of the workspace by its name (echo is …/bin/echo) »).
-  - Là où pi-claw ne peut pas dire quels mots d'une ligne nomment ce qu'elle lance, tout mot
+  - Là où sepia ne peut pas dire quels mots d'une ligne nomment ce qu'elle lance, tout mot
     qui est un de ces noms compte (« May start a program of the workspace by its name ») :
     c'est le cas derrière un programme qu'il ne connaît pas (`chronic cat f`). La ligne te
     revient en `auto`, et une règle de famille ne suffit pas. Un motif à la place d'une
@@ -507,7 +507,7 @@ pas lui parler.
     qu'un mot de la ligne le montre : le filtre que ta configuration nomme (`git-lfs` dès un
     `git status`), le programme qui vérifie une signature (`gpg`, `gpgsm`, `ssh-keygen`), un
     pilote `textconv`, un diff externe. Ces noms ne sont pas une liste tenue de mémoire :
-    pi-claw lit la configuration que git lit en dehors du dépôt (celle du système, la tienne,
+    sepia lit la configuration que git lit en dehors du dépôt (celle du système, la tienne,
     les fichiers qu'elles incluent quelle que soit la condition,
     `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n`, `GIT_CONFIG_PARAMETERS`)
     comme git la lit, caractère par caractère : une valeur continuée d'une ligne à l'autre au
@@ -517,7 +517,7 @@ pas lui parler.
     dont git lance un programme. D'abord ce que lance un shell à qui on donne la valeur : le
     mot de commande de chaque partie de la ligne et ce que reçoit un lanceur connu (`env`,
     `sh -c`…), jamais un argument (`clean` et `smudge` dans `git-lfs clean -- %f` ne sont pas
-    des noms) ; une valeur que pi-claw ne sait pas lire comme une ligne de commande garde
+    des noms) ; une valeur que sepia ne sait pas lire comme une ligne de commande garde
     tous ses mots. Ensuite la valeur entière, telle quelle, pour ce que git lance sans shell
     (`gpg.program = /chemin/mes outils/gpg` ; un `~` y est un caractère du nom, pas ton
     répertoire personnel). Le chemin d'un fichier à inclure (`include.path`) est suivi : ce
@@ -552,7 +552,7 @@ pas lui parler.
     que l'interpréteur trouve sous un autre nom que le mot (`node ./tools/differ` pour
     `tools/differ.js`, node ajoutant `.js`) et un script qu'une autre commande de la valeur
     lui passe sur l'entrée (`cat ./tools/differ.sh | sh -s`).
-    Quand pi-claw ne peut pas lire cette configuration comme git, toute ligne git est
+    Quand sepia ne peut pas lire cette configuration comme git, toute ligne git est
     demandée de la même façon, et la raison le dit : un fichier que git refuse
     (« …/.gitconfig, a configuration git reads, is one git refuses at line 3 »), un fichier
     de plus d'un mégaoctet (« … cannot be read: larger than 1048576 bytes »), des fichiers
@@ -563,7 +563,7 @@ pas lui parler.
     pas du texte (« … holds a byte that is no text: the file it names cannot be looked up »).
     Ce que cette configuration nomme est tenu pour ton choix : les fichiers qui la portent
     sont donc protégés, où qu'ils soient. Au démarrage de la session (et à `/reload`),
-    pi-claw relève chaque fichier que git cherche en dehors du dépôt (celui du système,
+    sepia relève chaque fichier que git cherche en dehors du dépôt (celui du système,
     `~/.gitconfig`, `~/.config/git/config`, ou ce que nomment `GIT_CONFIG_GLOBAL`,
     `GIT_CONFIG_SYSTEM`, `XDG_CONFIG_HOME`), chaque fichier que l'un d'eux inclut (quelle que
     soit la condition) et le fichier que nomme `RIPGREP_CONFIG_PATH`, qu'ils existent ou non,
@@ -610,7 +610,7 @@ pas lui parler.
     (« Changes the file bash reads before each line it runs, where it is told what to start
     by itself (…) »), qu'il existe ou non, où qu'il soit. À savoir : si la valeur de
     `BASH_ENV` contient `$`, un accent grave ou une barre oblique inverse, bash la développe
-    avant de la lire comme un nom de fichier ; pi-claw ne suit pas ce développement et ne
+    avant de la lire comme un nom de fichier ; sepia ne suit pas ce développement et ne
     protège alors aucun fichier. Les fichiers de démarrage d'un autre shell donné par
     `shellPath` ne sont pas relevés.
     De même pour un dossier de hooks que cette configuration nomme (`core.hooksPath` dans ton
@@ -631,7 +631,7 @@ pas lui parler.
     other programs in this repository: it has a reference-transaction hook »).
     Une clé peut faire lancer à git un de ses propres scripts : avec
     `status.submoduleSummary`, un `git status` lance `git-submodule`, un script shell qui
-    lance à son tour `sed`, `basename`, `uname`, `gettext`, `envsubst` par leur nom. pi-claw
+    lance à son tour `sed`, `basename`, `uname`, `gettext`, `envsubst` par leur nom. sepia
     lit ce script là où git range ses programmes (`git --exec-path`), les scripts de ce
     dossier qu'il nomme, et le fichier qu'un shell trouve dans le `PATH` pour un mot donné à
     `.` (`gettext.sh`), et cherche chacun de leurs mots comme un nom, là où git lance son
@@ -672,7 +672,7 @@ pas lui parler.
     clés que seule une ligne git qui écrit honore (`core.editor`, `credential.helper`, les
     alias) ne sont pas lues ; un programme que ta configuration nomme peut en lancer d'autres
     par leur nom, qui ne sont pas cherchés, pas plus que ce que lance à son tour un programme
-    de la machine lancé par le script de git, ni un fichier donné à un programme que pi-claw
+    de la machine lancé par le script de git, ni un fichier donné à un programme que sepia
     ne connaît pas comme lanceur (`textconv = python3 ./tools/x.py`) ; une valeur d'un seul
     mot qui n'est pas un programme (`apply.whitespace = fix`) reste un nom : un fichier `fix`
     dans un dossier du `PATH` situé dans le projet fait demander toute ligne git ; `rg -z`
@@ -704,9 +704,9 @@ pas lui parler.
     la destination (le dernier opérande, ou la valeur de `-t`) n'est pas un motif, aucun
     motif ne commence un mot. Sinon chaque opérande peut être celui qui est écrit, et la
     ligne est demandée : `cp bin/pi "$tmp"`, `cp -r src ./?i*` (bash range les noms d'un
-    motif dans l'ordre de la locale, que pi-claw ne lit pas), `cp * sauvegarde/`. Ce que `mv`
+    motif dans l'ordre de la locale, que sepia ne lit pas), `cp * sauvegarde/`. Ce que `mv`
     déplace, un lien physique (`ln` sans `-s`, `cp -l`) et un `cp` avec une option que
-    pi-claw ne lit pas restent demandés. L'étoile d'un calcul (`n=$(( $(ls | wc -l) * 2 ))`)
+    sepia ne lit pas restent demandés. L'étoile d'un calcul (`n=$(( $(ls | wc -l) * 2 ))`)
     n'est pas un motif ; celle d'une valeur que la ligne développe dans un argument de `node
     -p` ou d'un autre lanceur est encore lue comme un motif, et une telle ligne te revient en
     `auto` quand un dossier du `PATH` est à la racine du projet. Un motif y vaut pour les
@@ -717,7 +717,7 @@ pas lui parler.
     dans le dossier qu'on lui donne en dernier ou par `-t`, ou dans celui où la commande
     s'exécute quand il n'a qu'un opérande, sous le nom de sa cible : dans un dossier du
     `PATH`, il est demandé.
-    Donné à un programme que pi-claw ne connaît pas, ou derrière un autre programme
+    Donné à un programme que sepia ne connaît pas, ou derrière un autre programme
     (`timeout 300 .venv/bin/pytest`, `env VAR=1 .venv/bin/python`, `git add bin/outil`,
     `node bin/outil.js`), le chemin est un argument comme un autre : la ligne est demandée
     avec « May change a folder of the PATH », en `acceptEdits` comme en `auto`, où elle te
@@ -725,10 +725,10 @@ pas lui parler.
     nomme le dossier et dont le corps reçoit ce nom par une variable. Les programmes d'un
     environnement virtuel ou de `node_modules/.bin` lancés par leur nom (`pytest`, `pip`,
     `tsc`) se résolvent dans le projet par construction et ne sont pas des noms que
-    pi-claw connaît : ce sont des commandes ordinaires, demandées en `default` et
+    sepia connaît : ce sont des commandes ordinaires, demandées en `default` et
     `acceptEdits`, jugées par le classifieur en `auto`, comme sans ce contrôle.
   - Une ligne qui pose elle-même un `PATH` (`PATH=outils:$PATH cat f`, `export PATH=…`) ne
-    change pas celui de pi : elle est demandée comme toute commande que pi-claw ne lit pas,
+    change pas celui de pi : elle est demandée comme toute commande que sepia ne lit pas,
     et en `auto` le classifieur la juge, puisqu'elle montre ce qu'elle fait. Une ligne qui
     pose `EXECIGNORE` (une affectation, `export`, `declare`, `read`, `printf -v`), qui fait
     sauter à bash des fichiers du `PATH`, ne le montre pas : elle est demandée dans tous
@@ -751,8 +751,8 @@ pas lui parler.
     les liens symboliques traversés pour atteindre chacun de ces endroits : dans un
     worktree dont `node_modules` est un lien vers un autre checkout, remplacer ce lien, ou
     poser un paquet à sa place une fois le lien retiré, est demandé. Le `bin/` du paquet
-    pi-claw que la session charge l'est avec le reste du paquet. Dans ce dépôt lancé par
-    `bin/pi`, donner le lanceur à un programme que pi-claw ne connaît pas (`git add
+    sepia que la session charge l'est avec le reste du paquet. Dans ce dépôt lancé par
+    `bin/pi`, donner le lanceur à un programme que sepia ne connaît pas (`git add
     bin/pi`, `sed -n 1,20p bin/pi`, `node bin/pi --version`) est donc demandé en
     `acceptEdits` et en `auto` ; le lire par une commande en lecture seule (`cat bin/pi`,
     `du -sh *`) ou le copier ailleurs (`cp bin/pi dist/pi`) ne compte pas : ces lignes
@@ -763,7 +763,7 @@ pas lui parler.
     déjà présent sous un de ces noms dans un dossier du `PATH` situé dans le projet démarre
     avec pi, comme il démarrerait dans ton propre shell. Un programme qui écrit dans un tel
     dossier sans le nommer (`pip install`, `npm install`, `git checkout`, `tar -x`) n'est
-    pas vu, comme toute écriture qu'une commande ne nomme pas. Un nom que pi-claw ne
+    pas vu, comme toute écriture qu'une commande ne nomme pas. Un nom que sepia ne
     connaît pas (`npm`, `python`, `make`, `curl`, `rm`) et que le `PATH` résout dans un de
     ces dossiers protégés reste une commande ordinaire : en `auto`, le classifieur la juge
     sans savoir où mène le nom.
@@ -779,8 +779,8 @@ pas lui parler.
     écrivent depuis le texte de leur programme, qui n'est pas lu.
   - Le `PATH` lu est celui du processus de pi. Si ton réglage `shellCommandPrefix` en donne
     un autre aux lignes (`export PATH=…`, `source .venv/bin/activate`,
-    `eval "$(direnv export bash)"`), pi-claw ne le lit pas : les dossiers qu'il ajoute ne
-    sont pas protégés et les noms n'y sont pas cherchés. Plus largement, pi-claw juge la
+    `eval "$(direnv export bash)"`), sepia ne le lit pas : les dossiers qu'il ajoute ne
+    sont pas protégés et les noms n'y sont pas cherchés. Plus largement, sepia juge la
     ligne et non ce préfixe : un préfixe qui change de dossier, ou qui définit un alias ou
     une fonction sous le nom d'un programme, change ce que fait une ligne sans que les
     contrôles le voient. Active plutôt l'environnement avant de lancer pi.
@@ -814,7 +814,7 @@ des identifiants ; à défaut, le modèle de la session.
 
 ### Règles
 
-`~/.pi/agent/claw/permissions.json` :
+`~/.pi/agent/sepia/permissions.json` :
 
 ```json
 {
@@ -900,7 +900,7 @@ familles vaut pour toute commande qui commence par ses mots (`bash(git branch:*)
 `git branch -d ancienne`). Une règle plus large (`bash(sed:*)`) s'écrit à la main, en
 connaissance de cause : `sed`, `awk`, `tar` ou `find` savent exécuter des programmes.
 
-Un projet peut ajouter des règles `deny` et `ask` dans `.pi/claw/permissions.json`. Il ne peut
+Un projet peut ajouter des règles `deny` et `ask` dans `.pi/sepia/permissions.json`. Il ne peut
 rien autoriser, ni changer le mode ou le classifieur : un dépôt ne s'accorde pas de droits.
 Tout autre champ de ce fichier est ignoré et signalé au démarrage. Si l'une de ses règles est
 mal formée, elle est signalée et les autres restent appliquées.
@@ -984,7 +984,7 @@ dossier compte qu'il existe ou non, puisqu'il a pu être créé entre-temps, lui
 lui : `ln -s deploy d && cat d/kubeconfigs/prod.yaml` est refusé.
 
 Ce refus vaut pour un mot qui nomme un fichier à coup sûr : ce que reçoit comme fichier un
-programme que pi-claw sait lire (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`,
+programme que sepia sait lire (`cat`, `head`, `grep motif fichier`, `mkdir`, `touch`, `cp`,
 `mv`, `ln`), la cible d'une redirection, ce que bash ouvre lui-même (`source`, `test -f`, `cd`,
 un motif, un mot entre `[[` et `]]`) : `tar xf backup.tar; cat d/kubeconfigs/prod.yaml` est
 refusé. Le script d'un `sed` et le programme d'un `perl` (`-e`, `-E`) sont lus : un `sed`
@@ -994,7 +994,7 @@ refusés), et rien d'autre de son script n'est un chemin : `sed -i 's/server.pem
 nginx.conf` n'est pas refusé sous `read(**/*.pem)`, ni `perl -pi -e 's/secret/public/g'
 Makefile` sous `edit(**/secret)`. La commande qu'un `xargs` ou un `find -exec` lancent est
 jugée comme une ligne, et son script de `sed` y est du texte aussi. Un mot dont rien ne dit
-qu'il nomme un fichier (le programme d'un `awk`, l'argument d'un programme que pi-claw ne
+qu'il nomme un fichier (le programme d'un `awk`, l'argument d'un programme que sepia ne
 connaît pas, une valeur passée dans son environnement, ce que `xargs` lui donne) n'est refusé
 que si le dossier existe (`awk 'envdir/.env/URL' Makefile` quand `envdir/.env/` existe). S'il
 n'existe pas mais que la ligne, ou un autre appel du même message, peut le créer, la règle ne
@@ -1006,7 +1006,7 @@ question nomme le mot (« May reach a file that rule read(**/.env) denies: /.env
 path under a folder that is not there, which a command of the line may make ») et revient à
 chaque fois : elle ne propose pas de règle, et une règle `allow` pour la ligne exacte ne
 l'éteint pas. Limite : un script confié à un shell par son chemin est l'argument d'un programme
-que pi-claw ne lit pas, si bien que `tar xf backup.tar; bash d/kubeconfigs/run.sh` est demandé
+que sepia ne lit pas, si bien que `tar xf backup.tar; bash d/kubeconfigs/run.sh` est demandé
 et non refusé (`tar xf backup.tar; bash -c 'cat d/kubeconfigs/prod.yaml'`, lui, est refusé).
 Autre limite, dans l'autre sens : derrière `xargs` ou `find -exec`, le motif donné à `grep`
 compte comme un fichier que `grep` reçoit. Sous les règles d'origine, `git ls-files | xargs
@@ -1054,7 +1054,7 @@ en même temps : en `bypass`, un fichier qu'une règle refuse par le nom d'un do
 travers un dossier que l'autre côté du tube crée (`cat d/kubeconfigs/prod.yaml | tar xf
 backup.tar` passe) ; compter un tube comme une boucle ferait demander `sed -n '/.env/p'
 Dockerfile | tee out.txt` dans tous les modes, `bypass` compris, comme l'est `sed -n '/.env/p'
-Dockerfile & tee out.txt </dev/null`. Un programme que pi-claw ne connaît pas et qui relance sa
+Dockerfile & tee out.txt </dev/null`. Un programme que sepia ne connaît pas et qui relance sa
 commande ou la laisse tourner en rendant la main (`sem`, `entr`) n'est pas suivi : les
 commandes de la ligne sont lues dans l'ordre du texte. Et le prix de ce qui est suivi. Derrière
 `find -exec`, `xargs` ou `watch`, un programme qui n'est pas en lecture seule dans les tables
@@ -1128,7 +1128,7 @@ le `package.json` d'un dossier d'extensions ; ce que nomme le manifeste d'un dos
 `-e`. Y écrire est demandé dans tous les modes sauf `bypass`.
 
 `/permissions rules` liste les règles en vigueur, chacune sous son origine : livrées avec
-pi-claw (le binaire autonome), ton fichier, le projet, intégrées, pour cette session.
+sepia (le binaire autonome), ton fichier, le projet, intégrées, pour cette session.
 
 Une commande shell n'est tenue pour « lecture seule » que si chacune de ses options figure
 dans la liste des options sûres de cette commande ; à la moindre option inconnue, elle te
@@ -1168,7 +1168,7 @@ son index sont un lien qui sort de son dossier git, `git log -p` afficherait l'h
 de cet autre dépôt. Les chemins qu'un dépôt nomme (un fichier `.git`, `commondir`,
 `core.worktree`, `core.hooksPath`) sont suivis comme git les suit, liens compris, et lus
 comme git les lit : un blanc que git garde fait partie du nom, `~` est ton dossier
-personnel, `~autre` celui d'un autre compte, que pi-claw ne cherche pas. Un dossier `.git`
+personnel, `~autre` celui d'un autre compte, que sepia ne cherche pas. Un dossier `.git`
 que git lui-même écarterait (sans `refs`, avec un `HEAD` qui ne nomme rien ou dont le nom de
 branche commence au-delà de ce que git en lit, avec un `objects` ou un `refs` où l'on ne
 peut pas entrer) n'est pas tenu pour le dépôt : git irait en chercher un autre autour. Une
@@ -1178,7 +1178,7 @@ commande git te revient, dans tous les modes, `bypass` compris, et elle est refu
 `plan` ; la raison affichée nomme ce qui gêne (« its configuration holds core.fsmonitor »).
 C'est le cas d'un dépôt dont la configuration locale porte des filtres (git-lfs installé
 avec `--local`), `core.fsmonitor`, un pager, un fichier à lire (`core.excludesFile`,
-`blame.ignoreRevsFile`) ou une clé que pi-claw ne connaît pas ; d'un clone partiel
+`blame.ignoreRevsFile`) ou une clé que sepia ne connaît pas ; d'un clone partiel
 (`git clone --filter=…`), qui va chercher ce qui lui manque dès qu'on le lit ; d'un clone
 qui emprunte ses objets (`--shared`, `--reference`) ; d'un index scindé ; et de tout dossier
 git écrit ailleurs que sous `.git`. Les clés qui ne servent
@@ -1224,7 +1224,7 @@ chaque programme, des milliers d'écritures d'un même chemin, des globs, des op
 un projet piégé, et vérifie ce qu'elle a réellement ouvert, écrit et exécuté. Pour git, il
 règle chaque clé tenue pour inoffensive sur des valeurs qui se verraient si git en tenait
 compte, plante tous les hooks, un sous-module, un clone partiel, et relance les commandes
-git de la liste. Il compare aussi, sur 2 432 états d'un dossier `.git`, le dépôt que pi-claw
+git de la liste. Il compare aussi, sur 2 432 états d'un dossier `.git`, le dépôt que sepia
 trouve avec celui que git lui-même annonce.
 
 Une recherche de contenu lancée depuis le shell sur un dossier (`rg motif`, `rg motif src`,
@@ -1238,7 +1238,7 @@ Le filtre lit les noms comme pi
 les imprime : le nom seul pour un fichier sous un dossier dont le nom commence par deux
 points (`..services/…` : une ligne `token.txt:1: …` est alors retirée dès qu'un fichier
 interdit de ce nom s'y trouve), un nom coupé par un saut de ligne. Quand ripgrep échoue,
-pi renvoie tout ce qu'il a écrit sur sa sortie d'erreur : pi-claw n'en garde que ce qui
+pi renvoie tout ce qu'il a écrit sur sa sortie d'erreur : sepia n'en garde que ce qui
 nomme un chemin de la recherche ou le motif de l'appel, car ripgrep y cite les lignes des
 fichiers `.gitignore`, `.ignore` et `.rgignore` qu'il n'a pas su lire comme motifs, y
 compris quand l'un d'eux est un lien vers un autre fichier. Limite assumée : ripgrep et fd
@@ -1274,8 +1274,8 @@ un processus :
   (`pi`, `claude`, `codex`, `npx @anthropic-ai/claude-code`…) : c'est une liste de noms, un
   agent inconnu d'elle passe pour une commande ordinaire, de même qu'un agent nommé, comme
   commande de la ligne, par un chemin qui contient un blanc (`'my tools/pi' -p tâche` ;
-  derrière `env` ou `find -exec`, il est reconnu). Un lanceur de pi-claw n'est pas reconnu
-  quand le binaire ou le paquet porte un autre nom (`claw-copy self gui`), quand une
+  derrière `env` ou `find -exec`, il est reconnu). Un lanceur de sepia n'est pas reconnu
+  quand le binaire ou le paquet porte un autre nom (`sepia-copy self gui`), quand une
   variable le nomme, quand la même ligne fait le checkout qu'elle lance, quand seul le PATH
   trouve son nom (`pi-store`), derrière un interpréteur que le moteur ne connaît pas écrit
   seul (`tsx gui/server.ts`), dans ce qu'un `find` parti d'un dossier au-dessus du paquet
@@ -1283,7 +1283,7 @@ un processus :
   lien que la ligne ne crée pas elle-même par `ln` (un lien dur, `cp -s`, un `ln` lancé par
   `find` ou `xargs`, un autre appel), ni dans ce que `xargs` reçoit d'une commande qui ne
   nomme rien de tel (`cat liste | xargs node`) ou d'un fichier (`xargs -a`). En retour, dans
-  un checkout de pi-claw, `npx prettier`, `npx eslint` ou `npx tsc` sur un de ces fichiers
+  un checkout de sepia, `npx prettier`, `npx eslint` ou `npx tsc` sur un de ces fichiers
   (`cd gui && npx prettier --check server.ts` compris), `node --check gui/server.ts`, `bash
   -n bin/pi-store`, un `find` qui lance sur ce qu'il trouve, depuis la racine, `gui` ou
   `bin`, un programme hors des tables de lecture (`-exec node --check {} \;`, `-exec bash -n
@@ -1345,7 +1345,7 @@ un processus :
   commande ; la ligne que `tmux`, `screen`, `rsync -e`, `watch`, `su -c`, `flock -c` donnent à
   un shell ; les recettes données à `make -f -` ; la valeur d'une variable que la ligne lance
   elle-même (`cmd='…'; $cmd`, `eval "$x"`). Un programme dont le nom finit par `sh` (`rbash`,
-  `busybox sh`) ou nommé par un lien que pi-claw ne peut pas suivre (`/proc/self/exe`) est tenu
+  `busybox sh`) ou nommé par un lien que sepia ne peut pas suivre (`/proc/self/exe`) est tenu
   pour un shell ; un script du projet nommé avec une extension (`./scripts/release.sh "…"`)
   n'en est pas un, ses arguments sont les siens, et plus loin sur la ligne un mot qui finit par
   `sh` n'est un shell que s'il reçoit une ligne par `-c` ou lit son entrée (`timeout 5 rbash -c
@@ -1362,7 +1362,7 @@ un processus :
   fonction de la ligne ; une commande nommée par une variable), une valeur de tableau, la cible
   d'une redirection, un here-document que bash garde (lu par `read` ou `mapfile`, ou repris
   dans une variable par une substitution). bash l'évalue s'il devient une invite (`PS4`,
-  `${x@P}`) ou un nombre (un indice, `$((x))`, `$[…]`, `test -v`), et pi-claw ne cherche pas
+  `${x@P}`) ou un nombre (un indice, `$((x))`, `$[…]`, `test -v`), et sepia ne cherche pas
   quel mot de la ligne le fait. Quand les commandes d'un tel texte nomment un fichier qu'une
   règle `deny` couvre, la ligne t'est soumise dans tous les modes, `bypass` compris, et elle
   est refusée en mode `plan` (« May reach a file that rule read(**/.env) denies: a text of the
@@ -1409,7 +1409,7 @@ un processus :
   apporte : s'il apporte du code de l'agent ou un fichier qu'une règle couvre, la ligne est
   demandée ou refusée comme si chacun était écrit par son nom, et lu là où il est (`cp -r
   sauvegarde/agent copie` est refusé s'il contient un fichier qu'une règle couvre par le nom
-  qu'il a là). Cela vaut pour `mv` et `cp` écrits avec les options que pi-claw connaît. `mv -t
+  qu'il a là). Cela vaut pour `mv` et `cp` écrits avec les options que sepia connaît. `mv -t
   dossier source`, `cp -t`, `--target-directory` : le dossier nommé est la destination. Avec
   une option que `cp` et `mv` acceptent mais qu'un mode d'édition n'autorise pas (`--backup`,
   `-L`), derrière un autre programme (`env cp -r`, `nice mv`), ou quand l'opérande écrit ne se
@@ -1462,7 +1462,7 @@ un processus :
   programmes ordinaires : sous une règle qui interdit d'écrire l'entrée qu'ils créent, ils
   passent en mode `bypass`, comme `cp --backup` qui copie dans un dossier (`cp --backup
   data.txt sub/x` sous `edit(sub/*/data.txt)`, là où `cp data.txt sub/x` est refusé).
-  Un mot dont pi-claw ne sait pas dire où il mène te vaut une question dès qu'une règle
+  Un mot dont sepia ne sait pas dire où il mène te vaut une question dès qu'une règle
   `deny` porte sur un chemin, dans tous les modes : un tilde qu'il ne sait pas nommer
   (`~autre/…`, `~2/…`), des accolades en partie entre guillemets ou qui donnent plus de 512
   mots, un tilde ou un `cd` sans dossier sur une ligne qui change `HOME`, un `cd -` ou un
@@ -1471,7 +1471,7 @@ un processus :
   peut vraiment pas être établi (plus de seize dossiers sur une ligne, un `CDPATH` tenu
   dans une variable), un chemin relatif te vaut une question dès qu'il pourrait tomber sous
   une règle `deny`, dans tous les modes ; un glob relatif aussi, puisque les noms qu'il
-  désigne là-bas ne sont pas connus. De même un glob dont pi-claw ne peut pas dresser la
+  désigne là-bas ne sont pas connus. De même un glob dont sepia ne peut pas dresser la
   liste des noms, parce qu'il en désigne plus de 500 ou que le dossier contient un nom qui
   n'est pas du texte valide : la ligne te revient dans tous les modes dès qu'une règle
   `deny` porte sur un chemin (`cat node_modules/*` dans un gros projet). Un `cd` vers une variable (`cd "$DOSSIER"`) n'est
@@ -1556,7 +1556,7 @@ pi décide lui-même s'il fait confiance au dossier d'un subagent, comme pour ta
 code apparu dans `.pi/` en cours de route n'est pas chargé sans ta décision, et un subagent
 d'une session lancée avec `--no-approve` ne charge pas non plus les fichiers du projet. Il
 démarre aussi avec ce que ta session a reçu sur sa ligne de commande : les extensions passées
-par `-e` (pi-claw compris, si c'est ainsi que tu le charges) et tout ce que tu as exclu
+par `-e` (sepia compris, si c'est ainsi que tu le charges) et tout ce que tu as exclu
 (`--no-extensions`, `--no-skills`, `--no-context-files`, `--no-mcp`…).
 
 Un subagent n'a jamais les outils de pi qui listent et lisent les ressources MCP, ni les
@@ -1629,11 +1629,11 @@ enchaîne les étapes, et seule la sortie du script revient dans son contexte.
 |---|---|
 | `/todos` | liste de tâches de l'agent (aussi affichée au-dessus de l'éditeur) |
 | `/mcp` | gérer les serveurs MCP |
-| `/skill:pi-claw` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
+| `/skill:sepia` | donne à l'agent le plan de cette configuration, pour qu'il la modifie avec toi |
 
 ## Dans une interface graphique : pi-gui
 
-pi-claw fonctionne dans [pi-gui](https://github.com/minghinmatthewlam/pi-gui), vérifié en le
+sepia fonctionne dans [pi-gui](https://github.com/minghinmatthewlam/pi-gui), vérifié en le
 lançant (version de développement, modèle scripté) : les questions de permission s'affichent
 et se répondent, chaque fil a son propre mode et ses propres autorisations, conservés après un
 rechargement et un redémarrage, et les subagents démarrent.
@@ -1660,13 +1660,13 @@ Ce qui change par rapport au terminal :
 - les outils propres à pi-gui (fils enfants, tâches planifiées) te sont soumis en mode
   `default`, comme tout outil qui peut modifier ;
 - pi-gui mémorise le drapeau `--permission-mode` par projet et le rejoue à chaque démarrage :
-  pi-claw ne laisse pas ce drapeau assouplir le mode dans lequel tu as laissé le fil ;
+  sepia ne laisse pas ce drapeau assouplir le mode dans lequel tu as laissé le fil ;
 - pi-gui vérifie sa propre version sur `api.github.com` au lancement, sans réglage pour
   l'empêcher ; `--disable-component-update` coupe la mise à jour des composants de Chromium.
 
 ## Ce qui sort du poste
 
-pi-claw fait en sorte que pi ne contacte personne de lui-même. Le vérifier :
+sepia fait en sorte que pi ne contacte personne de lui-même. Le vérifier :
 
 ```bash
 task egress
@@ -1679,10 +1679,10 @@ une adresse IPv4 ou IPv6 à côté du proxy, adresse locale comprise (le résolv
 écoute souvent sur l'une d'elles). Une tentative est comptée au démarrage qui l'a faite, qui
 n'est terminé que lorsque tous les processus qu'il a laissés le sont. Au démarrage
 interactif, il n'y en a aucune. `task egress -- --online` montre ce que pi ferait sans
-pi-claw : vérification de version et catalogues de modèles sur `pi.dev`. La trace commence dès
+sepia : vérification de version et catalogues de modèles sur `pi.dev`. La trace commence dès
 le lancement. Le délai pour que pi soit prêt est de 15 s avec le lanceur du dépôt, 30 s avec le
-binaire autonome (`PI_CLAW_EGRESS_READY_SECONDS`). Une fois pi prêt, le contrôle l’observe
-pendant la durée complète (`PI_CLAW_EGRESS_SECONDS`, 15 s par défaut). Cette même valeur règle
+binaire autonome (`SEPIA_EGRESS_READY_SECONDS`). Une fois pi prêt, le contrôle l’observe
+pendant la durée complète (`SEPIA_EGRESS_SECONDS`, 15 s par défaut). Cette même valeur règle
 le délai de nettoyage après l’ordre d’arrêt, indépendamment du délai de démarrage.
 Si l’un des deux démarrages ne devient pas prêt ou si le processus suivi (`script` pour le
 terminal, le lanceur en RPC) s’arrête pendant l’observation, la commande échoue sans donner de
@@ -1697,18 +1697,18 @@ la durée d'observation, ce qu'un processus tué aurait fait ensuite.
 
 | Ce qui est coupé | Comment |
 |---|---|
-| vérification de version, catalogues de modèles, ping d'installation vers `pi.dev` | `PI_OFFLINE` posé au chargement de pi-claw ; `enableInstallTelemetry` et `enableAnalytics` à `false` |
+| vérification de version, catalogues de modèles, ping d'installation vers `pi.dev` | `PI_OFFLINE` posé au chargement de sepia ; `enableInstallTelemetry` et `enableAnalytics` à `false` |
 | aller-retour au registre npm à chaque session (serveur Playwright) | le serveur est lancé depuis ce dépôt (version épinglée), plus par `npx` |
 | notification de mise à jour et audit de npm | `.npmrc` du dépôt |
 
-Ce que pi-claw ne peut pas couper :
+Ce que sepia ne peut pas couper :
 
 - les requêtes vers le provider de modèles que tu as choisi : elles portent le contenu de la
   conversation, donc le chemin du projet, un `User-Agent` `pi/<version>`, et chez Codex et
   OpenCode l'identifiant de session ; le renouvellement des jetons de connexion va au
   service d'authentification du provider ;
 - un pi lancé en mode RPC par un autre programme (une interface graphique) demande ses
-  catalogues à `pi.dev` avant de charger pi-claw : mets `PI_OFFLINE=1` dans l'environnement
+  catalogues à `pi.dev` avant de charger sepia : mets `PI_OFFLINE=1` dans l'environnement
   de ce programme ;
 - devbox envoie de la télémétrie : `export DO_NOT_TRACK=1` dans ton profil shell la coupe ;
 - le navigateur que Playwright ouvre est ton Chrome, avec son trafic propre.
@@ -1720,38 +1720,38 @@ lui-même la dernière requête à ton provider pour garder son cache chaud (`ca
 rien ne part vers un tiers, mais mets `"cacheWarming": "off"` dans
 `~/.pi/agent/settings.json` si tu ne le veux pas.
 
-Pour laisser pi se comporter comme sans pi-claw le temps d'une session : `PI_CLAW_ONLINE=1 pi`.
+Pour laisser pi se comporter comme sans sepia le temps d'une session : `SEPIA_ONLINE=1 pi`.
 
 ## Le binaire autonome
 
-Le dépôt sait produire un binaire qui porte tout : Node officiel, pi, pi-claw, ripgrep et fd,
+Le dépôt sait produire un binaire qui porte tout : Node officiel, pi, sepia, ripgrep et fd,
 dans un store que chaque démarrage vérifie. Il ne demande rien d'installé, ni devbox, ni npm.
 
 ```bash
 task standalone
-.scratch/standalone/pi-claw
+.scratch/standalone/sepia
 ```
 
 `task payload` construit ce que le binaire transporte : l'arbre (~300 Mo, sous
 `.scratch/payload/tree`), puis son manifeste et son archive compressée (~75 Mo, dans
 `carrier/payload/`) ; `task standalone` compile l'archive dans le binaire (~80 Mo). Le premier démarrage
-extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/pi-claw/store/<id>` (2 à 3 secondes) ;
+extrait le store sous `${XDG_DATA_HOME:-~/.local/share}/sepia/store/<id>` (2 à 3 secondes) ;
 les suivants le vérifient en entier avant de lancer pi, qui répond en une demi-seconde environ
-sur une machine calme, et refusent de démarrer s'il a changé — `pi-claw self gc` le retire, et le démarrage suivant le
+sur une machine calme, et refusent de démarrer s'il a changé — `sepia self gc` le retire, et le démarrage suivant le
 réextrait.
 
 Le binaire a son propre dossier d'agent (`<data root>/agent`) : rien de `~/.pi/agent` n'est lu
 ni modifié, et il faut donc s'y connecter une fois de plus. `PI_CODING_AGENT_DIR` en désigne
 toujours un autre, comme pour pi.
 
-Le binaire n'écrit pas les réglages de pi-claw dans ce dossier, comme le fait `task apply` : il
+Le binaire n'écrit pas les réglages de sepia dans ce dossier, comme le fait `task apply` : il
 les lit dans son store, à chaque démarrage. Les règles `deny` et `ask` livrées
 (`config/permissions.json`) s'appliquent sous ton propre fichier
-(`<data root>/agent/claw/permissions.json`) et sous celui du projet, quel que soit le dossier
+(`<data root>/agent/sepia/permissions.json`) et sous celui du projet, quel que soit le dossier
 d'agent ; comme les règles intégrées, elles ne se retirent pas, et une règle `allow` ne les
 lève pas. Les règles `allow` livrées ne sont pas reprises. Si le fichier livré ne peut pas être
-lu, la session passe en verrouillage, en nommant le fichier et `pi-claw self verify`. Les
-instructions de pi-claw (`config/AGENTS.md`) sont données à chaque processus pi de la version
+lu, la session passe en verrouillage, en nommant le fichier et `sepia self verify`. Les
+instructions de sepia (`config/AGENTS.md`) sont données à chaque processus pi de la version
 qui tourne, sous-agents compris, sauf avec `--no-context-files` (`-nc`) ; tes propres règles de
 travail vont dans `<data root>/agent/AGENTS.md`. `settings.json` et `keybindings.json` sont créés
 dans le dossier d'agent du binaire s'ils n'y sont pas, jamais fusionnés, et jamais dans un
@@ -1776,8 +1776,8 @@ en contient un.
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
 | `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
 
-`PI_CLAW_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
-démarre hors ligne, comme le reste de pi-claw.
+`SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
+démarre hors ligne, comme le reste de sepia.
 
 Un dossier de données qui est un lien est suivi (si tu as déplacé `~/.local/share`) ; un
 dossier `store` qui est un lien est refusé, et un dossier de données inutilisable est dit tel
@@ -1840,7 +1840,7 @@ version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue d
 ### Avec le binaire autonome
 
 ```bash
-pi-claw self gui              # ou : pi-claw self gui --port 8080
+sepia self gui              # ou : sepia self gui --port 8080
 ```
 
 lancé depuis le répertoire du projet, démarre la même interface depuis le store du binaire. Le
@@ -1848,16 +1848,16 @@ binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serv
 exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
 chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
 donne à pi (les variables de bash et de Node qu'il écarte n'atteignent aucun fil), moins les
-variables `PI_CLAW_*` : un fil démarre toujours hors ligne, `PI_CLAW_ONLINE` compris. Les fils
+variables `SEPIA_*` : un fil démarre toujours hors ligne, `SEPIA_ONLINE` compris. Les fils
 partagent le dossier d'agent du binaire, que `PI_CODING_AGENT_DIR` remplace comme pour une session
 du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statut 2, comme un port
 hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre. Le
 dépôt ou la racine des données atteints par un lien symbolique conviennent.
 
-- Un store changé avant le démarrage : `pi-claw self gui` sort avec le statut 65 et dit que
+- Un store changé avant le démarrage : `sepia self gui` sort avec le statut 65 et dit que
   l'interface locale ne démarre pas. Un nouveau fil qui trouve le store changé (un fichier
   modifié, retiré ou ajouté) ne démarre pas : la page dit que pi s'est arrêté avant d'avoir
-  chargé les permissions, et le terminal du serveur donne la raison du binaire. `pi-claw self
+  chargé les permissions, et le terminal du serveur donne la raison du binaire. `sepia self
   gc` retire ce store une fois l'interface arrêtée, et le démarrage suivant l'extrait de nouveau.
 - Dans un fil ouvert, un store changé se voit au premier sous-agent : l'outil `agent` répond que
   l'agent n'est pas lancé, le store n'étant plus ce que ce processus a vérifié, et le fil
@@ -1865,7 +1865,7 @@ dépôt ou la racine des données atteints par un lien symbolique conviennent.
   quand même avec le statut 127 perd ses questions et ne redémarre pas, la page le dit et le
   terminal du serveur dit pourquoi.
 - Déplacer ou remplacer le binaire pendant que l'interface tourne : les fils ouverts continuent,
-  un nouveau fil est refusé et la page dit de redémarrer l'interface avec `pi-claw self gui`.
+  un nouveau fil est refusé et la page dit de redémarrer l'interface avec `sepia self gui`.
 - Ctrl+C (SIGINT) ou SIGTERM arrête les fils puis le serveur, qui sort avec le statut 130 ou 143 ;
   un fil en train de démarrer ou une commande en cours reçoivent « Le serveur s'arrête. ».
 - Un fil dont le pi s'est terminé alors qu'un processus qu'il a laissé tient encore sa sortie
@@ -1896,7 +1896,7 @@ task pin -- 1.6.0
 
 change la version de pi que le dépôt épingle (`-- latest` pour la dernière) : `package.json`,
 son verrou et `node_modules` suivent. Le pi du dépôt ne se met plus à jour tout seul : après
-un changement de version, `task check` dit si pi-claw tient encore. Aucune des deux ne
+un changement de version, `task check` dit si sepia tient encore. Aucune des deux ne
 réapplique la configuration, c'est `task apply`. Un pi installé sur ta machine, lui, se met à
 jour par `pi update` tapé hors d'un shell devbox : dans un shell devbox, `pi` est le pi du
 dépôt.
@@ -1930,7 +1930,7 @@ lire, analyser ou écrire est signalé par une ligne `✖ not applied` qui dit p
 citer son contenu ; les autres sont appliqués et la commande se termine avec le code 1.
 
 Les tests font leurs dossiers temporaires dans un dossier créé pour chaque exécution sous
-`/tmp/pi-claw-scratch/`, retiré à la fin (`scripts/scratch.mjs`) : `task test`,
+`/tmp/sepia-scratch/`, retiré à la fin (`scripts/scratch.mjs`) : `task test`,
 `task test:e2e`, `task guarantee` et `task mutate` ne remplissent pas `/tmp`.
 
 Le dépôt est chargé par pi depuis son emplacement : une modification d'extension s'applique au

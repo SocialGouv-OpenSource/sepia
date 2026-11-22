@@ -23,7 +23,7 @@ import { type Json, mergeMissing } from "../scripts/merge.ts";
 
 // A team directory is made in the temporary directory, and some of these tests write next to
 // it: all of it happens under a folder of their own, new at each run.
-process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "pi-claw-team-tests-"));
+process.env.TMPDIR = mkdtempSync(path.join(os.tmpdir(), "sepia-team-tests-"));
 
 function member(name: string, status: TeamMember["status"] = "running"): TeamMember {
 	return { name, agent: "general", task: "", status, startedAt: Date.now(), updatedAt: Date.now() };
@@ -176,7 +176,7 @@ describe("team mailbox", () => {
 			["a link to a device that never ends", (beside: string) => (symlinkSync("/dev/zero", path.join(beside, "zero")), path.join(beside, "zero"))],
 		] as const) {
 			const dir = team("lead", "a");
-			const beside = mkdtempSync(path.join(os.tmpdir(), "pi-claw-beside-"));
+			const beside = mkdtempSync(path.join(os.tmpdir(), "sepia-beside-"));
 			const [message] = sendMessage(dir, "a", "lead", "hello");
 			const file = path.join(dir, "inbox", "lead", `${message.id}.json`);
 			const run = spawnSync("sh", ["-c", `ulimit -v ${4 << 20} && exec "$@"`, "sh", process.execPath, fixture, "inbox", dir, "lead", file, make(beside)], { encoding: "utf8", timeout: 20_000, killSignal: "SIGKILL" });
@@ -431,7 +431,7 @@ describe("applying the defaults to an agent directory", () => {
 	const defaults = (name: string) => json(path.join(import.meta.dirname, "..", "config", name));
 
 	it("does not add back what the user removed from what loosens: a rule that allows, a tool, a server", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		assert.equal(apply(agentDir).status, 0);
 		// The user wants to be asked before the agent reads the pages of the browser, does without one tool and without the browser's server.
 		const rulesFile = userConfigPath(agentDir);
@@ -465,7 +465,7 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("does not add back a list of rules that allow, or the servers, taken whole out of a file it made", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		assert.equal(apply(agentDir).status, 0);
 		const rulesFile = userConfigPath(agentDir);
 		const { allow: _allow, ...rest } = json(rulesFile);
@@ -480,14 +480,14 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("gives a settings file pi made before it the tools of the defaults, which that file has no list of yet", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		writeFileSync(path.join(agentDir, "settings.json"), JSON.stringify({ theme: "dark" }));
 		assert.equal(apply(agentDir).status, 0);
 		assert.deepEqual(json(path.join(agentDir, "settings.json")).defaultTools, defaults("settings.json").defaultTools);
 	});
 
 	it("puts back with --force what the defaults hold, keeps the entries of the user's own, and leaves a copy of the file", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		assert.equal(apply(agentDir).status, 0);
 		const rulesFile = userConfigPath(agentDir);
 		writeFileSync(rulesFile, JSON.stringify({ ...json(rulesFile), allow: ["bash(make:*)"] }));
@@ -499,7 +499,7 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("ends on a pipe in the place of a file, says which, applies the other files and fails", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		assert.equal(spawnSync("mkfifo", [path.join(agentDir, "keybindings.json")]).status, 0);
 		const run = apply(agentDir);
 		assert.equal(run.status, 1, `the run did not end with 1 (status ${run.status}, signal ${run.signal}):\n${run.stdout}${run.stderr}`);
@@ -511,29 +511,29 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("says what stands in the way of each file it cannot read, parse or write, applies the others, checks the rule file and fails", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		// A folder in the place of the settings, a link to nowhere in the place of the servers, rules that are not JSON.
 		mkdirSync(path.join(agentDir, "settings.json"));
 		symlinkSync(path.join(agentDir, "not-there", "mcp.json"), path.join(agentDir, "mcp.json"));
-		mkdirSync(path.join(agentDir, "claw"));
+		mkdirSync(path.join(agentDir, "sepia"));
 		writeFileSync(userConfigPath(agentDir), '{ "deny": ["read(**/.env)",] }');
 		const run = apply(agentDir);
 		assert.equal(run.status, 1, `status ${run.status}:\n${run.stdout}${run.stderr}`);
 		assert.match(run.stdout, /settings\.json\n {2}✖ not applied: .*settings\.json cannot be read: not a regular file/);
 		assert.match(run.stdout, /mcp\.json \(new\)\n {2}✖ not applied: .*mcp\.json cannot be written: ENOENT/);
-		assert.match(run.stdout, /claw\/permissions\.json\n {2}✖ not applied: .*permissions\.json is not JSON: /);
+		assert.match(run.stdout, /sepia\/permissions\.json\n {2}✖ not applied: .*permissions\.json is not JSON: /);
 		assert.ok(!/\n\s+at /.test(run.stdout + run.stderr), `a stack trace:\n${run.stdout}${run.stderr}`);
 		// The files that can be applied are.
 		assert.deepEqual(json(path.join(agentDir, "keybindings.json")), defaults("keybindings.json"));
 		assert.deepEqual(json(path.join(agentDir, "models.json")), defaults("models.json"));
 		assert.equal(lstatSync(path.join(agentDir, "AGENTS.md")).isSymbolicLink(), true);
 		// The rule file is still checked: what it costs until it is fixed is said.
-		assert.match(run.stderr, /is not valid[\s\S]*Until it is fixed, pi-claw asks before every action/);
+		assert.match(run.stderr, /is not valid[\s\S]*Until it is fixed, sepia asks before every action/);
 		assert.match(run.stdout, /Applied, but for what is marked ✖/);
 	});
 
 	it("quotes nothing of a file it cannot parse, which may hold a key: it says where the parser stopped", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		// A key and a token written without their quotes: the parser stops there, and its message quotes the characters around.
 		writeFileSync(path.join(agentDir, "models.json"), '{ "providers": { "x": { "baseUrl": "http://h", "apiKey": sk-FAKE-literal-key } } }');
 		writeFileSync(path.join(agentDir, "mcp.json"), '{ "mcpServers": { "x": { "command": "x", "env": { "TOKEN": ghp_FAKEtoken0123 } } } }');
@@ -556,14 +556,14 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("ends with a rule file the loader accepts", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		const run = apply(agentDir);
 		assert.equal(run.status, 0, run.stderr);
 		assert.equal(loadConfig(userConfigPath(agentDir), undefined).lockdown, false);
 	});
 
 	it("starts the bundled MCP servers from this checkout, with nothing to fetch", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		assert.equal(apply(agentDir).status, 0);
 		const servers = JSON.parse(readFileSync(path.join(agentDir, "mcp.json"), "utf8")).mcpServers as Record<string, { command: string; args: string[] }>;
 		assert.equal(servers.playwright.command, "node");
@@ -572,7 +572,7 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("reads the files of an agent directory as pi reads them, and does not write over the comments of the file of the models", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		// A mark at the start of the settings, as an editor may save them: pi reads the file, and so does the merge.
 		writeFileSync(path.join(agentDir, "settings.json"), '\ufeff{ "theme": "mine" }');
 		const commented = '// my endpoints\n{ "providers": {}, }\n';
@@ -584,7 +584,7 @@ describe("applying the defaults to an agent directory", () => {
 		assert.ok(Object.keys(settings).length > 1, "the defaults were not merged into the settings");
 		// Nothing to add to the file of the models, or something: its text is the user's either way.
 		assert.equal(readFileSync(path.join(agentDir, "models.json"), "utf8"), commented);
-		const lacking = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
+		const lacking = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
 		writeFileSync(path.join(lacking, "models.json"), "// nothing yet\n{}\n");
 		const second = apply(lacking);
 		assert.equal(second.status, 0, second.stderr);
@@ -593,8 +593,8 @@ describe("applying the defaults to an agent directory", () => {
 	});
 
 	it("says so, and fails, when the user's rule file is one the loader refuses", () => {
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-apply-"));
-		mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-apply-"));
+		mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 		writeFileSync(userConfigPath(agentDir), JSON.stringify({ deny: ["read(**/*.{crt,p12})"] }));
 		const run = apply(agentDir);
 		assert.equal(run.status, 1);

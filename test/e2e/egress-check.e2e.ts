@@ -14,7 +14,7 @@ import { alive, atMost, comesUpAsPiThen, countedAt, egressOf, launcherThat, SCRI
 
 describe("what a start reaches, as the egress check counts it,", () => {
 	it("is counted beside the proxy too, for every process of a start: a connection to an address, one over IPv6, datagrams, one to a resolver on a loopback address, the connection of another program its launcher starts; a unix socket the start reached is named and not counted", { skip: spawnSync("unshare", ["-rn", "true"]).status !== 0 ? "this user has no namespace without network to keep what the program sends on the machine" : false }, () => {
-		const socket = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-socket-")), "listening.sock");
+		const socket = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-socket-")), "listening.sock");
 		// On a terminal it reaches out as a program that knows no proxy does. In a namespace without network, nothing leaves.
 		const reachesOut = [
 			"if (!bare) setTimeout(() => {",
@@ -84,7 +84,7 @@ describe("what a start reaches, as the egress check counts it,", () => {
 	});
 
 	it("ends what a start left when it does not end once it is told to, after as long again as it was watched, and says so: no process of a start is left behind the check", () => {
-		const pid = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-pid-")), "pid");
+		const pid = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-pid-")), "pid");
 		// On a terminal it takes no telling: neither the signal of the check nor the loss of its terminal ends it.
 		const stays = `if (!bare) {\n\twriteFileSync(${JSON.stringify(pid)}, String(process.pid));\n\tfor (const signal of ["SIGTERM", "SIGHUP"]) process.on(signal, () => {});\n}`;
 		const run = egressOf(comesUpAsPiThen(stays, [], 0, ['import { writeFileSync } from "node:fs";']), 3, 5);
@@ -99,9 +99,9 @@ describe("what a start reaches, as the egress check counts it,", () => {
 		}
 	});
 
-	for (const variable of ["PI_CLAW_EGRESS_SECONDS", "PI_CLAW_EGRESS_READY_SECONDS"]) {
+	for (const variable of ["SEPIA_EGRESS_SECONDS", "SEPIA_EGRESS_READY_SECONDS"]) {
 		it(`rejects invalid explicit values of ${variable} before starting strace`, () => {
-			const unused = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-no-programs-"));
+			const unused = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-no-programs-"));
 			const launcher = launcherThat("exit 7");
 			for (const value of ["", "0", "-1", "NaN", "Infinity", "0.0009", "2147483.648"]) {
 				const run = egressOf(launcher, 2, 4, { PATH: unused, [variable]: value });
@@ -112,7 +112,7 @@ describe("what a start reaches, as the egress check counts it,", () => {
 	}
 
 	it("ends the traced start and gives no count when the observation trace cannot be read", () => {
-		const dir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-missing-trace-"));
+		const dir = mkdtempSync(path.join(os.tmpdir(), "sepia-egress-missing-trace-"));
 		const stopped = path.join(dir, "stopped");
 		const program = path.join(dir, "start.cjs");
 		writeFileSync(program, [
@@ -140,12 +140,12 @@ exec ${shellLine([process.execPath, program])}
 		const checkWith = (searchPath: string) => spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env: { ...process.env, ...timingEnv(3, 5), PATH: searchPath }, ...atMost(3, 5) });
 		/** A PATH with a program of this test's own under the name of strace, in front. */
 		const withAStraceThat = (does: string): string => {
-			const program = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-a-strace-")), "strace");
+			const program = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-a-strace-")), "strace");
 			writeFileSync(program, `#!/bin/sh\n${does}\n`);
 			chmodSync(program, 0o755);
 			return `${path.dirname(program)}${path.delimiter}${process.env.PATH}`;
 		};
-		const missing = checkWith(mkdtempSync(path.join(os.tmpdir(), "pi-claw-egress-no-programs-")));
+		const missing = checkWith(mkdtempSync(path.join(os.tmpdir(), "sepia-egress-no-programs-")));
 		assert.deepEqual([missing.status, missing.stdout, missing.stderr], [2, "", `strace is not on the PATH (ENOENT). ${without}`]);
 		// One that refuses its options, as a strace that does not know them.
 		const refused = checkWith(withAStraceThat("echo \"strace: unrecognized option '--kill-on-exit'\" >&2\nexit 1"));

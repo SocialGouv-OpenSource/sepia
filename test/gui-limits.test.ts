@@ -28,11 +28,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 	else if (request.type === 'prompt') { send({ type: 'response', id: request.id, success: true }); ${onPrompt} }
 });`] });
 
-function place(): string { return mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-limits-")); }
+function place(): string { return mkdtempSync(path.join(os.tmpdir(), "sepia-gui-limits-")); }
 async function gui(launch: () => { program: string; args: string[] }) {
 	const where = place();
 	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: where, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
-	const post = (route: string, body: string, headers: Record<string, string> = {}, signal?: AbortSignal) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Pi-Claw-Key": started.key, "Content-Type": "application/json", ...headers }, body, signal });
+	const post = (route: string, body: string, headers: Record<string, string> = {}, signal?: AbortSignal) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Sepia-Key": started.key, "Content-Type": "application/json", ...headers }, body, signal });
 	return { ...started, post, url: started.url, close: () => started.close() };
 }
 
@@ -184,7 +184,7 @@ describe("the bounds of the GUI's server", () => {
 			const ended = new Promise<boolean>((resolve) => {
 				const { port } = new URL(g.origin);
 				slow = connect(Number(port), "127.0.0.1", () => {
-					slow!.write(`POST /api/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: ${g.origin}\r\nX-Pi-Claw-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+					slow!.write(`POST /api/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: ${g.origin}\r\nX-Sepia-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
 				});
 				slow.on("data", (chunk: Buffer) => received.push(chunk));
 				slow.on("error", () => undefined);
@@ -242,7 +242,7 @@ describe("the bounds of the GUI's server", () => {
 			const [headers, whole] = await Promise.all([
 				raw(g.origin, (socket) => socket.write(`POST /api/threads HTTP/1.1\r\nHost: ${host}\r\n`), 40_000),
 				raw(g.origin, (socket) => {
-					socket.write(`POST /api/threads HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Pi-Claw-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{`);
+					socket.write(`POST /api/threads HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Sepia-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{`);
 					const drip = setInterval(() => { if (socket.writable) socket.write(" "); }, 500);
 					socket.on("close", () => clearInterval(drip));
 				}, 45_000),
@@ -260,7 +260,7 @@ describe("the bounds of the GUI's server", () => {
 			const answers = {
 				page: await fetch(g.origin), script: await fetch(`${g.origin}/app.js`), missing: await fetch(`${g.origin}/nothing`),
 				refused: await fetch(`${g.origin}/api/threads`, { method: "POST", headers: { Origin: g.origin, "Content-Type": "application/json" }, body: "{}" }),
-				get: await fetch(`${g.origin}/api/threads`, { headers: { Origin: g.origin, "X-Pi-Claw-Key": g.key } }),
+				get: await fetch(`${g.origin}/api/threads`, { headers: { Origin: g.origin, "X-Sepia-Key": g.key } }),
 				api: await g.post("threads", "{}"), key: await fetch(`${g.origin}/api/key`, { method: "POST", headers: { Origin: g.origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: new URL(g.url).hash.slice(1) }) }),
 				stream: await g.post("events", JSON.stringify({ thread: id }), {}, controller.signal),
 			};
@@ -319,7 +319,7 @@ describe("a GUI server that stops", () => {
 		socket.on("error", () => undefined);
 		const ended = new Promise<void>((resolve) => socket.on("close", () => resolve()));
 		// The server says it waits for the body once its handler has the request: that handler is then reading the body.
-		socket.write(`POST /api/new HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Pi-Claw-Key: ${g.key}\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n`);
+		socket.write(`POST /api/new HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Sepia-Key: ${g.key}\r\nContent-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n`);
 		await until(() => answer.includes("100 Continue"), "the server waits for the body");
 		const closed = g.close();
 		let stopping = false;

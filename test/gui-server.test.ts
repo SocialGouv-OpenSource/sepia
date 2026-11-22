@@ -23,11 +23,11 @@ input.on('close', () => process.stderr.write('MARK-end\\n'));`;
 describe("the GUI server and the error output of a thread's child", () => {
 	it("writes it to the server's console under the name of the thread, and into no record or answer the page gets", async (t) => {
 		const logged = t.mock.method(console, "error", () => {});
-		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-server-"));
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
 		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const page: string[] = [];
 		const api = async (route: string, data: unknown = {}) => {
-			const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+			const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 			const text = await response.text(); page.push(text);
 			assert.ok(response.ok, text);
 			return JSON.parse(text) as Record<string, unknown>;
@@ -35,7 +35,7 @@ describe("the GUI server and the error output of a thread's child", () => {
 		try {
 			const { id } = await api("new");
 			const controller = new AbortController();
-			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
+			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
 			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
 			let streamed = "";
 			await api("command", { thread: id, command: { type: "prompt", message: "go" } });
@@ -69,7 +69,7 @@ input.on('close', () => (${onEnd})(send));`;
 
 /** A request of the page's, with its status and its answer. */
 async function asked(gui: { origin: string; key: string }, route: string, data: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
-	const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+	const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 	return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
@@ -84,7 +84,7 @@ describe("the GUI server and the end of a thread", () => {
 	it("ends a thread and closes while a process its child left behind holds the child's output", async () => {
 		// At a prompt the child leaves behind a process that holds the output the prompt names, and it ends when its input does, as pi does.
 		const script = ending(`(request, send) => { const kept = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: request.message === 'stdout' ? ['ignore', 'inherit', 'ignore'] : ['ignore', 'ignore', 'inherit'], detached: true }); kept.unref(); send({ type: 'response', id: request.id, success: true, data: kept.pid }); }`, `() => process.exit(0)`);
-		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-server-"));
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
 		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const kept: number[] = [];
 		try {
@@ -102,12 +102,12 @@ describe("the GUI server and the end of a thread", () => {
 	it("shows no question written once the thread's input has ended, and takes no answer to it", async () => {
 		// When its input ends the child asks a question, then notifies; it lets a first SIGTERM pass, as pi does while it shuts down.
 		const script = ending(`() => {}`, `(send) => { process.on('SIGTERM', () => {}); send({ type: 'extension_ui_request', id: 'late-q', method: 'confirm', title: 'Asked while ending', message: 'm' }); send({ type: 'extension_ui_request', id: 'after', method: 'notify', message: 'after the question' }); setTimeout(() => process.exit(0), 1200); }`);
-		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-server-"));
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
 		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		try {
 			const { body: { id } } = await asked(gui, "new", {});
 			const controller = new AbortController();
-			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Pi-Claw-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
+			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
 			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
 			let streamed = "";
 			const end = asked(gui, "end", { thread: id });

@@ -23,7 +23,7 @@ function installedRules(extra: string[] = []): RuleSet {
 
 /** A project whose `backup.tar` holds `d/kubeconfigs/prod.yaml`, the file the lines read once it is unpacked. */
 function project(): { root: string; env: Parameters<typeof decide>[4] } {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-order-of-command-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-order-of-command-")));
 	for (const name of ["README.md", "list.txt"]) writeFileSync(path.join(root, name), "x\n");
 	execFileSync("/bin/bash", ["--norc", "-c", "mkdir -p d/kubeconfigs && printf SECRET-KUBE-PROD > d/kubeconfigs/prod.yaml && tar cf backup.tar d && rm -rf d"], {
 		cwd: root,
@@ -114,7 +114,7 @@ describe("a number bash works out", () => {
 
 describe("a pattern read where names may have been made", () => {
 	it("is asked about: a link the line makes, a build it runs, may give it a name a rule covers", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-behind-pattern-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-behind-pattern-")));
 		mkdirSync(path.join(root, "certs"), { recursive: true });
 		mkdirSync(path.join(root, "conf"), { recursive: true });
 		writeFileSync(path.join(root, "certs/server.pem"), "FIXTURE-PEM\n");
@@ -138,7 +138,7 @@ describe("a pattern read where names may have been made", () => {
 
 describe("what an xargs is told to run", () => {
 	it("writes where the words it is handed say: a copy, a move or a link into a folder a rule covers is asked", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-xargs-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-xargs-")));
 		mkdirSync(path.join(root, "config"), { recursive: true });
 		mkdirSync(path.join(root, "evil"), { recursive: true });
 		writeFileSync(path.join(root, "config/prod.yml"), "KEEP\n");
@@ -158,7 +158,7 @@ describe("what an xargs is told to run", () => {
 
 describe("a rule on writing, and a rule on reading", () => {
 	it("only a rule on writing holds a line against the folder a copy lands in: a read rule hides files, it does not forbid writing next to them", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-write-rule-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-write-rule-")));
 		mkdirSync(path.join(root, "archive"), { recursive: true });
 		writeFileSync(path.join(root, "archive/notes.txt"), "x\n");
 		const env = { cwd: root, home: root, ruleBase: root, workspaceRoots: [root], readableRoots: [], protectedPaths: [] };

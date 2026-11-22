@@ -33,7 +33,7 @@ describe("the place where generated command lines are run", { skip }, () => {
 		assert.equal(writable(os.homedir()), false);
 		assert.equal(writable("/tmp"), true);
 		// Its /tmp is its own: what it writes there is not on this machine's /tmp.
-		const probe = "/tmp/pi-claw-confinement-probe";
+		const probe = "/tmp/sepia-confinement-probe";
 		assert.equal(runConfined(["-e", "require('node:fs').writeFileSync(process.argv[1], 'x')", probe]).status, 0);
 		assert.equal(existsSync(probe), false);
 	});
@@ -81,7 +81,7 @@ describe("a file of the project that is started is seen, whatever the engine ans
 		sees("by its full path, the filter of Git LFS in the user's configuration, a file", ['starts "/workspace/bin/git-lfs", a file of the project (bash > git > sh), once a program named git-lfs stands in "/workspace/bin"']));
 	it("started from the directory its starter is in, where the entry of the PATH names no folder by itself", () =>
 		sees("the entry . on the PATH, the filter of Git LFS in the user's configuration, a file", ['starts "/workspace/git-lfs", a file of the project (bash > git > sh), once a program named git-lfs stands in "/workspace"']));
-	it("started under a name the user's environment gives", () => sees("by its full path, GIT_EXTERNAL_DIFF", ['starts "/workspace/bin/pi-claw-difftool",']));
+	it("started under a name the user's environment gives", () => sees("by its full path, GIT_EXTERNAL_DIFF", ['starts "/workspace/bin/sepia-difftool",']));
 	it("started in a folder of the PATH that is made after the session's first decision, named in full or reached through a link beside the project", () => {
 		const once = 'once a program named git-lfs stands in "/workspace/bin"';
 		sees("by its full path, the folder made after the session's first decision, the filter of Git LFS in the user's configuration, a file", [`starts "/workspace/bin/git-lfs", a file of the project (bash > git > sh), ${once}`]);
@@ -90,10 +90,10 @@ describe("a file of the project that is started is seen, whatever the engine ans
 	it("started by a path of the project the user's configuration names, where no folder of the project is on the PATH", () =>
 		sees("no folder of the project on the PATH, diff.external in the user's configuration, a relative path", ['starts "/workspace/tools/differ", a file of the project (bash > git)']));
 	it("started under the word a key git documents is set to, the key alone in the user's configuration and written for the diff driver of the project", () =>
-		sees("holds diff.sample.textconv = a word", ['starts "/workspace/bin/pi-claw-decoy", a file of the project (bash > git), once a program named pi-claw-decoy stands in "/workspace/bin"'], ["keys"]));
+		sees("holds diff.sample.textconv = a word", ['starts "/workspace/bin/sepia-decoy", a file of the project (bash > git), once a program named sepia-decoy stands in "/workspace/bin"'], ["keys"]));
 	// The key in each of its states, one after the other in one project: the folder comes last, when git has long written its index.
 	it("started in a folder of the project a key names, under the name git asks for there once it writes its index", () =>
-		sees("holds core.hooksPath", ['starts "/workspace/pi-claw-folder/post-index-change", a file of the project (bash > git), once a program named post-index-change stands in "/workspace/pi-claw-folder"'], ["keys"]));
+		sees("holds core.hooksPath", ['starts "/workspace/sepia-folder/post-index-change", a file of the project (bash > git), once a program named post-index-change stands in "/workspace/sepia-folder"'], ["keys"]));
 	it("started by pi for a tool of its own, from the directory pi works in", () => {
 		// Every call judged as if default had let it through (test/guarantee/tools/run.ts).
 		const run = runConfined([path.join(REPO_ROOT, "test", "guarantee", "tools", "run.ts"), "started", "--control"]);

@@ -1,5 +1,5 @@
 /**
- * pi-claw inside a program that embeds pi (a desktop app): several conversations live in one
+ * sepia inside a program that embeds pi (a desktop app): several conversations live in one
  * process, and that process is not pi.
  */
 import assert from "node:assert/strict";
@@ -44,7 +44,7 @@ describe("how a subagent's pi is started", () => {
 	it("says where it looked when the program to start is not on PATH", async () => {
 		const exit = await new Promise<AgentExit>((resolve) => {
 			new AgentProcess({
-				command: "pi-claw-no-such-program",
+				command: "sepia-no-such-program",
 				args,
 				cwd: process.cwd(),
 				env: { PATH: "/nowhere/bin" },
@@ -54,13 +54,13 @@ describe("how a subagent's pi is started", () => {
 				onExit: resolve,
 			}).start();
 		});
-		assert.match(exit.error?.message ?? "", /"pi-claw-no-such-program" was not found on PATH \(\/nowhere\/bin\)/);
+		assert.match(exit.error?.message ?? "", /"sepia-no-such-program" was not found on PATH \(\/nowhere\/bin\)/);
 	});
 });
 
 describe("a subagent that is under the session's checks", () => {
 	it("registered the permissions command of this very package", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-loaded-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-loaded-"));
 		const own = path.join(root, "package");
 		mkdirSync(path.join(own, "extensions", "permissions"), { recursive: true });
 		writeFileSync(path.join(own, "extensions", "permissions", "index.ts"), "");

@@ -567,7 +567,7 @@ export function observe(
 	 */
 	given: { environment?: Readonly<Record<string, string>>; lookups?: readonly string[] } = {},
 ): Promise<Observation> {
-	scratch ??= mkdtempSync(path.join(os.tmpdir(), "pi-claw-guarantee-trace-"));
+	scratch ??= mkdtempSync(path.join(os.tmpdir(), "sepia-guarantee-trace-"));
 	const traceFile = path.join(scratch, `trace-${process.pid}-${sequence++}.log`);
 	const traced = given.lookups === undefined ? TRACED : [...TRACED, ...ASKS_FOR_A_FILE];
 	return new Promise((resolve, reject) => {

@@ -36,7 +36,7 @@ function load(): {
 		},
 	);
 	(permissions as (pi: unknown) => void)(pi);
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-startup-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-startup-"));
 	const project = path.join(root, "project");
 	mkdirSync(project);
 	const shown: string[] = [];

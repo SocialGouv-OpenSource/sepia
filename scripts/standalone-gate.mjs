@@ -13,7 +13,7 @@
  * test that started the pinned pi by a path of its own, where it meant the pi under test, is
  * seen even when its own assertions passed.
  *
- * The command is told by `PI_CLAW_PINNED_PI_OUT_OF_REACH=1`. The tests of `bin/pi` itself read
+ * The command is told by `SEPIA_PINNED_PI_OUT_OF_REACH=1`. The tests of `bin/pi` itself read
  * it and step aside: what they start is the pinned pi, and `task check` runs them.
  */
 
@@ -33,7 +33,7 @@ export const STARTED = 3;
 export const DECOY_STATUS = 97;
 
 /** The variable that tells the command it runs where the pinned pi cannot be started. */
-export const OUT_OF_REACH = "PI_CLAW_PINNED_PI_OUT_OF_REACH";
+export const OUT_OF_REACH = "SEPIA_PINNED_PI_OUT_OF_REACH";
 
 /** The files an entry of a manifest's `exports` names, by every condition but the types. */
 function exportedFiles(target) {
@@ -61,7 +61,7 @@ export function decoyText(journal) {
 		"#!/usr/bin/env node",
 		"// The pi this checkout pins, out of reach under the gate of the standalone binary.",
 		`process.getBuiltinModule("node:fs").appendFileSync(${JSON.stringify(journal)}, JSON.stringify({ pid: process.pid, argv: process.argv }) + "\\n");`,
-		'process.stderr.write("pi-claw: the pinned pi of the checkout was started under the gate of the standalone binary\\n");',
+		'process.stderr.write("sepia: the pinned pi of the checkout was started under the gate of the standalone binary\\n");',
 		`process.exit(${DECOY_STATUS});`,
 		"",
 	].join("\n");

@@ -55,7 +55,7 @@ function requireValidName(name: string): void {
 }
 
 export function createTeamDir(): string {
-	const dir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-team-"));
+	const dir = mkdtempSync(path.join(os.tmpdir(), "sepia-team-"));
 	mkdirSync(path.join(dir, "members"));
 	mkdirSync(path.join(dir, "inbox"));
 	return dir;

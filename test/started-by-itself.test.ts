@@ -21,7 +21,7 @@ import { generatedConfigurations, homesOf, INCLUDED, type Listed, listsOfGit } f
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
 
 // Every folder of these tests is made under one of this file's own.
-const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-started-by-itself-")));
+const ROOT = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-started-by-itself-")));
 /** The PATH this file was started with: the machine's programs. */
 const MACHINE = (process.env.PATH ?? "").split(":").filter((entry) => path.isAbsolute(entry));
 const NO_RULES: RuleSet = { allow: [], ask: [], deny: [] };

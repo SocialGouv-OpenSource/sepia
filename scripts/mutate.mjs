@@ -58,7 +58,7 @@ function testsRun(testFiles, expected) {
 		// A mutant that hangs a session should fail fast rather than wait out the normal timeout.
 		// A test run that never exits is ended by the script, with everything it started, and
 		// counts as a mutant that did not run.
-		env: { ...process.env, PI_CLAW_E2E_TIMEOUT_MS: "20000", PI_CLAW_SCRATCH_TIMEOUT_MS: String(20 * 60_000) },
+		env: { ...process.env, SEPIA_E2E_TIMEOUT_MS: "20000", SEPIA_SCRATCH_TIMEOUT_MS: String(20 * 60_000) },
 		// The script itself is ended should it not answer: a last resort, which ends nothing of the
 		// run and leaves its folder. Its output is kept whole: a limit on it would end the script
 		// the same way as soon as a mutant made many tests fail.

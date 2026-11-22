@@ -1,4 +1,4 @@
-# pi-claw
+# sepia
 
 A [pi](https://pi.dev) package, and its installer, that make the pi coding agent behave like
 Claude Code: permission modes with an automatic classifier, subagents, agent-to-agent
@@ -67,14 +67,14 @@ Which pi `pi` is:
 | in a devbox shell of this repository (`devbox shell`, `devbox run`) | `bin/pi`: the pi this repository pins, the one its tests run with, on devbox's node (`devbox.json` puts `bin/` first on the `PATH`) |
 | anywhere else | whichever pi the `PATH` holds, if one is installed on the machine: for instance pi's own managed install (`~/.local/bin/pi`), at the version `pi update` gave it. Without one, there is no `pi` outside devbox |
 
-Both read the same agent directory and load pi-claw from this checkout, so a pi installed on
+Both read the same agent directory and load sepia from this checkout, so a pi installed on
 the machine stays valid outside devbox; it may only be at another version than the one tested
 here. `pi update` follows the same table: in a devbox shell it is the pi of the repository,
 which asks pi.dev for the latest version and does not update itself (read in pi's code, not
 run; its version is moved by `task pin`); outside, it updates the pi installed on the machine.
 
 To have the pinned pi everywhere, put a symbolic link to `bin/pi` in a folder of the `PATH`
-(`ln -s /path/to/pi-claw/bin/pi ~/bin/pi`). It has to be a symbolic link: `bin/pi` looks for
+(`ln -s /path/to/sepia/bin/pi ~/bin/pi`). It has to be a symbolic link: `bin/pi` looks for
 pi beside the place it really lies in, so a copy or a hard link would look above the folder
 it was put in. It needs `node` 22.19 or later on the `PATH`. Until `task setup` has run,
 `bin/pi` stops and says to run it.
@@ -97,7 +97,7 @@ directory of its own under `.scratch/`, to try a change without touching `~/.pi`
 
 `Shift+Tab` or `Alt+M` cycles through them, `/permissions` lists them, and
 `pi --permission-mode <mode>` starts in one. The default is `default`; auto mode is an
-opt-in. Rules live in `~/.pi/agent/claw/permissions.json`; a project may add deny and ask
+opt-in. Rules live in `~/.pi/agent/sepia/permissions.json`; a project may add deny and ask
 rules of its own and can never allow anything.
 
 A new installation denies the agent the usual homes of secrets (`.env`, private keys,
@@ -173,7 +173,7 @@ pitfalls already paid for.
 |---|---|---|
 | [GUIDE.md](GUIDE.md) | using it: providers, modes and rules, subagents, what leaves the machine, maintenance, known limits | French |
 | [CLAUDE.md](CLAUDE.md) | working on it: current state, locked decisions, what each review round taught, pitfalls, working rules | English |
-| [skills/pi-claw/SKILL.md](skills/pi-claw/SKILL.md) | the agent itself: the map of this configuration | English |
+| [skills/sepia/SKILL.md](skills/sepia/SKILL.md) | the agent itself: the map of this configuration | English |
 | `Taskfile.yml` | every command, once | |
 
 ## License

@@ -53,7 +53,7 @@ interface Made {
  * is no package of pi at all.
  */
 function repository(name: string, options: { bin?: unknown; kind?: "module" | "commonjs"; installed?: boolean } = {}): Made {
-	const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-launcher-")));
+	const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-launcher-")));
 	const root = path.join(base, name);
 	const manifest = path.join(root, PI_PACKAGE, "package.json");
 	const entry = path.join(root, PI_PACKAGE, "main", "pi.js");
@@ -100,14 +100,14 @@ function reached(run: Started): string {
 const HOSTILE_NAME = "re po\nsitory";
 
 /** What the launcher says when a file it looks for is not there, for a root. */
-const setUp = (root: string): string => `If ${JSON.stringify(root)} is the pi-claw repository, run \`task setup\` in it`;
+const setUp = (root: string): string => `If ${JSON.stringify(root)} is the sepia repository, run \`task setup\` in it`;
 
 describe("bin/pi, the pi of this repository,", () => {
 	it("answers the version of pi that package.json pins, and so does the pi under test", () => {
 		const pinned = (JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@earendil-works/pi-coding-agent"];
 		assert.match(pinned, /^\d+\.\d+\.\d+$/, "package.json pins pi at one version");
 		// An agent directory and a folder of the test's own: nothing of the user's is read.
-		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-version-"));
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-version-"));
 		const env = { ...process.env, PI_OFFLINE: "1", PI_CODING_AGENT_DIR: place };
 		const underTest = piStart(["--version"]);
 		// Under the gate of the standalone binary bin/pi starts the decoy: there the pi under test alone answers, and `task check` holds bin/pi.
@@ -351,7 +351,7 @@ describe("bin/pi, the pi of this repository,", () => {
 });
 
 describe("the pi under test", () => {
-	const place = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-named-")));
+	const place = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-named-")));
 	/** A launcher a test names: a file that can be run. */
 	const launcher = (name: string, mode = 0o755): string => {
 		const file = path.join(place, name);
@@ -364,30 +364,30 @@ describe("the pi under test", () => {
 		assert.equal(piUnderTest({}), REPO_PI);
 	});
 
-	it("is the launcher PI_CLAW_PI_UNDER_TEST names", () => {
+	it("is the launcher SEPIA_PI_UNDER_TEST names", () => {
 		const named = launcher("another launcher");
-		assert.equal(piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), named);
+		assert.equal(piUnderTest({ SEPIA_PI_UNDER_TEST: named }), named);
 	});
 
 	it("is never a name the PATH would resolve: a launcher is named by an absolute path", () => {
 		launcher("relative");
 		for (const named of [path.basename(REPO_PI), "", LAUNCHER, "./relative", path.relative(process.cwd(), path.join(place, "relative"))]) {
-			assert.throws(() => piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), /PI_CLAW_PI_UNDER_TEST is "[^"]*": the launcher of the pi under test is named by an absolute path/, JSON.stringify(named));
+			assert.throws(() => piUnderTest({ SEPIA_PI_UNDER_TEST: named }), /SEPIA_PI_UNDER_TEST is "[^"]*": the launcher of the pi under test is named by an absolute path/, JSON.stringify(named));
 		}
 	});
 
 	it("is never the repository's own pi in the place of a launcher that is not there", () => {
 		const missing = path.join(place, "no such launcher");
-		assert.throws(() => piUnderTest({ PI_CLAW_PI_UNDER_TEST: missing }), /which cannot be reached \(ENOENT\): no pi is started in its place/);
+		assert.throws(() => piUnderTest({ SEPIA_PI_UNDER_TEST: missing }), /which cannot be reached \(ENOENT\): no pi is started in its place/);
 	});
 
 	it("is never a folder", () => {
-		assert.throws(() => piUnderTest({ PI_CLAW_PI_UNDER_TEST: place }), /which is no file: no pi is started in its place/);
+		assert.throws(() => piUnderTest({ SEPIA_PI_UNDER_TEST: place }), /which is no file: no pi is started in its place/);
 	});
 
 	it("is never a file that may not be run", () => {
 		const named = launcher("not a program", 0o644);
-		assert.throws(() => piUnderTest({ PI_CLAW_PI_UNDER_TEST: named }), /which this user may not run: no pi is started in its place/);
+		assert.throws(() => piUnderTest({ SEPIA_PI_UNDER_TEST: named }), /which this user may not run: no pi is started in its place/);
 	});
 
 	it("is started whole by what the definition gives: the program, its arguments, and one line of a shell that starts the same", () => {
@@ -405,7 +405,7 @@ describe("the pi under test", () => {
 });
 
 describe("the package the pi under test loads", () => {
-	const place = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-package-")));
+	const place = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-package-")));
 	/** A launcher of a test's own: a shell script that writes the words it is given to a file, then runs `body`. */
 	const launcher = (name: string, body: string): { file: string; asked: string } => {
 		const file = path.join(place, name);
@@ -415,7 +415,7 @@ describe("the package the pi under test loads", () => {
 		return { file, asked };
 	};
 	/** What a carrier answers to `self path`: the store under the data root of its environment, and on its error output whether it is extracted. */
-	const ANSWERS_AS_A_CARRIER = `[ "$*" = "self path" ] || exit 9\nprintf '%s/pi-claw/store/%s\\n' "$XDG_DATA_HOME" 0123abc\necho extracted >&2\n`;
+	const ANSWERS_AS_A_CARRIER = `[ "$*" = "self path" ] || exit 9\nprintf '%s/sepia/store/%s\\n' "$XDG_DATA_HOME" 0123abc\necho extracted >&2\n`;
 
 	it("is this checkout for a launcher that does not carry the package, which is not asked", () => {
 		const { file, asked } = launcher("plain", ANSWERS_AS_A_CARRIER);
@@ -426,17 +426,17 @@ describe("the package the pi under test loads", () => {
 	it("is the package folder of the store a launcher that carries the package names, for the data root of the environment it is started with", () => {
 		const { file, asked } = launcher("carrier", ANSWERS_AS_A_CARRIER);
 		for (const data of ["/data one", "/data two"]) {
-			assert.equal(packageRunBy(file, true, { XDG_DATA_HOME: data }), `${data}/pi-claw/store/0123abc/pkg`);
+			assert.equal(packageRunBy(file, true, { XDG_DATA_HOME: data }), `${data}/sepia/store/0123abc/pkg`);
 		}
 		assert.equal(readFileSync(asked, "utf8"), "self path\nself path\n");
 	});
 
 	it("is never taken from a launcher that fails or names no store of one absolute path, and never the checkout in its place", () => {
 		const cases: [string, string][] = [
-			[launcher("fails", `printf '%s\\n' /data/pi-claw/store/x\nexit 1\n`).file, "a launcher that fails"],
+			[launcher("fails", `printf '%s\\n' /data/sepia/store/x\nexit 1\n`).file, "a launcher that fails"],
 			[launcher("silent", "exit 0\n").file, "a launcher that names nothing"],
-			[launcher("relative", `printf '%s\\n' data/pi-claw/store/x\n`).file, "a relative path"],
-			[launcher("two", `printf '%s\\n' /data/pi-claw/store/x /data/pi-claw/store/y\n`).file, "two paths"],
+			[launcher("relative", `printf '%s\\n' data/sepia/store/x\n`).file, "a relative path"],
+			[launcher("two", `printf '%s\\n' /data/sepia/store/x /data/sepia/store/y\n`).file, "two paths"],
 			[path.join(place, "no such launcher"), "a launcher that is not there"],
 		];
 		for (const [file, what] of cases) {
@@ -474,7 +474,7 @@ describe("devbox", () => {
 	const inside = process.env.DEVBOX_PROJECT_ROOT !== undefined && realpathSync(process.env.DEVBOX_PROJECT_ROOT) === REPO_ROOT;
 	it("gives the pi of this repository for the name alone, and its own ripgrep and fd at the versions pinned, which are the ones pi's grep and find start", { skip: inside ? false : "not started by devbox in this checkout" }, () => {
 		// A run of the tests puts a decoy for the name in front (scripts/scratch.mjs): what devbox gives is behind it.
-		const behindTheDecoy = (process.env.PATH ?? "").split(path.delimiter).filter((entry) => entry !== process.env.PI_CLAW_BARE_PI_DECOY).join(path.delimiter);
+		const behindTheDecoy = (process.env.PATH ?? "").split(path.delimiter).filter((entry) => entry !== process.env.SEPIA_BARE_PI_DECOY).join(path.delimiter);
 		const found = (program: string): string => spawnSync("sh", ["-c", 'command -v "$1"', "sh", program], { encoding: "utf8", env: { ...process.env, PATH: behindTheDecoy } }).stdout.trim();
 		assert.equal(found(path.basename(REPO_PI)), REPO_PI);
 		for (const [program, name] of [["rg", "ripgrep"], ["fd", "fd"]] as const) {
@@ -487,7 +487,7 @@ describe("devbox", () => {
 
 	it("has pi's grep and find start the programs of the PATH whatever the agent directory of the environment holds: what runs them loads pi once an agent directory of its own is named", () => {
 		// An agent directory that holds programs of these names, as one where pi installed its own.
-		const agentDir = mkdtempSync(path.join(os.tmpdir(), "pi-claw-agent-with-programs-"));
+		const agentDir = mkdtempSync(path.join(os.tmpdir(), "sepia-agent-with-programs-"));
 		mkdirSync(path.join(agentDir, "bin"));
 		for (const program of ["rg", "fd"]) {
 			writeFileSync(path.join(agentDir, "bin", program), "#!/bin/sh\nexit 1\n");
@@ -664,7 +664,7 @@ describe("the tasks", () => {
 
 	it("start the launcher of a checkout whose path holds a blank, a substitution and a backquote, or a line break and quotes, and run nothing of that path", { skip: spawnSync("task", ["--version"]).error ? "task is not on the PATH" : false }, () => {
 		for (const name of ["a $(touch SUBSTITUTED)b `touch BACKQUOTED` $HOME c", "line\nbreak 'single' \"double\" \\ -x *"]) {
-			const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-odd-checkout-")));
+			const base = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-odd-checkout-")));
 			const checkout = path.join(base, name);
 			mkdirSync(path.join(checkout, "bin"), { recursive: true });
 			mkdirSync(path.join(checkout, "scripts"));

@@ -134,7 +134,7 @@ export function piInvocation(args: string[], facts: ProcessFacts = processFacts(
  * then fails.
  */
 export const PASSED_ON = ["--no-extensions", "-ne", "--no-mcp", "--no-skills", "-ns", "--no-prompt-templates", "-np", "--no-context-files", "-nc", "--no-themes", "--offline"];
-/** Passed on with their value: the extensions given on the command line, pi-claw itself among them. */
+/** Passed on with their value: the extensions given on the command line, sepia itself among them. */
 export const PASSED_ON_WITH_VALUE = ["--extension", "-e"];
 /**
  * Decided anew for each child: its mode, model, tools, prompt and trust. The tools a child is
@@ -329,7 +329,7 @@ export class AgentProcess {
 		// message of a run, an update) loses nothing when it is passed over.
 		if (typeof type === "string" && !READ_RECORDS.has(type)) return;
 		if (this.options.onRecordSkipped) this.options.onRecordSkipped({ type, id, method, length: skipped.length });
-		else console.error(`pi-claw subagents: a record of ${skipped.length} characters passed the ${MAX_RECORD}-character limit and was skipped.`);
+		else console.error(`sepia subagents: a record of ${skipped.length} characters passed the ${MAX_RECORD}-character limit and was skipped.`);
 	}
 
 	private handleLine(line: string): void {
@@ -389,7 +389,7 @@ export class AgentProcess {
 
 	private request(command: Record<string, unknown>): Promise<unknown> {
 		if (this.exited || !this.process) return Promise.reject(new Error("The agent process is not running"));
-		const id = `claw-${++this.requestCount}`;
+		const id = `sepia-${++this.requestCount}`;
 		return new Promise((resolve, reject) => {
 			this.pending.set(id, { resolve, reject });
 			this.write({ ...command, id });

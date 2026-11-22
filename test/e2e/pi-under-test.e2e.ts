@@ -22,7 +22,7 @@ import { createSandbox, pathBehindTheDecoy, Session } from "./harness.ts";
 
 describe("the pi a session of the suite starts", () => {
 	it("goes through the launcher the environment names: to its end, in print mode, over RPC and on a terminal", () => {
-		const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-launcher-"));
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-launcher-"));
 		const starts = path.join(place, "starts.log");
 		// A launcher that writes down what it is started with, then is the pi under test.
 		const launcher = path.join(place, "launcher");
@@ -30,7 +30,7 @@ describe("the pi a session of the suite starts", () => {
 		chmodSync(launcher, 0o755);
 		const run = spawnSync(process.execPath, [path.join(REPO_ROOT, "test", "fixtures", "sessions-of-the-suite.ts")], {
 			encoding: "utf8",
-			env: { ...process.env, PI_CLAW_PI_UNDER_TEST: launcher },
+			env: { ...process.env, SEPIA_PI_UNDER_TEST: launcher },
 			timeout: 150_000,
 			killSignal: "SIGKILL",
 		});
@@ -55,7 +55,7 @@ describe("the pi a session of the suite starts", () => {
 				'import { appendFileSync } from "node:fs";',
 				"export default function (pi: { on(event: string, handler: () => void): void }) {",
 				'\tpi.on("session_start", () => {',
-				`\t\tappendFileSync(${JSON.stringify(seen)}, \`\${JSON.stringify({ agent: process.env.PI_CLAW_AGENT_NAME ?? "lead", argv: process.argv, execPath: process.execPath, title: process.title, isPi: process.env.PI_CODING_AGENT })}\\n\`);`,
+				`\t\tappendFileSync(${JSON.stringify(seen)}, \`\${JSON.stringify({ agent: process.env.SEPIA_AGENT_NAME ?? "lead", argv: process.argv, execPath: process.execPath, title: process.title, isPi: process.env.PI_CODING_AGENT })}\\n\`);`,
 				"\t});",
 				"}",
 				"",
@@ -79,12 +79,12 @@ describe("the pi a session of the suite starts", () => {
 		assert.deepEqual(child.argv.slice(0, 2), [lead.execPath, lead.argv[1]], "a subagent runs the node and the script of its session");
 		assert.deepEqual(child.argv.slice(2, 5), ["--mode", "rpc", "--no-session"]);
 		// The script of a pi started through the launcher of this repository is that launcher: the subagent goes through it.
-		if (process.env.PI_CLAW_PI_UNDER_TEST === undefined) assert.equal(lead.argv[1], piStart().program);
-		else t.diagnostic(`PI_CLAW_PI_UNDER_TEST names another launcher (${JSON.stringify(piStart().program)}): the start of a subagent is not held to it. This test holds that a subagent runs the node and the script of its session, which was ${JSON.stringify(lead.argv[1])} here`);
+		if (process.env.SEPIA_PI_UNDER_TEST === undefined) assert.equal(lead.argv[1], piStart().program);
+		else t.diagnostic(`SEPIA_PI_UNDER_TEST names another launcher (${JSON.stringify(piStart().program)}): the start of a subagent is not held to it. This test holds that a subagent runs the node and the script of its session, which was ${JSON.stringify(lead.argv[1])} here`);
 	});
 
 	it("finds the decoy of the run for the name pi on a line of a session, and not a program of that name in a folder its test put in front of the PATH", async () => {
-		const decoy = process.env.PI_CLAW_BARE_PI_DECOY;
+		const decoy = process.env.SEPIA_BARE_PI_DECOY;
 		assert.ok(decoy, "this run does not go through scripts/scratch.mjs: it has no decoy for the name pi");
 		// A project whose bin folder holds a program named pi, in front of the programs of the machine.
 		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "command -v pi" } }, { text: "done" }] }, files: { "bin/pi": "#!/bin/sh\necho 'the pi of the project ran'\n" } });

@@ -351,15 +351,15 @@ describe("the dialogs a conversation is given", () => {
 	});
 
 	it("go whole from a subagent to the session above it, which has the screen", async () => {
-		const before = process.env.PI_CLAW_AGENT_NAME;
-		process.env.PI_CLAW_AGENT_NAME = "bg";
+		const before = process.env.SEPIA_AGENT_NAME;
+		process.env.SEPIA_AGENT_NAME = "bg";
 		try {
 			const { ctx, asked } = session(["Autoriser une fois"]);
 			assert.equal(await ask(ctx, (ui) => ui.select(tall, CHOICES, STOPS)), "Autoriser une fois");
 			assert.deepEqual(asked, [{ kind: "select", title: tall, options: CHOICES }]);
 		} finally {
-			if (before === undefined) delete process.env.PI_CLAW_AGENT_NAME;
-			else process.env.PI_CLAW_AGENT_NAME = before;
+			if (before === undefined) delete process.env.SEPIA_AGENT_NAME;
+			else process.env.SEPIA_AGENT_NAME = before;
 		}
 	});
 });
@@ -376,7 +376,7 @@ describe("a call shown for approval", () => {
 	});
 
 	it("marks each line break of the place a path leads to", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-shown-link-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-shown-link-"));
 		writeFileSync(path.join(root, "target\nRefuser"), "");
 		symlinkSync(path.join(root, "target\nRefuser"), path.join(root, "link"));
 		const shown = describeCall({ toolName: "read", input: { path: "link" } }, root);
@@ -588,14 +588,14 @@ describe("a rule that is accepted", () => {
 			assert.equal(textGlobMayStartWith(glob, start), may, `${glob} / ${start}`);
 		}
 		// No such rule is refused when the file is loaded.
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-long-names-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-long-names-"));
 		const userFile = path.join(root, "user.json");
 		writeFileSync(userFile, JSON.stringify({ allow: [`mcp__github-enterprise__${long}_in_*`, `mcp__github-enterprise__${long}_in_thread`], deny: [`mcp__github-enterprise__${long}_in_*`, `mcp__github-enterprise__${long}_in_thread`] }));
 		assert.deepEqual(loadConfig(userFile, undefined).problems, []);
 	});
 
 	it("is not refused where it can only fail to allow: a rule that allows may miss a call, which is then asked about", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-allow-misses-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-allow-misses-"));
 		const userFile = path.join(root, "user.json");
 		const allow = ["web_fetch(https://docs.python.org/*)", "WebFetch(https://github.com/*)", "WebSearch(python)", "bash(ls:*)"];
 		writeFileSync(userFile, JSON.stringify({ allow }));
@@ -616,7 +616,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is refused when its pattern can match no call of the tool it names", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-matches-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-rule-matches-"));
 		const projectFile = path.join(root, "permissions.json");
 		for (const [written, why] of [
 			["web_fetch(https://evil.example/*)", /domain:host/],
@@ -681,7 +681,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is refused when it names a site on a tool whose call has no address: the rule would match no call", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-on-a-tool-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-on-a-tool-"));
 		const projectFile = path.join(root, "permissions.json");
 		const withoutAddress = ["bash", "Bash", "read", "Read", "edit", "write", "grep", "find", "ls", "Glob", "web_search", "WebSearch", "todo", "ask_user", "exit_plan_mode", "agent", "Task", "send_message", "list_agents", "stop_agent"];
 		for (const tool of withoutAddress) {
@@ -707,7 +707,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is not refused for a site named on such a tool where it allows: it may miss a call, which is then asked about", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-allowed-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-allowed-"));
 		const userFile = path.join(root, "user.json");
 		writeFileSync(userFile, JSON.stringify({ allow: ["bash(domain:evil.example)", "web_search(domain:reddit.com)"] }));
 		assert.deepEqual([loadConfig(userFile, undefined).problems, loadConfig(userFile, undefined).lockdown], [[], false]);
@@ -730,7 +730,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is refused when it is longer than a person writes: every call would pay for reading it", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-long-rule-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-long-rule-"));
 		const projectFile = path.join(root, "project.json");
 		const ofLength = (length: number): string => `bash(curl ${"x".repeat(length - "bash(curl )".length)})`;
 		assert.equal(LONGEST_RULE, 4096);
@@ -792,7 +792,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is read from a file an editor saved with a byte order mark, the project's and the user's", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-mark-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-rule-mark-"));
 		const userFile = path.join(root, "user.json");
 		const projectFile = path.join(root, "project.json");
 		writeFileSync(userFile, `\ufeff${JSON.stringify({ deny: ["read(**/.env)"], allow: ["bash(ls:*)"] })}`);
@@ -804,7 +804,7 @@ describe("a rule that is accepted", () => {
 	});
 
 	it("is refused when a blank makes its command pattern match nothing", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-rule-blanks-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-rule-blanks-"));
 		const projectFile = path.join(root, "permissions.json");
 		for (const written of ["bash(rm :*)", "bash( rm:*)", "bash(rm:* )", "Bash(rm :*)"]) {
 			writeFileSync(projectFile, JSON.stringify({ deny: [written, "bash(rm -rf:*)"] }));
@@ -829,7 +829,7 @@ describe("a rule that is accepted", () => {
 
 describe("a project rule file with one rule that cannot be used", () => {
 	it("keeps its other deny and ask rules", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-rules-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-project-rules-"));
 		const projectFile = path.join(root, "permissions.json");
 		writeFileSync(projectFile, JSON.stringify({ deny: ["read(secrets/**)", "read(**/*.{pem,key})"], ask: ["bash(make deploy:*)", 7] }));
 		const { config, problems } = loadConfig(path.join(root, "no-user-file.json"), projectFile);
@@ -872,7 +872,7 @@ describe("rules that used to protect nothing", () => {
 		const fetch = (url: string) => ({ toolName: "web_fetch", input: { url } });
 		assert.ok(findMatchingRule(parseRules(["web_fetch(domain:bücher.test)"]), fetch("https://bücher.test/x"), context, "deny"));
 		assert.ok(findMatchingRule(parseRules(["web_fetch(domain:evil.test)"]), fetch("https://api.evil.test/x"), context, "deny"));
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-domain-rules-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-domain-rules-"));
 		const userFile = path.join(root, "permissions.json");
 		writeFileSync(userFile, JSON.stringify({ deny: ["web_fetch(domain:*.evil.test)"] }));
 		const loaded = loadConfig(userFile, undefined);
@@ -900,7 +900,7 @@ describe("an agent definition", () => {
 	});
 
 	it("of a project adds an agent, and neither replaces one nor has MCP servers started", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-agents-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-project-agents-"));
 		const previous = process.env.PI_CODING_AGENT_DIR;
 		process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
 		try {
@@ -928,8 +928,8 @@ describe("an agent definition", () => {
 
 describe("what a subagent is started with, from its caller's own command line", () => {
 	it("gets the extensions the caller was given by hand and everything the caller was told to leave out", () => {
-		const argv = ["--mode", "rpc", "-e", "../pi-claw", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--model", "a/b", "--continue", "--no-context-files"];
-		assert.deepEqual(passedOn(argv, "/work/project"), ["--extension", "/work/pi-claw", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--no-context-files"]);
+		const argv = ["--mode", "rpc", "-e", "../sepia", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--model", "a/b", "--continue", "--no-context-files"];
+		assert.deepEqual(passedOn(argv, "/work/project"), ["--extension", "/work/sepia", "--extension", "npm:some-package", "-ne", "--no-mcp", "-ns", "--no-context-files"]);
 		// What stands where a value or a message is expected is not a switch of the caller.
 		assert.deepEqual(passedOn(["--name", "-ne", "--model", "-e", "x", "--", "--no-mcp", "-e", "/tmp/other.ts"], "/work"), []);
 		// pi takes `--extension=path` for a switch it does not know: the caller loaded nothing by it.
@@ -1011,7 +1011,7 @@ describe("what a subagent is started with, from its caller's own command line", 
 		assert.deepEqual(names(["my-db", "docs"]), ["mcp__db__query", "mcp__db__drop"]);
 		assert.deepEqual(names("unknown"), []);
 		// Which servers a project defines, read from its file as pi tells an entry that defines from one that only changes.
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-project-servers-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-project-servers-"));
 		const write = (content: string) => {
 			mkdirSync(path.join(root, ".pi"), { recursive: true });
 			writeFileSync(path.join(root, ".pi", "mcp.json"), content);

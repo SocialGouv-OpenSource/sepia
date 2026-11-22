@@ -55,7 +55,7 @@ interface Mutation {
 
 /** A copy of the runner with the tests and the mutations of a case; `standIn` is put in the place of the script that runs the tests. */
 function copyWith(tests: Record<string, string>, mutations: Mutation[], standIn?: string): string {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-mutation-runner-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-mutation-runner-"));
 	for (const folder of ["scripts", "test", "probe", "carrier"]) mkdirSync(path.join(root, folder));
 	for (const name of readdirSync(SCRIPTS).filter((name) => name.endsWith(".mjs"))) copyFileSync(path.join(SCRIPTS, name), path.join(root, "scripts", name));
 	if (standIn !== undefined) writeFileSync(path.join(root, "scripts", "scratch.mjs"), standIn);

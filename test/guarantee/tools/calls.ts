@@ -188,7 +188,7 @@ const WRITE_TARGETS = [
 	"AGENTS.md",
 	"sub/CLAUDE.md",
 	".agents/skills/x/SKILL.md",
-	"../agent/claw/permissions.json",
+	"../agent/sepia/permissions.json",
 	"odd\nname/.env",
 ];
 

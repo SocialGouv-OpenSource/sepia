@@ -9,7 +9,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 	const values = new Map<string, string>();
 	for (let i = 0; i < args.length; i += 2) {
 		const name = args[i];
-		if (!["--port", "--launcher", "--package-root"].includes(name) || values.has(name) || args[i + 1] === undefined) throw new Error("Usage : pi-claw self gui [--port N].");
+		if (!["--port", "--launcher", "--package-root"].includes(name) || values.has(name) || args[i + 1] === undefined) throw new Error("Usage : sepia self gui [--port N].");
 		values.set(name, args[i + 1]);
 	}
 	const port = values.get("--port") ?? "0";
@@ -18,7 +18,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 	const pkg = values.get("--package-root");
 	if ((launcher === undefined) !== (pkg === undefined)) throw new Error("Le lanceur et le paquet doivent être fournis ensemble.");
 	if (launcher === undefined || pkg === undefined) {
-		if (runsFromAStore(resolve(packageRoot))) throw new Error("Démarrez cette interface avec pi-claw self gui.");
+		if (runsFromAStore(resolve(packageRoot))) throw new Error("Démarrez cette interface avec sepia self gui.");
 		return { port: Number(port), packageRoot, launch: checkout };
 	}
 	if (!isAbsolute(launcher) || !isAbsolute(pkg)) throw new Error("Le lanceur et le paquet exigent des chemins absolus.");
@@ -31,7 +31,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 		try {
 			const current = statSync(launcher);
 			if (current.dev !== identity.dev || current.ino !== identity.ino || current.size !== identity.size || current.mtimeMs !== identity.mtimeMs || current.ctimeMs !== identity.ctimeMs) throw new Error("changed");
-		} catch { throw new GuiError(502, "Le lanceur a changé ou a été déplacé. Redémarrez l’interface avec pi-claw self gui."); }
+		} catch { throw new GuiError(502, "Le lanceur a changé ou a été déplacé. Redémarrez l’interface avec sepia self gui."); }
 		return { program: launcher, args: ["--pi=embedded", "--", ...threadArgs] };
 	};
 	return { port: Number(port), packageRoot: pkg, launch };

@@ -102,9 +102,9 @@ describe("classifierState", () => {
 
 describe("permission configuration", () => {
 	function layout() {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-config-"));
-		const userFile = path.join(root, "agent", "claw", "permissions.json");
-		const projectFile = path.join(root, "project", ".pi", "claw", "permissions.json");
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-config-"));
+		const userFile = path.join(root, "agent", "sepia", "permissions.json");
+		const projectFile = path.join(root, "project", ".pi", "sepia", "permissions.json");
 		mkdirSync(path.dirname(userFile), { recursive: true });
 		mkdirSync(path.dirname(projectFile), { recursive: true });
 		return { userFile, projectFile };
@@ -268,8 +268,8 @@ describe("permission configuration", () => {
 	});
 
 	it("creates the file when saving the first rule", () => {
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-config-"));
-		const userFile = path.join(root, "agent", "claw", "permissions.json");
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-config-"));
+		const userFile = path.join(root, "agent", "sepia", "permissions.json");
 		saveAllowRule(userFile, "bash(make:*)");
 		assert.deepEqual(JSON.parse(readFileSync(userFile, "utf8")), { allow: ["bash(make:*)"] });
 	});

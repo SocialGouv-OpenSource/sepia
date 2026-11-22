@@ -1,3 +1,3 @@
-module pi-claw/carrier
+module sepia/carrier
 
 go 1.26

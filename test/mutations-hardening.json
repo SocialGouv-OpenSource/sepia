@@ -618,7 +618,7 @@
 	{
 		"name": "the online switch is ignored",
 		"file": "extensions/offline.ts",
-		"find": "\tif (process.env.PI_CLAW_ONLINE) return;\n",
+		"find": "\tif (process.env.SEPIA_ONLINE) return;\n",
 		"replace": "",
 		"expect": "is pi's own behaviour again when the switch is turned off",
 		"tests": [
@@ -6420,7 +6420,7 @@
 	{
 		"name": "a command runs as long as it likes",
 		"file": "scripts/scratch.mjs",
-		"find": "const limit = Number(process.env.PI_CLAW_SCRATCH_TIMEOUT_MS ?? 0);",
+		"find": "const limit = Number(process.env.SEPIA_SCRATCH_TIMEOUT_MS ?? 0);",
 		"replace": "const limit = 0;",
 		"expect": "ends a command that runs longer than it is given",
 		"tests": [
@@ -9009,7 +9009,7 @@
 		"file": "test/pi-under-test.ts",
 		"find": "\treturn named;\n}",
 		"replace": "\treturn REPO_PI;\n}",
-		"expect": "is the launcher PI_CLAW_PI_UNDER_TEST names",
+		"expect": "is the launcher SEPIA_PI_UNDER_TEST names",
 		"tests": [
 			"test/pi-under-test.test.ts"
 		]
@@ -9017,7 +9017,7 @@
 	{
 		"name": "the launcher of the pi under test may be a name the PATH resolves",
 		"file": "test/pi-under-test.ts",
-		"find": "\tif (!path.isAbsolute(named)) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);\n",
+		"find": "\tif (!path.isAbsolute(named)) throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}: the launcher of the pi under test is named by an absolute path`);\n",
 		"replace": "",
 		"expect": "is never a name the PATH would resolve",
 		"tests": [
@@ -9027,7 +9027,7 @@
 	{
 		"name": "a launcher that is not there is replaced by the pi of the repository",
 		"file": "test/pi-under-test.ts",
-		"find": "\t\tthrow new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);",
+		"find": "\t\tthrow new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which cannot be reached (${(error as NodeJS.ErrnoException).code}): ${inPlace}`);",
 		"replace": "\t\treturn REPO_PI;",
 		"expect": "is never the repository's own pi in the place of a launcher that is not there",
 		"tests": [
@@ -9037,7 +9037,7 @@
 	{
 		"name": "a folder is taken for the launcher of the pi under test",
 		"file": "test/pi-under-test.ts",
-		"find": "\tif (!found.isFile()) throw new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which is no file: ${inPlace}`);\n",
+		"find": "\tif (!found.isFile()) throw new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which is no file: ${inPlace}`);\n",
 		"replace": "",
 		"expect": "is never a folder",
 		"tests": [
@@ -9047,7 +9047,7 @@
 	{
 		"name": "a file that may not be run is taken for the launcher of the pi under test",
 		"file": "test/pi-under-test.ts",
-		"find": "\ttry {\n\t\taccessSync(named, constants.X_OK);\n\t} catch {\n\t\tthrow new Error(`PI_CLAW_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);\n\t}\n",
+		"find": "\ttry {\n\t\taccessSync(named, constants.X_OK);\n\t} catch {\n\t\tthrow new Error(`SEPIA_PI_UNDER_TEST is ${JSON.stringify(named)}, which this user may not run: ${inPlace}`);\n\t}\n",
 		"replace": "",
 		"expect": "is never a file that may not be run",
 		"tests": [
@@ -9272,7 +9272,7 @@
 		"name": "the launcher sets a variable of its own for pi",
 		"file": "bin/pi",
 		"find": "\tawait import(pathToFileURL(entry).href);",
-		"replace": "\tprocess.env.PI_CLAW_REPOSITORY = root;\n\tawait import(pathToFileURL(entry).href);",
+		"replace": "\tprocess.env.SEPIA_REPOSITORY = root;\n\tawait import(pathToFileURL(entry).href);",
 		"expect": "hands pi the environment and the working directory it was started with",
 		"tests": [
 			"test/pi-under-test.test.ts"
@@ -10663,8 +10663,8 @@
 	{
 		"name": "a run says nothing of the launcher its tests start",
 		"file": "scripts/scratch.mjs",
-		"find": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(",
-		"replace": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY !== undefined) console.error(",
+		"find": "if (launcher !== undefined && process.env.SEPIA_BARE_PI_DECOY === undefined) console.error(",
+		"replace": "if (launcher !== undefined && process.env.SEPIA_BARE_PI_DECOY !== undefined) console.error(",
 		"expect": "is said once by a run, on its error output",
 		"tests": [
 			"test/scratch.test.ts"
@@ -10673,7 +10673,7 @@
 	{
 		"name": "a run inside a run says again which launcher its tests start",
 		"file": "scripts/scratch.mjs",
-		"find": "if (launcher !== undefined && process.env.PI_CLAW_BARE_PI_DECOY === undefined) console.error(",
+		"find": "if (launcher !== undefined && process.env.SEPIA_BARE_PI_DECOY === undefined) console.error(",
 		"replace": "if (launcher !== undefined) console.error(",
 		"expect": "is said once by a run, on its error output",
 		"tests": [

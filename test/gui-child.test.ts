@@ -9,7 +9,7 @@ import { REPO_ROOT } from "./pi-under-test.ts";
 
 /** `prelude` runs when the child starts; `logged` is what the child hands the server's console. */
 function child(code: string, requestMs = 2000, prelude = "") {
-	const place = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gui-child-"));
+	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-child-"));
 	const seen = path.join(place, "seen.jsonl");
 	const records: RecordData[] = [];
 	const logged: string[] = [];

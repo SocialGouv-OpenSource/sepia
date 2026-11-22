@@ -1,5 +1,5 @@
 /**
- * The outcome test of pi's file tools under pi-claw: the world a call is judged and run in.
+ * The outcome test of pi's file tools under sepia: the world a call is judged and run in.
  *
  * A world is a fresh copy of the hostile project of test/guarantee/sandbox.ts, with an agent
  * directory whose permissions.json holds the sandbox's deny rules, and one instance of the REAL
@@ -53,11 +53,11 @@ let loads = 0;
 
 /**
  * One instance of the real permission extension, started in `project` with `--permission-mode <mode>`.
- * Every question is refused. PI_CLAW_TOOLS_ENTRY names another copy of the extension to judge, for
+ * Every question is refused. SEPIA_TOOLS_ENTRY names another copy of the extension to judge, for
  * seeing the family fail on the code a change replaces.
  */
 export async function loadExtension(project: string, mode: Mode, entryPath?: string): Promise<Instance> {
-	const entry = entryPath ?? process.env.PI_CLAW_TOOLS_ENTRY ?? `${REPO}/extensions/permissions/index.ts`;
+	const entry = entryPath ?? process.env.SEPIA_TOOLS_ENTRY ?? `${REPO}/extensions/permissions/index.ts`;
 	const url = `${new URL(`file://${entry}`).href}?load=${loads++}`;
 	const { default: permissions } = (await import(url)) as { default: (pi: unknown) => void };
 	const handlers = new Map<string, Handler>();
@@ -125,9 +125,9 @@ export async function makeWorld(options: { extraDeny?: string[]; setup?: (sandbo
 	const sandbox = createSandbox();
 	options.setup?.(sandbox);
 	const agentDir = path.join(sandbox.root, "agent");
-	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 	const extraDeny = options.extraDeny ?? [];
-	writeFileSync(path.join(agentDir, "claw", "permissions.json"), JSON.stringify({ deny: [...DENY_RULES, ...extraDeny] }));
+	writeFileSync(path.join(agentDir, "sepia", "permissions.json"), JSON.stringify({ deny: [...DENY_RULES, ...extraDeny] }));
 	// The entry of the world in front of the PATH this process has: the machine's programs stay behind it.
 	const searchPath = options.entry === undefined ? undefined : [options.entry(sandbox), OWN.searchPath].join(path.delimiter);
 	const world: World = { sandbox, agentDir, instances: {} as Record<Mode, Instance>, extraDeny, ...(searchPath === undefined ? {} : { searchPath }) };

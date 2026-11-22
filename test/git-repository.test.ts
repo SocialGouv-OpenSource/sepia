@@ -19,7 +19,7 @@ const git = (cwd: string, ...args: string[]): string =>
 
 /** A project with a repository of two commits, as `git init` leaves it. */
 function project(): string {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-git-"));
 	const dir = path.join(root, "project");
 	mkdirSync(path.join(dir, "sub"), { recursive: true });
 	git(dir, "init", "-q");
@@ -53,7 +53,7 @@ describe("the repository git discovers from a directory", () => {
 	});
 
 	it("is nothing where there is no repository above", () => {
-		assert.equal(gitRunsOnlyItself(mkdtempSync(path.join(os.tmpdir(), "pi-claw-nogit-"))), true);
+		assert.equal(gitRunsOnlyItself(mkdtempSync(path.join(os.tmpdir(), "sepia-nogit-"))), true);
 	});
 
 	it("is not trusted when it is a git directory outside any .git, which can be written like any folder", () => {
@@ -163,7 +163,7 @@ describe("a repository whose own configuration makes git run a program", () => {
 				for (const c of pieces) texts.push(`${a}\n${b}\n${c}`);
 			}
 		}
-		const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gitconfig-"));
+		const root = mkdtempSync(path.join(os.tmpdir(), "sepia-gitconfig-"));
 		const runs = new Set(["core.fsmonitor", "diff.textconv"]);
 		let compared = 0;
 		texts.forEach((text, index) => {
@@ -792,7 +792,7 @@ describe("what the eighth review round proved about the keys a git line that doe
 		decide(mode, { toolName: "bash", input: { command } }, {}, { allow: [], ask: [], deny: parseRules(deny) }, env(cwd) as never);
 
 	it("holds the file a key makes such a line read to the rules on paths: the template of a commit's message", () => {
-		const secrets = mkdtempSync(path.join(os.tmpdir(), "pi-claw-secrets-"));
+		const secrets = mkdtempSync(path.join(os.tmpdir(), "sepia-secrets-"));
 		writeFileSync(path.join(secrets, "id_rsa"), "PRIVATE\n");
 		const deny = [`read(${secrets}/**)`];
 		for (const written of [path.join(secrets, "id_rsa"), `${secrets}/x/../id_rsa`]) {
@@ -893,7 +893,7 @@ describe("what the eighth review round proved about the keys a git line that doe
 		const dir = project();
 		writeFileSync(path.join(dir, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\thooksPath = ~nobody/hooks\n");
 		assert.match(whatGitMayRun(dir) ?? "", /core\.hookspath, whose value cannot be read for certain/);
-		const home = mkdtempSync(path.join(os.tmpdir(), "pi-claw-home-"));
+		const home = mkdtempSync(path.join(os.tmpdir(), "sepia-home-"));
 		writeFileSync(path.join(home, "post-index-change"), "#!/bin/sh\n", { mode: 0o755 });
 		const kept = process.env.HOME;
 		process.env.HOME = home;
@@ -913,7 +913,7 @@ describe("what the ninth review round proved about the repository git reads", ()
 	/** A folder that is no repository, next to the repository of another project of the user's. */
 	const besideAnother = (): { folder: string; other: string } => {
 		const other = project();
-		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(path.join(folder, "sub"), { recursive: true });
 		return { folder, other };
 	};
@@ -989,18 +989,18 @@ describe("what the ninth review round proved about the repository git reads", ()
 		assert.equal(whatGitMayRun(apart), undefined);
 		assert.equal(whatGitMayRun(path.join(apart, "sub"), os.homedir(), 0, [path.join(apart, "sub")]), undefined);
 		// The same repository in a folder that is not the project: a command that goes there does not make it the project.
-		const other = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "other");
+		const other = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "other");
 		keptApart(other, path.join(other, "kept", ".git"));
 		assert.equal(statusIn(other, apart), "deny");
 		// The registration of ANOTHER work tree is not this folder's: a pointer written to it is refused.
-		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(forged, { recursive: true });
 		writeFileSync(path.join(forged, ".git"), `gitdir: ${path.join(dir, ".git", "worktrees", "tree")}\n`);
 		assert.match(whatGitMayRun(forged) ?? "", /not the project's own/);
 	});
 
 	it("holds nothing that leads out of it: any entry of the git directory, not seven names", () => {
-		const secret = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-secrets-")), "id_rsa");
+		const secret = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-secrets-")), "id_rsa");
 		writeFileSync(secret, "PRIVATE\n");
 		const outside = path.dirname(secret);
 		const layouts: Record<string, (gitDirectory: string) => void> = {
@@ -1114,7 +1114,7 @@ describe("what the tenth review round proved about the repository git reads", ()
 		}
 	};
 	/** A folder that holds nothing: from there, a path through the directory of the process leads nowhere. */
-	const nowhere = (): string => mkdtempSync(path.join(os.tmpdir(), "pi-claw-nowhere-"));
+	const nowhere = (): string => mkdtempSync(path.join(os.tmpdir(), "sepia-nowhere-"));
 	/** A private key next to a project, and a path to it that only a process started at the top of the project can follow. */
 	const keyBeside = (dir: string): { through: string; folder: string } => {
 		const outside = path.join(path.dirname(dir), "outside");
@@ -1238,7 +1238,7 @@ describe("what the tenth review round proved about the repository git reads", ()
 	});
 
 	it("reaches a path as the kernel does, on generated links: where it leads, or why it leads nowhere", () => {
-		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-links-")));
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-links-")));
 		mkdirSync(path.join(root, "a", "b"), { recursive: true });
 		mkdirSync(path.join(root, "c"));
 		writeFileSync(path.join(root, "a", "f"), "");
@@ -1364,7 +1364,7 @@ describe("what the tenth review round proved about the repository git reads", ()
 		writeFileSync(path.join(sharing, ".git", "commondir"), "/proc/self/cwd/kept/.git\n");
 		assert.notEqual(withProcessIn(sharing, () => whatGitMayRun(sharing)), undefined);
 		// A link named .git that leads, for the pi process, to a repository that runs nothing.
-		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const folder = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(path.join(folder, "sub"), { recursive: true });
 		const decoy = path.join(folder, "repo");
 		mkdirSync(decoy);
@@ -1372,7 +1372,7 @@ describe("what the tenth review round proved about the repository git reads", ()
 		symlinkSync("/proc/self/cwd/repo/.git", path.join(folder, ".git"));
 		assert.equal(withProcessIn(folder, () => whatGitMayRun(path.join(folder, "sub"), os.homedir(), 0, [folder])), "the repository it would use cannot be made out");
 		// The file named .git of a work tree, which points through the directory of the process.
-		const pointed = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const pointed = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(path.join(pointed, "repo"), { recursive: true });
 		git(path.join(pointed, "repo"), "init", "-q");
 		writeFileSync(path.join(pointed, ".git"), "gitdir: /proc/self/cwd/repo/.git\n");
@@ -1410,14 +1410,14 @@ describe("what the tenth review round proved about the repository git reads", ()
 		git(middle, "-c", "protocol.file.allow=always", "submodule", "add", "-q", deepSource, "deep");
 		assert.equal(whatGitMayRun(path.join(middle, "deep"), os.homedir(), 0, [path.join(middle, "deep")]), undefined);
 		// What an archive can carry: a pointer to the module of ANOTHER repository of the user's, whose history git would print.
-		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const forged = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(forged, { recursive: true });
 		writeFileSync(path.join(forged, ".git"), `gitdir: ${path.join(holder, ".git", "modules", "lib")}\n`);
 		assert.match(whatGitMayRun(forged) ?? "", /not the project's own/);
 		assert.equal(decideIn("plan", "git log -p -1", forged, []).action, "deny");
 		// A module that names the folder as its work tree, kept in a repository the folder is not in: nothing git made.
 		const elsewhere = project();
-		const stray = path.join(mkdtempSync(path.join(os.tmpdir(), "pi-claw-git-")), "project");
+		const stray = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-git-")), "project");
 		mkdirSync(stray, { recursive: true });
 		const module = plant(elsewhere, path.join(".git", "modules", "x"), `[core]\n\tbare = false\n\tworktree = ${stray}\n`);
 		unlinkSync(path.join(module, "objects", "info", "alternates"));

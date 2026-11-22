@@ -23,11 +23,11 @@ export interface Loaded {
 
 /** A project and an agent directory under a folder of their own. pi is told of the agent directory by its environment. */
 export function place(): { root: string; project: string; agentDir: string } {
-	const root = mkdtempSync(path.join(os.tmpdir(), "pi-claw-loaded-"));
+	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-loaded-"));
 	const project = path.join(root, "project");
 	const agentDir = path.join(root, "agent");
 	mkdirSync(project, { recursive: true });
-	mkdirSync(path.join(agentDir, "claw"), { recursive: true });
+	mkdirSync(path.join(agentDir, "sepia"), { recursive: true });
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	return { root, project, agentDir };
 }

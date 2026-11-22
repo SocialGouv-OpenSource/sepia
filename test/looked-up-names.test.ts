@@ -19,7 +19,7 @@ import { decide, type EngineEnv, type Mode } from "../extensions/permissions/eng
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 import { BASH_BUILTINS } from "../extensions/permissions/search-path.ts";
 
-const SCRATCH = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-looked-up-names-")));
+const SCRATCH = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-looked-up-names-")));
 const NO_RULES: RuleSet = { allow: [], ask: [], deny: [] };
 const bash = (command: string) => ({ toolName: "bash", input: { command } });
 const answer = (mode: Mode, line: string, env: EngineEnv, rules: RuleSet = NO_RULES) => decide(mode, bash(line), {}, rules, env);

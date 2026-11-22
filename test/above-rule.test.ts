@@ -17,7 +17,7 @@ import { describe, it } from "node:test";
 import { decide } from "../extensions/permissions/engine.ts";
 import { isAboveRule, parseRules } from "../extensions/permissions/rules.ts";
 
-const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-above-rule-")));
+const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-above-rule-")));
 /** What every file a rule of these tests hides holds. */
 const SHOWN = "ABOVE_RULE_FIXTURE=held";
 /** The bash the gate finds first, and the one a session starts. */

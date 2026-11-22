@@ -1,7 +1,7 @@
 /**
  * A headless Chromium driven over the DevTools protocol, for what only a browser shows: how a
  * page lays its text out, and what the browser writes to its profile. The program is the
- * host's (`PI_CLAW_BROWSER`, or the first Chromium on the PATH); its profile, its home and its
+ * host's (`SEPIA_BROWSER`, or the first Chromium on the PATH); its profile, its home and its
  * temporary folder are the test's own, it is given no keyring (`--password-store=basic`) and no
  * address but the ones it is sent to.
  */
@@ -17,9 +17,9 @@ const FLAGS = [
 	"--disable-domain-reliability", "--no-pings", "--password-store=basic", "--use-mock-keychain", "--window-size=1100,900",
 ];
 
-/** The Chromium a test drives: the one `PI_CLAW_BROWSER` names, or the first of NAMES in a folder of the PATH. */
+/** The Chromium a test drives: the one `SEPIA_BROWSER` names, or the first of NAMES in a folder of the PATH. */
 export function browserProgram(): string {
-	if (process.env.PI_CLAW_BROWSER) return process.env.PI_CLAW_BROWSER;
+	if (process.env.SEPIA_BROWSER) return process.env.SEPIA_BROWSER;
 	for (const folder of (process.env.PATH ?? "").split(path.delimiter)) {
 		if (!path.isAbsolute(folder)) continue;
 		for (const name of NAMES) {
@@ -27,7 +27,7 @@ export function browserProgram(): string {
 			try { accessSync(file, constants.X_OK); return file; } catch { /* Not in this folder. */ }
 		}
 	}
-	throw new Error(`A Chromium is needed to see how the page draws its text, and none of ${NAMES.join(", ")} is on the PATH: name one with PI_CLAW_BROWSER.`);
+	throw new Error(`A Chromium is needed to see how the page draws its text, and none of ${NAMES.join(", ")} is on the PATH: name one with SEPIA_BROWSER.`);
 }
 
 export interface Browser {

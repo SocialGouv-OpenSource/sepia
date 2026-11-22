@@ -678,7 +678,7 @@ describe("what bash works a number out of", () => {
 	});
 
 	it("is what each bash expands no pattern in, on every line that holds a star among four pieces behind `$((`: a word bash expands is one the analysis lists", () => {
-		const directory = mkdtempSync(path.join(os.tmpdir(), "pi-claw-arithmetic-"));
+		const directory = mkdtempSync(path.join(os.tmpdir(), "sepia-arithmetic-"));
 		// The one file a star stands for there: bash prints its name where it expands one.
 		writeFileSync(path.join(directory, "EXPANDED"), "");
 		// A quoted number is one for bash, and makes the expression one the analysis reads word by word.
@@ -1299,7 +1299,7 @@ describe("what find is told to run", () => {
 	});
 
 	it("is what the real find hands the program it runs, at each of its starting points", () => {
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-find-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-find-"));
 		for (const name of ["a", "b"]) writeFileSync(path.join(folder, name), "");
 		for (const line of [
 			"find a b -maxdepth 0 -exec echo x {} y ;",

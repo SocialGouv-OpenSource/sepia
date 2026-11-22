@@ -59,7 +59,7 @@ func cleanCut(stores *os.Root, now time.Time) {
 		}
 		full := filepath.Join(stores.Name(), name)
 		if removed, why := removeFolder(stores, name, full); !removed && why != "" {
-			fmt.Fprintf(os.Stderr, "pi-claw: the cut extraction %s cannot be removed: %s\n", full, why)
+			fmt.Fprintf(os.Stderr, "sepia: the cut extraction %s cannot be removed: %s\n", full, why)
 		}
 	}
 }

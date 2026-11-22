@@ -27,7 +27,7 @@ interface Checkout {
 
 /** A checkout of its own: pi's package with its program, a second entry and the library, each of which leaves a mark when it runs. */
 function checkout(): Checkout {
-	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-gate-")));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-gate-")));
 	const marks = path.join(root, "marks");
 	const pkg = path.join(root, "node_modules", PI_PACKAGE);
 	mkdirSync(path.join(pkg, "dist", "bundle"), { recursive: true });
@@ -118,7 +118,7 @@ describe("the gate of the standalone binary", { skip: NO_BWRAP }, () => {
 	});
 
 	it("puts the decoy in the place of the pi that bin/pi of this checkout starts", () => {
-		const folder = mkdtempSync(path.join(os.tmpdir(), "pi-claw-gate-here-"));
+		const folder = mkdtempSync(path.join(os.tmpdir(), "sepia-gate-here-"));
 		const outcome = gate({ root: REPO_ROOT, folder, command: NODE, args: [path.join(REPO_ROOT, "bin", "pi"), "--version"], stdio: "ignore" });
 		assert.equal(outcome.status, STARTED);
 		assert.equal(outcome.starts.length, 1);

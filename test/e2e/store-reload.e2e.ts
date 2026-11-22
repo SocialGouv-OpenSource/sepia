@@ -44,7 +44,7 @@ function ownStore(script: Record<string, ScriptStep[]>, files: Record<string, st
 
 /** The store the binary extracted under a data root, once a session has started. */
 function storeOf(dataRoot: string): string {
-	const stores = path.join(dataRoot, "pi-claw", "store");
+	const stores = path.join(dataRoot, "sepia", "store");
 	const names = readdirSync(stores).filter((name) => STORE_NAME.test(name));
 	assert.equal(names.length, 1, names.join(" "));
 	return path.join(stores, names[0]);
@@ -180,7 +180,7 @@ describe("a session of the binary whose store changed", () => {
 			writeFileSync(instructions, "Other instructions.\n");
 			const second = await session.prompt("go");
 			assert.equal(second.toolResults.length, 2, JSON.stringify(second.toolResults));
-			assert.match(second.toolResults[1].text, /The agent was not started: the store pi-claw runs from is no longer what this process verified when it started \(.*config\/AGENTS\.md" has changed\)/);
+			assert.match(second.toolResults[1].text, /The agent was not started: the store sepia runs from is no longer what this process verified when it started \(.*config\/AGENTS\.md" has changed\)/);
 			assert.doesNotMatch(second.toolResults[1].text, /explored/);
 			const ended = await readAgain(session, "/reload-for-a-test");
 			assert.match(ended ?? "the session went on", /pi exited \(code 127, signal null\)/);
@@ -193,7 +193,7 @@ describe("a session of the binary whose store changed", () => {
 
 describe("the folder of stores, in a session of the binary in the home directory", () => {
 	it("is written by no line of the agent's in bypass: its lock, a source of its package, its node", { skip: ONLY_THE_BINARY }, async () => {
-		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "ls .local/share/pi-claw/store" } }, { text: "listed" }] }, files: { ".env": "TOKEN=not-a-secret\n" } });
+		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "ls .local/share/sepia/store" } }, { text: "listed" }] }, files: { ".env": "TOKEN=not-a-secret\n" } });
 		// The data root of the binary lies in the workspace: a session started from the home directory.
 		sandbox.env.HOME = sandbox.project;
 		delete sandbox.env.XDG_DATA_HOME;
@@ -213,7 +213,7 @@ describe("the folder of stores, in a session of the binary in the home directory
 			`mv ${relative}/node ${relative}/node.old`,
 			`mv ${relative}/MANIFEST.json manifest.json`,
 		];
-		writeFileSync(sandbox.env.PI_CLAW_FAKE_SCRIPT ?? "", JSON.stringify({ lead: [...lines.map((command) => ({ tool: "bash", args: { command } })), { text: "done" }] }));
+		writeFileSync(sandbox.env.SEPIA_FAKE_SCRIPT ?? "", JSON.stringify({ lead: [...lines.map((command) => ({ tool: "bash", args: { command } })), { text: "done" }] }));
 		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
 		try {
 			const transcript = await session.prompt("go");
@@ -234,7 +234,7 @@ describe("the folder of stores, in a session of the binary in the home directory
 describe("a pi that runs the package of a store without the store's launcher, as --pi=system starts one", () => {
 	it("ends with 127 at a reload once a source of the store changed, and runs no step after it", { skip: ONLY_A_CHECKOUT }, async () => {
 		const sandbox = createSandbox({ script: { lead: [READ_THE_SECRET, { text: "done" }] }, files: { ".env": "TOKEN=not-a-secret\n" }, permissions: { deny: ["read(**/.env)"] } });
-		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-store-"))), "home");
+		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-e2e-store-"))), "home");
 		const layout = storeLayout(home, "8".repeat(64));
 		withCommands(sandbox, [layout.pkg]);
 		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
@@ -259,7 +259,7 @@ describe("a pi that runs the package of a store, whose store changed", () => {
 			files: { ".env": "TOKEN=not-a-secret\n" },
 			permissions: { deny: ["read(**/.env)"] },
 		});
-		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-store-"))), "home");
+		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-e2e-store-"))), "home");
 		const layout = storeLayout(home, "9".repeat(64));
 		withCommands(sandbox, [layout.pkg]);
 		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
@@ -268,7 +268,7 @@ describe("a pi that runs the package of a store, whose store changed", () => {
 			writeFileSync(path.join(layout.pkg, "config", "AGENTS.md"), "Other instructions.\n");
 			const second = await session.prompt("go");
 			assert.equal(second.toolResults.length, 2, JSON.stringify(second.toolResults));
-			assert.match(second.toolResults[1].text, /The agent was not started: the store pi-claw runs from is no longer what this process verified when it started \(.*config\/AGENTS\.md" has changed\)/);
+			assert.match(second.toolResults[1].text, /The agent was not started: the store sepia runs from is no longer what this process verified when it started \(.*config\/AGENTS\.md" has changed\)/);
 			assert.doesNotMatch(second.toolResults[1].text, /explored/);
 		} finally {
 			await session.close();
@@ -280,7 +280,7 @@ describe("a session of a checkout", () => {
 	it("reloads a source changed under it and goes on under its rules, as a checkout is worked on", { skip: ONLY_A_CHECKOUT }, async () => {
 		const sandbox = createSandbox({ script: { lead: [READ_THE_SECRET, { text: "done" }] }, files: { ".env": "TOKEN=not-a-secret\n" }, permissions: { deny: ["read(**/.env)"] } });
 		// A copy of the package under no name of a store, as a checkout is.
-		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "pi-claw-e2e-copy-"))), "home");
+		const home = path.join(realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-e2e-copy-"))), "home");
 		const layout = storeLayout(home, "a-checkout");
 		withCommands(sandbox, [layout.pkg]);
 		const session = new Session(sandbox, () => undefined, ["--permission-mode", "bypass"]);
