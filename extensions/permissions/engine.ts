@@ -39,6 +39,7 @@ import {
 	commandForms,
 	conditionFiles,
 	directorySearch,
+	FIND_RUNS,
 	findStartsAndRuns,
 	holdsTextsEvaluatedLate,
 	isFileCommand,
@@ -1599,6 +1600,8 @@ interface Launching {
 	throughLinks: (lexical: string) => (string | undefined)[];
 	/** What an xargs of the segment is handed from its input, as far as the line shows (`namesFromInput`), and the words of the commands that may feed it. */
 	fed: { handed: readonly string[]; feeding: readonly string[] };
+	/** Whether the name the PATH finds under a wrapper's bare name is a file of the workspace: the cut behind that wrapper is not held there (`readerBehindAWrapper`). */
+	ours?: (name: string) => boolean;
 }
 
 /** How deep a command a find or an xargs is told to run is followed, through the ones it is told to run in its turn. */
@@ -1635,20 +1638,22 @@ const MOST_RUNS_FOLLOWED = 4;
  * and what a program the read-only tables do not describe does with its words are not followed.
  */
 function startsALauncher(words: readonly string[], at: Launching, depth = 0): boolean {
-	const started = launchedWords(words);
+	const started = launchedWords(words, at.ours);
 	// What a find of the segment is told to run is a command of its own, with the file its interpreter reads; what it finds is started where `{}` is.
 	const fromFind = (index: number): boolean => {
 		if (index < 0 || depth >= MOST_RUNS_FOLLOWED) return false;
 		if (runByFind(words, index).some((run) => startsALauncher(run, at, depth + 1))) return true;
 		const { starts, runs, listed } = findStartsAndRuns(words, index);
-		if (!runs.some((run) => launchedWords(run).some(({ word }) => word.includes("{}")))) return false;
+		if (!runs.some((run) => launchedWords(run, at.ours).some(({ word }) => word.includes("{}")))) return false;
 		return listed || starts.some((point) => namesALauncherFolder(point, at, at.isPattern(point)));
 	};
 	// What an xargs of the segment runs: a command of its own, handed the words the line shows in their places, and what a feeding command names where it does not.
 	const fromXargs = (index: number): boolean => {
 		if (index < 0 || depth >= MOST_RUNS_FOLLOWED) return false;
 		if (runByXargs(words, index, at.fed.handed).some((run) => startsALauncher(run, at, depth + 1))) return true;
-		const handedUnseen = runByXargs(words, index, []).some((run) => launchedWords(run).some(({ word }) => word.includes(UNKNOWN_COMMAND)));
+		const handedUnseen = runByXargs(words, index, []).some((run) => launchedWords(run, at.ours).some(({ word }) => word.includes(UNKNOWN_COMMAND)));
+		// A find the xargs runs that reads its starting points from a list the line prints: what the list holds is not read, and the find starts what it finds, in any project.
+		if (at.fed.handed.some((word) => word.startsWith("-files0-from")) && runByXargs(words, index, []).some((run) => run[0] === "find" && run.some((word) => FIND_RUNS.has(word)))) return true;
 		return handedUnseen && at.fed.feeding.some((word) => namesALauncherFolder(word, at, at.isPattern(word)));
 	};
 	for (const { word } of started) {
@@ -1667,15 +1672,15 @@ function startsALauncher(words: readonly string[], at: Launching, depth = 0): bo
 	});
 }
 
-/** The words of a segment up to a program of the read-only tables run behind one whose grammar is held: the words behind it are operands it reads, and start nothing (`readerBehindAWrapper`). */
-function upToTheReader(words: readonly string[]): readonly string[] {
-	const reader = readerBehindAWrapper(words);
+/** The words of a segment up to a program of the read-only tables run behind one whose grammar is held: the words behind it are operands it reads, and start nothing (`readerBehindAWrapper`). The cut is not held where the wrapper's own name is a file of the workspace (`ours`). */
+function upToTheReader(words: readonly string[], ours?: (name: string) => boolean): readonly string[] {
+	const reader = readerBehindAWrapper(words, ours);
 	return reader === undefined ? words : words.slice(0, reader + 1);
 }
 
-/** The words of a segment that name a program it starts, as `startsALauncher` reads them: none behind a program of the read-only tables run behind one whose grammar is held. */
-function launchedWords(words: readonly string[]): StartedWord[] {
-	return startedWords(upToTheReader(words));
+/** The words of a segment that name a program it starts, as `startsALauncher` reads them: none behind a program of the read-only tables run behind one whose grammar is held, and where the wrapper's name is a file of the workspace. */
+function launchedWords(words: readonly string[], ours?: (name: string) => boolean): StartedWord[] {
+	return startedWords(upToTheReader(words, ours));
 }
 
 /**
@@ -2297,6 +2302,13 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 	// script read beside them, what feeds an xargs is not told, and nothing is fed.
 	const namesFed = namesFromInput(analysis);
 	const linkedTowardALauncher = throughLinks(madeLinks);
+	// The grammar of a wrapper is the installed program's: where the PATH finds the wrapper's name in a folder of the workspace, whoever wrote that folder chose what runs behind it, and no cut stands there.
+	const searchPath = env.searchPath;
+	const wrapperOfTheWorkspace = (name: string): boolean =>
+		searchPath !== undefined && directories.known.some((directory) => {
+			const file = programOnPath(name, shellEntries(searchPath), directory, env.home);
+			return file !== undefined && isOfTheWorkspace(file, env);
+		});
 	const launching = (index: number): Launching => {
 		const top = index < lineSegments.length;
 		return {
@@ -2305,6 +2317,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 			isPattern,
 			hidden,
 			throughLinks: linkedTowardALauncher,
+			ours: wrapperOfTheWorkspace,
 			fed: top ? { handed: namesFed.handed[index], feeding: namesFed.feeders[index].flatMap((feeder) => lineSegments[feeder]) } : { handed: [], feeding: [] },
 		};
 	};
@@ -2327,7 +2340,7 @@ function factsOf(analysis: BashAnalysis, env: EngineEnv): BashFacts {
 		fileCommandsOnly:
 			plain && segments.every((segment) => segment.fileCommand) && (segments.length === 1 || segments.every((segment) => segment.words[0] === "mkdir" || segment.words[0] === "touch")),
 		recursiveSearch: plain && segments.every((segment) => segment.readOnly || segment.searchesDirectory) && segments.some((segment) => segment.searchesDirectory),
-		startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ?? (lines.some((words, index) => startsALauncher(words, launching(index))) ? "pi" : undefined),
+		startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words, wrapperOfTheWorkspace), 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ?? (lines.some((words, index) => startsALauncher(words, launching(index))) ? "pi" : undefined),
 		// Whatever may be the subcommand counts: an alias defined on the line, git's own `git-config`.
 		unknownDirectory: directories.unknown,
 		// A path of the line that goes on below a descriptor of the process that opens it (`/dev/fd/3/x` behind `3<folder`) leads

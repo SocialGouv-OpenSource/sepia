@@ -2776,15 +2776,18 @@ function mayChangeTheWordCount(word: string): boolean {
  * in front of the program. Undefined anywhere else: behind another program that runs another,
  * whose first operand may be a lock, a mask, a folder or a line it joins with the words behind;
  * behind a file of that name; behind an option the grammar cannot tell the words of, or whose
- * value is the command line it runs (`wordsTakenBy`); and wherever a word the grammar consumed
+ * value is the command line it runs (`wordsTakenBy`); wherever a word the grammar consumed
  * may expand to any number of words (`mayChangeTheWordCount`): bash then runs another word than
- * the one the cut stands at.
+ * the one the cut stands at; and where `ours` says the name the PATH finds under the wrapper's
+ * is a file of the workspace, whoever wrote that folder chose what runs behind the name — the
+ * grammar is the installed program's to hold only for the machine's own.
  */
-export function readerBehindAWrapper(words: readonly string[]): number | undefined {
+export function readerBehindAWrapper(words: readonly string[], ours?: (name: string) => boolean): number | undefined {
 	let start = 0;
 	while (start < words.length && (ASSIGNMENT.test(words[start]) || RESERVED.has(words[start]))) start++;
 	const wrapper = start < words.length && Object.hasOwn(WRAPPER_GRAMMARS, words[start]) ? WRAPPER_GRAMMARS[words[start]] : undefined;
 	if (wrapper === undefined) return undefined;
+	if (ours !== undefined && ours(words[start])) return undefined;
 	let at = start + 1;
 	for (; at < words.length && words[at].startsWith("-") && words[at] !== "-"; at++) {
 		if (words[at] === "--") {
@@ -2973,7 +2976,7 @@ export function runsNothingThatWrites(words: readonly string[]): boolean {
 }
 
 /** The words behind which `find` names a program it starts. */
-const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+export const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 /** The options `find` takes in front of its starting points, and the one of them that takes a value. */
 const FIND_OPTIONS = /^-(?:[HLP]|O[0-9]*)$/;
 
@@ -3737,10 +3740,10 @@ export function argumentsFromInput(analysis: BashAnalysis): string[][] {
 	for (const [index, feeders] of fedTo(analysis, readsArguments)) {
 		const fed = analysis.piped[index] || text ? [] : analysis.embedded;
 		text ||= !analysis.piped[index];
-		// A name is a word of what is printed: what stands between two blanks, or between two NUL.
+		// A name is a word of what is printed: what stands between two blanks, or between two NUL. A word that starts with a dash is handed on: where it lands is the command's to read, and the one that says a find reads its starting points from a list counts wherever the line runs.
 		for (const text of [...feeders.flatMap(printed), ...fed]) {
 			for (const word of [text, ...text.split(/[\s\u0000]+/)]) {
-				if (word !== "" && !word.startsWith("-")) handed[index].push(word);
+				if (word !== "") handed[index].push(word);
 			}
 		}
 	}

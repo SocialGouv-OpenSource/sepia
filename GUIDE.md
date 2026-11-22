@@ -233,8 +233,10 @@ pas lui parler.
   `find` trouve et lance quand un point de départ est un lanceur, son dossier ou celui du
   paquet (`find gui -name server.ts -exec node {} \;`), et tout `find` qui lit ses points de
   départ dans une liste (`-files0-from`) et lance ce qu'il trouve, quoi que la liste
-  contienne et dans n'importe quel projet, quand la ligne montre l'option : la liste n'est pas
-  lue (`find -files0-from liste -exec node {} \;`) ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
+  contienne et dans n'importe quel projet, quand la ligne montre l'option — écrite devant le
+  `find` (`find -files0-from liste -exec node {} \;`) ou imprimée par la commande qui
+  l'alimente (`echo -files0-from liste | xargs find -exec node {} \;`) : la liste n'est pas
+  lue ; ce que `xargs` reçoit, les mots qu'une commande qui imprime les siens ou un
   here-string lui donne (`echo gui/server.ts | xargs node`, `cd gui && xargs node <<<
   server.ts`), et, quand la ligne ne les montre pas, ce que nomme la commande qui l'alimente
   si c'est un lanceur, son dossier ou celui du paquet (`find gui -name server.ts | xargs

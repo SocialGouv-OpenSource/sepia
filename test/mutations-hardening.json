@@ -1007,7 +1007,7 @@
 	{
 		"name": "an agent is known by its program in front only",
 		"file": "extensions/permissions/engine.ts",
-		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ??",
+		"find": "\t\tstartsAgent: lines.flatMap((words) => commandForms(upToTheReader(words, wrapperOfTheWorkspace), 0, true)).map(agentOf).find(Boolean) ?? lines.map(agentAmongArguments).find(Boolean) ??",
 		"replace": "\t\tstartsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf).find(Boolean) ??",
 		"expect": "is recognised behind a program that is not a known wrapper, and in a script handed to a shell"
 	},
@@ -13145,8 +13145,8 @@
 	{
 		"name": "an agent named behind bash's command told to say what a name is counts as started",
 		"file": "extensions/permissions/engine.ts",
-		"find": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true)).map(agentOf)",
-		"replace": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words))).map(agentOf)",
+		"find": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words, wrapperOfTheWorkspace), 0, true)).map(agentOf)",
+		"replace": "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words, wrapperOfTheWorkspace))).map(agentOf)",
 		"expect": "is not started by bash's `command` told to say what a name is",
 		"tests": [
 			"test/unasked-lines.test.ts"

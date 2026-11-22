@@ -737,6 +737,22 @@ export const mutations = [
 		tests: ["test/grammar-parity.test.ts"],
 	},
 	{
+		name: "a printed word that starts with a dash is dropped",
+		file: bash,
+		find: `			if (word !== "") handed[index].push(word);`,
+		replace: `			if (word !== "" && !word.startsWith("-")) handed[index].push(word);`,
+		expect: "is a starting point a program that prints hands a find an xargs runs: the option word that says find reads a list counts, in any project",
+		tests: ["test/unasked-lines.test.ts"],
+	},
+	{
+		name: "a find that reads a list handed by a program that prints starts none",
+		file: engine,
+		find: `		if (at.fed.handed.some((word) => word.startsWith("-files0-from")) && runByXargs(words, index, []).some((run) => run[0] === "find" && run.some((word) => FIND_RUNS.has(word)))) return true;`,
+		replace: "",
+		expect: "is a starting point a program that prints hands a find an xargs runs: the option word that says find reads a list counts, in any project",
+		tests: ["test/unasked-lines.test.ts"],
+	},
+	{
 		name: "apply overwrites a value the user changed",
 		file: merge,
 		find: `		if (options.force) {`,
@@ -2865,7 +2881,7 @@ export const mutations = [
 	{
 		name: "what a find finds is started whatever it is handed to",
 		file: engine,
-		find: "if (!runs.some((run) => launchedWords(run).some(({ word }) => word.includes(\"{}\")))) return false;",
+		find: "if (!runs.some((run) => launchedWords(run, at.ours).some(({ word }) => word.includes(\"{}\")))) return false;",
 		replace: "if (!runs.some((run) => run.some((word) => word.includes(\"{}\")))) return false;",
 		expect: "is what a find starts among what it finds, where a starting point is a launcher or holds one",
 		tests: ["test/unasked-lines.test.ts"],
@@ -3060,7 +3076,7 @@ export const mutations = [
 	{
 		name: "xargs hands what the line does not show to any program",
 		file: engine,
-		find: "const handedUnseen = runByXargs(words, index, []).some((run) => launchedWords(run).some(({ word }) => word.includes(UNKNOWN_COMMAND)));",
+		find: "const handedUnseen = runByXargs(words, index, []).some((run) => launchedWords(run, at.ours).some(({ word }) => word.includes(UNKNOWN_COMMAND)));",
 		replace: "const handedUnseen = true;",
 		expect: "is what xargs is handed: the words of a command that prints its own, a here-string, or what a command names that feeds it a launcher, its folder or its package's folder",
 		tests: ["test/unasked-lines.test.ts"],
@@ -3068,7 +3084,7 @@ export const mutations = [
 	{
 		name: "what xargs is handed is started behind a program of the tables",
 		file: engine,
-		find: "runByXargs(words, index, []).some((run) => launchedWords(run).some(",
+		find: "runByXargs(words, index, []).some((run) => launchedWords(run, at.ours).some(",
 		replace: "runByXargs(words, index, []).some((run) => startedWords(run).some(",
 		expect: "is what xargs is handed: the words of a command that prints its own, a here-string, or what a command names that feeds it a launcher, its folder or its package's folder",
 		tests: ["test/unasked-lines.test.ts"],
@@ -3076,7 +3092,7 @@ export const mutations = [
 	{
 		name: "an agent is named by a word a program of the tables reads behind a wrapper",
 		file: engine,
-		find: "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words), 0, true))",
+		find: "startsAgent: lines.flatMap((words) => commandForms(upToTheReader(words, wrapperOfTheWorkspace), 0, true))",
 		replace: "startsAgent: lines.flatMap((words) => commandForms(words, 0, true))",
 		expect: "is no program of a line where a program of the read-only tables, run behind one that runs another, is handed it to read",
 		tests: ["test/unasked-lines.test.ts"],
@@ -3084,7 +3100,7 @@ export const mutations = [
 	{
 		name: "a program of the tables behind a wrapper starts the launcher it reads",
 		file: engine,
-		find: "\treturn startedWords(upToTheReader(words));\n",
+		find: "\treturn startedWords(upToTheReader(words, ours));\n",
 		replace: "\treturn startedWords(words);\n",
 		expect: "is no program of a line where a program of the read-only tables, run behind one that runs another, is handed it to read",
 		tests: ["test/unasked-lines.test.ts"],

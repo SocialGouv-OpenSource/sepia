@@ -2575,9 +2575,14 @@ Known and still open:
   list, and `"$@"`/`"${name[@]}"` refuse it, and the line goes to the agent and launcher checks
   that a88a09c asked "Starts another agent (pi)" with (`env -u $X cat node gui/server.ts` with
   `X` empty, `-u$X`, `"$@"`, `$(true)`, the ten lines of the bounded round; what quotes and
-  escapes hold keeps the cut — `'$X'`, `"\$X"`, `"$*"`, `"$name"`). The cut still trusts GNU's
-  grammar for whatever the PATH finds under the bare name: a project file `bin/env` in a kept
-  folder of the PATH runs the launcher behind `env cat`, allowed under `bash(env:*)` (open).
+  escapes hold keeps the cut — `'$X'`, `"\$X"`, `"$*"`, `"$name"`). The cut is refused too where
+  the name the PATH finds under the wrapper's bare name is a file of the workspace
+  (`ours` of `Launching`: `bin/env` in a kept folder of the PATH asks about `env cat node
+  gui/server.ts` under `bash(env:*)` as well; where the PATH holds only the machine's programs,
+  GNU's grammar holds). And every word a command that prints its own words is seen to print is
+  handed to xargs, one that starts with a dash included: a find the xargs runs that reads its
+  starting points from a list the line prints (`-files0-from`) counts in any project, where the
+  list is not read.
 - A decision, the answer about what a shell line changes, and a session start each wait once for
   another process's write lease (`withOneLeaseWait` of the shared reader, up to `lease-break-time`,
   45 s here; pi's loop held during the wait, which needs a live process of the same user that

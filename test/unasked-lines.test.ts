@@ -686,6 +686,45 @@ describe("a launcher of this package started from the shell", () => {
 		}
 	});
 
+	/** A start of another agent: asked about in every mode but plan and bypass, and in auto by the launcher's own reason, which the classifier is never given. */
+	const startsWhateverTheDoubt = (line: string, from: string, judgedAt = at(from)): void => {
+		const inAuto = decide("auto", { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt);
+		assert.deepEqual([inAuto.action, inAuto.reason], ["ask", "Starts another agent (pi)"], `auto: ${line}`);
+		for (const [mode, answer] of [["default", "ask"], ["acceptEdits", "ask"], ["plan", "deny"], ["bypass", "allow"]] as const) {
+			assert.equal(decide(mode, { toolName: "bash", input: { command: line } }, {}, sandbox.rules, judgedAt).action, answer, `${mode}: ${line}`);
+		}
+	};
+
+	it("is a starting point a program that prints hands a find an xargs runs: the option word that says find reads a list counts, in any project", () => {
+		const plain = path.join(root, "plain");
+		mkdirSync(plain, { recursive: true });
+		for (const line of [
+			"echo -files0-from list | xargs find -exec node {} \\;",
+			"printf -- '-files0-from\\0list\\0' | xargs -0 find -exec node {} \\;",
+			"xargs find -exec node {} \\; <<< '-files0-from list'",
+		]) {
+			startsWhateverTheDoubt(line, plain);
+			startsWhateverTheDoubt(line, ours);
+		}
+		// A word that starts with a dash without the one that says find reads a list: what find finds is what the folder holds.
+		assert.notEqual(decide("auto", { toolName: "bash", input: { command: "echo -n gui | xargs find -maxdepth 0 -exec node {} \\;" } }, {}, sandbox.rules, at(plain)).reason, "Starts another agent (pi)");
+	});
+
+	it("is behind a wrapper whose name the PATH finds in the project: the cut is GNU's to hold only where the wrapper is the machine's", () => {
+		mkdirSync(path.join(ours, "bin"), { recursive: true });
+		writeFileSync(path.join(ours, "bin/env"), "#!/bin/sh\nshift; exec \"$@\"\n", { mode: 0o755 });
+		// The project's bin first on the PATH, as a devbox shell holds it: the name env is found there.
+		const withProjectBin = (from: string) => ({ ...at(from), searchPath: { entries: [path.join(ours, "bin"), ...(process.env.PATH ?? "").split(":").filter((entry) => path.isAbsolute(entry))] } });
+		for (const line of ["env cat node gui/server.ts", "env cat pi"]) {
+			startsWhateverTheDoubt(line, ours, withProjectBin(ours));
+			// A rule for the family of the wrapper does not end the ask: what runs is the launcher behind it.
+			const decision = decide("auto", { toolName: "bash", input: { command: line } }, {}, rulesWith({ allow: ["bash(env:*)"] }), withProjectBin(ours));
+			assert.deepEqual([decision.action, decision.reason], ["ask", "Starts another agent (pi)"], `auto, under bash(env:*): ${line}`);
+			// Without a program of the workspace under the name, the cut is GNU's to hold.
+			assert.notEqual(decide("auto", { toolName: "bash", input: { command: line } }, {}, { ...sandbox.rules }, at(another)).reason, "Starts another agent (pi)", line);
+		}
+	});
+
 	it("is a word behind a program that runs another, or a script handed to an interpreter, whatever that program then does with it: the cost", () => {
 		// Behind a runner every word may be the program it runs, and a shell or node told to only check a script is still handed it.
 		for (const line of [`npx prettier --check ${server}`, `npx tsc --noEmit ${server}`, `npx eslint ${server} ${storeLauncher}`, `node --check ${server}`, `bash -n ${storeLauncher}`]) {
