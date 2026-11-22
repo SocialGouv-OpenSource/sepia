@@ -107,6 +107,22 @@ describe("GUI page and its key", () => {
 	});
 });
 
+describe("the sepia identity of the page", () => {
+	it("is sepia in the scheme the system asks for, light and dark from the same tokens", () => {
+		const css = readFileSync(new URL("../gui/page/style.css", import.meta.url), "utf8");
+		assert.match(css, /color-scheme: light dark/);
+		const tokens = (block: string): string[] => [...block.matchAll(/--[\w-]+(?=:)/g)].map((match) => match[0]).sort();
+		const root = /:root \{([^}]*)\}/.exec(css)?.[1] ?? "";
+		const dark = /prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)?.[1] ?? "";
+		const palette = tokens(root);
+		assert.ok(palette.includes("--bg") && palette.includes("--accent") && palette.includes("--fg"), "the palette names its tokens");
+		assert.deepEqual(tokens(dark), palette, "the dark scheme restates every token");
+		// Outside the two token blocks, the rules wear the tokens: no colour value of its own.
+		const rules = css.replace(/:root \{[^}]*\}/g, " ").replace(/\/\*[^*]*\*\//g, " ");
+		assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}(?![\w-])/);
+	});
+});
+
 describe("GUI page behavior", () => {
 	it("draws live assistant text without disturbing a draft or an active question", () => {
 		const p = page();
