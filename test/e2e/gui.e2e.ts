@@ -127,6 +127,23 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		} finally { await f.gui.close(); }
 	});
 
+	it("streams a subagent the lead starts: its call, its result in the thread, and the settled turn", async () => {
+		const f = await fixture({ script: { lead: [{ tool: "agent", args: { agent: "explore", task: "look around", name: "looker" } }, { text: "recette finie" }], looker: [{ text: "vu" }] } });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "lance le sous-agent" });
+				const call = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record.message?.content).includes('"name":"agent"'));
+				assert.match(JSON.stringify(call), /look around/);
+				const result = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "toolResult", stream.records.indexOf(call));
+				assert.match(JSON.stringify(result), /\bvu\b/);
+				const settled = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record).includes("recette finie"), stream.records.indexOf(result));
+				assert.match(JSON.stringify(settled), /recette finie/);
+				await stream.until((record) => record.type === "agent_settled");
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
 	it("replays a permission question after disconnect, allows once, then refuses through HTTP", async () => {
 		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch allowed.txt" } }, { tool: "bash", args: { command: "touch refused.txt" } }, { text: "Terminé" }] } });
 		try {
