@@ -20373,5 +20373,15 @@
 		"tests": [
 			"test/named-code.test.ts"
 		]
+	},
+	{
+		"name": "git started in a run finds the repository the run stands in",
+		"file": "scripts/scratch.mjs",
+		"find": "const scratch = { folder, env: { ...process.env, TMPDIR: folder, GIT_CEILING_DIRECTORIES: ceilings } };",
+		"replace": "const scratch = { folder, env: { ...process.env, TMPDIR: folder } };",
+		"expect": "is no part of a repository it stands in",
+		"tests": [
+			"test/scratch.test.ts"
+		]
 	}
 ]

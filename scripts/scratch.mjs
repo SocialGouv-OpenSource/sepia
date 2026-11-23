@@ -94,7 +94,10 @@ export function makeScratch(between) {
 		throw new Error(`${path.join(at.folder, name)} is not the folder that was just made: no run is started in it`);
 	}
 	const folder = path.join(at.folder, name);
-	const scratch = { folder, env: { ...process.env, TMPDIR: folder } };
+	// git stops looking for a repository at the folder of the runs: a test that runs git where it made
+	// none finds none, wherever the temporary directory lies.
+	const ceilings = [at.folder, process.env.GIT_CEILING_DIRECTORIES].filter(Boolean).join(":");
+	const scratch = { folder, env: { ...process.env, TMPDIR: folder, GIT_CEILING_DIRECTORIES: ceilings } };
 	made.set(scratch, { home: at, name, fd });
 	return scratch;
 }

@@ -198,6 +198,18 @@ describe("the temporary directory of a run", () => {
 		assert.equal(existsSync(used), false);
 	});
 
+	it("is no part of a repository it stands in: git started in the run does not find the one above it", () => {
+		// A test that runs git where it made no repository must not reach one around the run: a run whose
+		// temporary directory lay in a work tree had a test commit what that work tree had staged.
+		const repository = mkdtempSync(path.join(os.tmpdir(), "sepia-repository-around-"));
+		assert.equal(spawnSync("git", ["init", "-q", repository]).status, 0);
+		const { GIT_CEILING_DIRECTORIES: _inherited, ...environment } = process.env;
+		const run = spawnSync(process.execPath, [script, "bash", "-c", 'mkdir "$TMPDIR/sub" && cd "$TMPDIR/sub" && LC_ALL=C git rev-parse --show-toplevel'], { encoding: "utf8", env: { ...environment, TMPDIR: repository } });
+		assert.notEqual(run.status, 0, run.stdout);
+		assert.match(run.stderr, /not a git repository/);
+		assert.doesNotMatch(run.stdout, new RegExp(path.basename(repository)));
+	});
+
 	it("ends what the command left running before it removes the folder", () => {
 		const notes = mkdtempSync(path.join(os.tmpdir(), "sepia-left-running-"));
 		// A process of the run that goes on writing in the folder after the command has ended. It
