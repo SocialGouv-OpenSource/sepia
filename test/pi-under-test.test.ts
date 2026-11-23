@@ -512,7 +512,7 @@ function sources(): string[] {
 	const planted = ["test/mutations.mjs", "test/mutations-review.mjs", "test/mutations-gui.mjs"];
 	return ["scripts", "test"]
 		.flatMap((folder) => (readdirSync(path.join(REPO_ROOT, folder), { recursive: true }) as string[]).filter((name) => /\.(?:ts|mjs|mts)$/.test(name)).map((name) => path.join(folder, name)))
-		.filter((file) => !planted.includes(file))
+		.filter((file) => !planted.includes(file) && !/^test\/mutations-gui-[a-z0-9]+\.mjs$/.test(file))
 		.sort();
 }
 
