@@ -49,6 +49,9 @@ const WEB = new Set(["http:", "https:"]);
 /** An element of the page's own HTML, by its id. */
 export const $ = (id) => document.getElementById(id);
 
+/** Whether the page is on screen: its tab is not hidden, nor its window minimized. */
+export function onScreen() { return document.visibilityState === "visible"; }
+
 /** Gives an element an attribute the table gives its tag, or throws; a boolean attribute is set or taken away. */
 export function set(element, name, value) {
 	const tag = element.localName;

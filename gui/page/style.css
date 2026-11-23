@@ -39,6 +39,9 @@ aside { background: var(--bg-side); padding: 24px 18px; border-right: 1px solid 
 h1 { font-size: 1.5rem; margin-top: 0; letter-spacing: .01em; } h1 span { font-size: .7rem; color: var(--fg-dim); }
 nav { display: grid; gap: 8px; margin: 24px 0; }
 nav button { text-align: left; overflow-wrap: anywhere; } nav button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
+/* What a thread asks of the user, said in words beside its name; the colour is a second sign. */
+nav .mark { color: var(--fg-dim); font-size: .8rem; } nav .mark.input { color: var(--accent); font-weight: 600; } nav .mark.exited { color: var(--danger); }
+#notify { margin-top: 10px; padding: 6px 10px; font-size: .85rem; }
 main { width: 100%; max-width: 1100px; padding: 24px 36px; margin: 0 auto; }
 header, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } header { justify-content: space-between; }
 h2 { font-size: 1.2rem; }

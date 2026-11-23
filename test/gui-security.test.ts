@@ -80,7 +80,7 @@ describe("GUI request boundary", () => {
 			const page = await fetch(gui.origin);
 			assert.equal(page.status, 200); assert.equal(page.headers.get("content-security-policy"), CSP); assert.equal(page.headers.get("set-cookie"), null);
 			assert.doesNotMatch(await page.text(), new RegExp(gui.key));
-			for (const route of ["threads", "new", "events", "command", "answer", "end"]) {
+			for (const route of ["threads", "new", "events", "attention", "command", "answer", "end"]) {
 				const result = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { origin: gui.origin, "Content-Type": "application/json" }, body: "{}" });
 				assert.equal(result.status, 403); await result.text();
 			}

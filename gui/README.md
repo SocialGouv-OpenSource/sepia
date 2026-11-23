@@ -35,8 +35,9 @@ No CORS permission is granted. The CSP permits scripts, styles and connections o
 this origin; all content from pi uses text sinks, including dialog titles and choices.
 The page is ES modules served from that origin, each a route of `PAGE` in `server.ts` and
 imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `api.js` holds
-the key and makes the requests, `threads.js` the thread list, the selected thread's stream and
-what is done with each record, `composer.js` the composer (its keys, the draft and the images of
+the key and makes the requests, `threads.js` the thread list from the attention stream, the selected
+thread's stream and what is done with each record, `attention.js` the mark of each thread in the list
+and the browser's notifications, `composer.js` the composer (its keys, the draft and the images of
 each thread, the sending), `images.js` an image made from the user's file on a canvas,
 `transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
 card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
@@ -159,6 +160,33 @@ saying why (pi aborts a run before it compacts), and waits for its answer up to 
 way, done, interrupted or failed, from `compaction_start` and `compaction_end` and the thread's
 state. A model and each model offered are drawn in the order of their text.
 
+Attention across threads (`attention.js`). A page follows every thread on one stream,
+`POST /api/attention` (the key and the exact Host and Origin, as every route; 8 pages at most,
+`MAX_PAGES`, the bound of a thread's pages too; a heartbeat every 15 s; cut, as a thread's stream is,
+once 16 MB wait for it): a stream for each thread would take the six connections a browser opens to
+one server, and its requests would wait behind them. It sends a snapshot of every thread
+(`{ type: "snapshot", threads }`), then each thread made or changed (`{ type: "thread", thread }`) and
+each thread ended (`{ type: "gone", id }`). A thread is `{ id, name, input, working, done, exited,
+code, signal }`, from the server's own state of it and never from what a model writes: a question
+waits, a run goes (from `agent_start` to `agent_settled` or the child's end), a run ended while no page
+streamed the thread, its process ended and how. What is sent is a change of these, not each record of
+the child, and nothing of a thread whose child has not proven itself. `done` is the server's: set when
+a run settles while no page streams the thread, cleared when a page opens the thread's stream, which is
+all a page has to do with it. So the mark outlives a reloaded page, which loses its key and what it
+held, and the page sends no request of its own that the server would have to believe. A page whose tab
+is hidden while it streams the thread counts as showing it: no mark, but a notification. The list
+draws each thread's name and, in words beside it, the first that holds of « arrêté » (with its status
+or its signal), « question en attente », « en cours », « fini, non vu »; the colour is a second sign.
+The browser shows a notification when a thread the page does not show (another thread is selected, or
+the tab is hidden: `document.visibilityState`) asks a question, ends a run, or its process ends during
+a run: its title is `sepia · ` and the thread's name when it is one the server makes (`Fil N`), « un
+fil » otherwise, its text one of three fixed sentences, its tag the thread's id (a later notification
+of the thread takes the place of the one before, whichever page made it); a thread the page is told
+of for the first time, by a snapshot or a change, notifies nothing. The page asks the browser for the
+permission on a click of « Activer les notifications » alone, never as it opens, and says on that
+button what the browser answered. The title of the tab says nothing new. The page draws its list from
+this stream alone; `/api/threads` stays, for other clients.
+
 The package's task list (the widget `sepia-todo` of `extensions/todo.ts`) is drawn in a panel of its
 own pinned above the composer, its height bounded by the page's style (12em, then it scrolls), and
 not among the other statuses and widgets; it is put away while a question of the thread waits, as
@@ -179,7 +207,8 @@ gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so
 never looser than that configuration; the page changes it only through the mode question. A thread
 starts on the configured pi model and provider, which the row under the composer changes. This
 version has no session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
-those still proving themselves counted, streams a thread to at most 8 pages, and cuts a page
+those still proving themselves counted, streams a thread to at most 8 pages and the attention of
+the threads to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the
 page a closed list of pi's records: `message_end`, `tool_execution_start`, `_update` and
 `_end`, `extension_ui_request`, `queue_update`, `agent_start`, `agent_settled`,

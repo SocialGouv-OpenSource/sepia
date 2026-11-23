@@ -27,6 +27,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/", { file: new URL("./page/index.html", import.meta.url), type: "text/html; charset=utf-8" }],
 	["/app.js", { file: new URL("./page/app.js", import.meta.url), type: SCRIPT }],
 	["/api.js", { file: new URL("./page/api.js", import.meta.url), type: SCRIPT }],
+	["/attention.js", { file: new URL("./page/attention.js", import.meta.url), type: SCRIPT }],
 	["/bounds.js", { file: new URL("./page/bounds.js", import.meta.url), type: SCRIPT }],
 	["/cards.js", { file: new URL("./page/cards.js", import.meta.url), type: SCRIPT }],
 	["/composer.js", { file: new URL("./page/composer.js", import.meta.url), type: SCRIPT }],
@@ -66,6 +67,10 @@ interface Thread {
 	/** The asking of pi's state under way, and whether another was asked for meanwhile. */
 	refreshing?: Promise<void>;
 	again?: boolean;
+	/** Whether a run ended while no page showed the thread, since a page last opened it. */
+	unseen: boolean;
+	/** What the attention streams were last sent of the thread, as JSON. */
+	attention?: string;
 }
 
 function clearPreview(thread: Thread): void {
@@ -125,6 +130,8 @@ const FORWARDED = new Set([
  * filled with the kept records, the most recent first.
  */
 export const SNAPSHOT_LIMIT = 12_000_000;
+/** The pages a thread streams to at most, and the pages that follow the attention of the threads at most. */
+export const MAX_PAGES = 8;
 
 /** A secret of the server's, for the URL of the page or for its requests. */
 function secret(): string { return randomBytes(32).toString("base64url"); }
@@ -144,6 +151,16 @@ function snapshotOf(thread: Thread): RecordData {
 	snapshot.events = thread.events.slice(first).map((kept) => kept.record);
 	snapshot.truncated = thread.truncated || first > 0;
 	return snapshot;
+}
+
+/**
+ * What a thread asks of the user's attention, from the server's own state of it and never from
+ * what a model writes: a question waits (`input`), a run goes (`working`), a run ended while no
+ * page showed the thread (`done`), its process ended (`exited`, with its status or its signal).
+ * Its name is the server's own (`Fil N`).
+ */
+function attentionOf(thread: Thread): RecordData {
+	return { id: thread.id, name: thread.name, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal };
 }
 
 /**
@@ -187,6 +204,20 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	let code = secret();
 	const threads = new Map<string, Thread>();
 	const starting = new Set<ThreadChild>();
+	/** The pages that follow the attention of every thread, each on one stream. */
+	const attention = new Set<ServerResponse>();
+	/**
+	 * Sends the attention streams what a thread of the list now asks of the user, once it changed:
+	 * a change of its state, not each record of its child.
+	 */
+	const noticed = (thread: Thread): void => {
+		if (threads.get(thread.id) !== thread) return;
+		const entry = attentionOf(thread);
+		const text = JSON.stringify(entry);
+		if (text === thread.attention) return;
+		thread.attention = text;
+		for (const page of attention) stream(page, { type: "thread", thread: entry });
+	};
 	const cwd = options.cwd ?? process.cwd();
 	const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), PI_OFFLINE: "1" };
 	// A GUI launched inside an agent's shell is a new lead, not a member of its team.
@@ -243,10 +274,13 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			if (route === "/api/new") {
 				if (threads.size + starting.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
-				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>() } as unknown as Thread;
+				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false } as unknown as Thread;
 				// A child's error output is the server's own: its console, under the name of the thread.
 				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, running: () => thread.state.runs(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
+					// A run that ends while no page shows the thread is one nobody has seen end.
+					if (record.type === "agent_settled" && thread.clients.size === 0) thread.unseen = true;
+					noticed(thread);
 					// A run that settled or a compaction that ended changed the context, the tokens, the cost.
 					if (record.type === "agent_settled" || record.type === "compaction_end") refresh(thread);
 					// A record passed over that the page would not have kept is said on the console alone.
@@ -284,14 +318,29 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				try { await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT); } finally { starting.delete(thread.child); }
 				if (ending) { await thread.child.stop(); throw new GuiError(503, STOPPING); }
 				threads.set(thread.id, thread);
+				noticed(thread);
 				json(response, 201, { id: thread.id, name: thread.name, permissionCommand: thread.child.permissionCommand }); return;
+			}
+			// A page's one stream carries every thread: a stream for each thread would take the
+			// browser's six connections to the server, and its requests would wait behind them.
+			if (route === "/api/attention") {
+				if (attention.size >= MAX_PAGES) throw new GuiError(429, "Trop de pages ouvertes : fermez-en une.");
+				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
+				attention.add(response);
+				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf) });
+				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
+				response.on("close", () => { clearInterval(heartbeat); attention.delete(response); });
+				return;
 			}
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
 			if (!thread) throw new GuiError(404, "Fil introuvable.");
 			if (route === "/api/events") {
-				if (thread.clients.size >= 8) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
+				if (thread.clients.size >= MAX_PAGES) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
+				// A page that opens the thread shows it: a run that ended unseen is seen now.
+				thread.unseen = false;
+				noticed(thread);
 				stream(response, snapshotOf(thread));
 				refresh(thread);
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
@@ -308,7 +357,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/end") {
 				await thread.child.stop();
 				for (const client of thread.clients) client.end();
-				threads.delete(thread.id); json(response, 200, {}); return;
+				threads.delete(thread.id);
+				for (const page of attention) stream(page, { type: "gone", id: thread.id });
+				json(response, 200, {}); return;
 			}
 			throw new GuiError(404, "Adresse introuvable.");
 		} catch (error) {
@@ -341,6 +392,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					clearPreview(thread);
 					for (const client of thread.clients) client.end();
 				}
+				for (const page of attention) page.end();
 				threads.clear();
 				const stopped = new Promise<void>((resolve) => server.close(() => resolve()));
 				server.closeAllConnections(); await stopped;

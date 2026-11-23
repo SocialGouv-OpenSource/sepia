@@ -1912,6 +1912,25 @@ base64 pour un message) avant de la transmettre à pi, et ne garde ni ne renvoie
 données d'aucune image : dans la conversation, une image est dite par sa taille (« Image de N Kio,
 non affichée »).
 
+La liste des fils dit, en mots à côté de chaque nom, ce que chacun attend de toi : « question en
+attente », « en cours », « fini, non vu » (une exécution s'est achevée alors qu'aucune page
+n'affichait ce fil ; ouvrir le fil efface la marque, même après une page rechargée, puisque c'est le
+serveur qui la garde), ou « arrêté », avec le code ou le signal de son processus. La couleur n'est
+qu'un second signe. Ces états viennent de ce que le serveur sait du fil (une question en attente,
+une exécution en cours, la fin de son processus), jamais du texte du modèle ; la page les suit pour
+tous les fils sur une seule connexion au serveur, quel que soit leur nombre, et huit pages au plus
+peuvent les suivre à la fois.
+« Activer les notifications » demande au navigateur s'il laisse la page notifier : seulement quand tu
+cliques, jamais à l'ouverture de la page, et le bouton dit ensuite sa réponse. Une fois permis, le
+navigateur affiche une notification quand un fil que la page n'affiche pas (un autre fil est
+sélectionné, ou l'onglet est caché) pose une question, termine une exécution ou voit son processus
+s'arrêter pendant l'une d'elles : son titre est « sepia · Fil N », son texte une phrase fixe
+(« Une question attend votre réponse. », « L’exécution est terminée. », « Le processus du fil s’est
+arrêté. ») ; elle ne reprend rien de ce qu'écrit le modèle, et rien n'est notifié pour le fil affiché
+dans un onglet visible. Un onglet caché qui affiche un fil compte comme l'affichant : sa fin
+d'exécution n'y laisse pas la marque « fini, non vu », mais la notification la signale. Le titre de
+l'onglet ne change pas.
+
 ### Avec le binaire autonome
 
 ```bash

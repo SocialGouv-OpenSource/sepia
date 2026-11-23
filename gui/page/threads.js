@@ -1,12 +1,13 @@
-// The threads of the server, the one selected, its stream of records and what the page does
-// with each record.
+// The threads of the server, as its one attention stream says them; the one selected, its stream
+// of records and what the page does with each record.
 import { api } from "/api.js";
+import { markOf, noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
 import { button, enabled, error } from "/controls.js";
 import { ended, fromState, interrupted, started, updated } from "/cards.js";
 import { composeFor, forget, putDraft, runningIs } from "/composer.js";
 import { dialogs, forgetQuestion } from "/dialogs.js";
-import { $, set } from "/dom.js";
+import { $, make, onScreen, set } from "/dom.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
 import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, drawTodo, statusesOf, takeStatus } from "/transcript.js";
@@ -18,10 +19,67 @@ let selected;
 let controller;
 let permissionCommand = "permissions";
 const editorRequests = new Set();
+/** The threads of the server in the order they were made, each as the attention stream last said it. */
+let threads = new Map();
 
-export async function list() {
-	const { threads } = await (await api("threads")).json();
-	$("threads").replaceChildren(...threads.map((thread) => set(button(`${thread.name}${thread.questions ? " · question" : ""}${thread.exited ? " · terminé" : ""}`, () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected))));
+/** Gives `each` every record of a stream of the server, a line of JSON at a time, until it ends or `signal` stops it. */
+async function records(response, signal, each) {
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	let buffer = "";
+	while (!signal?.aborted) {
+		const { value, done } = await reader.read(); if (done) return;
+		buffer += value;
+		let end;
+		while ((end = buffer.indexOf("\n")) !== -1) { const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!signal?.aborted) each(JSON.parse(line)); }
+	}
+}
+
+/** Draws the thread list: each thread by its name, and in words what it asks of the user. */
+function drawList() {
+	$("threads").replaceChildren(...[...threads.values()].map((thread) => {
+		const node = set(button(thread.name, () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected));
+		const mark = markOf(thread);
+		if (mark !== undefined) node.append(make("span", { class: `mark ${mark.kind}` }, ` · ${mark.text}`));
+		return node;
+	}));
+}
+
+/** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen. */
+function noticed(before, thread) {
+	const notice = noticeOf(before, thread);
+	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice);
+}
+
+/**
+ * What the page does with a record of the attention stream: every thread of a snapshot, a thread
+ * made or changed, a thread ended; the list drawn anew, and a notification for what changed.
+ */
+function attended(record) {
+	if (record.type === "snapshot") {
+		const before = threads;
+		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
+		for (const thread of threads.values()) noticed(before.get(thread.id), thread);
+	} else if (record.type === "thread") {
+		const before = threads.get(record.thread.id);
+		threads.set(record.thread.id, record.thread);
+		noticed(before, record.thread);
+	} else if (record.type === "gone") threads.delete(record.id);
+	else return;
+	drawList();
+}
+
+/**
+ * Follows the attention of every thread on one stream for as long as the page is open,
+ * reconnecting to a snapshot when it is cut: a stream for each thread would take the browser's
+ * connections to the server.
+ */
+export function followAttention() {
+	void (async () => {
+		for (;;) {
+			try { await records(await api("attention"), undefined, attended); } catch (cause) { error(cause); }
+			await new Promise((resolve) => setTimeout(resolve, 1500));
+		}
+	})();
 }
 
 /** Draws the first question of a queue of the selected thread, answered on that thread; the task list makes way for it. */
@@ -29,7 +87,6 @@ function showQuestion(queue) {
 	const thread = selected;
 	dialogs(queue, async (response) => {
 		await api("answer", { thread, response });
-		await list();
 	});
 	drawTodo();
 }
@@ -88,7 +145,7 @@ async function drawSnapshot(record) {
 }
 
 function apply(record) {
-	if (record.type === "dialogs") { showQuestion(record.dialogs); void list().catch(error); return; }
+	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
 	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "agent_start") runningIs(true);
@@ -119,21 +176,14 @@ export async function select(id, name) {
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
 	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
-	putText($("heading"), name); enabled(false); await list();
+	putText($("heading"), name); enabled(false); drawList();
 	void (async () => {
 		while (!signal.aborted) {
 			try {
 				putText($("connection"), "Connexion au fil…");
 				const response = await api("events", { thread: id }, signal);
 				putText($("connection"), "Connecté à ce fil");
-				const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-				let buffer = "";
-				while (!signal.aborted) {
-					const { value, done } = await reader.read(); if (done) break;
-					buffer += value;
-					let end;
-					while ((end = buffer.indexOf("\n")) !== -1) { const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (!signal.aborted) event(JSON.parse(line)); }
-				}
+				await records(response, signal, event);
 			} catch (cause) { if (signal.aborted) return; error(cause); }
 			if (signal.aborted) return;
 			enabled(false); putText($("connection"), "Connexion interrompue · nouvelle tentative…");
@@ -152,7 +202,7 @@ export async function endThread() {
 	await api("end", { thread: id });
 	forget(id);
 	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
-	await list();
+	drawList();
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

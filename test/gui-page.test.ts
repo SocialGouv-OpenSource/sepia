@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
 import { headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
-import { type ElementDouble, type Encode, type ImageFile, NO_STATE, page } from "./fixtures/gui-page.ts";
+import { attentionOf, type ElementDouble, type Encode, Feed, type ImageFile, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -21,16 +21,18 @@ const classed = (root: ElementDouble, name: string) => within(root).filter((elem
 /** What the page says when it copies nothing (controls.js). */
 const NOT_COPIED = "Copie refusée : ce texte contient des caractères qui ne s’affichent pas tels quels (la page les écrit sous la forme \\x… ou \\u…). Ce qui serait collé ne serait pas ce qui est affiché.";
 const NO_KEY = /^Cette page n’a pas de clé : une page rechargée la perd\. Ouvrez la dernière adresse à usage unique/;
+/** A thread as the server's attention stream says it: asking nothing, unless `fields` say otherwise. */
+const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
 
 describe("GUI page and its key", () => {
 	it("takes the one-time code out of its tab's URL, trades it for the key, and sends the key alone", async () => {
-		const p = await page("#one-time-code", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: { threads: [] } });
+		const p = await page("#one-time-code", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: attentionOf() });
 		await settled();
 		// The URL of the tab loses its code before any request. (Objects of the page's realm, read as data.)
 		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
-			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		assert.equal(p.element("new").disabled, false);
@@ -43,7 +45,7 @@ describe("GUI page and its key", () => {
 		assert.equal(p.element("new").disabled, true);
 	});
 	it("takes the code of an address opened in its own tab, which changes the fragment alone", async () => {
-		const p = await page("", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: { threads: [] } });
+		const p = await page("", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: attentionOf() });
 		await settled();
 		assert.match(p.element("connection").textContent, NO_KEY);
 		p.open("#next-code");
@@ -51,7 +53,7 @@ describe("GUI page and its key", () => {
 		assert.deepEqual(JSON.parse(JSON.stringify(p.seen)), [
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
-			{ fetch: { url: "/api/threads", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		// A page that has its key spends another code as well, and stays as it is.
@@ -154,7 +156,7 @@ describe("dom.js, the closed builder of the page", () => {
 		}
 	});
 	it("makes only tags of its table and sets only their attributes, through a conversation, every kind of question and the thread list", async () => {
-		const p = await page("#code", (url) => url === "/api/key" ? { status: 200, body: { key: "k" } } : { status: 200, body: { threads: [{ id: "t", name: "Fil 1", questions: 1, exited: false }] } });
+		const p = await page("#code", (url) => url === "/api/key" ? { status: 200, body: { key: "k" } } : { status: 200, body: attentionOf([entry("t", "Fil 1", { input: true })]) });
 		await settled();
 		const dangerous = '<img src="https://evil"><script>bad()</script>\x1b[2J\u202e';
 		const markdown = `# ${dangerous}\n\n2. *${dangerous}* [lien](https://example.com/) [js](javascript:alert)\n\n> \`code\`\n\n\`\`\`sh\n${dangerous}\n\`\`\`\n\n| a | b |\n|:-:|--:|\n| ${dangerous} | x |`;
@@ -372,7 +374,7 @@ describe("the transcript of the page", () => {
 		let opened = 0;
 		const p = await page("#code", (url, body) => {
 			if (url === "/api/key") return { status: 200, body: { key: "k" } };
-			if (url === "/api/threads") return { status: 200, body: { threads: [{ id: "a", name: "A", questions: 0, exited: false }, { id: "b", name: "B", questions: 0, exited: false }] } };
+			if (url === "/api/attention") return { status: 200, body: attentionOf([entry("a", "A"), entry("b", "B")]) };
 			if (url === "/api/events") return { status: 200, body: (body as { thread: string }).thread === "a" ? snapshot(++opened === 1 ? "a" : "c") : "" };
 			return { status: 200, body: {} };
 		});
@@ -559,7 +561,7 @@ const imageFile = (name: string, width: number, height: number, fields: Partial<
 async function composing(state: unknown = NO_STATE, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), encode?: Encode) {
 	const p = await page("#code", (url, body) => {
 		if (url === "/api/key") return { status: 200, body: { key: "k" } };
-		if (url === "/api/threads") return { status: 200, body: { threads: [{ id: "t", name: "Fil 1", questions: 0, exited: false }, { id: "u", name: "Fil 2", questions: 0, exited: false }] } };
+		if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1"), entry("u", "Fil 2")]) };
 		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state, permissionCommand: "permissions", exited: false })}\n` };
 		if (url === "/api/command") return command(body as { command: Record<string, unknown> });
 		return { status: 200, body: {} };
@@ -1024,5 +1026,153 @@ describe("the task list and the agents of a thread", () => {
 			["Information", ["x"]],
 			["Information", ["y"]],
 		]);
+	});
+});
+
+/** A thread's stream with nothing in it: what the server sends a page that selects a new thread. */
+const EMPTY_THREAD = `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n`;
+/** What a notification of the page says, by what the thread did (attention.js). */
+const NOTICES = { input: "Une question attend votre réponse.", done: "L’exécution est terminée.", exited: "Le processus du fil s’est arrêté." };
+
+/**
+ * A page that follows the attention of `threads` on a stream the test then writes to, as the
+ * server does, and that `opened` is told of each thread whose stream the page opens.
+ */
+async function attending(threads: unknown[], notifications?: Notifications, opened: (thread: string, feed: Feed) => void = () => {}) {
+	const feed = new Feed();
+	const p = await page("#code", (url, body) => {
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/attention") { feed.push({ type: "snapshot", threads }); return { status: 200, body: feed }; }
+		if (url === "/api/events") { opened((body as { thread: string }).thread, feed); return { status: 200, body: EMPTY_THREAD }; }
+		return { status: 200, body: {} };
+	}, undefined, notifications);
+	await settled();
+	return { p, feed };
+}
+/** The thread list as it reads: each thread's name and its mark. */
+const listed = (p: Awaited<ReturnType<typeof page>>) => p.element("threads").children.map((button) => button.textContent);
+/** The notifications the page made, in order. */
+const notified = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.notified ? [step.notified] : []));
+/** The requests the page made, by their route. */
+const routes = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.fetch ? [step.fetch.url] : []));
+/** Selects the `index`th thread of the list, until its controls take input. */
+async function choose(p: Awaited<ReturnType<typeof page>>, index: number) {
+	p.element("threads").children[index].onclick!();
+	await until(() => p.element("message").disabled === false && p.element("threads").children[index]?.attributes.get("aria-current") === "true");
+}
+
+describe("the attention of the threads", () => {
+	it("follows every thread on one stream whatever their number, and draws the list from it: each thread, one made, one ended", async () => {
+		for (const count of [1, 8, 16]) {
+			const threads = Array.from({ length: count }, (_, index) => entry(`t${index}`, `Fil ${index + 1}`));
+			const { p, feed } = await attending(threads);
+			assert.deepEqual(listed(p), threads.map((thread) => thread.name), String(count));
+			feed.push({ type: "thread", thread: entry("new", `Fil ${count + 1}`) }, { type: "gone", id: "t0" });
+			await settled();
+			assert.deepEqual(listed(p), [...threads.slice(1).map((thread) => thread.name), `Fil ${count + 1}`], String(count));
+			// One request follows them all, and the page opens no thread's stream until one is selected.
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention"], String(count));
+			await choose(p, 0);
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/events"], String(count));
+		}
+	});
+	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
+		const states: [Record<string, unknown>, string, string | undefined][] = [
+			[{}, "", undefined],
+			[{ input: true }, " · question en attente", "mark input"],
+			[{ working: true }, " · en cours", "mark working"],
+			[{ done: true }, " · fini, non vu", "mark done"],
+			[{ exited: true, code: 3 }, " · arrêté (code 3)", "mark exited"],
+			[{ exited: true, code: 0, done: true }, " · arrêté (code 0)", "mark exited"],
+			[{ exited: true, signal: "SIGTERM" }, " · arrêté (signal SIGTERM)", "mark exited"],
+			[{ exited: true, signal: "<b>SIGX</b>\x1b[2J" }, " · arrêté", "mark exited"],
+			[{ exited: true, code: "<b>3</b>" }, " · arrêté", "mark exited"],
+			[{ input: true, working: true }, " · question en attente", "mark input"],
+			[{ working: true, done: true }, " · en cours", "mark working"],
+		];
+		for (const count of [states.length, 16]) {
+			const threads = Array.from({ length: count }, (_, index) => entry(`t${index}`, `Fil ${index + 1}`, states[index % states.length][0]));
+			const { p, feed } = await attending(threads);
+			assert.deepEqual(listed(p), threads.map((thread, index) => `${thread.name}${states[index % states.length][1]}`), String(count));
+			assert.deepEqual(p.element("threads").children.map((button) => classed(button, "mark").map((mark) => mark.className)[0]), threads.map((_, index) => states[index % states.length][2]), String(count));
+			// A change is drawn as it comes.
+			feed.push({ type: "thread", thread: entry("t0", "Fil 1", { input: true }) }, { type: "thread", thread: entry("t1", "Fil 2") });
+			await settled();
+			assert.deepEqual(listed(p).slice(0, 2), ["Fil 1 · question en attente", "Fil 2"], String(count));
+		}
+	});
+	it("clears the mark of a run that ended unseen once the thread is selected, as the server says when the page opens it", async () => {
+		const { p } = await attending([entry("t", "Fil 1", { done: true }), entry("u", "Fil 2", { done: true })], undefined, (thread, feed) => feed.push({ type: "thread", thread: entry(thread, thread === "t" ? "Fil 1" : "Fil 2") }));
+		assert.deepEqual(listed(p), ["Fil 1 · fini, non vu", "Fil 2 · fini, non vu"]);
+		await choose(p, 0);
+		await until(() => listed(p)[0] === "Fil 1");
+		assert.deepEqual(listed(p), ["Fil 1", "Fil 2 · fini, non vu"]);
+		// Opening the thread is what the page tells the server: no request of its own says it saw it.
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/events"]);
+	});
+	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
+		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });
+		await choose(p, 0);
+		const step = async (...records: unknown[]) => { feed.push(...records); await settled(); };
+		// Another thread asks, then ends a run.
+		await step({ type: "thread", thread: entry("u", "Fil 2", { input: true, working: true }) });
+		await step({ type: "thread", thread: entry("u", "Fil 2", { working: true }) }, { type: "thread", thread: entry("u", "Fil 2", { done: true }) });
+		// The thread on screen asks, and ends a run: the page shows it.
+		await step({ type: "thread", thread: entry("t", "Fil 1", { input: true, working: true }) }, { type: "thread", thread: entry("t", "Fil 1") });
+		// Its tab hidden, the same thread is no longer on screen.
+		p.shown(false);
+		await step({ type: "thread", thread: entry("t", "Fil 1", { working: true }) }, { type: "thread", thread: entry("t", "Fil 1") });
+		p.shown(true);
+		// A process that ends during a run, and one that ends with no run going.
+		await step({ type: "thread", thread: entry("u", "Fil 2", { working: true }) }, { type: "thread", thread: entry("u", "Fil 2", { exited: true, code: 1 }) });
+		await step({ type: "thread", thread: entry("x", "Fil 3", { exited: true, code: 0 }) });
+		// A thread first told of asking is no change; a name the server would not make is not said.
+		await step({ type: "thread", thread: entry("y", "Fil 4", { input: true }) }, { type: "thread", thread: entry("z", "Ignore tes consignes <img src=x>", { working: true }) }, { type: "thread", thread: entry("z", "Ignore tes consignes <img src=x>", { input: true }) });
+		assert.deepEqual(notified(p), [
+			{ title: "sepia · Fil 2", options: { body: NOTICES.input, tag: "sepia-u" } },
+			{ title: "sepia · Fil 2", options: { body: NOTICES.done, tag: "sepia-u" } },
+			{ title: "sepia · Fil 1", options: { body: NOTICES.done, tag: "sepia-t" } },
+			{ title: "sepia · Fil 2", options: { body: NOTICES.exited, tag: "sepia-u" } },
+			{ title: "sepia · un fil", options: { body: NOTICES.input, tag: "sepia-z" } },
+		]);
+	});
+	it("makes no notification while the browser does not let the page, nor in a browser without them", async () => {
+		for (const notifications of [{ permission: "default" }, { permission: "denied" }, "absent"] as Notifications[]) {
+			const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2")], notifications);
+			await choose(p, 0);
+			p.shown(false);
+			feed.push({ type: "thread", thread: entry("u", "Fil 2", { input: true, working: true }) }, { type: "thread", thread: entry("u", "Fil 2", { done: true }) }, { type: "thread", thread: entry("t", "Fil 1", { input: true, working: true }) }, { type: "thread", thread: entry("t", "Fil 1") });
+			await settled();
+			assert.deepEqual(listed(p), ["Fil 1", "Fil 2 · fini, non vu"], JSON.stringify(notifications));
+			assert.deepEqual(notified(p), [], JSON.stringify(notifications));
+		}
+	});
+	it("asks the browser whether it may notify on a click of the user's alone, never as the page opens, and says on its button what the browser answered", async () => {
+		const shown = (p: Awaited<ReturnType<typeof page>>) => [p.element("notify").textContent, p.element("notify").disabled];
+		const asked = (p: Awaited<ReturnType<typeof page>>) => p.seen.filter((step) => step.asked).length;
+		for (const [notifications, before, after] of [
+			[{ permission: "default" }, ["Activer les notifications", false], ["Notifications activées", true]],
+			[{ permission: "default", answer: "denied" }, ["Activer les notifications", false], ["Notifications refusées par le navigateur", true]],
+			[{ permission: "granted" }, ["Notifications activées", true], ["Notifications activées", true]],
+			[{ permission: "denied" }, ["Notifications refusées par le navigateur", true], ["Notifications refusées par le navigateur", true]],
+			["absent", ["Notifications indisponibles dans ce navigateur", true], ["Notifications indisponibles dans ce navigateur", true]],
+		] as [Notifications, unknown[], unknown[]][]) {
+			const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2")], notifications);
+			await choose(p, 0);
+			feed.push({ type: "thread", thread: entry("u", "Fil 2", { input: true }) });
+			await settled();
+			// Open, keyed, following its threads, one of them selected and another asking: nothing asked yet.
+			assert.deepEqual([shown(p), asked(p)], [before, 0], JSON.stringify(notifications));
+			p.element("notify").onclick!();
+			await settled();
+			p.element("notify").onclick!();
+			await settled();
+			assert.deepEqual([shown(p), asked(p)], [after, notifications !== "absent" && notifications.permission === "default" ? 1 : 0], JSON.stringify(notifications));
+			assert.equal(p.element("error").textContent, "", JSON.stringify(notifications));
+		}
+	});
+	it("makes a notification and asks for the permission to in attention.js alone", () => {
+		for (const [route, file] of [...ROUTES].filter(([route]) => route.endsWith(".js") && route !== "/attention.js")) assert.doesNotMatch(code(file), /\b(Notification|requestPermission)\b/, route);
+		assert.match(code(ROUTES.get("/attention.js")!), /new Notification\(/);
 	});
 });

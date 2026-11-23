@@ -15,6 +15,11 @@
  * element made, every attribute set, through a method or a property that reflects one, and
  * every element given the focus.
  *
+ * The browser's notifications are a double too (`Notifications`): the permission the browser gives
+ * the page, what asking for it gives, and each notification the page makes, seen in order with its
+ * requests; or no notifications at all, as in a browser without them. The tab of the page is on
+ * screen until a test hides it (`document.visibilityState`).
+ *
  * An image is a file double that says its size and its dimensions (`ImageFile`): the page's
  * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`. A
  * canvas encodes what it holds as a blob of its type that starts with that type's bytes, of the
@@ -60,12 +65,25 @@ registerHooks({
 		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
 		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
 		// On the module's first line, before its own text: the lines keep their numbers.
-		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap, Notification } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
 		return { ...loaded, source: globals + source, shortCircuit: true };
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }> };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown };
+
+/**
+ * The browser's notifications as a page meets them: the permission it gives the page, and what
+ * asking for it gives (`answer`, granted unless told); `absent` is a browser without them.
+ */
+export type Notifications = { permission: "default" | "granted" | "denied"; answer?: "granted" | "denied" } | "absent";
+
+/** A stream of the server's that stays open, to which a test writes records as the server would, a line each. */
+export class Feed {
+	private controller!: ReadableStreamDefaultController<Uint8Array>;
+	readonly stream = new ReadableStream<Uint8Array>({ start: (controller) => { this.controller = controller; } });
+	push(...records: unknown[]): void { for (const record of records) this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify(record)}\n`)); }
+}
 
 /** An attribute the page set, or took away (`false`), on an element of a tag. */
 export type AttributeSet = { tag: string; name: string; value: string | boolean };
@@ -157,6 +175,8 @@ class DocumentDouble {
 		if (!element) throw new Error(`index.html has no element #${id}`);
 		return element;
 	}
+	/** Whether the tab of the page is on screen: a test hides it. */
+	visibilityState: "visible" | "hidden" = "visible";
 	createElement(tag: string): ElementDouble { this.records.made.push(tag); return new ElementDouble(this.records, tag); }
 	write(): never { throw new Error("HTML sink: document.write"); }
 	writeln(): never { throw new Error("HTML sink: document.writeln"); }
@@ -175,7 +195,7 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 }
 
 /** What the page asked of the server, and what the history of its tab was told, in order. */
-export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string };
+export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string; asked?: "notifications"; notified?: { title: string; options: unknown } };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
 export const NO_STATE = { statuses: [], widgets: [], running: false, compacting: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null }, exit: null };
 
@@ -186,21 +206,27 @@ let pages = 0;
 /** What the server answers a request of the page: its status and its body, or a promise of them. */
 export type Answer = (url: string, body: unknown) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
 
+/** What the server streams to a page that follows the attention of its threads and has nothing more to say: a snapshot of `threads`. */
+export const attentionOf = (threads: unknown[] = []): string => `${JSON.stringify({ type: "snapshot", threads })}\n`;
+
 /**
  * A page loaded from app.js, as index.html loads it, at an address whose fragment is `hash`;
  * `answer` is the server, by the URL a request goes to and the body it is sent, at once or
  * later. A body given as a text is a stream of it that stays open, as the server's stream of a
- * thread does. `encode` gives the bytes a canvas encodes to.
+ * thread does, and a `Feed` is a stream the test writes to. `encode` gives the bytes a canvas
+ * encodes to; `notifications` are the browser's.
  */
-export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE) {
+export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }) {
 	const instance = String(++pages);
 	const records: Records = { made: [], sets: [], focused: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
 	const seen: Seen[] = [];
 	const listeners = new Map<string, (event?: unknown) => void>();
 	const location = { hash, pathname: "/" };
+	const document = new DocumentDouble(records, byId);
+	const browser = notifications === "absent" ? undefined : { ...notifications };
 	environments.set(instance, {
-		document: new DocumentDouble(records, byId),
+		document,
 		location,
 		history: { replaceState(...args: unknown[]) { seen.push({ replaceState: args }); } },
 		async fetch(url, init) {
@@ -208,7 +234,7 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE) 
 			const sent = JSON.parse(init.body);
 			seen.push({ fetch: { url, headers: init.headers, body: sent } });
 			const { status, body } = await answer(url, sent);
-			const stream = typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
+			const stream = body instanceof Feed ? body.stream : typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
 			return { ok: status === 200, status, json: async () => body, body: stream };
 		},
 		addEventListener(name, listener) { listeners.set(name, listener); },
@@ -216,6 +242,15 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE) 
 		async createImageBitmap(file) {
 			if (file.unreadable) throw new Error("The source image could not be decoded.");
 			return { width: file.width, height: file.height, close() {} };
+		},
+		Notification: browser === undefined ? undefined : class {
+			static get permission() { return browser.permission; }
+			static async requestPermission() {
+				seen.push({ asked: "notifications" });
+				browser.permission = browser.answer ?? "granted";
+				return browser.permission;
+			}
+			constructor(title: string, options: unknown) { seen.push({ notified: { title, options: JSON.parse(JSON.stringify(options)) } }); }
 		},
 	});
 	await import(moduleOf("app.js", instance));
@@ -229,6 +264,10 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE) 
 		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
 		/** An event of the window, as the page listens to it. */
 		window(name: string, event: unknown) { listeners.get(name)?.(event); },
+		/** The tab of the page is put on screen, or hidden. */
+		shown(visible: boolean) { document.visibilityState = visible ? "visible" : "hidden"; },
+		/** The permission to notify, as the browser gives it now; none in a browser without notifications. */
+		permission: () => browser?.permission,
 		element: (id: string) => byId.get(id)!,
 		snapshot(dialogs: unknown[] = [], events: unknown[] = [], state: unknown = NO_STATE) { threads.event({ type: "snapshot", dialogs, events, state, permissionCommand: "permissions", exited: false }); },
 		event(value: unknown) { threads.event(value); },

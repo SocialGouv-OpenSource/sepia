@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
-import { type ElementDouble, page } from "../fixtures/gui-page.ts";
+import { attentionOf, type ElementDouble, page } from "../fixtures/gui-page.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, packageUnderTest, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
@@ -69,9 +69,12 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
-async function events(f: Fixture, thread: string) {
+/** A thread's stream, as a page that selects it opens it. */
+function events(f: Fixture, thread: string) { return streamed(f, "events", { thread }); }
+/** A stream of the server's, its records read as they come. */
+async function streamed(f: Fixture, route: string, data: RecordData) {
 	const controller = new AbortController();
-	const response = await fetch(`${f.gui.origin}/api/events`, { method: "POST", headers: { Origin: f.gui.origin, "X-Sepia-Key": f.gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread }), signal: controller.signal });
+	const response = await fetch(`${f.gui.origin}/api/${route}`, { method: "POST", headers: { Origin: f.gui.origin, "X-Sepia-Key": f.gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: controller.signal });
 	assert.equal(response.status, 200);
 	const records: RecordData[] = [];
 	const reader = response.body!.getReader();
@@ -334,10 +337,15 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		try {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
-				// The page's requests go to the server; its stream is the one this test reads, whose records it is handed as they come.
+				// The page's requests go to the server; its stream is the one this test reads, whose records it is handed as they come, and the
+				// threads it follows are the ones the server's attention stream says.
 				const live = await page("#code", async (url, body) => {
 					if (url === "/api/key") return { status: 200, body: { key: "the page's own" } };
 					if (url === "/api/events") return { status: 200, body: "" };
+					if (url === "/api/attention") {
+						const followed = await streamed(f, "attention", {});
+						try { return { status: 200, body: attentionOf((await followed.until((record) => record.type === "snapshot")).threads as unknown[]) }; } finally { await followed.close(); }
+					}
 					const answer = await f.api(url.slice("/api/".length), body);
 					return { status: answer.status, body: await answer.json() };
 				});
@@ -417,6 +425,43 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				await stream.until((record) => record.type === "message_end" && JSON.stringify(record.message).includes("second: encore"), from);
 				assert.deepEqual((await (await f.api("threads")).json() as { threads: RecordData[] }).threads.map((entry) => entry.exited), [false]);
 			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("says on the one attention stream that a thread no page shows asks a question, and that its run ended unseen until a page opens it; of the thread a page shows, that its run ended seen", async () => {
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
+		/** What a record of the attention stream says of a thread, if it is a change of that thread. */
+		const of = (record: RecordData, id: string): RecordData | undefined => (record.type === "thread" && (record.thread as RecordData).id === id ? record.thread as RecordData : undefined);
+		try {
+			const shown = await f.newThread(); const hidden = await f.newThread();
+			const attention = await streamed(f, "attention", {});
+			const page = await events(f, shown);
+			try {
+				const snapshot = await attention.until((record) => record.type === "snapshot");
+				assert.deepEqual((snapshot.threads as RecordData[]).map((thread) => [thread.id, thread.name, thread.input, thread.working, thread.done, thread.exited]), [[shown, "Fil 1", false, false, false, false], [hidden, "Fil 2", false, false, false, false]]);
+				// The thread no page shows asks the package's question about its write.
+				await f.command(hidden, { type: "prompt", message: "go" });
+				const asking = await attention.until((record) => of(record, hidden)?.input === true);
+				assert.deepEqual(of(asking, hidden), { id: hidden, name: "Fil 2", input: true, working: true, done: false, exited: false, code: null, signal: null });
+				// Interrupted, its question is cancelled and its run ends: unseen.
+				await f.command(hidden, { type: "abort" });
+				const unseen = await attention.until((record) => of(record, hidden)?.done === true);
+				assert.deepEqual(of(unseen, hidden), { id: hidden, name: "Fil 2", input: false, working: false, done: true, exited: false, code: null, signal: null });
+				// A page that opens it sees it.
+				const opening = await events(f, hidden);
+				try { await attention.until((record) => of(record, hidden)?.done === false, attention.records.indexOf(unseen) + 1); } finally { await opening.close(); }
+				// The thread the page shows asks too, and its run ends while the page shows it.
+				await f.command(shown, { type: "prompt", message: "go" });
+				const asked = await page.until((record) => questions(record).length > 0);
+				await attention.until((record) => of(record, shown)?.input === true);
+				assert.equal((await answer(f, shown, questions(asked)[0], { value: "Refuser" })).status, 200);
+				await page.until((record) => record.type === "agent_settled");
+				const settled = await attention.until((record) => of(record, shown)?.input === false && of(record, shown)?.working === false);
+				assert.equal(of(settled, shown)?.done, false);
+				// Every thread came on the one stream, and neither write was made.
+				assert.deepEqual([...new Set(attention.records.flatMap((record) => (record.type === "snapshot" ? (record.threads as RecordData[]).map((thread) => thread.id) : record.type === "thread" ? [(record.thread as RecordData).id] : [])))], [shown, hidden]);
+				assert.equal(existsSync(path.join(f.sandbox.project, "made.txt")), false);
+			} finally { await page.close(); await attention.close(); }
 		} finally { await f.gui.close(); }
 	});
 

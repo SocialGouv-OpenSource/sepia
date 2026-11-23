@@ -50,6 +50,9 @@ export class DialogQueue {
 
 	replay(): RecordData[] { return [...this.pending.values()].map(({ request }) => structuredClone(request)); }
 
+	/** How many questions wait for an answer, without copying them. */
+	get waiting(): number { return this.pending.size; }
+
 	answer(value: unknown): void {
 		if (!object(value) || value.type !== "extension_ui_response" || typeof value.id !== "string") throw new GuiError(400, "Réponse invalide.");
 		const first = this.pending.values().next().value;

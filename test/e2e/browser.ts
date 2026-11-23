@@ -38,6 +38,8 @@ export interface Browser {
 	/** Until an expression of the page is true. */
 	until(expression: string, ms?: number): Promise<void>;
 	navigate(url: string): Promise<void>;
+	/** A script run in each document the page opens from now on, before any script of the document's own. */
+	beforeEachDocument(source: string): Promise<void>;
 	reload(): Promise<void>;
 	screenshot(file: string): Promise<void>;
 	/** Closes the browser as a user does, so that it writes its profile, and waits for it to end. */
@@ -106,6 +108,7 @@ export async function startBrowser(root: string): Promise<Browser> {
 	return {
 		profile, evaluate, until,
 		async navigate(url) { await page.send("Page.navigate", { url }); await until(`location.href.startsWith(${JSON.stringify(new URL(url).origin)}) && document.readyState === "complete"`); },
+		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },
 		async screenshot(file) { const shot = await page.send("Page.captureScreenshot", { format: "png" }); (await import("node:fs")).writeFileSync(file, Buffer.from(String(shot.data), "base64")); },
 		async close() {

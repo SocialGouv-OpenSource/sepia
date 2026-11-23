@@ -271,6 +271,59 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
+	it("notifies of a thread the page does not show that asks a question or ends a run, and of none it shows, under the page's own stub of the notifications, asked for on a click alone; and marks the list", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		/** A request of the API, as another page of the server would make it. */
+		const api = async (route: string, data: unknown) => (await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) })).json() as Promise<Record<string, unknown>>;
+		const listed = `[...document.querySelectorAll("#threads button")].map((button) => button.textContent)`;
+		type Made = { title: string; options: { body: string; tag: string } };
+		try {
+			// The page's notifications are a stub of its own, in place before any script of the page: none reaches the system.
+			await browser.beforeEachDocument(`(() => {
+				const made = []; let asked = 0;
+				class Notifications { static permission = "default"; static async requestPermission() { asked++; Notifications.permission = "granted"; return "granted"; } constructor(title, options) { made.push({ title, options: { ...options } }); } }
+				Object.defineProperty(window, "Notification", { value: Notifications, configurable: true, writable: true });
+				Object.defineProperty(window, "sepiaNotifications", { value: { made, asked: () => asked } });
+			})()`);
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			assert.deepEqual(await browser.evaluate(`[window.sepiaNotifications.asked(), document.getElementById("notify").textContent, document.getElementById("notify").disabled]`), [0, "Activer les notifications", false]);
+			await browser.evaluate(`document.getElementById("notify").click(); true`);
+			await browser.until(`document.getElementById("notify").textContent === "Notifications activées" && document.getElementById("notify").disabled`);
+			assert.equal(await browser.evaluate(`window.sepiaNotifications.asked()`), 1);
+			// Two threads; the second, made last, is the one the page shows.
+			for (const count of [1, 2]) {
+				await browser.evaluate(`document.getElementById("new").click(); true`);
+				await browser.until(`${listed}.length === ${count} && document.querySelectorAll("#threads button")[${count - 1}].getAttribute("aria-current") === "true" && !document.getElementById("message").disabled`);
+			}
+			const [first] = ((await api("threads", {})).threads as { id: string }[]).map((thread) => thread.id);
+			// The first thread, which the page does not show, asks; another page's prompt started it.
+			await api("command", { thread: first, command: { type: "prompt", message: "go" } });
+			await browser.until(`${listed}[0] === "Fil 1 · question en attente" && window.sepiaNotifications.made.length === 1`);
+			// Interrupted, its run ends while the page does not show it.
+			await api("command", { thread: first, command: { type: "abort" } });
+			await browser.until(`${listed}[0] === "Fil 1 · fini, non vu" && window.sepiaNotifications.made.length === 2`);
+			// The thread on screen asks, and ends its run: the page shows it, and says nothing more.
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`!document.getElementById("question").hidden && ${listed}[1] === "Fil 2 · question en attente"`);
+			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini")) && ${listed}[1] === "Fil 2"`);
+			assert.deepEqual(await browser.evaluate<Made[]>(`window.sepiaNotifications.made`), [
+				{ title: "sepia · Fil 1", options: { body: "Une question attend votre réponse.", tag: `sepia-${first}` } },
+				{ title: "sepia · Fil 1", options: { body: "L’exécution est terminée.", tag: `sepia-${first}` } },
+			]);
+			// The marks are words, beside the name, and selecting the thread clears the one of its run.
+			assert.equal(await browser.evaluate(`document.querySelector("#threads button .mark.done")?.textContent`), " · fini, non vu");
+			await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
+			await browser.until(`${listed}[0] === "Fil 1" && document.querySelectorAll("#threads button")[0].getAttribute("aria-current") === "true"`);
+			assert.equal(await browser.evaluate(`window.sepiaNotifications.made.length`), 2);
+		} finally { await browser.close(); await gui.close(); }
+		assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
+	});
+
 	it("keeps the key in the page's memory: what the browser writes of the address it opened opens nothing", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
 		const announced: string[] = [];
