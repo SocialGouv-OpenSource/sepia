@@ -177,19 +177,22 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 /** What the page asked of the server, and what the history of its tab was told, in order. */
 export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
-export const NO_STATE = { statuses: [], widgets: [], running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, exit: null };
+export const NO_STATE = { statuses: [], widgets: [], running: false, compacting: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null }, exit: null };
 
 /** The URL of a module of the page's folder, in the graph of page `page`. */
 const moduleOf = (name: string, page: string): string => `${new URL(name, FOLDER).href}?page=${page}`;
 let pages = 0;
 
+/** What the server answers a request of the page: its status and its body, or a promise of them. */
+export type Answer = (url: string, body: unknown) => { status: number; body: unknown } | Promise<{ status: number; body: unknown }>;
+
 /**
  * A page loaded from app.js, as index.html loads it, at an address whose fragment is `hash`;
- * `answer` is the server, by the URL a request goes to and the body it is sent. A body given as
- * a text is a stream of it that stays open, as the server's stream of a thread does. `encode`
- * gives the bytes a canvas encodes to.
+ * `answer` is the server, by the URL a request goes to and the body it is sent, at once or
+ * later. A body given as a text is a stream of it that stays open, as the server's stream of a
+ * thread does. `encode` gives the bytes a canvas encodes to.
  */
-export async function page(hash = "", answer?: (url: string, body: unknown) => { status: number; body: unknown }, encode: Encode = ENCODE) {
+export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE) {
 	const instance = String(++pages);
 	const records: Records = { made: [], sets: [], focused: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
@@ -204,7 +207,7 @@ export async function page(hash = "", answer?: (url: string, body: unknown) => {
 			if (!answer) throw new Error("No request is needed to render a snapshot");
 			const sent = JSON.parse(init.body);
 			seen.push({ fetch: { url, headers: init.headers, body: sent } });
-			const { status, body } = answer(url, sent);
+			const { status, body } = await answer(url, sent);
 			const stream = typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
 			return { ok: status === 200, status, json: async () => body, body: stream };
 		},

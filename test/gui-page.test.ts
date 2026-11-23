@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { headOf, IMAGES_BASE64, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { type ElementDouble, type Encode, type ImageFile, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
@@ -471,28 +471,33 @@ describe("GUI page behavior", () => {
 		for (const id of ["messages", "heading", "status", "question"]) assert.ok(p.element(id).textContent.includes(text.visibleText(dangerous)), id);
 		assert.equal(p.element("question").hidden, false);
 	});
-	it("shows a status and a widget without their colours, and every other control as text", async () => {
+	it("shows a status and a widget without their colours, and every other control as text: the mode in the row, the task list in its panel, the others among the statuses", async () => {
 		const p = await page();
 		p.snapshot([], [
 			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "\x1b[39m\x1b[2mdemander\x1b[22;39m" },
 			{ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo", widgetLines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "\x1b[38:2::255:0:0mfait\x1b[m\x1b[2J\x1b]8;;https://evil\x07lien\x1b[31"] },
+			{ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier", statusText: "\x1b[2mclassification…\x1b[22m" },
+			{ type: "extension_ui_request", method: "setWidget", widgetKey: "other", widgetLines: ["\x1b[31mrouge\x1b[39m\x1b[2J"] },
 			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "\x1b[31mrouge\x1b[39m" }] } },
 		]);
-		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["demander", "☐ écrire\nfait\\x1b[2J\\x1b]8;;https://evil\\x07lien\\x1b[31"]);
+		assert.equal(p.element("permissions").textContent, "Mode : demander");
+		assert.deepEqual(tagged(p.element("todo"), "pre").map((pre) => pre.textContent), ["☐ écrire\nfait\\x1b[2J\\x1b]8;;https://evil\\x07lien\\x1b[31"]);
+		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["classification…", "rouge\\x1b[2J"]);
 		// What a model writes keeps every sequence visible.
 		assert.ok(p.element("messages").textContent.includes("\\x1b[31mrouge\\x1b[39m"));
 	});
 	it("draws the statuses and widgets of a snapshot from the thread's state, without their colours, whatever records it keeps", async () => {
 		const p = await page();
-		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: "réponse" } }], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2mdemander\x1b[22m" }], widgets: [{ key: "sepia-todo", lines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "☑ lire\x1b[2J"] }] });
-		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["demander", "☐ écrire\n☑ lire\\x1b[2J"]);
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: "réponse" } }], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2mdemander\x1b[22m" }, { key: "sepia-classifier", text: "classification…" }], widgets: [{ key: "sepia-todo", lines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "☑ lire\x1b[2J"] }] });
+		assert.deepEqual([p.element("permissions").textContent, tagged(p.element("todo"), "pre").map((pre) => pre.textContent), p.element("status").children.map((child) => child.textContent)], ["Mode : demander", ["☐ écrire\n☑ lire\\x1b[2J"], ["classification…"]]);
 		// A record that comes after sets its key in place, or takes it away.
 		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "auto" });
 		p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
-		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["auto"]);
+		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier" });
+		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children, p.element("status").children], ["Mode : auto", true, [], []]);
 		// A snapshot draws its state in place of what was drawn.
-		p.snapshot();
-		assert.deepEqual(p.element("status").children, []);
+		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-classifier", text: "x" }] });
+		assert.deepEqual([p.element("permissions").textContent, p.element("status").children.map((child) => child.textContent)], ["Mode : inconnu", ["x"]]);
 	});
 	it("removes an answered question when reconnection replays an empty queue", async () => {
 		const p = await page(); p.snapshot([{ id: "q", method: "confirm", title: "Continuer ?", message: "Un changement" }]);
@@ -825,5 +830,199 @@ describe("the composer of the page", () => {
 		// An image is taken out of the message by its button.
 		tagged(p.element("images"), "button")[0].onclick!();
 		await until(() => canvases(p).length === 0);
+	});
+});
+
+/** What pi said of a thread's session, as the server holds it: a model, a level, the context, tokens and cost. */
+const SESSION = {
+	state: { model: { provider: "anthropic", id: "claude-opus", name: "Opus", reasoning: true }, thinkingLevel: "high", isStreaming: false, isCompacting: false, messageCount: 4, pendingMessageCount: 0 },
+	stats: { tokens: { input: 12_000, output: 345, cacheRead: 0, cacheWrite: 0, total: 12_345 }, cost: 0.1234, contextUsage: { tokens: 24_000, contextWindow: 200_000, percent: 12 } },
+};
+/** What the row under the composer says, control by control. */
+const row = (p: Awaited<ReturnType<typeof page>>) => ["permissions", "model", "level", "context", "usage"].map((id) => p.element(id).textContent);
+/** What the page says a compaction does (settings.js). */
+const COMPACT_NOTE = "Pi résume la conversation pour libérer du contexte : le modèle ne voit plus, à la place des messages anciens, que ce résumé. Compacter interrompt l’exécution en cours ; c’est pourquoi le compactage est refusé pendant une exécution, ou quand une question attend.";
+
+describe("the row under the composer", () => {
+	it("draws the mode from the package's status, the model, the thinking level, the context gauge, tokens and cost, from a snapshot and from what pi answers after, and the context unknown when pi gives no measure of it", async () => {
+		const p = await page();
+		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2m⏸ plan\x1b[22m" }], session: SESSION });
+		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 % (24 000 / 200 000 jetons)", "Jetons : 12 345 (entrée 12 000 · sortie 345) · Coût : 0,1234 $"]);
+		// After a compaction pi counts no context until the model answers again; a provider that bills nothing has no cost.
+		p.event({ type: "session_state", session: { state: { ...SESSION.state, thinkingLevel: "minimal" }, stats: { ...SESSION.stats, cost: 0, contextUsage: { tokens: null, contextWindow: 200_000, percent: null } } } });
+		assert.deepEqual(row(p).slice(2), ["Réflexion : minimale", "Contexte : inconnu", "Jetons : 12 345 (entrée 12 000 · sortie 345)"]);
+		// A model without a window has no gauge; a provider that counts nothing says no tokens.
+		p.event({ type: "session_state", session: { state: SESSION.state, stats: { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0, contextUsage: null } } });
+		assert.deepEqual(row(p).slice(3), ["Contexte : inconnu", ""]);
+		p.event({ type: "session_state", session: { state: SESSION.state, stats: { ...SESSION.stats, contextUsage: { tokens: 150_000, contextWindow: 200_000, percent: 74.6 } } } });
+		assert.equal(p.element("context").textContent, "Contexte : 75 % (150 000 / 200 000 jetons)");
+		// What pi has not said is unknown, and what it says of a model is spelled out.
+		p.event({ type: "session_state", session: { state: { model: { provider: "x‮", id: "<b>m</b>" }, thinkingLevel: "ultra" }, stats: null } });
+		assert.deepEqual(row(p).slice(1), ["Modèle : x\\u202e/<b>m</b>", "Réflexion : inconnue", "Contexte : inconnu", ""]);
+		for (const session of [undefined, null, { state: null, stats: null }]) {
+			p.snapshot([], [], { ...NO_STATE, session });
+			assert.deepEqual(row(p), ["Mode : inconnu", "Modèle : inconnu", "Réflexion : inconnue", "Contexte : inconnu", ""], JSON.stringify(session));
+		}
+	});
+	it("lists the models pi offers on a click, marks the thread's, and sends the one chosen by its provider and id; a thinking level the same way; and closes a choice of the thread before", async () => {
+		const p = await composing({ ...NO_STATE, session: SESSION }, ({ command }) => {
+			if (command.type === "get_available_models") return { status: 200, body: { data: { models: [SESSION.state.model, { provider: "openai", id: "gpt‮", name: "<b>GPT</b>", reasoning: false }, { provider: 7, id: "x" }, { provider: "p" }], hidden: 3 } } };
+			if (command.type === "get_available_thinking_levels") return { status: 200, body: { data: { levels: ["off", "low", "high", "ultra", 7] } } };
+			return { status: 200, body: { data: {} } };
+		});
+		const choices = () => tagged(p.element("picker"), "button").map((button) => [button.textContent, button.getAttribute("aria-current")]);
+		// The row's controls act on the selected thread: they take input while its process lives.
+		assert.deepEqual(["permissions", "model", "level", "compact"].map((id) => p.element(id).disabled), [false, false, false, false]);
+		p.element("model").onclick!();
+		await until(() => !p.element("picker").hidden);
+		assert.deepEqual(choices(), [["Opus · anthropic/claude-opus · réflexion", "true"], ["<b>GPT</b> · openai/gpt\\u202e", "false"], ["Fermer", null]]);
+		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), ["3 autre(s) modèle(s) non affiché(s)."]);
+		tagged(p.element("picker"), "button")[1].onclick!();
+		await until(() => p.element("picker").hidden);
+		p.element("level").onclick!();
+		await until(() => !p.element("picker").hidden);
+		assert.deepEqual(choices(), [["désactivée", "false"], ["faible", "false"], ["élevée", "true"], ["Fermer", null]]);
+		tagged(p.element("picker"), "button")[1].onclick!();
+		await until(() => p.element("picker").hidden);
+		// The model is sent back as pi listed it, not as the page spells it.
+		assert.deepEqual(commands(p), [
+			{ thread: "t", command: { type: "get_available_models" } },
+			{ thread: "t", command: { type: "set_model", provider: "openai", modelId: "gpt‮" } },
+			{ thread: "t", command: { type: "get_available_thinking_levels" } },
+			{ thread: "t", command: { type: "set_thinking_level", level: "low" } },
+		]);
+		// Fermer closes a choice; another thread selected closes it too.
+		p.element("model").onclick!();
+		await until(() => !p.element("picker").hidden);
+		tagged(p.element("picker"), "button").at(-1)!.onclick!();
+		await until(() => p.element("picker").hidden);
+		p.element("level").onclick!();
+		await until(() => !p.element("picker").hidden);
+		p.element("threads").children[1].onclick!();
+		await until(() => p.element("picker").hidden);
+		assert.deepEqual(p.element("picker").children, []);
+		assert.equal(commands(p).length, 6);
+		await until(() => p.element("model").disabled === false);
+		p.event({ type: "child_exit", code: 0, signal: null });
+		assert.deepEqual(["permissions", "model", "level", "compact"].map((id) => p.element(id).disabled), [true, true, true, true]);
+		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
+		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name), `set ${name} on ${tag}`);
+	});
+	it("says what a compaction does, that it interrupts a run, sends it with the instructions given or none, and says why pi refused it", async () => {
+		let refusal: string | undefined;
+		const p = await composing(NO_STATE, ({ command }) => (command.type === "compact" && refusal ? { status: 409, body: { error: refusal } } : { status: 200, body: { data: { tokensBefore: 5000, estimatedTokensAfter: 300 } } }));
+		const compact = async (instructions: string) => {
+			p.element("compact").onclick!();
+			await until(() => !p.element("picker").hidden);
+			assert.deepEqual([tagged(p.element("picker"), "h3")[0].textContent, classed(p.element("picker"), "note")[0].textContent], ["Compacter la conversation", COMPACT_NOTE]);
+			tagged(p.element("picker"), "textarea")[0].value = instructions;
+			tagged(p.element("picker"), "button").find((button) => button.textContent === "Compacter")!.onclick!();
+		};
+		await compact("");
+		await until(() => p.element("picker").hidden);
+		await compact("  \n");
+		await until(() => p.element("picker").hidden);
+		await compact("garde les décisions\tprises");
+		await until(() => p.element("picker").hidden);
+		assert.deepEqual(commands(p).map(({ command }) => command), [{ type: "compact" }, { type: "compact" }, { type: "compact", customInstructions: "garde les décisions\tprises" }]);
+		// pi refuses it during a run or while a question waits: the page says why, and the choice stays open.
+		refusal = "Compacter interromprait l’exécution en cours : attendez qu’elle s’achève, ou interrompez-la d’abord.";
+		await compact("");
+		await until(() => p.element("error").textContent === refusal);
+		assert.equal(p.element("picker").hidden, false);
+		tagged(p.element("picker"), "button").find((button) => button.textContent === "Annuler")!.onclick!();
+		await until(() => p.element("picker").hidden);
+		assert.equal(commands(p).length, 4);
+	});
+	it("follows pi's compaction from its records and from a snapshot: under way, done, interrupted, failed, over with the thread's process", async () => {
+		const p = await page();
+		p.snapshot([], [], { ...NO_STATE, compacting: true });
+		const said = () => p.element("compacting").textContent;
+		assert.equal(said(), "Compactage en cours…");
+		p.event({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false });
+		assert.equal(said(), "Conversation compactée.");
+		p.event({ type: "compaction_start", reason: "threshold" });
+		assert.equal(said(), "Compactage en cours…");
+		p.event({ type: "compaction_end", reason: "threshold", aborted: true, willRetry: false });
+		assert.equal(said(), "Compactage interrompu.");
+		p.event({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false, errorMessage: "Compaction failed: \x1b[2Jboom" });
+		assert.equal(said(), "Compactage échoué : Compaction failed: \\x1b[2Jboom");
+		p.event({ type: "compaction_start", reason: "overflow" });
+		p.event({ type: "child_exit", code: 0, signal: null });
+		assert.equal(said(), "");
+	});
+});
+
+describe("the task list and the agents of a thread", () => {
+	it("draws the package's task list pinned above the composer, its height bounded, and puts it away while a question waits", async () => {
+		const p = await page();
+		const html = readFileSync(new URL("../gui/page/index.html", import.meta.url), "utf8");
+		assert.ok(html.indexOf('id="queue"') < html.indexOf('id="todo"') && html.indexOf('id="todo"') < html.indexOf('id="composer"'), "the task list stands above the composer");
+		// Its height is the style's: past it, the list scrolls.
+		const css = readFileSync(new URL("../gui/page/style.css", import.meta.url), "utf8");
+		assert.match(/#todo \{([^}]*)\}/.exec(css)?.[1] ?? "", /max-height: 12em;.*overflow-y: auto;/);
+		const todo = { ...NO_STATE, widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "▶ lire‮"] }] };
+		const shown = () => [p.element("todo").hidden, tagged(p.element("todo"), "pre").map((pre) => pre.textContent)];
+		p.snapshot([], [], todo);
+		assert.deepEqual(shown(), [false, ["☐ écrire\n▶ lire\\u202e"]]);
+		for (const method of ["confirm", "select", "input", "editor"]) {
+			p.event({ type: "dialogs", dialogs: [{ id: method, method, title: "Autoriser ?", options: ["Oui"] }] });
+			assert.deepEqual(shown(), [true, []], method);
+			// A change while the question waits is drawn once it is answered.
+			p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo", widgetLines: [`☑ ${method}`] });
+			assert.deepEqual(shown(), [true, []], method);
+			p.event({ type: "dialogs", dialogs: [] });
+			assert.deepEqual(shown(), [false, [`☑ ${method}`]], method);
+		}
+		// A snapshot whose question waits draws the list put away.
+		p.snapshot([{ id: "q", method: "confirm", title: "Autoriser ?" }], [], todo);
+		assert.deepEqual(shown(), [true, []]);
+		p.snapshot([], [], NO_STATE);
+		assert.deepEqual(shown(), [true, []]);
+	});
+	it("draws a row for each agent an agent call started, from its updates, its result and the thread's state, MAX_AGENT_ROWS at most, and none for another tool", async () => {
+		const p = await page();
+		p.snapshot();
+		const run = (name: string, fields: Record<string, unknown> = {}) => ({ name, agent: "explore", task: "regarde", status: "running", background: false, output: "", activity: ["read a.txt", "bash ls ‮"], usage: {}, notes: [], ...fields });
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "a", name: "agent", arguments: { agent: "explore", task: "regarde" } }, { type: "toolCall", id: "b", name: "bash", arguments: { command: "ls" } }] } });
+		const [agentCard, bashCard] = classed(p.element("messages"), "card");
+		const rows = (card: ElementDouble) => classed(card, "agent").map((line) => line.children.map((child) => child.textContent));
+		p.event({ type: "tool_execution_update", toolCallId: "a", toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "0/2 agents done" }], details: { runs: [run("looker"), run("<b>reviewer</b>", { agent: "review", status: "failed", error: "\x1b[2Jéchec" })] } } });
+		p.event({ type: "tool_execution_update", toolCallId: "b", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "x" }], details: { runs: [run("faux")] } } });
+		await settled();
+		assert.deepEqual(rows(agentCard), [["looker", " (explore)", " · En cours", "→ bash ls \\u202e"], ["<b>reviewer</b>", " (review)", " · Échec", "\\x1b[2Jéchec"]]);
+		assert.deepEqual(rows(bashCard), []);
+		// The rows stand under the card's fold, and its name in the order of its text.
+		assert.equal(agentCard.children[1].className, "agents");
+		assert.deepEqual(classed(agentCard, "name").map((name) => name.className), ["literal name", "literal name"]);
+		// The result says how each ended; an agent left in the background says that its report comes later.
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "a", toolName: "agent", content: [{ type: "text", text: "fini" }], details: { runs: [run("looker", { status: "completed" }), run("veilleur", { status: "running", background: true })] }, isError: false } });
+		assert.deepEqual(rows(agentCard), [["looker", " (explore)", " · Terminé"], ["veilleur", " (explore)", " · En cours · en arrière-plan : son rapport arrivera comme un message", "→ bash ls \\u202e"]]);
+		// A result without rows (a call refused) leaves those of its updates.
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "a", toolName: "agent", content: [{ type: "text", text: "Refusé" }], isError: true } });
+		assert.equal(rows(agentCard).length, 2);
+		// At several counts, MAX_AGENT_ROWS rows and how many are not shown.
+		for (const count of [MAX_AGENT_ROWS, MAX_AGENT_ROWS + 1, 5 * MAX_AGENT_ROWS]) {
+			const q = await page();
+			q.snapshot([], [], { ...NO_STATE, running: true, calls: [{ id: "c", name: "agent", state: "running", tail: "…", agents: { rows: Array.from({ length: count }, (_, index) => run(`a${index}`)), hidden: 2 } }] });
+			const [card] = classed(q.element("messages"), "card");
+			assert.equal(classed(card, "agent").length, MAX_AGENT_ROWS, String(count));
+			assert.deepEqual(classed(card, "note").map((note) => note.textContent).filter((text) => text.includes("agent")), [`${count + 2 - MAX_AGENT_ROWS} autre(s) agent(s) non affiché(s).`], String(count));
+		}
+	});
+	it("draws a background agent's report and a message of the team as the messages they are, and a message of another kind as a notice", async () => {
+		const p = await page();
+		p.snapshot([], [
+			{ type: "message_end", message: { role: "custom", customType: "sepia-agent-result", content: "Background agent \"veilleur\" (explore) finished a turn.\n\n<result>\nvu\n</result>", display: true, details: { name: "veilleur", status: "completed" } } },
+			{ type: "message_end", message: { role: "custom", customType: "sepia-team-message", content: "Message from agent \"veilleur\":\n\nbonjour", display: true } },
+			{ type: "message_end", message: { role: "custom", customType: "constructor", content: "x", display: true } },
+			{ type: "message_end", message: { role: "custom", customType: "autre", content: "y", display: true } },
+		]);
+		assert.deepEqual(p.element("messages").children.map((article) => [tagged(article, "strong")[0].textContent, tagged(article, "pre").map((pre) => pre.textContent)]), [
+			["Rapport d’un agent en arrière-plan", ["Background agent \"veilleur\" (explore) finished a turn.\n\n<result>\nvu\n</result>"]],
+			["Message d’un agent", ["Message from agent \"veilleur\":\n\nbonjour"]],
+			["Information", ["x"]],
+			["Information", ["y"]],
+		]);
 	});
 });

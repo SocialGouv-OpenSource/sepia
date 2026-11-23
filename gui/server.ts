@@ -37,6 +37,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/images.js", { file: new URL("./page/images.js", import.meta.url), type: SCRIPT }],
 	["/markdown.js", { file: new URL("./page/markdown.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
+	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
 	["/text.js", { file: new URL("./page/text.js", import.meta.url), type: SCRIPT }],
@@ -62,6 +63,9 @@ interface Thread {
 	preview: AssistantPreview;
 	previewTimer?: ReturnType<typeof setTimeout>;
 	clients: Set<ServerResponse>;
+	/** The asking of pi's state under way, and whether another was asked for meanwhile. */
+	refreshing?: Promise<void>;
+	again?: boolean;
 }
 
 function clearPreview(thread: Thread): void {
@@ -106,8 +110,8 @@ const HELD = new Set(["setStatus", "setWidget"]);
 /**
  * The records of a child the page is sent, and no other: what it draws, and the steps of a run
  * and of its tool calls. A message's start and its updates reach it as the server's own
- * preview; `agent_end`, `turn_end` and `entry_appended`, which repeat every message, are the
- * server's alone.
+ * preview, and what pi answers of its session as the server's own `session_state` (refresh);
+ * `agent_end`, `turn_end` and `entry_appended`, which repeat every message, are the server's alone.
  */
 const FORWARDED = new Set([
 	"message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end", "extension_ui_request", "queue_update",
@@ -140,6 +144,28 @@ function snapshotOf(thread: Thread): RecordData {
 	snapshot.events = thread.events.slice(first).map((kept) => kept.record);
 	snapshot.truncated = thread.truncated || first > 0;
 	return snapshot;
+}
+
+/**
+ * Asks pi again for its state and for the stats of its session, held in the thread's state and
+ * sent to its pages (`session_state`): pi says no change of its model over RPC. One asking at a
+ * time; one asked for meanwhile follows it once. What pi does not answer is said on the server's
+ * console, unless the thread is ending, and the state keeps what it held of that part.
+ */
+function refresh(thread: Thread): void {
+	if (thread.refreshing) { thread.again = true; return; }
+	thread.refreshing = (async () => {
+		do {
+			thread.again = false;
+			if (thread.child.closing) return;
+			const [state, stats] = await Promise.allSettled([thread.child.command({ type: "get_state" }), thread.child.command({ type: "get_session_stats" })]);
+			if (thread.child.closing) return;
+			thread.state.takeSession(state.status === "fulfilled" ? state.value : undefined, stats.status === "fulfilled" ? stats.value : undefined);
+			for (const answer of [state, stats]) if (answer.status === "rejected") console.error(`[${thread.name}] Pi n’a pas redit l’état de sa session : ${answer.reason instanceof Error ? answer.reason.message : String(answer.reason)}`);
+			const record = { type: "session_state", session: thread.state.snapshot().session };
+			for (const client of thread.clients) stream(client, record);
+		} while (thread.again);
+	})().finally(() => { thread.refreshing = undefined; });
 }
 
 function stream(response: ServerResponse, record: RecordData): void {
@@ -219,8 +245,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (threads.size + starting.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
 				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>() } as unknown as Thread;
 				// A child's error output is the server's own: its console, under the name of the thread.
-				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, running: () => thread.state.runs(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
+					// A run that settled or a compaction that ended changed the context, the tokens, the cost.
+					if (record.type === "agent_settled" || record.type === "compaction_end") refresh(thread);
 					// A record passed over that the page would not have kept is said on the console alone.
 					const passedOver = record.type === "record_skipped";
 					if (record.type === "message_start") {
@@ -265,11 +293,17 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
 				stream(response, snapshotOf(thread));
+				refresh(thread);
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); thread.clients.delete(response); });
 				return;
 			}
-			if (route === "/api/command") { json(response, 200, { data: await thread.child.command(data.command) }); return; }
+			if (route === "/api/command") {
+				const answer = await thread.child.command(data.command);
+				// pi says no change of its model or of its thinking level over RPC: the state asks again.
+				if (object(data.command) && (data.command.type === "set_model" || data.command.type === "set_thinking_level")) refresh(thread);
+				json(response, 200, { data: answer }); return;
+			}
 			if (route === "/api/answer") { thread.child.dialogs.answer(data.response); json(response, 200, {}); return; }
 			if (route === "/api/end") {
 				await thread.child.stop();

@@ -8,7 +8,7 @@ import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
 import { withoutColours } from "./page/text.js";
-import { forwardedCommand, GuiError, object } from "./protocol.ts";
+import { answerOf, forwardedCommand, GuiError, object } from "./protocol.ts";
 
 /** The host supplies this once, never through an HTTP request. No executable lookup uses PATH. */
 export type Launch = (args: readonly string[]) => { program: string; args: string[] };
@@ -18,6 +18,14 @@ export type Launch = (args: readonly string[]) => { program: string; args: strin
  */
 export const THREAD_ARGS = ["--mode", "rpc", "--no-session", "--no-mcp"] as const;
 const MAX_LOG_LINE = 4096;
+/**
+ * The milliseconds pi has to answer a command of these types, in place of the request limit:
+ * a compaction asks the model for a summary before pi answers it.
+ */
+export const LONGER_LIMITS: Readonly<Record<string, number>> = Object.freeze({ compact: 10 * 60_000 });
+/** Why a compaction is refused: pi interrupts a run before it compacts, and a question waits on that run. */
+export const COMPACT_DURING_A_RUN = "Compacter interromprait l’exécution en cours : attendez qu’elle s’achève, ou interrompez-la d’abord.";
+export const COMPACT_DURING_A_QUESTION = "Une question attend votre réponse : compacter interromprait ce qui l’a posée. Répondez-y d’abord.";
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
@@ -29,17 +37,25 @@ export class ThreadChild {
 	private emit: (record: RecordData) => void;
 	private log?: (line: string) => void;
 	private requestMs: number;
+	private limits: Readonly<Record<string, number>>;
+	private running: () => boolean;
 	readonly dialogs: DialogQueue;
 	permissionCommand = "permissions";
 	exited = false;
 	exitCode: number | null = null;
 	exitSignal: NodeJS.Signals | null = null;
 
-	/** `log` is given the child's error output, a line at a time; without it the output is drained. */
-	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number }) {
+	/**
+	 * `log` is given the child's error output, a line at a time; without it the output is drained.
+	 * `running` says whether a run goes, as the thread's state follows it. `limits` replaces the
+	 * longer limits of some commands (LONGER_LIMITS).
+	 */
+	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean }) {
 		this.emit = options.emit;
 		this.log = options.log;
 		this.requestMs = options.requestMs ?? 60_000;
+		this.limits = options.limits ?? LONGER_LIMITS;
+		this.running = options.running ?? (() => false);
 		const invocation = options.launch(THREAD_ARGS);
 		if (!isAbsolute(invocation.program)) throw new GuiError(500, "Le lanceur doit être un chemin absolu.");
 		this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
@@ -134,7 +150,8 @@ export class ThreadChild {
 		this.emit({ type: "record_skipped", recordType: kind, length, ...(refused ? { refused: true } : {}) });
 	}
 
-	private request(command: RecordData): Promise<unknown> {
+	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be. */
+	private request(command: RecordData, limit = this.requestMs): Promise<unknown> {
 		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "Ce fil est terminé."));
 		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "Trop de commandes en attente."));
 		const id = `gui-${++this.sequence}`;
@@ -143,7 +160,7 @@ export class ThreadChild {
 				const waiter = this.pending.get(id);
 				if (!waiter) return;
 				// Choosing a mode can keep prompt() pending while the person reads its dialog.
-				if (this.ready && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, this.requestMs); return; }
+				if (this.ready && this.dialogs.replay().length) { waiter.timer = setTimeout(expire, limit); return; }
 				this.pending.delete(id);
 				// Before its proof a silent child proved nothing, and goes. After it, pi may be at
 				// work before it answers (it compacts the conversation before a prompt runs): the
@@ -152,7 +169,7 @@ export class ThreadChild {
 				reject(new GuiError(504, "Pi ne répond plus ; le fil est arrêté."));
 				void this.stop();
 			};
-			this.pending.set(id, { resolve, reject, timer: setTimeout(expire, this.requestMs) }); this.write({ ...command, id });
+			this.pending.set(id, { resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
 		});
 	}
 
@@ -180,12 +197,23 @@ export class ThreadChild {
 		} catch (error) { await this.stop(); throw error; }
 	}
 
+	/**
+	 * A command of a page, rebuilt, sent once the thread is proven, and answered with what a page
+	 * is given of pi's answer (answerOf). A compaction is refused during a run and while a
+	 * question waits: pi interrupts the run before it compacts.
+	 */
 	async command(value: unknown): Promise<unknown> {
 		const command = forwardedCommand(value, this.permissionCommand);
 		if (!this.ready) throw new GuiError(409, "Les permissions de ce fil ne sont pas vérifiées.");
+		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
+		if (command.type === "compact" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);
 		if (command.type === "abort") this.dialogs.cancelAll();
-		return this.request(command);
+		const type = String(command.type);
+		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.requestMs));
 	}
+
+	/** Whether the thread is ending or has ended: no command of it is answered from now on. */
+	get closing(): boolean { return this.exited || this.stopping !== undefined; }
 
 	/** End stdin, then terminate, then kill; the thread ends when the child's output is over (`whenOutputEnds`). */
 	stop(): Promise<void> {

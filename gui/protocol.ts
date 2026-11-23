@@ -20,6 +20,13 @@ export const COMMANDS = {
 	abort: "Prompting: interrupts the current agent run; no shell is started.",
 	get_messages: "Messages: reads the conversation for initial display and reconnection.",
 	get_commands: "Commands: reads registered commands, including their source paths for the trust proof.",
+	get_state: "State: reads the model, the thinking level and whether a run or a compaction goes; the server reads it for the thread's state.",
+	get_available_models: "Model: lists the models pi holds credentials for, for the picker.",
+	set_model: "Model: switches to a model of that list by its provider and id; pi refuses one it does not hold.",
+	get_available_thinking_levels: "Thinking: lists the levels the current model takes.",
+	set_thinking_level: "Thinking: sets one of pi's levels, which pi clamps to what the model takes.",
+	get_session_stats: "Session: tokens, cost and the context used; the server reads it for the thread's state.",
+	compact: "Compaction: summarises the conversation, with optional instructions for the summary. pi aborts a run first: the thread refuses it during one or while a question waits (child.ts).",
 } as const;
 
 /** The fields of each command a page may send, `type` included. */
@@ -28,7 +35,22 @@ const FIELDS: Readonly<Record<keyof typeof COMMANDS, readonly string[]>> = {
 	abort: ["type"],
 	get_messages: ["type"],
 	get_commands: ["type"],
+	get_state: ["type"],
+	get_available_models: ["type"],
+	set_model: ["type", "provider", "modelId"],
+	get_available_thinking_levels: ["type"],
+	set_thinking_level: ["type", "level"],
+	get_session_stats: ["type"],
+	compact: ["type", "customInstructions"],
 };
+/** pi's thinking levels (`ThinkingLevel` of pi-agent-core), in their order. */
+export const THINKING_LEVELS: readonly string[] = Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+/** The characters of a provider's name, of a model's id or of its name the page names or is given. */
+export const MAX_MODEL_NAME = 256;
+/** The models of pi's list the page is given at most: the others are counted. */
+export const MAX_MODELS = 1000;
+/** The characters of the instructions a compaction is given at most. */
+export const MAX_INSTRUCTIONS = 2000;
 /** How pi takes a message that comes during a run: delivered after the current turn, or once the run would end. */
 export const STREAMING = new Set(["steer", "followUp"]);
 /** The types of an image a page sends, each with the bytes its file starts with. */
@@ -64,6 +86,9 @@ function imagesOf(value: unknown): { type: "image"; data: string; mimeType: stri
 	});
 }
 
+/** A provider's name or a model's id as a page names it: a text of 1 to MAX_MODEL_NAME characters. */
+const modelName = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= MAX_MODEL_NAME;
+
 /** Rebuild each command from its fields: a page cannot supply an RPC id or extra options. */
 export function forwardedCommand(value: unknown, permissionCommand = "permissions"): Record<string, unknown> {
 	if (!object(value) || typeof value.type !== "string") throw new GuiError(400, "Commande invalide.");
@@ -82,9 +107,76 @@ export function forwardedCommand(value: unknown, permissionCommand = "permission
 		}
 		if (Object.hasOwn(value, "images")) command.images = imagesOf(value.images);
 	}
+	if (value.type === "set_model") {
+		if (!modelName(value.provider)) throw new GuiError(400, "Fournisseur invalide.");
+		if (!modelName(value.modelId)) throw new GuiError(400, "Modèle invalide.");
+		command.provider = value.provider;
+		command.modelId = value.modelId;
+	}
+	if (value.type === "set_thinking_level") {
+		if (typeof value.level !== "string" || !THINKING_LEVELS.includes(value.level)) throw new GuiError(400, "Niveau de réflexion inconnu.");
+		command.level = value.level;
+	}
+	// The instructions of a compaction are text for the summary: pi appends them to the prompt
+	// that asks the model for it ("Additional focus: …", compaction.ts), and no command is read
+	// in them. They carry no `message`, and the slash check below does not apply to them.
+	if (value.type === "compact" && Object.hasOwn(value, "customInstructions")) {
+		if (typeof value.customInstructions !== "string" || !value.customInstructions.trim() || value.customInstructions.length > MAX_INSTRUCTIONS) throw new GuiError(400, `Consignes de compactage invalides : un texte de ${MAX_INSTRUCTIONS} caractères au plus.`);
+		command.customInstructions = value.customInstructions;
+	}
 	// Extension commands execute before model hooks, during a run as well. Only this package's
 	// picker is exposed, without arguments: /mode acceptEdits would otherwise change the mode
 	// without a question. Every command that carries a message is held to it.
-	if (Object.hasOwn(command, "message") && String(command.message).trimStart().startsWith("/") && command.message !== `/${permissionCommand}`) throw new GuiError(403, "Utilisez le bouton Permissions pour choisir le mode.");
+	if (Object.hasOwn(command, "message") && String(command.message).trimStart().startsWith("/") && command.message !== `/${permissionCommand}`) throw new GuiError(403, "Utilisez le bouton « Mode », sous la zone de saisie, pour choisir le mode.");
 	return command;
+}
+
+export type ModelSeen = { provider: string; id: string; name: string; reasoning: boolean };
+/** A count pi gives, or null when it gives none: a finite number that is not negative. */
+const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+/** A thinking level pi gives, or null when it is none of pi's. */
+const levelOf = (value: unknown): string | null => (typeof value === "string" && THINKING_LEVELS.includes(value) ? value : null);
+
+/**
+ * A model as a page is given it: its provider, id and name, and whether it reasons. Nothing
+ * else of what pi holds of a model reaches a page: its address and its headers, which may carry
+ * a key, stay on the server. A model whose provider or id is no text a page could name back is
+ * none.
+ */
+export function modelOf(value: unknown): ModelSeen | null {
+	if (!object(value) || !modelName(value.provider) || !modelName(value.id)) return null;
+	return { provider: value.provider, id: value.id, name: typeof value.name === "string" && value.name.length > 0 && value.name.length <= MAX_MODEL_NAME ? value.name : value.id, reasoning: value.reasoning === true };
+}
+
+/**
+ * What a page, and the thread's state, are given of pi's answer to a command: for the commands
+ * of the model, of the thinking level, of the session and of a compaction, the fields they draw,
+ * each of its type, and nothing else; for the others, the answer as pi gives it.
+ */
+export function answerOf(type: unknown, data: unknown): unknown {
+	const given = object(data) ? data : {};
+	switch (type) {
+		case "get_available_models": {
+			const listed = Array.isArray(given.models) ? given.models : [];
+			const models = listed.slice(0, MAX_MODELS).map(modelOf).filter((model) => model !== null);
+			return { models, hidden: listed.length - models.length };
+		}
+		case "set_model":
+			return modelOf(data);
+		case "get_state":
+			return { model: modelOf(given.model), thinkingLevel: levelOf(given.thinkingLevel), isStreaming: given.isStreaming === true, isCompacting: given.isCompacting === true, messageCount: count(given.messageCount), pendingMessageCount: count(given.pendingMessageCount) };
+		case "get_available_thinking_levels":
+			return { levels: (Array.isArray(given.levels) ? given.levels : []).filter((level, index, levels) => levelOf(level) !== null && levels.indexOf(level) === index) };
+		case "get_session_stats": {
+			const tokens = object(given.tokens) ? given.tokens : {};
+			const usage = object(given.contextUsage) && count(given.contextUsage.contextWindow) !== null ? { tokens: count(given.contextUsage.tokens), contextWindow: count(given.contextUsage.contextWindow), percent: count(given.contextUsage.percent) } : null;
+			return { tokens: { input: count(tokens.input), output: count(tokens.output), cacheRead: count(tokens.cacheRead), cacheWrite: count(tokens.cacheWrite), total: count(tokens.total) }, cost: count(given.cost), contextUsage: usage };
+		}
+		case "compact":
+			return { tokensBefore: count(given.tokensBefore), estimatedTokensAfter: count(given.estimatedTokensAfter) };
+		case "set_thinking_level":
+			return undefined;
+		default:
+			return data;
+	}
 }

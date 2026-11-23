@@ -1,5 +1,8 @@
 // The conversation of the selected thread: its messages, the answer being written, and the
-// statuses and widgets its extensions set.
+// statuses and widgets its extensions set. Of these, the package's mode is drawn in the row under
+// the composer (settings.js), and its task list in a panel of its own above the composer, put
+// away while a question waits as the extension puts it away on a terminal; the others are drawn
+// together.
 //
 // An answer's text is Markdown, drawn by prose.js; a reasoning is folded; a tool call is a card
 // (cards.js). What the user wrote, a tool's result, a notice and every question stay text: no
@@ -7,12 +10,19 @@
 import { grouped, headOf, MESSAGE_LIMIT } from "/bounds.js";
 import { callCard, forgetCards, resulted } from "/cards.js";
 import { copyButton } from "/controls.js";
+import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { fold, forgetFolds } from "/fold.js";
 import { drawMarkdown } from "/prose.js";
+import { modeIs } from "/settings.js";
 import { messageBlocks, withoutColours } from "/text.js";
 
 const LABELS = { user: "Vous", assistant: "Assistant", toolResult: "Résultat de l’outil", custom: "Information" };
+/** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
+const CUSTOM = Object.freeze({ "sepia-agent-result": "Rapport d’un agent en arrière-plan", "sepia-team-message": "Message d’un agent" });
+/** The package's mode, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
+const MODE = "setStatus:sepia-mode";
+const TODO = "setWidget:sepia-todo";
 /** Each kind of pi's queue, by when pi delivers its messages. */
 const QUEUED = { steering: "Après le tour en cours", followUp: "À la fin de l’exécution" };
 /** What the page says of pi's queue, which it shows and never changes. */
@@ -25,7 +35,8 @@ export function drawMessage(message, target = $("messages")) {
 	if (message?.role === "toolResult") { resulted(message); return; }
 	const article = make("article");
 	const head = make("div", { class: "head" });
-	head.append(make("strong", {}, LABELS[message?.role] ?? "Message"));
+	const custom = message?.role === "custom" && typeof message.customType === "string" && Object.hasOwn(CUSTOM, message.customType);
+	head.append(make("strong", {}, custom ? CUSTOM[message.customType] : LABELS[message?.role] ?? "Message"));
 	article.append(head);
 	let room = MESSAGE_LIMIT;
 	let cut = false;
@@ -65,7 +76,25 @@ export function drawSkipped(record) {
 	drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
 }
 
-function drawStatuses() { $("status").replaceChildren(...[...statuses.values()].map((text) => make("pre", {}, text))); }
+/** The statuses and widgets of the thread, each in its place. */
+function drawStatuses() {
+	$("status").replaceChildren(...[...statuses].filter(([id]) => id !== MODE && id !== TODO).map(([, text]) => make("pre", {}, text)));
+	modeIs(statuses.get(MODE));
+	drawTodo();
+}
+
+/**
+ * The package's task list, pinned above the composer, its height bounded by the page's style (it
+ * scrolls), as the thread's state holds it (256 lines at most). It is put away while a question
+ * of the thread waits, as the extension puts it away on a terminal, and comes back after it.
+ */
+export function drawTodo() {
+	const section = $("todo");
+	const text = statuses.get(TODO);
+	section.replaceChildren();
+	set(section, "hidden", text === undefined || hasQuestion());
+	if (text !== undefined && !hasQuestion()) section.append(make("h3", {}, "Tâches de l’agent"), make("pre", {}, text));
+}
 
 /** A status or a widget a record sets, without its colours, or takes away. */
 export function takeStatus(record) {
@@ -107,6 +136,6 @@ export function drawQueue(queue) {
 
 /** A conversation drawn from nothing. */
 export function clearTranscript() {
-	$("messages").replaceChildren(); $("active").replaceChildren(); $("status").replaceChildren(); statuses.clear();
+	$("messages").replaceChildren(); $("active").replaceChildren(); statuses.clear(); drawStatuses();
 	forgetCards(); forgetFolds();
 }

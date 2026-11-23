@@ -3,18 +3,18 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { ThreadChild } from "../gui/child.ts";
+import { COMPACT_DURING_A_QUESTION, COMPACT_DURING_A_RUN, LONGER_LIMITS, ThreadChild } from "../gui/child.ts";
 import { type RecordData } from "../gui/dialogs.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
-/** `prelude` runs when the child starts; `logged` is what the child hands the server's console. */
-function child(code: string, requestMs = 2000, prelude = "") {
+/** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes. */
+function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean) {
 	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-child-"));
 	const seen = path.join(place, "seen.jsonl");
 	const records: RecordData[] = [];
 	const logged: string[] = [];
 	const script = `import { appendFileSync } from 'node:fs'; import { createInterface } from 'node:readline';\nconst send = (record) => process.stdout.write(JSON.stringify(record)+'\\n');\n${prelude}\ncreateInterface({input:process.stdin}).on('line', line => { const request = JSON.parse(line); appendFileSync(${JSON.stringify(seen)}, line+'\\n'); ${code} });`;
-	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs });
+	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs, running });
 	return { child: process, records, logged, read: () => readFileSync(seen, "utf8").trim().split("\n").map((line) => JSON.parse(line) as RecordData) };
 }
 /** The longest record of pi's a thread reads: four mebibytes of characters. */
@@ -149,5 +149,43 @@ describe("GUI child lifecycle", () => {
 		} finally { await run.child.stop(); }
 		assert.ok(run.read().some((record) => record.type === "extension_ui_response" && record.cancelled === true));
 		assert.deepEqual(run.child.dialogs.replay(), []);
+	});
+	it("refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", async () => {
+		let running = false;
+		// pi asks a question at a prompt, and answers a compaction and a reading of the conversation 900 ms after it is asked.
+		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='prompt') { send({type:'extension_ui_request',id:'q',method:'confirm',title:'Continuer ?',message:'?'}); send({type:'response',id:request.id,success:true}); } else if(request.type==='compact'||request.type==='get_messages') { setTimeout(() => send({type:'response',id:request.id,success:true,data:{summary:'résumé',firstKeptEntryId:'e',tokensBefore:5000,estimatedTokensAfter:300,messages:[]}}), 900); }`, 300, "", () => running);
+		const refused = (why: string) => (error: Error & { status?: number }) => { assert.equal(error.status, 409); assert.equal(error.message, why); return true; };
+		try {
+			await run.child.trust(REPO_ROOT);
+			running = true;
+			await assert.rejects(run.child.command({ type: "compact" }), refused(COMPACT_DURING_A_RUN));
+			running = false;
+			await run.child.command({ type: "prompt", message: "go" });
+			for (const deadline = Date.now() + 5000; run.child.dialogs.replay().length === 0;) { if (Date.now() > deadline) assert.fail("no question"); await new Promise((resolve) => setTimeout(resolve, 10)); }
+			await assert.rejects(run.child.command({ type: "compact", customInstructions: "garde tout" }), refused(COMPACT_DURING_A_QUESTION));
+			// Neither refused compaction reached pi, and the question still waits.
+			assert.deepEqual(run.read().map((record) => record.type), ["get_commands", "prompt"]);
+			assert.equal(run.child.dialogs.replay().length, 1);
+			run.child.dialogs.answer({ type: "extension_ui_response", id: "q", confirmed: true });
+			// Out of a run and of a question, a compaction is sent and waited for past the 300 ms of any other command.
+			assert.ok(LONGER_LIMITS.compact >= 10 * 60_000, String(LONGER_LIMITS.compact));
+			assert.deepEqual(await run.child.command({ type: "compact", customInstructions: "garde tout" }), { tokensBefore: 5000, estimatedTokensAfter: 300 });
+			await assert.rejects(run.child.command({ type: "get_messages" }), (error: Error & { status?: number }) => { assert.equal(error.status, 504); return true; });
+			assert.deepEqual(run.read().filter((record) => record.type === "compact").map(({ type, customInstructions }) => ({ type, customInstructions })), [{ type: "compact", customInstructions: "garde tout" }]);
+		} finally { await run.child.stop(); }
+	});
+	it("gives a page, of pi's answer about its models, the fields it draws: no address or header of a model, which may carry a key", async () => {
+		const model = (id: string) => ({ id, name: id.toUpperCase(), provider: "gateway", api: "openai-completions", baseUrl: "https://gateway.example/v1", headers: { Authorization: "Bearer SECRET" }, reasoning: true, contextWindow: 1000, maxTokens: 10, cost: { input: 1 } });
+		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='get_available_models') { send({type:'response',id:request.id,success:true,data:{models:${JSON.stringify([model("a"), model("b")])}}}); } else if(request.type==='set_model'||request.type==='get_state') { const m = ${JSON.stringify(model("b"))}; send({type:'response',id:request.id,success:true,data: request.type==='set_model' ? m : {model:m,thinkingLevel:'high',sessionFile:'/x'}}); }`);
+		try {
+			await run.child.trust(REPO_ROOT);
+			const answers = [await run.child.command({ type: "get_available_models" }), await run.child.command({ type: "set_model", provider: "gateway", modelId: "b" }), await run.child.command({ type: "get_state" })];
+			assert.deepEqual(answers, [
+				{ models: [{ provider: "gateway", id: "a", name: "A", reasoning: true }, { provider: "gateway", id: "b", name: "B", reasoning: true }], hidden: 0 },
+				{ provider: "gateway", id: "b", name: "B", reasoning: true },
+				{ model: { provider: "gateway", id: "b", name: "B", reasoning: true }, thinkingLevel: "high", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null },
+			]);
+			assert.doesNotMatch(JSON.stringify(answers), /SECRET|gateway\.example|sessionFile/);
+		} finally { await run.child.stop(); }
 	});
 });

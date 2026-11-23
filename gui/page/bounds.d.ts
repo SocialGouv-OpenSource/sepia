@@ -10,3 +10,8 @@ export function outputOf(value: unknown): string;
 export function grouped(count: number): string;
 export function otherBlock(block: unknown): string;
 export function queueOf(value: unknown): { steering: string[]; followUp: string[]; hidden: number };
+export const MAX_AGENT_ROWS: number;
+export const AGENT_NAME: number;
+export const AGENT_TEXT: number;
+export type AgentRow = { name: string; agent: string; status: string; background: boolean; activity: string; error: string };
+export function agentRowsOf(value: unknown): { rows: AgentRow[]; hidden: number };

@@ -1,6 +1,7 @@
 // What the page shows of a long text: the head of a message, the tail of a tool's running
-// output, the messages waiting in pi's queue, and the bounds of the images a message carries.
-// The server holds the same tail and the same queue for a page that joins later, and checks
+// output, the messages waiting in pi's queue, the rows of the agents a call started, and the
+// bounds of the images a message carries.
+// The server holds the same tail, queue and rows for a page that joins later, and checks
 // the same images (thread-state.ts and protocol.ts import this file), so that both cut at the
 // same place.
 
@@ -100,6 +101,42 @@ export function queueOf(value) {
 		steering: steering.slice(0, QUEUE_TEXTS).map(queued),
 		followUp: followUp.slice(0, QUEUE_TEXTS).map(queued),
 		hidden: before + Math.max(0, steering.length - QUEUE_TEXTS) + Math.max(0, followUp.length - QUEUE_TEXTS),
+	};
+}
+
+/** The agents of one `agent` call a card shows at most, and the characters of each text of their row. */
+export const MAX_AGENT_ROWS = 16;
+export const AGENT_NAME = 128;
+export const AGENT_TEXT = 512;
+/** The states of an agent's run, as the agent tool says them. */
+const AGENT_STATES = new Set(["running", "completed", "failed", "aborted"]);
+
+/** A text of an agent's row, cut to `limit` characters and marked, or nothing when it is none. */
+function agentText(value, limit) {
+	if (typeof value !== "string") return "";
+	const { text, cut } = headOf(value, limit);
+	return cut ? `${text}…` : text;
+}
+
+/**
+ * The rows of the agents an `agent` call started, as its updates and its result say them
+ * (`details.runs` of the agent tool): the first MAX_AGENT_ROWS, each its name, its kind, the
+ * state of its run, whether it runs in the background, what it did last and its error, each text
+ * cut; and how many runs are not shown. `value` is the tool's details, or rows this function made.
+ */
+export function agentRowsOf(value) {
+	const runs = Array.isArray(value?.runs) ? value.runs : Array.isArray(value?.rows) ? value.rows : [];
+	const notShown = Number.isSafeInteger(value?.hidden) && value.hidden > 0 ? value.hidden : 0;
+	return {
+		rows: runs.slice(0, MAX_AGENT_ROWS).map((run) => ({
+			name: agentText(run?.name, AGENT_NAME),
+			agent: agentText(run?.agent, AGENT_NAME),
+			status: AGENT_STATES.has(run?.status) ? run.status : "unknown",
+			background: run?.background === true,
+			activity: agentText(Array.isArray(run?.activity) ? run.activity.at(-1) : run?.activity, AGENT_TEXT),
+			error: agentText(run?.error, AGENT_TEXT),
+		})),
+		hidden: notShown + Math.max(0, runs.length - MAX_AGENT_ROWS),
 	};
 }
 

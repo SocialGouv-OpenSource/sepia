@@ -1,0 +1,153 @@
+// The row under the composer: the selected thread's permission mode, its model and thinking
+// level, the context it uses, the tokens and the cost pi counted, and the compaction of its
+// conversation.
+//
+// The mode is the package's own status, and a click on it opens the package's question (askMode
+// of threads.js): no command of the page sets it. The model and the thinking level are what pi
+// last said of its session, as the thread's state holds it: pi says no change of them over RPC,
+// so the server asks it again after a change, at the end of a run and of a compaction, and when a
+// page opens the thread (`session_state`). A click lists what pi offers, and a choice is sent as
+// pi takes it: a model by its provider and id, a level by its name. Compact asks pi to summarise
+// the conversation, with instructions of the user's if any; pi interrupts a run before it
+// compacts, which the page says, and the server refuses it during a run or while a question
+// waits, saying why.
+import { api } from "/api.js";
+import { grouped } from "/bounds.js";
+import { button } from "/controls.js";
+import { $, make, set } from "/dom.js";
+import { putText } from "/text.js";
+
+/** What the page calls each of pi's thinking levels. */
+export const LEVELS = Object.freeze({ off: "désactivée", minimal: "minimale", low: "faible", medium: "moyenne", high: "élevée", xhigh: "très élevée", max: "maximale" });
+/** What the compaction panel says before the user compacts. */
+export const COMPACT_NOTE = "Pi résume la conversation pour libérer du contexte : le modèle ne voit plus, à la place des messages anciens, que ce résumé. Compacter interrompt l’exécution en cours ; c’est pourquoi le compactage est refusé pendant une exécution, ou quand une question attend.";
+/** What the row says of the context when pi gives no measure of it, as right after a compaction. */
+export const UNKNOWN_CONTEXT = "Contexte : inconnu";
+
+/** The thread the row is of, and the model and the level pi last said it has. */
+let thread;
+let model;
+let level;
+
+const isCount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+const isModel = (value) => typeof value?.provider === "string" && typeof value?.id === "string";
+const levelName = (name) => (typeof name === "string" && Object.hasOwn(LEVELS, name) ? LEVELS[name] : undefined);
+
+/** The row is of `id` from now on: what it said of another thread goes, and so does an open choice. */
+export function settingsFor(id) {
+	thread = id;
+	closePicker();
+	modeIs(undefined);
+	sessionIs(undefined);
+	compactingIs(false);
+}
+
+/** The mode the package's status says, without its colours, or none. */
+export function modeIs(text) { putText($("permissions"), `Mode : ${typeof text === "string" && text.trim() ? text : "inconnu"}`); }
+
+/** The context gauge: the share of the model's window the conversation takes, or unknown. */
+function gaugeOf(usage) {
+	if (!isCount(usage?.percent)) return UNKNOWN_CONTEXT;
+	const share = `Contexte : ${Math.round(usage.percent)} %`;
+	return isCount(usage.tokens) && isCount(usage.contextWindow) ? `${share} (${grouped(Math.round(usage.tokens))} / ${grouped(Math.round(usage.contextWindow))} jetons)` : share;
+}
+
+/** The tokens and the cost pi counted for the session, each when the provider gives it. */
+function usageOf(stats) {
+	const tokens = stats?.tokens;
+	const said = [];
+	if (isCount(tokens?.total) && tokens.total > 0) said.push(`Jetons : ${grouped(Math.round(tokens.total))}${isCount(tokens.input) && isCount(tokens.output) ? ` (entrée ${grouped(Math.round(tokens.input))} · sortie ${grouped(Math.round(tokens.output))})` : ""}`);
+	if (isCount(stats?.cost) && stats.cost > 0) said.push(`Coût : ${stats.cost.toFixed(4).replace(".", ",")} $`);
+	return said.join(" · ");
+}
+
+/** What pi last said of the thread's session (`state.session` of a snapshot, or a `session_state`): its model, its level, the context, tokens and cost. */
+export function sessionIs(session) {
+	const state = session?.state;
+	const stats = session?.stats;
+	model = isModel(state?.model) ? state.model : undefined;
+	level = levelName(state?.thinkingLevel) === undefined ? undefined : state.thinkingLevel;
+	putText($("model"), `Modèle : ${model ? `${model.provider}/${model.id}` : "inconnu"}`);
+	putText($("level"), `Réflexion : ${levelName(level) ?? "inconnue"}`);
+	putText($("context"), gaugeOf(stats?.contextUsage));
+	putText($("usage"), usageOf(stats));
+}
+
+/** Whether pi compacts the conversation, as its records and the thread's state say; at its end, how it ended. */
+export function compactingIs(value, ended) {
+	if (value === true) { putText($("compacting"), "Compactage en cours…"); return; }
+	if (typeof ended?.errorMessage === "string" && ended.errorMessage) putText($("compacting"), `Compactage échoué : ${ended.errorMessage}`);
+	else if (ended?.aborted === true) putText($("compacting"), "Compactage interrompu.");
+	else putText($("compacting"), ended ? "Conversation compactée." : "");
+}
+
+export function closePicker() {
+	const picker = $("picker");
+	picker.replaceChildren();
+	set(picker, "hidden", true);
+}
+
+/** Opens the choice under the row: a title, a button per choice (the current one marked), notes, and a button that closes it. */
+function openPicker(title, choices, notes) {
+	const picker = $("picker");
+	const list = make("div", { class: "choices" });
+	for (const choice of choices) {
+		const node = button(choice.label, choice.choose);
+		set(node, "aria-current", String(choice.current));
+		list.append(node);
+	}
+	picker.replaceChildren(make("h3", {}, title), list, ...notes.map((note) => make("p", { class: "note" }, note)), button("Fermer", closePicker));
+	set(picker, "hidden", false);
+}
+
+/** pi's answer to a command of the row, for the thread it was sent to. */
+async function asked(id, command) { return (await (await api("command", { thread: id, command })).json()).data; }
+
+/** The models pi holds credentials for, to choose one: pi is sent the provider and the id of the one chosen. */
+export async function chooseModel() {
+	const id = thread;
+	if (id === undefined) return;
+	const answer = await asked(id, { type: "get_available_models" });
+	if (thread !== id) return;
+	const models = (Array.isArray(answer?.models) ? answer.models : []).filter(isModel);
+	const hidden = isCount(answer?.hidden) && answer.hidden > 0 ? answer.hidden : 0;
+	openPicker("Choisir le modèle", models.map((offered) => ({
+		label: `${typeof offered.name === "string" ? offered.name : offered.id} · ${offered.provider}/${offered.id}${offered.reasoning === true ? " · réflexion" : ""}`,
+		current: offered.provider === model?.provider && offered.id === model?.id,
+		choose: async () => { await asked(id, { type: "set_model", provider: offered.provider, modelId: offered.id }); if (thread === id) closePicker(); },
+	})), [...(models.length === 0 ? ["Pi ne connaît aucun modèle pour lequel il a des identifiants."] : []), ...(hidden > 0 ? [`${grouped(hidden)} autre(s) modèle(s) non affiché(s).`] : [])]);
+}
+
+/** The thinking levels the current model takes, to choose one. */
+export async function chooseLevel() {
+	const id = thread;
+	if (id === undefined) return;
+	const answer = await asked(id, { type: "get_available_thinking_levels" });
+	if (thread !== id) return;
+	const levels = (Array.isArray(answer?.levels) ? answer.levels : []).filter((offered) => levelName(offered) !== undefined);
+	openPicker("Niveau de réflexion", levels.map((offered) => ({
+		label: levelName(offered),
+		current: offered === level,
+		choose: async () => { await asked(id, { type: "set_thinking_level", level: offered }); if (thread === id) closePicker(); },
+	})), levels.length <= 1 ? ["Ce modèle ne prend pas d’autre niveau."] : []);
+}
+
+/** The compaction of the conversation: what it does, instructions for the summary if the user gives some, and the button that asks pi for it. */
+export function askCompact() {
+	const id = thread;
+	if (id === undefined) return;
+	const instructions = make("textarea", { "aria-label": "Consignes pour le résumé (facultatives)", placeholder: "Consignes pour le résumé, facultatives : ce qu’il doit garder." });
+	const actions = make("div", { class: "actions" });
+	actions.append(button("Compacter", async () => {
+		const command = { type: "compact" };
+		if (instructions.value.trim()) command.customInstructions = instructions.value;
+		set($("compact"), "disabled", true);
+		try {
+			await asked(id, command);
+			if (thread === id) closePicker();
+		} finally { if (thread === id) set($("compact"), "disabled", false); }
+	}), button("Annuler", closePicker));
+	const picker = $("picker");
+	picker.replaceChildren(make("h3", {}, "Compacter la conversation"), make("p", { class: "note" }, COMPACT_NOTE), instructions, actions);
+	set(picker, "hidden", false);
+}

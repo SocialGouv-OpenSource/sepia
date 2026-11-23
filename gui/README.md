@@ -38,11 +38,13 @@ imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `
 the key and makes the requests, `threads.js` the thread list, the selected thread's stream and
 what is done with each record, `composer.js` the composer (its keys, the draft and the images of
 each thread, the sending), `images.js` an image made from the user's file on a canvas,
-`transcript.js` the messages, the preview, the statuses and pi's queue, `cards.js` a card per tool
-call, `fold.js` the folds and the one "Détails" toggle,
+`transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
+card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
+composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
+choice it opens, `fold.js` the folds and the one "Détails" toggle,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
-`bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown and
-the bounds of a message's images, `dialogs.js` the question,
+`bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown, the
+rows of the agents a call started and the bounds of a message's images, `dialogs.js` the question,
 `controls.js` the buttons and the copy of a text, `text.js` the spelling of text. `dom.js` is
 the one builder: it makes an element only of a tag of its table and sets only the attributes
 its table gives that tag, each value spelled out; no other module makes an element, sets an
@@ -131,25 +133,67 @@ the answer to a command; each becomes `{ type: "image", omitted: true, bytes }`,
 says ("Image de N Kio, non affichée") and never draws. A record past what a thread reads (a `read`
 of a large image) is passed over as before.
 
+State always on screen (`settings.js`). A row under the composer says the thread's permission mode,
+read from the package's own status (`sepia-mode`): a click opens the package's question
+(`/permissions`), and no command of the page sets the mode. It says the model (`provider/id`) and
+the thinking level, the context gauge (the share of the model's window the conversation takes, as
+`get_session_stats.contextUsage` gives it, with its tokens; "inconnu" when pi gives no measure,
+as after a compaction or for a model without a window), and the tokens and the cost pi counted when
+the provider gives them (none is said when it counts nothing). pi says no change of its model over
+RPC: the server asks it again for its state and the stats of its session (`get_state`,
+`get_session_stats`) when a page opens a thread's stream, when a run settles (`agent_settled`), when
+a compaction ends (`compaction_end`), and after the answer to a `set_model` or a
+`set_thinking_level`; one asking at a time, and one more after for what was asked meanwhile. It
+holds the answers in the thread's state (each part kept until pi answers it again), sends them
+whole in a snapshot, and to the thread's pages as its own `session_state`. What pi does not answer
+of it is said on the server's console under the thread's name, unless the thread ends. A click on
+the model lists `get_available_models` and sends the one chosen as `set_model` with its provider
+and its id as pi listed them (pi refuses one it does not hold); a click on the level lists
+`get_available_thinking_levels` and sends `set_thinking_level`. The choice opens under the row, the
+current one marked, and closes when another thread is selected. Compact (`compact`) opens a panel
+that says what a compaction does and that it interrupts the run, with optional instructions for the
+summary (2000 characters at most, `MAX_INSTRUCTIONS`): the thread refuses it during a run (from
+`agent_start` to `agent_settled`, as the thread's state follows it) and while a question waits,
+saying why (pi aborts a run before it compacts), and waits for its answer up to 10 minutes
+(`LONGER_LIMITS` of `child.ts`) where any other command has 60 s. The row says a compaction under
+way, done, interrupted or failed, from `compaction_start` and `compaction_end` and the thread's
+state. A model and each model offered are drawn in the order of their text.
+
+The package's task list (the widget `sepia-todo` of `extensions/todo.ts`) is drawn in a panel of its
+own pinned above the composer, its height bounded by the page's style (12em, then it scrolls), and
+not among the other statuses and widgets; it is put away while a question of the thread waits, as
+the extension puts it away on a terminal, and comes back, as it then stands, once the question is
+answered. The card of an `agent` call has a row for each agent it started, under its fold: its
+name, its kind, the state of its run and, while it runs, what it did last, and its error, from the
+details of the call's updates and then of its result (`agentRowsOf` of `bounds.js`: 16 agents at
+most, `MAX_AGENT_ROWS`, the others counted, each text cut at 128 or 512 characters); the thread's
+state holds them, as the tail of an output, for the four calls updated last. An agent left in the
+background says that its report comes later: it comes as the package's message
+(`sepia-agent-result`), drawn under its own label, as a message of the team (`sepia-team-message`)
+is. The page stops no agent.
+
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
 working directory. The child starts offline, without MCP and without a session file, in
 the permission mode a terminal session would start in: the one the user's configuration
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
-never looser than that configuration; the page changes it only through the mode question. The configured pi model/provider is used. This version has no model
-picker, session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
+never looser than that configuration; the page changes it only through the mode question. A thread
+starts on the configured pi model and provider, which the row under the composer changes. This
+version has no session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
 those still proving themselves counted, streams a thread to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the
 page a closed list of pi's records: `message_end`, `tool_execution_start`, `_update` and
 `_end`, `extension_ui_request`, `queue_update`, `agent_start`, `agent_settled`,
 `compaction_start` and `_end`, `auto_retry_start` and `_end`, beside its own (`snapshot`,
-`dialogs`, `assistant_preview` made of `message_start` and `message_update`, `child_exit`,
-`record_skipped`, `heartbeat`); `agent_end`, `turn_end`, `entry_appended` and any other type stay
+`dialogs`, `assistant_preview` made of `message_start` and `message_update`, `session_state`,
+`child_exit`, `record_skipped`, `heartbeat`); `agent_end`, `turn_end`, `entry_appended` and any other type stay
 on the server. It retains the most recent 1000 conversation/UI records, bounded to 8 MB of
 JSON per thread, and holds a state of each thread beside them: the latest status and widget of
 each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
-16 384 characters, a cut marked `…`), whether a run goes, the tool calls running (64 at most),
-pi's queue as the page shows it, and how the child ended, with the end of the output of the four running calls updated last
-(64 KiB of UTF-8 each). Statuses and widgets are no retained record: past 1000 records they
+16 384 characters, a cut marked `…`), whether a run goes and whether pi compacts, the tool calls
+running (64 at most), pi's queue as the page shows it, what pi last said of its session (its model
+by provider, id, name and whether it reasons, its thinking level, the context, tokens and cost),
+and how the child ended, with the end of the output of the four running calls updated last
+(64 KiB of UTF-8 each) and the rows of the agents of those that are `agent` calls. Statuses and widgets are no retained record: past 1000 records they
 are still there. A snapshot carries the state, the pending questions and the preview whole, and
 the retained records, most recent first, that fit beside them under 12 MB of JSON: under the
 cut, so that a page does not reconnect for good. Pending questions are separate from that
@@ -159,8 +203,8 @@ one too long to read is, and the page is told. A record of pi longer than 4 Mi c
 the thread goes on. The command whose response it was fails, a question nobody can read is
 refused, and a message or a notification the page would have shown is replaced there by a
 notice. A command pi has not answered after 60 s fails and the thread goes on (pi answers a
-prompt once its preflight is over, which may compact the conversation first); before its
-proof, a child that does not answer is stopped. Headers must arrive within 10 s and a whole
+prompt once its preflight is over, which may compact the conversation first), a compaction after
+10 minutes; before its proof, a child that does not answer is stopped. Headers must arrive within 10 s and a whole
 request within 30 s. Restarting the server loses the
 threads. Closing a browser tab leaves them running; ending a thread or stopping the server
 closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the child's output to
@@ -205,8 +249,21 @@ appears in the thread list. The same proof selects the package's numbered permis
 command when pi renames duplicate command names.
 
 The forwarded list is `prompt` (its `message`, and its `streamingBehavior` and `images` when it
-has them), `abort`, `get_messages`, `get_commands`; `steer`, `follow_up` and `clear_queue` are not
-among them. The comments in `protocol.ts` tie each to pi's `RpcCommand` types. Extra fields, RPC
+has them), `abort`, `get_messages`, `get_commands`, `get_state`, `get_available_models`,
+`set_model` (its `provider` and `modelId`, each a text of 1 to 256 characters, `MAX_MODEL_NAME`),
+`get_available_thinking_levels`, `set_thinking_level` (its `level`, one of pi's seven:
+`THINKING_LEVELS`), `get_session_stats` and `compact` (its `customInstructions` when it has them, a
+text that says something, 2000 characters at most); `steer`, `follow_up`, `clear_queue`,
+`cycle_model`, `cycle_thinking_level` and the others are not among them. The comments in
+`protocol.ts` tie each to pi's `RpcCommand` types. The instructions of a compaction are text for the
+summary, which pi appends to the prompt that asks the model for it (`Additional focus: …`,
+`compaction.ts`): no command is read in them, they are no `message`, and the slash check does not
+apply to them. pi's answer to a command of the model, of the thinking level, of the session or of a
+compaction reaches a page as `answerOf` of `protocol.ts` gives it, field by field: a model by its
+provider, id, name and whether it reasons, never its address or its headers, which may carry a key
+(1000 models at most, `MAX_MODELS`, the others counted); pi's state without its session file; the
+stats of the session as tokens, cost and context usage alone; a compaction as the tokens before and
+after it, not its summary. Extra fields, RPC
 `bash`, unknown commands and all slash commands except this package's exact `/permissions`
 picker are refused, in every command that carries a message, one sent during a run or with
 images included (pi runs an extension's command during a run too).

@@ -7,8 +7,9 @@ import { ended, fromState, interrupted, started, updated } from "/cards.js";
 import { composeFor, forget, putDraft, runningIs } from "/composer.js";
 import { dialogs, forgetQuestion } from "/dialogs.js";
 import { $, set } from "/dom.js";
+import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
-import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, statusesOf, takeStatus } from "/transcript.js";
+import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, drawTodo, statusesOf, takeStatus } from "/transcript.js";
 
 /** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
 const SLICE = 50;
@@ -23,13 +24,14 @@ export async function list() {
 	$("threads").replaceChildren(...threads.map((thread) => set(button(`${thread.name}${thread.questions ? " · question" : ""}${thread.exited ? " · terminé" : ""}`, () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected))));
 }
 
-/** Draws the first question of a queue of the selected thread, answered on that thread. */
+/** Draws the first question of a queue of the selected thread, answered on that thread; the task list makes way for it. */
 function showQuestion(queue) {
 	const thread = selected;
 	dialogs(queue, async (response) => {
 		await api("answer", { thread, response });
 		await list();
 	});
+	drawTodo();
 }
 
 /** The snapshot being drawn: each one drawn anew, or a thread selected, ends the one before. */
@@ -60,10 +62,13 @@ async function drawSnapshot(record) {
 	try {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
+		showQuestion(record.dialogs);
 		statusesOf(record.state);
 		runningIs(record.state.running);
+		sessionIs(record.state.session);
+		compactingIs(record.state.compacting === true);
 		drawQueue(queueOf(record.state.queue));
-		showQuestion(record.dialogs); enabled(!record.exited); set($("end"), "disabled", false);
+		enabled(!record.exited); set($("end"), "disabled", false);
 		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
@@ -85,9 +90,12 @@ async function drawSnapshot(record) {
 function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); void list().catch(error); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "agent_start") runningIs(true);
 	if (record.type === "agent_settled") runningIs(false);
+	if (record.type === "session_state") sessionIs(record.session);
+	if (record.type === "compaction_start") compactingIs(true);
+	if (record.type === "compaction_end") compactingIs(false, record);
 	if (record.type === "queue_update") drawQueue(queueOf(record));
 	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); }
 	if (record.type === "tool_execution_start") started(record);
@@ -110,7 +118,7 @@ export async function select(id, name) {
 	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
-	selected = id; forgetQuestion(); composeFor(id); set($("question"), "hidden", true);
+	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	putText($("heading"), name); enabled(false); await list();
 	void (async () => {
 		while (!signal.aborted) {
@@ -143,7 +151,7 @@ export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
 	forget(id);
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
 	await list();
 }
 

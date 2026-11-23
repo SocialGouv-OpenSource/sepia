@@ -4,13 +4,13 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { AGENT_NAME, AGENT_TEXT, MAX_AGENT_ROWS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { CUT, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, ThreadState } from "../gui/thread-state.ts";
 
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
 const call = (type: string, id: unknown, name: unknown = "bash") => ({ type, toolCallId: id, toolName: name, args: {} });
-type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; exit: unknown };
+type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; compacting: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number; agents?: { rows: Record<string, unknown>[]; hidden: number } }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; session: { state: unknown; stats: unknown }; exit: unknown };
 /** pi's queue as it writes it: every text of each kind. */
 const queued = (steering: unknown, followUp: unknown) => ({ type: "queue_update", steering, followUp });
 const NO_QUEUE = { steering: [], followUp: [], hidden: 0 };
@@ -27,7 +27,7 @@ describe("the state the GUI holds of a thread", () => {
 		const state = taken(status("mode", "défaut"), widget("todo", ["☐ a"]), status("classifier", "classification…"), status("mode", "demander"), status("classifier"), widget("plan", ["x"]), widget("plan"), status("other", "o"));
 		assert.deepEqual([state.statuses, state.widgets], [[{ key: "mode", text: "demander" }, { key: "other", text: "o" }], [{ key: "todo", lines: ["☐ a"] }]]);
 		// Other requests, and records that say nothing of the thread, change nothing.
-		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], running: false, calls: [], queue: NO_QUEUE, exit: null });
+		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], running: false, compacting: false, calls: [], queue: NO_QUEUE, session: { state: null, stats: null }, exit: null });
 	});
 	it("keeps the last MAX_KEYS keys of each kind, at several counts", () => {
 		for (const count of [1, MAX_KEYS, MAX_KEYS + 1, 10 * MAX_KEYS]) {
@@ -59,7 +59,10 @@ describe("the state the GUI holds of a thread", () => {
 		}
 		// What a page could be sent of every part at its bound, the outputs held written out as JSON
 		// writes a control character (six for one), stays under a quarter of the snapshot's bound.
-		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))), queued(Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT)), Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT))));
+		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))), queued(Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT)), Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT))),
+			// The calls that hold their output last are agent calls, each with twice the rows a card shows, every text at twice its bound.
+			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })));
+		assert.ok((most.calls as Snapshot["calls"]).filter((held) => held.agents?.rows.length === MAX_AGENT_ROWS).length === MAX_TAILS);
 		assert.ok(Buffer.byteLength(JSON.stringify(most)) < 3_000_000, String(Buffer.byteLength(JSON.stringify(most))));
 	});
 	it("holds no key, id or name longer than MAX_NAME, nor a key that is no string", () => {
@@ -154,5 +157,66 @@ describe("the state the GUI holds of a thread", () => {
 			const ids = Array.from({ length: count }, (_, index) => `c${index}`);
 			assert.deepEqual(taken(...ids.map((id) => call("tool_execution_start", id))).calls.map(({ id }) => id), ids.slice(-MAX_CALLS), String(count));
 		}
+	});
+	it("follows a compaction of pi's from its start to its end, and the end of the child", () => {
+		const state = new ThreadState();
+		const compacting = () => (state.snapshot() as Snapshot).compacting;
+		assert.equal(compacting(), false);
+		state.take({ type: "compaction_start", reason: "manual" });
+		assert.equal(compacting(), true);
+		state.take({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false });
+		assert.equal(compacting(), false);
+		state.take({ type: "compaction_start", reason: "threshold" });
+		state.take({ type: "child_exit", code: 0, signal: null });
+		assert.equal(compacting(), false);
+	});
+	it("says whether a run goes, from its start to its end or the end of the child", () => {
+		const state = new ThreadState();
+		assert.equal(state.runs(), false);
+		state.take({ type: "agent_start" });
+		assert.equal(state.runs(), true);
+		state.take({ type: "agent_settled", aborted: false });
+		assert.equal(state.runs(), false);
+		state.take({ type: "agent_start" });
+		state.take({ type: "child_exit", code: 1, signal: null });
+		assert.equal(state.runs(), false);
+	});
+	it("holds what pi last said of its session, as a page is given it, each part kept until pi answers it again", () => {
+		const state = new ThreadState();
+		const session = () => (state.snapshot() as Snapshot).session;
+		assert.deepEqual(session(), { state: null, stats: null });
+		const model = { provider: "fake", id: "main", name: "Main", reasoning: false, baseUrl: "https://gateway.example", headers: { Authorization: "Bearer SECRET" } };
+		state.takeSession({ model, thinkingLevel: "medium", isStreaming: false, sessionFile: "/x" }, { tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 }, cost: 0.5, contextUsage: { tokens: 100, contextWindow: 1000, percent: 10 }, sessionFile: "/x" });
+		const first = session();
+		assert.deepEqual(first, {
+			state: { model: { provider: "fake", id: "main", name: "Main", reasoning: false }, thinkingLevel: "medium", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null },
+			stats: { tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 }, cost: 0.5, contextUsage: { tokens: 100, contextWindow: 1000, percent: 10 } },
+		});
+		assert.doesNotMatch(JSON.stringify(state.snapshot()), /SECRET|gateway|sessionFile/);
+		// A part pi did not answer keeps what it held; the other is replaced.
+		state.takeSession(undefined, { tokens: {}, cost: 0, contextUsage: { tokens: null, contextWindow: 1000, percent: null } });
+		assert.deepEqual(session(), { state: first.state, stats: { tokens: { input: null, output: null, cacheRead: null, cacheWrite: null, total: null }, cost: 0, contextUsage: { tokens: null, contextWindow: 1000, percent: null } } });
+		state.takeSession({ model: { ...model, id: "other" }, thinkingLevel: "high" }, undefined);
+		assert.deepEqual([(session().state as { model: { id: string } }).model.id, (session().state as { thinkingLevel: string }).thinkingLevel, (session().stats as { cost: number }).cost], ["other", "high", 0]);
+	});
+	it("holds the rows of the agents a running agent call started, MAX_AGENT_ROWS of them each cut, with the end of its output, at several counts", () => {
+		const run = (index: number, fields: Record<string, unknown> = {}) => ({ name: `agent-${index}`, agent: "explore", task: "t".repeat(10_000), status: "running", background: false, output: "o".repeat(10_000), activity: ["read a", `bash ${index}`], usage: {}, notes: [], ...fields });
+		const agentUpdate = (id: string, runs: unknown[]) => ({ type: "tool_execution_update", toolCallId: id, toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "0/1 agents done" }], details: { runs } } });
+		for (const count of [1, MAX_AGENT_ROWS, MAX_AGENT_ROWS + 1, 10 * MAX_AGENT_ROWS]) {
+			const [held] = taken(call("tool_execution_start", "a", "agent"), agentUpdate("a", Array.from({ length: count }, (_, index) => run(index)))).calls;
+			assert.deepEqual([held.agents!.rows.length, held.agents!.hidden], [Math.min(count, MAX_AGENT_ROWS), Math.max(0, count - MAX_AGENT_ROWS)], String(count));
+			assert.deepEqual(held.agents!.rows[0], { name: "agent-0", agent: "explore", status: "running", background: false, activity: "bash 0", error: "" }, String(count));
+		}
+		// Each text is cut and marked; a state that is none of the run's is unknown; what is no text is nothing.
+		const [cut] = taken(agentUpdate("a", [run(0, { name: "n".repeat(AGENT_NAME + 5), agent: 7, status: "finished", background: "yes", activity: ["a".repeat(AGENT_TEXT + 5)], error: "e".repeat(AGENT_TEXT + 5) })])).calls;
+		assert.deepEqual(cut.agents!.rows, [{ name: `${"n".repeat(AGENT_NAME)}…`, agent: "", status: "unknown", background: false, activity: `${"a".repeat(AGENT_TEXT)}…`, error: `${"e".repeat(AGENT_TEXT)}…` }]);
+		// Another tool's details hold no agents for the state, whatever they say.
+		assert.equal(taken({ ...agentUpdate("b", [run(0)]), toolName: "bash" }).calls[0].agents, undefined);
+		// The rows go with the end of the output: when the call ends, the run settles, or MAX_TAILS later calls are updated after it.
+		assert.deepEqual(taken(agentUpdate("a", [run(0)]), call("tool_execution_end", "a", "agent")).calls, []);
+		const kept = taken(agentUpdate("a", [run(0)]), ...["b", "c", "d"].map((id) => update(id, id)));
+		assert.equal(kept.calls[0].agents?.rows.length, 1);
+		const gone = taken(agentUpdate("a", [run(0)]), ...["b", "c", "d", "e"].map((id) => update(id, id)));
+		assert.deepEqual([gone.calls[0].id, gone.calls[0].agents, gone.calls[0].tail], ["a", undefined, undefined]);
 	});
 });

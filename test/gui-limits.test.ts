@@ -222,7 +222,8 @@ describe("the bounds of the GUI's server", () => {
 			await again.cancel();
 			const answer = await (await g.post("command", JSON.stringify({ thread: id, command: { type: "get_messages" } }))).text();
 			for (const [what, text] of [["the stream", read], ["the snapshot", snapshot], ["the answer to get_messages", answer]]) assert.doesNotMatch(text, /QUJDQUJD/, what);
-			const live = read.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>).filter((record) => !["snapshot", "heartbeat", "dialogs", "assistant_preview"].includes(String(record.type)));
+			// The server's own records stand beside pi's: what it asked pi of its session among them.
+			const live = read.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>).filter((record) => !["snapshot", "heartbeat", "dialogs", "assistant_preview", "session_state"].includes(String(record.type)));
 			assert.deepEqual(live.slice(0, 5), [
 				{ type: "message_end", message: { role: "user", content: [{ type: "text", text: "regarde" }, weighed(4), weighed(4000), { type: "image", omitted: true, bytes: 2 }] } },
 				{ type: "tool_execution_update", toolCallId: "c", toolName: "read", args: {}, partialResult: { content: [weighed(8)] } },
@@ -412,7 +413,8 @@ describe("the bounds of the GUI's server", () => {
 			// The end of a running call's output, as its card shows it, is held for a page that joins later.
 			const tail = `${"x".repeat(64 * 1024 - 4)} fin`;
 			const queue = { steering: ["pilote"], followUp: ["ensuite"], hidden: 0 };
-			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, exit: null };
+			// This child answers no question of the server's about its session: the state holds none.
+			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, compacting: false, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, session: { state: null, stats: null }, exit: null };
 			const before = await snapshot();
 			assert.deepEqual(before.state, state);
 			// A status and a widget are no kept record: the state holds them.

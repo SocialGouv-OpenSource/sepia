@@ -1824,7 +1824,8 @@ pour un fil est sauté (le fil continue), et une commande sans réponse au bout 
 arrêter le fil. Le serveur n'écoute que sur
 `127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne, sans MCP et sans
 fichier de session, dans le mode que donne ton `defaultMode`, comme une session du terminal.
-Le bouton « Permissions » ouvre la question du mode : la page ne change jamais le mode autrement.
+Le bouton « Mode », sous la zone de saisie, ouvre la question du mode : la page ne change jamais le
+mode autrement.
 La page affiche le texte de la réponse pendant sa rédaction et retrouve cet aperçu à la
 reconnexion. L’aperçu conserve jusqu’à 32 Kio de texte UTF‑8 et 128 blocs ; s’il est tronqué
 ou incomplet, la page le signale. Certains fournisseurs envoient du texte initial que pi ne
@@ -1873,6 +1874,32 @@ au-dessus de la zone de saisie, en lecture seule : la page ne les retire pas, pu
 porte aussi ce qu'envoient les agents du paquet (le résultat d'un agent en arrière-plan, les
 messages d'équipe). « Interrompre » arrête l'exécution sans les retirer : ils partent avec
 l'exécution suivante.
+
+Sous la zone de saisie, une ligne donne l'état du fil : son mode (celui qu'affiche l'extension de
+permissions ; un clic ouvre sa question), son modèle et son niveau de réflexion, la part de la
+fenêtre de contexte qu'occupe la conversation (« Contexte : inconnu » quand pi n'en donne pas la
+mesure, comme juste après un compactage), et les jetons et le coût que pi a comptés, quand le
+fournisseur les donne. Un clic sur le modèle liste ceux pour lesquels pi a des identifiants, un clic
+sur le niveau ceux que prend le modèle : le choix part tel que pi l'a listé, et la ligne se met à
+jour quand pi a répondu. Pi ne signale pas de lui-même un changement de modèle : le serveur lui
+redemande son état à l'ouverture d'un fil, à la fin de chaque exécution et de chaque compactage,
+et après chaque choix ; ce que pi n'a pas répondu est écrit dans le terminal du serveur. La page ne
+reçoit d'un modèle que son fournisseur, son identifiant, son nom et s'il raisonne : jamais son
+adresse ni ses en-têtes, qui peuvent porter une clé. « Compacter… » ouvre un panneau qui dit ce que
+fait le compactage (pi résume la conversation pour libérer du contexte, et le modèle ne voit plus
+que ce résumé à la place des messages anciens) et qu'il interrompt l'exécution en cours, avec des
+consignes facultatives pour le résumé (2000 caractères au plus) : il est refusé pendant une
+exécution ou quand une question attend, avec sa raison, et la page attend sa fin jusqu'à dix
+minutes. Une barre oblique au début des consignes ne lance aucune commande : ce texte va au résumé.
+
+La liste de tâches de l'agent (l'outil `todo`) s'affiche dans un panneau à elle, au-dessus de la
+zone de saisie, de hauteur bornée (au-delà, elle défile), et non parmi les autres états des
+extensions ; elle s'efface pendant qu'une question attend, comme dans le terminal, et revient
+ensuite. La carte d'un appel `agent` porte une ligne par agent lancé : son nom, son type, l'état de
+son exécution et, tant qu'il travaille, ce qu'il a fait en dernier, ou son erreur ; seize au plus,
+les autres comptés. Un agent laissé en arrière-plan le dit : son rapport arrive plus tard, comme un
+message à part (« Rapport d'un agent en arrière-plan »), et un message d'équipe sous « Message d'un
+agent ». La page n'arrête aucun agent.
 
 Une image se colle ou se dépose sur la zone de saisie, quatre au plus par message ; un fichier
 déposé ailleurs sur la page est refusé (le navigateur l'ouvrirait à la place de la page, qui

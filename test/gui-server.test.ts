@@ -8,7 +8,7 @@ import { startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
-/** A child that proves this package, and writes to its error output at its start, for a prompt and when its input ends. */
+/** A child that proves this package, writes to its error output at its start, for a prompt and when its input ends, and answers any other command with nothing. */
 const script = `import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
 process.stderr.write('MARK-start \\x1b[31mrouge\\x1b[39m\\x1b[2J <img src=x>\\n');
@@ -16,7 +16,8 @@ const input = createInterface({ input: process.stdin });
 input.on('line', (line) => {
 	const request = JSON.parse(line);
 	if (request.type === 'get_commands') send({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${JSON.stringify(permissions)} } }] } });
-	else { process.stderr.write('MARK-prompt\\n'); send({ type: 'message_end', message: { role: 'assistant', content: 'réponse' } }); send({ type: 'response', id: request.id, success: true }); }
+	else if (request.type === 'prompt') { process.stderr.write('MARK-prompt\\n'); send({ type: 'message_end', message: { role: 'assistant', content: 'réponse' } }); send({ type: 'response', id: request.id, success: true }); }
+	else send({ type: 'response', id: request.id, success: true, data: {} });
 });
 input.on('close', () => process.stderr.write('MARK-end\\n'));`;
 

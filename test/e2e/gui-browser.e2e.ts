@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { startGui } from "../../gui/server.ts";
@@ -148,7 +148,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			const seen = await browser.evaluate<{ outside: string[]; links: string[][]; title: string; tags: string[] }>(`(async () => {
 				const { TAGS } = await import("/dom.js");
 				const outside = []; const tags = new Set();
-				for (const id of ["threads", "messages", "active", "status", "question"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+				for (const id of ["threads", "messages", "active", "status", "question", "todo", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 					tags.add(element.localName);
 					if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 					for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
@@ -233,6 +233,41 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			assert.ok(shown.text.includes(`images : ${sent.type} ${sent.digest}`), shown.text.slice(0, 400));
 			assert.match(shown.text, /décris\n?\[Image de [\d ]+ Kio, non affichée\]/);
 			assert.equal(shown.images, 0);
+		} finally { await browser.close(); await gui.close(); }
+	});
+
+	it("pins the agent's task list above the composer, its height bounded so that it scrolls, puts it away while a question waits, and says the thread's model under the composer", async () => {
+		const todos = Array.from({ length: 40 }, (_, index) => ({ content: `étape ${index}`, status: index === 0 ? "in_progress" : "pending" }));
+		const sandbox = createSandbox({ script: { lead: [{ tool: "todo", args: { todos } }, { tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.until(`document.getElementById("model").textContent === "Modèle : fake/main" && document.getElementById("permissions").textContent === "Mode : demander"`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			// The question about the write comes once the list is set: the list is put away while it waits.
+			await browser.until(`!document.getElementById("question").hidden`);
+			assert.equal(await browser.evaluate(`document.getElementById("todo").hidden && document.getElementById("todo").getBoundingClientRect().height === 0`), true);
+			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
+			await browser.until(`document.getElementById("question").hidden && !document.getElementById("todo").hidden && document.getElementById("todo").textContent.includes("étape 39")`);
+			const box = await browser.evaluate<{ client: number; scroll: number; overflow: string; above: boolean; lines: number }>(`(() => {
+				const todo = document.getElementById("todo");
+				return { client: todo.clientHeight, scroll: todo.scrollHeight, overflow: getComputedStyle(todo).overflowY, above: todo.getBoundingClientRect().bottom <= document.getElementById("composer").getBoundingClientRect().top, lines: todo.textContent.split("étape").length - 1 };
+			})()`);
+			// Forty steps are drawn, in a panel shorter than they are, which scrolls, above the composer.
+			assert.equal(box.lines, 40);
+			assert.ok(box.scroll > box.client && box.client > 0 && box.client < 400, JSON.stringify(box));
+			assert.deepEqual([box.overflow, box.above], ["auto", true]);
+			assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
+			// The model of the thread, and each model offered for it, is a name: drawn in the order of its text.
+			await browser.evaluate(`document.getElementById("model").click(); true`);
+			await browser.until(`!document.getElementById("picker").hidden && document.querySelectorAll("#picker .choices button").length > 0`);
+			const drawn = await browser.evaluate<string[]>(`[document.getElementById("model"), document.querySelector("#picker .choices button")].map((element) => getComputedStyle(element).unicodeBidi + " " + getComputedStyle(element).direction)`);
+			assert.deepEqual(drawn, ["bidi-override ltr", "bidi-override ltr"]);
 		} finally { await browser.close(); await gui.close(); }
 	});
 

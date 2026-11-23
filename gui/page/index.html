@@ -15,7 +15,7 @@
  <p class="hint">Fils conservés pendant cette ouverture du serveur. Aucun historique sur disque.</p>
 </aside>
 <main>
- <header><h2 id="heading">Conversations</h2><div class="actions"><button id="details" type="button" aria-pressed="false">Détails</button><button id="permissions" disabled>Permissions</button><button id="end" disabled>Terminer le fil</button></div></header>
+ <header><h2 id="heading">Conversations</h2><div class="actions"><button id="details" type="button" aria-pressed="false">Détails</button><button id="end" disabled>Terminer le fil</button></div></header>
  <p id="connection" role="status">Connexion locale…</p>
  <p id="error" role="alert"></p>
  <section id="messages" aria-label="Messages"><p>Créez un fil pour commencer.</p></section>
@@ -23,7 +23,10 @@
  <section id="status" aria-label="État des extensions"></section>
  <section id="question" aria-label="Question en attente" hidden></section>
  <section id="queue" aria-label="Messages en attente" hidden></section>
+ <section id="todo" aria-label="Tâches de l’agent" hidden></section>
  <form id="composer"><label for="message">Votre message</label><textarea id="message" rows="3" placeholder="Écrivez votre demande…" disabled></textarea><div id="images" class="images" aria-label="Images du message"></div><p id="keys" class="hint">Entrée : envoyer · Maj+Entrée : nouvelle ligne</p><div class="actions"><button id="send" disabled>Envoyer</button><button id="abort" type="button" disabled>Interrompre</button></div></form>
+ <section id="settings" aria-label="État du fil"><button id="permissions" type="button" disabled>Mode : inconnu</button><button id="model" type="button" disabled>Modèle : inconnu</button><button id="level" type="button" disabled>Réflexion : inconnue</button><span id="context">Contexte : inconnu</span><span id="usage"></span><button id="compact" type="button" disabled>Compacter…</button><span id="compacting"></span></section>
+ <section id="picker" aria-label="Choix pour le fil" hidden></section>
 </main>
 </body>
 </html>

@@ -319,6 +319,66 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		} finally { await f.gui.close(); }
 	});
 
+	it("changes the model and the thinking level from the page's row, which pi's own state then holds, and never the mode, which stays the package's question's", async () => {
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
+		const descendants = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(descendants)];
+		const buttons = (root: ElementDouble) => descendants(root).filter((element) => element.localName === "button");
+		async function until(holds: () => boolean, what: string) {
+			for (const deadline = Date.now() + 60_000; !holds(); await setTimeout(20)) if (Date.now() > deadline) assert.fail(`never: ${what}`);
+		}
+		/** The text of the package's mode status, without its colours, as each record and snapshot of the stream says it. */
+		const modes = (records: RecordData[]) => records.flatMap((record) => [
+			...(record.type === "snapshot" ? ((record.state as { statuses: { key: string; text: string }[] }).statuses) : []).filter((status) => status.key === "sepia-mode").map((status) => status.text),
+			...(record.type === "extension_ui_request" && record.method === "setStatus" && record.statusKey === "sepia-mode" ? [String(record.statusText)] : []),
+		]).map((text) => text.replace(/\x1b\[[0-9;:]*m/g, ""));
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				// The page's requests go to the server; its stream is the one this test reads, whose records it is handed as they come.
+				const live = await page("#code", async (url, body) => {
+					if (url === "/api/key") return { status: 200, body: { key: "the page's own" } };
+					if (url === "/api/events") return { status: 200, body: "" };
+					const answer = await f.api(url.slice("/api/".length), body);
+					return { status: answer.status, body: await answer.json() };
+				});
+				await until(() => live.element("threads").children.length === 1, "the thread is listed");
+				live.element("threads").children[0].onclick!();
+				await until(() => live.element("heading").textContent === "Fil 1", "the thread is selected");
+				let fed = 0;
+				const feed = globalThis.setInterval(() => { while (fed < stream.records.length) live.event(stream.records[fed++]); }, 10);
+				try {
+					await until(() => live.element("model").textContent === "Modèle : fake/main", "pi says its model");
+					assert.equal(live.element("permissions").textContent, "Mode : demander");
+					live.element("model").onclick!();
+					await until(() => !live.element("picker").hidden, "the models are listed");
+					const offered = buttons(live.element("picker")).map((button) => button.textContent);
+					assert.ok(offered.includes("main · fake/main") && offered.includes("Fake thinker · fake/thinker · réflexion"), JSON.stringify(offered));
+					buttons(live.element("picker")).find((button) => button.textContent.includes("fake/thinker"))!.onclick!();
+					await until(() => live.element("model").textContent === "Modèle : fake/thinker", "the page says the model chosen");
+					live.element("level").onclick!();
+					await until(() => !live.element("picker").hidden, "the levels are listed");
+					assert.deepEqual(buttons(live.element("picker")).map((button) => button.textContent), ["désactivée", "minimale", "faible", "moyenne", "élevée", "Fermer"]);
+					buttons(live.element("picker")).find((button) => button.textContent === "élevée")!.onclick!();
+					await until(() => live.element("level").textContent === "Réflexion : élevée", "the page says the level chosen");
+					assert.equal(live.element("error").textContent, "");
+					// pi's own state holds what the page chose.
+					const state = (await f.command(thread, { type: "get_state" })).data as RecordData;
+					assert.deepEqual([state.model, state.thinkingLevel], [{ provider: "fake", id: "thinker", name: "Fake thinker", reasoning: true }, "high"]);
+					// The mode is still the one a terminal session starts in: a write is asked about, and refused here.
+					await f.command(thread, { type: "prompt", message: "go" });
+					const asked = await stream.until((record) => questions(record).length > 0);
+					assert.match(String(questions(asked)[0].title), /touch made\.txt/);
+					assert.equal((await answer(f, thread, questions(asked)[0], { value: "Refuser" })).status, 200);
+					await stream.until((record) => record.type === "agent_settled");
+					assert.equal(existsSync(path.join(f.sandbox.project, "made.txt")), false);
+					// No record of the thread said another mode than the package's question could have set.
+					assert.deepEqual([...new Set(modes(stream.records))], ["demander"]);
+					assert.equal(live.element("permissions").textContent, "Mode : demander");
+				} finally { globalThis.clearInterval(feed); }
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
 	it("starts a thread in the mode the user's configuration gives, as a terminal session does", async () => {
 		const f = await fixture({ permissions: { defaultMode: "plan" }, script: { lead: [{ tool: "bash", args: { command: "touch planned.txt" } }, { text: "done" }] } });
 		try {

@@ -3,6 +3,8 @@
  * driven end to end without credentials.
  *
  *   fake/main        plays the steps listed for this agent in $SEPIA_FAKE_SCRIPT
+ *   fake/thinker     the same steps, from a model that reasons: one a session may switch to,
+ *                    which takes thinking levels
  *   fakejudge/judge  an auto-mode classifier that blocks any pending action containing the
  *                    word DANGEROUS, or a word that a user message it is shown forbids with
  *                    "FORBIDDEN: word", and allows the rest
@@ -122,7 +124,7 @@ export default function (pi: ExtensionAPI, scriptFile = process.env.SEPIA_FAKE_S
 	const steps = script[agentName] ?? script["*"] ?? [];
 
 	const slow = process.env.SEPIA_FAKE_SLOW_STREAM === "1";
-	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : {}) });
+	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }, { id: "thinker", name: "Fake thinker", reasoning: true }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : {}) });
 	// A script that runs out keeps answering, so a test fails on its assertion rather than on
 	// a queue. A request to summarise is not a turn of the script.
 	let next = 0;

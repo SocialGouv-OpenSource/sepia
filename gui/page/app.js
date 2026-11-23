@@ -5,6 +5,7 @@ import { $, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { abortRun, keepDraft, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted } from "/composer.js";
+import { askCompact, chooseLevel, chooseModel } from "/settings.js";
 import { askMode, endThread, list, newThread } from "/threads.js";
 
 $("message").oninput = keepDraft;
@@ -12,6 +13,9 @@ $("message").onkeydown = onKey;
 $("new").onclick = action(newThread);
 $("end").onclick = action(endThread);
 $("permissions").onclick = action(askMode);
+$("model").onclick = action(chooseModel);
+$("level").onclick = action(chooseLevel);
+$("compact").onclick = action(askCompact);
 $("abort").onclick = action(abortRun);
 $("details").onclick = action(toggleDetails);
 $("composer").onsubmit = submitted;

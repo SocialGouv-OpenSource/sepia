@@ -7,8 +7,14 @@
 // once for the updates that come together, and shows its end alone (bounds.js). The result is
 // the tool's result message, a refused call's included, which holds the engine's reason. The
 // arguments and the result are text: no Markdown, no link.
+//
+// The card of an `agent` call has a row for each agent it started, under its fold: its name, its
+// kind and the state of its run, from the details of the call's updates and then of its result
+// (bounds.js cuts them as the thread's state does), what it did last while it runs, and its
+// error. A background agent's report comes later as a message of its own (transcript.js). The
+// page stops no agent.
 import { $, make, set } from "/dom.js";
-import { grouped, headOf, MESSAGE_LIMIT, outputOf, tailOf } from "/bounds.js";
+import { agentRowsOf, grouped, headOf, MESSAGE_LIMIT, outputOf, tailOf } from "/bounds.js";
 import { fold } from "/fold.js";
 import { putText } from "/text.js";
 
@@ -21,6 +27,16 @@ export const STATES = Object.freeze({
 	failed: "Terminé avec une erreur",
 	stopped: "Interrompu",
 });
+/** What the page says of the state of an agent's run. */
+export const AGENT_STATES = Object.freeze({
+	running: "En cours",
+	completed: "Terminé",
+	failed: "Échec",
+	aborted: "Interrompu",
+	unknown: "État inconnu",
+});
+/** What the row of an agent in the background says while it runs. */
+export const IN_THE_BACKGROUND = "en arrière-plan : son rapport arrivera comme un message";
 /** The characters of a call's arguments the summary of its card shows on one line. */
 const BRIEF = 160;
 
@@ -50,8 +66,9 @@ function cardOf(id, tool, args) {
 	const body = make("div", { class: "body" });
 	details.append(body);
 	const element = make("div", { class: "card planned" });
-	element.append(details);
-	const card = { element, status, body, state: "planned", result: false };
+	const agents = make("div", { class: "agents" });
+	element.append(details, agents);
+	const card = { element, status, body, agents, tool, state: "planned", result: false };
 	if (typeof id === "string") cards.set(id, card);
 	return card;
 }
@@ -83,9 +100,30 @@ function drawTail(card, text, hidden) {
 	card.body.append(make("p", { class: "note" }, hidden > 0 ? `${grouped(hidden)} octets non affichés (début de la sortie).` : "Sortie en cours :"), make("pre", { class: "output" }, text));
 }
 
+/**
+ * The rows of the agents an `agent` call started, from the details of its update or its result,
+ * or from the rows the thread's state holds; a call of another tool has none.
+ */
+function drawAgents(card, value) {
+	if (card.tool !== "agent") return;
+	const { rows, hidden } = agentRowsOf(value);
+	card.agents.replaceChildren(...rows.map((row) => {
+		const line = make("div", { class: "agent" });
+		line.append(make("span", { class: "literal name" }, row.name || "?"), make("span", { class: "kind" }, ` (${row.agent || "?"})`), make("span", { class: "state" }, ` · ${AGENT_STATES[row.status]}${row.background && row.status === "running" ? ` · ${IN_THE_BACKGROUND}` : ""}`));
+		if (row.status === "running" && row.activity) line.append(make("p", { class: "note literal" }, `→ ${row.activity}`));
+		if (row.error) line.append(make("p", { class: "note" }, row.error));
+		return line;
+	}));
+	if (hidden > 0) card.agents.append(make("p", { class: "note" }, `${grouped(hidden)} autre(s) agent(s) non affiché(s).`));
+}
+
 function flush() {
 	scheduled = false;
-	for (const [card, result] of pending) { const { text, hidden } = tailOf(outputOf(result)); drawTail(card, text, hidden); }
+	for (const [card, result] of pending) {
+		const { text, hidden } = tailOf(outputOf(result));
+		drawTail(card, text, hidden);
+		drawAgents(card, result?.details);
+	}
 	pending.clear();
 }
 
@@ -118,6 +156,8 @@ export function resulted(message) {
 	putText(card.body, "");
 	card.body.append(make("p", { class: "note" }, "Résultat :"));
 	for (const element of cutText(outputOf(message), "result")) card.body.append(element);
+	// A result without the rows of its agents (an `agent` call refused, or that failed before any) leaves those of its updates.
+	if (Array.isArray(message.details?.runs)) drawAgents(card, message.details);
 }
 
 /** The calls a snapshot says are running, with the end of their output the server keeps. */
@@ -130,6 +170,7 @@ export function fromState(calls) {
 			const { text, hidden } = tailOf(call.tail);
 			drawTail(card, text, hidden + (Number.isSafeInteger(call.hidden) && call.hidden > 0 ? call.hidden : 0));
 		}
+		if (call.agents !== undefined) drawAgents(card, call.agents);
 	}
 }
 

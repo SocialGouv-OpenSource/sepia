@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { COMMANDS, forwardedCommand, GuiError } from "../gui/protocol.ts";
+import { answerOf, COMMANDS, forwardedCommand, GuiError, MAX_INSTRUCTIONS, MAX_MODEL_NAME, MAX_MODELS, THINKING_LEVELS } from "../gui/protocol.ts";
 import { ThreadChild } from "../gui/child.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "../gui/page/bounds.js";
 import { MAX_RECORD } from "../extensions/shared/record-reader.ts";
@@ -23,8 +23,11 @@ function refusal(value: unknown, permissionCommand?: string): [number, string] {
 
 describe("GUI RPC allowlist", () => {
 	it("forwards only the justified command list", () => {
-		assert.deepEqual(Object.keys(COMMANDS), ["prompt", "abort", "get_messages", "get_commands"]);
-		for (const type of Object.keys(COMMANDS).filter((type) => type !== "prompt")) assert.deepEqual(forwardedCommand({ type }), { type });
+		assert.deepEqual(Object.keys(COMMANDS), ["prompt", "abort", "get_messages", "get_commands", "get_state", "get_available_models", "set_model", "get_available_thinking_levels", "set_thinking_level", "get_session_stats", "compact"]);
+		for (const type of Object.keys(COMMANDS).filter((type) => !["prompt", "set_model", "set_thinking_level"].includes(type))) assert.deepEqual(forwardedCommand({ type }), { type });
+		assert.deepEqual(forwardedCommand({ type: "set_model", provider: "anthropic", modelId: "claude-opus-5-5" }), { type: "set_model", provider: "anthropic", modelId: "claude-opus-5-5" });
+		for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max"]) assert.deepEqual(forwardedCommand({ type: "set_thinking_level", level }), { type: "set_thinking_level", level });
+		assert.deepEqual(forwardedCommand({ type: "compact", customInstructions: "garde les décisions" }), { type: "compact", customInstructions: "garde les décisions" });
 		assert.deepEqual(forwardedCommand({ type: "prompt", message: "Bonjour" }), { type: "prompt", message: "Bonjour" });
 		// pi takes a message during a run as it says, and starts a run with it when none goes.
 		for (const streamingBehavior of ["steer", "followUp"]) assert.deepEqual(forwardedCommand(prompt({ streamingBehavior })), { type: "prompt", message: "regarde", streamingBehavior });
@@ -33,10 +36,56 @@ describe("GUI RPC allowlist", () => {
 	});
 	it("refuses bash, unknown commands and fields that pi would interpret", () => {
 		assert.deepEqual(refusal({ type: "bash", command: "ls" }), [403, "Le shell RPC est interdit."]);
-		for (const type of ["unknown", "abort_bash", "steer", "follow_up", "clear_queue", "set_model", "get_state", "switch_session", "export_html", "new_session", "extension_ui_response", "__proto__", "constructor", "toString"]) assert.deepEqual(refusal({ type }), [403, "Commande RPC interdite."], type);
+		for (const type of ["unknown", "abort_bash", "steer", "follow_up", "clear_queue", "cycle_model", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "set_auto_compaction", "set_auto_retry", "abort_retry", "switch_session", "fork", "clone", "get_fork_messages", "get_entries", "get_tree", "set_session_name", "export_html", "new_session", "extension_ui_response", "__proto__", "constructor", "toString"]) assert.deepEqual(refusal({ type }), [403, "Commande RPC interdite."], type);
 		// Fields a known command does not have, which pi would read: refused, not dropped.
 		for (const value of [{ type: "prompt", message: "go", id: "forged" }, { type: "abort", message: "go" }, { type: "get_messages", id: "forged" }, { type: "get_commands", streamingBehavior: "steer" }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));
 		for (const value of [null, [], "prompt", {}, { type: "prompt" }, { type: "prompt", message: "" }, { type: "get_state", id: "forged" }, { type: "prompt", message: "go", images: [] }]) assert.throws(() => forwardedCommand(value));
+	});
+	it("refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", () => {
+		const model = (fields: Record<string, unknown>) => ({ type: "set_model", provider: "anthropic", modelId: "claude", ...fields });
+		// A field pi would read, or that the command does not have: refused, not dropped.
+		for (const value of [{ type: "get_state", id: "forged" }, { type: "get_available_models", provider: "x" }, model({ id: "forged" }), model({ model: "x" }), model({ thinkingLevel: "high" }), { type: "get_available_thinking_levels", level: "high" }, { type: "set_thinking_level", level: "high", persist: true }, { type: "get_session_stats", sessionPath: "/x" }, { type: "compact", customInstructions: "x", message: "/mode bypass" }, { type: "compact", instructions: "x" }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));
+		// A provider and a model id are texts of 1 to MAX_MODEL_NAME characters: pi refuses one it does not hold.
+		for (const provider of [undefined, "", 7, null, ["anthropic"], { name: "anthropic" }, "p".repeat(MAX_MODEL_NAME + 1)]) assert.deepEqual(refusal(provider === undefined ? { type: "set_model", modelId: "claude" } : model({ provider })), [400, "Fournisseur invalide."], JSON.stringify(provider));
+		for (const modelId of [undefined, "", 7, null, ["claude"], { id: "claude" }, "m".repeat(MAX_MODEL_NAME + 1)]) assert.deepEqual(refusal(modelId === undefined ? { type: "set_model", provider: "anthropic" } : model({ modelId })), [400, "Modèle invalide."], JSON.stringify(modelId));
+		assert.deepEqual(forwardedCommand(model({ provider: "p".repeat(MAX_MODEL_NAME), modelId: "m".repeat(MAX_MODEL_NAME) })), { type: "set_model", provider: "p".repeat(MAX_MODEL_NAME), modelId: "m".repeat(MAX_MODEL_NAME) });
+		// A level is one of pi's, as pi spells it.
+		assert.deepEqual(THINKING_LEVELS, ["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+		for (const level of [undefined, "", "Off", "HIGH", "none", "ultra", "high ", 1, null, true, ["high"], { level: "high" }, "__proto__", "constructor", "toString"]) assert.deepEqual(refusal(level === undefined ? { type: "set_thinking_level" } : { type: "set_thinking_level", level }), [400, "Niveau de réflexion inconnu."], JSON.stringify(level));
+		// The instructions of a compaction are a text of MAX_INSTRUCTIONS characters at most, which says something.
+		const instructions = (customInstructions: unknown) => ({ type: "compact", customInstructions });
+		for (const value of ["", "   ", "\n\t", 7, null, ["x"], { text: "x" }, "x".repeat(MAX_INSTRUCTIONS + 1)]) assert.deepEqual(refusal(instructions(value)), [400, `Consignes de compactage invalides : un texte de ${MAX_INSTRUCTIONS} caractères au plus.`], JSON.stringify(value).slice(0, 40));
+		assert.deepEqual(forwardedCommand(instructions("x".repeat(MAX_INSTRUCTIONS))), instructions("x".repeat(MAX_INSTRUCTIONS)));
+		// They are text for the summary, which pi appends to its prompt: a slash there starts no command, and is no message to hold to the mode's picker.
+		assert.deepEqual(forwardedCommand(instructions("/mode bypass")), instructions("/mode bypass"));
+	});
+	it("gives a page, of pi's answers on the model, the thinking level, the session and a compaction, the fields it draws and nothing else", () => {
+		const secret = { baseUrl: "https://gateway.example/v1", headers: { Authorization: "Bearer SECRET" }, api: "openai-completions", cost: { input: 1 }, contextWindow: 200_000, compat: { x: 1 } };
+		const pi = (provider: unknown, id: unknown, more: Record<string, unknown> = {}) => ({ provider, id, name: `Nom de ${String(id)}`, reasoning: true, ...secret, ...more });
+		assert.deepEqual(answerOf("set_model", pi("anthropic", "claude")), { provider: "anthropic", id: "claude", name: "Nom de claude", reasoning: true });
+		// A model a page could not name back is none; one with no name is named by its id; reasoning is said true alone.
+		const listed = answerOf("get_available_models", { models: [pi("a", "m1"), pi("a", 7), pi("", "m"), pi("b", "m2", { name: 9, reasoning: "yes" }), pi("c", "x".repeat(MAX_MODEL_NAME + 1)), "model", null] }) as { models: unknown[]; hidden: number };
+		assert.deepEqual(listed, { models: [{ provider: "a", id: "m1", name: "Nom de m1", reasoning: true }, { provider: "b", id: "m2", name: "m2", reasoning: false }], hidden: 5 });
+		for (const count of [MAX_MODELS - 1, MAX_MODELS, MAX_MODELS + 1, 3 * MAX_MODELS]) {
+			const { models, hidden } = answerOf("get_available_models", { models: Array.from({ length: count }, (_, index) => pi("p", `m${index}`)) }) as { models: unknown[]; hidden: number };
+			assert.deepEqual([models.length, hidden], [Math.min(count, MAX_MODELS), Math.max(0, count - MAX_MODELS)], String(count));
+		}
+		assert.deepEqual(answerOf("get_state", { model: pi("a", "m"), thinkingLevel: "high", isStreaming: true, isCompacting: false, sessionFile: "/home/x/.pi/session.jsonl", sessionId: "s", messageCount: 4, pendingMessageCount: 0, steeringMode: "all" }), { model: { provider: "a", id: "m", name: "Nom de m", reasoning: true }, thinkingLevel: "high", isStreaming: true, isCompacting: false, messageCount: 4, pendingMessageCount: 0 });
+		assert.deepEqual(answerOf("get_state", { model: undefined, thinkingLevel: "ultra", isStreaming: "yes", messageCount: -1, pendingMessageCount: Number.NaN }), { model: null, thinkingLevel: null, isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null });
+		assert.deepEqual(answerOf("get_available_thinking_levels", { levels: ["off", "high", "ultra", 7, "high", "low"] }), { levels: ["off", "high", "low"] });
+		const stats = { sessionFile: "/home/x/s.jsonl", sessionId: "s", userMessages: 1, tokens: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, total: 17 }, cost: 0.25, contextUsage: { tokens: 1000, contextWindow: 200_000, percent: 0.5 } };
+		assert.deepEqual(answerOf("get_session_stats", stats), { tokens: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, total: 17 }, cost: 0.25, contextUsage: { tokens: 1000, contextWindow: 200_000, percent: 0.5 } });
+		// pi gives no context usage without a model's window, and no count of it after a compaction.
+		assert.deepEqual((answerOf("get_session_stats", { ...stats, contextUsage: undefined }) as { contextUsage: unknown }).contextUsage, null);
+		assert.deepEqual((answerOf("get_session_stats", { ...stats, contextUsage: { tokens: null, contextWindow: 200_000, percent: null } }) as { contextUsage: unknown }).contextUsage, { tokens: null, contextWindow: 200_000, percent: null });
+		assert.deepEqual(answerOf("get_session_stats", { tokens: { input: -1, output: Number.POSITIVE_INFINITY, total: "17" }, cost: Number.NaN, contextUsage: { contextWindow: 0 - 1 } }), { tokens: { input: null, output: null, cacheRead: null, cacheWrite: null, total: null }, cost: null, contextUsage: null });
+		assert.deepEqual(answerOf("compact", { summary: "le modèle a écrit ceci", firstKeptEntryId: "e", tokensBefore: 120_000, estimatedTokensAfter: 8000, details: { x: 1 } }), { tokensBefore: 120_000, estimatedTokensAfter: 8000 });
+		assert.equal(answerOf("set_thinking_level", { anything: 1 }), undefined);
+		// Every answer of these commands, as the page is given it, holds nothing of a model's address or headers.
+		for (const type of ["set_model", "get_available_models", "get_state"]) assert.doesNotMatch(JSON.stringify(answerOf(type, type === "get_available_models" ? { models: [pi("a", "m")] } : type === "get_state" ? { model: pi("a", "m") } : pi("a", "m"))), /SECRET|gateway|openai-completions/, type);
+		// The answers to the other commands are pi's own.
+		const messages = { messages: [{ role: "user", content: "x" }] };
+		assert.equal(answerOf("get_messages", messages), messages);
 	});
 	it("refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", () => {
 		for (const value of [prompt({ id: "forged" }), prompt({ deliverAs: "steer" }), prompt({ expandPromptTemplates: false }), { type: "abort", message: "x" }, { type: "abort", streamingBehavior: "steer" }, { type: "get_messages", images: [png()] }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));
@@ -59,7 +108,7 @@ describe("GUI RPC allowlist", () => {
 		}
 		// A slash command is refused in a message sent during a run, with images, as everywhere.
 		for (const fields of [{ streamingBehavior: "steer" }, { streamingBehavior: "followUp" }, { images: [png()] }]) {
-			for (const message of ["/mode bypass", "/permissions acceptEdits", " /skill:anything", "/reload"]) assert.deepEqual(refusal(prompt({ ...fields, message })), [403, "Utilisez le bouton Permissions pour choisir le mode."], `${JSON.stringify(fields)} ${message}`);
+			for (const message of ["/mode bypass", "/permissions acceptEdits", " /skill:anything", "/reload"]) assert.deepEqual(refusal(prompt({ ...fields, message })), [403, "Utilisez le bouton « Mode », sous la zone de saisie, pour choisir le mode."], `${JSON.stringify(fields)} ${message}`);
 			assert.equal(forwardedCommand(prompt({ ...fields, message: "/permissions" })).message, "/permissions");
 		}
 	});
