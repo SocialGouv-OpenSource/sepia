@@ -5,10 +5,21 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { NO_STATE, page } from "./fixtures/gui-page.ts";
+import { headOf, MESSAGE_LIMIT, TAIL_BYTES } from "../gui/page/bounds.js";
+import { type ElementDouble, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Until a condition holds, or a few seconds have passed. */
+async function until(holds: () => boolean): Promise<void> {
+	for (const deadline = Date.now() + 5000; !holds(); await new Promise((resolve) => setTimeout(resolve, 5))) if (Date.now() > deadline) assert.fail("the page never got there");
+}
+/** An element and every element under it, in the order of the document. */
+const within = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(within)];
+const tagged = (root: ElementDouble, tag: string) => within(root).filter((element) => element.localName === tag);
+const classed = (root: ElementDouble, name: string) => within(root).filter((element) => element.className.split(" ").includes(name));
+/** What the page says when it copies nothing (controls.js). */
+const NOT_COPIED = "Copie refusée : ce texte contient des caractères qui ne s’affichent pas tels quels (la page les écrit sous la forme \\x… ou \\u…). Ce qui serait collé ne serait pas ce qui est affiché.";
 const NO_KEY = /^Cette page n’a pas de clé : une page rechargée la perd\. Ouvrez la dernière adresse à usage unique/;
 
 describe("GUI page and its key", () => {
@@ -109,35 +120,278 @@ describe("dom.js, the closed builder of the page", () => {
 		const p = await page();
 		const { make, set } = p.dom;
 		const made = p.made.length; const sets = p.sets.length;
-		for (const tag of ["script", "a", "img", "iframe", "style", "link", "form", "svg", "template", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
+		for (const tag of ["script", "img", "iframe", "style", "link", "form", "svg", "template", "object", "embed", "base", "meta", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
-		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "type"], ["textarea", "href"], ["strong", "class"], ["article", "includes"]] as const) {
+		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "type"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 			assert.throws(() => set(make(tag), name, "x"), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 		}
 		// An element of index.html outside the table takes no attribute either.
 		assert.throws(() => set(p.element("connection"), "hidden", true), /^Error: The page gives no hidden attribute to a p element\.$/);
+		// An href is link()'s alone, whatever the address.
+		for (const address of ["https://example.com/", "javascript:alert(1)"]) {
+			assert.throws(() => set(make("a"), "href", address), /^Error: The page gives an href through link\(\) alone\.$/, address);
+			assert.throws(() => make("a", { href: address }), /^Error: The page gives an href through link\(\) alone\.$/, address);
+		}
 		assert.equal(p.sets.length, sets, "no attribute was set");
+	});
+	it("makes a link of an http or https address alone, parsed with no base, naming no user or password, every character showing, and puts its host beside it", async () => {
+		const p = await page();
+		for (const refused of ["javascript:alert(1)", "data:text/html,<script>x</script>", "vbscript:x", "file:///etc/passwd", "ftp://example.com/", "blob:https://example.com/x", "/api/key", "//evil.example/x", "example.com", "",
+			"https://user@evil.example/", "https://:secret@evil.example/", "https://user:secret@evil.example/", "https://exa\u202emple.com/", "https://example.com/\u200b", "https://example.com/\x7f", "ht\rtps://evil.example/", "https://exa mple.com/"]) {
+			const sets = p.sets.length;
+			assert.equal(p.dom.link(refused), undefined, JSON.stringify(refused));
+			assert.equal(p.sets.length, sets, `${refused}: nothing was set`);
+		}
+		for (const value of [undefined, null, 7, { href: "https://example.com/" }]) assert.equal(p.dom.link(value), undefined, String(value));
+		for (const [raw, href, host] of [
+			["https://example.com/chemin?q=1#f", "https://example.com/chemin?q=1#f", "example.com"], ["HTTP://EXAMPLE.com:8080", "http://example.com:8080/", "example.com:8080"],
+			["https://bücher.example/é", "https://xn--bcher-kva.example/%C3%A9", "xn--bcher-kva.example"], ["https://[::1]/x", "https://[::1]/x", "[::1]"],
+		]) {
+			const made = p.dom.link(raw)!;
+			assert.deepEqual([made.anchor.localName, Object.fromEntries(made.anchor.attributes)], ["a", { rel: "noopener noreferrer", target: "_blank", href }], raw);
+			assert.deepEqual(made.whole.children.map((child) => [child.localName, child.textContent, child.attributes.get("class")]), [["a", "", undefined], ["span", ` (${host})`, "host literal"]], raw);
+		}
 	});
 	it("makes only tags of its table and sets only their attributes, through a conversation, every kind of question and the thread list", async () => {
 		const p = await page("#code", (url) => url === "/api/key" ? { status: 200, body: { key: "k" } } : { status: 200, body: { threads: [{ id: "t", name: "Fil 1", questions: 1, exited: false }] } });
 		await settled();
 		const dangerous = '<img src="https://evil"><script>bad()</script>\x1b[2J\u202e';
+		const markdown = `# ${dangerous}\n\n2. *${dangerous}* [lien](https://example.com/) [js](javascript:alert)\n\n> \`code\`\n\n\`\`\`sh\n${dangerous}\n\`\`\`\n\n| a | b |\n|:-:|--:|\n| ${dangerous} | x |`;
 		p.snapshot([{ id: "q", method: "select", title: dangerous, message: dangerous, options: [dangerous, "Non"] }], [
-			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: dangerous }, { type: "toolCall", name: "bash", arguments: { command: dangerous } }] } },
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: markdown }, { type: "thinking", thinking: dangerous }, { type: "toolCall", id: "c", name: "bash", arguments: { command: dangerous } }] } },
+			{ type: "tool_execution_start", toolCallId: "c", toolName: "bash", args: { command: dangerous } },
+			{ type: "tool_execution_update", toolCallId: "c", toolName: "bash", args: { command: dangerous }, partialResult: { content: [{ type: "text", text: dangerous }] } },
+			{ type: "message_end", message: { role: "toolResult", toolCallId: "c", toolName: "bash", content: [{ type: "text", text: dangerous }], isError: false } },
 			{ type: "extension_ui_request", method: "notify", message: dangerous },
 			{ type: "record_skipped", recordType: "message_end", length: 5 },
-		], { ...NO_STATE, statuses: [{ key: "mode", text: dangerous }], widgets: [{ key: "todo", lines: [dangerous] }] });
-		p.event({ type: "assistant_preview", blocks: [dangerous], limit: "truncated" });
+		], { ...NO_STATE, statuses: [{ key: "mode", text: dangerous }], widgets: [{ key: "todo", lines: [dangerous] }], calls: [{ id: "other", name: "read", state: "running", tail: dangerous, hidden: 3 }] });
+		p.event({ type: "assistant_preview", blocks: [markdown], limit: "truncated" });
 		for (const method of ["confirm", "input", "editor"]) p.event({ type: "dialogs", dialogs: [{ id: method, method, title: dangerous, placeholder: dangerous, prefill: dangerous }] });
+		p.element("details").onclick!();
 		await settled();
 		p.event({ type: "child_exit", code: 1, signal: null });
 		assert.ok(p.made.length > 10 && p.sets.length > 10, `${p.made.length} elements made, ${p.sets.length} attributes set`);
 		const { TAGS } = p.dom;
 		for (const tag of p.made) assert.ok(Object.hasOwn(TAGS, tag), `made ${tag}`);
 		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(TAGS, tag) && TAGS[tag].includes(name), `set ${name} on ${tag}`);
-		// The thread list, every kind of question and the controls were among them.
-		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), ["button aria-current", "button disabled", "button type", "div class", "input aria-label", "input placeholder", "pre class", "section hidden", "textarea aria-label", "textarea disabled", "textarea placeholder"]);
+		// The thread list, every kind of question, the controls, the Markdown, the cards and the folds were among them.
+		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
+			"a href", "a rel", "a target", "button aria-current", "button aria-pressed", "button disabled", "button type", "code class", "details open", "div class",
+			"input aria-label", "input placeholder", "ol start", "p class", "pre class", "section hidden", "span class", "textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class",
+		].sort());
+		// The one address set is the parsed one, set once for the answer and once for its preview.
+		assert.deepEqual(p.sets.filter(({ name }) => name === "href").map(({ value }) => value), ["https://example.com/", "https://example.com/"]);
+	});
+});
+
+describe("the transcript of the page", () => {
+	it("draws an answer's Markdown with elements of the table, code with its tabs, and a link of a parsed http(s) address alone, its host beside it", async () => {
+		const p = await page();
+		const answer = [
+			"# Titre", "Un [lien](https://example.com/chemin?q=1#f) et [mail](https://user:pw@evil.example/) [js](javascript:alert) [data](data:text/html,x) [rel](/api/key) [bidi](https://example.com/\u202e) [ftp](ftp://example.com/)",
+			"<script>alert(1)</script> <img src=x onerror=alert(1)> ![i](https://evil.example/i.png)", "", "```js", "a\tb\u202e", "```", "", "| a | b |", "|:-|-:|", "| 1 | 2 |", "", "> - *x* **y** `z`",
+		].join("\n");
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: answer }] } }]);
+		const messages = p.element("messages");
+		assert.deepEqual(tagged(messages, "a").map((link) => Object.fromEntries(link.attributes)), [{ rel: "noopener noreferrer", target: "_blank", href: "https://example.com/chemin?q=1#f" }]);
+		assert.equal(classed(messages, "host")[0].textContent, " (example.com)");
+		// Every other address stays the text it was written as; HTML and an image too.
+		for (const shown of ["[mail](https://user:pw@evil.example/)", "[js](javascript:alert)", "[data](data:text/html,x)", "[rel](/api/key)", "[bidi](https://example.com/\\u202e)", "[ftp](ftp://example.com/)", "<script>alert(1)</script> <img src=x onerror=alert(1)> ![i](https://evil.example/i.png)"]) assert.ok(messages.textContent.includes(shown), shown);
+		for (const tag of ["script", "img"]) assert.equal(p.made.includes(tag), false, tag);
+		assert.deepEqual(tagged(messages, "h1").map((heading) => heading.textContent), ["Titre"]);
+		// Code keeps its tab and spells out what acts on the screen; it is drawn in the order of its text.
+		const [code] = classed(messages, "codeblock");
+		assert.deepEqual([tagged(code, "pre")[0].attributes.get("class"), tagged(code, "code")[0].textContent], ["literal", "a\tb\\u202e"]);
+		assert.equal(classed(code, "codehead")[0].children[0].textContent, "js");
+		assert.deepEqual(tagged(messages, "th").map((cell) => cell.attributes.get("class")), ["left", "right"]);
+		assert.deepEqual(tagged(tagged(messages, "blockquote")[0], "li").map((item) => [item.textContent, tagged(item, "em").length, tagged(item, "strong").length, tagged(item, "code")[0].attributes.get("class")]), [["x y z", 1, 1, "literal"]]);
+	});
+	it("draws no link in a question, a tool's result, a notice, a reasoning or what the user wrote", async () => {
+		const p = await page();
+		const linked = "[lien](https://example.com/) **gras**";
+		p.snapshot([{ id: "q", method: "select", title: linked, message: linked, options: [linked] }], [
+			{ type: "message_end", message: { role: "user", content: [{ type: "text", text: linked }] } },
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: linked }, { type: "toolCall", id: "c", name: "bash", arguments: { command: linked } }] } },
+			{ type: "message_end", message: { role: "toolResult", toolCallId: "c", toolName: "bash", content: [{ type: "text", text: linked }], isError: false } },
+			{ type: "message_end", message: { role: "custom", content: linked } },
+			{ type: "extension_ui_request", method: "notify", message: linked },
+		]);
+		for (const tag of ["a", "strong", "em", "p"]) assert.equal(tagged(p.element("messages"), tag).filter((element) => element.textContent.includes("lien")).length, 0, tag);
+		assert.equal(p.made.includes("a"), false);
+		assert.equal(p.element("question").textContent.includes(linked), true);
+	});
+	it("copies a block of code and an answer as drawn, and copies nothing the page spells out, saying why", async () => {
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Voici :\n\n```\na\tb\n```" }] } }, { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Caché :\n\n```\nx\u200by\n```" }] } }]);
+		const [first, second] = p.element("messages").children;
+		const copyOf = (article: ElementDouble, label: string) => tagged(article, "button").find((button) => button.textContent === label)!;
+		copyOf(first, "Copier").onclick!();
+		await settled();
+		assert.deepEqual(p.seen, [{ copied: "a\tb" }]);
+		assert.equal(copyOf(first, "Copié").textContent, "Copié");
+		copyOf(first, "Copier la réponse").onclick!();
+		await settled();
+		assert.deepEqual(p.seen.slice(1), [{ copied: "Voici :\n\n```\na\tb\n```" }]);
+		for (const label of ["Copier", "Copier la réponse"]) {
+			copyOf(second, label).onclick!();
+			await settled();
+			assert.equal(p.seen.length, 2, label);
+			assert.equal(p.element("error").textContent, NOT_COPIED, label);
+		}
+	});
+	it("draws a tool call's card from pi's records: awaiting a decision with the arguments as the model wrote them, running with its last output, ended with its result", async () => {
+		const p = await page();
+		const args = { command: "echo \u05e9 > out.txt" };
+		p.snapshot();
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Je lance." }, { type: "toolCall", id: "call-1", name: "bash", arguments: args }, { type: "toolCall", id: "call-2", name: "write", arguments: { path: "a.txt", content: "x" } }] } });
+		const [card, second] = classed(p.element("messages"), "card");
+		const state = () => classed(card, "state")[0].textContent;
+		assert.deepEqual([state(), card.attributes.get("class"), classed(card, "tool")[0].textContent], ["Prévu", "card planned", "bash"]);
+		assert.deepEqual(tagged(card, "p").map((note) => note.textContent), ["Arguments tels que le modèle les a écrits :"]);
+		assert.deepEqual(tagged(card, "pre").map((pre) => [pre.attributes.get("class"), pre.textContent]), [["literal", JSON.stringify(args, null, 2)]]);
+		p.event({ type: "tool_execution_start", toolCallId: "call-1", toolName: "bash", args });
+		assert.deepEqual([state(), card.attributes.get("class")], ["En attente de décision", "card awaiting"]);
+		// Updates carry the whole output so far: the card keeps the last, drawn once for those that come together.
+		const outputs = () => p.sets.filter(({ name, value }) => name === "class" && value === "output").length;
+		const drawn = outputs();
+		for (const text of [undefined, "un\n", "un\ndeux\n"]) p.event({ type: "tool_execution_update", toolCallId: "call-1", toolName: "bash", args, partialResult: { content: text === undefined ? [] : [{ type: "text", text }], details: undefined } });
+		assert.deepEqual([state(), outputs()], ["En cours", drawn]);
+		await settled();
+		assert.equal(outputs(), drawn + 1);
+		assert.deepEqual(classed(card, "output").map((pre) => pre.textContent), ["un\ndeux\n"]);
+		p.event({ type: "tool_execution_end", toolCallId: "call-1", toolName: "bash", result: { content: [{ type: "text", text: "un\ndeux\n" }] }, isError: false });
+		assert.equal(state(), "Terminé");
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "call-1", toolName: "bash", content: [{ type: "text", text: "un\ndeux\n" }], isError: false } });
+		assert.deepEqual(tagged(classed(card, "body")[0], "pre").map((pre) => pre.textContent), ["un\ndeux\n"]);
+		assert.deepEqual(classed(card, "body")[0].children.map((child) => child.textContent), ["Résultat :", "un\ndeux\n"]);
+		// A call the package refuses ends with an error: its result is the engine's reason.
+		p.event({ type: "tool_execution_start", toolCallId: "call-2", toolName: "write", args: { path: "a.txt", content: "x" } });
+		p.event({ type: "tool_execution_end", toolCallId: "call-2", toolName: "write", result: { content: [{ type: "text", text: "Refusé : a.txt" }], details: {} }, isError: true });
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "call-2", toolName: "write", content: [{ type: "text", text: "Refusé : a.txt" }], isError: true } });
+		assert.deepEqual([classed(second, "state")[0].textContent, second.attributes.get("class"), classed(second, "body")[0].textContent], ["Terminé avec une erreur", "card failed", "Résultat :Refusé : a.txt"]);
+		// A result is the card's: no other message is drawn for it, and a record that comes late changes nothing.
+		p.event({ type: "tool_execution_update", toolCallId: "call-1", toolName: "bash", args, partialResult: { content: [{ type: "text", text: "tard" }] } });
+		await settled();
+		assert.deepEqual([p.element("messages").children.length, state(), classed(card, "output").length], [1, "Terminé", 0]);
+		p.event({ type: "tool_execution_end", toolCallId: "call-1", toolName: "bash", result: { content: [] }, isError: true });
+		assert.equal(state(), "Terminé");
+	});
+	it("shows the end of a running output, 64 KiB at most, and how many bytes before it it does not show, at several sizes", async () => {
+		for (const [unit, bytes] of [["a", 1], ["é", 2], ["漢", 3], ["😀", 4]] as const) {
+			for (const count of [Math.floor(TAIL_BYTES / bytes) - 1, Math.floor(TAIL_BYTES / bytes), Math.floor(TAIL_BYTES / bytes) + 1, 10 * Math.floor(TAIL_BYTES / bytes)]) {
+				const p = await page();
+				p.snapshot();
+				p.event({ type: "tool_execution_update", toolCallId: "c", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: `${"x".repeat(5)}${unit.repeat(count)}` }] } });
+				await settled();
+				const shown = classed(p.element("messages"), "output")[0].textContent;
+				const total = 5 + bytes * count;
+				assert.ok(Buffer.byteLength(shown) <= TAIL_BYTES && shown === `${"x".repeat(5)}${unit.repeat(count)}`.slice(-shown.length), `${unit} × ${count}`);
+				assert.equal(classed(p.element("messages"), "note").at(-1)!.textContent, total > TAIL_BYTES ? `${(total - Buffer.byteLength(shown)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} octets non affichés (début de la sortie).` : "Sortie en cours :", `${unit} × ${count}`);
+				assert.ok(Buffer.byteLength(shown) > TAIL_BYTES - 4, `${unit} × ${count}: ${Buffer.byteLength(shown)}`);
+			}
+		}
+	});
+	it("draws the calls a snapshot says are running, with the end of the output the server holds", async () => {
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command: "make" } }, { type: "toolCall", id: "c2", name: "read", arguments: { path: "x" } }] } }], {
+			...NO_STATE, running: true, calls: [{ id: "c1", name: "bash", state: "running", tail: "sortie\x1b[2J", hidden: 1234 }, { id: "c2", name: "read", state: "started" }, { id: "c3", name: "grep", state: "running", tail: "trouvé", hidden: 0 }],
+		});
+		const cards = classed(p.element("messages"), "card");
+		assert.deepEqual(cards.map((card) => [classed(card, "tool")[0].textContent, classed(card, "state")[0].textContent, classed(card, "output").map((pre) => pre.textContent)]), [
+			["bash", "En cours", ["sortie\\x1b[2J"]], ["read", "En attente de décision", []], ["grep", "En cours", ["trouvé"]],
+		]);
+		assert.equal(classed(cards[0], "body")[0].children[0].textContent, "1 234 octets non affichés (début de la sortie).");
+		// The card of a call no kept message holds is drawn on its own, its arguments said unknown.
+		assert.deepEqual(tagged(cards[2], "p").map((note) => note.textContent), ["Arguments non conservés par cette page.", "Sortie en cours :"]);
+		// The thread's process ends: what did not end never will.
+		p.event({ type: "child_exit", code: 1, signal: null });
+		assert.deepEqual(cards.map((card) => classed(card, "state")[0].textContent), ["Interrompu", "Interrompu", "Interrompu"]);
+		// The page holds what it shows of the state to its own bound too.
+		p.snapshot([], [], { ...NO_STATE, calls: [{ id: "c", name: "bash", state: "running", tail: "a".repeat(TAIL_BYTES + 10), hidden: 5 }] });
+		const [shown] = classed(p.element("messages"), "output").map((pre) => pre.textContent);
+		assert.deepEqual([shown.length, classed(p.element("messages"), "note").at(-1)!.textContent], [TAIL_BYTES, "15 octets non affichés (début de la sortie)."]);
+	});
+	it("opens and closes every card and every reasoning at once with Détails, and draws a later one as the button says", async () => {
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "pourquoi" }, { type: "toolCall", id: "c", name: "bash", arguments: {} }] } }]);
+		const folds = () => tagged(p.element("messages"), "details").map((details) => details.hasAttribute("open"));
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[false, false], "false"]);
+		assert.equal(tagged(p.element("messages"), "summary")[0].textContent, "Réflexion");
+		p.element("details").onclick!();
+		await settled();
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[true, true], "true"]);
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "encore" }] } });
+		assert.deepEqual(folds(), [true, true, true]);
+		p.element("details").onclick!();
+		await settled();
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[false, false, false], "false"]);
+	});
+	it("cuts a message at MESSAGE_LIMIT characters and says so, at several sizes, whatever its blocks", async () => {
+		// A pair of surrogates is never cut in two.
+		assert.deepEqual(headOf(`${"a".repeat(MESSAGE_LIMIT - 1)}😀b`), { text: "a".repeat(MESSAGE_LIMIT - 1), cut: true });
+		for (const length of [MESSAGE_LIMIT - 1, MESSAGE_LIMIT, MESSAGE_LIMIT + 1, 3 * MESSAGE_LIMIT]) {
+			for (const message of [{ role: "user", content: "a".repeat(length) }, { role: "assistant", content: [{ type: "text", text: "a".repeat(length - 10) }, { type: "thinking", thinking: "b".repeat(10) }, { type: "text", text: "c" }] }]) {
+				const p = await page();
+				p.snapshot([], [{ type: "message_end", message }]);
+				const article = p.element("messages").children[0];
+				const drawn = article.textContent.replace(/^(Vous|AssistantCopier la réponse)|Réflexion|Message coupé à 100 000 caractères\.$/g, "");
+				const whole = message.role === "user" ? length : length + 1;
+				assert.equal(drawn.length, Math.min(whole, MESSAGE_LIMIT), `${message.role} ${length}`);
+				assert.equal(article.textContent.endsWith("Message coupé à 100 000 caractères."), whole > MESSAGE_LIMIT, `${message.role} ${length}`);
+			}
+		}
+	});
+	it("draws a long snapshot in slices, yielding between two, the records that come meanwhile after it, and stops for a snapshot drawn anew", async () => {
+		const p = await page();
+		const messages = (count: number, mark: string) => Array.from({ length: count }, (_, index) => ({ type: "message_end", message: { role: "user", content: `${mark}${index}` } }));
+		p.snapshot([], messages(1000, "m"));
+		// The first slice is drawn at once, the rest once the page has yielded.
+		const first = p.element("messages").children.length;
+		assert.ok(first > 0 && first < 1000, String(first));
+		p.event({ type: "message_end", message: { role: "user", content: "live" } });
+		await until(() => p.element("messages").children.length === 1001);
+		assert.deepEqual(p.element("messages").children.map((article) => article.textContent.slice(4)), [...Array.from({ length: 1000 }, (_, index) => `m${index}`), "live"]);
+		// A snapshot drawn anew stops the one being drawn: nothing of it is drawn after.
+		p.snapshot([], messages(1000, "old"));
+		p.snapshot([], messages(2, "new"));
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		assert.deepEqual(p.element("messages").children.map((article) => article.textContent.slice(4)), ["new0", "new1"]);
+	});
+	it("says why a snapshot cannot be drawn, and draws the records that come after it", async () => {
+		const p = await page();
+		p.event({ type: "snapshot", dialogs: [], events: [{ type: "message_end", message: { role: "user", content: "avant" } }], state: NO_STATE, permissionCommand: "permissions", exited: false, active: { type: "assistant_preview" } });
+		p.event({ type: "message_end", message: { role: "user", content: "après" } });
+		await settled();
+		assert.match(p.element("error").textContent, /reading .map./);
+		assert.deepEqual(p.element("messages").children.map((article) => article.textContent), ["Vousavant", "Vousaprès"]);
+	});
+	it("stops drawing a snapshot once another thread is selected, or its thread is ended", async () => {
+		const snapshot = (mark: string) => `${JSON.stringify({ type: "snapshot", dialogs: [], state: NO_STATE, permissionCommand: "permissions", exited: false, events: Array.from({ length: 1000 }, (_, index) => ({ type: "message_end", message: { role: "user", content: `${mark}${index}` } })) })}\n`;
+		// Thread B's stream stays open and sends nothing: what is drawn after it is selected is A's.
+		let opened = 0;
+		const p = await page("#code", (url, body) => {
+			if (url === "/api/key") return { status: 200, body: { key: "k" } };
+			if (url === "/api/threads") return { status: 200, body: { threads: [{ id: "a", name: "A", questions: 0, exited: false }, { id: "b", name: "B", questions: 0, exited: false }] } };
+			if (url === "/api/events") return { status: 200, body: (body as { thread: string }).thread === "a" ? snapshot(++opened === 1 ? "a" : "c") : "" };
+			return { status: 200, body: {} };
+		});
+		await settled();
+		const threads = () => p.element("threads").children;
+		const stays = async () => {
+			const drawn = p.element("messages").children.length;
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			assert.ok(drawn < 1000 && p.element("messages").children.length === drawn, `${drawn}, then ${p.element("messages").children.length}`);
+		};
+		threads()[0].onclick!();
+		await until(() => p.element("messages").children.length > 0);
+		threads()[1].onclick!();
+		await stays();
+		threads()[0].onclick!();
+		await until(() => p.element("messages").textContent.includes("c0"));
+		p.element("end").onclick!();
+		await until(() => p.element("connection").textContent === "Fil terminé.");
+		await stays();
 	});
 });
 
@@ -186,11 +440,15 @@ describe("GUI page behavior", () => {
 			assert.equal(p.element("connection").textContent, "Le processus de ce fil est terminé (signal SIGKILL).", type);
 		}
 	});
-	it("draws a tool call in a block of its own, marked as a command, and prose in blocks of their own", async () => {
+	it("draws an answer's text as Markdown, a reasoning folded and a tool call as its card, marked as a command, in the order of the message", async () => {
 		const p = await page();
-		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je lance" }, { type: "toolCall", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je *lance*" }, { type: "toolCall", id: "c", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);
 		const blocks = p.element("messages").children[0].children.slice(1);
-		assert.deepEqual(blocks.map((block) => [block.className, block.textContent]), [["", "je lance"], ["call", 'bash\n{\n  "command": "echo a > b"\n}'], ["", "pourquoi"]]);
+		assert.deepEqual(blocks.map((block) => [block.localName, block.className, block.textContent]), [
+			["p", "", "je lance"], ["div", "card planned", `bashPrévu{"command":"echo a > b"}Arguments tels que le modèle les a écrits :${JSON.stringify({ command: "echo a > b" }, null, 2)}`], ["details", "", "Réflexionpourquoi"],
+		]);
+		// What the model wrote of a call is a command: its name, its line and its arguments are drawn in the order of their text.
+		assert.deepEqual(within(blocks[1]).filter((element) => element.className.split(" ").includes("literal")).map((element) => element.localName), ["span", "span", "pre"]);
 	});
 	it("says what a record too long for it was, and that a question too long was refused", async () => {
 		const p = await page();

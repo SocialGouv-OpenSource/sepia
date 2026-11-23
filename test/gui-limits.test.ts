@@ -284,7 +284,7 @@ describe("the bounds of the GUI's server", () => {
 		} finally { await g.close(); }
 	});
 
-	it("holds the latest status and widget of each key, the run and its tool calls, past a thousand records, and sends them whole in the snapshot", async () => {
+	it("holds the latest status and widget of each key, the run, its tool calls and the end of their output, past a thousand records, and sends them whole in the snapshot", async () => {
 		const g = await gui(nodeChild(`
 			if (request.message === 'go') {
 				send({ type: 'extension_ui_request', id: 's1', method: 'setStatus', statusKey: 'sepia-mode', statusText: 'défaut' });
@@ -295,7 +295,8 @@ describe("the bounds of the GUI's server", () => {
 				send({ type: 'agent_start' });
 				send({ type: 'tool_execution_start', toolCallId: 'c1', toolName: 'bash', args: {} });
 				send({ type: 'tool_execution_start', toolCallId: 'c2', toolName: 'read', args: {} });
-				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: {} });
+				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: { content: [{ type: 'text', text: 'un' }] } });
+				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: { content: [{ type: 'text', text: 'début ' + 'x'.repeat(70000) + ' fin' }] } });
 				send({ type: 'tool_execution_end', toolCallId: 'c2', toolName: 'read', result: {}, isError: false });
 				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-go' } });
 			} else if (request.message === 'flood') {
@@ -318,7 +319,9 @@ describe("the bounds of the GUI's server", () => {
 			const until = async (mark: string) => { while (!read.includes(mark)) { const chunk = await live.read(); if (chunk.done) break; read += chunk.value; } };
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
 			await until("MARK-go");
-			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running" }], exit: null };
+			// The end of a running call's output, as its card shows it, is held for a page that joins later.
+			const tail = `${"x".repeat(64 * 1024 - 4)} fin`;
+			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], exit: null };
 			const before = await snapshot();
 			assert.deepEqual(before.state, state);
 			// A status and a widget are no kept record: the state holds them.

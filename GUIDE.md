@@ -1837,6 +1837,31 @@ caractères invisibles et de contrôle écrits en clair, comme dans les dialogue
 sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette première
 version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue diff.
 
+Le texte d'une réponse se lit comme du Markdown : titres, listes, citations, blocs de code,
+tableaux, emphase, code et liens. Le HTML reste du texte, une image (`![…](…)`) aussi : la page
+ne charge rien de ce qu'écrit une réponse. Un lien n'en est un que pour une adresse `http` ou
+`https` complète, sans nom d'utilisateur ni mot de passe, dont chaque caractère s'affiche tel
+quel ; il s'ouvre dans un autre onglet, et son hôte est écrit à côté. Toute autre adresse reste le
+texte écrit. Ce qu'écrit l'utilisateur, le résultat d'un outil, une notification, un raisonnement
+et les questions restent du texte, sans Markdown ni lien. Un bloc de code garde ses tabulations :
+« Copier » copie le code tel qu'il est affiché, « Copier la réponse » le texte de la réponse ; la
+copie est refusée, avec sa raison, quand le texte contient un caractère que la page écrit en clair
+(autre qu'une tabulation ou un saut de ligne), puisque ce qui serait collé ne serait pas ce qui
+est lu.
+
+Chaque appel d'outil est une carte : son nom, son état et une ligne de ses arguments, puis, repliés,
+les arguments tels que le modèle les a écrits, la fin de sa sortie en cours et son résultat. Les
+états : « Prévu » ; « En attente de décision » dès que pi lance l'appel, ce qu'il fait avant la
+question de permission ; « En cours » à sa première sortie ; « Terminé » ; « Terminé avec une
+erreur », ce qui est aussi le cas d'un appel refusé, dont le résultat est la raison du refus ;
+« Interrompu » quand le processus du fil s'arrête avant. La sortie en cours montre ses 64 derniers
+Kio et dit combien d'octets la précèdent ; une page qui se reconnecte la retrouve pour les quatre
+appels en cours mis à jour en dernier. Le raisonnement du modèle est replié lui aussi, et le
+bouton « Détails » ouvre ou referme d'un coup toutes les cartes et tous les raisonnements, le temps
+que la page reste ouverte. Un message affiche ses 100 000 premiers caractères et dit qu'il est
+coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question en attente
+d'abord.
+
 ### Avec le binaire autonome
 
 ```bash

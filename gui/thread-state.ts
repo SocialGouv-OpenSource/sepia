@@ -1,4 +1,6 @@
 import type { RecordData } from "./dialogs.ts";
+import { outputOf, tailOf } from "./page/bounds.js";
+import { object } from "./protocol.ts";
 
 /** The keys of each kind of entry an extension sets, past which the one set longest ago goes. */
 export const MAX_KEYS = 16;
@@ -11,10 +13,15 @@ export const MAX_WIDGET_LINES = 256;
 export const MAX_WIDGET = 16_384;
 /** The tool calls held running, past which the one started longest ago goes. */
 export const MAX_CALLS = 64;
+/**
+ * The running calls that hold the end of their output (TAIL_BYTES of bounds.js each, as a card
+ * shows it), the ones updated last: past it, the one updated longest ago lets its output go.
+ */
+export const MAX_TAILS = 4;
 /** What marks a text the state cut. */
 export const CUT = "…";
 
-type Call = { name: string; state: "started" | "running" };
+type Call = { name: string; state: "started" | "running"; tail?: string; hidden?: number };
 
 /** A text cut to `length` characters, a pair of surrogates never split, with the mark after it. */
 function cut(text: string, length: number): string {
@@ -36,13 +43,19 @@ function setLast<V>(map: Map<string, V>, key: string, value: V, bound: number): 
 /**
  * What a thread is at, whatever records the server still keeps: the latest status and widget
  * of each key, whether a run goes, the tool calls running and how far, how its child ended.
- * Each part is bounded; a snapshot carries it whole.
+ * Each part is bounded; a snapshot carries it whole. A running call holds the end of its output
+ * for a page that joins later, until it ends, the run settles or the child ends.
  */
 export class ThreadState {
 	private statuses = new Map<string, string>();
 	private widgets = new Map<string, string[]>();
 	private running = false;
 	private calls = new Map<string, Call>();
+	/**
+	 * The calls that hold an output, the one updated last at the end. A call that ends leaves it;
+	 * the ones a settled run or an ended child leaves behind stand first and go first.
+	 */
+	private tails: string[] = [];
 	private exit: { code: unknown; signal: unknown } | null = null;
 
 	/** Takes what a record of the thread says of it; a record that says nothing of it changes nothing. */
@@ -64,13 +77,28 @@ export class ThreadState {
 			case "tool_execution_update": {
 				if (!name(record.toolCallId)) return;
 				const call: Call = { name: name(record.toolName) ? record.toolName : "", state: record.type === "tool_execution_start" ? "started" : "running" };
+				// An update carries the whole output so far: the call holds its end, as its card shows it.
+				if (record.type === "tool_execution_update" && object(record.partialResult)) {
+					const output = tailOf(outputOf(record.partialResult));
+					call.tail = output.text;
+					call.hidden = output.hidden;
+					this.tails = this.tails.filter((id) => id !== record.toolCallId);
+					this.tails.push(record.toolCallId);
+					while (this.tails.length > MAX_TAILS) {
+						const gone = this.calls.get(this.tails.shift() as string);
+						if (gone) { delete gone.tail; delete gone.hidden; }
+					}
+				}
 				// A call keeps its place among the others: they stand in the order they started.
 				if (this.calls.has(record.toolCallId)) this.calls.set(record.toolCallId, call);
 				else setLast(this.calls, record.toolCallId, call, MAX_CALLS);
 				return;
 			}
 			case "tool_execution_end":
-				if (typeof record.toolCallId === "string") this.calls.delete(record.toolCallId);
+				if (typeof record.toolCallId === "string") {
+					this.calls.delete(record.toolCallId);
+					this.tails = this.tails.filter((id) => id !== record.toolCallId);
+				}
 				return;
 			case "agent_settled":
 				this.running = false;

@@ -4,8 +4,10 @@
  * A specifier `/x.js` of a page module is the page's `gui/page/x.js`, as the server serves it
  * at that path. Each page is a graph of modules of its own: every module it loads carries a
  * `?page=N` of its own, so that no state of a module is shared between two pages. The globals
- * a browser gives a page (`document`, `location`, `history`, `fetch`, `addEventListener`) are
- * the page's own double: each module of the page's folder is given them as module bindings.
+ * a browser gives a page (`document`, `location`, `history`, `fetch`, `addEventListener`,
+ * `navigator`) are the page's own double: each module of the page's folder is given them as
+ * module bindings. What the page copies goes to the double's clipboard, and is seen in order
+ * with its requests.
  *
  * The document double holds the elements of `index.html` by their id, with their tag and their
  * attributes, and refuses an id it does not have. It throws on every HTML sink (`innerHTML`,
@@ -52,12 +54,12 @@ registerHooks({
 		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
 		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
 		// On the module's first line, before its own text: the lines keep their numbers.
-		const globals = `const { document, location, history, fetch, addEventListener } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		const globals = `const { document, location, history, fetch, addEventListener, navigator } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
 		return { ...loaded, source: globals + source, shortCircuit: true };
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: () => void): void };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: () => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } } };
 
 /** An attribute the page set, or took away (`false`), on an element of a tag. */
 export type AttributeSet = { tag: string; name: string; value: string | boolean };
@@ -136,7 +138,7 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 }
 
 /** What the page asked of the server, and what the history of its tab was told, in order. */
-export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[] };
+export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
 export const NO_STATE = { statuses: [], widgets: [], running: false, calls: [], exit: null };
 
@@ -146,9 +148,10 @@ let pages = 0;
 
 /**
  * A page loaded from app.js, as index.html loads it, at an address whose fragment is `hash`;
- * `answer` is the server, by the URL a request goes to.
+ * `answer` is the server, by the URL a request goes to and the body it is sent. A body given as
+ * a text is a stream of it that stays open, as the server's stream of a thread does.
  */
-export async function page(hash = "", answer?: (url: string) => { status: number; body: unknown }) {
+export async function page(hash = "", answer?: (url: string, body: unknown) => { status: number; body: unknown }) {
 	const instance = String(++pages);
 	const records: Records = { made: [], sets: [] };
 	const byId = elementsOfTheHtml(records);
@@ -161,15 +164,18 @@ export async function page(hash = "", answer?: (url: string) => { status: number
 		history: { replaceState(...args: unknown[]) { seen.push({ replaceState: args }); } },
 		async fetch(url, init) {
 			if (!answer) throw new Error("No request is needed to render a snapshot");
-			seen.push({ fetch: { url, headers: init.headers, body: JSON.parse(init.body) } });
-			const { status, body } = answer(url);
-			return { ok: status === 200, status, json: async () => body };
+			const sent = JSON.parse(init.body);
+			seen.push({ fetch: { url, headers: init.headers, body: sent } });
+			const { status, body } = answer(url, sent);
+			const stream = typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
+			return { ok: status === 200, status, json: async () => body, body: stream };
 		},
 		addEventListener(name, listener) { listeners.set(name, listener); },
+		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } } },
 	});
 	await import(moduleOf("app.js", instance));
 	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
-	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble };
+	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble; link(raw: unknown): { anchor: ElementDouble; whole: ElementDouble } | undefined };
 	return {
 		seen, ...records, dom,
 		/** What node resolved for the modules of this page, as they were linked. */

@@ -49,14 +49,41 @@ button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px
 .hint, #connection { color: var(--fg-dim); font-size: .85rem; line-height: 1.5; }
 #error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
 article { margin: 16px 0; padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--line-soft); border-radius: 10px; }
-article strong { color: var(--accent); font-size: .8rem; }
+article > strong, .head > strong { color: var(--accent); font-size: .8rem; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.head button, .codehead button { padding: 3px 9px; font-size: .8rem; }
+#details[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
 pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
 #active { opacity: .8; } #status { color: var(--fg-dim); font-size: .85rem; }
 #question { margin: 22px 0; padding: 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--bg-raise); }
 #question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
 #question .actions { margin-top: 16px; display: grid; }
-/* A command is drawn in the order of its text, where a question asks about it, in the rules it offers and in a tool call: the bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. */
-#question *, pre.call { unicode-bidi: bidi-override; direction: ltr; }
+/* A command, a path, an address, a name and code are drawn in the order of their text: where a question asks about them, in the rules it offers, and wherever the page marks them `literal` (a tool's name and arguments, code, the host of a link). The bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. */
+#question *, .literal { unicode-bidi: bidi-override; direction: ltr; }
+/* An answer's Markdown. */
+article p, article li, article th, article td, article h1, article h2, article h3, article h4, article h5, article h6 { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+article p { margin: 8px 0 0; }
+article h1 { font-size: 1.25rem; } article h2 { font-size: 1.15rem; } article h3, article h4, article h5, article h6 { font-size: 1rem; }
+article h1, article h2, article h3, article h4, article h5, article h6 { margin: 16px 0 4px; }
+article ul, article ol { margin: 8px 0 0; padding-left: 26px; } li > p { margin: 2px 0; }
+blockquote { margin: 8px 0 0; padding: 2px 14px; border-left: 3px solid var(--accent-quiet); color: var(--fg-dim); }
+code { font: .9em ui-monospace, monospace; background: var(--bg-raise); border-radius: 4px; padding: 1px 4px; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.codeblock { margin: 10px 0 0; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
+.codehead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 8px 4px 12px; color: var(--fg-dim); font-size: .8rem; border-bottom: 1px solid var(--line-soft); }
+.codeblock pre { margin: 0; padding: 10px 12px; white-space: pre; overflow-x: auto; tab-size: 4; }
+.table { margin: 10px 0 0; overflow-x: auto; }
+table { border-collapse: collapse; } th, td { border: 1px solid var(--line); padding: 4px 9px; text-align: left; vertical-align: top; }
+th.center, td.center { text-align: center; } th.right, td.right { text-align: right; }
+a { color: var(--accent); } .host { color: var(--fg-dim); font-size: .85em; }
+.note { color: var(--fg-dim); font-size: .85rem; margin: 6px 0 0; }
+details { margin: 8px 0 0; } summary { cursor: pointer; color: var(--fg-dim); }
+/* A tool call's card: its name, its state and a line of its arguments, then folded what it was given and gave. */
+.card { margin: 10px 0 0; padding: 6px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
+.card details { margin: 0; } .card summary { color: inherit; overflow-wrap: anywhere; }
+.card .tool { font-weight: 600; margin-right: 10px; } .card .state { color: var(--fg-dim); font-size: .85rem; margin-right: 10px; } .card .brief { color: var(--fg-dim); font-size: .85rem; }
+.card.awaiting .state, .card.running .state { color: var(--accent); } .card.failed .state, .card.stopped .state { color: var(--danger); }
+.card pre { max-height: 24em; overflow: auto; }
 textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--accent-quiet); border-radius: 7px; font: inherit; padding: 12px; }
 textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; }
 #composer { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }

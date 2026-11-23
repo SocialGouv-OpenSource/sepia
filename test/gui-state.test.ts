@@ -4,12 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CUT, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_WIDGET, MAX_WIDGET_LINES, ThreadState } from "../gui/thread-state.ts";
+import { TAIL_BYTES } from "../gui/page/bounds.js";
+import { CUT, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, ThreadState } from "../gui/thread-state.ts";
 
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
 const call = (type: string, id: unknown, name: unknown = "bash") => ({ type, toolCallId: id, toolName: name, args: {} });
-type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; calls: { id: string; name: string; state: string }[]; exit: unknown };
+type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number }[]; exit: unknown };
+/** An update of a running call as pi writes it: the whole output so far. */
+const update = (id: string, text: string) => ({ type: "tool_execution_update", toolCallId: id, toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text }], details: undefined } });
 const taken = (...records: Record<string, unknown>[]): Snapshot => {
 	const state = new ThreadState();
 	for (const record of records) state.take(record);
@@ -51,9 +54,10 @@ describe("the state the GUI holds of a thread", () => {
 			assert.ok(lines.join("").length <= MAX_WIDGET + CUT.length, String(length));
 			assert.deepEqual(lines, length <= MAX_WIDGET / 2 ? ["a".repeat(MAX_WIDGET / 2), "b".repeat(length)] : ["a".repeat(MAX_WIDGET / 2), `${"b".repeat(MAX_WIDGET / 2)}${CUT}`], String(length));
 		}
-		// What a page could be sent of every part at its bound stays under a megabyte of characters.
-		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))));
-		assert.ok(JSON.stringify(most).length < 1_000_000, String(JSON.stringify(most).length));
+		// What a page could be sent of every part at its bound, the outputs held written out as JSON
+		// writes a control character (six for one), stays under a quarter of the snapshot's bound.
+		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))));
+		assert.ok(Buffer.byteLength(JSON.stringify(most)) < 3_000_000, String(Buffer.byteLength(JSON.stringify(most))));
 	});
 	it("holds no key, id or name longer than MAX_NAME, nor a key that is no string", () => {
 		const long = "k".repeat(MAX_NAME + 1);
@@ -74,6 +78,40 @@ describe("the state the GUI holds of a thread", () => {
 		state.take({ type: "agent_start" }); state.take(call("tool_execution_start", "a"));
 		state.take({ type: "child_exit", code: null, signal: "SIGKILL" });
 		assert.deepEqual([snapshot().running, snapshot().calls, snapshot().exit], [false, [], { code: null, signal: "SIGKILL" }]);
+	});
+	it("holds the end of a running call's output, TAIL_BYTES of it, and how many bytes before it are not held, at several sizes", () => {
+		for (const [unit, bytes] of [["a", 1], ["é", 2], ["😀", 4]] as const) {
+			for (const count of [Math.floor(TAIL_BYTES / bytes) - 1, Math.floor(TAIL_BYTES / bytes), Math.floor(TAIL_BYTES / bytes) + 1, 50 * Math.floor(TAIL_BYTES / bytes)]) {
+				const output = `x${unit.repeat(count)}`;
+				const [held] = taken(call("tool_execution_start", "c"), update("c", "earlier"), update("c", output)).calls;
+				assert.ok(Buffer.byteLength(held.tail!) <= TAIL_BYTES && Buffer.byteLength(held.tail!) > TAIL_BYTES - bytes, `${unit} × ${count}: ${Buffer.byteLength(held.tail!)}`);
+				assert.equal(output.endsWith(held.tail!), true, `${unit} × ${count}`);
+				assert.equal(held.hidden, Buffer.byteLength(output) - Buffer.byteLength(held.tail!), `${unit} × ${count}`);
+			}
+		}
+		// A short output is held whole, its blocks one under the other; a block that is no text is said.
+		assert.deepEqual(taken({ type: "tool_execution_update", toolCallId: "c", toolName: "read", args: {}, partialResult: { content: [{ type: "text", text: "a" }, { type: "image", data: "x" }, { type: "text", text: "b" }] } }).calls, [{ id: "c", name: "read", state: "running", tail: "a\n[Contenu non textuel]\nb", hidden: 0 }]);
+	});
+	it("holds the output of the MAX_TAILS calls updated last, and lets it go when its call ends, the run settles or the child ends", () => {
+		for (const count of [MAX_TAILS, MAX_TAILS + 1, 4 * MAX_TAILS]) {
+			const ids = Array.from({ length: count }, (_, index) => `c${index}`);
+			const state = taken(...ids.map((id) => call("tool_execution_start", id)), ...ids.map((id) => update(id, `out ${id}`)), update("c0", "again"));
+			const holding = state.calls.filter((held) => held.tail !== undefined).map(({ id, tail }) => [id, tail]);
+			assert.deepEqual(holding, [["c0", "again"], ...ids.slice(1).slice(-(MAX_TAILS - 1)).map((id) => [id, `out ${id}`])], String(count));
+			assert.equal(state.calls.length, count, "a call that lets its output go is still running");
+		}
+		const state = new ThreadState();
+		for (const record of [call("tool_execution_start", "a"), update("a", "x"), call("tool_execution_start", "b"), update("b", "y")]) state.take(record);
+		state.take(call("tool_execution_end", "b"));
+		assert.deepEqual((state.snapshot() as Snapshot).calls, [{ id: "a", name: "bash", state: "running", tail: "x", hidden: 0 }]);
+		// A call that ended frees its place: the one before it and three others hold theirs.
+		for (const id of ["c", "d", "e"]) { state.take(call("tool_execution_start", id)); state.take(update(id, id)); }
+		assert.deepEqual((state.snapshot() as Snapshot).calls.map((held) => held.tail), ["x", "c", "d", "e"]);
+		for (const end of [{ type: "agent_settled", aborted: false }, { type: "child_exit", code: 0, signal: null }]) {
+			const ending = new ThreadState();
+			for (const record of [call("tool_execution_start", "a"), update("a", "x"), end, call("tool_execution_start", "b"), update("b", "y")]) ending.take(record);
+			assert.deepEqual((ending.snapshot() as Snapshot).calls, [{ id: "b", name: "bash", state: "running", tail: "y", hidden: 0 }], end.type);
+		}
 	});
 	it("holds the last MAX_CALLS tool calls, at several counts", () => {
 		for (const count of [MAX_CALLS, MAX_CALLS + 1, 10 * MAX_CALLS]) {

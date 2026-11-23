@@ -1,6 +1,6 @@
 // The package's own definition of what acts on a screen. The same specifier names the file on
 // disk for node and, from /text.js, the URL the server serves that file at, types stripped.
-import { editable, printable } from "../../extensions/shared/visible.ts";
+import { actsOnScreen, editable, printable, showsAsItself as shownAsItself } from "../../extensions/shared/visible.ts";
 
 /** The page receives a numeric status or the name of a signal, and a fixed explanation, never diagnostic output. */
 export function childExitText(code, signal) {
@@ -24,14 +24,26 @@ export function withoutColours(value) { return String(value ?? "").replace(COLOU
 
 export function putText(element, value) { element.textContent = visibleText(value); return element; }
 
-/** A message as the blocks the page draws, each a text; a tool call is marked: what it holds is a command, drawn in the order of its text. */
+/** Code drawn as it is edited: a tab stays a tab, every other such character is spelled out, as editable() does. */
+export function putCode(element, value) { element.textContent = editableText(value); return element; }
+
+/** Whether every character of a text shows as itself, as showsAsItself() of the package says: an address, nothing else. */
+export function showsAsItself(value) { return shownAsItself(String(value ?? "")); }
+
+/** Whether a text, copied, is the text drawn: nothing in it is spelled out but a tab and a line feed, which code keeps. */
+export function copiedAsDrawn(value) { return !actsOnScreen(String(value ?? "")); }
+
+/**
+ * A message as the blocks the page draws, each of a kind: a text, a reasoning, a tool call with
+ * its id, name and arguments, or a block of another kind, said and not shown.
+ */
 export function messageBlocks(message) {
 	if (!message) return [];
-	if (typeof message.content === "string") return [{ text: message.content }];
-	return (message.content ?? []).map((block) => {
-		if (block.type === "text") return { text: block.text };
-		if (block.type === "thinking") return { text: block.thinking };
-		if (block.type === "toolCall") return { text: `${block.name}\n${JSON.stringify(block.arguments, null, 2)}`, call: true };
-		return { text: "[Contenu non textuel]" };
+	if (typeof message.content === "string") return [{ kind: "text", text: message.content }];
+	return (Array.isArray(message.content) ? message.content : []).map((block) => {
+		if (block?.type === "text") return { kind: "text", text: block.text };
+		if (block?.type === "thinking") return { kind: "thinking", text: block.thinking };
+		if (block?.type === "toolCall") return { kind: "call", id: block.id, tool: block.name, arguments: block.arguments };
+		return { kind: "other", text: "[Contenu non textuel]" };
 	});
 }

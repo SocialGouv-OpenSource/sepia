@@ -2,6 +2,7 @@
 import { codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
 import { action, enabled, error } from "/controls.js";
 import { $, set } from "/dom.js";
+import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { abortRun, askMode, endThread, keepDraft, list, newThread, send } from "/threads.js";
 
@@ -10,6 +11,7 @@ $("new").onclick = action(newThread);
 $("end").onclick = action(endThread);
 $("permissions").onclick = action(askMode);
 $("abort").onclick = action(abortRun);
+$("details").onclick = action(toggleDetails);
 $("composer").onsubmit = send;
 /** Trades a code; a page that had no key yet then lists the threads. */
 function begin(code) {

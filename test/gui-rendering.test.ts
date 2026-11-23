@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { printable } from "../extensions/shared/visible.ts";
-import { editableText, messageBlocks, putText, visibleText, withoutColours } from "../gui/page/text.js";
+import { copiedAsDrawn, editableText, messageBlocks, putText, showsAsItself, visibleText, withoutColours } from "../gui/page/text.js";
 
 describe("GUI text rendering", () => {
 	it("writes HTML and remote images as text without invoking an HTML sink", () => {
@@ -41,12 +41,19 @@ describe("GUI text rendering", () => {
 		assert.equal(visibleText(withoutColours("\x1b\x1b[m[2J")), "\\x1b[2J");
 		assert.equal(withoutColours(undefined), "");
 	});
-	it("renders assistant, tool and reasoning content without creating markup", () => {
-		const blocks = messageBlocks({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }] });
-		assert.deepEqual(blocks.map((block) => block.call === true), [false, false, true, false]);
-		const value = blocks.map((block) => block.text).join("\n");
-		assert.match(value, /<b>text<\/b>\nreason\nwrite/); assert.match(value, /\[Contenu non textuel\]/);
-		assert.deepEqual(messageBlocks({ content: "plain" }), [{ text: "plain" }]);
-		assert.deepEqual(messageBlocks(undefined), []);
+	it("reads a message as blocks of their kind: text, reasoning, a tool call with its id and arguments, and what is no text, said", () => {
+		const blocks = messageBlocks({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", id: "c1", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }, null] });
+		assert.deepEqual(blocks, [
+			{ kind: "text", text: "<b>text</b>" }, { kind: "thinking", text: "reason" }, { kind: "call", id: "c1", tool: "write", arguments: { path: "<path>" } },
+			{ kind: "other", text: "[Contenu non textuel]" }, { kind: "other", text: "[Contenu non textuel]" },
+		]);
+		assert.deepEqual(messageBlocks({ content: "plain" }), [{ kind: "text", text: "plain" }]);
+		assert.deepEqual([messageBlocks(undefined), messageBlocks({ content: { type: "text" } })], [[], []]);
+	});
+	it("copies as drawn only a text of which nothing is spelled out but a tab and a line feed", () => {
+		assert.equal(copiedAsDrawn("a\tb\nc é 漢字 😀"), true);
+		for (const hidden of ["\x1b[2J", "\r", "\u200b", "\u202e", "\u2028", "\ufeff", "\u{e0041}", "\x7f"]) assert.equal(copiedAsDrawn(`a${hidden}b`), false, JSON.stringify(hidden));
+		// A tab and a line feed are what showsAsItself() refuses besides.
+		assert.deepEqual([showsAsItself("a\tb"), showsAsItself("a\nb"), showsAsItself("https://example.com/é")], [false, false, true]);
 	});
 });

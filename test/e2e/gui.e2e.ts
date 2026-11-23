@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
+import { type ElementDouble, page } from "../fixtures/gui-page.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, packageUnderTest, piStart, REPO_ROOT } from "../pi-under-test.ts";
 
@@ -140,6 +141,52 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				const settled = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record).includes("recette finie"), stream.records.indexOf(result));
 				assert.match(JSON.stringify(settled), /recette finie/);
 				await stream.until((record) => record.type === "agent_settled");
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("draws a scripted tool call's card in the page: awaiting its decision, running with its output, which a page that joins is sent, ended with its result", async () => {
+		const command = "touch made.txt; printf 'un\\n'; sleep 3; printf 'deux\\n'";
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command } }, { text: "fini" }] } });
+		const descendants = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(descendants)];
+		const classed = (root: ElementDouble, name: string) => descendants(root).filter((element) => element.className.split(" ").includes(name));
+		/** What a card of a page says: its tool, its state, its arguments, its running output and its result. */
+		const card = (drawn: Awaited<ReturnType<typeof page>>) => {
+			const [only, ...others] = classed(drawn.element("messages"), "card");
+			assert.equal(others.length, 0);
+			const text = (name: string) => classed(only, name).map((element) => element.textContent);
+			return { tool: text("tool")[0], state: text("state")[0], args: text("literal").at(-1), output: text("output")[0], result: text("result")[0] };
+		};
+		const drawn = () => new Promise((resolve) => globalThis.setTimeout(resolve, 20));
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "go" });
+				const asked = await stream.until((record) => questions(record).length > 0);
+				// The page reads the records as they came: pi started the call, and it awaits its decision.
+				const live = await page();
+				for (const record of stream.records.slice(0, stream.records.indexOf(asked) + 1)) live.event(record);
+				await drawn();
+				assert.deepEqual(card(live), { tool: "bash", state: "En attente de décision", args: JSON.stringify({ command }, null, 2), output: undefined, result: undefined });
+				assert.equal((await answer(f, thread, questions(asked)[0], { value: "Autoriser une fois" })).status, 200);
+				// While the command sleeps, a page that joins is sent the end of its output.
+				const update = await stream.until((record) => record.type === "tool_execution_update" && JSON.stringify(record.partialResult).includes("un"));
+				for (const record of stream.records.slice(stream.records.indexOf(asked) + 1, stream.records.indexOf(update) + 1)) live.event(record);
+				await drawn();
+				assert.deepEqual([card(live).state, card(live).output], ["En cours", "un\n"]);
+				const joining = await events(f, thread);
+				try {
+					const later = await page();
+					later.event(await joining.until((record) => record.type === "snapshot"));
+					await drawn();
+					assert.deepEqual([card(later).state, card(later).output], ["En cours", "un\n"]);
+				} finally { await joining.close(); }
+				await stream.until((record) => record.type === "agent_settled");
+				for (const record of stream.records.slice(stream.records.indexOf(update) + 1)) live.event(record);
+				await drawn();
+				assert.deepEqual([card(live).state, card(live).output], ["Terminé", undefined]);
+				assert.match(card(live).result ?? "", /^un\ndeux\n?$/);
+				assert.equal(existsSync(path.join(f.sandbox.project, "made.txt")), true);
 			} finally { await stream.close(); }
 		} finally { await f.gui.close(); }
 	});

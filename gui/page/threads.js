@@ -2,10 +2,14 @@
 // with each record.
 import { api } from "/api.js";
 import { button, enabled, error } from "/controls.js";
+import { ended, fromState, interrupted, started, updated } from "/cards.js";
 import { dialogs, forgetQuestion } from "/dialogs.js";
 import { $, set } from "/dom.js";
 import { childExitText, editableText, putText } from "/text.js";
 import { clearPreview, clearTranscript, drawMessage, drawPreview, drawSkipped, statusesOf, takeStatus } from "/transcript.js";
+
+/** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
+const SLICE = 50;
 
 let selected;
 let controller;
@@ -27,23 +31,62 @@ function showQuestion(queue) {
 	});
 }
 
+/** The snapshot being drawn: each one drawn anew, or a thread selected, ends the one before. */
+let drawing = 0;
+/** The records that came while a snapshot is drawn, drawn after it in their order; none when no snapshot is drawn. */
+let held;
+
+/** Stops the snapshot being drawn: nothing more of it is drawn. */
+function stopDrawing() { drawing++; held = undefined; }
+
 /** What the page does with a record of the selected thread's stream. */
 export function event(record) {
-	if (record.type === "snapshot") {
+	if (record.type === "snapshot") { drawSnapshot(record).catch(error); return; }
+	if (held) { held.push(record); return; }
+	apply(record);
+}
+
+/**
+ * A thread as a page that joins it is sent it: its question and its controls at once, then its
+ * records SLICE at a time, the page yielding between two slices, then the calls still running,
+ * the answer being written and what came meanwhile. A snapshot that cannot be drawn says why,
+ * and what came meanwhile is drawn all the same.
+ */
+async function drawSnapshot(record) {
+	stopDrawing();
+	const mine = drawing;
+	held = [];
+	try {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
 		statusesOf(record.state);
-		for (const item of record.events) event(item);
-		if (record.active) event(record.active);
 		showQuestion(record.dialogs); enabled(!record.exited); set($("end"), "disabled", false);
 		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
-		return;
-	}
+		for (let from = 0; from < record.events.length; from += SLICE) {
+			if (from > 0) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				if (mine !== drawing) return;
+			}
+			for (const item of record.events.slice(from, from + SLICE)) apply(item);
+		}
+		fromState(record.state.calls);
+		if (record.exited) interrupted();
+		if (record.active) apply(record.active);
+	} catch (cause) { error(cause); }
+	const later = held;
+	held = undefined;
+	for (const item of later) apply(item);
+}
+
+function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); void list().catch(error); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "child_exit") { interrupted(); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); }
+	if (record.type === "tool_execution_start") started(record);
+	if (record.type === "tool_execution_update") updated(record);
+	if (record.type === "tool_execution_end") ended(record);
 	if (record.type === "record_skipped") drawSkipped(record);
 	if (record.type === "assistant_preview") drawPreview(record);
 	if (record.type !== "extension_ui_request") return;
@@ -59,6 +102,7 @@ export function event(record) {
 /** Selects a thread and follows its stream, reconnecting to a snapshot until another is selected. */
 export async function select(id, name) {
 	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
+	stopDrawing();
 	if (selected) drafts.set(selected, $("message").value);
 	clearPreview();
 	selected = id; forgetQuestion(); $("message").value = drafts.get(id) ?? ""; set($("question"), "hidden", true);
@@ -96,7 +140,7 @@ export async function newThread() {
 export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
-	if (selected === id) { controller?.abort(); drafts.delete(id); selected = undefined; clearPreview(); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
+	if (selected === id) { controller?.abort(); stopDrawing(); drafts.delete(id); selected = undefined; clearPreview(); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
 	await list();
 }
 

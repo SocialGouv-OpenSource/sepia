@@ -35,17 +35,58 @@ The page is ES modules served from that origin, each a route of `PAGE` in `serve
 imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `api.js` holds
 the key and makes the requests, `threads.js` the thread list, the selected thread's stream and
 what is done with each record, `transcript.js` the messages, the preview and the statuses,
-`dialogs.js` the question, `controls.js` the buttons, `text.js` the spelling of text. `dom.js`
-is the one builder: it makes an element only of a tag of its table and sets only the
-attributes its table gives that tag, each value spelled out; no other module makes an element,
-sets an attribute or reaches the document, and no module parses HTML.
+`cards.js` a card per tool call, `fold.js` the folds and the one "Détails" toggle,
+`markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
+`bounds.js` the head of a message and the tail of a running output, `dialogs.js` the question,
+`controls.js` the buttons and the copy of a text, `text.js` the spelling of text. `dom.js` is
+the one builder: it makes an element only of a tag of its table and sets only the attributes
+its table gives that tag, each value spelled out; no other module makes an element, sets an
+attribute or reaches the document, and no module parses HTML. An `href` is set by `link()` of
+`dom.js` alone: the address parsed with no base (`URL.parse`), every character showing as
+itself, `http:` or `https:`, no user name or password; the href is the parsed address,
+`rel="noopener noreferrer"` and `target="_blank"`, and the host stands beside the link as text.
+Any other address stays the text it was written as.
+
+`markdown.js` holds no DOM: `parse(text)` gives paragraphs, ATX headings, lists, block quotes,
+fenced and indented code (the language as text), GFM tables, emphasis, strong emphasis, code
+spans, links and text, nothing else. Its structure is cut on the space, the tab and the line
+feed alone; HTML and images (`![…](…)`) are text. Quotes and lists nest 8 deep at most
+(`MAX_DEPTH`), past which what is left is text; spans nest seven deep at most by their making (a
+run of `*` or `_` closes on the next run of its own character and length, and a link holds no
+link); a table has 64
+columns at most (more, and its lines are a paragraph) and 1000 rows (the lines after are read
+anew). Its work is linear in the text at each level, a closing mark found by bisection:
+`test/gui-markdown.test.ts` holds it on hostile shapes by the processor time at two sizes. Only an
+answer's text blocks are Markdown: what the user wrote, a tool's arguments and result, a
+reasoning, a notice and every question stay text, with no link. Code is drawn with `editable()`
+(tabs stay); Copy, for a block of code or a whole answer, copies the text as drawn, and refuses,
+saying why, a text in which the page spells out anything but a tab or a line feed (`actsOnScreen`
+of `extensions/shared/visible.ts`). The class `literal` draws a command, a path, an address, a
+name and code in the order of their text, as a question is.
+
+A tool call is a card (`cards.js`) from the assistant message's `toolCall` block and pi's
+`tool_execution_*` records: planned; awaiting a decision at `tool_execution_start`, which pi emits
+before the package's permission check, with the arguments as the model wrote them, said so;
+running at `tool_execution_update`, which carries the whole output so far (the card keeps the
+last one, drawn once for the updates that come together, its last 64 KiB of UTF-8 shown with the
+bytes before them counted); ended, or ended with an error, the result the tool's result message
+holds, a refused call's reason included; interrupted when the child ends first. The thread state
+holds the same tail for the four running calls updated last (`MAX_TAILS`), cleared at the call's
+`tool_execution_end`, `agent_settled` and the child's end, so that a page that joins later shows
+it; nothing new is kept among the records. A reasoning and the cards are folded, and one
+"Détails" button opens or closes them all; it is remembered for the time the page is open. A
+message draws its first 100 000 characters and says it was cut. A snapshot is drawn 50 records
+at a time, the page yielding between two slices: its question and its controls first, then its
+records, the running calls of its state, the preview, and the records that came meanwhile; a
+snapshot drawn anew, another thread selected or the thread ended stops the one being drawn, and
+one that cannot be drawn says why on the error line, the records after it drawn as they come.
 Every character that does not show as itself is spelled out, by `printable()` of
 `extensions/shared/visible.ts`, the definition the terminal's dialogs use: Unicode's controls,
 format characters, default-ignorable code points and line and paragraph separators (an
 emoji's variation selector and a flag's tags included). A question, the rules it offers and
-a tool call are drawn in the order of their text (`unicode-bidi: bidi-override`), so that
-right-to-left letters cannot reorder a command or mirror its `>`; prose keeps the bidi
-algorithm.
+what the page marks `literal` (a tool's name and arguments, code, the host of a link) are drawn
+in the order of their text (`unicode-bidi: bidi-override`), so that right-to-left letters cannot
+reorder a command or mirror its `>`; prose keeps the bidi algorithm.
 
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
 working directory. The child starts offline, without MCP and without a session file, in
@@ -64,7 +105,8 @@ on the server. It retains the most recent 1000 conversation/UI records, bounded 
 JSON per thread, and holds a state of each thread beside them: the latest status and widget of
 each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
 16 384 characters, a cut marked `…`), whether a run goes, the tool calls running (64 at most)
-and how the child ended. Statuses and widgets are no retained record: past 1000 records they
+and how the child ended, with the end of the output of the four running calls updated last
+(64 KiB of UTF-8 each). Statuses and widgets are no retained record: past 1000 records they
 are still there. A snapshot carries the state, the pending questions and the preview whole, and
 the retained records, most recent first, that fit beside them under 12 MB of JSON: under the
 cut, so that a page does not reconnect for good. Pending questions are separate from that
