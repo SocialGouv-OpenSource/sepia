@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import { printable } from "../extensions/shared/visible.ts";
 import { editableText, messageBlocks, putText, visibleText, withoutColours } from "../gui/page/text.js";
@@ -9,8 +9,10 @@ describe("GUI text rendering", () => {
 		const element = { textContent: "", set innerHTML(_value: string) { throw new Error("HTML sink"); } };
 		const text = '<img src="https://outside.example/a" onerror="alert(1)"><script>bad()</script>';
 		assert.equal(putText(element, text), element); assert.equal(element.textContent, text);
-		const app = readFileSync(new URL("../gui/page/app.js", import.meta.url), "utf8");
-		assert.doesNotMatch(app, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+		const folder = new URL("../gui/page/", import.meta.url);
+		const modules = readdirSync(folder).filter((name) => name.endsWith(".js"));
+		assert.ok(modules.includes("app.js") && modules.includes("dom.js"), modules.join(", "));
+		for (const name of modules) assert.doesNotMatch(readFileSync(new URL(name, folder), "utf8"), /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, name);
 	});
 	it("makes terminal escapes, carriage returns and bidi overrides visible", () => {
 		const text = "a\x1b[2J\x1b]8;;https://evil\x07link\rhidden\u202ereversed\u2066x\x9b31m";

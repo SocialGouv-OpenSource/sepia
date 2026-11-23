@@ -5,7 +5,7 @@ import { whenOutputEnds } from "../extensions/shared/child-output.ts";
 import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/record-reader.ts";
 import { printable } from "../extensions/shared/visible.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
-import { DialogQueue, QUESTIONS, type RecordData } from "./dialogs.ts";
+import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
 import { withoutColours } from "./page/text.js";
 import { forwardedCommand, GuiError, object } from "./protocol.ts";
 
@@ -42,7 +42,11 @@ export class ThreadChild {
 		const invocation = options.launch(THREAD_ARGS);
 		if (!isAbsolute(invocation.program)) throw new GuiError(500, "Le lanceur doit être un chemin absolu.");
 		this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
-		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }));
+		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
+			const length = JSON.stringify(request).length;
+			this.log?.(`Pi a posé une question de ${length} caractères, plus que les questions en attente d’un fil n’en gardent ensemble (${MAX_PENDING_BYTES} octets) : elle est refusée.`);
+			this.emit({ type: "record_skipped", recordType: "extension_ui_request", length, refused: true });
+		});
 		this.child.stdin.on("error", () => {});
 		// stderr can hold local configuration: it goes to the server's console, never to the page.
 		const flushErrors = this.logErrors(options.log);

@@ -3,14 +3,25 @@ import { GuiError, object } from "./protocol.ts";
 export type RecordData = Record<string, unknown>;
 /** The methods of pi's UI requests that wait for an answer. */
 export const QUESTIONS = new Set(["select", "confirm", "input", "editor"]);
+/**
+ * The bytes of JSON the pending questions of a thread hold together. Every snapshot carries
+ * them whole, and a snapshot stays under the cut of a page that does not read: a question that
+ * would pass this is refused, as one too long to be read is.
+ */
+export const MAX_PENDING_BYTES = 4_000_000;
+
+type Entry = { request: RecordData; bytes: number; timer?: ReturnType<typeof setTimeout> };
 
 /** Questions stay pending across subscribers; only the first may be answered, once. */
 export class DialogQueue {
-	private pending = new Map<string, { request: RecordData; timer?: ReturnType<typeof setTimeout> }>();
+	private pending = new Map<string, Entry>();
+	private bytes = 0;
 	private closed = false;
 	private send: (response: RecordData) => void;
 	private changed: () => void;
-	constructor(send: (response: RecordData) => void, changed: () => void) { this.send = send; this.changed = changed; }
+	private refused: (request: RecordData) => void;
+	/** `refused` is told of a question refused for what the pending ones would hold with it, once pi is answered. */
+	constructor(send: (response: RecordData) => void, changed: () => void, refused: (request: RecordData) => void) { this.send = send; this.changed = changed; this.refused = refused; }
 
 	add(request: RecordData): boolean {
 		if (!QUESTIONS.has(String(request.method)) || typeof request.id !== "string") return false;
@@ -18,12 +29,21 @@ export class DialogQueue {
 		if (this.closed) return true;
 		if (this.pending.has(request.id)) return true;
 		const id = request.id;
-		const entry: { request: RecordData; timer?: ReturnType<typeof setTimeout> } = { request: structuredClone(request) };
-		this.pending.set(id, entry);
+		const entry: Entry = { request: structuredClone(request), bytes: 0 };
 		if (typeof request.timeout === "number" && request.timeout > 0) {
 			entry.request.expiresAt = Date.now() + request.timeout;
 			entry.timer = setTimeout(() => this.remove(id, { type: "extension_ui_response", id, cancelled: true }), Math.min(request.timeout, 2_147_483_647));
 		}
+		// Measured as it is replayed, its deadline included.
+		entry.bytes = Buffer.byteLength(JSON.stringify(entry.request));
+		if (this.bytes + entry.bytes > MAX_PENDING_BYTES) {
+			clearTimeout(entry.timer);
+			this.send({ type: "extension_ui_response", id, cancelled: true });
+			this.refused(entry.request);
+			return true;
+		}
+		this.pending.set(id, entry);
+		this.bytes += entry.bytes;
 		this.changed();
 		return true;
 	}
@@ -51,6 +71,7 @@ export class DialogQueue {
 		if (!entry) return;
 		clearTimeout(entry.timer);
 		this.pending.delete(id);
+		this.bytes -= entry.bytes;
 		this.send(response);
 		this.changed();
 	}

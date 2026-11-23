@@ -421,7 +421,7 @@ describe("the payload tree of this repository", () => {
 		writeFileSync(path.join(target, "pkg/bin/transforms.json"), JSON.stringify({ format: 1, transforms: {} }));
 		const manifest = manifestOf(target);
 		const archive = tarOf(target, JSON.parse(manifest).entries);
-		for (const name of ["gui/server.ts", "gui/child.ts", "gui/page/index.html", "gui/page/app.js", "gui/page/text.js", "gui/page/style.css", "extensions/shared/visible.ts"]) {
+		for (const name of ["gui/server.ts", "gui/child.ts", "gui/thread-state.ts", "gui/page/index.html", "gui/page/app.js", "gui/page/api.js", "gui/page/controls.js", "gui/page/dialogs.js", "gui/page/dom.js", "gui/page/threads.js", "gui/page/transcript.js", "gui/page/text.js", "gui/page/style.css", "extensions/shared/visible.ts"]) {
 			assert.ok(existsSync(path.join(target, "pkg", name)), `carried ${name}`);
 			const bytes = readFileSync(path.join(REPO_ROOT, name));
 			assert.deepEqual(readFileSync(path.join(target, "pkg", name)), bytes);

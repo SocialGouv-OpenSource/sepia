@@ -9,8 +9,9 @@ import { connect, type Socket } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { MAX_PENDING_BYTES } from "../gui/dialogs.ts";
 import { CSP } from "../gui/security.ts";
-import { startGui } from "../gui/server.ts";
+import { SNAPSHOT_LIMIT, startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
@@ -29,6 +30,26 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 });`] });
 
 function place(): string { return mkdtempSync(path.join(os.tmpdir(), "sepia-gui-limits-")); }
+/** The records of a stream, each parsed whole as it comes. */
+function records(stream: ReadableStream) {
+	const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+	const seen: Record<string, unknown>[] = [];
+	let buffer = "";
+	return {
+		seen,
+		async until(holds: (record: Record<string, unknown>) => boolean): Promise<Record<string, unknown>> {
+			for (;;) {
+				const found = seen.find(holds);
+				if (found) return found;
+				const chunk = await reader.read();
+				if (chunk.done) assert.fail("the stream ended");
+				buffer += chunk.value;
+				for (let end = buffer.indexOf("\n"); end !== -1; end = buffer.indexOf("\n")) { seen.push(JSON.parse(buffer.slice(0, end))); buffer = buffer.slice(end + 1); }
+			}
+		},
+		cancel: () => reader.cancel(),
+	};
+}
 async function gui(launch: () => { program: string; args: string[] }) {
 	const where = place();
 	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: where, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
@@ -61,7 +82,7 @@ describe("the bounds of the GUI's server", () => {
 				send({ type: 'message_start', message: { role: 'assistant', content: [] } });
 				for (const event of [{ type: 'text_start', contentIndex: 0 }, { type: 'text_delta', contentIndex: 0, delta: 'Bon' }, { type: 'text_delta', contentIndex: 0, delta: 'jour' }])
 					send({ type: 'message_update', assistantMessageEvent: event });
-				send({ type: 'fixture_checkpoint' });
+				send({ type: 'queue_update', steering: [], followUp: [] });
 			}
 		`));
 		try {
@@ -81,7 +102,7 @@ describe("the bounds of the GUI's server", () => {
 			const live = await open();
 			await command("start");
 			let received = "";
-			while (!received.includes('"type":"fixture_checkpoint"')) {
+			while (!received.includes('"type":"queue_update"')) {
 				const chunk = await live.read(); assert.equal(chunk.done, false); received += chunk.value;
 			}
 			while (!received.includes('"blocks":["Bonjour"]')) {
@@ -232,6 +253,145 @@ describe("the bounds of the GUI's server", () => {
 				`[Fil 1] Pi a écrit un enregistrement de ${4 * 1024 * 1024 + 1} caractères (agent_end), plus qu’un fil n’en lit (${4 * 1024 * 1024})`,
 				`[Fil 1] Pi a écrit un enregistrement de ${4 * 1024 * 1024 + 1} caractères (message_end), plus qu’un fil n’en lit (${4 * 1024 * 1024})`,
 			]);
+		} finally { await g.close(); }
+	});
+
+	it("sends the page the records of its list and no other", async () => {
+		const forwarded = [
+			{ type: "agent_start" }, { type: "queue_update", steering: ["a"], followUp: [] },
+			{ type: "tool_execution_start", toolCallId: "c", toolName: "bash", args: {} }, { type: "tool_execution_update", toolCallId: "c", toolName: "bash", args: {}, partialResult: {} },
+			{ type: "tool_execution_end", toolCallId: "c", toolName: "bash", result: {}, isError: false },
+			{ type: "compaction_start", reason: "manual" }, { type: "compaction_end", reason: "manual", aborted: false, willRetry: false },
+			{ type: "auto_retry_start", attempt: 1, maxAttempts: 3, delayMs: 1, errorMessage: "e" }, { type: "auto_retry_end", success: true, attempt: 1 },
+			{ type: "extension_ui_request", id: "n", method: "notify", message: "note" }, { type: "agent_settled", aborted: false },
+		];
+		// pi's records that repeat every message, the other ones pi writes, and a type nobody writes.
+		const passedOver = [
+			{ type: "agent_end", messages: [] }, { type: "turn_start" }, { type: "turn_end", message: {}, toolResults: [] }, { type: "entry_appended", entry: {} },
+			{ type: "extension_error", extensionPath: "/x", event: "e", error: "boom" }, { type: "session_info_changed" }, { type: "thinking_level_changed", level: "high" },
+			{ type: "summarization_retry_scheduled", attempt: 1, maxAttempts: 2, delayMs: 1, errorMessage: "e" }, { type: "constructor" }, { type: "fixture_checkpoint" },
+		];
+		const g = await gui(nodeChild(`for (const record of ${JSON.stringify([...passedOver, ...forwarded].sort(() => 0))}) send(record); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });`));
+		try {
+			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let read = "";
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
+			while (!read.includes("MARK-end")) { const chunk = await reader.read(); if (chunk.done) break; read += chunk.value; }
+			await reader.cancel();
+			const types = read.trim().split("\n").map((line) => (JSON.parse(line) as { type: string }).type).filter((type) => !["snapshot", "heartbeat", "dialogs"].includes(type));
+			assert.deepEqual(types, [...forwarded.map((record) => record.type), "message_end"]);
+		} finally { await g.close(); }
+	});
+
+	it("holds the latest status and widget of each key, the run and its tool calls, past a thousand records, and sends them whole in the snapshot", async () => {
+		const g = await gui(nodeChild(`
+			if (request.message === 'go') {
+				send({ type: 'extension_ui_request', id: 's1', method: 'setStatus', statusKey: 'sepia-mode', statusText: 'défaut' });
+				send({ type: 'extension_ui_request', id: 'w1', method: 'setWidget', widgetKey: 'sepia-todo', widgetLines: ['☐ écrire', '☐ lire'] });
+				send({ type: 'extension_ui_request', id: 's2', method: 'setStatus', statusKey: 'sepia-classifier', statusText: 'classification…' });
+				send({ type: 'extension_ui_request', id: 's3', method: 'setStatus', statusKey: 'sepia-mode', statusText: 'demander' });
+				send({ type: 'extension_ui_request', id: 's4', method: 'setStatus', statusKey: 'sepia-classifier' });
+				send({ type: 'agent_start' });
+				send({ type: 'tool_execution_start', toolCallId: 'c1', toolName: 'bash', args: {} });
+				send({ type: 'tool_execution_start', toolCallId: 'c2', toolName: 'read', args: {} });
+				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: {} });
+				send({ type: 'tool_execution_end', toolCallId: 'c2', toolName: 'read', result: {}, isError: false });
+				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-go' } });
+			} else if (request.message === 'flood') {
+				for (let index = 0; index < 1001; index++) send({ type: 'message_end', message: { role: 'assistant', content: 'm' + index } });
+				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });
+			} else if (request.message === 'settle') send({ type: 'agent_settled', aborted: false });
+			else process.exit(3);
+		`));
+		try {
+			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const snapshot = async () => {
+				const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+				let text = "";
+				while (!text.includes("\n")) { const chunk = await reader.read(); if (chunk.done) break; text += chunk.value; }
+				await reader.cancel();
+				return JSON.parse(text.slice(0, text.indexOf("\n"))) as { events: { type: string; method?: string; message?: { content: string } }[]; truncated: boolean; state: Record<string, unknown> };
+			};
+			const live = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let read = "";
+			const until = async (mark: string) => { while (!read.includes(mark)) { const chunk = await live.read(); if (chunk.done) break; read += chunk.value; } };
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
+			await until("MARK-go");
+			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running" }], exit: null };
+			const before = await snapshot();
+			assert.deepEqual(before.state, state);
+			// A status and a widget are no kept record: the state holds them.
+			assert.deepEqual([before.events.map((record) => record.message?.content), before.truncated], [["MARK-go"], false]);
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "flood" } }));
+			await until("MARK-end");
+			const during = await snapshot();
+			assert.deepEqual(during.state, state);
+			assert.deepEqual([during.events.length, during.truncated, during.events.at(-1)!.message!.content], [1000, true, "MARK-end"]);
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "settle" } }));
+			await until('"type":"agent_settled"');
+			const settled = await snapshot();
+			assert.deepEqual([settled.state.running, settled.state.calls, settled.state.statuses], [false, [], during.state.statuses]);
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "exit" } })).catch(() => undefined);
+			await until('"type":"child_exit"');
+			await live.cancel();
+			assert.deepEqual((await snapshot()).state.exit, { code: 3, signal: null });
+		} finally { await g.close(); }
+	});
+
+	it("keeps a snapshot under its bound whatever its kept records, its state and its questions weigh, at several sizes, and the page that reads it stays connected", { timeout: 120_000 }, async () => {
+		// Three bytes a character: the bound is one of bytes, and a measure in characters would be a third of it.
+		const wide = (length: number) => `'漢'.repeat(${length})`;
+		const g = await gui(nodeChild(`
+			if (request.message === 'heavy') {
+				for (let index = 0; index < 16; index++) {
+					send({ type: 'extension_ui_request', id: 's' + index, method: 'setStatus', statusKey: 'status-' + index, statusText: ${wide(4096)} });
+					send({ type: 'extension_ui_request', id: 'w' + index, method: 'setWidget', widgetKey: 'widget-' + index, widgetLines: [${wide(16_384)}] });
+				}
+				send({ type: 'extension_ui_request', id: 'q1', method: 'select', title: ${wide(1_300_000)}, options: ['Oui'] });
+				send({ type: 'extension_ui_request', id: 'q2', method: 'select', title: ${wide(100_000)}, options: ['Oui'] });
+				send({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: ${wide(40_000)} }] } });
+				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-heavy' } });
+				send({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: ${wide(40_000)} }] } });
+			} else if (request.message.startsWith('fill ')) {
+				for (let index = 0; index < Number(request.message.slice(5)); index++) send({ type: 'message_end', message: { role: 'assistant', content: ${wide(100_000)} } });
+				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-' + request.message } });
+				send({ type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: ${wide(40_000)} }] } });
+			} else send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-after' } });
+		`));
+		try {
+			const sizes: { fill: number; events: number; truncated: boolean }[] = [];
+			const ends = (content: string) => (record: Record<string, unknown>) => record.type === "message_end" && (record.message as { content: unknown }).content === content;
+			for (const fill of [4, 25, 60]) {
+				const { id } = await (await g.post("new", "{}")).json() as { id: string };
+				const command = (message: string) => g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message } }));
+				const live = records((await g.post("events", JSON.stringify({ thread: id }))).body!);
+				await command("heavy"); await live.until(ends("MARK-heavy"));
+				// The second question would pass what the pending ones hold together: pi is told it is cancelled, the page that it was refused.
+				assert.deepEqual(live.seen.filter((record) => record.type === "record_skipped"), [{ type: "record_skipped", recordType: "extension_ui_request", length: JSON.stringify({ type: "extension_ui_request", id: "q2", method: "select", title: "漢".repeat(100_000), options: ["Oui"] }).length, refused: true }]);
+				await command(`fill ${fill}`); await live.until(ends(`MARK-fill ${fill}`));
+				await live.cancel();
+				const page = (await g.post("events", JSON.stringify({ thread: id }))).body!.getReader();
+				let bytes = Buffer.alloc(0);
+				while (!bytes.includes(10)) { const chunk = await page.read(); assert.equal(chunk.done, false, "the stream ended before its snapshot"); bytes = Buffer.concat([bytes, Buffer.from(chunk.value!)]); }
+				const line = bytes.subarray(0, bytes.indexOf(10));
+				assert.ok(line.length <= SNAPSHOT_LIMIT, `with ${fill} records, a snapshot of ${line.length} bytes`);
+				const snapshot = JSON.parse(line.toString("utf8")) as { events: { message?: { content: unknown } }[]; dialogs: { id: string }[]; state: { statuses: unknown[]; widgets: unknown[] }; active?: unknown; truncated: boolean };
+				assert.deepEqual([snapshot.dialogs.map((question) => question.id), snapshot.state.statuses.length, snapshot.state.widgets.length, snapshot.active !== undefined], [["q1"], 16, 16, true]);
+				assert.equal(snapshot.events.at(-1)!.message!.content, `MARK-fill ${fill}`);
+				sizes.push({ fill, events: snapshot.events.length, truncated: snapshot.truncated });
+				// The page that read it is sent what comes after: the server did not cut it.
+				let after = bytes.subarray(bytes.indexOf(10) + 1).toString("utf8");
+				await command("after");
+				while (!after.includes("MARK-after")) { const chunk = await page.read(); assert.equal(chunk.done, false, "the page was cut after its snapshot"); after += Buffer.from(chunk.value!).toString("utf8"); }
+				await page.cancel();
+				assert.equal((await g.post("end", JSON.stringify({ thread: id }))).status, 200);
+			}
+			// Every record kept fits beside the state and the questions with 4 of them (with the notice of the refused question and
+			// the two marks); with 25, the older ones give way to the snapshot's bound; with 60, to the kept records' own.
+			assert.deepEqual(sizes.map(({ fill, truncated }) => [fill, truncated]), [[4, false], [25, true], [60, true]]);
+			assert.equal(sizes[0].events, 4 + 3, JSON.stringify(sizes));
+			assert.ok(sizes[1].events < 25 + 3, JSON.stringify(sizes));
 		} finally { await g.close(); }
 	});
 

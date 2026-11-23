@@ -200,7 +200,8 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
 				const snapshot = await stream.until((record) => record.type === "snapshot");
-				const mode = (snapshot.events as RecordData[]).filter((record) => record.method === "setStatus" && record.statusKey === "sepia-mode").map((record) => String(record.statusText));
+				// The latest status of each key is the thread state's, which the snapshot carries whole.
+				const mode = ((snapshot.state as { statuses: { key: string; text: string }[] }).statuses).filter((status) => status.key === "sepia-mode").map((status) => status.text);
 				assert.match(mode.at(-1) ?? "", /⏸ plan/, JSON.stringify(mode));
 				// Plan mode refuses a write without a question; the default mode would ask about it.
 				await f.command(thread, { type: "prompt", message: "go" });

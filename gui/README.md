@@ -31,6 +31,14 @@ key. POST also makes browsers supply Origin for the streaming fetch. The
 server sends newline-delimited JSON, with a snapshot before live events and a heartbeat.
 No CORS permission is granted. The CSP permits scripts, styles and connections only from
 this origin; all content from pi uses text sinks, including dialog titles and choices.
+The page is ES modules served from that origin, each a route of `PAGE` in `server.ts` and
+imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `api.js` holds
+the key and makes the requests, `threads.js` the thread list, the selected thread's stream and
+what is done with each record, `transcript.js` the messages, the preview and the statuses,
+`dialogs.js` the question, `controls.js` the buttons, `text.js` the spelling of text. `dom.js`
+is the one builder: it makes an element only of a tag of its table and sets only the
+attributes its table gives that tag, each value spelled out; no other module makes an element,
+sets an attribute or reaches the document, and no module parses HTML.
 Every character that does not show as itself is spelled out, by `printable()` of
 `extensions/shared/visible.ts`, the definition the terminal's dialogs use: Unicode's controls,
 format characters, default-ignorable code points and line and paragraph separators (an
@@ -46,9 +54,22 @@ gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so
 never looser than that configuration; the page changes it only through the mode question. The configured pi model/provider is used. This version has no model
 picker, session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
 those still proving themselves counted, streams a thread to at most 8 pages, and cuts a page
-that does not read once 16 MB wait for it (the page reconnects to a snapshot). It retains the
-most recent 1000 conversation/UI records, bounded to 8 million characters per thread.
-Pending questions are separate from that history. A record of pi longer than 4 Mi characters (UTF-16 code units, `MAX_RECORD`; pi's
+that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the
+page a closed list of pi's records: `message_end`, `tool_execution_start`, `_update` and
+`_end`, `extension_ui_request`, `queue_update`, `agent_start`, `agent_settled`,
+`compaction_start` and `_end`, `auto_retry_start` and `_end`, beside its own (`snapshot`,
+`dialogs`, `assistant_preview` made of `message_start` and `message_update`, `child_exit`,
+`record_skipped`, `heartbeat`); `agent_end`, `turn_end`, `entry_appended` and any other type stay
+on the server. It retains the most recent 1000 conversation/UI records, bounded to 8 MB of
+JSON per thread, and holds a state of each thread beside them: the latest status and widget of
+each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
+16 384 characters, a cut marked `…`), whether a run goes, the tool calls running (64 at most)
+and how the child ended. Statuses and widgets are no retained record: past 1000 records they
+are still there. A snapshot carries the state, the pending questions and the preview whole, and
+the retained records, most recent first, that fit beside them under 12 MB of JSON: under the
+cut, so that a page does not reconnect for good. Pending questions are separate from that
+history, and hold 4 MB of JSON together at most: a question that would pass it is refused, as
+one too long to read is, and the page is told. A record of pi longer than 4 Mi characters (UTF-16 code units, `MAX_RECORD`; pi's
 `agent_end` carries every message of a run) is passed over and said on the server's console;
 the thread goes on. The command whose response it was fails, a question nobody can read is
 refused, and a message or a notification the page would have shown is replaced there by a
@@ -105,7 +126,8 @@ Arguments to that picker are refused too: `/mode acceptEdits` would otherwise lo
 mode without asking. Responses to dialogs use a separate endpoint and must match the first
 pending question, its method and one of its offered choices. Duplicate/stale answers fail.
 Timeouts cancel questions; a disconnect does not. Reconnecting gets every pending question.
-Notifications, statuses, widgets, titles and editor text are relayed without an answer.
+Notifications, statuses, widgets, titles and editor text are relayed without an answer; the
+latest status and widget of each key are also held in the thread's state.
 
 The GUI is a consent channel: authenticated clients can submit prompts and answer permission
 questions, including mode selection. Possession of access does not establish that a human
@@ -132,6 +154,12 @@ task check:standalone
 task typecheck
 task test
 ```
+
+`test/gui-page.test.ts` loads the page's modules in node as a browser loads them
+(`test/fixtures/gui-page.ts`: `/x.js` is `gui/page/x.js`, each page a graph of modules of its own,
+on a DOM double that throws on every HTML sink and records every element made and attribute
+set), walks their import graph against `PAGE`, and reads their sources for what only `dom.js`
+may do.
 
 The e2e suite uses the existing sandbox harness and scripted provider, an explicit child
 environment and a temporary home. `gui-browser.e2e.ts` drives the host's headless Chromium

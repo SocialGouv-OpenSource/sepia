@@ -12,14 +12,25 @@ import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions } from "./launch.ts";
 import { untilShutdown } from "./shutdown.ts";
+import { ThreadState } from "./thread-state.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
 const STOPPING = "Le serveur s’arrête.";
-/** The files the page is made of, by the path the page asks for them at; `strip` is a TypeScript module served as JavaScript. */
-const PAGE = new Map<string, { file: URL; type: string; strip?: true }>([
+/**
+ * The files the page is made of, by the path the page asks for them at; `strip` is a TypeScript
+ * module served as JavaScript. The page's modules import each other by these paths (`/dom.js`),
+ * and `test/gui-page.test.ts` walks that graph against this map.
+ */
+export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }> = new Map<string, { file: URL; type: string; strip?: true }>([
 	["/", { file: new URL("./page/index.html", import.meta.url), type: "text/html; charset=utf-8" }],
 	["/app.js", { file: new URL("./page/app.js", import.meta.url), type: SCRIPT }],
+	["/api.js", { file: new URL("./page/api.js", import.meta.url), type: SCRIPT }],
+	["/controls.js", { file: new URL("./page/controls.js", import.meta.url), type: SCRIPT }],
+	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
+	["/dom.js", { file: new URL("./page/dom.js", import.meta.url), type: SCRIPT }],
+	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
+	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
 	["/text.js", { file: new URL("./page/text.js", import.meta.url), type: SCRIPT }],
 	["/style.css", { file: new URL("./page/style.css", import.meta.url), type: "text/css; charset=utf-8" }],
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
@@ -35,9 +46,11 @@ interface Thread {
 	id: string;
 	name: string;
 	child: ThreadChild;
-	events: RecordData[];
+	/** The records kept for a snapshot, each with its bytes of JSON. */
+	events: { record: RecordData; bytes: number }[];
 	bytes: number;
 	truncated: boolean;
+	state: ThreadState;
 	preview: AssistantPreview;
 	previewTimer?: ReturnType<typeof setTimeout>;
 	clients: Set<ServerResponse>;
@@ -70,6 +83,26 @@ async function body(request: IncomingMessage): Promise<unknown> {
 
 /** The records a snapshot keeps: what the page shows of a conversation once it is over. */
 const KEPT = new Set(["message_end", "extension_ui_request"]);
+/** The UI requests whose latest value per key the thread state holds: they are kept no other way. */
+const HELD = new Set(["setStatus", "setWidget"]);
+/**
+ * The records of a child the page is sent, and no other: what it draws, and the steps of a run
+ * and of its tool calls. A message's start and its updates reach it as the server's own
+ * preview; `agent_end`, `turn_end` and `entry_appended`, which repeat every message, are the
+ * server's alone.
+ */
+const FORWARDED = new Set([
+	"message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end", "extension_ui_request", "queue_update",
+	"agent_start", "agent_settled", "compaction_start", "compaction_end", "auto_retry_start", "auto_retry_end",
+	"child_exit", "record_skipped", "dialogs",
+]);
+/**
+ * The bytes of JSON a snapshot holds at most. It is written at once, and a page that leaves
+ * 16 MB of the server's writes unread is cut (`stream`) and reconnects to a snapshot: one past
+ * the cut would reconnect for good. What the state, the questions and the preview leave is
+ * filled with the kept records, the most recent first.
+ */
+export const SNAPSHOT_LIMIT = 12_000_000;
 
 /** A secret of the server's, for the URL of the page or for its requests. */
 function secret(): string { return randomBytes(32).toString("base64url"); }
@@ -77,6 +110,18 @@ function secret(): string { return randomBytes(32).toString("base64url"); }
 function json(response: ServerResponse, status: number, value: unknown): void {
 	response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
 	response.end(JSON.stringify(value));
+}
+
+/** A thread as a page that joins it is sent it first. */
+function snapshotOf(thread: Thread): RecordData {
+	const snapshot = { type: "snapshot", events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
+	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
+	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
+	let first = thread.events.length;
+	while (first > 0 && thread.events[first - 1].bytes + 1 <= room) room -= thread.events[--first].bytes + 1;
+	snapshot.events = thread.events.slice(first).map((kept) => kept.record);
+	snapshot.truncated = thread.truncated || first > 0;
+	return snapshot;
 }
 
 function stream(response: ServerResponse, record: RecordData): void {
@@ -152,9 +197,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			if (route === "/api/new") {
 				if (threads.size + starting.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
-				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, preview: new AssistantPreview(), clients: new Set<ServerResponse>() } as unknown as Thread;
+				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>() } as unknown as Thread;
 				// A child's error output is the server's own: its console, under the name of the thread.
 				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+					thread.state.take(record);
 					// A record passed over that the page would not have kept is said on the console alone.
 					const passedOver = record.type === "record_skipped";
 					if (record.type === "message_start") {
@@ -177,10 +223,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 						return;
 					}
 					if (passedOver && !KEPT.has(String(record.recordType))) return;
+					if (!FORWARDED.has(String(record.type))) return;
 					if (record.type === "message_end" || record.type === "child_exit" || record.type === "agent_settled" || (passedOver && record.recordType === "message_end")) clearPreview(thread);
-					if (passedOver || KEPT.has(String(record.type))) {
-						thread.events.push(record); thread.bytes += JSON.stringify(record).length;
-						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= JSON.stringify(thread.events.shift()).length; thread.truncated = true; }
+					if (passedOver || (KEPT.has(String(record.type)) && !HELD.has(String(record.method)))) {
+						const bytes = Buffer.byteLength(JSON.stringify(record));
+						thread.events.push({ record, bytes }); thread.bytes += bytes;
+						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= thread.events.shift()!.bytes; thread.truncated = true; }
 					}
 					for (const client of thread.clients) stream(client, record);
 				} });
@@ -196,7 +244,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (thread.clients.size >= 8) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
-				stream(response, { type: "snapshot", events: thread.events, active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: thread.truncated });
+				stream(response, snapshotOf(thread));
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); thread.clients.delete(response); });
 				return;

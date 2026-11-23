@@ -5,6 +5,7 @@ import { request } from "node:http";
 import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import type { RecordData } from "../../gui/dialogs.ts";
+import { PAGE } from "../../gui/server.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, piStart } from "../pi-under-test.ts";
 import { pathBehindTheDecoy } from "./harness.ts";
 import { carriedFixture, dialogs, waitFor } from "./gui-standalone.ts";
@@ -34,7 +35,9 @@ describe("the carried GUI server and its independently verified children", { ski
 			assert.equal(argv[1], path.join(f.pkg, "gui/server.ts"));
 			assert.deepEqual(f.observed(), []);
 			assert.equal(f.control(["self", "gc"]).status, 1); assert.equal(existsSync(f.store), true);
-			for (const route of ["/", "/app.js", "/text.js", "/style.css", "/extensions/shared/visible.ts"]) {
+			// Every file of the page, its modules each by the path the others import it at.
+			assert.ok(PAGE.has("/dom.js") && PAGE.has("/extensions/shared/visible.ts"), [...PAGE.keys()].join(", "));
+			for (const route of PAGE.keys()) {
 				const response = await fetch(gui.origin + route); assert.equal(response.status, 200, route);
 				const source = await response.text(); assert.ok(source.length > 0);
 				if (route.endsWith("visible.ts")) {

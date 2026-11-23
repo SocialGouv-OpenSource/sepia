@@ -1,0 +1,183 @@
+/**
+ * The page's modules as a browser loads them, in node, on a DOM double.
+ *
+ * A specifier `/x.js` of a page module is the page's `gui/page/x.js`, as the server serves it
+ * at that path. Each page is a graph of modules of its own: every module it loads carries a
+ * `?page=N` of its own, so that no state of a module is shared between two pages. The globals
+ * a browser gives a page (`document`, `location`, `history`, `fetch`, `addEventListener`) are
+ * the page's own double: each module of the page's folder is given them as module bindings.
+ *
+ * The document double holds the elements of `index.html` by their id, with their tag and their
+ * attributes, and refuses an id it does not have. It throws on every HTML sink (`innerHTML`,
+ * `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `document.write`), and records every
+ * element made and every attribute set, through a method or a property that reflects one.
+ */
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const FOLDER = new URL("../../gui/page/", import.meta.url);
+const HTML = readFileSync(new URL("index.html", FOLDER), "utf8");
+const ENVIRONMENTS = Symbol.for("sepia.gui.page");
+const environments = new Map<string, Environment>();
+(globalThis as unknown as Record<symbol, unknown>)[ENVIRONMENTS] = environments;
+
+/** What node resolved for a module of a page: who imports, by which specifier, which file (or URL that is no file). */
+export type Resolution = { page: string; importer: string; specifier: string; file: string };
+const resolutions: Resolution[] = [];
+
+const withoutQuery = (url: URL): string => (url.protocol === "file:" ? fileURLToPath(url) : `${url.protocol}${url.pathname}`);
+
+registerHooks({
+	resolve(specifier, context, nextResolve) {
+		const importer = context.parentURL === undefined ? undefined : new URL(context.parentURL);
+		const page = importer?.searchParams.get("page");
+		if (importer === undefined || page === null || page === undefined) return nextResolve(specifier, context);
+		let url: URL;
+		let format: string | null | undefined;
+		if (/^\/[\w-]+\.js$/.test(specifier)) url = new URL(`.${specifier}`, FOLDER);
+		else {
+			const resolved = nextResolve(specifier, context);
+			url = new URL(resolved.url);
+			format = resolved.format;
+		}
+		resolutions.push({ page, importer: withoutQuery(importer), specifier, file: withoutQuery(url) });
+		if (url.protocol === "file:") url.searchParams.set("page", page);
+		return { url: url.href, format, shortCircuit: true };
+	},
+	load(url, context, nextLoad) {
+		const loaded = nextLoad(url, context);
+		const address = new URL(url);
+		const page = address.searchParams.get("page");
+		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
+		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
+		// On the module's first line, before its own text: the lines keep their numbers.
+		const globals = `const { document, location, history, fetch, addEventListener } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		return { ...loaded, source: globals + source, shortCircuit: true };
+	},
+});
+
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: () => void): void };
+
+/** An attribute the page set, or took away (`false`), on an element of a tag. */
+export type AttributeSet = { tag: string; name: string; value: string | boolean };
+type Records = { made: string[]; sets: AttributeSet[] };
+
+/** A text-only element: any HTML sink fails, whatever branch of the page uses it. */
+export class ElementDouble {
+	readonly localName: string;
+	children: ElementDouble[] = [];
+	private text = "";
+	value = "";
+	onclick?: () => void;
+	oninput?: () => void;
+	onsubmit?: (event: { preventDefault(): void }) => void;
+	readonly attributes = new Map<string, string>();
+	private readonly records: Records;
+	constructor(records: Records, localName: string) { this.records = records; this.localName = localName; }
+	get tagName(): string { return this.localName.toUpperCase(); }
+	get textContent(): string { return this.text + this.children.map((child) => child.textContent).join(""); }
+	set textContent(value: string) { this.text = String(value ?? ""); this.children = []; }
+	set innerHTML(_value: string) { throw new Error("HTML sink: innerHTML"); }
+	set outerHTML(_value: string) { throw new Error("HTML sink: outerHTML"); }
+	insertAdjacentHTML(): never { throw new Error("HTML sink: insertAdjacentHTML"); }
+	setHTMLUnsafe(): never { throw new Error("HTML sink: setHTMLUnsafe"); }
+	append(...children: ElementDouble[]): void { this.children.push(...children); }
+	replaceChildren(...children: ElementDouble[]): void { this.text = ""; this.children = children; }
+	setAttribute(name: string, value: unknown): void { this.records.sets.push({ tag: this.localName, name, value: String(value) }); this.attributes.set(name, String(value)); }
+	removeAttribute(name: string): void { this.records.sets.push({ tag: this.localName, name, value: false }); this.attributes.delete(name); }
+	toggleAttribute(name: string, force?: boolean): boolean {
+		const on = force ?? !this.attributes.has(name);
+		this.records.sets.push({ tag: this.localName, name, value: on });
+		if (on) this.attributes.set(name, ""); else this.attributes.delete(name);
+		return on;
+	}
+	getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
+	hasAttribute(name: string): boolean { return this.attributes.has(name); }
+	// The properties that reflect an attribute: setting one sets the attribute, and is recorded so.
+	get className(): string { return this.getAttribute("class") ?? ""; }
+	set className(value: string) { this.setAttribute("class", value); }
+	get id(): string { return this.getAttribute("id") ?? ""; }
+	set id(value: string) { this.setAttribute("id", value); }
+	get type(): string { return this.getAttribute("type") ?? ""; }
+	set type(value: string) { this.setAttribute("type", value); }
+	get placeholder(): string { return this.getAttribute("placeholder") ?? ""; }
+	set placeholder(value: string) { this.setAttribute("placeholder", value); }
+	get disabled(): boolean { return this.hasAttribute("disabled"); }
+	set disabled(value: boolean) { this.toggleAttribute("disabled", Boolean(value)); }
+	get hidden(): boolean { return this.hasAttribute("hidden"); }
+	set hidden(value: boolean) { this.toggleAttribute("hidden", Boolean(value)); }
+}
+
+class DocumentDouble {
+	private readonly records: Records;
+	private readonly byId: Map<string, ElementDouble>;
+	constructor(records: Records, byId: Map<string, ElementDouble>) { this.records = records; this.byId = byId; }
+	getElementById(id: string): ElementDouble {
+		const element = this.byId.get(id);
+		if (!element) throw new Error(`index.html has no element #${id}`);
+		return element;
+	}
+	createElement(tag: string): ElementDouble { this.records.made.push(tag); return new ElementDouble(this.records, tag); }
+	write(): never { throw new Error("HTML sink: document.write"); }
+	writeln(): never { throw new Error("HTML sink: document.writeln"); }
+}
+
+/** The elements of index.html that have an id, with the attributes it writes them with. */
+function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
+	const byId = new Map<string, ElementDouble>();
+	for (const [, tag, attributes] of HTML.matchAll(/<([a-z][a-z0-9]*)\b([^>]*)>/g)) {
+		const element = new ElementDouble(records, tag);
+		for (const [, name, value] of attributes.matchAll(/\s([a-z-]+)(?:="([^"]*)")?/g)) element.attributes.set(name, value ?? "");
+		const id = element.attributes.get("id");
+		if (id !== undefined) byId.set(id, element);
+	}
+	return byId;
+}
+
+/** What the page asked of the server, and what the history of its tab was told, in order. */
+export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[] };
+/** A thread state with nothing set, as a new thread's snapshot carries it. */
+export const NO_STATE = { statuses: [], widgets: [], running: false, calls: [], exit: null };
+
+/** The URL of a module of the page's folder, in the graph of page `page`. */
+const moduleOf = (name: string, page: string): string => `${new URL(name, FOLDER).href}?page=${page}`;
+let pages = 0;
+
+/**
+ * A page loaded from app.js, as index.html loads it, at an address whose fragment is `hash`;
+ * `answer` is the server, by the URL a request goes to.
+ */
+export async function page(hash = "", answer?: (url: string) => { status: number; body: unknown }) {
+	const instance = String(++pages);
+	const records: Records = { made: [], sets: [] };
+	const byId = elementsOfTheHtml(records);
+	const seen: Seen[] = [];
+	const listeners = new Map<string, () => void>();
+	const location = { hash, pathname: "/" };
+	environments.set(instance, {
+		document: new DocumentDouble(records, byId),
+		location,
+		history: { replaceState(...args: unknown[]) { seen.push({ replaceState: args }); } },
+		async fetch(url, init) {
+			if (!answer) throw new Error("No request is needed to render a snapshot");
+			seen.push({ fetch: { url, headers: init.headers, body: JSON.parse(init.body) } });
+			const { status, body } = answer(url);
+			return { ok: status === 200, status, json: async () => body };
+		},
+		addEventListener(name, listener) { listeners.set(name, listener); },
+	});
+	await import(moduleOf("app.js", instance));
+	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
+	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble };
+	return {
+		seen, ...records, dom,
+		/** What node resolved for the modules of this page, as they were linked. */
+		resolutions: resolutions.filter((resolution) => resolution.page === instance),
+		/** The address of the tab gets another fragment, as when an address is opened in it. */
+		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
+		element: (id: string) => byId.get(id)!,
+		snapshot(dialogs: unknown[] = [], events: unknown[] = [], state: unknown = NO_STATE) { threads.event({ type: "snapshot", dialogs, events, state, permissionCommand: "permissions", exited: false }); },
+		event(value: unknown) { threads.event(value); },
+	};
+}
