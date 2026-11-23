@@ -4,13 +4,16 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { TAIL_BYTES } from "../gui/page/bounds.js";
+import { QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { CUT, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, ThreadState } from "../gui/thread-state.ts";
 
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
 const call = (type: string, id: unknown, name: unknown = "bash") => ({ type, toolCallId: id, toolName: name, args: {} });
-type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number }[]; exit: unknown };
+type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; exit: unknown };
+/** pi's queue as it writes it: every text of each kind. */
+const queued = (steering: unknown, followUp: unknown) => ({ type: "queue_update", steering, followUp });
+const NO_QUEUE = { steering: [], followUp: [], hidden: 0 };
 /** An update of a running call as pi writes it: the whole output so far. */
 const update = (id: string, text: string) => ({ type: "tool_execution_update", toolCallId: id, toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text }], details: undefined } });
 const taken = (...records: Record<string, unknown>[]): Snapshot => {
@@ -24,7 +27,7 @@ describe("the state the GUI holds of a thread", () => {
 		const state = taken(status("mode", "défaut"), widget("todo", ["☐ a"]), status("classifier", "classification…"), status("mode", "demander"), status("classifier"), widget("plan", ["x"]), widget("plan"), status("other", "o"));
 		assert.deepEqual([state.statuses, state.widgets], [[{ key: "mode", text: "demander" }, { key: "other", text: "o" }], [{ key: "todo", lines: ["☐ a"] }]]);
 		// Other requests, and records that say nothing of the thread, change nothing.
-		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], running: false, calls: [], exit: null });
+		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], running: false, calls: [], queue: NO_QUEUE, exit: null });
 	});
 	it("keeps the last MAX_KEYS keys of each kind, at several counts", () => {
 		for (const count of [1, MAX_KEYS, MAX_KEYS + 1, 10 * MAX_KEYS]) {
@@ -56,7 +59,7 @@ describe("the state the GUI holds of a thread", () => {
 		}
 		// What a page could be sent of every part at its bound, the outputs held written out as JSON
 		// writes a control character (six for one), stays under a quarter of the snapshot's bound.
-		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))));
+		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))), queued(Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT)), Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT))));
 		assert.ok(Buffer.byteLength(JSON.stringify(most)) < 3_000_000, String(Buffer.byteLength(JSON.stringify(most))));
 	});
 	it("holds no key, id or name longer than MAX_NAME, nor a key that is no string", () => {
@@ -89,8 +92,8 @@ describe("the state the GUI holds of a thread", () => {
 				assert.equal(held.hidden, Buffer.byteLength(output) - Buffer.byteLength(held.tail!), `${unit} × ${count}`);
 			}
 		}
-		// A short output is held whole, its blocks one under the other; a block that is no text is said.
-		assert.deepEqual(taken({ type: "tool_execution_update", toolCallId: "c", toolName: "read", args: {}, partialResult: { content: [{ type: "text", text: "a" }, { type: "image", data: "x" }, { type: "text", text: "b" }] } }).calls, [{ id: "c", name: "read", state: "running", tail: "a\n[Contenu non textuel]\nb", hidden: 0 }]);
+		// A short output is held whole, its blocks one under the other; a block that is no text is said, an image by what it weighed.
+		assert.deepEqual(taken({ type: "tool_execution_update", toolCallId: "c", toolName: "read", args: {}, partialResult: { content: [{ type: "text", text: "a" }, { type: "image", omitted: true, bytes: 5000 }, { type: "audio" }, { type: "text", text: "b" }] } }).calls, [{ id: "c", name: "read", state: "running", tail: "a\n[Image de 5 Kio, non affichée]\n[Contenu non textuel]\nb", hidden: 0 }]);
 	});
 	it("holds the output of the MAX_TAILS calls updated last, and lets it go when its call ends, the run settles or the child ends", () => {
 		for (const count of [MAX_TAILS, MAX_TAILS + 1, 4 * MAX_TAILS]) {
@@ -112,6 +115,39 @@ describe("the state the GUI holds of a thread", () => {
 			for (const record of [call("tool_execution_start", "a"), update("a", "x"), end, call("tool_execution_start", "b"), update("b", "y")]) ending.take(record);
 			assert.deepEqual((ending.snapshot() as Snapshot).calls, [{ id: "b", name: "bash", state: "running", tail: "y", hidden: 0 }], end.type);
 		}
+	});
+	it("holds pi's queue as its last queue_update says it, past a settled run, and lets it go with the child", () => {
+		const state = new ThreadState();
+		const queue = () => (state.snapshot() as Snapshot).queue;
+		assert.deepEqual(queue(), NO_QUEUE);
+		state.take({ type: "agent_start" });
+		state.take(queued(["pilote"], []));
+		state.take(queued(["pilote", "encore"], ["ensuite"]));
+		assert.deepEqual(queue(), { steering: ["pilote", "encore"], followUp: ["ensuite"], hidden: 0 });
+		// pi keeps its queue when a run is interrupted, and delivers it in the next one.
+		state.take({ type: "agent_settled", aborted: true });
+		assert.deepEqual(queue(), { steering: ["pilote", "encore"], followUp: ["ensuite"], hidden: 0 });
+		state.take(queued([], ["ensuite"]));
+		assert.deepEqual(queue(), { steering: [], followUp: ["ensuite"], hidden: 0 });
+		// What is no list of texts is no queue: each text is held as text.
+		state.take(queued("pilote", { 0: "x" }));
+		assert.deepEqual(queue(), NO_QUEUE);
+		state.take(queued([7, null], ["a"]));
+		assert.deepEqual(queue(), { steering: ["7", ""], followUp: ["a"], hidden: 0 });
+		state.take({ type: "child_exit", code: 0, signal: null });
+		assert.deepEqual(queue(), NO_QUEUE);
+	});
+	it("holds QUEUE_TEXTS texts of each kind of the queue, each cut at QUEUE_TEXT characters and marked, and counts the others, at several sizes", () => {
+		for (const count of [1, QUEUE_TEXTS, QUEUE_TEXTS + 1, 100 * QUEUE_TEXTS]) {
+			for (const length of [1, QUEUE_TEXT, QUEUE_TEXT + 1, 100 * QUEUE_TEXT]) {
+				const texts = Array.from({ length: count }, (_, index) => `${index}`.padEnd(length, "x"));
+				const { queue } = taken(queued(texts, texts.map((text) => text.toUpperCase())));
+				const kept = (text: string) => (text.length <= QUEUE_TEXT ? text : `${text.slice(0, QUEUE_TEXT)}…`);
+				assert.deepEqual(queue, { steering: texts.slice(0, QUEUE_TEXTS).map(kept), followUp: texts.slice(0, QUEUE_TEXTS).map((text) => kept(text.toUpperCase())), hidden: 2 * Math.max(0, count - QUEUE_TEXTS) }, `${count} × ${length}`);
+			}
+		}
+		// A pair of surrogates is never split.
+		assert.deepEqual(taken(queued([`${"a".repeat(QUEUE_TEXT - 1)}😀`], [])).queue.steering, [`${"a".repeat(QUEUE_TEXT - 1)}…`]);
 	});
 	it("holds the last MAX_CALLS tool calls, at several counts", () => {
 		for (const count of [MAX_CALLS, MAX_CALLS + 1, 10 * MAX_CALLS]) {

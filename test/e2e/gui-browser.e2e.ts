@@ -166,6 +166,76 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
+	it("makes a pasted image a canvas of 2000 pixels at most, sends it by Enter under its share of a message, which pi is handed whole, and refuses a file dropped outside the composer", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ echoImages: "images : " }] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			// A noisy picture of 3000 × 2000 pixels, pasted as a screenshot is: too long, and too heavy as
+			// PNG. Its first rows are transparent, which a JPEG cannot keep.
+			const taken = await browser.evaluate<boolean>(`(async () => {
+				const canvas = new OffscreenCanvas(3000, 2000);
+				const context = canvas.getContext("2d");
+				const pixels = context.createImageData(3000, 2000);
+				let seed = 7;
+				for (let at = 0; at < pixels.data.length; at++) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; pixels.data[at] = at % 4 === 3 ? (at < 4 * 3000 * 100 ? 0 : 255) : seed >>> 24; }
+				context.putImageData(pixels, 0, 0);
+				const transfer = new DataTransfer();
+				transfer.items.add(new File([await canvas.convertToBlob({ type: "image/png" })], "bruit.png", { type: "image/png" }));
+				const paste = new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true });
+				document.getElementById("message").dispatchEvent(paste);
+				return paste.defaultPrevented;
+			})()`);
+			assert.equal(taken, true);
+			await browser.until(`document.querySelectorAll("#images canvas").length === 1 && !document.getElementById("images").textContent.includes("Préparation")`, 120_000);
+			const [width, height] = await browser.evaluate<number[]>(`(() => { const canvas = document.querySelector("#images canvas"); return [canvas.width, canvas.height]; })()`);
+			assert.ok(width <= 2000 && height <= 2000 && Math.abs(width / height - 1.5) < 0.01, `${width} × ${height}`);
+			// A file dragged or dropped anywhere but the composer is refused: the browser would open it in place of the page.
+			const outside = await browser.evaluate<boolean[]>(`(() => {
+				const transfer = new DataTransfer();
+				transfer.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
+				return ["dragover", "drop"].map((name) => { const event = new DragEvent(name, { dataTransfer: transfer, bubbles: true, cancelable: true }); document.getElementById("messages").dispatchEvent(event); return event.defaultPrevented; });
+			})()`);
+			assert.deepEqual(outside, [true, true]);
+			// Enter sends the text with its image; what the page sent is read on its way.
+			await browser.evaluate(`(() => {
+				const original = window.fetch;
+				window.fetch = (url, init) => { if (url === "/api/command") window.sentBody = init.body; return original(url, init); };
+				document.getElementById("message").value = "décris";
+				document.getElementById("message").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+				return true;
+			})()`);
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("images : "))`, 60_000);
+			const sent = await browser.evaluate<{ type: string; length: number; head: number[]; digest: string; images: number; corner: number[] }>(`(async () => {
+				const { command } = JSON.parse(window.sentBody);
+				const [image] = command.images;
+				const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(image.data)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+				// The image sent, decoded again: what stood transparent.
+				const bytes = Uint8Array.from(atob(image.data), (character) => character.charCodeAt(0));
+				const bitmap = await createImageBitmap(new Blob([bytes], { type: image.mimeType }));
+				const check = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+				check.drawImage(bitmap, 0, 0);
+				return { type: image.mimeType, length: image.data.length, head: [...bytes.subarray(0, 8)], digest, images: document.querySelectorAll("#images canvas").length, corner: [...check.getImageData(5, 5, 1, 1).data] };
+			})()`);
+			assert.ok(sent.length <= (3 * 1024 * 1024) / 4, `${sent.length} characters`);
+			assert.deepEqual(sent.head.slice(0, sent.type === "image/png" ? 8 : 3), sent.type === "image/png" ? [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] : [0xff, 0xd8, 0xff]);
+			assert.equal(sent.images, 0, "the image sent left the composer");
+			// Too heavy as PNG, it went as JPEG, on white where it was transparent.
+			assert.equal(sent.type, "image/jpeg");
+			assert.ok(sent.corner.slice(0, 3).every((channel) => channel > 240) && sent.corner[3] === 255, `the corner is ${sent.corner}`);
+			const shown = await browser.evaluate<{ text: string; images: number }>(`({ text: document.getElementById("messages").textContent, images: document.querySelectorAll("img").length })`);
+			// The model was handed the image the page made, byte for byte; the page draws none from a record.
+			assert.ok(shown.text.includes(`images : ${sent.type} ${sent.digest}`), shown.text.slice(0, 400));
+			assert.match(shown.text, /décris\n?\[Image de [\d ]+ Kio, non affichée\]/);
+			assert.equal(shown.images, 0);
+		} finally { await browser.close(); await gui.close(); }
+	});
+
 	it("keeps the key in the page's memory: what the browser writes of the address it opened opens nothing", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
 		const announced: string[] = [];

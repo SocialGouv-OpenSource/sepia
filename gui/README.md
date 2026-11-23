@@ -26,7 +26,9 @@ lost its key and says so, and is opened again at that address, in the same tab (
 takes a code from a fragment change too) or another. There are no cookies or browser storage
 entries. The static assets are public, contain no private state and are the only paths
 served as files. All other API requests are POST with JSON (`Content-Type` exactly
-`application/json`, at most 256 000 characters), the exact Origin and Host, and the header
+`application/json`, at most 256 000 characters, `BODY_LIMIT`; a command that carries images at
+most `COMMAND_BODY_LIMIT`, that and the 3 MiB of base64 of a message's images and 256 characters
+of their other fields, on `/api/command` alone), the exact Origin and Host, and the header
 key. POST also makes browsers supply Origin for the streaming fetch. The
 server sends newline-delimited JSON, with a snapshot before live events and a heartbeat.
 No CORS permission is granted. The CSP permits scripts, styles and connections only from
@@ -34,10 +36,13 @@ this origin; all content from pi uses text sinks, including dialog titles and ch
 The page is ES modules served from that origin, each a route of `PAGE` in `server.ts` and
 imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `api.js` holds
 the key and makes the requests, `threads.js` the thread list, the selected thread's stream and
-what is done with each record, `transcript.js` the messages, the preview and the statuses,
-`cards.js` a card per tool call, `fold.js` the folds and the one "Détails" toggle,
+what is done with each record, `composer.js` the composer (its keys, the draft and the images of
+each thread, the sending), `images.js` an image made from the user's file on a canvas,
+`transcript.js` the messages, the preview, the statuses and pi's queue, `cards.js` a card per tool
+call, `fold.js` the folds and the one "Détails" toggle,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
-`bounds.js` the head of a message and the tail of a running output, `dialogs.js` the question,
+`bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown and
+the bounds of a message's images, `dialogs.js` the question,
 `controls.js` the buttons and the copy of a text, `text.js` the spelling of text. `dom.js` is
 the one builder: it makes an element only of a tag of its table and sets only the attributes
 its table gives that tag, each value spelled out; no other module makes an element, sets an
@@ -88,6 +93,44 @@ what the page marks `literal` (a tool's name and arguments, code, the host of a 
 in the order of their text (`unicode-bidi: bidi-override`), so that right-to-left letters cannot
 reorder a command or mirror its `>`; prose keeps the bidi algorithm.
 
+Driving a run (`composer.js`). Enter sends and Shift+Enter starts a new line; Ctrl, Cmd and the
+Enter that ends an input method's composition send nothing. Out of a run a message is a plain
+`prompt`. During one (from `agent_start`, or a snapshot whose state says a run goes, to
+`agent_settled` or the child's end) Enter, and the Send button, send a `prompt` with
+`streamingBehavior: "steer"`, delivered once the current turn is over, and Alt+Enter one with
+`"followUp"`, delivered once the run would end: pi queues it, or starts a run with it, as the run
+stands when it comes, so that a message sent as a run ends is not lost. Escape sends `abort`,
+unless a question waits: interrupting cancels every pending question, and no key of the composer
+answers one (the page says so, and the Interrupt button still interrupts). No question takes the
+focus. Up on an empty composer gives back the last text the thread took; each thread keeps its own
+draft, with its images, and its own last text. pi's queue is shown read only from `queue_update`
+(the thread state holds the last one, so a page that joins draws it): its texts for after the turn
+and for the end of the run, 16 of each kind (`QUEUE_TEXTS`) cut at 2048 characters
+(`QUEUE_TEXT`), the others counted. It is never changed from the page: pi's queue also holds what
+the package's own agents send, and `clear_queue` would drop it; Interrupt leaves it, and pi
+delivers it in the next run, as the page says. The queue goes with the child.
+
+Images (`images.js`) are pasted or dropped on the composer, 4 at most to a message (`MAX_IMAGES`);
+a file dragged or dropped anywhere else on the page is refused (the browser would open it in place
+of the page, which would lose its key), and a file that is no image is said and left out. Each is
+decoded by the browser (`createImageBitmap`, 50 MiB of file at most), drawn on a canvas at 2000
+pixels on its longer side at most (pi's own bound, past which it would resize it again), and
+encoded as PNG, or as JPEG at 0.9 then 0.75 on white when PNG takes more than an image's share of
+the message (`IMAGES_BASE64 / MAX_IMAGES`, 786 432 characters of base64); then its sides shrink
+by 0.7 until it fits, ten sizes at most, past which it is refused. The canvas is the thumbnail:
+the page's policy still loads no image (`img-src 'none'`), and `canvas` takes `width` and
+`height` alone in `dom.js`'s table. A message does not leave while an image is being made, nor
+an image without a text. The server rebuilds the images of a `prompt` field by field
+(`protocol.ts`): one to four, each `{ type: "image", data, mimeType }` and nothing else, PNG or
+JPEG alone, base64 as `btoa` writes it, the first bytes of the file those of its type, 3 MiB of
+base64 together at most (`IMAGES_BASE64`): with a text of 128 000 characters written six for one,
+pi's echo of the message stays under the 4 Mi characters a thread reads, so it is never passed
+over. Every record read from pi loses the data of its images before anything holds it
+(`images.ts`, at the reader of `child.ts`): the user's message pi writes back, a tool's result,
+the answer to a command; each becomes `{ type: "image", omitted: true, bytes }`, which the page
+says ("Image de N Kio, non affichée") and never draws. A record past what a thread reads (a `read`
+of a large image) is passed over as before.
+
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
 working directory. The child starts offline, without MCP and without a session file, in
 the permission mode a terminal session would start in: the one the user's configuration
@@ -104,8 +147,8 @@ page a closed list of pi's records: `message_end`, `tool_execution_start`, `_upd
 on the server. It retains the most recent 1000 conversation/UI records, bounded to 8 MB of
 JSON per thread, and holds a state of each thread beside them: the latest status and widget of
 each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
-16 384 characters, a cut marked `…`), whether a run goes, the tool calls running (64 at most)
-and how the child ended, with the end of the output of the four running calls updated last
+16 384 characters, a cut marked `…`), whether a run goes, the tool calls running (64 at most),
+pi's queue as the page shows it, and how the child ended, with the end of the output of the four running calls updated last
 (64 KiB of UTF-8 each). Statuses and widgets are no retained record: past 1000 records they
 are still there. A snapshot carries the state, the pending questions and the preview whole, and
 the retained records, most recent first, that fit beside them under 12 MB of JSON: under the
@@ -161,9 +204,12 @@ accepts its registered command paths. Failure or timeout stops and reaps it; it 
 appears in the thread list. The same proof selects the package's numbered permissions
 command when pi renames duplicate command names.
 
-The forwarded list is `prompt`, `abort`, `get_messages`, `get_commands`. The comments in
-`protocol.ts` tie each to pi's `RpcCommand` types. Extra fields, RPC `bash`, unknown commands
-and all slash commands except this package's exact `/permissions` picker are refused.
+The forwarded list is `prompt` (its `message`, and its `streamingBehavior` and `images` when it
+has them), `abort`, `get_messages`, `get_commands`; `steer`, `follow_up` and `clear_queue` are not
+among them. The comments in `protocol.ts` tie each to pi's `RpcCommand` types. Extra fields, RPC
+`bash`, unknown commands and all slash commands except this package's exact `/permissions`
+picker are refused, in every command that carries a message, one sent during a run or with
+images included (pi runs an extension's command during a run too).
 Arguments to that picker are refused too: `/mode acceptEdits` would otherwise loosen the
 mode without asking. Responses to dialogs use a separate endpoint and must match the first
 pending question, its method and one of its offered choices. Duplicate/stale answers fail.

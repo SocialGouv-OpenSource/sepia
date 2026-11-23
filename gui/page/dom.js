@@ -38,6 +38,8 @@ export const TAGS = Object.freeze({
 	input: Object.freeze(["aria-label", "placeholder"]),
 	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
 	section: Object.freeze(["hidden"]),
+	// An image of the user's own file, drawn at its size (images.js): no address is ever given it.
+	canvas: Object.freeze(["width", "height"]),
 });
 /** The attributes that are there or not: given `true` or `false`, never a text. */
 const BOOLEAN = new Set(["disabled", "hidden", "open"]);

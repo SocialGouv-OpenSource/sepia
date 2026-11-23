@@ -1,6 +1,9 @@
 // The package's own definition of what acts on a screen. The same specifier names the file on
 // disk for node and, from /text.js, the URL the server serves that file at, types stripped.
 import { actsOnScreen, editable, printable, showsAsItself as shownAsItself } from "../../extensions/shared/visible.ts";
+// A relative specifier, as above: the server's node loads this file too (child.ts), where
+// `/bounds.js` would name the root of the file system.
+import { otherBlock } from "./bounds.js";
 
 /** The page receives a numeric status or the name of a signal, and a fixed explanation, never diagnostic output. */
 export function childExitText(code, signal) {
@@ -35,7 +38,8 @@ export function copiedAsDrawn(value) { return !actsOnScreen(String(value ?? ""))
 
 /**
  * A message as the blocks the page draws, each of a kind: a text, a reasoning, a tool call with
- * its id, name and arguments, or a block of another kind, said and not shown.
+ * its id, name and arguments, or a block of another kind, said and not shown (an image by its
+ * size: the server sends none of its data).
  */
 export function messageBlocks(message) {
 	if (!message) return [];
@@ -44,6 +48,6 @@ export function messageBlocks(message) {
 		if (block?.type === "text") return { kind: "text", text: block.text };
 		if (block?.type === "thinking") return { kind: "thinking", text: block.thinking };
 		if (block?.type === "toolCall") return { kind: "call", id: block.id, tool: block.name, arguments: block.arguments };
-		return { kind: "other", text: "[Contenu non textuel]" };
+		return { kind: "other", text: otherBlock(block) };
 	});
 }

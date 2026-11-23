@@ -4,15 +4,23 @@ import { action, enabled, error } from "/controls.js";
 import { $, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
-import { abortRun, askMode, endThread, keepDraft, list, newThread, send } from "/threads.js";
+import { abortRun, keepDraft, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted } from "/composer.js";
+import { askMode, endThread, list, newThread } from "/threads.js";
 
 $("message").oninput = keepDraft;
+$("message").onkeydown = onKey;
 $("new").onclick = action(newThread);
 $("end").onclick = action(endThread);
 $("permissions").onclick = action(askMode);
 $("abort").onclick = action(abortRun);
 $("details").onclick = action(toggleDetails);
-$("composer").onsubmit = send;
+$("composer").onsubmit = submitted;
+$("composer").onpaste = onPaste;
+$("composer").ondragover = onDragOver;
+$("composer").ondrop = onDrop;
+// A file dropped outside the composer would be opened in place of the page, which would lose its key.
+addEventListener("dragover", refuseDrag);
+addEventListener("drop", refuseDrop);
 /** Trades a code; a page that had no key yet then lists the threads. */
 function begin(code) {
 	const first = !hasKey();

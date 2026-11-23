@@ -25,6 +25,8 @@ export interface ScriptStep {
 	echoResult?: string;
 	/** Answer with this prefix followed by the system prompt of the request. */
 	echoSystem?: string;
+	/** Answer with this prefix followed by the images of the latest user message: the type and the sha256 of the data of each. */
+	echoImages?: string;
 	text?: string;
 	tool?: string;
 	args?: Record<string, unknown>;

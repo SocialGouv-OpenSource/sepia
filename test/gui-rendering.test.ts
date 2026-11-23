@@ -45,7 +45,11 @@ describe("GUI text rendering", () => {
 		const blocks = messageBlocks({ content: [{ type: "text", text: "<b>text</b>" }, { type: "thinking", thinking: "reason" }, { type: "toolCall", id: "c1", name: "write", arguments: { path: "<path>" } }, { type: "image", data: "remote" }, null] });
 		assert.deepEqual(blocks, [
 			{ kind: "text", text: "<b>text</b>" }, { kind: "thinking", text: "reason" }, { kind: "call", id: "c1", tool: "write", arguments: { path: "<path>" } },
-			{ kind: "other", text: "[Contenu non textuel]" }, { kind: "other", text: "[Contenu non textuel]" },
+			{ kind: "other", text: "[Image non affichée]" }, { kind: "other", text: "[Contenu non textuel]" },
+		]);
+		// An image the server sent is what it weighed: said by its size, never drawn.
+		assert.deepEqual(messageBlocks({ content: [{ type: "image", omitted: true, bytes: 0 }, { type: "image", omitted: true, bytes: 1 }, { type: "image", omitted: true, bytes: 1_234_567 }, { type: "image", omitted: true, bytes: -1 }, { type: "image", omitted: true, bytes: "9" }] }).map((block) => (block as { text: string }).text), [
+			"[Image de 0 Kio, non affichée]", "[Image de 1 Kio, non affichée]", "[Image de 1 206 Kio, non affichée]", "[Image non affichée]", "[Image non affichée]",
 		]);
 		assert.deepEqual(messageBlocks({ content: "plain" }), [{ kind: "text", text: "plain" }]);
 		assert.deepEqual([messageBlocks(undefined), messageBlocks({ content: { type: "text" } })], [[], []]);

@@ -15,9 +15,11 @@
  * { "calls": [{ "tool": …, "args": … }], "text": "…" }, or { "echo": "prefix" }, which answers
  * with the prefix followed by the latest user-side text the model was given. The echo proves
  * what actually reached the model's context; { "echoSystem": "prefix" } does the same with the
- * system prompt of the request, as the provider is handed it.
+ * system prompt of the request, as the provider is handed it, and { "echoImages": "prefix" }
+ * with the images of the latest user message: the type and the sha256 of the data of each.
  */
 
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type AssistantMessage, getSystemMessageText, type JsonObject, type SimpleStreamOptions, type SystemMessage, type TranscriptContext } from "@earendil-works/pi-ai";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
@@ -32,6 +34,8 @@ interface ScriptStep {
 	echo?: string;
 	/** Answer with this prefix followed by the system prompt of the request. */
 	echoSystem?: string;
+	/** Answer with this prefix followed by the images of the latest user message. */
+	echoImages?: string;
 	/** Answer with this prefix followed by the text of the latest tool result. */
 	echoResult?: string;
 	text?: string;
@@ -49,6 +53,7 @@ function toMessage(step: ScriptStep): Response {
 	if (step.echo !== undefined) return (context) => fauxAssistantMessage(`${step.echo}${lastUserText(context)}`);
 	if (step.echoResult !== undefined) return (context) => fauxAssistantMessage(`${step.echoResult}${lastToolResult(context)}`);
 	if (step.echoSystem !== undefined) return (context) => fauxAssistantMessage(`${step.echoSystem}${systemPrompt(context)}`);
+	if (step.echoImages !== undefined) return (context) => fauxAssistantMessage(`${step.echoImages}${lastUserImages(context)}`);
 	const calls = step.calls ?? (step.tool ? [{ tool: step.tool, args: step.args }] : []);
 	if (calls.length === 0) return fauxAssistantMessage(step.text ?? "");
 	return fauxAssistantMessage(
@@ -61,6 +66,13 @@ function lastUserText(context: TranscriptContext): string {
 	const user = context.messages.filter((message) => message.role === "user").at(-1);
 	if (!user) return "";
 	return typeof user.content === "string" ? user.content : user.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+}
+
+/** The images of the latest user message, each as its type and the sha256 of its data: "(no image)" when it has none. */
+function lastUserImages(context: TranscriptContext): string {
+	const user = context.messages.filter((message) => message.role === "user").at(-1);
+	const images = !user || typeof user.content === "string" ? [] : user.content.flatMap((block) => (block.type === "image" ? [block] : []));
+	return images.length === 0 ? "(no image)" : images.map((image) => `${image.mimeType} ${createHash("sha256").update(image.data).digest("hex")}`).join(", ");
 }
 
 function lastToolResult(context: TranscriptContext): string {

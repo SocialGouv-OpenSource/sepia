@@ -137,11 +137,16 @@ describe("the page the GUI server serves", () => {
 			};
 			const text = await served(`${gui.origin}/text.js`);
 			const specifiers = [...text.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
-			assert.deepEqual(specifiers, ["../../extensions/shared/visible.ts"]);
-			// What a browser does: resolve the import from /text.js, fetch it, and link it to text.js.
-			const visible = await served(new URL(specifiers[0], `${gui.origin}/text.js`));
+			// The package's definition, and the bounds of the page (relative: the server's node loads text.js too).
+			assert.deepEqual(specifiers, ["../../extensions/shared/visible.ts", "./bounds.js"]);
+			// What a browser does: resolve each import from /text.js, fetch it, and link it to text.js.
 			const asData = (code: string) => `data:text/javascript,${encodeURIComponent(code)}`;
-			const linked = text.replace(`"${specifiers[0]}"`, JSON.stringify(asData(visible)));
+			let linked = text;
+			for (const specifier of specifiers) {
+				const imported = await served(new URL(specifier, `${gui.origin}/text.js`));
+				assert.doesNotMatch(imported, /^import /m, `${specifier} imports nothing`);
+				linked = linked.replace(`"${specifier}"`, JSON.stringify(asData(imported)));
+			}
 			const page = await import(asData(linked)) as { visibleText(value: unknown): string; editableText(value: unknown): string };
 			for (let code = 0; code <= 0x10ffff; code++) {
 				const sample = `a${String.fromCodePoint(code)}b`;

@@ -5,14 +5,20 @@
  * at that path. Each page is a graph of modules of its own: every module it loads carries a
  * `?page=N` of its own, so that no state of a module is shared between two pages. The globals
  * a browser gives a page (`document`, `location`, `history`, `fetch`, `addEventListener`,
- * `navigator`) are the page's own double: each module of the page's folder is given them as
- * module bindings. What the page copies goes to the double's clipboard, and is seen in order
- * with its requests.
+ * `navigator`, `createImageBitmap`) are the page's own double: each module of the page's folder
+ * is given them as module bindings. What the page copies goes to the double's clipboard, and is
+ * seen in order with its requests.
  *
  * The document double holds the elements of `index.html` by their id, with their tag and their
  * attributes, and refuses an id it does not have. It throws on every HTML sink (`innerHTML`,
  * `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `document.write`), and records every
- * element made and every attribute set, through a method or a property that reflects one.
+ * element made, every attribute set, through a method or a property that reflects one, and
+ * every element given the focus.
+ *
+ * An image is a file double that says its size and its dimensions (`ImageFile`): the page's
+ * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`. A
+ * canvas encodes what it holds as a blob of its type that starts with that type's bytes, of the
+ * size `encode` gives for its dimensions, its type and its quality.
  */
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -54,16 +60,26 @@ registerHooks({
 		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
 		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
 		// On the module's first line, before its own text: the lines keep their numbers.
-		const globals = `const { document, location, history, fetch, addEventListener, navigator } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
 		return { ...loaded, source: globals + source, shortCircuit: true };
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: () => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } } };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }> };
 
 /** An attribute the page set, or took away (`false`), on an element of a tag. */
 export type AttributeSet = { tag: string; name: string; value: string | boolean };
-type Records = { made: string[]; sets: AttributeSet[] };
+/** A file the page is pasted or dropped: its type, its bytes, and the dimensions it decodes to. */
+export type ImageFile = { name: string; type: string; size: number; width: number; height: number; unreadable?: true };
+/** The bytes a canvas of these dimensions encodes to, as `type` at `quality`. */
+export type Encode = (width: number, height: number, type: string, quality: number | undefined) => number;
+/** What a canvas was asked to encode, in order: its dimensions, the type and the quality. */
+export type Encoded = { width: number; height: number; type: string; quality: number | undefined };
+type Records = { made: string[]; sets: AttributeSet[]; focused: string[]; encode: Encode; encoded: Encoded[] };
+/** The bytes each type of image starts with. */
+const MAGIC: Record<string, number[]> = { "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "image/jpeg": [0xff, 0xd8, 0xff] };
+/** A PNG of one byte a pixel, a JPEG of a quarter of a byte a pixel at full quality. */
+export const ENCODE: Encode = (width, height, type, quality) => (type === "image/png" ? width * height : Math.ceil((width * height * (quality ?? 0.92)) / 4));
 
 /** A text-only element: any HTML sink fails, whatever branch of the page uses it. */
 export class ElementDouble {
@@ -74,6 +90,10 @@ export class ElementDouble {
 	onclick?: () => void;
 	oninput?: () => void;
 	onsubmit?: (event: { preventDefault(): void }) => void;
+	onkeydown?: (event: unknown) => void;
+	onpaste?: (event: unknown) => void;
+	ondragover?: (event: unknown) => void;
+	ondrop?: (event: unknown) => void;
 	readonly attributes = new Map<string, string>();
 	private readonly records: Records;
 	constructor(records: Records, localName: string) { this.records = records; this.localName = localName; }
@@ -96,6 +116,23 @@ export class ElementDouble {
 	}
 	getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
 	hasAttribute(name: string): boolean { return this.attributes.has(name); }
+	focus(): void { this.records.focused.push(this.localName); }
+	/** A canvas's drawing: what it was drawn, which the test does not look into. */
+	getContext(kind: string): { fillStyle: string; fillRect(): void; drawImage(): void } {
+		if (this.localName !== "canvas" || kind !== "2d") throw new Error(`no ${kind} context on a ${this.localName}`);
+		return { fillStyle: "", fillRect() {}, drawImage() {} };
+	}
+	/** A canvas's image as a blob of its type, of the bytes `encode` gives for it. */
+	toBlob(callback: (blob: Blob | null) => void, type = "image/png", quality?: number): void {
+		const width = Number(this.getAttribute("width") ?? 300);
+		const height = Number(this.getAttribute("height") ?? 150);
+		this.records.encoded.push({ width, height, type, quality });
+		const magic = MAGIC[type];
+		const size = Math.max(magic.length, this.records.encode(width, height, type, quality));
+		const bytes = new Uint8Array(size);
+		bytes.set(magic);
+		setTimeout(() => callback(new Blob([bytes], { type })), 0);
+	}
 	// The properties that reflect an attribute: setting one sets the attribute, and is recorded so.
 	get className(): string { return this.getAttribute("class") ?? ""; }
 	set className(value: string) { this.setAttribute("class", value); }
@@ -140,7 +177,7 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 /** What the page asked of the server, and what the history of its tab was told, in order. */
 export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
-export const NO_STATE = { statuses: [], widgets: [], running: false, calls: [], exit: null };
+export const NO_STATE = { statuses: [], widgets: [], running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, exit: null };
 
 /** The URL of a module of the page's folder, in the graph of page `page`. */
 const moduleOf = (name: string, page: string): string => `${new URL(name, FOLDER).href}?page=${page}`;
@@ -149,14 +186,15 @@ let pages = 0;
 /**
  * A page loaded from app.js, as index.html loads it, at an address whose fragment is `hash`;
  * `answer` is the server, by the URL a request goes to and the body it is sent. A body given as
- * a text is a stream of it that stays open, as the server's stream of a thread does.
+ * a text is a stream of it that stays open, as the server's stream of a thread does. `encode`
+ * gives the bytes a canvas encodes to.
  */
-export async function page(hash = "", answer?: (url: string, body: unknown) => { status: number; body: unknown }) {
+export async function page(hash = "", answer?: (url: string, body: unknown) => { status: number; body: unknown }, encode: Encode = ENCODE) {
 	const instance = String(++pages);
-	const records: Records = { made: [], sets: [] };
+	const records: Records = { made: [], sets: [], focused: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
 	const seen: Seen[] = [];
-	const listeners = new Map<string, () => void>();
+	const listeners = new Map<string, (event?: unknown) => void>();
 	const location = { hash, pathname: "/" };
 	environments.set(instance, {
 		document: new DocumentDouble(records, byId),
@@ -172,6 +210,10 @@ export async function page(hash = "", answer?: (url: string, body: unknown) => {
 		},
 		addEventListener(name, listener) { listeners.set(name, listener); },
 		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } } },
+		async createImageBitmap(file) {
+			if (file.unreadable) throw new Error("The source image could not be decoded.");
+			return { width: file.width, height: file.height, close() {} };
+		},
 	});
 	await import(moduleOf("app.js", instance));
 	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
@@ -182,6 +224,8 @@ export async function page(hash = "", answer?: (url: string, body: unknown) => {
 		resolutions: resolutions.filter((resolution) => resolution.page === instance),
 		/** The address of the tab gets another fragment, as when an address is opened in it. */
 		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
+		/** An event of the window, as the page listens to it. */
+		window(name: string, event: unknown) { listeners.get(name)?.(event); },
 		element: (id: string) => byId.get(id)!,
 		snapshot(dialogs: unknown[] = [], events: unknown[] = [], state: unknown = NO_STATE) { threads.event({ type: "snapshot", dialogs, events, state, permissionCommand: "permissions", exited: false }); },
 		event(value: unknown) { threads.event(value); },

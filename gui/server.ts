@@ -8,6 +8,7 @@ import { readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
+import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions } from "./launch.ts";
@@ -28,10 +29,12 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/api.js", { file: new URL("./page/api.js", import.meta.url), type: SCRIPT }],
 	["/bounds.js", { file: new URL("./page/bounds.js", import.meta.url), type: SCRIPT }],
 	["/cards.js", { file: new URL("./page/cards.js", import.meta.url), type: SCRIPT }],
+	["/composer.js", { file: new URL("./page/composer.js", import.meta.url), type: SCRIPT }],
 	["/controls.js", { file: new URL("./page/controls.js", import.meta.url), type: SCRIPT }],
 	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
 	["/dom.js", { file: new URL("./page/dom.js", import.meta.url), type: SCRIPT }],
 	["/fold.js", { file: new URL("./page/fold.js", import.meta.url), type: SCRIPT }],
+	["/images.js", { file: new URL("./page/images.js", import.meta.url), type: SCRIPT }],
 	["/markdown.js", { file: new URL("./page/markdown.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
@@ -76,14 +79,24 @@ function publishPreview(thread: Thread): void {
 	}, 50);
 }
 
-async function body(request: IncomingMessage): Promise<unknown> {
+/** The characters of a request's JSON. */
+export const BODY_LIMIT = 256_000;
+/**
+ * The characters of a command's JSON when it carries images: the base64 of a message's images,
+ * the other fields of MAX_IMAGES of them, and what any request may hold. Only a command that
+ * carries images takes that room (`/api/command`).
+ */
+export const COMMAND_BODY_LIMIT = BODY_LIMIT + IMAGES_BASE64 + 64 * MAX_IMAGES;
+
+/** A request's JSON, read to `limit` characters at most, and how many it had. */
+async function body(request: IncomingMessage, limit: number): Promise<{ data: unknown; length: number }> {
 	let text = "";
 	request.setEncoding("utf8");
 	for await (const chunk of request) {
 		text += chunk;
-		if (text.length > 256_000) throw new GuiError(413, "Requête trop volumineuse.");
+		if (text.length > limit) throw new GuiError(413, "Requête trop volumineuse.");
 	}
-	try { return JSON.parse(text); } catch { throw new GuiError(400, "JSON invalide."); }
+	try { return { data: JSON.parse(text), length: text.length }; } catch { throw new GuiError(400, "JSON invalide."); }
 }
 
 /** The records a snapshot keeps: what the page shows of a conversation once it is over. */
@@ -182,7 +195,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			// carry our header; fetch reads these newline-delimited JSON records instead.
 			if (request.method !== "POST") throw new GuiError(405, "Utilisez POST.");
 			if (request.headers["content-type"] !== "application/json") throw new GuiError(415, "JSON requis.");
-			const data = await body(request);
+			const { data, length } = await body(request, route === "/api/command" ? COMMAND_BODY_LIMIT : BODY_LIMIT);
 			// Nothing begins once the server stops: a body that arrives meanwhile starts no thread.
 			if (ending) throw new GuiError(503, STOPPING);
 			let settle!: () => void;
@@ -190,6 +203,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			acting.add(answering);
 			answered = () => { acting.delete(answering); settle(); };
 			if (!object(data)) throw new GuiError(400, "Objet JSON requis.");
+			// Only a command that carries images takes their room: body() gave it to /api/command alone.
+			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "Requête trop volumineuse.");
 			if (route === "/api/key") {
 				if (Object.keys(data).join(",") !== "code") throw new GuiError(400, "Code requis.");
 				if (!sameSecret(data.code, code)) throw new GuiError(403, "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée.");

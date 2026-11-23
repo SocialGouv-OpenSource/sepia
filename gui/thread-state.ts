@@ -1,5 +1,5 @@
 import type { RecordData } from "./dialogs.ts";
-import { outputOf, tailOf } from "./page/bounds.js";
+import { outputOf, queueOf, tailOf } from "./page/bounds.js";
 import { object } from "./protocol.ts";
 
 /** The keys of each kind of entry an extension sets, past which the one set longest ago goes. */
@@ -42,9 +42,11 @@ function setLast<V>(map: Map<string, V>, key: string, value: V, bound: number): 
 
 /**
  * What a thread is at, whatever records the server still keeps: the latest status and widget
- * of each key, whether a run goes, the tool calls running and how far, how its child ended.
- * Each part is bounded; a snapshot carries it whole. A running call holds the end of its output
- * for a page that joins later, until it ends, the run settles or the child ends.
+ * of each key, whether a run goes, the tool calls running and how far, the messages pi holds in
+ * its queue, how its child ended. Each part is bounded; a snapshot carries it whole. A running
+ * call holds the end of its output for a page that joins later, until it ends, the run settles
+ * or the child ends. The queue is pi's last `queue_update`, which an interrupted run leaves as it
+ * is: pi delivers it in the next run. It goes with the child.
  */
 export class ThreadState {
 	private statuses = new Map<string, string>();
@@ -56,6 +58,7 @@ export class ThreadState {
 	 * the ones a settled run or an ended child leaves behind stand first and go first.
 	 */
 	private tails: string[] = [];
+	private queue = queueOf(undefined);
 	private exit: { code: unknown; signal: unknown } | null = null;
 
 	/** Takes what a record of the thread says of it; a record that says nothing of it changes nothing. */
@@ -72,6 +75,9 @@ export class ThreadState {
 				return;
 			case "agent_start":
 				this.running = true;
+				return;
+			case "queue_update":
+				this.queue = queueOf(record);
 				return;
 			case "tool_execution_start":
 			case "tool_execution_update": {
@@ -107,6 +113,7 @@ export class ThreadState {
 			case "child_exit":
 				this.running = false;
 				this.calls.clear();
+				this.queue = queueOf(undefined);
 				this.exit = { code: record.code, signal: record.signal };
 				return;
 		}
@@ -136,6 +143,7 @@ export class ThreadState {
 			widgets: [...this.widgets].map(([key, lines]) => ({ key, lines })),
 			running: this.running,
 			calls: [...this.calls].map(([id, call]) => ({ id, ...call })),
+			queue: this.queue,
 			exit: this.exit,
 		};
 	}

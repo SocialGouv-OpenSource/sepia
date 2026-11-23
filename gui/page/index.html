@@ -22,7 +22,8 @@
  <section id="active" aria-label="Réponse en cours"></section>
  <section id="status" aria-label="État des extensions"></section>
  <section id="question" aria-label="Question en attente" hidden></section>
- <form id="composer"><label for="message">Votre message</label><textarea id="message" rows="3" placeholder="Écrivez votre demande…" disabled></textarea><div class="actions"><button id="send" disabled>Envoyer</button><button id="abort" type="button" disabled>Interrompre</button></div></form>
+ <section id="queue" aria-label="Messages en attente" hidden></section>
+ <form id="composer"><label for="message">Votre message</label><textarea id="message" rows="3" placeholder="Écrivez votre demande…" disabled></textarea><div id="images" class="images" aria-label="Images du message"></div><p id="keys" class="hint">Entrée : envoyer · Maj+Entrée : nouvelle ligne</p><div class="actions"><button id="send" disabled>Envoyer</button><button id="abort" type="button" disabled>Interrompre</button></div></form>
 </main>
 </body>
 </html>

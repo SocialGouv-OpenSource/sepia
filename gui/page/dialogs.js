@@ -8,7 +8,13 @@ let currentQuestion;
 /** Forgets the question drawn: the next queue draws its first question anew. */
 export function forgetQuestion() { currentQuestion = undefined; }
 
-/** Draws the first question of `queue`; `answer` sends the response the user gives it. */
+/** Whether a question of the selected thread is drawn, waiting for an answer. */
+export function hasQuestion() { return currentQuestion !== undefined; }
+
+/**
+ * Draws the first question of `queue`; `answer` sends the response the user gives it. A question
+ * takes no focus: the composer's Enter goes on sending, and only a click answers.
+ */
 export function dialogs(queue, answer) {
 	const request = queue[0];
 	// Heartbeats and updates do not discard an answer the user is typing.

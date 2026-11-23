@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import * as path from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { crc32, deflateSync } from "node:zlib";
 import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
 import { startGui } from "../../gui/server.ts";
@@ -96,6 +98,20 @@ async function events(f: Fixture, thread: string) {
 	return { records, until, async close() { controller.abort(); await reading; } };
 }
 
+/** A PNG of `width` by `height` pixels, each row of its own grey: a file pi's own decoder reads. */
+function png(width: number, height: number): Buffer {
+	const chunk = (type: string, data: Buffer) => {
+		const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+		const length = Buffer.alloc(4); length.writeUInt32BE(data.length);
+		const check = Buffer.alloc(4); check.writeUInt32BE(crc32(body));
+		return Buffer.concat([length, body, check]);
+	};
+	const header = Buffer.alloc(13);
+	header.writeUInt32BE(width, 0); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 2;
+	const rows = Buffer.concat(Array.from({ length: height }, (_, row) => Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 40 * row)])));
+	return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
 function questions(record: RecordData): RecordData[] { return record.type === "dialogs" || record.type === "snapshot" ? record.dialogs as RecordData[] : []; }
 function answer(f: Fixture, thread: string, dialog: RecordData, fields: RecordData) { return f.api("answer", { thread, response: { type: "extension_ui_response", id: dialog.id, ...fields } }); }
 async function reaped(pids: string) {
@@ -187,6 +203,68 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				assert.deepEqual([card(live).state, card(live).output], ["Terminé", undefined]);
 				assert.match(card(live).result ?? "", /^un\ndeux\n?$/);
 				assert.equal(existsSync(path.join(f.sandbox.project, "made.txt")), true);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("delivers a message sent during a scripted long run after its turn, and one sent for its end after it, shown in pi's queue meanwhile, which a page that joins is sent", async () => {
+		const f = await fixture({ permissions: { defaultMode: "bypass" }, script: { lead: [{ tool: "bash", args: { command: "sleep 4" } }, { echo: "pendant : " }, { echo: "à la fin : " }] } });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "go" });
+				await stream.until((record) => record.type === "tool_execution_start");
+				// While the command sleeps, each message is a prompt with its way of sending: pi queues it.
+				const steered = await f.command(thread, { type: "prompt", message: "pilote", streamingBehavior: "steer" });
+				const forTheEnd = await f.command(thread, { type: "prompt", message: "ensuite", streamingBehavior: "followUp" });
+				assert.deepEqual([steered.data, forTheEnd.data], [{ disposition: "queued" }, { disposition: "queued" }]);
+				const both = await stream.until((record) => record.type === "queue_update" && JSON.stringify([record.steering, record.followUp]) === JSON.stringify([["pilote"], ["ensuite"]]));
+				// A page that joins while the run goes is sent the queue in the thread's state.
+				const joining = await events(f, thread);
+				try {
+					const snapshot = await joining.until((record) => record.type === "snapshot");
+					assert.deepEqual((snapshot.state as RecordData).queue, { steering: ["pilote"], followUp: ["ensuite"], hidden: 0 });
+				} finally { await joining.close(); }
+				const said = (prefix: string) => (record: RecordData) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant" && JSON.stringify(record.message).includes(prefix);
+				const during = await stream.until(said("pendant : "), stream.records.indexOf(both));
+				assert.match(JSON.stringify(during.message), /pendant : pilote/);
+				const after = await stream.until(said("à la fin : "), stream.records.indexOf(during));
+				assert.match(JSON.stringify(after.message), /à la fin : ensuite/);
+				await stream.until((record) => record.type === "agent_settled", stream.records.indexOf(after));
+				// The steered message came once the command had given its result, and the queue is empty again.
+				const result = stream.records.findIndex((record) => record.type === "message_end" && (record.message as RecordData)?.role === "toolResult");
+				const pilote = stream.records.findIndex((record) => record.type === "message_end" && (record.message as RecordData)?.role === "user" && JSON.stringify(record.message).includes("pilote"));
+				assert.ok(result !== -1 && result < pilote, `${result}, ${pilote}`);
+				assert.deepEqual(stream.records.filter((record) => record.type === "queue_update").at(-1), { type: "queue_update", steering: [], followUp: [] });
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("hands pi the images of a message whole, keeps and sends none of their data, and refuses one whose bytes are not of its type before pi is handed anything", async () => {
+		const f = await fixture({ script: { lead: [{ echoImages: "images : " }, { echo: "texte : " }] } });
+		const picture = png(4, 3);
+		const data = picture.toString("base64");
+		const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				const refused = await f.api("command", { thread, command: { type: "prompt", message: "faux", images: [{ type: "image", data, mimeType: "image/jpeg" }] } });
+				assert.deepEqual([refused.status, await refused.json()], [400, { error: "Image invalide : son contenu n’est pas du type annoncé." }]);
+				const other = png(2, 2).toString("base64");
+				await f.command(thread, { type: "prompt", message: "regarde", images: [{ type: "image", data, mimeType: "image/png" }, { type: "image", data: other, mimeType: "image/png" }] });
+				const reply = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant");
+				// The model was handed each image as the page sent it, and was asked once: the refused message never reached pi.
+				assert.match(JSON.stringify(reply.message), new RegExp(`images : image/png ${sha(data)}, image/png ${sha(other)}`));
+				const mine = stream.records.find((record) => record.type === "message_end" && (record.message as RecordData)?.role === "user")!;
+				assert.deepEqual(((mine.message as RecordData).content as unknown[]).slice(1), [{ type: "image", omitted: true, bytes: picture.length }, { type: "image", omitted: true, bytes: png(2, 2).length }]);
+				const messages = await f.command(thread, { type: "get_messages" });
+				const joining = await events(f, thread);
+				let snapshot: RecordData;
+				try { snapshot = await joining.until((record) => record.type === "snapshot"); } finally { await joining.close(); }
+				for (const [what, seen] of [["the stream", stream.records], ["get_messages", messages], ["a snapshot", snapshot]] as const) assert.equal(JSON.stringify(seen).includes(data.slice(0, 40)), false, what);
+				assert.match(JSON.stringify(messages), /"type":"image","omitted":true,"bytes":\d+/);
+				await f.command(thread, { type: "prompt", message: "et sans image ?" });
+				await stream.until((record) => record.type === "message_end" && JSON.stringify(record.message).includes("texte : et sans image ?"));
 			} finally { await stream.close(); }
 		} finally { await f.gui.close(); }
 	});

@@ -10,8 +10,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { MAX_PENDING_BYTES } from "../gui/dialogs.ts";
+import { IMAGES_BASE64, MAX_IMAGES } from "../gui/page/bounds.js";
 import { CSP } from "../gui/security.ts";
-import { SNAPSHOT_LIMIT, startGui } from "../gui/server.ts";
+import { BODY_LIMIT, COMMAND_BODY_LIMIT, SNAPSHOT_LIMIT, startGui } from "../gui/server.ts";
+import { MAX_RECORD } from "../extensions/shared/record-reader.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
@@ -20,14 +22,20 @@ const PROOF = JSON.stringify({ id: "gui-1", type: "response", command: "get_comm
 /** A child of a shell that proves this package `wait` seconds after it is asked, then lives until its input ends. */
 const shellChild = (wait: number) => () => ({ program: "/bin/sh", args: ["-c", `IFS= read -r line; sleep ${wait}; printf '%s\\n' '${PROOF}'; exec cat >/dev/null`] });
 
-/** A child that proves this package and runs `onPrompt` (a body of JavaScript, given `send`) for each prompt. */
-const nodeChild = (onPrompt: string) => () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
+/**
+ * A child that proves this package and runs `onPrompt` (a body of JavaScript, given `send` and
+ * the `request`) for each prompt, and `onOther` for any other command.
+ */
+const nodeChild = (onPrompt: string, onOther = "") => () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
 	const request = JSON.parse(line);
 	if (request.type === 'get_commands') process.stdout.write(${JSON.stringify(PROOF)}.replace('"gui-1"', JSON.stringify(request.id)) + '\\n');
 	else if (request.type === 'prompt') { send({ type: 'response', id: request.id, success: true }); ${onPrompt} }
+	else { ${onOther} }
 });`] });
+/** The base64 of a PNG of `bytes` bytes. */
+const pngOf = (bytes: number) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(bytes - 8, 7)]).toString("base64");
 
 function place(): string { return mkdtempSync(path.join(os.tmpdir(), "sepia-gui-limits-")); }
 /** The records of a stream, each parsed whole as it comes. */
@@ -144,6 +152,86 @@ describe("the bounds of the GUI's server", () => {
 			assert.equal((await g.post("threads", body(256_000))).status, 200);
 			const over = await g.post("threads", body(256_001));
 			assert.equal(over.status, 413); assert.deepEqual(await over.json(), { error: "Requête trop volumineuse." });
+		} finally { await g.close(); }
+	});
+
+	it("takes a command that carries images in a body of COMMAND_BODY_LIMIT characters, and any other body, a command's included, of BODY_LIMIT", async () => {
+		// The child says the images of each prompt it is handed: the type and the characters of each.
+		const g = await gui(nodeChild("send({ type: 'message_end', message: { role: 'assistant', content: 'MARK ' + request.message + ' ' + (request.images ?? []).map((image) => image.mimeType + ':' + image.data.length).join(',') } });"));
+		try {
+			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let read = "";
+			const until = async (mark: string) => { while (!read.includes(mark)) { const chunk = await reader.read(); if (chunk.done) assert.fail(`no ${mark}`); read += chunk.value; } };
+			// A body of `length` characters exactly: the command, then a field the server reads past.
+			const body = (command: Record<string, unknown>, length: number) => {
+				const head = JSON.stringify({ thread: id, command });
+				const pad = length - head.length - ',"pad":""'.length;
+				assert.ok(pad >= 0, `${head.length} characters before the pad`);
+				return `${head.slice(0, -1)},"pad":"${"x".repeat(pad)}"}`;
+			};
+			const plain = { type: "prompt", message: "plain" };
+			assert.equal(body(plain, BODY_LIMIT).length, BODY_LIMIT);
+			assert.equal((await g.post("command", body(plain, BODY_LIMIT))).status, 200);
+			await until("MARK plain ");
+			const over = await g.post("command", body({ ...plain, message: "over" }, BODY_LIMIT + 1));
+			assert.deepEqual([over.status, await over.json()], [413, { error: "Requête trop volumineuse." }]);
+			// The most images a message carries, IMAGES_BASE64 characters of them, beside what any request holds.
+			const images = Array.from({ length: MAX_IMAGES }, () => ({ type: "image", data: pngOf((IMAGES_BASE64 / MAX_IMAGES / 4) * 3), mimeType: "image/png" }));
+			assert.equal((await g.post("command", body({ type: "prompt", message: "images", images }, COMMAND_BODY_LIMIT))).status, 200);
+			await until("MARK images ");
+			assert.match(read, new RegExp(`MARK images ${Array(MAX_IMAGES).fill(`image/png:${IMAGES_BASE64 / MAX_IMAGES}`).join(",")}`));
+			const beyond = await g.post("command", body({ type: "prompt", message: "beyond", images }, COMMAND_BODY_LIMIT + 1));
+			assert.deepEqual([beyond.status, await beyond.json()], [413, { error: "Requête trop volumineuse." }]);
+			// The room of images is a command's: no other route takes a body past BODY_LIMIT.
+			const elsewhere = await g.post("threads", body({ type: "prompt", message: "x", images }, COMMAND_BODY_LIMIT));
+			assert.deepEqual([elsewhere.status, await elsewhere.json()], [413, { error: "Requête trop volumineuse." }]);
+			await reader.cancel();
+			assert.doesNotMatch(read, /MARK (over|beyond)/);
+		} finally { await g.close(); }
+	});
+
+	it("keeps and sends no image's data: what an image of a record weighed stands in its place, at several sizes, and a record past what a thread reads is passed over", async () => {
+		// The records the child writes, made in the child: an argument holds 128 KiB at most. Base64
+		// that says ABC over and over, so that a text that holds some of it holds `QUJDQUJD`; images
+		// just under what a thread reads beside the fields of their record, and just past it.
+		const made = `const image = (length) => ({ type: 'image', data: 'QUJD'.repeat(length / 4), mimeType: 'image/png' });
+			const under = ${MAX_RECORD - 1024}, past = ${4.5 * 1024 * 1024};
+			const records = [
+				{ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: 'regarde' }, image(4), image(4000), { type: 'image', data: 'QUI=', mimeType: 'image/png' }] } },
+				{ type: 'tool_execution_update', toolCallId: 'c', toolName: 'read', args: {}, partialResult: { content: [image(8)] } },
+				{ type: 'tool_execution_end', toolCallId: 'c', toolName: 'read', result: { content: [image(12)], details: { nested: [[{ deeper: image(16) }]] } }, isError: false },
+				{ type: 'message_end', message: { role: 'toolResult', toolCallId: 'c', toolName: 'read', content: [image(under)] } },
+				{ type: 'message_end', message: { role: 'user', content: [image(past)] } },
+			];`;
+		const records = new Function(`${made} return records;`)() as Record<string, unknown>[];
+		const under = MAX_RECORD - 1024;
+		const weighed = (length: number) => ({ type: "image", omitted: true, bytes: (length / 4) * 3 });
+		const g = await gui(nodeChild(`${made} for (const record of records) send(record); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });`,
+			`send({ type: 'response', id: request.id, command: request.type, success: true, data: { messages: [{ role: 'user', content: [{ type: 'image', data: 'QUJD'.repeat(2000), mimeType: 'image/png' }] }] } });`));
+		try {
+			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let read = "";
+			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
+			while (!read.includes("MARK-end")) { const chunk = await reader.read(); if (chunk.done) break; read += chunk.value; }
+			await reader.cancel();
+			const again = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
+			let snapshot = "";
+			while (!snapshot.includes("\n")) { const chunk = await again.read(); if (chunk.done) break; snapshot += chunk.value; }
+			await again.cancel();
+			const answer = await (await g.post("command", JSON.stringify({ thread: id, command: { type: "get_messages" } }))).text();
+			for (const [what, text] of [["the stream", read], ["the snapshot", snapshot], ["the answer to get_messages", answer]]) assert.doesNotMatch(text, /QUJDQUJD/, what);
+			const live = read.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>).filter((record) => !["snapshot", "heartbeat", "dialogs", "assistant_preview"].includes(String(record.type)));
+			assert.deepEqual(live.slice(0, 5), [
+				{ type: "message_end", message: { role: "user", content: [{ type: "text", text: "regarde" }, weighed(4), weighed(4000), { type: "image", omitted: true, bytes: 2 }] } },
+				{ type: "tool_execution_update", toolCallId: "c", toolName: "read", args: {}, partialResult: { content: [weighed(8)] } },
+				{ type: "tool_execution_end", toolCallId: "c", toolName: "read", result: { content: [weighed(12)], details: { nested: [[{ deeper: weighed(16) }]] } }, isError: false },
+				{ type: "message_end", message: { role: "toolResult", toolCallId: "c", toolName: "read", content: [weighed(under)] } },
+				{ type: "record_skipped", recordType: "message_end", length: JSON.stringify(records[4]).length },
+			]);
+			assert.deepEqual(JSON.parse(answer), { data: { messages: [{ role: "user", content: [weighed(8000)] }] } });
+			assert.deepEqual((JSON.parse(snapshot.split("\n")[0]).events as Record<string, unknown>[]).slice(0, 3), [live[0], live[3], live[4]]);
 		} finally { await g.close(); }
 	});
 
@@ -298,6 +386,8 @@ describe("the bounds of the GUI's server", () => {
 				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: { content: [{ type: 'text', text: 'un' }] } });
 				send({ type: 'tool_execution_update', toolCallId: 'c1', toolName: 'bash', args: {}, partialResult: { content: [{ type: 'text', text: 'début ' + 'x'.repeat(70000) + ' fin' }] } });
 				send({ type: 'tool_execution_end', toolCallId: 'c2', toolName: 'read', result: {}, isError: false });
+				send({ type: 'queue_update', steering: ['pilote'], followUp: [] });
+				send({ type: 'queue_update', steering: ['pilote'], followUp: ['ensuite'] });
 				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-go' } });
 			} else if (request.message === 'flood') {
 				for (let index = 0; index < 1001; index++) send({ type: 'message_end', message: { role: 'assistant', content: 'm' + index } });
@@ -321,7 +411,8 @@ describe("the bounds of the GUI's server", () => {
 			await until("MARK-go");
 			// The end of a running call's output, as its card shows it, is held for a page that joins later.
 			const tail = `${"x".repeat(64 * 1024 - 4)} fin`;
-			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], exit: null };
+			const queue = { steering: ["pilote"], followUp: ["ensuite"], hidden: 0 };
+			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, exit: null };
 			const before = await snapshot();
 			assert.deepEqual(before.state, state);
 			// A status and a widget are no kept record: the state holds them.
@@ -334,11 +425,12 @@ describe("the bounds of the GUI's server", () => {
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "settle" } }));
 			await until('"type":"agent_settled"');
 			const settled = await snapshot();
-			assert.deepEqual([settled.state.running, settled.state.calls, settled.state.statuses], [false, [], during.state.statuses]);
+			// pi delivers its queue in the next run: a settled run leaves it as it is.
+			assert.deepEqual([settled.state.running, settled.state.calls, settled.state.statuses, settled.state.queue], [false, [], during.state.statuses, queue]);
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "exit" } })).catch(() => undefined);
 			await until('"type":"child_exit"');
 			await live.cancel();
-			assert.deepEqual((await snapshot()).state.exit, { code: 3, signal: null });
+			assert.deepEqual([(await snapshot()).state.exit, (await snapshot()).state.queue], [{ code: 3, signal: null }, { steering: [], followUp: [], hidden: 0 }]);
 		} finally { await g.close(); }
 	});
 

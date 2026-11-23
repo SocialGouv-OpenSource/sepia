@@ -1,6 +1,12 @@
 export const TAIL_BYTES: number;
 export const MESSAGE_LIMIT: number;
+export const MAX_IMAGES: number;
+export const IMAGES_BASE64: number;
+export const QUEUE_TEXTS: number;
+export const QUEUE_TEXT: number;
 export function tailOf(text: unknown, limit?: number): { text: string; hidden: number };
 export function headOf(text: unknown, limit?: number): { text: string; cut: boolean };
 export function outputOf(value: unknown): string;
 export function grouped(count: number): string;
+export function otherBlock(block: unknown): string;
+export function queueOf(value: unknown): { steering: string[]; followUp: string[]; hidden: number };

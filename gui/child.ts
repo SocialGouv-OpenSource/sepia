@@ -6,6 +6,7 @@ import { leadingFields, MAX_RECORD, RecordReader } from "../extensions/shared/re
 import { printable } from "../extensions/shared/visible.ts";
 import { loadedPermissions } from "../extensions/subagents/runner.ts";
 import { DialogQueue, MAX_PENDING_BYTES, QUESTIONS, type RecordData } from "./dialogs.ts";
+import { withoutImageData } from "./images.ts";
 import { withoutColours } from "./page/text.js";
 import { forwardedCommand, GuiError, object } from "./protocol.ts";
 
@@ -50,10 +51,12 @@ export class ThreadChild {
 		this.child.stdin.on("error", () => {});
 		// stderr can hold local configuration: it goes to the server's console, never to the page.
 		const flushErrors = this.logErrors(options.log);
-		// A record past MAX_RECORD is passed over with its head kept, and the thread goes on.
+		// A record past MAX_RECORD is passed over with its head kept, and the thread goes on. A
+		// record read loses the data of its images before anything holds it: the state, the kept
+		// records, a page, the answer to a command.
 		const reader = new RecordReader(
 			(complete) => {
-				try { const record: unknown = JSON.parse(complete); if (object(record)) this.record(record); } catch { /* Non-protocol output is ignored. */ }
+				try { const record: unknown = JSON.parse(complete); if (object(record)) this.record(withoutImageData(record)); } catch { /* Non-protocol output is ignored. */ }
 			},
 			({ head, length }) => this.passOver(head, length),
 		);

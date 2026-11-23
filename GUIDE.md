@@ -1862,6 +1862,29 @@ que la page reste ouverte. Un message affiche ses 100 000 premiers caractères e
 coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question en attente
 d'abord.
 
+Dans la zone de saisie, Entrée envoie et Maj+Entrée passe à la ligne ; ↑ dans une zone vide
+reprend le dernier message que le fil a reçu. Pendant une exécution, Entrée (ou « Envoyer ») envoie
+un message que pi remet au modèle après le tour en cours, Alt+Entrée un message qu'il remet à la
+fin de l'exécution ; si l'exécution s'achève entre-temps, pi en démarre une avec ce message, qui
+n'est donc pas perdu. Échap interrompt l'exécution, sauf quand une question attend : interrompre
+annulerait la question, et aucune touche de la zone de saisie n'y répond ; « Interrompre » le fait.
+Une question qui s'ouvre ne prend pas le focus. Les messages en attente chez pi s'affichent
+au-dessus de la zone de saisie, en lecture seule : la page ne les retire pas, puisque la même file
+porte aussi ce qu'envoient les agents du paquet (le résultat d'un agent en arrière-plan, les
+messages d'équipe). « Interrompre » arrête l'exécution sans les retirer : ils partent avec
+l'exécution suivante.
+
+Une image se colle ou se dépose sur la zone de saisie, quatre au plus par message ; un fichier
+déposé ailleurs sur la page est refusé (le navigateur l'ouvrirait à la place de la page, qui
+perdrait sa clé). La page lit l'image dans le navigateur, la dessine à 2000 pixels au plus sur son
+grand côté, et l'encode en PNG, ou en JPEG (sur fond blanc) quand le PNG dépasse sa part d'un
+message ; au besoin elle la réduit encore, et la refuse si elle reste trop lourde. L'aperçu est ce
+dessin même : la page ne charge aucune image. Un message ne part pas sans texte, ni pendant qu'une
+image se prépare. Le serveur vérifie chaque image (PNG ou JPEG, ses premiers octets, 3 Mio de
+base64 pour un message) avant de la transmettre à pi, et ne garde ni ne renvoie à la page les
+données d'aucune image : dans la conversation, une image est dite par sa taille (« Image de N Kio,
+non affichée »).
+
 ### Avec le binaire autonome
 
 ```bash

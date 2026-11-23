@@ -5,8 +5,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { headOf, MESSAGE_LIMIT, TAIL_BYTES } from "../gui/page/bounds.js";
-import { type ElementDouble, NO_STATE, page } from "./fixtures/gui-page.ts";
+import { headOf, IMAGES_BASE64, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { type ElementDouble, type Encode, type ImageFile, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -512,5 +512,318 @@ describe("GUI page behavior", () => {
 		p.event(event); assert.equal(p.element("message").value, "prérempli\\x1b[2J");
 		p.element("message").value = "mon brouillon";
 		p.snapshot([], [event]); assert.equal(p.element("message").value, "mon brouillon");
+	});
+});
+
+/** What the line under the composer says of its keys (composer.js), out of a run and during one. */
+const KEYS_IDLE = "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · une image se colle ou se dépose ici";
+const KEYS_RUNNING = "Entrée : remis au modèle après le tour en cours · Alt+Entrée : remis à la fin de l’exécution · Échap : interrompre";
+const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
+/** The characters of base64 one image takes at most (images.js), the longest side it is drawn at, and the sizes it is tried at. */
+const IMAGE_BASE64 = IMAGES_BASE64 / MAX_IMAGES;
+const MAX_SIDE = 2000;
+const SIZES = 10;
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff];
+
+type Key = { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean; isComposing: boolean; keyCode: number; prevented: boolean; preventDefault(): void };
+/** A key pressed in the composer, with the modifiers given. */
+function press(p: Awaited<ReturnType<typeof page>>, name: string, modifiers: Partial<Key> = {}): Key {
+	const event: Key = { key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, keyCode: 0, prevented: false, preventDefault() { event.prevented = true; }, ...modifiers };
+	p.element("message").onkeydown!(event);
+	return event;
+}
+type Transfer = { dataTransfer: { types: string[]; files: unknown[]; dropEffect: string }; prevented: boolean; stopped: boolean; preventDefault(): void; stopPropagation(): void };
+/** A drag event that carries `files`, or a text alone. */
+function dragged(files: unknown[] | "text"): Transfer {
+	const event: Transfer = { dataTransfer: { types: files === "text" ? ["text/plain"] : ["Files"], files: files === "text" ? [] : files, dropEffect: "" }, prevented: false, stopped: false, preventDefault() { event.prevented = true; }, stopPropagation() { event.stopped = true; } };
+	return event;
+}
+/** A paste of `files` on the composer: whether the page took it from the browser. */
+function paste(p: Awaited<ReturnType<typeof page>>, files: unknown[]): boolean {
+	let prevented = false;
+	p.element("composer").onpaste!({ clipboardData: { files }, preventDefault() { prevented = true; } });
+	return prevented;
+}
+const imageFile = (name: string, width: number, height: number, fields: Partial<ImageFile> = {}): ImageFile => ({ name, type: "image/png", size: 1000, width, height, ...fields });
+
+/**
+ * A page that has selected thread "t" of two, whose stream sends a snapshot of `state`, and
+ * whose commands `command` answers. `encode` gives the bytes a canvas encodes to.
+ */
+async function composing(state: unknown = NO_STATE, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), encode?: Encode) {
+	const p = await page("#code", (url, body) => {
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/threads") return { status: 200, body: { threads: [{ id: "t", name: "Fil 1", questions: 0, exited: false }, { id: "u", name: "Fil 2", questions: 0, exited: false }] } };
+		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state, permissionCommand: "permissions", exited: false })}\n` };
+		if (url === "/api/command") return command(body as { command: Record<string, unknown> });
+		return { status: 200, body: {} };
+	}, encode);
+	await settled();
+	p.element("threads").children[0].onclick!();
+	await until(() => p.element("message").disabled === false);
+	return p;
+}
+/** The commands the page sent, in order. */
+const commands = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.fetch?.url === "/api/command" ? [JSON.parse(JSON.stringify(step.fetch.body))] : []));
+const answers = (p: Awaited<ReturnType<typeof page>>) => p.seen.filter((step) => step.fetch?.url === "/api/answer");
+/** The canvases of the composer, by the size they are drawn at. */
+const canvases = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("images"), "canvas").map((canvas) => [Number(canvas.attributes.get("width")), Number(canvas.attributes.get("height"))]);
+const ready = (p: Awaited<ReturnType<typeof page>>, count: number) => until(() => canvases(p).length === count && !p.element("images").textContent.includes("Préparation"));
+
+describe("the composer of the page", () => {
+	it("sends a plain prompt out of a run and, during one, a message for after the current turn with Enter and for the end of the run with Alt+Enter, as the Send button sends", async () => {
+		const p = await composing();
+		const sent: [string, Partial<Key>][] = [];
+		const send = async (text: string, modifiers: Partial<Key> = {}) => {
+			p.element("message").value = text;
+			assert.equal(press(p, "Enter", modifiers).prevented, true, text);
+			sent.push([text, modifiers]);
+			await until(() => p.element("message").value === "");
+		};
+		assert.equal(p.element("keys").textContent, KEYS_IDLE);
+		await send("un");
+		await send("un bis", { altKey: true });
+		// A new line, an input method's Enter and another modifier send nothing, and leave the key to the browser.
+		p.element("message").value = "brouillon";
+		for (const modifiers of [{ shiftKey: true }, { shiftKey: true, altKey: true }, { ctrlKey: true }, { metaKey: true }, { isComposing: true }, { keyCode: 229 }]) assert.equal(press(p, "Enter", modifiers).prevented, false, JSON.stringify(modifiers));
+		await settled();
+		assert.equal(commands(p).length, 2);
+		p.event({ type: "agent_start" });
+		assert.equal(p.element("keys").textContent, KEYS_RUNNING);
+		await send("deux");
+		await send("trois", { altKey: true });
+		p.element("message").value = "quatre";
+		p.element("composer").onsubmit!({ preventDefault() {} });
+		await until(() => p.element("message").value === "");
+		p.event({ type: "agent_settled", aborted: false });
+		assert.equal(p.element("keys").textContent, KEYS_IDLE);
+		await send("cinq", { altKey: true });
+		// A snapshot says whether a run goes, and so does the end of the thread's process.
+		p.snapshot([], [], { ...NO_STATE, running: true });
+		await send("six");
+		p.event({ type: "child_exit", code: 0, signal: null });
+		assert.equal(p.element("keys").textContent, KEYS_IDLE);
+		p.snapshot();
+		await send("sept");
+		assert.deepEqual(commands(p), [
+			{ thread: "t", command: { type: "prompt", message: "un" } },
+			{ thread: "t", command: { type: "prompt", message: "un bis" } },
+			{ thread: "t", command: { type: "prompt", message: "deux", streamingBehavior: "steer" } },
+			{ thread: "t", command: { type: "prompt", message: "trois", streamingBehavior: "followUp" } },
+			{ thread: "t", command: { type: "prompt", message: "quatre", streamingBehavior: "steer" } },
+			{ thread: "t", command: { type: "prompt", message: "cinq" } },
+			{ thread: "t", command: { type: "prompt", message: "six", streamingBehavior: "steer" } },
+			{ thread: "t", command: { type: "prompt", message: "sept" } },
+		]);
+	});
+	it("interrupts with Escape, but not while a question waits, which no key of the composer answers and which takes no focus", async () => {
+		const p = await composing({ ...NO_STATE, running: true });
+		assert.equal(press(p, "Escape").prevented, true);
+		await settled();
+		assert.deepEqual(commands(p), [{ thread: "t", command: { type: "abort" } }]);
+		for (const [index, method] of ["confirm", "select", "input", "editor"].entries()) {
+			p.event({ type: "dialogs", dialogs: [{ id: `q${index}`, method, title: "Autoriser ?", options: ["Oui", "Non"] }] });
+			press(p, "Escape");
+			await settled();
+			assert.equal(p.element("error").textContent, QUESTION_WAITS, method);
+			// Enter sends the composer's message, which pi queues: the question is not answered.
+			p.element("message").value = `pendant ${method}`;
+			assert.equal(press(p, "Enter").prevented, true);
+			await until(() => p.element("message").value === "");
+		}
+		assert.deepEqual(commands(p).slice(1).map(({ command }) => [command.type, command.message, command.streamingBehavior]), ["confirm", "select", "input", "editor"].map((method) => ["prompt", `pendant ${method}`, "steer"]));
+		assert.deepEqual(answers(p), []);
+		assert.deepEqual(p.focused, [], "a question took the focus");
+		// A click answers; once no question waits, Escape interrupts again.
+		p.element("question").children.flatMap(within).find((element) => element.textContent === "Annuler")!.onclick!();
+		await until(() => answers(p).length === 1);
+		p.event({ type: "dialogs", dialogs: [] });
+		press(p, "Escape");
+		await until(() => commands(p).length === 6);
+		assert.deepEqual(commands(p).at(-1), { thread: "t", command: { type: "abort" } });
+	});
+	it("gives back the last text sent to the thread with Up on an empty composer, and leaves a draft, another thread and a refused text as they are", async () => {
+		const p = await composing(NO_STATE, ({ command }) => (command.message === "refusé" ? { status: 400, body: { error: "Message invalide ou trop long." } } : { status: 200, body: { data: {} } }));
+		assert.equal(press(p, "ArrowUp").prevented, false);
+		assert.equal(p.element("message").value, "");
+		for (const text of ["premier", "second"]) {
+			p.element("message").value = text;
+			press(p, "Enter");
+			await until(() => p.element("message").value === "");
+		}
+		p.element("message").value = "refusé";
+		press(p, "Enter");
+		await until(() => p.element("error").textContent === "Message invalide ou trop long.");
+		p.element("message").value = "";
+		assert.equal(press(p, "ArrowUp").prevented, true);
+		assert.equal(p.element("message").value, "second");
+		// A draft stays as it is, and a modifier leaves the key to the browser.
+		p.element("message").value = "brouillon";
+		assert.equal(press(p, "ArrowUp").prevented, false);
+		assert.equal(p.element("message").value, "brouillon");
+		p.element("message").oninput!();
+		p.element("message").value = "";
+		for (const modifiers of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) assert.equal(press(p, "ArrowUp", modifiers).prevented, false);
+		assert.equal(p.element("message").value, "");
+		// Each thread has its own: the other one has sent nothing, and its draft is kept apart.
+		p.element("message").value = "brouillon";
+		p.element("message").oninput!();
+		p.element("threads").children[1].onclick!();
+		await until(() => p.element("message").disabled === false);
+		assert.equal(p.element("message").value, "");
+		assert.equal(press(p, "ArrowUp").prevented, false);
+		p.element("threads").children[0].onclick!();
+		await until(() => p.element("message").disabled === false);
+		assert.equal(p.element("message").value, "brouillon");
+		p.element("message").value = "";
+		press(p, "ArrowUp");
+		assert.equal(p.element("message").value, "second");
+	});
+	it("draws pi's queue from its queue_update and from a snapshot, read only, at several sizes, saying that Interrupt does not take it away", async () => {
+		const p = await page();
+		p.snapshot();
+		assert.equal(p.element("queue").hidden, true);
+		const dangerous = '<b>x</b>\x1b[2J\u202e';
+		p.event({ type: "queue_update", steering: [`pilote ${dangerous}`], followUp: ["ensuite"] });
+		const items = () => tagged(p.element("queue"), "li").map((item) => item.textContent);
+		const notes = () => classed(p.element("queue"), "note").map((note) => note.textContent);
+		assert.equal(p.element("queue").hidden, false);
+		assert.deepEqual(items(), [`Après le tour en cours · pilote ${text.visibleText(dangerous)}`, "À la fin de l’exécution · ensuite"]);
+		assert.deepEqual(notes(), ["Pi remet ces messages au modèle de lui-même ; cette page ne les retire pas. « Interrompre » arrête l’exécution sans les retirer : ils partent avec l’exécution suivante."]);
+		assert.deepEqual(tagged(p.element("queue"), "button"), [], "the queue is read only");
+		// A page that joins later draws the queue the thread's state holds.
+		p.snapshot([], [], { ...NO_STATE, queue: { steering: [], followUp: ["plus tard"], hidden: 3 } });
+		assert.deepEqual([items(), notes()[0]], [["À la fin de l’exécution · plus tard"], "3 autre(s) message(s) en attente, non affiché(s)."]);
+		p.event({ type: "queue_update", steering: [], followUp: [] });
+		assert.equal(p.element("queue").hidden, true);
+		for (const count of [QUEUE_TEXTS, QUEUE_TEXTS + 1, 100 * QUEUE_TEXTS]) {
+			for (const length of [QUEUE_TEXT, QUEUE_TEXT + 1, 50 * QUEUE_TEXT]) {
+				p.event({ type: "queue_update", steering: Array.from({ length: count }, () => "s".repeat(length)), followUp: Array.from({ length: count }, () => "f".repeat(length)) });
+				const drawn = items();
+				assert.equal(drawn.length, 2 * QUEUE_TEXTS, `${count} × ${length}`);
+				assert.ok(drawn.every((item) => item.length <= "À la fin de l’exécution · ".length + QUEUE_TEXT + 1), `${count} × ${length}`);
+				assert.equal(notes().length, count > QUEUE_TEXTS ? 2 : 1, `${count} × ${length}`);
+			}
+		}
+		// The queue goes with the thread's process.
+		p.event({ type: "child_exit", code: 0, signal: null });
+		assert.equal(p.element("queue").hidden, true);
+	});
+	it("makes each pasted image a canvas MAX_SIDE pixels long at most, PNG when that fits its share of a message and JPEG otherwise, at several sizes, and sends at most MAX_IMAGES with the message", async () => {
+		const p = await composing();
+		const files = [imageFile("petit.png", 100, 80), imageFile("photo.jpg", 1000, 800, { type: "image/jpeg" }), imageFile("grand.png", 4000, 3000), imageFile("long.webp", 20_000, 100, { type: "image/webp" })];
+		assert.equal(paste(p, files), true);
+		// The images being made take their room: a fifth is refused at once.
+		assert.equal(paste(p, [imageFile("cinquième.png", 10, 10)]), true);
+		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée(s).`);
+		// A message does not leave while an image is being made.
+		p.element("message").value = "tôt";
+		press(p, "Enter");
+		await until(() => p.element("error").textContent !== "");
+		assert.equal(p.element("error").textContent, "Une image est en préparation : envoyez une fois son aperçu affiché.");
+		await ready(p, 4);
+		assert.deepEqual(commands(p), []);
+		// Each at its size or MAX_SIDE on its longer side, its sides in proportion.
+		assert.deepEqual(canvases(p), [[100, 80], [1000, 800], [2000, 1500], [2000, 10]]);
+		// The large one did not fit as PNG, nor as JPEG at 0.9 (encode: a PNG of a byte a pixel, a JPEG of a quarter at full quality).
+		assert.deepEqual(p.encoded.filter(({ width, height }) => width === 2000 && height === 1500).map(({ type, quality }) => [type, quality]), [["image/png", undefined], ["image/jpeg", 0.9], ["image/jpeg", 0.75]]);
+		// No room for a fifth: it is said, and the four stay.
+		assert.equal(paste(p, [imageFile("cinquième.png", 10, 10)]), true);
+		await until(() => p.element("error").textContent !== "");
+		assert.equal(p.element("error").textContent, `Un message porte ${MAX_IMAGES} images au plus : 1 non ajoutée(s).`);
+		p.element("message").value = "regarde";
+		press(p, "Enter");
+		await until(() => commands(p).length === 1);
+		assert.equal(p.element("error").textContent, "");
+		const [{ command }] = commands(p);
+		assert.equal(command.message, "regarde");
+		const images = command.images as { type: string; data: string; mimeType: string }[];
+		assert.deepEqual(images.map(({ type, mimeType }) => [type, mimeType]), [["image", "image/png"], ["image", "image/jpeg"], ["image", "image/jpeg"], ["image", "image/png"]]);
+		for (const image of images) {
+			assert.ok(image.data.length <= IMAGE_BASE64, `${image.data.length} characters`);
+			assert.match(image.data, /^[A-Za-z0-9+/]*={0,2}$/);
+			const bytes = Buffer.from(image.data, "base64");
+			assert.deepEqual([...bytes.subarray(0, (image.mimeType === "image/png" ? PNG : JPEG).length)], image.mimeType === "image/png" ? PNG : JPEG);
+		}
+		assert.ok(images.reduce((total, image) => total + image.data.length, 0) <= IMAGES_BASE64);
+		// The images sent leave the composer with its text.
+		await until(() => canvases(p).length === 0 && p.element("message").value === "");
+		// Every element made and attribute set is of the page's table: a canvas takes its size alone.
+		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
+		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name), `set ${name} on ${tag}`);
+		assert.deepEqual([...new Set(p.sets.filter(({ tag }) => tag === "canvas").map(({ name }) => name))].sort(), ["height", "width"]);
+	});
+	it("shrinks an image until it fits, at SIZES sizes at most, and refuses one that does not, one the browser cannot read and a file past 50 MiB, saying why", async () => {
+		// A noisy image: PNG four bytes a pixel, JPEG a byte at full quality.
+		const noisy: Encode = (width, height, type, quality) => (type === "image/png" ? 4 * width * height : Math.ceil(width * height * (quality ?? 0.92)));
+		const p = await composing(NO_STATE, undefined, noisy);
+		paste(p, [imageFile("bruit.png", 3000, 2000)]);
+		await ready(p, 1);
+		// 2000 × 1333 in PNG, then in JPEG at 0.9 and 0.75; then 0.7 times as long, twice, in JPEG at 0.75.
+		assert.deepEqual(p.encoded.map(({ width, height, type, quality }) => [width, height, type, quality]), [[2000, 1333, "image/png", undefined], [2000, 1333, "image/jpeg", 0.9], [2000, 1333, "image/jpeg", 0.75], [1400, 933, "image/jpeg", 0.75], [980, 653, "image/jpeg", 0.75]]);
+		assert.deepEqual(canvases(p), [[980, 653]]);
+		// One that fits at no size is refused once SIZES sizes are tried.
+		const never = await composing(NO_STATE, undefined, () => IMAGE_BASE64);
+		paste(never, [imageFile("énorme.png", 3000, 3000)]);
+		await until(() => never.element("error").textContent !== "");
+		assert.equal(never.element("error").textContent, "Image refusée : même réduite, elle reste trop lourde pour un message.");
+		assert.equal(never.encoded.length, 3 + SIZES - 1);
+		assert.ok(never.encoded.every(({ width, height }) => width <= MAX_SIDE && height <= MAX_SIDE));
+		assert.deepEqual(canvases(never), []);
+		for (const [file, why] of [
+			[imageFile("illisible.png", 10, 10, { unreadable: true }), "Image refusée : le navigateur ne sait pas la lire."],
+			[imageFile("lourde.png", 10, 10, { size: 50 * 1024 * 1024 + 1 }), "Image refusée : elle dépasse 50 Mo."],
+		] as const) {
+			const q = await composing();
+			paste(q, [file, imageFile("bonne.png", 10, 10)]);
+			await ready(q, 1);
+			await until(() => q.element("error").textContent !== "");
+			assert.equal(q.element("error").textContent, why, file.name);
+			assert.ok(q.encoded.every(({ width }) => width === 10), file.name);
+		}
+		// A file that is no image is not taken, and a paste of no image is the browser's.
+		const r = await composing();
+		assert.equal(paste(r, [{ name: "notes.txt", type: "text/plain", size: 10 }]), false);
+		assert.equal(paste(r, []), false);
+		r.element("composer").ondrop!(dragged([{ name: "notes.txt", type: "text/plain", size: 10 }, imageFile("vue.png", 30, 20)]));
+		await ready(r, 1);
+		await until(() => r.element("error").textContent !== "");
+		assert.equal(r.element("error").textContent, "1 fichier(s) ignoré(s) : seules les images s’ajoutent à un message.");
+		// An image does not leave without a text, nor before it is ready.
+		press(r, "Enter");
+		await settled();
+		assert.equal(r.element("error").textContent, "Écrivez un texte avec l’image : un message ne part pas sans texte.");
+		assert.deepEqual(commands(r), []);
+	});
+	it("takes the files dropped on the composer, and refuses a file dragged or dropped anywhere else, which would open in place of the page", async () => {
+		const p = await composing();
+		for (const name of ["dragover", "drop"]) {
+			const files = dragged([imageFile("ailleurs.png", 10, 10)]);
+			p.window(name, files);
+			assert.equal(files.prevented, true, name);
+			// A text dragged elsewhere is the browser's.
+			const words = dragged("text");
+			p.window(name, words);
+			assert.equal(words.prevented, false, name);
+		}
+		const over = dragged([imageFile("ailleurs.png", 10, 10)]);
+		p.window("dragover", over);
+		assert.equal(over.dataTransfer.dropEffect, "none");
+		const onComposer = dragged([imageFile("ici.png", 10, 10)]);
+		p.element("composer").ondragover!(onComposer);
+		assert.deepEqual([onComposer.prevented, onComposer.stopped, onComposer.dataTransfer.dropEffect], [true, true, "copy"]);
+		const words = dragged("text");
+		p.element("composer").ondragover!(words);
+		p.element("composer").ondrop!(words);
+		assert.equal(words.prevented, false);
+		const dropped = dragged([imageFile("ici.png", 10, 10)]);
+		p.element("composer").ondrop!(dropped);
+		assert.equal(dropped.prevented, true);
+		await ready(p, 1);
+		assert.deepEqual(canvases(p), [[10, 10]]);
+		// An image is taken out of the message by its button.
+		tagged(p.element("images"), "button")[0].onclick!();
+		await until(() => canvases(p).length === 0);
 	});
 });

@@ -1,12 +1,14 @@
 // The threads of the server, the one selected, its stream of records and what the page does
 // with each record.
 import { api } from "/api.js";
+import { queueOf } from "/bounds.js";
 import { button, enabled, error } from "/controls.js";
 import { ended, fromState, interrupted, started, updated } from "/cards.js";
+import { composeFor, forget, putDraft, runningIs } from "/composer.js";
 import { dialogs, forgetQuestion } from "/dialogs.js";
 import { $, set } from "/dom.js";
-import { childExitText, editableText, putText } from "/text.js";
-import { clearPreview, clearTranscript, drawMessage, drawPreview, drawSkipped, statusesOf, takeStatus } from "/transcript.js";
+import { childExitText, putText } from "/text.js";
+import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, statusesOf, takeStatus } from "/transcript.js";
 
 /** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
 const SLICE = 50;
@@ -14,7 +16,6 @@ const SLICE = 50;
 let selected;
 let controller;
 let permissionCommand = "permissions";
-const drafts = new Map();
 const editorRequests = new Set();
 
 export async function list() {
@@ -60,6 +61,8 @@ async function drawSnapshot(record) {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
 		statusesOf(record.state);
+		runningIs(record.state.running);
+		drawQueue(queueOf(record.state.queue));
 		showQuestion(record.dialogs); enabled(!record.exited); set($("end"), "disabled", false);
 		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
@@ -82,7 +85,10 @@ async function drawSnapshot(record) {
 function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); void list().catch(error); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { interrupted(); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "agent_start") runningIs(true);
+	if (record.type === "agent_settled") runningIs(false);
+	if (record.type === "queue_update") drawQueue(queueOf(record));
 	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); }
 	if (record.type === "tool_execution_start") started(record);
 	if (record.type === "tool_execution_update") updated(record);
@@ -94,7 +100,7 @@ function apply(record) {
 	if (record.method === "setTitle") putText($("heading"), record.title);
 	if (record.method === "set_editor_text" && !editorRequests.has(`${selected}:${record.id}`)) {
 		editorRequests.add(`${selected}:${record.id}`);
-		$("message").value = editableText(record.text); drafts.set(selected, $("message").value);
+		putDraft(record.text);
 	}
 	if (record.method === "setStatus" || record.method === "setWidget") takeStatus(record);
 }
@@ -103,9 +109,8 @@ function apply(record) {
 export async function select(id, name) {
 	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
 	stopDrawing();
-	if (selected) drafts.set(selected, $("message").value);
-	clearPreview();
-	selected = id; forgetQuestion(); $("message").value = drafts.get(id) ?? ""; set($("question"), "hidden", true);
+	clearPreview(); drawQueue(queueOf(undefined));
+	selected = id; forgetQuestion(); composeFor(id); set($("question"), "hidden", true);
 	putText($("heading"), name); enabled(false); await list();
 	void (async () => {
 		while (!signal.aborted) {
@@ -129,9 +134,6 @@ export async function select(id, name) {
 	})();
 }
 
-/** The draft of the selected thread, kept as it is typed. */
-export function keepDraft() { if (selected) drafts.set(selected, $("message").value); }
-
 export async function newThread() {
 	set($("new"), "disabled", true);
 	try { const thread = await (await api("new")).json(); await select(thread.id, thread.name); } finally { set($("new"), "disabled", false); }
@@ -140,20 +142,10 @@ export async function newThread() {
 export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
-	if (selected === id) { controller?.abort(); stopDrawing(); drafts.delete(id); selected = undefined; clearPreview(); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
+	forget(id);
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
 	await list();
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */
 export function askMode() { return api("command", { thread: selected, command: { type: "prompt", message: `/${permissionCommand}` } }); }
-
-export function abortRun() { return api("command", { thread: selected, command: { type: "abort" } }); }
-
-/** Sends the composer's message to the selected thread, which empties it once pi took it, unless it changed meanwhile. */
-export function send(submit) {
-	submit.preventDefault();
-	const thread = selected; const message = $("message").value;
-	if (!message.trim()) return;
-	set($("send"), "disabled", true);
-	void api("command", { thread, command: { type: "prompt", message } }).then(() => { if (selected === thread && $("message").value === message) { $("message").value = ""; drafts.set(thread, ""); } }).catch(error).finally(() => { if (selected === thread) set($("send"), "disabled", false); });
-}

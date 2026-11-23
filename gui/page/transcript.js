@@ -7,12 +7,16 @@
 import { grouped, headOf, MESSAGE_LIMIT } from "/bounds.js";
 import { callCard, forgetCards, resulted } from "/cards.js";
 import { copyButton } from "/controls.js";
-import { $, make } from "/dom.js";
+import { $, make, set } from "/dom.js";
 import { fold, forgetFolds } from "/fold.js";
 import { drawMarkdown } from "/prose.js";
 import { messageBlocks, withoutColours } from "/text.js";
 
 const LABELS = { user: "Vous", assistant: "Assistant", toolResult: "Résultat de l’outil", custom: "Information" };
+/** Each kind of pi's queue, by when pi delivers its messages. */
+const QUEUED = { steering: "Après le tour en cours", followUp: "À la fin de l’exécution" };
+/** What the page says of pi's queue, which it shows and never changes. */
+export const QUEUE_NOTE = "Pi remet ces messages au modèle de lui-même ; cette page ne les retire pas. « Interrompre » arrête l’exécution sans les retirer : ils partent avec l’exécution suivante.";
 /** The statuses and widgets of the thread, by method and key, in the order each was first set. */
 const statuses = new Map();
 
@@ -77,6 +81,28 @@ export function statusesOf(state) {
 	for (const { key, text } of state.statuses) statuses.set(`setStatus:${key}`, withoutColours(text));
 	for (const { key, lines } of state.widgets) statuses.set(`setWidget:${key}`, withoutColours(lines.join("\n")));
 	drawStatuses();
+}
+
+/**
+ * pi's queue, as its last `queue_update` or the thread's state says it (queueOf of bounds.js):
+ * read only. It also holds what the package's own agents send, which no page may drop.
+ */
+export function drawQueue(queue) {
+	const section = $("queue");
+	const items = [...queue.steering.map((text) => [QUEUED.steering, text]), ...queue.followUp.map((text) => [QUEUED.followUp, text])];
+	section.replaceChildren();
+	set(section, "hidden", items.length === 0 && queue.hidden === 0);
+	if (items.length === 0 && queue.hidden === 0) return;
+	section.append(make("h3", {}, `Messages en attente (${items.length + queue.hidden})`));
+	const list = make("ul");
+	for (const [kind, text] of items) {
+		const item = make("li");
+		item.append(make("strong", {}, `${kind} · `), make("span", {}, text));
+		list.append(item);
+	}
+	section.append(list);
+	if (queue.hidden > 0) section.append(make("p", { class: "note" }, `${grouped(queue.hidden)} autre(s) message(s) en attente, non affiché(s).`));
+	section.append(make("p", { class: "note" }, QUEUE_NOTE));
 }
 
 /** A conversation drawn from nothing. */
