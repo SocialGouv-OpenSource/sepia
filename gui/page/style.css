@@ -87,6 +87,12 @@ textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1p
 textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; } ::placeholder { color: var(--fg-dim); opacity: 1; }
 #composer { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }
 #keys { margin: 8px 0 0; }
+/* The paths offered after an @, under the composer's field: a bounded list that scrolls, the one under the keys marked. */
+#mentions { margin: 6px 0 0; padding: 8px 12px; border: 1px solid var(--accent-quiet); border-radius: 8px; background: var(--bg-raise); max-height: 18em; overflow-y: auto; }
+#mentions .note:first-child { margin-top: 0; } #mentions .choices { display: grid; gap: 4px; margin: 6px 0 0; }
+#mentions .choices button { text-align: left; padding: 4px 10px; font-size: .9rem; overflow-wrap: anywhere; } #mentions button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
+/* A path offered is drawn in the order of its text, as a path is wherever the page draws one. */
+#mentions .choices button { unicode-bidi: bidi-override; direction: ltr; }
 /* The images of a message: each its canvas, shown smaller than it is drawn, its size and a button to take it out. */
 .images { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; } .images:empty { display: none; }
 .images .image { display: grid; gap: 4px; justify-items: start; }

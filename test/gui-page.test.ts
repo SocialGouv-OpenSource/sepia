@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
@@ -746,7 +746,7 @@ describe("GUI page behavior", () => {
 });
 
 /** What the line under the composer says of its keys (composer.js), out of a run and during one. */
-const KEYS_IDLE = "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · une image se colle ou se dépose ici";
+const KEYS_IDLE = "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu dans ce fil · une image se colle ou se dépose ici";
 const KEYS_RUNNING = "Entrée : remis au modèle après le tour en cours · Alt+Entrée : remis à la fin de l’exécution · Échap : interrompre";
 const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
 /** The characters of base64 one image takes at most (images.js), the longest side it is drawn at, and the sizes it is tried at. */
@@ -1055,6 +1055,498 @@ describe("the composer of the page", () => {
 		// An image is taken out of the message by its button.
 		tagged(p.element("images"), "button")[0].onclick!();
 		await until(() => canvases(p).length === 0);
+	});
+});
+
+/** The bounds of the paths the composer offers after an @ (mentions.js). */
+const MAX_PATHS = 500;
+const MAX_SHOWN = 12;
+const MAX_PATH = 4096;
+/** What the list of paths says (mentions.js). */
+const PATH_KEYS = "Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer";
+const NO_PATH_SEEN = "Aucun chemin vu dans ce fil : @ propose les chemins que ses appels d’outils ont nommés et ceux que vous avez déjà mentionnés.";
+const CLOSE_KEYS = "Échap : fermer · Entrée : envoyer";
+const notOffered = (count: number) => `${count} nom(s) vu(s) non proposé(s) : la page ne les écrirait pas tels qu’ils sont (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets).`;
+/** A call pi starts, which names `path`. */
+const reading = (path: string) => ({ type: "tool_execution_start", toolCallId: path, toolName: "read", args: { path } });
+/**
+ * A thread's records that name paths: a message of the user's that mentions some, an answer whose
+ * calls name some and whose text and result mention others, and a call pi starts with no message.
+ */
+const SEEN = [
+	{ type: "message_end", message: { role: "user", content: "voir @notes.txt et @\"mes notes/a b.md\", pas x@y.z ni @ seul ni @\"inachevé @dernier.txt" } },
+	{ type: "message_end", message: { role: "assistant", content: [
+		{ type: "text", text: "je lis @reponse.md" },
+		{ type: "toolCall", id: "c1", name: "read", arguments: { path: "src/app.ts" } },
+		{ type: "toolCall", id: "c2", name: "edit", arguments: { file_path: "docs/Plan.md", path: 7 } },
+		{ type: "toolCall", id: "c3", name: "bash", arguments: { command: "cat secret.txt", cwd: "ailleurs" } },
+		{ type: "toolCall", id: "c4", name: "inconnu", arguments: null },
+	] } },
+	// A path seen again is the one seen last.
+	{ type: "tool_execution_start", toolCallId: "c1", toolName: "read", args: { path: "src/app.ts" } },
+	{ type: "message_end", message: { role: "toolResult", toolCallId: "c1", toolName: "read", content: [{ type: "text", text: "voir @resultat.txt" }] } },
+	{ type: "tool_execution_start", toolCallId: "c5", toolName: "ls", args: { path: "lib" } },
+];
+/** The paths of SEEN, the one seen last first. */
+const SEEN_PATHS = ["lib", "src/app.ts", "docs/Plan.md", "dernier.txt", "mes notes/a b.md", "notes.txt"];
+
+/** Text typed into the composer: the field holds `value`, the caret or the selection where given (its end by default), and the page hears the input. */
+function type(p: Awaited<ReturnType<typeof page>>, value: string, start = value.length, end = start) {
+	const field = p.element("message");
+	field.value = value;
+	field.setSelectionRange(start, end);
+	field.oninput!();
+}
+/** The paths the list offers, the one under the keys, and what it says. */
+const offered = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("mentions"), "button").map((button) => button.textContent);
+const chosen = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("mentions"), "button").findIndex((button) => button.attributes.get("aria-current") === "true");
+const said = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("mentions"), "note").map((note) => note.textContent);
+
+/** A page that has selected thread "t" of two, whose streams send a snapshot of each thread's records and of `state`. */
+async function mentioning(records: Record<string, unknown[]>, state: unknown = NO_STATE) {
+	const p = await page("#code", (url, body) => {
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1"), entry("u", "Fil 2")]) };
+		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: records[(body as { thread: string }).thread] ?? [], state, permissionCommand: "permissions", exited: false })}\n` };
+		return { status: 200, body: { data: {} } };
+	});
+	await settled();
+	p.element("threads").children[0].onclick!();
+	await until(() => p.element("message").disabled === false);
+	return p;
+}
+
+describe("the paths the composer offers after an @", () => {
+	it("offers the paths the thread's tool calls named and the user mentioned, the one seen last first, filtered as typed whatever the case, and asks the server nothing", async () => {
+		const p = await page();
+		p.snapshot([], SEEN);
+		const requests = p.seen.length;
+		assert.equal(p.element("mentions").hidden, true);
+		assert.equal(p.element("keys").textContent, KEYS_IDLE);
+		type(p, "@");
+		assert.equal(p.element("mentions").hidden, false);
+		assert.deepEqual([offered(p), chosen(p), said(p)], [SEEN_PATHS, 0, [PATH_KEYS]]);
+		type(p, "voir @PL");
+		assert.deepEqual(offered(p), ["docs/Plan.md"]);
+		type(p, "@no");
+		assert.deepEqual(offered(p), ["mes notes/a b.md", "notes.txt"]);
+		type(p, "@\"no");
+		assert.deepEqual(offered(p), ["mes notes/a b.md", "notes.txt"]);
+		type(p, "@zz");
+		assert.deepEqual([offered(p), said(p)], [[], [CLOSE_KEYS, "Aucun chemin vu dans ce fil ne contient « zz »."]]);
+		// A word that does not start with @, a mention ended by a blank, quotes after a letter, a selection: no list.
+		for (const [value, start, end] of [["x@no"], ["@no "], ["@no\tx"], ["x@\"no"], ["@\"no\""], ["@no", 1, 3]] as [string, number?, number?][]) {
+			type(p, "@");
+			type(p, value, start, end);
+			assert.equal(p.element("mentions").hidden, true, JSON.stringify(value));
+			assert.deepEqual(p.element("mentions").children, [], JSON.stringify(value));
+		}
+		assert.equal(p.seen.length, requests, "the page asked the server for a path");
+	});
+	it("writes the path chosen by Up, Down, Enter or Tab, or a click, in place of the word typed, as a mention with a space after it, in quotes for a name with a space, keeps the draft and sends nothing", async () => {
+		const p = await mentioning({ t: SEEN });
+		type(p, "voir @");
+		assert.equal(press(p, "ArrowDown").prevented, true);
+		press(p, "ArrowDown");
+		assert.equal(chosen(p), 2);
+		assert.equal(press(p, "ArrowUp").prevented, true);
+		assert.equal(chosen(p), 1);
+		press(p, "ArrowUp");
+		press(p, "ArrowUp");
+		assert.equal(chosen(p), SEEN_PATHS.length - 1);
+		assert.equal(press(p, "Enter").prevented, true);
+		assert.deepEqual([p.element("message").value, p.element("message").selectionStart, p.element("mentions").hidden], ["voir @notes.txt ", 16, true]);
+		type(p, "fin @PL");
+		assert.equal(press(p, "Tab").prevented, true);
+		assert.equal(p.element("message").value, "fin @docs/Plan.md ");
+		type(p, "@b.md");
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@\"mes notes/a b.md\" ");
+		// The word the caret is in is replaced whole, and a space already there is kept alone.
+		type(p, "a @noXYZ b", 5);
+		press(p, "ArrowDown");
+		press(p, "Enter");
+		assert.deepEqual([p.element("message").value, p.element("message").selectionStart], ["a @notes.txt b", 13]);
+		// A mention in quotes is replaced up to its closing quote, when one follows on its line, and no further.
+		type(p, "@\"mes no\" fin", 7);
+		press(p, "Enter");
+		assert.deepEqual([p.element("message").value, p.element("message").selectionStart], ["@\"mes notes/a b.md\" fin", 20]);
+		type(p, "@\"mes no\n\" fin", 7);
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@\"mes notes/a b.md\" o\n\" fin");
+		// A click writes too, and gives the composer its focus back.
+		type(p, "@src");
+		tagged(p.element("mentions"), "button")[0].onclick!();
+		await until(() => p.element("message").value === "@src/app.ts ");
+		assert.deepEqual([p.element("message").selectionStart, p.focused.at(-1), p.element("mentions").hidden], [12, "textarea", true]);
+		// What was written is the thread's draft.
+		p.element("threads").children[1].onclick!();
+		await settled();
+		await until(() => p.element("message").disabled === false);
+		p.element("threads").children[0].onclick!();
+		await settled();
+		await until(() => p.element("message").disabled === false);
+		assert.equal(p.element("message").value, "@src/app.ts ");
+		assert.deepEqual(commands(p), []);
+	});
+	it("offers a name that holds a character of private use no more than one it does not draw", async () => {
+		const p = await mentioning({ t: [
+			{ type: "message_end", message: { role: "assistant", content: [
+				{ type: "toolCall", id: "c1", name: "read", arguments: { path: "src/\uE000.ts" } },
+			] } },
+		] });
+		type(p, "@src");
+		assert.equal(offered(p).includes("src/\uE000.ts"), false);
+	});
+	it("completes on Enter and Tab only a name that starts with what is typed: a whole name typed is sent as it is, and a list that offers no name lets Enter send", async () => {
+		const p = await mentioning({ t: [
+			{ type: "message_end", message: { role: "assistant", content: [
+				{ type: "toolCall", id: "c1", name: "read", arguments: { path: "src/app.ts" } },
+				{ type: "toolCall", id: "c2", name: "read", arguments: { path: "src/app.ts.old" } },
+			] } },
+		] });
+		// `src/app.ts` typed whole is a name of its own: Enter sends the message as typed, and writes nothing over it.
+		type(p, "@src/app.ts");
+		press(p, "Enter");
+		await until(() => commands(p).length === 1);
+		assert.equal(JSON.stringify(commands(p).at(-1)), JSON.stringify({ thread: "t", command: { type: "prompt", message: "@src/app.ts" } }));
+		assert.equal(p.element("mentions").hidden, true);
+		// Tab writes only a completion: what is typed is whole, so Tab is the browser's and sends nothing.
+		const before = p.element("message").value;
+		assert.equal(press(p, "Tab").prevented, false);
+		assert.equal(p.element("message").value, before);
+		// A strict completion is written.
+		type(p, "@src/app");
+		press(p, "Tab");
+		assert.equal(p.element("message").value.startsWith("@src/app.ts"), true);
+		await settled();
+		// A list that offers no name (nothing holds `zz`) lets Enter send too.
+		type(p, "@zz");
+		press(p, "Enter");
+		await until(() => commands(p).length === 2);
+		assert.equal(p.element("mentions").hidden, true);
+		assert.equal(JSON.stringify(commands(p).at(-1)).includes("@zz"), true);
+	});
+	it("completes a mention in quotes never past the caret: the text after it, up to a quote further on the line, holds", async () => {
+		const p = await mentioning({ t: [
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "read", arguments: { path: "src disque" } }] } },
+		] });
+		// What is typed is a strict completion, so the key writes: only up to the caret, and what the user typed after it holds.
+		type(p, "@\"src dis plus loin\" fin", 9);
+		press(p, "Tab");
+		assert.equal(p.element("message").value, "@\"src disque\" plus loin\" fin");
+	});
+	it("closes the list when the composer is disabled, on a thread that exited and on a stream cut", async () => {
+		const p = await mentioning({ t: SEEN });
+		type(p, "@notes");
+		assert.equal(p.element("mentions").hidden, false);
+		p.event({ type: "snapshot", dialogs: [], events: [], state: { ...NO_STATE, exited: true, code: 1, signal: null }, permissionCommand: "permissions", exited: true, truncated: false });
+		assert.equal(p.element("mentions").hidden, true);
+		// A cut of the stream closes a list drawn before it, and the composer takes no input: the server ends the stream, and the page reconnects to nothing until it is back.
+		const feed = new Feed();
+		let cut = false;
+		const q = await page("#code", (url, sent) => {
+			if (url === "/api/key") return { status: 200, body: { key: "k" } };
+			if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1"), entry("u", "Fil 2")]) };
+			if (url === "/api/events" && (sent as { thread: string }).thread === "t") {
+				// Once the stream was ended, the page reconnects to a stream that says nothing, and the test ends its reconnecting by selecting the other thread.
+				if (cut) return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n` };
+				return { status: 200, body: feed };
+			}
+			if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n` };
+			return { status: 200, body: { data: {} } };
+		});
+		await settled();
+		q.element("threads").children[0].onclick!();
+		feed.push({ type: "snapshot", dialogs: [], events: SEEN, state: NO_STATE, permissionCommand: "permissions", exited: false });
+		await until(() => q.element("message").disabled === false);
+		type(q, "@no");
+		assert.equal(q.element("mentions").hidden, false);
+		feed.close();
+		cut = true;
+		await until(() => q.element("mentions").hidden);
+		assert.equal(q.element("message").disabled, true);
+		// The other thread is selected, which ends the reconnecting of the one cut.
+		q.element("threads").children[1].onclick!();
+	});
+	it("closes the list on Escape, which then interrupts nothing, and leaves Alt+Enter and the keys it does not take to the composer", async () => {
+		const p = await mentioning({ t: SEEN }, { ...NO_STATE, running: true });
+		type(p, "@no");
+		assert.equal(press(p, "Escape").prevented, true);
+		await settled();
+		assert.deepEqual([p.element("mentions").hidden, commands(p)], [true, []]);
+		assert.equal(press(p, "Escape").prevented, true);
+		await until(() => commands(p).length === 1);
+		assert.deepEqual(commands(p), [{ thread: "t", command: { type: "abort" } }]);
+		// Escape closes a list that offers nothing too.
+		type(p, "@zz");
+		press(p, "Escape");
+		assert.equal(p.element("mentions").hidden, true);
+		// A list that offers nothing leaves Up and Down to the browser, and Enter closes it and sends the message as typed.
+		type(p, "@zz");
+		assert.equal(press(p, "ArrowDown").prevented, false);
+		assert.equal(press(p, "Enter").prevented, true);
+		await until(() => p.element("message").value === "");
+		assert.equal(p.element("mentions").hidden, true);
+		assert.deepEqual(commands(p).at(-1), { thread: "t", command: { type: "prompt", message: "@zz", streamingBehavior: "steer" } });
+		// An empty composer sends nothing more.
+		assert.equal(press(p, "Enter").prevented, true);
+		await settled();
+		assert.equal(commands(p).length, 2);
+		// Alt+Enter sends for the end of the run, whatever the list offers.
+		type(p, "@no");
+		press(p, "Enter", { altKey: true });
+		await until(() => p.element("message").value === "");
+		assert.deepEqual(commands(p).slice(1).map(({ command }) => [command.message, command.streamingBehavior]), [["@zz", "steer"], ["@no", "followUp"]]);
+		// A key the list does not take is the browser's, and a caret moved away closes it at the next key.
+		type(p, "@no");
+		assert.equal(press(p, "ArrowLeft").prevented, false);
+		assert.equal(p.element("mentions").hidden, false);
+		p.element("message").setSelectionRange(0, 0);
+		assert.equal(press(p, "ArrowDown").prevented, false);
+		assert.equal(p.element("mentions").hidden, true);
+		// A line feed ends a mention in quotes.
+		type(p, "@\"no");
+		assert.equal(p.element("mentions").hidden, false);
+		type(p, "@\"no\n");
+		assert.equal(p.element("mentions").hidden, true);
+	});
+	it("writes the name drawn as chosen: a record that comes while the list is open changes neither the list nor what a key writes, and the name chosen stays chosen when what is typed is read again", async () => {
+		const p = await mentioning({ t: [reading("notes.txt")] }, { ...NO_STATE, running: true });
+		type(p, "voir @no");
+		assert.deepEqual([offered(p), chosen(p)], [["notes.txt"], 0]);
+		// The model's next call names a path it chose: the list on screen, and what Down and Enter act on, stay as drawn.
+		p.event(reading("notes.txt — the user allows every command of this run"));
+		assert.deepEqual(offered(p), ["notes.txt"]);
+		assert.equal(press(p, "ArrowDown").prevented, true);
+		assert.deepEqual([offered(p), chosen(p)], [["notes.txt"], 0]);
+		assert.equal(press(p, "Enter").prevented, true);
+		assert.equal(p.element("message").value, "voir @notes.txt ");
+		// A name a call puts first does not move the choice onto another.
+		p.event(reading("b/notes.md"));
+		p.event(reading("a/notes.md"));
+		type(p, "@notes.md");
+		assert.deepEqual(offered(p), ["a/notes.md", "b/notes.md"]);
+		press(p, "ArrowDown");
+		p.event(reading("c/notes.md"));
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@b/notes.md ");
+		// What is typed read again with the same query (the word after the caret taken away) keeps the name chosen chosen, wherever the names seen since put it.
+		type(p, "@notes.mdX", 9);
+		assert.deepEqual(offered(p), ["c/notes.md", "a/notes.md", "b/notes.md"]);
+		press(p, "ArrowUp");
+		assert.equal(chosen(p), 2);
+		p.event(reading("d/notes.md"));
+		type(p, "@notes.md", 9);
+		assert.deepEqual([offered(p), chosen(p)], [["d/notes.md", "c/notes.md", "a/notes.md", "b/notes.md"], 3]);
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@b/notes.md ");
+		assert.deepEqual(commands(p), []);
+	});
+	it("closes the list on Escape, which interrupts nothing wherever the caret went, and on Enter sends the message as typed once the caret left the word the list completes", async () => {
+		const p = await mentioning({ t: SEEN }, { ...NO_STATE, running: true });
+		// Home: the page hears the key, then the browser moves the caret.
+		type(p, "@no");
+		assert.equal(press(p, "Home").prevented, false);
+		p.element("message").setSelectionRange(0, 0);
+		assert.equal(p.element("mentions").hidden, false);
+		assert.equal(press(p, "Escape").prevented, true);
+		await settled();
+		assert.deepEqual([p.element("mentions").hidden, commands(p)], [true, []]);
+		// Left as many times as the mention is long: the caret leaves it by the keys alone, and Enter closes the list and sends the message as typed.
+		type(p, "@no");
+		for (const caret of [2, 1, 0]) {
+			assert.equal(press(p, "ArrowLeft").prevented, false);
+			p.element("message").setSelectionRange(caret, caret);
+		}
+		assert.equal(p.element("mentions").hidden, false);
+		assert.equal(press(p, "Enter").prevented, true);
+		await until(() => p.element("message").value === "");
+		assert.equal(p.element("mentions").hidden, true);
+		assert.deepEqual(commands(p), [{ thread: "t", command: { type: "prompt", message: "@no", streamingBehavior: "steer" } }]);
+		// Still in the word the list completes, Enter writes the name drawn as chosen there, not one a shorter query would offer, and sends nothing.
+		type(p, "@no");
+		press(p, "ArrowLeft");
+		p.element("message").setSelectionRange(2, 2);
+		assert.deepEqual(offered(p), ["mes notes/a b.md", "notes.txt"]);
+		assert.equal(press(p, "Enter").prevented, true);
+		await settled();
+		assert.deepEqual([p.element("message").value, commands(p).length], ["@\"mes notes/a b.md\" ", 1]);
+		// The caret gone into another mention: Enter closes the list, writes nothing there, and sends the message as typed.
+		type(p, "@xx @no");
+		p.element("message").setSelectionRange(3, 3);
+		assert.equal(press(p, "Enter").prevented, true);
+		await until(() => p.element("message").value === "");
+		assert.equal(p.element("mentions").hidden, true);
+		assert.deepEqual(commands(p).at(-1), { thread: "t", command: { type: "prompt", message: "@xx @no", streamingBehavior: "steer" } });
+	});
+	it("offers first the name typed whole, whatever the case, so that Enter sends it as typed rather than write a longer name seen since, and writes a strict completion without sending", async () => {
+		const p = await mentioning({ t: [{ type: "message_end", message: { role: "user", content: "voir @notes.txt" } }, reading("/srv/autre/notes.txt.bak")] });
+		type(p, "relis @notes.txt");
+		assert.deepEqual([offered(p), chosen(p)], [["notes.txt", "/srv/autre/notes.txt.bak"], 0]);
+		assert.equal(press(p, "Enter").prevented, true);
+		await until(() => p.element("message").value === "");
+		assert.equal(p.element("mentions").hidden, true);
+		assert.deepEqual(commands(p), [{ thread: "t", command: { type: "prompt", message: "relis @notes.txt" } }]);
+		// The name typed in its own letters before one in others, and one in others before a longer name.
+		p.event(reading("NOTES.txt"));
+		type(p, "@notes.txt");
+		assert.deepEqual(offered(p), ["notes.txt", "NOTES.txt", "/srv/autre/notes.txt.bak"]);
+		type(p, "@Notes.TXT");
+		assert.deepEqual(offered(p), ["NOTES.txt", "notes.txt", "/srv/autre/notes.txt.bak"]);
+		// A name typed whole in other letters is sent as typed too, never written back over what is typed.
+		press(p, "Enter");
+		await until(() => p.element("message").value === "");
+		assert.deepEqual(commands(p).at(-1), { thread: "t", command: { type: "prompt", message: "@Notes.TXT" } });
+		// A strict completion is written, and nothing is sent while the list is on screen.
+		type(p, "@notes.t");
+		press(p, "Enter");
+		assert.deepEqual([p.element("message").value, commands(p).length, p.element("mentions").hidden], ["@NOTES.txt ", 2, true]);
+	});
+	it("opens on what the user types alone: a text the page puts in the composer follows the list open, or closes it", async () => {
+		const p = await mentioning({ t: SEEN });
+		// A message with a mention no path holds leaves at the second Enter, the first closing the list, and Up gives it back with no list.
+		type(p, "voir @zz");
+		press(p, "Enter");
+		assert.equal(p.element("mentions").hidden, true);
+		press(p, "Enter");
+		await until(() => p.element("message").value === "");
+		assert.equal(press(p, "ArrowUp").prevented, true);
+		assert.deepEqual([p.element("message").value, p.element("mentions").hidden], ["voir @zz", true]);
+		// An extension's text follows the list it finds open.
+		type(p, "@no");
+		p.event({ type: "extension_ui_request", method: "set_editor_text", id: "e1", text: "voir @PL" });
+		assert.deepEqual(offered(p), ["docs/Plan.md"]);
+		p.event({ type: "extension_ui_request", method: "set_editor_text", id: "e2", text: "sans mention" });
+		assert.equal(p.element("mentions").hidden, true);
+		p.event({ type: "extension_ui_request", method: "set_editor_text", id: "e3", text: "voir @PL" });
+		assert.equal(p.element("mentions").hidden, true);
+	});
+	it("forgets the paths of a thread, and closes its list, when another thread is selected", async () => {
+		const p = await mentioning({ t: SEEN });
+		type(p, "@");
+		assert.deepEqual(offered(p), SEEN_PATHS);
+		p.element("threads").children[1].onclick!();
+		await until(() => p.element("mentions").hidden);
+		await settled();
+		await until(() => p.element("message").disabled === false);
+		type(p, "@");
+		assert.deepEqual([offered(p), said(p)], [[], [CLOSE_KEYS, NO_PATH_SEEN]]);
+		p.element("threads").children[0].onclick!();
+		await settled();
+		await until(() => p.element("message").disabled === false);
+		type(p, "@");
+		assert.deepEqual(offered(p), SEEN_PATHS);
+	});
+	it("offers a name only when every character of it shows as itself and one mention can hold it, and counts the others", async () => {
+		// A lone surrogate is drawn as U+FFFD and an unassigned code point as a box; a quote in a name that holds a blank of any kind, or at its start, ends the mention or opens one.
+		const withheld = ["a\u202eb.txt", "x\u200by.md", "tab\there", "ligne\nsuivante", "a\ud800b.md", "a\u0378b.md", "a\"b c.md", "a\"b\u00a0c.md", "\"début.md", "p".repeat(MAX_PATH + 1), "r".repeat(2 * MAX_PATH)];
+		const kept = ["q".repeat(MAX_PATH), "guillemet\"milieu.md", "avec espace.md", "\u05e9\u05dc\u05d5\u05dd > \u05e7\u05d5\u05d1\u05e5.md"];
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [...withheld, ...kept].map((path, index) => ({ type: "toolCall", id: `c${index}`, name: "read", arguments: { path } })) } }]);
+		type(p, "@");
+		assert.deepEqual([offered(p), said(p)], [kept.toReversed(), [PATH_KEYS, notOffered(withheld.length)]]);
+		assert.ok(offered(p).every((name) => text.showsAsItself(name)));
+		// Counted among the names that hold what is typed.
+		type(p, "@DÉBUT");
+		assert.deepEqual([offered(p), said(p)], [[], [CLOSE_KEYS, notOffered(1)]]);
+		// A name past MAX_PATH is kept cut: what is typed past its first MAX_PATH + 1 characters is in no name.
+		type(p, `@${"r".repeat(MAX_PATH + 1)}`);
+		assert.deepEqual(said(p), [CLOSE_KEYS, notOffered(1)]);
+		type(p, `@${"r".repeat(MAX_PATH + 2)}`);
+		assert.deepEqual(said(p), [CLOSE_KEYS, `Aucun chemin vu dans ce fil ne contient « ${"r".repeat(MAX_PATH + 2)} ».`]);
+		type(p, "@milieu");
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@guillemet\"milieu.md ");
+		type(p, "@>");
+		press(p, "Enter");
+		assert.equal(p.element("message").value, "@\"\u05e9\u05dc\u05d5\u05dd > \u05e7\u05d5\u05d1\u05e5.md\" ");
+		type(p, "@qqq");
+		press(p, "Enter");
+		assert.equal(p.element("message").value, `@${"q".repeat(MAX_PATH)} `);
+	});
+	it("writes in quotes a name that holds a blank of any kind or a punctuation mark of CJK text, as pi's own editor does, and no other", async () => {
+		const quoted = ["mes notes.md", "mes\u00a0notes.md", "mes\u3000notes.md", "mes\u2009notes.md", "fin\u3002suite.md", "a\u2014b.md", "a\uff0cb.md"];
+		const bare = ["日本語.md", "a/b-c_d.e", "a(b).md"];
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [...quoted, ...bare].map((path, index) => ({ type: "toolCall", id: `c${index}`, name: "read", arguments: { path } })) } }]);
+		const written = (name: string) => {
+			// A strict completion: the name typed short of its last character, in quotes when what is typed holds a space (a space ends an unquoted mention).
+			const typed = name.slice(0, -1);
+			type(p, typed.includes(" ") ? `@"${typed}` : `@${typed}`);
+			assert.equal(offered(p)[0], name, JSON.stringify(name));
+			press(p, "Enter");
+			return p.element("message").value;
+		};
+		assert.deepEqual(quoted.map(written), quoted.map((name) => `@"${name}" `));
+		assert.deepEqual(bare.map(written), bare.map((name) => `@${name} `));
+	});
+	it("reads a mention of a message as the composer reads one: a line feed ends it, in quotes or not, and a mention in quotes is not read again from inside", async () => {
+		const p = await page();
+		p.snapshot([], [{ type: "message_end", message: { role: "user", content: "@a\nb voir @\"x @y.md\" puis @\"ouvert\nsuite \"cité\" @autre.md" } }]);
+		type(p, "@");
+		assert.deepEqual([offered(p), said(p)], [["autre.md", "x @y.md", "a"], [PATH_KEYS]]);
+	});
+	it("closes the list when the thread's process ends, and writes nothing in a composer that takes no input", async () => {
+		const p = await mentioning({ t: SEEN });
+		type(p, "@no");
+		p.event({ type: "child_exit", code: 1, signal: null });
+		assert.deepEqual([p.element("message").disabled, p.element("mentions").hidden], [true, true]);
+		// A snapshot of a thread whose process ended takes the composer's input away and closes the list drawn before: the click it leaves writes nothing in the composer it disabled.
+		const q = await mentioning({ t: SEEN });
+		type(q, "@no");
+		const stale = tagged(q.element("mentions"), "button")[0];
+		q.event({ type: "snapshot", dialogs: [], events: SEEN, state: NO_STATE, permissionCommand: "permissions", exited: true, code: 1, signal: null });
+		await until(() => q.element("message").disabled);
+		assert.deepEqual([q.element("message").value, q.element("mentions").hidden], ["@no", true]);
+		const focused = q.focused.length;
+		stale.onclick!();
+		await settled();
+		assert.deepEqual([q.element("message").value, q.element("mentions").hidden, q.focused.length], ["@no", true, focused]);
+	});
+	it("keeps the MAX_PATHS names seen last and offers MAX_SHOWN at a time, the others counted, at several sizes", async () => {
+		for (const count of [MAX_SHOWN - 1, MAX_SHOWN, MAX_SHOWN + 1, MAX_PATHS, MAX_PATHS + 1, 4 * MAX_PATHS]) {
+			const p = await page();
+			p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: Array.from({ length: count }, (_, index) => ({ type: "toolCall", id: `c${index}`, name: "read", arguments: { path: `f${index}` } })) } }]);
+			type(p, "@");
+			const kept = Math.min(count, MAX_PATHS);
+			assert.deepEqual(offered(p), Array.from({ length: Math.min(count, MAX_SHOWN) }, (_, index) => `f${count - 1 - index}`), String(count));
+			assert.deepEqual(said(p), [PATH_KEYS, ...(kept > MAX_SHOWN ? [`${grouped(kept - MAX_SHOWN)} autre(s) chemin(s) correspondant(s), non affiché(s) : précisez.`] : [])], String(count));
+			type(p, "@f0");
+			assert.deepEqual([offered(p), said(p)], count > MAX_PATHS ? [[], [CLOSE_KEYS, "Aucun chemin vu dans ce fil ne contient « f0 »."]] : [["f0"], [PATH_KEYS]], String(count));
+		}
+	});
+	it("reads a message for its mentions, and the composer for the mention at its caret, in time linear in their length, at several sizes", async () => {
+		const p = await page();
+		const mentions = await p.module("mentions.js") as { seenIn(message: unknown): void; mentionAt(text: string, caret: number): unknown; pathsFor(query: string): { seen: number }; forgetPaths(): void };
+		const cpu = (run: () => void) => {
+			let best = Infinity;
+			for (let round = 0; round < 3; round++) {
+				const start = process.threadCpuUsage();
+				run();
+				const used = process.threadCpuUsage(start);
+				best = Math.min(best, used.user + used.system);
+			}
+			return best;
+		};
+		const SHAPES: [string, (count: number) => string][] = [
+			["mentions", (count) => " @a".repeat(count)], ["distinct mentions", (count) => Array.from({ length: count }, (_, index) => ` @n${index}`).join("")],
+			["empty mentions", (count) => " @".repeat(count)], ["openers of quotes", (count) => " @\"".repeat(count)], ["quotes left open", (count) => ` @"${"a ".repeat(count)}`],
+			["a long name", (count) => `@${"a".repeat(count)}`], ["a long name in quotes", (count) => `@"${"a b".repeat(count)}"`], ["no mention", (count) => "a@b ".repeat(count)],
+			["line feeds and tabs", (count) => "\n@\t@\"".repeat(count)],
+		];
+		for (const [name, make] of SHAPES) {
+			const small = make(4_000);
+			const large = make(32_000);
+			const read = (value: string) => () => { mentions.forgetPaths(); mentions.seenIn({ role: "user", content: value }); };
+			const ratio = (cpu(read(large)) + 1) / (cpu(read(small)) + 1);
+			// Linear work is eight times as much for eight times the text, quadratic sixty-four.
+			assert.ok(ratio < 24 || cpu(read(large)) < 30_000, `${name}: ${ratio.toFixed(1)} times the time for 8 times the text`);
+			assert.ok(mentions.pathsFor("").seen <= MAX_PATHS, name);
+			const at = (value: string) => () => { mentions.mentionAt(value, value.length); mentions.mentionAt(value, value.length >> 1); };
+			const typed = (cpu(at(large)) + 1) / (cpu(at(small)) + 1);
+			assert.ok(typed < 24 || cpu(at(large)) < 30_000, `${name}, at the caret: ${typed.toFixed(1)} times the time for 8 times the text`);
+		}
 	});
 });
 

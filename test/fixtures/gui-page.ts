@@ -13,7 +13,8 @@
  * attributes, and refuses an id it does not have. It throws on every HTML sink (`innerHTML`,
  * `outerHTML`, `insertAdjacentHTML`, `setHTMLUnsafe`, `document.write`), and records every
  * element made, every attribute set, through a method or a property that reflects one, and
- * every element given the focus.
+ * every element given the focus. A field holds its value and its caret, which a value set puts at
+ * its end, as a browser does.
  *
  * The browser's notifications are a double too (`Notifications`): the permission the browser gives
  * the page, what asking for it gives, and each notification the page makes, seen in order with its
@@ -103,6 +104,8 @@ export class Feed {
 	private controller!: ReadableStreamDefaultController<Uint8Array>;
 	readonly stream = new ReadableStream<Uint8Array>({ start: (controller) => { this.controller = controller; } });
 	push(...records: unknown[]): void { for (const record of records) this.controller.enqueue(new TextEncoder().encode(`${JSON.stringify(record)}\n`)); }
+	/** The end of the stream, as when the server closes it: the page reads what was pushed, then is cut. */
+	close(): void { this.controller.close(); }
 }
 
 /** An attribute the page set, or took away (`false`), on an element of a tag. */
@@ -124,7 +127,15 @@ export class ElementDouble {
 	readonly localName: string;
 	children: ElementDouble[] = [];
 	private text = "";
-	value = "";
+	private written = "";
+	/** The caret, or the selection, of a field: a value set puts the caret at its end, as a browser does. */
+	selectionStart = 0;
+	selectionEnd = 0;
+	get value(): string { return this.written; }
+	set value(value: string) { this.written = String(value ?? ""); this.selectionStart = this.selectionEnd = this.written.length; }
+	setSelectionRange(start: number, end: number): void { this.selectionStart = start; this.selectionEnd = end; }
+	/** The page asks the list of paths, and the choice in it, to be in view: nothing scrolls here. */
+	scrollIntoView(): void {}
 	onclick?: () => void;
 	oninput?: () => void;
 	onsubmit?: (event: { preventDefault(): void }) => void;
@@ -315,6 +326,8 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 		/** The permission to notify, as the browser gives it now; none in a browser without notifications. */
 		permission: () => browser?.permission,
 		element: (id: string) => byId.get(id)!,
+		/** A module of this page's graph, the very one its other modules use. */
+		module: (name: string): Promise<unknown> => import(moduleOf(name, instance)),
 		snapshot(dialogs: unknown[] = [], events: unknown[] = [], state: unknown = NO_STATE) { threads.event({ type: "snapshot", dialogs, events, state, permissionCommand: "permissions", exited: false }); },
 		event(value: unknown) { threads.event(value); },
 	};

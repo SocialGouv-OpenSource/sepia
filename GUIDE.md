@@ -1875,6 +1875,30 @@ porte aussi ce qu'envoient les agents du paquet (le résultat d'un agent en arri
 messages d'équipe). « Interrompre » arrête l'exécution sans les retirer : ils partent avec
 l'exécution suivante.
 
+Un `@` en début de mot, dans la zone de saisie, ouvre la liste des chemins que le fil a déjà
+montrés : ceux que nomment ses appels d'outils (leurs arguments `path` et `file_path`, tels que le
+modèle les a écrits) et ceux que tu as déjà mentionnés dans tes messages. La page ne demande rien
+au serveur et ne lit rien du projet : un chemin est proposé parce que le fil l'a montré, pas parce
+qu'il existe encore, et le résultat d'un outil (la sortie de `ls`, `find` ou `grep`) n'est pas lu.
+La liste se filtre à mesure que tu tapes, sans tenir compte des majuscules, douze à la fois : en
+tête le chemin qui est exactement ce que tu as tapé, s'il a été vu, puis le dernier vu. ↑ et ↓
+choisissent, Entrée ou Tab (ou un clic) écrit le chemin choisi. Ce que montre la liste ne change
+que lorsque tu tapes : Entrée écrit le chemin surligné, jamais un autre arrivé entre-temps (un
+chemin que le fil montre pendant ce temps apparaît au caractère suivant que tu tapes). Quand le
+chemin surligné est déjà ce que tu as tapé (aux majuscules près), Entrée n'écrit rien : elle ferme
+la liste et envoie le message tel quel ; il en va de même quand la liste ne propose rien, ou quand
+le curseur a quitté le mot. Tab écrit une complétion et n'est rendu au navigateur que quand il n'y
+en a pas. Quand Entrée écrit un chemin, le message ne part pas (Alt+Entrée, si) ; Échap ferme la
+liste sans rien interrompre, où que soit le curseur. Le chemin s'écrit comme du
+texte, `@chemin`, ou `@"chemin"` s'il contient une espace (de toute sorte) ou une ponctuation
+chinoise, japonaise ou coréenne, comme l'écrit l'éditeur de pi : pi ne lit aucun fichier pour
+autant, le modèle reçoit ce texte. Un nom dont un caractère ne s'affiche pas tel quel (caractère
+invisible, de contrôle, non attribué ou incomplet), trop long (plus de 4096 caractères), qui
+commence par un guillemet, ou qui contient un guillemet alors qu'il s'écrit entre guillemets,
+n'est jamais proposé : la liste dit combien elle en écarte. La page garde les 500 derniers chemins
+vus du fil affiché ; quand tu y reviens, elle les retrouve parmi les messages que le serveur garde
+encore pour ce fil.
+
 Sous la zone de saisie, une ligne donne l'état du fil : son mode (celui qu'affiche l'extension de
 permissions ; un clic ouvre sa question), son modèle et son niveau de réflexion, la part de la
 fenêtre de contexte qu'occupe la conversation (« Contexte : inconnu » quand pi n'en donne pas la

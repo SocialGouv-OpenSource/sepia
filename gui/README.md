@@ -39,7 +39,8 @@ imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `
 the key and makes the requests, `threads.js` the thread list from the attention stream, the selected
 thread's stream and what is done with each record, `attention.js` the mark of each thread in the list
 and the browser's notifications, `composer.js` the composer (its keys, the draft and the images of
-each thread, the sending), `images.js` an image made from the user's file on a canvas,
+each thread, the sending), `mentions.js` the paths the composer offers after an `@`, `images.js` an
+image made from the user's file on a canvas,
 `transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
 card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
 composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
@@ -114,6 +115,45 @@ and for the end of the run, 16 of each kind (`QUEUE_TEXTS`) cut at 2048 characte
 (`QUEUE_TEXT`), the others counted. It is never changed from the page: pi's queue also holds what
 the package's own agents send, and `clear_queue` would drop it; Interrupt leaves it, and pi
 delivers it in the next run, as the page says. The queue goes with the child.
+
+Paths after an `@` (`mentions.js`). An `@` typed at the start of the composer's text, or after a
+space, a tab or a line feed, opens under the field a list of the paths the selected thread has
+already shown: the `path` and `file_path` arguments of its tool calls, as the model wrote them in its
+messages and as pi starts them (`tool_execution_start`; pi's read, write, edit, grep, find and ls
+name their file or folder by `path`), and the mentions of the user's earlier messages (`@name`, read
+up to the next space, tab or line feed, or `@"name"`, up to the closing quote on its line), read as
+the composer reads the mention at its caret. Nothing is asked of
+the server, nothing of the project is read and no program is started: a path is offered because
+the thread showed it, not because it is there now. A tool's result is not read for paths: its lines
+mix names, which may hold a line feed, with pi's notices and the package's. The page keeps the 500
+names seen last (`MAX_PATHS`) of the thread it draws, each cut at 4097 characters, and forgets them
+when another thread is selected; a snapshot drawn anew adds the names of its records, so a thread
+selected again offers the names of the records the server still keeps for it. The list holds the
+names that contain what is typed after the `@`, whatever the case of its letters, 12 at a time
+(`MAX_SHOWN`), the others counted: first the name that is what is typed, then one that is it
+whatever the case, then the others, the one seen last first, so that Enter on a mention typed whole
+sends it as typed rather than write a longer name seen since. A name is offered only when every character of it
+shows as itself (`showsAsItself`, and neither a lone surrogate nor an unassigned code point nor a
+character of private use, which the browser draws as U+FFFD, a box or a font's icon), it holds 4096 characters at most (`MAX_PATH`), and one
+mention reads back as it: a name with a blank of any kind or a punctuation mark of CJK text is
+written in quotes, as pi's own editor writes it (pi-tui's `autocompleteSeparatorRegex`), so one that
+also holds a quote, or that starts with one, is not. The others are counted (« N nom(s) vu(s) non
+proposé(s) »), never written. Up and Down choose, Enter or Tab writes the one chosen, a click too. A
+key acts on the list as it is drawn, never on one made again at the key: a record that comes while
+the list is open does not change it, and the name a key writes is the one drawn as chosen; a name
+the thread shows meanwhile is offered at the next input, the one chosen staying chosen. While the
+list is on screen, Escape closes it and interrupts nothing. Enter writes the name chosen while the
+caret is in the word the list completes and that name is a completion of what is typed; otherwise —
+the name typed whole, whatever its letters, nothing offered (the list then says « Échap : fermer ·
+Entrée : envoyer »), or the caret gone from the word — it closes the list and sends the message as
+typed. Tab writes a completion, and is the browser's when there is none. Alt+Enter still sends. The
+list closes when the thread's process ends, and
+nothing is written in a composer that takes no input. What is written is text, `@name` or
+`@"name"`, in place of the word the caret is in (for a mention in quotes, up to its closing quote
+when one follows on its line and no blank stands between the caret and it, and to the caret alone
+otherwise), a space after it: pi reads no file for it, and the model gets the text. The list opens on what the user types alone; a text the page puts in the composer (the
+last message Up gives back, an extension's text) follows a list already open, or closes it. A path
+offered is drawn in the order of its text.
 
 Images (`images.js`) are pasted or dropped on the composer, 4 at most to a message (`MAX_IMAGES`);
 a file dragged or dropped anywhere else on the page is refused (the browser would open it in place
@@ -241,7 +281,8 @@ the permission mode a terminal session would start in: the one the user's config
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
 never looser than that configuration; the page changes it only through the mode question. A thread
 starts on the configured pi model and provider, which the row under the composer changes. This
-version has no session resume, file pane, terminal or diff view. The server keeps at most 16 threads,
+version has no session resume, file pane, terminal or diff view, and lists no file of the project
+(`@` offers the paths a thread already showed). The server keeps at most 16 threads,
 those still proving themselves counted, streams a thread to at most 8 pages and the attention of
 the threads to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the

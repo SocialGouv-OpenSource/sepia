@@ -5,12 +5,12 @@ import { action, enabled, error } from "/controls.js";
 import { $, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
-import { abortRun, keepDraft, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted } from "/composer.js";
+import { abortRun, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
 import { askCompact, chooseLevel, chooseModel } from "/settings.js";
 import { askMode, endThread, followAttention, newThread } from "/threads.js";
 import { chooseTheme, themeButtons } from "/theme.js";
 
-$("message").oninput = keepDraft;
+$("message").oninput = typed;
 $("message").onkeydown = onKey;
 $("new").onclick = action(newThread);
 // The browser is asked whether the page may notify on this click alone, never as the page opens.

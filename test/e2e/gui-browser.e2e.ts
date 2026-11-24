@@ -514,6 +514,74 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 		assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
 	});
+	it("offers after an @ the paths the thread's tool calls named, drawn in the order of their text, writes the one chosen by the keys as text, and holds back a name that does not show as itself", async () => {
+		const named = `${HEBREW}.md`;
+		const sandbox = createSandbox({ script: { lead: [{ calls: [{ tool: "read", args: { path: "notes.txt" } }, { tool: "inconnu", args: { path: named } }, { tool: "inconnu", args: { file_path: "docs\u200b/plan.md" } }] }, { text: "fini" }, { echo: "reçu : " }] }, files: { "notes.txt": "contenu précieux\n" } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		/** Text typed at the caret of the composer, as the browser types it: the field fires its input. */
+		const typeText = (text: string) => browser.evaluate(`(() => { const field = document.getElementById("message"); field.focus(); return document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
+		const key = (name: string) => browser.evaluate<boolean>(`(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true, cancelable: true }); document.getElementById("message").dispatchEvent(event); return event.defaultPrevented; })()`);
+		const offered = `[...document.querySelectorAll("#mentions .choices button")].map((button) => button.textContent)`;
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini"))`);
+			assert.equal(await browser.evaluate(`document.getElementById("mentions").hidden`), true);
+			assert.equal(await typeText("voir @"), true);
+			await browser.until(`!document.getElementById("mentions").hidden`);
+			if (process.env.SEPIA_GUI_SHOTS) { mkdirSync(process.env.SEPIA_GUI_SHOTS, { recursive: true }); await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, "mentions.png")); }
+			const list = await browser.evaluate<{ offered: string[]; notes: string[]; outside: string[]; current: string[]; bidi: string[]; requests: number }>(`(async () => {
+				const { TAGS } = await import("/dom.js");
+				const outside = [];
+				for (const element of document.getElementById("mentions").querySelectorAll("*")) {
+					if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
+					for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
+				}
+				const buttons = [...document.querySelectorAll("#mentions .choices button")];
+				return {
+					offered: buttons.map((button) => button.textContent), notes: [...document.querySelectorAll("#mentions .note")].map((note) => note.textContent), outside,
+					current: buttons.map((button) => button.getAttribute("aria-current")), bidi: buttons.map((button) => getComputedStyle(button).unicodeBidi + " " + getComputedStyle(button).direction),
+					requests: performance.getEntriesByType("resource").length,
+				};
+			})()`);
+			// The one seen last first; the name with an invisible character is counted, never offered.
+			assert.deepEqual(list.offered, [named, "notes.txt"]);
+			assert.deepEqual(list.current, ["true", "false"]);
+			assert.deepEqual(list.notes, ["Chemins déjà vus dans ce fil · ↑ ↓ : choisir · Entrée : insérer, ou envoyer tel quel · Tab : insérer · Échap : fermer", "1 nom(s) vu(s) non proposé(s) : la page ne les écrirait pas tels qu’ils sont (caractère invisible, de contrôle, non attribué ou incomplet, nom trop long, guillemet en tête, ou guillemet dans un nom écrit entre guillemets)."]);
+			assert.deepEqual(list.outside, []);
+			assert.deepEqual(list.bidi, ["bidi-override ltr", "bidi-override ltr"]);
+			// A path is drawn in the order of its text: its right-to-left letters do not reorder it, nor mirror its >.
+			const drawn = await browser.evaluate<number[] | null>(edges("#mentions .choices button", HEBREW));
+			assert.ok(drawn && inOrder(drawn), `the path offered draws ${JSON.stringify(drawn)}`);
+			// Down and Up choose; the list is filtered as typed, and Enter writes the one chosen in place of what was typed.
+			const current = `[...document.querySelectorAll("#mentions .choices button")].map((button) => button.getAttribute("aria-current"))`;
+			assert.equal(await key("ArrowDown"), true);
+			assert.deepEqual(await browser.evaluate(current), ["false", "true"]);
+			assert.equal(await key("ArrowUp"), true);
+			assert.deepEqual(await browser.evaluate(current), ["true", "false"]);
+			await typeText("NO");
+			await browser.until(`JSON.stringify(${offered}) === ${JSON.stringify(JSON.stringify(["notes.txt"]))}`);
+			assert.equal(await key("Enter"), true);
+			const written = await browser.evaluate<{ value: string; caret: number; focused: boolean; hidden: boolean }>(`(() => { const field = document.getElementById("message"); return { value: field.value, caret: field.selectionStart, focused: document.activeElement === field, hidden: document.getElementById("mentions").hidden }; })()`);
+			assert.deepEqual(written, { value: "voir @notes.txt ", caret: 16, focused: true, hidden: true });
+			// A name with a space is written in quotes; nothing was asked of the server meanwhile.
+			await typeText("et @");
+			await browser.until(`!document.getElementById("mentions").hidden`);
+			assert.equal(await key("Enter"), true);
+			assert.equal(await browser.evaluate(`document.getElementById("message").value`), `voir @notes.txt et @"${named}" `);
+			assert.equal(await browser.evaluate(`performance.getEntriesByType("resource").length`), list.requests);
+			// What was written leaves as the message's text, which the model receives as it is.
+			assert.equal(await key("Enter"), true);
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("reçu : voir @notes.txt"))`);
+			assert.ok((await browser.evaluate<string>(`document.getElementById("messages").textContent`)).includes(`reçu : voir @notes.txt et @"${named}"`));
+		} finally { await browser.close(); await gui.close(); }
+		assert.deepEqual(readdirSync(sandbox.project).sort(), ["notes.txt"]);
+	});
 
 	it("keeps the key in the page's memory: what the browser writes of the address it opened opens nothing", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
