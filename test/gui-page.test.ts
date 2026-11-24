@@ -33,6 +33,7 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		assert.equal(p.element("new").disabled, false);
@@ -54,12 +55,13 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
 		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
-		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(3))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(4))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
 	});
 	it("says that an address that has served opens nothing", async () => {
 		const p = await page("#spent", () => ({ status: 403, body: { error: "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée." } }));
@@ -1785,10 +1787,10 @@ describe("the attention of the threads", () => {
 			feed.push({ type: "thread", thread: entry("new", `Fil ${count + 1}`) }, { type: "gone", id: "t0" });
 			await settled();
 			assert.deepEqual(listed(p), [...threads.slice(1).map((thread) => thread.name), `Fil ${count + 1}`], String(count));
-			// One request follows them all, and the page opens no thread's stream until one is selected.
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention"], String(count));
+			// One request follows them all, one lists the saved sessions, and the page opens no thread's stream until one is selected.
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions"], String(count));
 			await choose(p, 0);
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/events"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions", "/api/events"], String(count));
 		}
 	});
 	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
@@ -1823,7 +1825,7 @@ describe("the attention of the threads", () => {
 		await until(() => listed(p)[0] === "Fil 1");
 		assert.deepEqual(listed(p), ["Fil 1", "Fil 2 · fini, non vu"]);
 		// Opening the thread is what the page tells the server: no request of its own says it saw it.
-		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/events"]);
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions", "/api/events"]);
 	});
 	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
 		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });
@@ -1889,5 +1891,218 @@ describe("the attention of the threads", () => {
 	it("makes a notification and asks for the permission to in attention.js alone", () => {
 		for (const [route, file] of [...ROUTES].filter(([route]) => route.endsWith(".js") && route !== "/attention.js")) assert.doesNotMatch(code(file), /\b(Notification|requestPermission)\b/, route);
 		assert.match(code(ROUTES.get("/attention.js")!), /new Notification\(/);
+	});
+});
+
+/** What the page says of a fork before the user picks a message (sessions.js). */
+const FORK_NOTE = "Pi repart du message choisi, dans ce même fil : une nouvelle session reprend la conversation jusqu’à ce message, dont le texte revient dans la zone de saisie, et la session d’avant reste enregistrée. C’est refusé pendant une exécution ou un compactage, quand une question attend, et tant que des agents lancés en arrière-plan peuvent encore travailler : pi les arrêterait.";
+/** The saved sessions the server lists: one never opened, one a live thread holds, one whose title acts on a screen. */
+const SAVED = {
+	sessions: [
+		{ handle: "h".repeat(43), title: "Revue du lot", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: "2026-11-20T09:00:00.000Z" },
+		{ handle: "i".repeat(43), title: "", named: false, modified: Date.UTC(2026, 10, 19, 9, 5), created: null, thread: { id: "t", name: "Fil 1" } },
+		{ handle: "j".repeat(43), title: "<b>x</b>\u202e\x1b[2J", named: false, modified: Date.UTC(2026, 10, 18, 9, 5), created: null },
+	],
+	unread: 3,
+	ignored: 2,
+	unlooked: 4,
+	unsure: 1,
+};
+/** A page whose server lists `listing` and opens a session as `Fil 9`; `fields` of the session state its threads hold. */
+async function saving(listing: unknown = SAVED, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), session: Record<string, unknown> = {}) {
+	const p = await page("#code", (url, body) => {
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1")]) };
+		if (url === "/api/sessions") return { status: 200, body: listing };
+		if (url === "/api/open") return { status: 200, body: { id: "o", name: "Fil 9", permissionCommand: "permissions" } };
+		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: { ...NO_STATE, session: { state: { ...SESSION.state, ...session }, stats: null } }, permissionCommand: "permissions", exited: false })}\n` };
+		if (url === "/api/command") return command(body as { command: Record<string, unknown> });
+		return { status: 200, body: {} };
+	});
+	await settled();
+	return p;
+}
+const saved = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("saved"), "button").map((button) => button.textContent);
+const savedNotes = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("saved"), "note").map((note) => note.textContent);
+const bodies = (p: Awaited<ReturnType<typeof page>>, route: string) => p.seen.flatMap((step) => (step.fetch?.url === route ? [JSON.parse(JSON.stringify(step.fetch.body))] : []));
+
+describe("the saved sessions of the project", () => {
+	it("lists them once the page has its key, opens one in a thread of its own by its handle alone, selects the thread that holds one, and says what the server did not read", async () => {
+		const p = await saving();
+		const labels = saved(p);
+		assert.equal(labels.length, 3);
+		assert.match(labels[0], /^Revue du lot · 2026-11-\d\d \d\d:\d\d$/);
+		assert.match(labels[1], /^Session sans titre · 2026-11-\d\d \d\d:\d\d · ouverte dans Fil 1$/);
+		// A title is the user's text: drawn as text, every character that acts on a screen spelled out.
+		assert.match(labels[2], /^<b>x<\/b>\\u202e\\x1b\[2J · /);
+		assert.deepEqual(savedNotes(p), [
+			"3 fichier(s) non lu(s), plus ancien(s) ou au-delà du temps d’une lecture : cherchez par titre pour remonter plus loin.",
+			"2 fichier(s) ignoré(s) : ni session lisible de ce projet, ni fichier ordinaire.",
+			"4 entrée(s) du dossier non examinée(s), récentes ou non : le dossier en tient plus que le serveur n’en regarde.",
+			"1 session(s) longue(s) dont le titre n’est peut-être pas le dernier nom donné : le serveur n’a pas lu le milieu de leur fichier.",
+		]);
+		// A session nobody holds opens in a thread of its own: the page names it by its handle, and nothing else.
+		tagged(p.element("saved"), "button")[0].onclick!();
+		await until(() => p.element("heading").textContent === "Fil 9" && bodies(p, "/api/sessions").length === 2);
+		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43) }]);
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "o" }]);
+		// One a live thread holds selects that thread, and opens nothing.
+		tagged(p.element("saved"), "button")[1].onclick!();
+		await until(() => p.element("heading").textContent === "Fil 1");
+		assert.deepEqual([bodies(p, "/api/open").length, bodies(p, "/api/events").at(-1)], [1, { thread: "t" }]);
+		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
+		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
+	});
+	it("searches the titles once the typing pauses, and says when no session holds the search, or that there is none", async () => {
+		const p = await saving({ sessions: [], unread: 0, ignored: 0 });
+		assert.deepEqual(savedNotes(p), ["Aucune session enregistrée pour ce projet."]);
+		p.element("search").value = "rev";
+		p.element("search").oninput!();
+		p.element("search").value = "  revue ";
+		p.element("search").oninput!();
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		// The typing that paused asked once, with what it holds.
+		assert.deepEqual(bodies(p, "/api/sessions"), [{}, { query: "revue" }]);
+		assert.deepEqual(savedNotes(p), ["Aucune session enregistrée de ce projet ne porte ce titre."]);
+	});
+	it("renames the selected thread's session from the name pi says it has, and says the name in the row", async () => {
+		const p = await saving(SAVED, () => ({ status: 200, body: {} }), { sessionName: "Ancien \x1b[2Jnom" });
+		p.element("threads").children[0].onclick!();
+		await until(() => p.element("rename").disabled === false);
+		assert.equal(p.element("session").textContent, "Session : Ancien \\x1b[2Jnom");
+		p.element("rename").onclick!();
+		await until(() => !p.element("picker").hidden);
+		const field = tagged(p.element("picker"), "input")[0];
+		assert.equal(field.value, "Ancien \x1b[2Jnom");
+		field.value = "Nouveau nom";
+		tagged(p.element("picker"), "button").find((button) => button.textContent === "Renommer")!.onclick!();
+		await until(() => p.element("picker").hidden);
+		assert.deepEqual(commands(p), [{ thread: "t", command: { type: "set_session_name", name: "Nouveau nom" } }]);
+		// The list is asked for again: it shows the name now.
+		await until(() => bodies(p, "/api/sessions").length === 2);
+		p.event({ type: "session_state", session: { state: { ...SESSION.state, sessionName: undefined }, stats: null } });
+		assert.equal(p.element("session").textContent, "Session : sans nom");
+	});
+	it("starts the selected thread's session again from one of the user's messages, the last first, the message's text back in the composer, and says why pi refused", async () => {
+		let refusal: string | undefined;
+		const p = await saving(SAVED, ({ command }) => {
+			if (command.type === "get_fork_messages") return { status: 200, body: { data: { messages: [{ entryId: "e1", text: "premier" }, { entryId: "e2", text: "second\x1b[2J" }, { entryId: 7, text: "x" }], hidden: 2 } } };
+			if (command.type === "fork" && refusal) return { status: 409, body: { error: refusal } };
+			return { status: 200, body: { data: { text: "premier\ttexte", cancelled: false } } };
+		});
+		p.element("threads").children[0].onclick!();
+		await until(() => p.element("fork").disabled === false);
+		const choices = () => tagged(p.element("picker"), "button").map((button) => button.textContent);
+		p.element("fork").onclick!();
+		await until(() => !p.element("picker").hidden);
+		assert.deepEqual(choices(), ["second\\x1b[2J", "premier", "Fermer"]);
+		assert.deepEqual(classed(p.element("picker"), "note").map((note) => note.textContent), [FORK_NOTE, "2 message(s) plus ancien(s) non proposé(s)."]);
+		tagged(p.element("picker"), "button")[1].onclick!();
+		await until(() => p.element("picker").hidden);
+		assert.equal(p.element("message").value, "premier\ttexte");
+		assert.deepEqual(commands(p).map(({ command }) => command), [{ type: "get_fork_messages" }, { type: "fork", entryId: "e1" }]);
+		// pi refuses it during a run, while a question waits, or while agents may be at work: the page says why, and the choice stays open.
+		refusal = "Repartir d’un message remplace la session : attendez la fin de l’exécution en cours, ou interrompez-la d’abord.";
+		p.element("fork").onclick!();
+		await until(() => !p.element("picker").hidden);
+		tagged(p.element("picker"), "button")[0].onclick!();
+		await until(() => p.element("error").textContent === refusal);
+		assert.equal(p.element("picker").hidden, false);
+	});
+	it("draws a listing no more once a newer one was asked for, whatever order the answers come in", async () => {
+		let release!: () => void;
+		const late = new Promise<void>((resolve) => { release = resolve; });
+		const p = await page("#code", async (url, body) => {
+			if (url === "/api/key") return { status: 200, body: { key: "k" } };
+			if (url === "/api/attention") return { status: 200, body: attentionOf([]) };
+			if (url === "/api/sessions" && (body as { query?: string }).query === "ancien") { await late; return { status: 200, body: { sessions: [{ handle: "a".repeat(43), title: "Réponse ancienne", named: false, modified: 1, created: null }], unread: 0, ignored: 0 } }; }
+			if (url === "/api/sessions") return { status: 200, body: SAVED };
+			return { status: 200, body: {} };
+		});
+		await settled();
+		p.element("search").value = "ancien";
+		p.element("search").oninput!();
+		await until(() => bodies(p, "/api/sessions").length === 2);
+		p.element("search").value = "revue";
+		p.element("search").oninput!();
+		await until(() => bodies(p, "/api/sessions").length === 3);
+		await settled();
+		release();
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.match(saved(p)[0], /^Revue du lot/);
+	});
+	it("leaves a fork's choice and its text to the thread it was asked for when another is selected meanwhile, and says a fork pi did not carry out", async () => {
+		const held: { command: Record<string, unknown>; answer: (value: { status: number; body: unknown }) => void }[] = [];
+		const p = await page("#code", (url, body) => {
+			if (url === "/api/key") return { status: 200, body: { key: "k" } };
+			if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1"), entry("u", "Fil 2")]) };
+			if (url === "/api/sessions") return { status: 200, body: SAVED };
+			if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: { ...NO_STATE, session: { state: SESSION.state, stats: null } }, permissionCommand: "permissions", exited: false })}\n` };
+			if (url === "/api/command") return new Promise((answer) => { held.push({ command: (body as { command: Record<string, unknown> }).command, answer }); });
+			return { status: 200, body: {} };
+		});
+		await settled();
+		const select = async (index: number, name: string) => { p.element("threads").children[index].onclick!(); await until(() => p.element("heading").textContent === name && p.element("fork").disabled === false); };
+		const answered = async (type: string, body: unknown) => { await until(() => held.some((step) => step.command.type === type)); held.splice(held.findIndex((step) => step.command.type === type), 1)[0].answer({ status: 200, body }); await settled(); };
+		const messages = { data: { messages: [{ entryId: "e1", text: "premier" }], hidden: 0 } };
+		// The messages come once another thread is selected: no choice opens for it.
+		await select(0, "Fil 1");
+		p.element("fork").onclick!();
+		await select(1, "Fil 2");
+		await answered("get_fork_messages", messages);
+		assert.equal(p.element("picker").hidden, true);
+		// The fork's answer comes once another thread is selected: its text goes to no composer of that thread.
+		await select(0, "Fil 1");
+		p.element("fork").onclick!();
+		await answered("get_fork_messages", messages);
+		await until(() => !p.element("picker").hidden);
+		tagged(p.element("picker"), "button")[0].onclick!();
+		await until(() => held.some((step) => step.command.type === "fork"));
+		await select(1, "Fil 2");
+		await answered("fork", { data: { text: "premier", cancelled: false } });
+		assert.equal(p.element("message").value, "");
+		// A fork an extension cancelled is said, and gives no text.
+		await select(0, "Fil 1");
+		p.element("fork").onclick!();
+		await answered("get_fork_messages", messages);
+		await until(() => !p.element("picker").hidden);
+		tagged(p.element("picker"), "button")[0].onclick!();
+		await answered("fork", { data: { text: "premier", cancelled: true } });
+		await until(() => p.element("error").textContent === "Pi n’est pas reparti de ce message : une extension l’en a empêché.");
+		assert.equal(p.element("message").value, "");
+	});
+	it("draws the summaries a resumed history holds, as text, with what the model reads of them, and a message too nested to be shown", async () => {
+		const p = await page();
+		p.snapshot([], [
+			{ type: "session_history", shown: 4, hidden: 0, earlier: false },
+			{ type: "history_summary", kind: "compaction", summary: "le résumé\x1b[2J", cut: 12 },
+			{ type: "history_summary", kind: "branch", summary: "la branche", cut: 0 },
+			{ type: "history_nested" },
+			{ type: "message_end", message: { role: "user", content: "bonjour" } },
+		]);
+		await settled();
+		const messages = p.element("messages").children;
+		assert.deepEqual(messages.slice(1, 4).map((element) => element.textContent), [
+			"Compaction : au-dessus de ce point, le modèle ne voit plus les messages, seulement ce résumé.le résumé\\x1b[2JRésumé coupé : 12 caractère(s) non affiché(s).",
+			"Résumé d’une branche quittée de la conversation, que le modèle lit :la branche",
+			"Un message de l’historique est trop imbriqué pour être affiché : le modèle le lit pourtant.",
+		]);
+		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
+	});
+	it("draws what the server says of a resumed session's history before its messages", async () => {
+		const user = { type: "message_end", message: { role: "user", content: "bonjour" } };
+		for (const [history, said] of [
+			[{ shown: 2, hidden: 0, earlier: false }, "Session reprise de son fichier."],
+			[{ shown: 2, hidden: 5, earlier: false }, "Session reprise de son fichier : ses 5 message(s) les plus anciens ne sont pas affichés."],
+			[{ shown: 2, hidden: 1200, earlier: true }, "Session reprise de son fichier : des messages plus anciens (1 200 au moins) ne sont pas affichés."],
+			[{ shown: 0, hidden: 0, earlier: true }, "Session reprise de son fichier : des messages plus anciens ne sont pas affichés."],
+		] as const) {
+			const p = await page();
+			p.snapshot([], [{ type: "session_history", ...history }, user]);
+			await settled();
+			const messages = p.element("messages").children;
+			assert.deepEqual([messages[0].localName, messages[0].className, messages[0].textContent], ["p", "note", said]);
+			assert.match(messages[1].textContent, /bonjour/);
+		}
 	});
 });

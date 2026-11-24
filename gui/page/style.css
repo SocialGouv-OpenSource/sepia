@@ -115,3 +115,8 @@ textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; } ::p
 .card .agents:empty { display: none; } .card .agents { margin: 6px 0 2px; display: grid; gap: 4px; }
 .card .agent { font-size: .85rem; overflow-wrap: anywhere; } .card .agent .name { font-weight: 600; } .card .agent .kind, .card .agent .state { color: var(--fg-dim); }
 @media (max-width: 720px) { body { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; } nav { display: flex; flex-wrap: wrap; margin: 12px 0; } main { padding: 16px; } .hint { margin-bottom: 0; } }
+/* The saved sessions of the project, under the threads: a search, then a button per session. */
+#sessions { display: grid; gap: 8px; margin: 18px 0; } #sessions h3 { font-size: .95rem; margin: 0; }
+#search { font: inherit; padding: 7px 9px; border: 1px solid var(--edge); border-radius: 7px; background: var(--bg); color: inherit; }
+#saved { display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; } #saved button { text-align: left; overflow-wrap: anywhere; font-size: .85rem; padding: 6px 9px; }
+#saved .mark { color: var(--accent); } #saved .note { margin: 0; }

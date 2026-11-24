@@ -36,7 +36,7 @@ import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
 import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
-import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
+import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
 import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
@@ -251,6 +251,8 @@ function followedMode(): Mode {
 export default function (pi: ExtensionAPI) {
 	// A store is held, from this load on, to what the start of the process verified.
 	const store = holdToTheVerifiedStore();
+	// The project a GUI server names leaves the environment as this loads, before any command or agent could inherit it.
+	guiProject();
 	let mode: Mode = DEFAULT_CONFIG.defaultMode;
 	let config: PermissionsConfig = structuredClone(DEFAULT_CONFIG);
 	let configSources: string[] = [];
@@ -966,6 +968,9 @@ export default function (pi: ExtensionAPI) {
 	}
 
 	function start(event: { reason: string }, ctx: ExtensionContext): void {
+		// A thread of the GUI works in the project its server opened it for: pi runs a session in the folder its file's header names, and reads that header again at a fork.
+		const project = guiProject();
+		if (project !== undefined && !isSubagent() && realOrSelf(ctx.cwd) !== project) throw new Error(`this session works in ${ctx.cwd}, not in the project the GUI server started it for (${project}): its session file names another folder`);
 		oneCopy();
 		reloadConfig(ctx);
 		instructions = shippedInstructions(ctx);

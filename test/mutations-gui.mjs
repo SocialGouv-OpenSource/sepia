@@ -102,7 +102,8 @@ export const guiMutations = [
 	  "find": "if chosen.selectsSystem() {",
 	  "replace": "if false {",
 	  "expect": "TestGuiArgumentsBeforeStartup",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: port exceeds 65535",
@@ -110,7 +111,8 @@ export const guiMutations = [
 	  "find": "strconv.ParseUint(words[2], 10, 16)",
 	  "replace": "strconv.ParseUint(words[2], 10, 32)",
 	  "expect": "TestGuiArgumentsBeforeStartup",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: dispatch goes to self",
@@ -118,7 +120,8 @@ export const guiMutations = [
 	  "find": "if guiCommand(chosen) {\n\t\tif _, err := guiPort(chosen);",
 	  "replace": "if false {\n\t\tif _, err := guiPort(chosen);",
 	  "expect": "TestGuiArgumentsBeforeStartup",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: server uses PATH node",
@@ -126,7 +129,8 @@ export const guiMutations = [
 	  "find": "program := storeNode(store)",
 	  "replace": "program := \"node\"",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: server uses pi launcher",
@@ -134,7 +138,8 @@ export const guiMutations = [
 	  "find": "filepath.Join(storePackage(store), \"gui\", \"server.ts\")",
 	  "replace": "storeLauncher(store)",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: package argument is omitted",
@@ -142,7 +147,8 @@ export const guiMutations = [
 	  "find": "\"--package-root\", storePackage(store),",
 	  "replace": "",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: launcher comes from argv zero",
@@ -150,7 +156,8 @@ export const guiMutations = [
 	  "find": "launcher, err := os.Executable()",
 	  "replace": "launcher, err := os.Args[0], error(nil)",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: server loses its hold",
@@ -158,7 +165,8 @@ export const guiMutations = [
 	  "find": "if err := hold.keepAcrossExec(); err != nil {",
 	  "replace": "if err := error(nil); err != nil {",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: server keeps unsafe environment",
@@ -166,7 +174,8 @@ export const guiMutations = [
 	  "find": "environment(data, store, os.Environ())",
 	  "replace": "os.Environ()",
 	  "expect": "TestGuiExecAndDirectoryHold",
-	  "runner": "go"
+	  "runner": "go",
+	  "tests": ["carrier/gui_test.go"]
 	},
 	{
 	  "name": "GUI integration: GUI is not carried",
@@ -301,8 +310,8 @@ export const guiMutations = [
 	{
 	  "name": "GUI integration: thread forces a looser initial mode",
 	  "file": "gui/child.ts",
-	  "find": "[\"--mode\", \"rpc\", \"--no-session\", \"--no-mcp\"] as const",
-	  "replace": "[\"--mode\", \"rpc\", \"--no-session\", \"--no-mcp\", \"--permission-mode\", \"default\"] as const",
+	  "find": "[\"--mode\", \"rpc\", \"--no-mcp\"] as const",
+	  "replace": "[\"--mode\", \"rpc\", \"--no-mcp\", \"--permission-mode\", \"default\"] as const",
 	  "expect": "captures the absolute carrier and embedded thread arguments without another package",
 	  "tests": [
 	    "test/gui-launch.test.ts"
@@ -469,8 +478,8 @@ export const guiMutations = [
 	{
 		name: "GUI starts a thread looser than the mode the user's configuration gives",
 		file: "gui/child.ts",
-		find: 'export const THREAD_ARGS = ["--mode", "rpc", "--no-session", "--no-mcp"] as const;',
-		replace: 'export const THREAD_ARGS = ["--mode", "rpc", "--no-session", "--no-mcp", "--permission-mode", "default"] as const;',
+		find: 'export const THREAD_ARGS = ["--mode", "rpc", "--no-mcp"] as const;',
+		replace: 'export const THREAD_ARGS = ["--mode", "rpc", "--no-mcp", "--permission-mode", "default"] as const;',
 		expect: "starts a thread in the mode the user's configuration gives, as a terminal session does",
 		tests: ["test/e2e/gui.e2e.ts"],
 	},
@@ -837,15 +846,15 @@ export const guiMutations = [
 	{
 		name: "GUI keeps seventeen threads",
 		file: "gui/server.ts",
-		find: "if (threads.size + starting.size >= 16) throw",
-		replace: "if (threads.size + starting.size >= 17) throw",
+		find: "if (threads.size + pending.size >= 16) throw",
+		replace: "if (threads.size + pending.size >= 17) throw",
 		expect: "keeps 16 threads at most, the ones still proving themselves counted",
 		tests: ["test/gui-limits.test.ts"],
 	},
 	{
 		name: "GUI does not count the threads still proving themselves",
 		file: "gui/server.ts",
-		find: "if (threads.size + starting.size >= 16) throw",
+		find: "if (threads.size + pending.size >= 16) throw",
 		replace: "if (threads.size >= 16) throw",
 		expect: "keeps 16 threads at most, the ones still proving themselves counted",
 		tests: ["test/gui-limits.test.ts"],
@@ -983,7 +992,7 @@ export const guiMutations = [
 		file: "gui/server.ts",
 		find: "\t\t\tif (ending) throw new GuiError(503, STOPPING);\n\t\t\tlet settle",
 		replace: "\t\t\tlet settle",
-		expect: "starts nothing for a request whose body arrives once it stops, and answers it 503",
+		expect: "runs no command whose body arrives once it stops, and answers it 503",
 		tests: ["test/gui-limits.test.ts"],
 	},
 	{
@@ -1555,7 +1564,7 @@ export const guiMutations = [
 	{"name": "a compaction runs during a run", "file": "gui/child.ts", "find": "\t\tif (command.type === \"compact\" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);\n", "replace": "", "expect": "refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", "tests": ["test/gui-child.test.ts"]},
 	{"name": "a compaction runs while a question waits", "file": "gui/child.ts", "find": "\t\tif (command.type === \"compact\" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);\n", "replace": "", "expect": "refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", "tests": ["test/gui-child.test.ts"]},
 	{"name": "a compaction has the limit of any command", "file": "gui/child.ts", "find": "Object.hasOwn(this.limits, type) ? this.limits[type] : this.requestMs", "replace": "this.requestMs", "expect": "refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", "tests": ["test/gui-child.test.ts"]},
-	{"name": "a compaction is given no longer limit", "file": "gui/child.ts", "find": "Object.freeze({ compact: 10 * 60_000 })", "replace": "Object.freeze({ compact: 60_000 })", "expect": "refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", "tests": ["test/gui-child.test.ts"]},
+	{"name": "a compaction is given no longer limit", "file": "gui/child.ts", "find": "Object.freeze({ compact: 10 * 60_000, ", "replace": "Object.freeze({ compact: 60_000, ", "expect": "refuses a compaction during a run and while a question waits, saying that it would interrupt them, and sends one otherwise, waited for past the request limit", "tests": ["test/gui-child.test.ts"]},
 	{"name": "a page is given pi's answer to a command whole", "file": "gui/child.ts", "find": "return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.requestMs));", "replace": "return await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.requestMs);", "expect": "gives a page, of pi's answer about its models, the fields it draws: no address or header of a model, which may carry a key", "tests": ["test/gui-child.test.ts"]},
 	{"name": "the state misses a compaction's start", "file": "gui/thread-state.ts", "find": "\t\t\tcase \"compaction_start\":\n\t\t\t\tthis.compacting = true;\n\t\t\t\treturn;\n", "replace": "", "expect": "follows a compaction of pi's from its start to its end, and the end of the child", "tests": ["test/gui-state.test.ts"]},
 	{"name": "the state misses a compaction's end", "file": "gui/thread-state.ts", "find": "\t\t\tcase \"compaction_end\":\n\t\t\t\tthis.compacting = false;\n\t\t\t\treturn;\n", "replace": "", "expect": "follows a compaction of pi's from its start to its end, and the end of the child", "tests": ["test/gui-state.test.ts"]},

@@ -22,7 +22,7 @@ it("captures the absolute carrier and embedded thread arguments without another 
 	assert.equal(configured.port, 42);
 	assert.equal(configured.packageRoot, f.pkg);
 	assert.deepEqual(configured.launch(THREAD_ARGS), { program: f.launcher, args: ["--pi=embedded", "--", ...THREAD_ARGS] });
-	assert.deepEqual(THREAD_ARGS, ["--mode", "rpc", "--no-session", "--no-mcp"]);
+	assert.deepEqual(THREAD_ARGS, ["--mode", "rpc", "--no-mcp"]);
 });
 
 it("refuses incomplete or wrong host configuration without a checkout fallback", () => {

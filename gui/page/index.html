@@ -15,7 +15,8 @@
  <button id="notify" type="button">Activer les notifications</button>
  <div id="theme" role="group" aria-label="Thème"><button id="theme-system" type="button" aria-pressed="true">Système</button><button id="theme-light" type="button" aria-pressed="false">Clair</button><button id="theme-dark" type="button" aria-pressed="false">Sombre</button></div>
  <nav id="threads" aria-label="Conversations"></nav>
- <p class="hint">Fils conservés pendant cette ouverture du serveur. Aucun historique sur disque.</p>
+ <section id="sessions" aria-label="Sessions enregistrées"><h3>Sessions enregistrées</h3><input id="search" aria-label="Chercher une session par son titre" placeholder="Chercher par titre…" maxlength="200"><button id="refresh" type="button" disabled>Actualiser</button><div id="saved"></div></section>
+ <p class="hint">Chaque fil est enregistré sur disque par pi, dans un dossier du serveur pour ce projet : une session enregistrée se rouvre dans un fil, même après un redémarrage du serveur.</p>
 </aside>
 <main>
  <header><h2 id="heading">Conversations</h2><div class="actions"><button id="details" type="button" aria-pressed="false">Détails</button><button id="end" disabled>Terminer le fil</button></div></header>
@@ -28,7 +29,7 @@
  <section id="queue" aria-label="Messages en attente" hidden></section>
  <section id="todo" aria-label="Tâches de l’agent" hidden></section>
  <form id="composer"><label for="message">Votre message</label><textarea id="message" rows="3" placeholder="Écrivez votre demande…" disabled></textarea><section id="mentions" aria-label="Chemins déjà vus dans ce fil" hidden></section><div id="images" class="images" aria-label="Images du message"></div><p id="keys" class="hint">Entrée : envoyer · Maj+Entrée : nouvelle ligne</p><div class="actions"><button id="send" disabled>Envoyer</button><button id="abort" type="button" disabled>Interrompre</button></div></form>
- <section id="settings" aria-label="État du fil"><button id="permissions" type="button" disabled>Mode : inconnu</button><button id="model" type="button" disabled>Modèle : inconnu</button><button id="level" type="button" disabled>Réflexion : inconnue</button><span id="context">Contexte : inconnu</span><span id="usage"></span><button id="compact" type="button" disabled>Compacter…</button><span id="compacting"></span></section>
+ <section id="settings" aria-label="État du fil"><button id="permissions" type="button" disabled>Mode : inconnu</button><button id="model" type="button" disabled>Modèle : inconnu</button><button id="level" type="button" disabled>Réflexion : inconnue</button><span id="context">Contexte : inconnu</span><span id="usage"></span><button id="compact" type="button" disabled>Compacter…</button><span id="compacting"></span><span id="session">Session : sans nom</span><button id="rename" type="button" disabled>Renommer…</button><button id="fork" type="button" disabled>Repartir d’un message…</button></section>
  <section id="picker" aria-label="Choix pour le fil" hidden></section>
 </main>
 </body>

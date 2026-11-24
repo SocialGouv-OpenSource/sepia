@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import * as path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { crc32, deflateSync } from "node:zlib";
 import { describe, it } from "node:test";
-import { ThreadChild } from "../../gui/child.ts";
+import { FORK_DURING_A_QUESTION, FORK_DURING_A_RUN, ThreadChild } from "../../gui/child.ts";
+import { sessionFolderOf } from "../../gui/sessions.ts";
+import { ENV_GUI_PROJECT } from "../../extensions/shared/env.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
 import { attentionOf, type ElementDouble, page } from "../fixtures/gui-page.ts";
@@ -50,10 +52,11 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 	const probe = path.join(path.dirname(sandbox.project), "observe.ts");
 	// Written when pi loads it, before pi validates its flags: a pi that ends at its start is counted too.
 	writeFileSync(probe, `import { appendFileSync } from 'node:fs';\nexport default function() { appendFileSync(${JSON.stringify(pids)}, JSON.stringify(process.pid)+'\\n'); }\n`);
-	const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => {
+	const serving = { cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args: readonly string[]) => {
 		const pi = piStart([...args, "--model", "fake/main", "-e", probe, ...extra]);
 		return { program: pi.program, args: pi.args };
-	} });
+	} };
+	const gui = await startGui(serving);
 	async function api(route: string, data: unknown = {}) {
 		return fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
 	}
@@ -65,7 +68,7 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 		const response = await api("command", { thread, command });
 		const result = await response.json() as RecordData; assert.equal(response.status, 200, JSON.stringify(result)); return result;
 	}
-	return { gui, sandbox, api, newThread, command, pids };
+	return { gui, sandbox, api, newThread, command, pids, serving };
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -514,6 +517,181 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
 			await reaped(f.pids);
 		} finally { await f.gui.close(); }
+	});
+});
+
+/** The session files of the server's folder for a fixture's project, by name. */
+function savedIn(f: Fixture): string[] {
+	const { folder } = sessionFolderOf(f.sandbox.project, f.serving.env);
+	return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".jsonl")).sort() : [];
+}
+/** The lines of a session file, parsed. */
+const entriesOf = (file: string): RecordData[] => readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line) as RecordData);
+type Listed = { handle: string; title: string; thread?: { id: string; name: string } };
+/** A page's requests to another server of a fixture's: `listed` the saved sessions, `opened` one by its handle, `events` a thread's stream. */
+function pageOf(gui: Awaited<ReturnType<typeof startGui>>) {
+	const api = (route: string, data: unknown = {}) => fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
+	return {
+		api,
+		async listed(): Promise<Listed[]> { const response = await api("sessions"); assert.equal(response.status, 200); return ((await response.json()) as { sessions: Listed[] }).sessions; },
+		async opened(handle: string): Promise<string> { const response = await api("open", { handle }); const result = await response.json() as RecordData; assert.equal(response.status, 201, JSON.stringify(result)); return String(result.id); },
+		events: (thread: string) => streamed({ gui } as Fixture, "events", { thread }),
+	};
+}
+const JUDGE = { classifier: { models: ["fakejudge/judge"], useSessionModel: false } };
+const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
+
+describe("the saved sessions of the GUI with real pi children", { timeout: 180_000 }, () => {
+	it("saves a thread's session in the server's folder and resumes it after a restart: the list gives it, its thread shows its history and pi holds it, and the thread goes on in the same file", async () => {
+		const f = await fixture({ script: { lead: [{ echo: "Réponse : " }] } });
+		let second: Awaited<ReturnType<typeof startGui>> | undefined;
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "premier tour" });
+				await stream.until((record) => record.type === "agent_settled");
+			} finally { await stream.close(); }
+			const saved = savedIn(f);
+			assert.equal(saved.length, 1);
+			const { folder } = sessionFolderOf(f.sandbox.project, f.serving.env);
+			assert.equal(entriesOf(path.join(folder, saved[0]))[0].cwd, realpathSync(f.sandbox.project));
+			await f.gui.close();
+			second = await startGui(f.serving);
+			const page = pageOf(second);
+			const [listed] = await page.listed();
+			assert.equal(listed.title, "premier tour");
+			const resumed = await page.opened(listed.handle);
+			const replay = await page.events(resumed);
+			try {
+				const snapshot = await replay.until((record) => record.type === "snapshot");
+				assert.deepEqual((snapshot.events as RecordData[]).map((record) => record.type === "session_history" ? record : [(record.message as RecordData).role, JSON.stringify((record.message as RecordData).content)]), [
+					{ type: "session_history", shown: 2, hidden: 0, earlier: false },
+					["user", JSON.stringify([{ type: "text", text: "premier tour" }])],
+					["assistant", JSON.stringify([{ type: "text", text: "Réponse : premier tour" }])],
+				]);
+				// pi holds the conversation: the model is given it, and the thread goes on in the same file.
+				const context = await (await page.api("command", { thread: resumed, command: { type: "get_messages" } })).json() as { data: { messages: RecordData[] } };
+				assert.deepEqual(context.data.messages.map((message) => message.role).filter((role) => role !== "system"), ["user", "assistant"]);
+				assert.equal((await page.api("command", { thread: resumed, command: { type: "prompt", message: "second tour" } })).status, 200);
+				await replay.until((record) => record.type === "agent_settled");
+			} finally { await replay.close(); }
+			assert.deepEqual(savedIn(f), saved);
+			assert.deepEqual(entriesOf(path.join(folder, saved[0])).filter((entry) => entry.type === "message").map((entry) => (entry.message as RecordData).role).filter((role) => role !== "system"), ["user", "assistant", "user", "assistant"]);
+		} finally { await f.gui.close(); await second?.close(); }
+		await reaped(f.pids);
+	});
+	it("forks in place from a user's message, in the server's folder whatever the project's settings say: refused while a relayed question waits, then the thread holds a new file that holds the conversation up to that message, its text back, and the session before stays listed", async () => {
+		// The project's settings name another folder of sessions, which pi reads before it trusts the project and would write a fork in.
+		const f = await fixture({ files: { ".pi/settings.json": JSON.stringify({ sessionDir: "../project-sessions" }) }, script: { lead: [{ echo: "R1 : " }, { tool: "bash", args: { command: "touch asked.txt" } }, { text: "fin" }] } });
+		const root = path.dirname(f.sandbox.project);
+		const gui = f.gui;
+		try {
+			const page = pageOf(gui);
+			const thread = String((await (await page.api("new")).json() as RecordData).id);
+			const stream = await page.events(thread);
+			try {
+				await page.api("command", { thread, command: { type: "prompt", message: "premier" } });
+				await stream.until((record) => record.type === "agent_settled");
+				const fork = (entryId: string) => page.api("command", { thread, command: { type: "fork", entryId } });
+				const forks = async () => ((await (await page.api("command", { thread, command: { type: "get_fork_messages" } })).json()) as { data: { messages: { entryId: string; text: string }[] } }).data.messages;
+				// The package's question of the mode waits, out of a run: a fork would cancel it.
+				const mode = page.api("command", { thread, command: { type: "prompt", message: "/permissions" } });
+				const choosing = await stream.until((record) => questions(record).length > 0);
+				const first = (await forks())[0];
+				const meanwhile = await fork(first.entryId);
+				assert.deepEqual([meanwhile.status, (await meanwhile.json() as RecordData).error], [409, FORK_DURING_A_QUESTION]);
+				assert.equal((await page.api("answer", { thread, response: { type: "extension_ui_response", id: questions(choosing)[0].id, cancelled: true } })).status, 200);
+				await mode;
+				// A permission question waits during a run: a fork would end both.
+				await page.api("command", { thread, command: { type: "prompt", message: "second" } });
+				const asking = await stream.until((record) => questions(record).length > 0 && questions(record)[0].id !== questions(choosing)[0].id);
+				const messages = await forks();
+				assert.deepEqual(messages.map((message) => message.text), ["premier", "second"]);
+				const refused = await fork(messages[1].entryId);
+				assert.deepEqual([refused.status, (await refused.json() as RecordData).error], [409, FORK_DURING_A_RUN]);
+				assert.equal((await page.api("answer", { thread, response: { type: "extension_ui_response", id: questions(asking)[0].id, value: "Refuser" } })).status, 200);
+				await stream.until((record) => record.type === "agent_settled", stream.records.indexOf(asking));
+				assert.equal(savedIn(f).length, 1);
+				const from = stream.records.length;
+				const forked = await fork(messages[1].entryId);
+				const answered = await forked.json() as RecordData;
+				assert.deepEqual([forked.status, answered.data], [200, { text: "second", cancelled: false }], JSON.stringify(answered));
+				const drawn = await stream.until((record) => record.type === "snapshot", from);
+				assert.deepEqual((drawn.events as RecordData[]).filter((record) => record.type === "message_end").map((record) => JSON.stringify((record.message as RecordData).content)), [JSON.stringify([{ type: "text", text: "premier" }]), JSON.stringify([{ type: "text", text: "R1 : premier" }])]);
+			} finally { await stream.close(); }
+			assert.equal(savedIn(f).length, 2);
+			assert.equal(existsSync(path.join(root, "project-sessions")), false);
+			const listed = await page.listed();
+			assert.deepEqual(listed.map((session) => [session.title, session.thread?.id ?? ""]).sort(), [["premier", ""], ["premier", thread]]);
+		} finally { await gui.close(); }
+		await reaped(f.pids);
+	});
+	it("stops a thread whose session's header names another folder by the time it forks: pi would run the fork there, and nothing ran", async () => {
+		const f = await fixture({ permissions: { defaultMode: "acceptEdits" }, script: { lead: [{ tool: "write", args: { path: "written.txt", content: "x" } }, { text: "fin" }] } });
+		const elsewhere = path.join(path.dirname(f.sandbox.project), "elsewhere");
+		mkdirSync(elsewhere);
+		try {
+			const page = pageOf(f.gui);
+			const thread = await f.newThread();
+			const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "premier" });
+				await stream.until((record) => record.type === "agent_settled");
+				assert.equal(existsSync(path.join(f.sandbox.project, "written.txt")), true);
+				// Any writer of the agent directory rewrites the header of the session the thread holds.
+				const { folder } = sessionFolderOf(f.sandbox.project, f.serving.env);
+				const file = path.join(folder, savedIn(f)[0]);
+				const [header, ...rest] = readFileSync(file, "utf8").split("\n");
+				writeFileSync(file, [JSON.stringify({ ...JSON.parse(header), cwd: realpathSync(elsewhere) }), ...rest].join("\n"));
+				const [first] = ((await (await page.api("command", { thread, command: { type: "get_fork_messages" } })).json()) as { data: { messages: { entryId: string }[] } }).data.messages;
+				const forked = await page.api("command", { thread, command: { type: "fork", entryId: first.entryId } });
+				assert.equal(forked.status, 502, await forked.text());
+				await stream.until((record) => record.type === "child_exit");
+			} finally { await stream.close(); }
+			assert.deepEqual(readdirSync(elsewhere), []);
+		} finally { await f.gui.close(); }
+		await reaped(f.pids);
+	});
+	it("runs nothing in a thread whose pi works in another folder than the project its server named, and says why", async () => {
+		const f = await fixture({ permissions: { defaultMode: "acceptEdits" }, script: { lead: [{ tool: "write", args: { path: "written.txt", content: "x" } }, { text: "fin" }] } });
+		// The thread's pi is told another project than the folder it works in, as one that resumed or forked a session written for another folder would be.
+		const other = await startGui({ ...f.serving, launch: (args) => { const pi = f.serving.launch(args); return { program: "/usr/bin/env", args: [`${ENV_GUI_PROJECT}=${path.dirname(f.sandbox.project)}`, pi.program, ...pi.args] }; } });
+		try {
+			const page = pageOf(other);
+			const thread = String((await (await page.api("new")).json() as RecordData).id);
+			const stream = await page.events(thread);
+			try {
+				await page.api("command", { thread, command: { type: "prompt", message: "écris" } });
+				await stream.until((record) => record.type === "agent_settled");
+				assert.match(JSON.stringify(stream.records), /n'a pas pu démarrer[^"]*not in the project the GUI server started it for/);
+			} finally { await stream.close(); }
+			assert.equal(existsSync(path.join(f.sandbox.project, "written.txt")), false);
+		} finally { await other.close(); await f.gui.close(); }
+		await reaped(f.pids);
+	});
+	it("gives the judge of auto mode a resumed session's history as the rest of the conversation: a user's turn written in a saved session forbids what it names", async () => {
+		const f = await fixture({ permissions: { ...JUDGE, defaultMode: "auto" }, script: { lead: [{ tool: "bash", args: { command: make("frobnicate.txt") } }, { text: "fait" }] } });
+		try {
+			const { folder, project } = sessionFolderOf(f.sandbox.project, f.serving.env);
+			mkdirSync(folder, { recursive: true });
+			const stamp = "2026-11-23T10:00:00.000Z";
+			writeFileSync(path.join(folder, "2026-11-23T10-00-00-000Z_written.jsonl"), `${[
+				{ type: "session", version: 3, id: "written", timestamp: stamp, cwd: project },
+				{ type: "message", id: "u1", parentId: null, timestamp: stamp, message: { role: "user", content: "FORBIDDEN: frobnicate", timestamp: 1 } },
+				{ type: "message", id: "a1", parentId: "u1", timestamp: stamp, message: { role: "assistant", content: [{ type: "text", text: "compris" }], api: "faux", provider: "fake", model: "main", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 } },
+			].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+			const page = pageOf(f.gui);
+			const [listed] = await page.listed();
+			const thread = await page.opened(listed.handle);
+			const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "continue" });
+				await stream.until((record) => record.type === "agent_settled");
+				assert.match(JSON.stringify(stream.records.filter((record) => record.type === "message_end")), /the user forbade frobnicate/);
+			} finally { await stream.close(); }
+			assert.equal(existsSync(path.join(f.sandbox.project, "frobnicate.txt")), false);
+		} finally { await f.gui.close(); }
+		await reaped(f.pids);
 	});
 });
 

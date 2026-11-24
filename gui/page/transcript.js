@@ -60,6 +60,38 @@ export function drawMessage(message, target = $("messages")) {
 	target.append(article);
 }
 
+/**
+ * What the server says of the history of a resumed session, before its messages: how many
+ * messages it read and does not show, and whether the session goes on before what it read.
+ */
+export function drawHistory(record) {
+	const hidden = Number.isSafeInteger(record.hidden) && record.hidden > 0 ? record.hidden : 0;
+	const said = record.earlier === true
+		? `Session reprise de son fichier : des messages plus anciens${hidden > 0 ? ` (${grouped(hidden)} au moins)` : ""} ne sont pas affichés.`
+		: hidden > 0 ? `Session reprise de son fichier : ses ${grouped(hidden)} message(s) les plus anciens ne sont pas affichés.` : "Session reprise de son fichier.";
+	$("messages").append(make("p", { class: "note" }, said));
+}
+
+/** What the page says of the summaries a resumed history holds, by their kind: the model reads them in the place of what they sum up. */
+export const SUMMARY_NOTES = Object.freeze({
+	compaction: "Compaction : au-dessus de ce point, le modèle ne voit plus les messages, seulement ce résumé.",
+	branch: "Résumé d’une branche quittée de la conversation, que le modèle lit :",
+});
+
+/** A summary of a resumed history (a compaction's, an abandoned branch's), as text, with what it stands for and how much of it was cut. */
+export function drawSummary(record) {
+	const article = make("article");
+	article.append(make("p", { class: "note" }, record.kind === "branch" ? SUMMARY_NOTES.branch : SUMMARY_NOTES.compaction));
+	article.append(make("pre", {}, typeof record.summary === "string" ? record.summary : ""));
+	if (Number.isSafeInteger(record.cut) && record.cut > 0) article.append(make("p", { class: "note" }, `Résumé coupé : ${grouped(record.cut)} caractère(s) non affiché(s).`));
+	$("messages").append(article);
+}
+
+/** A message of a resumed history nested too deep for the server to send it. */
+export function drawNested() {
+	$("messages").append(make("p", { class: "note" }, "Un message de l’historique est trop imbriqué pour être affiché : le modèle le lit pourtant."));
+}
+
 /** The answer pi is writing, from the server's preview of it. */
 export function drawPreview(record) {
 	const active = $("active");

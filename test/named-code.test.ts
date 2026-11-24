@@ -4,13 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { FILES_WITH_COMMAND_VALUES, SERVER_KEYS_THAT_NAME_CODE, SERVER_KEYS_THAT_NAME_NONE, SETTINGS_THAT_NAME_CODE, SETTINGS_THAT_NAME_NONE } from "../extensions/permissions/configuration-keys.ts";
 import { LAUNCHERS_OF_THIS_PACKAGE } from "../extensions/permissions/engine.ts";
-import { readRegularBytes, withOneLeaseWait } from "../extensions/shared/regular-file.ts";
+import { readRegularBytes, withNoLeaseWait, withOneLeaseWait } from "../extensions/shared/regular-file.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
 import { call, files, load, place } from "./loaded-permissions.ts";
 
@@ -580,6 +581,24 @@ describe("the one reader of a file this package opens by itself", () => {
 		}
 	});
 
+	it("reads the last bytes of a regular file and says where they start, at several sizes, looking at what stands there as for the whole: a link not followed, a pipe not opened", () => {
+		const beside = folder();
+		const file = path.join(beside, "tail");
+		for (const size of [0, 1, 4095, 4096, 4097, 65_536, 3 * 65_536 + 7]) {
+			const bytes = randomBytes(size);
+			writeFileSync(file, bytes);
+			for (const limit of [0, 1, 4096, 5000, 65_536, size, size + 1]) {
+				const read = readRegularBytes(file, limit, { follow: false, tail: true });
+				assert.ok("bytes" in read, `${size} ${limit}: ${JSON.stringify(read)}`);
+				assert.deepEqual([read.bytes.equals(bytes.subarray(Math.max(0, size - limit))), read.bytes.length, read.from], [true, Math.min(size, limit), Math.max(0, size - limit)], `${size} ${limit}`);
+			}
+		}
+		symlinkSync(file, path.join(beside, "link"));
+		assert.deepEqual(readRegularBytes(path.join(beside, "link"), 10, { follow: false, tail: true }), { problem: "not a regular file", detail: "not a regular file" });
+		assert.equal(spawnSync("mkfifo", [path.join(beside, "fifo")]).status, 0);
+		assert.deepEqual(readRegularBytes(path.join(beside, "fifo"), 10, { follow: false, tail: true }), { problem: "not a regular file", detail: "not a regular file" });
+	});
+
 	it("says what stands there as before: a missing file, a path through a file, a folder, a pipe and a device, a link that loops, a name too long", async () => {
 		const { readRegularFile } = await import("../extensions/shared/regular-file.ts");
 		const beside = folder();
@@ -640,6 +659,20 @@ describe("the one reader of a file this package opens by itself", () => {
 		} finally {
 			holderOfFirst.end();
 			holderOfSecond.end();
+		}
+	});
+
+	it("waits for no lease inside a scope that waits for none, nor inside a scope that waits for one opened within it: the file is held at once", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
+		const file = path.join(folder(), "held.json");
+		writeFileSync(file, '{"a":1}\n');
+		const holder = await leased(file, 120);
+		try {
+			const began = Date.now();
+			const outcome = withNoLeaseWait(() => ({ outer: readRegularBytes(file, 1 << 20), inner: withOneLeaseWait(() => readRegularBytes(file, 1 << 20)) }));
+			for (const read of [outcome.outer, outcome.inner]) assert.ok("problem" in read && read.problem === "held", JSON.stringify(read));
+			assert.ok(Date.now() - began < 10_000, `${Date.now() - began} ms`);
+		} finally {
+			holder.end();
 		}
 	});
 

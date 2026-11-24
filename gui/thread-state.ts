@@ -1,3 +1,4 @@
+import { LEAD_AGENT_NAME } from "../extensions/shared/env.ts";
 import type { RecordData } from "./dialogs.ts";
 import { agentRowsOf, type AgentRow, outputOf, queueOf, tailOf } from "./page/bounds.js";
 import { answerOf, object } from "./protocol.ts";
@@ -19,6 +20,12 @@ export const MAX_CALLS = 64;
  * updated longest ago lets them go.
  */
 export const MAX_TAILS = 4;
+/**
+ * The agents left at work in the background the state names at most: past them it says that
+ * more may be (`MORE_AGENTS`), never that there are fewer.
+ */
+export const MAX_BACKGROUND = 64;
+export const MORE_AGENTS = "…";
 /** What marks a text the state cut. */
 export const CUT = "…";
 
@@ -64,11 +71,21 @@ export class ThreadState {
 	private tails: string[] = [];
 	private queue = queueOf(undefined);
 	private exit: { code: unknown; signal: unknown } | null = null;
+	/**
+	 * The agents an `agent` call left at work in the background, by their names, and the
+	 * `stop_agent` calls under way, by their ids, with the name each stops.
+	 */
+	private background = new Map<string, true>();
+	private moreAgents = false;
+	private stops = new Map<string, string>();
 	/** What pi last answered of its state (`get_state`) and of its session (`get_session_stats`), as a page is given it. */
 	private session: { state: unknown; stats: unknown } = { state: null, stats: null };
 
 	/** Whether a run goes, from its `agent_start` to its `agent_settled` or the child's end. */
 	runs(): boolean { return this.running; }
+
+	/** Whether pi compacts the conversation, from its `compaction_start` to its `compaction_end` or the child's end. */
+	compacts(): boolean { return this.compacting; }
 
 	/**
 	 * Takes what pi answered of its state and of its session, each as answerOf gives it to a
@@ -80,8 +97,68 @@ export class ThreadState {
 		if (stats !== undefined) this.session.stats = answerOf("get_session_stats", stats);
 	}
 
+	/**
+	 * The agents of the thread that may be at work in the background, which a fork would stop:
+	 * each from the update or the result of the `agent` call that says it runs in the background,
+	 * or a `list_agents` result that says it runs or waits, until a `stop_agent` call that names it
+	 * ends without an error, a `list_agents` result says it ended, a fork, or the child's end. A
+	 * `stop_agent` call that ends in an error (refused, cut, interrupted, or naming an agent that
+	 * no longer runs) stops nothing seen: these are the ones that may be at work, never fewer.
+	 */
+	agentsAtWork(): string[] {
+		return [...this.background.keys(), ...(this.moreAgents ? [MORE_AGENTS] : [])];
+	}
+
+	/** An agent that may be at work, by its name: past MAX_BACKGROUND, or with a name the state does not hold, that more may be. */
+	private atWork(agent: unknown): void {
+		if (!name(agent) || (!this.background.has(agent) && this.background.size >= MAX_BACKGROUND)) this.moreAgents = true;
+		else this.background.set(agent, true);
+	}
+
+	/** Follows the agents left in the background, from the `agent`, `stop_agent` and `list_agents` calls of the thread. */
+	private followAgents(record: RecordData): void {
+		if (record.type === "tool_execution_start" && record.toolName === "stop_agent" && name(record.toolCallId) && object(record.args) && name(record.args.name)) {
+			setLast(this.stops, record.toolCallId, record.args.name, MAX_CALLS);
+			return;
+		}
+		// The package says each agent of an `agent` call as it starts, in the call's updates: one started before a call fails is seen.
+		const result = record.type === "tool_execution_update" ? record.partialResult : record.type === "tool_execution_end" ? record.result : undefined;
+		const runs = record.toolName === "agent" && object(result) && object(result.details) ? result.details.runs : undefined;
+		for (const run of Array.isArray(runs) ? runs : []) {
+			if (object(run) && run.background === true && run.status === "running") this.atWork(run.name);
+		}
+		if (record.type !== "tool_execution_end" || typeof record.toolCallId !== "string") return;
+		const stopped = this.stops.get(record.toolCallId);
+		if (stopped !== undefined) {
+			this.stops.delete(record.toolCallId);
+			if (record.isError !== true) this.background.delete(stopped);
+		}
+		// The members of the team as the package lists them: one that ended is at work no more, one that runs or waits may be.
+		const members = record.toolName === "list_agents" && record.isError !== true && object(record.result) && object(record.result.details) ? record.result.details.members : undefined;
+		for (const member of Array.isArray(members) ? members : []) {
+			if (!object(member) || member.agent === LEAD_AGENT_NAME) continue;
+			if (member.status === "stopped" || member.status === "failed") { if (name(member.name)) this.background.delete(member.name); }
+			else if (member.status === "running" || member.status === "idle") this.atWork(member.name);
+		}
+	}
+
+	/**
+	 * pi replaced the thread's session by a fork, in the same child: what went on in the session
+	 * before is over, its agents stopped, its queue and its running calls gone.
+	 */
+	forked(): void {
+		this.background.clear();
+		this.stops.clear();
+		this.moreAgents = false;
+		this.calls.clear();
+		this.tails = [];
+		this.queue = queueOf(undefined);
+		this.running = false;
+	}
+
 	/** Takes what a record of the thread says of it; a record that says nothing of it changes nothing. */
 	take(record: RecordData): void {
+		this.followAgents(record);
 		switch (record.type) {
 			case "extension_ui_request":
 				if (record.method === "setStatus" && name(record.statusKey)) {
@@ -138,6 +215,9 @@ export class ThreadState {
 				this.calls.clear();
 				return;
 			case "child_exit":
+				this.background.clear();
+				this.stops.clear();
+				this.moreAgents = false;
 				this.running = false;
 				this.compacting = false;
 				this.calls.clear();

@@ -27,6 +27,9 @@ export const COMMANDS = {
 	set_thinking_level: "Thinking: sets one of pi's levels, which pi clamps to what the model takes.",
 	get_session_stats: "Session: tokens, cost and the context used; the server reads it for the thread's state.",
 	compact: "Compaction: summarises the conversation, with optional instructions for the summary. pi aborts a run first: the thread refuses it during one or while a question waits (child.ts).",
+	set_session_name: "Session: names the session, as pi's /name does; pi writes the name in the session file.",
+	get_fork_messages: "Session: lists the user's messages of the session a fork may start from, each by its entry id.",
+	fork: "Session: replaces the session, in the same child, by a new file that holds it up to the user's message named, whose text pi gives back for the composer. pi stops the session's agents: the thread refuses it during a run, while a question waits and while a background agent may be at work (child.ts).",
 } as const;
 
 /** The fields of each command a page may send, `type` included. */
@@ -42,6 +45,9 @@ const FIELDS: Readonly<Record<keyof typeof COMMANDS, readonly string[]>> = {
 	set_thinking_level: ["type", "level"],
 	get_session_stats: ["type"],
 	compact: ["type", "customInstructions"],
+	set_session_name: ["type", "name"],
+	get_fork_messages: ["type"],
+	fork: ["type", "entryId"],
 };
 /** pi's thinking levels (`ThinkingLevel` of pi-agent-core), in their order. */
 export const THINKING_LEVELS: readonly string[] = Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
@@ -49,6 +55,14 @@ export const THINKING_LEVELS: readonly string[] = Object.freeze(["off", "minimal
 export const MAX_MODEL_NAME = 256;
 /** The models of pi's list the page is given at most: the others are counted. */
 export const MAX_MODELS = 1000;
+/** The characters of a session's name, and of the id of an entry of the session, at most. */
+export const MAX_SESSION_NAME = 256;
+export const MAX_ENTRY_ID = 256;
+/** The user's messages a fork may start from that a page is given at most, the last ones, each cut to FORK_PREVIEW characters; the others are counted. */
+export const MAX_FORK_MESSAGES = 200;
+export const FORK_PREVIEW = 512;
+/** The characters of the text pi gives back after a fork, for the composer, at most: what a message may hold. */
+export const MAX_FORK_TEXT = 128_000;
 /** The characters of the instructions a compaction is given at most. */
 export const MAX_INSTRUCTIONS = 2000;
 /** How pi takes a message that comes during a run: delivered after the current turn, or once the run would end. */
@@ -124,6 +138,15 @@ export function forwardedCommand(value: unknown, permissionCommand = "permission
 		if (typeof value.customInstructions !== "string" || !value.customInstructions.trim() || value.customInstructions.length > MAX_INSTRUCTIONS) throw new GuiError(400, `Consignes de compactage invalides : un texte de ${MAX_INSTRUCTIONS} caractères au plus.`);
 		command.customInstructions = value.customInstructions;
 	}
+	// A name is text pi writes in the session file, on one line: no command is read in it, and the slash check does not apply to it.
+	if (value.type === "set_session_name") {
+		if (typeof value.name !== "string" || !value.name.trim() || value.name.length > MAX_SESSION_NAME) throw new GuiError(400, `Nom de session invalide : un texte de ${MAX_SESSION_NAME} caractères au plus.`);
+		command.name = value.name;
+	}
+	if (value.type === "fork") {
+		if (typeof value.entryId !== "string" || value.entryId.length === 0 || value.entryId.length > MAX_ENTRY_ID) throw new GuiError(400, "Message de départ invalide.");
+		command.entryId = value.entryId;
+	}
 	// Extension commands execute before model hooks, during a run as well. Only this package's
 	// picker is exposed, without arguments: /mode acceptEdits would otherwise change the mode
 	// without a question. Every command that carries a message is held to it.
@@ -134,6 +157,8 @@ export function forwardedCommand(value: unknown, permissionCommand = "permission
 export type ModelSeen = { provider: string; id: string; name: string; reasoning: boolean };
 /** A count pi gives, or null when it gives none: a finite number that is not negative. */
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+/** A session's name pi gives, or null when it has none a page could show. */
+const sessionNameOf = (value: unknown): string | null => (typeof value === "string" && value.length > 0 && value.length <= MAX_SESSION_NAME ? value : null);
 /** A thinking level pi gives, or null when it is none of pi's. */
 const levelOf = (value: unknown): string | null => (typeof value === "string" && THINKING_LEVELS.includes(value) ? value : null);
 
@@ -164,7 +189,7 @@ export function answerOf(type: unknown, data: unknown): unknown {
 		case "set_model":
 			return modelOf(data);
 		case "get_state":
-			return { model: modelOf(given.model), thinkingLevel: levelOf(given.thinkingLevel), isStreaming: given.isStreaming === true, isCompacting: given.isCompacting === true, messageCount: count(given.messageCount), pendingMessageCount: count(given.pendingMessageCount) };
+			return { model: modelOf(given.model), thinkingLevel: levelOf(given.thinkingLevel), isStreaming: given.isStreaming === true, isCompacting: given.isCompacting === true, messageCount: count(given.messageCount), pendingMessageCount: count(given.pendingMessageCount), sessionName: sessionNameOf(given.sessionName) };
 		case "get_available_thinking_levels":
 			return { levels: (Array.isArray(given.levels) ? given.levels : []).filter((level, index, levels) => levelOf(level) !== null && levels.indexOf(level) === index) };
 		case "get_session_stats": {
@@ -174,7 +199,15 @@ export function answerOf(type: unknown, data: unknown): unknown {
 		}
 		case "compact":
 			return { tokensBefore: count(given.tokensBefore), estimatedTokensAfter: count(given.estimatedTokensAfter) };
+		case "get_fork_messages": {
+			const listed = Array.isArray(given.messages) ? given.messages : [];
+			const messages = listed.slice(-MAX_FORK_MESSAGES).flatMap((message) => (object(message) && typeof message.entryId === "string" && message.entryId.length > 0 && message.entryId.length <= MAX_ENTRY_ID && typeof message.text === "string" ? [{ entryId: message.entryId, text: message.text.slice(0, FORK_PREVIEW) }] : []));
+			return { messages, hidden: listed.length - messages.length };
+		}
+		case "fork":
+			return { text: typeof given.text === "string" ? given.text.slice(0, MAX_FORK_TEXT) : "", cancelled: given.cancelled === true };
 		case "set_thinking_level":
+		case "set_session_name":
 			return undefined;
 		default:
 			return data;

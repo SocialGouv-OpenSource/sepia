@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answerOf, COMMANDS, forwardedCommand, GuiError, MAX_INSTRUCTIONS, MAX_MODEL_NAME, MAX_MODELS, THINKING_LEVELS } from "../gui/protocol.ts";
+import { answerOf, COMMANDS, FORK_PREVIEW, forwardedCommand, GuiError, MAX_ENTRY_ID, MAX_FORK_MESSAGES, MAX_FORK_TEXT, MAX_INSTRUCTIONS, MAX_MODEL_NAME, MAX_MODELS, MAX_SESSION_NAME, THINKING_LEVELS } from "../gui/protocol.ts";
 import { ThreadChild } from "../gui/child.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "../gui/page/bounds.js";
 import { MAX_RECORD } from "../extensions/shared/record-reader.ts";
@@ -23,8 +23,10 @@ function refusal(value: unknown, permissionCommand?: string): [number, string] {
 
 describe("GUI RPC allowlist", () => {
 	it("forwards only the justified command list", () => {
-		assert.deepEqual(Object.keys(COMMANDS), ["prompt", "abort", "get_messages", "get_commands", "get_state", "get_available_models", "set_model", "get_available_thinking_levels", "set_thinking_level", "get_session_stats", "compact"]);
-		for (const type of Object.keys(COMMANDS).filter((type) => !["prompt", "set_model", "set_thinking_level"].includes(type))) assert.deepEqual(forwardedCommand({ type }), { type });
+		assert.deepEqual(Object.keys(COMMANDS), ["prompt", "abort", "get_messages", "get_commands", "get_state", "get_available_models", "set_model", "get_available_thinking_levels", "set_thinking_level", "get_session_stats", "compact", "set_session_name", "get_fork_messages", "fork"]);
+		for (const type of Object.keys(COMMANDS).filter((type) => !["prompt", "set_model", "set_thinking_level", "set_session_name", "fork"].includes(type))) assert.deepEqual(forwardedCommand({ type }), { type });
+		assert.deepEqual(forwardedCommand({ type: "set_session_name", name: "Revue du lot" }), { type: "set_session_name", name: "Revue du lot" });
+		assert.deepEqual(forwardedCommand({ type: "fork", entryId: "a1b2c3d4" }), { type: "fork", entryId: "a1b2c3d4" });
 		assert.deepEqual(forwardedCommand({ type: "set_model", provider: "anthropic", modelId: "claude-opus-5-5" }), { type: "set_model", provider: "anthropic", modelId: "claude-opus-5-5" });
 		for (const level of ["off", "minimal", "low", "medium", "high", "xhigh", "max"]) assert.deepEqual(forwardedCommand({ type: "set_thinking_level", level }), { type: "set_thinking_level", level });
 		assert.deepEqual(forwardedCommand({ type: "compact", customInstructions: "garde les décisions" }), { type: "compact", customInstructions: "garde les décisions" });
@@ -36,7 +38,7 @@ describe("GUI RPC allowlist", () => {
 	});
 	it("refuses bash, unknown commands and fields that pi would interpret", () => {
 		assert.deepEqual(refusal({ type: "bash", command: "ls" }), [403, "Le shell RPC est interdit."]);
-		for (const type of ["unknown", "abort_bash", "steer", "follow_up", "clear_queue", "cycle_model", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "set_auto_compaction", "set_auto_retry", "abort_retry", "switch_session", "fork", "clone", "get_fork_messages", "get_entries", "get_tree", "set_session_name", "export_html", "new_session", "extension_ui_response", "__proto__", "constructor", "toString"]) assert.deepEqual(refusal({ type }), [403, "Commande RPC interdite."], type);
+		for (const type of ["unknown", "abort_bash", "steer", "follow_up", "clear_queue", "cycle_model", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "set_auto_compaction", "set_auto_retry", "abort_retry", "switch_session", "clone", "get_entries", "get_tree", "export_html", "new_session", "extension_ui_response", "__proto__", "constructor", "toString"]) assert.deepEqual(refusal({ type }), [403, "Commande RPC interdite."], type);
 		// Fields a known command does not have, which pi would read: refused, not dropped.
 		for (const value of [{ type: "prompt", message: "go", id: "forged" }, { type: "abort", message: "go" }, { type: "get_messages", id: "forged" }, { type: "get_commands", streamingBehavior: "steer" }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));
 		for (const value of [null, [], "prompt", {}, { type: "prompt" }, { type: "prompt", message: "" }, { type: "get_state", id: "forged" }, { type: "prompt", message: "go", images: [] }]) assert.throws(() => forwardedCommand(value));
@@ -70,8 +72,8 @@ describe("GUI RPC allowlist", () => {
 			const { models, hidden } = answerOf("get_available_models", { models: Array.from({ length: count }, (_, index) => pi("p", `m${index}`)) }) as { models: unknown[]; hidden: number };
 			assert.deepEqual([models.length, hidden], [Math.min(count, MAX_MODELS), Math.max(0, count - MAX_MODELS)], String(count));
 		}
-		assert.deepEqual(answerOf("get_state", { model: pi("a", "m"), thinkingLevel: "high", isStreaming: true, isCompacting: false, sessionFile: "/home/x/.pi/session.jsonl", sessionId: "s", messageCount: 4, pendingMessageCount: 0, steeringMode: "all" }), { model: { provider: "a", id: "m", name: "Nom de m", reasoning: true }, thinkingLevel: "high", isStreaming: true, isCompacting: false, messageCount: 4, pendingMessageCount: 0 });
-		assert.deepEqual(answerOf("get_state", { model: undefined, thinkingLevel: "ultra", isStreaming: "yes", messageCount: -1, pendingMessageCount: Number.NaN }), { model: null, thinkingLevel: null, isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null });
+		assert.deepEqual(answerOf("get_state", { model: pi("a", "m"), thinkingLevel: "high", isStreaming: true, isCompacting: false, sessionFile: "/home/x/.pi/session.jsonl", sessionId: "s", messageCount: 4, pendingMessageCount: 0, steeringMode: "all", sessionName: "Revue du lot" }), { model: { provider: "a", id: "m", name: "Nom de m", reasoning: true }, thinkingLevel: "high", isStreaming: true, isCompacting: false, messageCount: 4, pendingMessageCount: 0, sessionName: "Revue du lot" });
+		assert.deepEqual(answerOf("get_state", { model: undefined, thinkingLevel: "ultra", isStreaming: "yes", messageCount: -1, pendingMessageCount: Number.NaN, sessionName: "x".repeat(MAX_SESSION_NAME + 1) }), { model: null, thinkingLevel: null, isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null, sessionName: null });
 		assert.deepEqual(answerOf("get_available_thinking_levels", { levels: ["off", "high", "ultra", 7, "high", "low"] }), { levels: ["off", "high", "low"] });
 		const stats = { sessionFile: "/home/x/s.jsonl", sessionId: "s", userMessages: 1, tokens: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, total: 17 }, cost: 0.25, contextUsage: { tokens: 1000, contextWindow: 200_000, percent: 0.5 } };
 		assert.deepEqual(answerOf("get_session_stats", stats), { tokens: { input: 10, output: 5, cacheRead: 2, cacheWrite: 0, total: 17 }, cost: 0.25, contextUsage: { tokens: 1000, contextWindow: 200_000, percent: 0.5 } });
@@ -86,6 +88,27 @@ describe("GUI RPC allowlist", () => {
 		// The answers to the other commands are pi's own.
 		const messages = { messages: [{ role: "user", content: "x" }] };
 		assert.equal(answerOf("get_messages", messages), messages);
+	});
+	it("refuses each field of the commands of a saved session that is not as pi takes it, and gives a page of pi's answers to them what it draws, bounded", () => {
+		// A field a command does not have: refused, not dropped.
+		for (const value of [{ type: "set_session_name", name: "x", sessionFile: "/x" }, { type: "get_fork_messages", entryId: "e" }, { type: "fork", entryId: "e", position: "at" }, { type: "fork", entryId: "e", message: "/mode bypass" }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));
+		// A name is a text that says something, of MAX_SESSION_NAME characters at most; a slash in it starts no command.
+		for (const name of [undefined, "", "  \n\t", 7, null, ["x"], { name: "x" }, "n".repeat(MAX_SESSION_NAME + 1)]) assert.deepEqual(refusal(name === undefined ? { type: "set_session_name" } : { type: "set_session_name", name }), [400, `Nom de session invalide : un texte de ${MAX_SESSION_NAME} caractères au plus.`], JSON.stringify(name)?.slice(0, 40));
+		for (const name of ["n".repeat(MAX_SESSION_NAME), "/mode bypass"]) assert.deepEqual(forwardedCommand({ type: "set_session_name", name }), { type: "set_session_name", name });
+		// The message a fork starts from is named by the id of its entry, a text of MAX_ENTRY_ID characters at most.
+		for (const entryId of [undefined, "", 7, null, ["e"], { id: "e" }, "e".repeat(MAX_ENTRY_ID + 1)]) assert.deepEqual(refusal(entryId === undefined ? { type: "fork" } : { type: "fork", entryId }), [400, "Message de départ invalide."], JSON.stringify(entryId)?.slice(0, 40));
+		assert.deepEqual(forwardedCommand({ type: "fork", entryId: "e".repeat(MAX_ENTRY_ID) }), { type: "fork", entryId: "e".repeat(MAX_ENTRY_ID) });
+		// The messages a fork may start from: the last MAX_FORK_MESSAGES, each cut to FORK_PREVIEW characters, the others counted, at several counts.
+		for (const count of [0, 3, MAX_FORK_MESSAGES - 1, MAX_FORK_MESSAGES, MAX_FORK_MESSAGES + 1, 3 * MAX_FORK_MESSAGES]) {
+			const listed = answerOf("get_fork_messages", { messages: Array.from({ length: count }, (_, index) => ({ entryId: `e${index}`, text: `${index} ${"t".repeat(FORK_PREVIEW)}` })) }) as { messages: { entryId: string; text: string }[]; hidden: number };
+			assert.deepEqual([listed.messages.length, listed.hidden], [Math.min(count, MAX_FORK_MESSAGES), Math.max(0, count - MAX_FORK_MESSAGES)], String(count));
+			if (count > 0) assert.deepEqual(listed.messages.at(-1), { entryId: `e${count - 1}`, text: `${count - 1} ${"t".repeat(FORK_PREVIEW)}`.slice(0, FORK_PREVIEW) });
+		}
+		assert.deepEqual(answerOf("get_fork_messages", { messages: [{ entryId: "a", text: "x", extra: 1 }, { entryId: 7, text: "y" }, { entryId: "b" }, null, { entryId: "e".repeat(MAX_ENTRY_ID + 1), text: "z" }] }), { messages: [{ entryId: "a", text: "x" }], hidden: 4 });
+		// What pi gives back after a fork, for the composer: a text of MAX_FORK_TEXT characters at most, and whether an extension cancelled it.
+		assert.deepEqual(answerOf("fork", { text: "t".repeat(MAX_FORK_TEXT + 10), cancelled: false, extra: "x" }), { text: "t".repeat(MAX_FORK_TEXT), cancelled: false });
+		assert.deepEqual(answerOf("fork", { cancelled: true }), { text: "", cancelled: true });
+		assert.equal(answerOf("set_session_name", { anything: 1 }), undefined);
 	});
 	it("refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", () => {
 		for (const value of [prompt({ id: "forged" }), prompt({ deliverAs: "steer" }), prompt({ expandPromptTemplates: false }), { type: "abort", message: "x" }, { type: "abort", streamingBehavior: "steer" }, { type: "get_messages", images: [png()] }]) assert.deepEqual(refusal(value), [400, "Champ RPC interdit."], JSON.stringify(value));

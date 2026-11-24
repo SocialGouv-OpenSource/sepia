@@ -78,7 +78,11 @@ describe("the carried GUI server and its independently verified children", { ski
 				assert.deepEqual(args.filter((word, i) => args[i - 1] === "-e"), [f.pkg]);
 				assert.equal(row.cwd, f.sandbox.project); assert.equal(row.agent, f.agent);
 				assert.equal(row.offline, "1"); assert.equal(row.team, null); assert.equal(row.bash, null); assert.equal(row.cache, "0"); assert.equal(row.nodeCache, "1");
-				for (const flag of ["--no-session", "--no-mcp"]) assert.ok(args.includes(flag)); assert.ok(!args.includes("--permission-mode"));
+				assert.ok(args.includes("--no-mcp")); assert.ok(!args.includes("--permission-mode")); assert.ok(!args.includes("--no-session"));
+				// A thread's session is saved in the server's own folder of the agent directory, a file of it each.
+				const sessions = args[args.indexOf("--session-dir") + 1];
+				assert.equal(path.dirname(sessions), path.join(String(row.agent), "sepia", "gui-sessions"));
+				assert.equal(path.dirname(args[args.indexOf("--session") + 1]), sessions);
 			}
 			assert.equal(existsSync(mark), false);
 			assert.equal((await gui.api("end", { thread: second })).status, 200);

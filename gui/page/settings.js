@@ -10,7 +10,7 @@
 // pi takes it: a model by its provider and id, a level by its name. Compact asks pi to summarise
 // the conversation, with instructions of the user's if any; pi interrupts a run before it
 // compacts, which the page says, and the server refuses it during a run or while a question
-// waits, saying why.
+// waits, saying why. The row also says the name of the thread's session, which sessions.js renames.
 import { api } from "/api.js";
 import { grouped } from "/bounds.js";
 import { button } from "/controls.js";
@@ -24,10 +24,17 @@ export const COMPACT_NOTE = "Pi résume la conversation pour libérer du context
 /** What the row says of the context when pi gives no measure of it, as right after a compaction. */
 export const UNKNOWN_CONTEXT = "Contexte : inconnu";
 
-/** The thread the row is of, and the model and the level pi last said it has. */
+/** The thread the row is of, and the model, the level and the name of the session pi last said it has. */
 let thread;
 let model;
 let level;
+let named;
+
+/** The thread the row is of. */
+export function rowThread() { return thread; }
+
+/** The name pi last said the thread's session has, or undefined. */
+export function sessionName() { return named; }
 
 const isCount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
 const isModel = (value) => typeof value?.provider === "string" && typeof value?.id === "string";
@@ -71,6 +78,8 @@ export function sessionIs(session) {
 	putText($("level"), `Réflexion : ${levelName(level) ?? "inconnue"}`);
 	putText($("context"), gaugeOf(stats?.contextUsage));
 	putText($("usage"), usageOf(stats));
+	named = typeof state?.sessionName === "string" && state.sessionName ? state.sessionName : undefined;
+	putText($("session"), `Session : ${named ?? "sans nom"}`);
 }
 
 /** Whether pi compacts the conversation, as its records and the thread's state say; at its end, how it ended. */
@@ -88,7 +97,7 @@ export function closePicker() {
 }
 
 /** Opens the choice under the row: a title, a button per choice (the current one marked), notes, and a button that closes it. */
-function openPicker(title, choices, notes) {
+export function openPicker(title, choices, notes) {
 	const picker = $("picker");
 	const list = make("div", { class: "choices" });
 	for (const choice of choices) {

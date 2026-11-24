@@ -564,6 +564,49 @@ describe("a GUI server that stops", () => {
 		assert.deepEqual(await commanded, { status: 503, body: { error: "Le serveur s’arrête." } });
 	});
 
+	it("runs no command whose body arrives once it stops, and answers it 503", async (t) => {
+		// The early guard answers every route: a command whose body arrives after the stop begins runs nothing,
+		// where a start has the session's own guard beside it.
+		// The child echoes to its error output what it is given, so that the log proves what reached it.
+		const { starts, launch } = counted(`trap '' TERM; printf '%s\n' '${PROOF}'; echo MARK-ready >&2; IFS= read -r line; echo "GOT-$line" >&2; while :; do sleep 1; done`);
+		const logged = t.mock.method(console, "error", () => {});
+		const g = await gui(launch);
+		const { id } = await (await g.post("new", "{}")).json() as { id: string };
+		await until(() => logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-ready")), "the child's error output reaches the log");
+		const { port, host } = new URL(g.origin);
+		let answer = "";
+		const socket = connect(Number(port), "127.0.0.1");
+		socket.on("data", (chunk) => { answer += chunk.toString(); });
+		socket.on("error", () => undefined);
+		const ended = new Promise<void>((resolve) => socket.on("close", () => resolve()));
+		const body = JSON.stringify({ thread: id, command: { type: "prompt", message: "MARK-trop tard" } });
+		socket.write(`POST /api/command HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Sepia-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nExpect: 100-continue\r\n\r\n`);
+		await until(() => answer.includes("100 Continue"), "the server waits for the body");
+		// A request whose body arrives once the stop began is refused on every route: a thread list a
+		// live server would answer too says the server stops, where a command of a stopped thread is
+		// answered 503 by the failure that ends it.
+		let listed = "";
+		const list = connect(Number(port), "127.0.0.1");
+		list.on("data", (chunk) => { listed += chunk.toString(); });
+		list.on("error", () => undefined);
+		const listEnded = new Promise<void>((resolve) => list.on("close", () => resolve()));
+		list.write(`POST /api/threads HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${g.origin}\r\nX-Sepia-Key: ${g.key}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n`);
+		await until(() => listed.includes("100 Continue"), "the server waits for the list's body");
+		const closed = g.close();
+		let stopping = false;
+		for (const deadline = Date.now() + 10_000; !stopping && Date.now() < deadline;) stopping = (await fetch(g.origin)).status === 503;
+		assert.ok(stopping, "the server says it stops");
+		socket.write(body);
+		list.write("{}");
+		await ended;
+		await listEnded;
+		assert.match(answer, /^HTTP\/1\.1 503 /m);
+		assert.match(listed, /^HTTP\/1\.1 503 /m);
+		await closed;
+		// The command never reached the child: its log holds the proof of the start and the ready mark alone.
+		assert.ok(!logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-trop tard")), "the late command runs nothing");
+		assert.equal(starts.count, 1);
+	});
 	it("starts nothing for a request whose body arrives once it stops, and answers it 503", async () => {
 		// The first child proves itself, then outlives the end of its input and SIGTERM: the server stops it by SIGKILL, which takes it 1.5 s.
 		const { starts, launch } = counted(`trap '' TERM; printf '%s\\n' '${PROOF}'; while :; do sleep 1; done`);

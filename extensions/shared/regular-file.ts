@@ -15,7 +15,8 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
 export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
-export type FileBytes = { bytes: Buffer } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
+/** `from`: where in the file the bytes start, for a read of its tail. */
+export type FileBytes = { bytes: Buffer; from?: number } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
 
 const NOT_REGULAR = { problem: "not a regular file", detail: "not a regular file" } as const;
 const HELD = { problem: "held", detail: "another process holds a write lease on this file" } as const;
@@ -35,6 +36,22 @@ export function withOneLeaseWait<T>(run: () => T): T {
 	leaseScopes++;
 	const saved = leaseWaitsLeft;
 	if (leaseScopes === 1) leaseWaitsLeft = 1;
+	try {
+		return run();
+	} finally {
+		leaseScopes--;
+		leaseWaitsLeft = saved;
+	}
+}
+/**
+ * No open of the reads inside `run` waits for another process's write lease: a leased file is
+ * said `held` at once. For the readers that decide nothing and can look again later (the GUI's
+ * listing of its sessions), which must never hold their process for `lease-break-time`.
+ */
+export function withNoLeaseWait<T>(run: () => T): T {
+	leaseScopes++;
+	const saved = leaseWaitsLeft;
+	leaseWaitsLeft = 0;
 	try {
 		return run();
 	} finally {
@@ -71,9 +88,10 @@ const unreadable = (error: unknown): FileBytes => ({ problem: "unreadable", deta
  * what the buffer has left), never past the first whole unit that holds `limit` bytes and one,
  * whatever size the kernel gives: more than `limit` bytes is a file
  * too large, or, with `cut`, its first `limit` bytes. `follow`: a link is followed to what it
- * leads to, or refused.
+ * leads to, or refused. `tail`: the file is looked at and opened the same way, and its last
+ * `limit` bytes are read, as far as its size reaches when it is opened (`lastBytes`).
  */
-export function readRegularBytes(file: string, limit: number, { follow = true, cut = false }: { follow?: boolean; cut?: boolean } = {}): FileBytes {
+export function readRegularBytes(file: string, limit: number, { follow = true, cut = false, tail = false }: { follow?: boolean; cut?: boolean; tail?: boolean } = {}): FileBytes {
 	let named: number | undefined;
 	let opened: number | undefined;
 	try {
@@ -97,6 +115,7 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		// Opened by its name, something else may stand there since the look: what was opened is what is judged, and read.
 		const stats = fstatSync(opened);
 		if (!stats.isFile()) return NOT_REGULAR;
+		if (tail) return lastBytes(opened, stats.size, limit);
 		// The size the kernel gives sizes the first read, and bounds nothing.
 		const most = limit + 1;
 		const room = inUnits(most);
@@ -122,6 +141,24 @@ export function readRegularBytes(file: string, limit: number, { follow = true, c
 		if (opened !== undefined) closeSync(opened);
 		if (named !== undefined) closeSync(named);
 	}
+}
+
+/**
+ * The last `limit` bytes of an opened regular file, as far as the size it had when it was opened
+ * reaches, and where they start in it: read in whole units from the start of a unit, never more
+ * than `limit` bytes and one unit, whatever the file grows to meanwhile.
+ */
+function lastBytes(opened: number, size: number, limit: number): FileBytes {
+	const from = Math.max(0, size - limit);
+	const start = from - (from % READ_UNIT);
+	const buffer = Buffer.allocUnsafe(inUnits(size - start));
+	let length = 0;
+	while (length < buffer.length) {
+		const read = readSync(opened, buffer, length, buffer.length - length, start + length);
+		if (read === 0) break;
+		length += read;
+	}
+	return { bytes: buffer.subarray(from - start, Math.max(from - start, Math.min(length, size - start))), from };
 }
 
 /**

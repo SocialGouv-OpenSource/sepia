@@ -1822,8 +1822,9 @@ onglet ou un autre, à l'adresse suivante que le serveur affiche. Les commandes,
 proposées et les appels d'outils s'affichent dans l'ordre du texte ; un enregistrement trop long
 pour un fil est sauté (le fil continue), et une commande sans réponse au bout de 60 s échoue sans
 arrêter le fil. Le serveur n'écoute que sur
-`127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne, sans MCP et sans
-fichier de session, dans le mode que donne ton `defaultMode`, comme une session du terminal.
+`127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne et sans MCP, dans le
+mode que donne ton `defaultMode`, comme une session du terminal ; sa session est enregistrée sur
+disque, dans un dossier du serveur (voir « Sessions enregistrées » plus bas).
 Le bouton « Mode », sous la zone de saisie, ouvre la question du mode : la page ne change jamais le
 mode autrement.
 La page affiche le texte de la réponse pendant sa rédaction et retrouve cet aperçu à la
@@ -1832,11 +1833,11 @@ ou incomplet, la page le signale. Certains fournisseurs envoient du texte initia
 transmet pas dans les fragments : il apparaît à la fin du bloc. Seule la réponse finale entre
 dans l’historique.
 Les questions en attente reviennent quand la page se reconnecte. Fermer l'onglet laisse les fils
-actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termine tous et perd leur
-historique. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
+actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termine tous ; leurs sessions
+restent enregistrées et se rouvrent ensuite. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
 caractères invisibles et de contrôle écrits en clair, comme dans les dialogues du terminal ; la
-sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette première
-version n'a ni reprise de session, ni panneau de fichiers, ni terminal, ni vue diff.
+sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette version n'a
+ni panneau de fichiers, ni terminal, ni vue diff.
 
 Le texte d'une réponse se lit comme du Markdown : titres, listes, citations, blocs de code,
 tableaux, emphase, code et liens. Le HTML reste du texte, une image (`![…](…)`) aussi : la page
@@ -1970,6 +1971,82 @@ et or doux en clair, anthracite chaud et ambre doux en sombre, gardent pour chaq
 contraste d'au moins 4,5:1 sur chacun de ses fonds, bouton survolé ou pressé et fil affiché compris,
 et pour le bord d'un champ de saisie 3:1 (le niveau AA des règles d'accessibilité WCAG). La réponse
 en cours d'écriture se distingue par une bordure en pointillés, sans être pâlie.
+
+### Sessions enregistrées
+
+Pi enregistre la session de chaque fil dans un dossier que le serveur choisit pour le projet :
+`<dossier d'agent>/sepia/gui-sessions/<empreinte du chemin réel du projet>` (le dossier d'agent est
+`~/.pi/agent`, ou celui que nomme `PI_CODING_AGENT_DIR`, lu comme pi le lit : `~` au début, une
+adresse `file://`). Le serveur le crée à son démarrage, chaque dossier du chemin qui manque sous le
+dossier d'agent en mode 0700 : les transcriptions ne sont lisibles que par toi. Il refuse de démarrer si l'un
+d'eux est un lien, un fichier ou appartient à un autre utilisateur. Il le donne à chaque fil
+(`--session-dir`, avec le fichier de sa session) : le réglage `sessionDir` du projet et la variable
+`PI_CODING_AGENT_SESSION_DIR` n'y changent rien, et le serveur ne lit aucun autre dossier. Les
+transcriptions y sont entières, images collées comprises : pi les enregistre telles qu'il les a
+reçues.
+
+Sous la liste des fils, « Sessions enregistrées » liste celles du projet, la plus récemment modifiée
+d'abord : 200 au plus, chacune par le nom qu'on lui a donné ou, à défaut, par son premier message, et
+la date de sa dernière modification ; une session qu'un fil de ce serveur tient encore le dit
+(« ouverte dans Fil N »). Le champ de recherche cherche dans ces titres, sans tenir compte de la
+casse, parmi les 500 fichiers les plus récents. La liste dit combien de fichiers elle n'a pas lus
+(plus anciens, ou au-delà de deux secondes de lecture), combien elle a écartés (un lien, un tube, un
+dossier, un nom qui n'est pas du texte, un fichier qui n'est pas une session, la session d'un autre
+dossier de projet), et combien d'entrées du dossier elle n'a pas examinées : elle en regarde 10 000
+au plus, dans l'ordre que donne le dossier, récentes ou non. Pour un titre, le serveur lit le début
+de chaque fichier (32 Kio) et, pour un nom donné plus tard, sa fin : 1 Mio par fichier tant que la
+liste a lu moins de 64 Mio de fins de fichiers, 8 Kio au-delà. Un nom donné entre les deux n'est pas
+vu : la liste dit combien de sessions longues ont un titre peut-être pas à jour. Le serveur n'attend
+jamais un fichier qu'un autre programme tient (un tel fichier est écarté). « Actualiser » relit la
+liste ; elle se relit aussi après un nouveau fil, un fil terminé, une session ouverte, renommée ou
+reprise d'un message.
+
+Un clic ouvre la session dans un fil à elle, ou sélectionne le fil qui la tient : une session ne
+s'ouvre que dans un fil vivant à la fois, deux pages qui l'ouvrent ensemble comprises, et deux
+interfaces du même projet aussi (`sepia self gui` lancé deux fois) : le fil d'un serveur tient le
+fichier pour les autres jusqu'à la fin de son processus pi, au moyen d'un nom que le noyau libère
+quand le serveur s'arrête, de quelque façon qu'il s'arrête ; une interface lancée dans un autre espace
+réseau (`unshare -n`, un conteneur) ne le voit pas. La page désigne la session par un identifiant que
+le serveur lui a donné, jamais par un chemin. Le serveur refuse une session enregistrée pour un autre
+dossier de projet (pi la ferait tourner dans ce dossier), un fichier qui n'est pas une session, une
+session de plus de 256 Mio (pi la lit entière), un fichier qu'un autre programme tient en ce moment
+(réessaie), et toute ouverture pendant qu'un fil repart d'un message. Il vérifie ensuite que pi tient
+bien la session demandée et que le fichier est toujours celui qu'il a regardé (le même fichier, dont
+l'en-tête donne la même session et ce projet : pi le relit par son nom), et arrête le fil sinon. Le
+processus pi de chaque fil sait en plus pour quel projet le serveur l'a lancé : une session qui
+tourne dans un autre dossier, parce que l'en-tête de son fichier a changé entre la vérification du
+serveur et la lecture de pi, ou au moment d'en repartir, n'exécute rien, et le fil le dit.
+
+Le fil repris affiche la fin de son histoire, lue par le serveur dans le fichier comme pi la lit : les
+200 derniers messages de la branche que pi reprend, dans les 8 derniers Mio du fichier, en disant
+combien de messages plus anciens il n'affiche pas. La dernière compaction de cette branche y est
+marquée là où pi la place, avec son résumé : au-dessus de ce point, le modèle ne voit plus les
+messages, seulement ce résumé. Le résumé d'une branche quittée de la conversation est montré aussi,
+car le modèle le lit. Un message trop imbriqué pour être transmis est signalé à sa place.
+
+Une session reprise est la conversation du modèle telle que pi la reconstruit à partir du fichier, et
+c'est ce que lit le juge du mode auto, comme le reste de la conversation : le résumé de la dernière
+compaction et les messages qu'elle garde, les messages qui la suivent, les résumés des branches
+quittées, et les messages qu'une extension ajoute sans les afficher (la page, comme le terminal de pi,
+ne les montre pas) ; un message dont une extension a remplacé le contenu, le modèle le lit remplacé,
+la page tel qu'il a été écrit. Un tour « de l'utilisateur » écrit dans ce fichier pèse comme un tour
+tapé : n'ouvre que des sessions dont tu connais l'origine.
+
+Sous la zone de saisie, la ligne d'état dit le nom de la session du fil. « Renommer… » lui en donne
+un (pi l'écrit dans le fichier). « Repartir d'un message… » liste les messages que tu as envoyés dans
+cette session, le plus récent d'abord : pi repart de celui que tu choisis dans ce même fil, avec une
+nouvelle session qui reprend la conversation jusqu'à ce message, dont le texte revient dans la zone
+de saisie ; la session d'avant reste enregistrée, et la page redessine le fil, suivi de ce que la
+nouvelle session a dit en démarrant. C'est refusé pendant une exécution ou un compactage (y compris
+celui que pi fait avant une exécution), quand une question attend, et tant que des agents lancés en
+arrière-plan par le fil peuvent encore travailler (pi les arrêterait) : demande-lui de les arrêter
+(`stop_agent`), ou de lister les agents (`list_agents`), qui dit lesquels ont fini, puis recommence.
+Un `stop_agent` qui échoue (refusé, coupé, interrompu, ou qui nomme un agent déjà arrêté) n'arrête rien
+aux yeux du serveur : un agent que le paquet arrête de lui-même (inactif depuis vingt minutes) compte
+jusqu'à ce que `list_agents` le dise arrêté. Quoi que pi réponde, le serveur lui demande ensuite quel
+fichier il tient : un départ que pi a fait sans le dire est suivi, et un départ dont la nouvelle
+session tournerait dans un autre dossier arrête le fil. La page ne revient pas sur les fichiers que le
+modèle a modifiés et n'archive aucune session.
 
 ### Avec le binaire autonome
 

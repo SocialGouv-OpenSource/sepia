@@ -7,15 +7,21 @@ import { toggleDetails } from "/fold.js";
 import { putText } from "/text.js";
 import { abortRun, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted, typed } from "/composer.js";
 import { askCompact, chooseLevel, chooseModel } from "/settings.js";
+import { forkFrom, refreshSessions, renameSession, searchSessions } from "/sessions.js";
 import { askMode, endThread, followAttention, newThread } from "/threads.js";
 import { chooseTheme, themeButtons } from "/theme.js";
 
 $("message").oninput = typed;
 $("message").onkeydown = onKey;
-$("new").onclick = action(newThread);
+// The list of saved sessions says which ones a live thread holds: it is drawn anew when one is made or ended.
+$("new").onclick = action(async () => { await newThread(); await refreshSessions(); });
 // The browser is asked whether the page may notify on this click alone, never as the page opens.
 $("notify").onclick = action(askPermission);
-$("end").onclick = action(endThread);
+$("end").onclick = action(async () => { await endThread(); await refreshSessions(); });
+$("rename").onclick = action(renameSession);
+$("fork").onclick = action(forkFrom);
+$("refresh").onclick = action(refreshSessions);
+$("search").oninput = searchSessions;
 $("permissions").onclick = action(askMode);
 $("model").onclick = action(chooseModel);
 $("level").onclick = action(chooseLevel);
@@ -36,6 +42,7 @@ function begin(code) {
 	void open(code).then(() => {
 		if (!first) return;
 		set($("new"), "disabled", false); followAttention();
+		set($("refresh"), "disabled", false); void refreshSessions().catch(error);
 		putText($("connection"), "Serveur local prêt · choisissez ou créez un fil.");
 	}).catch((cause) => { if (!hasKey()) putText($("connection"), NO_KEY); error(cause); });
 }

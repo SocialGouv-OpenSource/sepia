@@ -4,16 +4,20 @@
  * with: no rule, the default mode. Nothing may run in it instead.
  */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import permissions from "../extensions/permissions/index.ts";
+import { ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
-/** The permission extension loaded with a pi that keeps its handlers, in a project of its own. */
-function load(): {
+/**
+ * The permission extension loaded with a pi that keeps its handlers, in a project of its own;
+ * `environment` sets variables of the process, given the project, before it loads.
+ */
+function load(environment: (project: string) => Record<string, string> = () => ({})): {
 	handlers: Map<string, Handler>;
 	commands: Map<string, { handler(args: string, ctx: unknown): Promise<void> }>;
 	entries: { type: string; customType: string; data: unknown }[];
@@ -35,10 +39,11 @@ function load(): {
 			},
 		},
 	);
-	(permissions as (pi: unknown) => void)(pi);
-	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-startup-"));
+	const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-startup-")));
 	const project = path.join(root, "project");
 	mkdirSync(project);
+	Object.assign(process.env, environment(project));
+	(permissions as (pi: unknown) => void)(pi);
 	const shown: string[] = [];
 	const theme = new Proxy({}, { get: () => (...parts: string[]) => parts[parts.length - 1] });
 	const none = async () => undefined;
@@ -83,6 +88,31 @@ describe("a session whose permission checks could not be set up", () => {
 		await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx(true));
 		await (handlers.get("session_start") as Handler)({ reason: "reload" }, ctx(false));
 		assert.equal(await (handlers.get("tool_call") as Handler)(read, ctx(false)), undefined);
+	});
+});
+
+describe("a thread of the GUI", () => {
+	// The project a GUI server named is kept for the process: each test sets it, then lets it go.
+	const forget = () => { delete (globalThis as { [key: symbol]: unknown })[Symbol.for("sepia.guiProject")]; };
+
+	it("runs nothing in a session that works in another folder than the project its server started it for, and says why", async () => {
+		const elsewhere = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-startup-elsewhere-")));
+		try {
+			const { handlers, ctx, shown } = load(() => ({ [ENV_GUI_PROJECT]: elsewhere }));
+			await (handlers.get("session_start") as Handler)({ reason: "fork" }, ctx(false));
+			assert.ok(shown.some((text) => text.includes("n'a pas pu démarrer") && text.includes("not in the project the GUI server started it for")), JSON.stringify(shown));
+			const result = (await (handlers.get("tool_call") as Handler)(read, ctx(false))) as { block?: boolean } | undefined;
+			assert.equal(result?.block, true);
+		} finally { forget(); }
+	});
+
+	it("checks calls as usual in the project its server named, and leaves the name to none of the commands and agents it starts", async () => {
+		try {
+			const { handlers, ctx } = load((project) => ({ [ENV_GUI_PROJECT]: project }));
+			assert.equal(process.env[ENV_GUI_PROJECT], undefined);
+			await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx(false));
+			assert.equal(await (handlers.get("tool_call") as Handler)(read, ctx(false)), undefined);
+		} finally { forget(); }
 	});
 });
 

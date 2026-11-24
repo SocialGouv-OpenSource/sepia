@@ -11,7 +11,7 @@ import { $, make, onScreen, set } from "/dom.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
-import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, drawTodo, statusesOf, takeStatus } from "/transcript.js";
+import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, drawPreview, drawQueue, drawSkipped, drawSummary, drawTodo, statusesOf, takeStatus } from "/transcript.js";
 
 /** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
 const SLICE = 50;
@@ -161,6 +161,9 @@ function apply(record) {
 	if (record.type === "tool_execution_end") ended(record);
 	if (record.type === "record_skipped") drawSkipped(record);
 	if (record.type === "assistant_preview") drawPreview(record);
+	if (record.type === "session_history") drawHistory(record);
+	if (record.type === "history_summary") drawSummary(record);
+	if (record.type === "history_nested") drawNested();
 	if (record.type !== "extension_ui_request") return;
 	if (record.method === "notify") drawMessage({ role: "custom", content: record.message });
 	if (record.method === "setTitle") putText($("heading"), record.title);

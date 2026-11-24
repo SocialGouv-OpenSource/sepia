@@ -20,6 +20,28 @@ export const ENV_PROJECT_ROOT = "SEPIA_PROJECT_ROOT";
 /** How many agents sit between this one and the user. */
 export const ENV_DEPTH = "SEPIA_DEPTH";
 
+/**
+ * The real path of the project a GUI server started this pi for, which the server sets on the
+ * child of each of its threads alone. pi runs a session in the folder its file's header names,
+ * which it reads again at a fork: a session of that pi that works in another folder runs nothing.
+ */
+export const ENV_GUI_PROJECT = "SEPIA_GUI_PROJECT";
+
+/**
+ * The project ENV_GUI_PROJECT names, taken out of the environment the first time it is asked:
+ * the commands the agent runs and the agents it starts are no thread of the server, and inherit
+ * nothing of it. It is kept on globalThis, since a reload loads the permission extension anew.
+ */
+export function guiProject(): string | undefined {
+	const holder = globalThis as { [key: symbol]: { project: string | undefined } | undefined };
+	const key = Symbol.for("sepia.guiProject");
+	if (process.env[ENV_GUI_PROJECT] !== undefined) {
+		holder[key] = { project: process.env[ENV_GUI_PROJECT] || undefined };
+		delete process.env[ENV_GUI_PROJECT];
+	}
+	return holder[key]?.project;
+}
+
 /** The variables above that carry a caller's state, as opposed to the agent's own name. */
 export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH] as const;
 

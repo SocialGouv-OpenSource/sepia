@@ -41,6 +41,7 @@ thread's stream and what is done with each record, `attention.js` the mark of ea
 and the browser's notifications, `composer.js` the composer (its keys, the draft and the images of
 each thread, the sending), `mentions.js` the paths the composer offers after an `@`, `images.js` an
 image made from the user's file on a canvas,
+`sessions.js` the saved sessions of the project, their renaming and the fork of one,
 `transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
 card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
 composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
@@ -276,21 +277,21 @@ Sombre; it also sees the first frame of a reload drawn in the theme kept, and th
 across two servers on two ports.
 
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
-working directory. The child starts offline, without MCP and without a session file, in
-the permission mode a terminal session would start in: the one the user's configuration
+working directory. The child starts offline and without MCP, its session saved in the server's
+folder (below), in the permission mode a terminal session would start in: the one the user's configuration
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
 never looser than that configuration; the page changes it only through the mode question. A thread
 starts on the configured pi model and provider, which the row under the composer changes. This
-version has no session resume, file pane, terminal or diff view, and lists no file of the project
+version has no file pane, terminal or diff view, and lists no file of the project
 (`@` offers the paths a thread already showed). The server keeps at most 16 threads,
-those still proving themselves counted, streams a thread to at most 8 pages and the attention of
+those still proving themselves or their session counted, streams a thread to at most 8 pages and the attention of
 the threads to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the
 page a closed list of pi's records: `message_end`, `tool_execution_start`, `_update` and
 `_end`, `extension_ui_request`, `queue_update`, `agent_start`, `agent_settled`,
 `compaction_start` and `_end`, `auto_retry_start` and `_end`, beside its own (`snapshot`,
 `dialogs`, `assistant_preview` made of `message_start` and `message_update`, `session_state`,
-`child_exit`, `record_skipped`, `heartbeat`); `agent_end`, `turn_end`, `entry_appended` and any other type stay
+`session_history`, `child_exit`, `record_skipped`, `heartbeat`); `agent_end`, `turn_end`, `entry_appended` and any other type stay
 on the server. It retains the most recent 1000 conversation/UI records, bounded to 8 MB of
 JSON per thread, and holds a state of each thread beside them: the latest status and widget of
 each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
@@ -310,8 +311,8 @@ refused, and a message or a notification the page would have shown is replaced t
 notice. A command pi has not answered after 60 s fails and the thread goes on (pi answers a
 prompt once its preflight is over, which may compact the conversation first), a compaction after
 10 minutes; before its proof, a child that does not answer is stopped. Headers must arrive within 10 s and a whole
-request within 30 s. Restarting the server loses the
-threads. Closing a browser tab leaves them running; ending a thread or stopping the server
+request within 30 s. Restarting the server ends the
+threads; their sessions stay saved, and open again (below). Closing a browser tab leaves them running; ending a thread or stopping the server
 closes stdin, escalates to SIGTERM and SIGKILL if needed, and waits for the child's output to
 close, or, once the child has exited, for its output to stay idle 1 s, each chunk restarting the
 wait (a process the child left behind may hold it open). A question written once the thread's input
@@ -357,8 +358,10 @@ The forwarded list is `prompt` (its `message`, and its `streamingBehavior` and `
 has them), `abort`, `get_messages`, `get_commands`, `get_state`, `get_available_models`,
 `set_model` (its `provider` and `modelId`, each a text of 1 to 256 characters, `MAX_MODEL_NAME`),
 `get_available_thinking_levels`, `set_thinking_level` (its `level`, one of pi's seven:
-`THINKING_LEVELS`), `get_session_stats` and `compact` (its `customInstructions` when it has them, a
-text that says something, 2000 characters at most); `steer`, `follow_up`, `clear_queue`,
+`THINKING_LEVELS`), `get_session_stats`, `compact` (its `customInstructions` when it has them, a
+text that says something, 2000 characters at most), `set_session_name` (its `name`, a text that
+says something, 256 characters at most, `MAX_SESSION_NAME`, no command read in it),
+`get_fork_messages` and `fork` (its `entryId`, a text of 1 to 256 characters, `MAX_ENTRY_ID`); `steer`, `follow_up`, `clear_queue`,
 `cycle_model`, `cycle_thinking_level` and the others are not among them. The comments in
 `protocol.ts` tie each to pi's `RpcCommand` types. The instructions of a compaction are text for the
 summary, which pi appends to the prompt that asks the model for it (`Additional focus: …`,
@@ -368,7 +371,10 @@ compaction reaches a page as `answerOf` of `protocol.ts` gives it, field by fiel
 provider, id, name and whether it reasons, never its address or its headers, which may carry a key
 (1000 models at most, `MAX_MODELS`, the others counted); pi's state without its session file; the
 stats of the session as tokens, cost and context usage alone; a compaction as the tokens before and
-after it, not its summary. Extra fields, RPC
+after it, not its summary; the messages a fork may start from as their entry ids and texts, the last
+200 (`MAX_FORK_MESSAGES`) each cut at 512 characters (`FORK_PREVIEW`), the others counted; a fork as
+its text, 128 000 characters at most (`MAX_FORK_TEXT`), and whether it was cancelled. pi's state
+gives its session's name (256 characters at most), never its file nor its id. Extra fields, RPC
 `bash`, unknown commands and all slash commands except this package's exact `/permissions`
 picker are refused, in every command that carries a message, one sent during a run or with
 images included (pi runs an extension's command during a run too).
@@ -378,6 +384,118 @@ pending question, its method and one of its offered choices. Duplicate/stale ans
 Timeouts cancel questions; a disconnect does not. Reconnecting gets every pending question.
 Notifications, statuses, widgets, titles and editor text are relayed without an answer; the
 latest status and widget of each key are also held in the thread's state.
+
+Saved sessions (`sessions.ts`, `sessions.js`). pi saves each thread's session in a folder the
+server chooses: `<agent directory>/sepia/gui-sessions/<first 32 hex digits of the sha256 of the
+project's real path>`, the agent directory being the one pi reads in the child's environment
+(`PI_CODING_AGENT_DIR` as pi's `normalizePath` reads it: a leading `~` the home, a `file://` URL the
+path it names; or `~/.pi/agent`). The server makes that folder at its start (`makeSessionFolder`):
+the agent directory and each folder below it that is not there, with mode 0700, so that the
+transcripts, pasted images included, are the user's alone; it refuses to start when one of them is a
+link, no folder, or another user's. Every child is given
+`--session-dir` with that folder, which pi puts before `PI_CODING_AGENT_SESSION_DIR` and the
+project's `sessionDir` setting, and `--session` with the file it holds: for a new thread a new file
+of the folder the server names in pi's own shape (the time, then a random UUID), which pi creates,
+refusing one that stands there, at the thread's first message; for a resumed one the file opened.
+So the server knows from a thread's start which file it holds (`ThreadChild.file`), and a fork,
+which pi writes in `--session-dir`, lands in the folder too. No `--no-session` and no
+`--session-id` (which makes pi open the header of every file of the folder, a pipe included). Each
+child is also told the project's real path (`SEPIA_GUI_PROJECT`, `ENV_GUI_PROJECT` of
+`extensions/shared/env.ts`): the permission extension takes it out of the environment as it loads
+(the commands and agents of the thread do not inherit it), and a session that works in another folder
+than that one does not start its checks, so nothing runs in it and the thread is told why. pi runs a
+session in the folder its file's header names, which it reads when it resumes the file and again
+when it forks it: whatever rewrites that header between the server's look and pi's read, the
+session runs nothing.
+
+The server reads that folder alone, never with pi's library: the folder looked at with `lstat` (a
+link or a file in its place refuses the listing, 500), the entries listed by the bytes of their names
+(`shared/folder-entries.ts`), regular files only (`lstat`, no link followed), names that are text
+and end in `.jsonl`, the first 10 000 entries the folder gives looked at (`MAX_ENTRIES`), in no
+order of time, the others counted as not looked at (`unlooked`), each read through the one reader
+(`readRegularBytes` of `shared/regular-file.ts`, links not followed, its tail with `tail`) inside
+`withNoLeaseWait`, so that a file another process holds under a lease is said held at once, never
+waited for. `POST /api/sessions` (`{ query? }`, 200 characters at most, `MAX_QUERY`) lists the
+files by their `lstat` time, the most recent first, files changed at the same time by their names:
+of each it reads its first 32 KiB (`HEAD_BYTES`: the header, the first message of the user's, a
+name) and, when the file is longer, its end for the name given last, read backwards: 1 MiB of it
+(`NAME_BYTES`) while the listing has read less than 64 MiB of ends (`NAME_BUDGET`), 8 KiB
+(`TAIL_BYTES`) past that. A file whose end read holds no name and does not reach its head may hold
+one in between: it is counted (`unsure`). Entries are read as pi reads them (a blank or malformed
+line passed over, the first parsed line the header). A file is a session of the project when its
+header is of type `session`, with an id of 1 to 256 characters, and its `cwd` is the project's real
+path exactly, as pi writes it; any other entry is counted as ignored. It reads 200 files
+(`MAX_LISTED`), or for a search 500 (`MAX_SEARCHED`) and keeps those whose title holds the search
+whatever its case, 200 sessions at most, and stops after 2 s (`LISTING_MS`), yielding to the server
+every 16 files and giving up once the server stops; the files not read are counted (`unread`). A
+listing is `{ sessions, unread, ignored, unlooked, unsure }`, a session `{ handle, title, named,
+modified, created, thread? }`: its title is the name it was last given (`session_info`, a cleared
+one none) or its first message of the user's, on one line, 200 characters at most (`MAX_TITLE`), and
+`thread` the live thread of this server that holds it. A handle is an HMAC-SHA256 of the file's name
+under a secret the server draws at its start, kept with the name it stands for once a listing gave
+it (the last 10 000, `MAX_HANDLES`): no path and no id reach a page, and a handle another server
+made, or one of no file, opens nothing (404).
+
+`POST /api/open` (`{ handle }`) finds the file its handle names, looked at again with `lstat`, and
+refuses (409) while a live thread holds it, starting ones included, so that two pages that open it at
+once get one thread, while any thread of the server forks (pi writes a fork's file before it
+answers), and while another program holds the file under a lease; refuses a file gone (404), past
+256 MiB (`MAX_SESSION_BYTES`, 413: pi reads a session whole), one whose first parsed line is no
+header (422), and one whose header names another folder than the project's (409: pi would run the
+session there). A session file a thread holds is held for the other servers of the user's too
+(`holdSession`): a socket of Linux's abstract namespace named after the file, taken before the child
+starts and let go when the child ends, which the kernel lets go with the server's process however it
+ends; another server's open of it is refused (409, `HELD_BY_ANOTHER_SERVER`). Node takes no lock on a
+file, and a lock file of its own would outlive a server that was killed. A server in another network
+namespace does not see it. A thread counts against the 16 from its making until it is accepted or
+refused, and the server stops the children of the ones not yet accepted when it stops. The thread
+starts with the file, and once its child is proven asks pi for its state (`get_state`, on the server's
+side alone): a child that says another session id than the header's, or another file, or does not
+say, is refused (502); so is one whose file is no longer the one the server looked at (another device
+or inode, or a header that no longer gives the same id and the project: `stillOpened`). A refused
+thread's child is stopped, whatever refused it. The thread starts with the history the server reads
+from the file's last 8 MiB (`HISTORY_BYTES`), never `get_messages`, which answers in one record and
+is the model's context after a compaction: the branch pi resumes, read as pi reads it
+(`_buildIndex`, `buildSessionPath`: every line JSON makes something of but a falsy one, the header
+passed over, each entry by its id whatever its type or its id's, the last entry the leaf, none when
+its id is null, each parent followed while it is given), with a file that loops cut where it loops;
+of it the messages (`user`, `assistant`, `toolResult`, never the system prompt pi keeps with them),
+the custom messages pi displays, and the summaries of abandoned branches, which the model reads
+(`history_summary`, kind `branch`); the last compaction of the branch drawn where pi draws its line,
+in front of the first entry it keeps, or of what was read when that entry was not, with its summary
+(`history_summary`, kind `compaction`, 16 384 characters at most, `MAX_SUMMARY`, the rest counted),
+which stays first when older messages are left out; the last 200 of them (`MAX_HISTORY`), their
+images said by their size, as pi's own `message_end` records after a `session_history` record of the
+server's (`{ shown, hidden, earlier }`: the messages read and not shown, and whether the branch goes
+on before what was read, a loop of a forged file included); an entry nested past 256 levels
+(`MAX_NESTING`), which JSON.stringify could not write, is a `history_nested` record in its place.
+They are kept and sent as pi's records are. What the page does not show of what the model reads: the
+custom messages an extension adds without displaying them, and what an extension's context edit
+replaced a message's content with.
+
+`set_session_name` names the session (the server then asks pi for its state, which gives the name to
+the row under the composer). A fork (`get_fork_messages`, then `fork` with one of their entry ids)
+makes pi replace the session in the same child by a new file of `--session-dir` that holds the
+conversation up to that message, and gives back its text, which the page puts in the composer. The
+thread refuses it during a run, while a question waits, during a compaction (`FORK_DURING_A_RUN`,
+`FORK_DURING_A_QUESTION`, `FORK_DURING_A_COMPACTION`), and while an agent it left in the background
+may be at work, naming them (pi stops the session's agents); it then asks pi's state and refuses once
+more when pi says it streams or compacts (a prompt's preflight compacts before its run starts), and a
+second fork of the thread while one goes. The thread's state holds the agents an `agent` call's
+updates or result say run in the background, or a `list_agents` result says run or wait (64 at
+most, `MAX_BACKGROUND`, then that more may be), until a `stop_agent` call that names one ends
+without an error, a `list_agents` result says it stopped or failed, the fork or the child's end; a
+`stop_agent` call that ends in an error stops nothing seen, so an agent the package stops by itself
+(idle for 20 minutes) counts until `list_agents` says so. A fork has 3 minutes (`LONGER_LIMITS`):
+pi ends the session, then starts the new one. Whatever pi answered, error and late answer included,
+the server then asks pi which file it holds (`followFork`): a child that does not say is stopped
+(502); the same file, nothing changed; a file outside the folder, or a new file or a file before
+whose header names another folder than the project, stops the thread (502); a new file another server
+holds too. Otherwise the thread holds it from now on, for the other servers too, the file before is let
+go and stays saved and listed, the thread's records become the new file's history followed by what
+the new session said as it started (the records kept since the fork was sent, 64 at most), its
+running calls, its preview, its queue and its agents go, and each of its pages is sent a snapshot, no
+record of that history before it. Not reachable from the page: rewinding files, archiving a session.
 
 The GUI is a consent channel: authenticated clients can submit prompts and answer permission
 questions, including mode selection. Possession of access does not establish that a human
@@ -404,6 +522,17 @@ task check:standalone
 task typecheck
 task test
 ```
+
+`test/gui-sessions.test.ts` holds the folder of sessions and its modes, its listing on forged files
+(a link, a FIFO, a folder, a name that is no text and its homonym, another project's, 2 GB with a
+name just past its head), its bounds at several counts (files, entries, time, the ends read for a
+name), a lease on a listed, an opened and a resumed file, the handles, the history against pi's own
+`SessionManager` on generated files, its compactions, summaries and nesting, and threads whose
+scripted children resume, hold, swap and fork a session, two servers on one project, the thread
+limit and a stop during a resumed thread's check; `test/startup.test.ts` the permission extension
+told a GUI project; `test/e2e/gui.e2e.ts` resumes a session after a restart of the server, forks one
+with real pi, stops one whose header was rewritten for another folder before its fork, runs nothing
+in a pi told another project, and gives the judge of auto mode a user's turn a saved session holds.
 
 `test/gui-page.test.ts` loads the page's modules in node as a browser loads them
 (`test/fixtures/gui-page.ts`: `/x.js` is `gui/page/x.js`, each page a graph of modules of its own,

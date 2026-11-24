@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AGENT_NAME, AGENT_TEXT, MAX_AGENT_ROWS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
-import { CUT, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, ThreadState } from "../gui/thread-state.ts";
+import { CUT, MAX_BACKGROUND, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, MORE_AGENTS, ThreadState } from "../gui/thread-state.ts";
 
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
@@ -189,7 +189,7 @@ describe("the state the GUI holds of a thread", () => {
 		state.takeSession({ model, thinkingLevel: "medium", isStreaming: false, sessionFile: "/x" }, { tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 }, cost: 0.5, contextUsage: { tokens: 100, contextWindow: 1000, percent: 10 }, sessionFile: "/x" });
 		const first = session();
 		assert.deepEqual(first, {
-			state: { model: { provider: "fake", id: "main", name: "Main", reasoning: false }, thinkingLevel: "medium", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null },
+			state: { model: { provider: "fake", id: "main", name: "Main", reasoning: false }, thinkingLevel: "medium", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null, sessionName: null },
 			stats: { tokens: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, total: 3 }, cost: 0.5, contextUsage: { tokens: 100, contextWindow: 1000, percent: 10 } },
 		});
 		assert.doesNotMatch(JSON.stringify(state.snapshot()), /SECRET|gateway|sessionFile/);
@@ -218,5 +218,38 @@ describe("the state the GUI holds of a thread", () => {
 		assert.equal(kept.calls[0].agents?.rows.length, 1);
 		const gone = taken(agentUpdate("a", [run(0)]), ...["b", "c", "d", "e"].map((id) => update(id, id)));
 		assert.deepEqual([gone.calls[0].id, gone.calls[0].agents, gone.calls[0].tail], ["a", undefined, undefined]);
+	});
+	it("names the agents an agent call left at work in the background until a stop_agent call that names each ends without an error, the list of the agents says it ended, a fork or the child's end, and never fewer past MAX_BACKGROUND", () => {
+		const ended = (id: string, runs: unknown[], toolName = "agent") => ({ type: "tool_execution_end", toolCallId: id, toolName, isError: false, result: { content: [{ type: "text", text: "x" }], details: { runs } } });
+		const run = (name: unknown, fields: Record<string, unknown> = {}) => ({ name, agent: "explore", status: "running", background: true, ...fields });
+		const stop = (id: string, name: unknown, isError = false) => [{ type: "tool_execution_start", toolCallId: id, toolName: "stop_agent", args: { name } }, { type: "tool_execution_end", toolCallId: id, toolName: "stop_agent", isError, result: { content: [{ type: "text", text: "stopped" }], details: isError ? undefined : { name } } }];
+		const working = (...records: Record<string, unknown>[]) => { const state = new ThreadState(); for (const record of records) state.take(record); return state.agentsAtWork(); };
+		// An agent left running in the background is at work; one in the foreground, or that ended, or another tool's, is not.
+		assert.deepEqual(working(ended("a", [run("scout"), run("fore", { background: false }), run("done", { status: "completed" }), run("dead", { status: "failed" })])), ["scout"]);
+		assert.deepEqual(working(ended("a", [run("scout")], "bash")), []);
+		// A stop_agent call that names it and ends without an error ends it; one that ends in an error (refused, cut, interrupted, or naming none that runs) stops nothing seen.
+		assert.deepEqual(working(ended("a", [run("scout"), run("other")]), ...stop("s", "scout")), ["other"]);
+		assert.deepEqual(working(ended("a", [run("scout")]), ...stop("s", "scout", true)), ["scout"]);
+		// The list of the agents says which ended, which run and which wait: the session's own lead is none of them.
+		const listed = (members: unknown[], isError = false) => ({ type: "tool_execution_end", toolCallId: "l", toolName: "list_agents", isError, result: { content: [], details: { members } } });
+		const member = (name: string, status: string, agent = "explore") => ({ name, agent, status, task: "", startedAt: 1, updatedAt: 1 });
+		assert.deepEqual(working(ended("a", [run("scout"), run("other"), run("idle")]), listed([member("lead", "running", "lead"), member("scout", "stopped"), member("other", "failed"), member("idle", "idle"), member("late", "running")])), ["idle", "late"]);
+		assert.deepEqual(working(ended("a", [run("scout")]), listed([member("scout", "stopped")], true)), ["scout"]);
+		// An agent the call's update says it started is seen though the call ends in an error with no details.
+		assert.deepEqual(working({ type: "tool_execution_update", toolCallId: "a", toolName: "agent", partialResult: { content: [], details: { runs: [run("early")] } } }, { type: "tool_execution_end", toolCallId: "a", toolName: "agent", isError: true, result: { content: [{ type: "text", text: "boom" }] } }), ["early"]);
+		// A report of the agent's is no end of it: a background agent waits for its next message.
+		assert.deepEqual(working(ended("a", [run("scout")]), { type: "message_end", message: { role: "custom", customType: "sepia-agent-result", content: "x", details: { name: "scout", status: "failed" } } }), ["scout"]);
+		// The child's end and a fork end them all.
+		assert.deepEqual(working(ended("a", [run("scout")]), { type: "child_exit", code: 0, signal: null }), []);
+		const state = new ThreadState();
+		state.take(ended("a", [run("scout")]));
+		state.forked();
+		assert.deepEqual(state.agentsAtWork(), []);
+		// Past MAX_BACKGROUND names, and for a name that is none the state holds, it says that more may be at work, never that there are fewer.
+		for (const count of [1, MAX_BACKGROUND, MAX_BACKGROUND + 1, 3 * MAX_BACKGROUND]) {
+			const names = working(ended("a", Array.from({ length: count }, (_, index) => run(`agent-${index}`))));
+			assert.deepEqual([names.length, names.at(-1)], count > MAX_BACKGROUND ? [MAX_BACKGROUND + 1, MORE_AGENTS] : [count, `agent-${count - 1}`], String(count));
+		}
+		assert.deepEqual(working(ended("a", [run(7), run("n".repeat(MAX_NAME + 1))])), [MORE_AGENTS]);
 	});
 });

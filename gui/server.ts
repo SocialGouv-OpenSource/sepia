@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
 import { readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
@@ -12,12 +13,17 @@ import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions } from "./launch.ts";
+import { historyOf, holdSession, makeSessionFolder, MAX_QUERY, type Opened, SessionFolder, sessionFolderOf } from "./sessions.ts";
 import { untilShutdown } from "./shutdown.ts";
 import { ThreadState } from "./thread-state.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
 const STOPPING = "Le serveur s’arrête.";
+/** Why a session is not opened while a thread forks: pi writes the fork's file before the server knows it. */
+export const OPEN_DURING_A_FORK = "Un fil repart d’un message en ce moment : rouvrez la session dans un instant.";
+/** Why a session is not opened while another server of the user's holds it. */
+export const HELD_BY_ANOTHER_SERVER = "Une autre interface (un autre « sepia self gui » de ce projet) tient cette session dans un de ses fils : une session ne s’ouvre que dans un fil à la fois.";
 /**
  * The files the page is made of, by the path the page asks for them at; `strip` is a TypeScript
  * module served as JavaScript. The page's modules import each other by these paths (`/dom.js`),
@@ -39,6 +45,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/markdown.js", { file: new URL("./page/markdown.js", import.meta.url), type: SCRIPT }],
 	["/mentions.js", { file: new URL("./page/mentions.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
+	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
@@ -57,7 +64,14 @@ export const checkoutLaunch: Launch = (args) => ({ program: process.execPath, ar
 interface Thread {
 	id: string;
 	name: string;
+	/** The thread's child, once the thread holds its session file. */
 	child: ThreadChild;
+	/** The session file the thread was made for, until its child says its own. */
+	file: string;
+	/** The session file held for the other servers of the user's (holdSession), until the child ends. */
+	lock: { release(): void };
+	/** The records a fork under way kept, which the history of the fork's file is followed by: what the new session said at its start. */
+	forkKept?: RecordData[];
 	/** The records kept for a snapshot, each with its bytes of JSON. */
 	events: { record: RecordData; bytes: number }[];
 	bytes: number;
@@ -110,8 +124,11 @@ async function body(request: IncomingMessage, limit: number): Promise<{ data: un
 	try { return { data: JSON.parse(text), length: text.length }; } catch { throw new GuiError(400, "JSON invalide."); }
 }
 
-/** The records a snapshot keeps: what the page shows of a conversation once it is over. */
-const KEPT = new Set(["message_end", "extension_ui_request"]);
+/**
+ * The records a snapshot keeps: what the page shows of a conversation once it is over, and what
+ * the server says of the history it read from a resumed session's file.
+ */
+const KEPT = new Set(["message_end", "extension_ui_request", "session_history", "history_summary", "history_nested"]);
 /** The UI requests whose latest value per key the thread state holds: they are kept no other way. */
 const HELD = new Set(["setStatus", "setWidget"]);
 /**
@@ -123,7 +140,7 @@ const HELD = new Set(["setStatus", "setWidget"]);
 const FORWARDED = new Set([
 	"message_end", "tool_execution_start", "tool_execution_update", "tool_execution_end", "extension_ui_request", "queue_update",
 	"agent_start", "agent_settled", "compaction_start", "compaction_end", "auto_retry_start", "auto_retry_end",
-	"child_exit", "record_skipped", "dialogs",
+	"child_exit", "record_skipped", "dialogs", "session_history", "history_summary", "history_nested",
 ]);
 /**
  * The bytes of JSON a snapshot holds at most. It is written at once, and a page that leaves
@@ -132,6 +149,8 @@ const FORWARDED = new Set([
  * filled with the kept records, the most recent first.
  */
 export const SNAPSHOT_LIMIT = 12_000_000;
+/** The records a fork under way keeps at most, to follow the fork's history with. */
+const MAX_FORK_KEPT = 64;
 /** The pages a thread streams to at most, and the pages that follow the attention of the threads at most. */
 export const MAX_PAGES = 8;
 
@@ -141,6 +160,15 @@ function secret(): string { return randomBytes(32).toString("base64url"); }
 function json(response: ServerResponse, status: number, value: unknown): void {
 	response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
 	response.end(JSON.stringify(value));
+}
+
+/**
+ * The history a resumed thread starts with, read from its session file by the server (historyOf):
+ * what the server says of it, then its messages as pi's own records.
+ */
+function historyRecords(file: string): RecordData[] {
+	const { records, hidden, earlier } = historyOf(file);
+	return [{ type: "session_history", shown: records.length, hidden, earlier }, ...records];
 }
 
 /** A thread as a page that joins it is sent it first. */
@@ -205,7 +233,6 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const key = secret();
 	let code = secret();
 	const threads = new Map<string, Thread>();
-	const starting = new Set<ThreadChild>();
 	/** The pages that follow the attention of every thread, each on one stream. */
 	const attention = new Set<ServerResponse>();
 	/**
@@ -224,6 +251,82 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env), PI_OFFLINE: "1" };
 	// A GUI launched inside an agent's shell is a new lead, not a member of its team.
 	for (const name of Object.keys(env)) if (options.env === undefined && name.startsWith("SEPIA_")) delete env[name];
+	// The folder of the project's sessions is the server's: it makes it, every child is handed it, and the server reads no other.
+	const located = sessionFolderOf(cwd, env);
+	makeSessionFolder(located.agent, located.folder);
+	const sessions = new SessionFolder(located.folder, located.project, randomBytes(32));
+	// Each child is told the project it works in: a session of it that runs elsewhere runs nothing (the permission extension).
+	env[ENV_GUI_PROJECT] = located.project;
+	/** The threads made and not yet accepted or refused, which hold their session file already. */
+	const pending = new Set<Thread>();
+	/** The threads whose child was sent a fork, until the server knows the file pi then holds. */
+	const forking = new Set<Thread>();
+	/** The session file a thread holds: the one it was made for, then the one its child says, none once its child ended. */
+	const fileOf = (thread: Thread): string | undefined => (thread.child === undefined ? thread.file : thread.child.exited ? undefined : thread.child.file);
+	/** The live thread that holds a session file, accepted or not: a file is open in one live thread at a time. */
+	const holder = (file: string): { id: string; name: string } | undefined => {
+		for (const thread of [...pending, ...threads.values()]) if (fileOf(thread) === file) return { id: thread.id, name: thread.name };
+		return undefined;
+	};
+	/**
+	 * Whether a resumed thread's child holds the session the server opened, as pi says it: the
+	 * file, with the id its header gave; and whether that file is still the one the server looked
+	 * at, of the project (pi read it by its name meanwhile, and runs the session in the folder its
+	 * header names). Otherwise the thread is refused, which stops its child. The thread is then
+	 * given its file's history.
+	 */
+	const heldSession = async (thread: Thread, opened: Opened): Promise<void> => {
+		const held = await thread.child.sessionOf().catch(() => undefined);
+		if (held === undefined || held.id !== opened.id || held.file !== opened.file || !sessions.stillOpened(opened)) throw new GuiError(502, "Pi ne tient pas la session demandée : le fil est arrêté.");
+		thread.child.replay(historyRecords(opened.file));
+	};
+	/**
+	 * After a fork the server sent, whatever pi answered: pi may have replaced the session, in the
+	 * same child, by a new file of the server's folder that holds the conversation up to the
+	 * message forked from, and it may answer that late, or not at all. The server asks which file
+	 * pi holds. A child that does not say is stopped: no file would be known to be its own. The
+	 * same file: nothing changed. Another one: pi read the session's header again to fork it, and
+	 * runs the new session in the folder that header named, which it writes in the new file; a file
+	 * outside the server's folder, or either header naming another folder than the project, stops
+	 * the thread. Otherwise the thread holds the new file from now on, for the other servers too;
+	 * the one before stays saved; its records are the new file's history, then what the new
+	 * session said as it started, and its pages draw it anew from a snapshot.
+	 */
+	const followFork = async (thread: Thread): Promise<void> => {
+		const held = await thread.child.sessionOf().catch(() => undefined);
+		if (held === undefined) {
+			await thread.child.stop();
+			throw new GuiError(502, "Pi n’a pas dit quelle session il tient après avoir repris d’un message : le fil est arrêté.");
+		}
+		const before = thread.child.file;
+		if (held.file === before) return;
+		if (held.file === undefined || !sessions.holds(held.file) || !sessions.ofTheProject(held.file) || (before !== undefined && !sessions.ofTheProject(before))) {
+			await thread.child.stop();
+			throw new GuiError(502, "Pi ne tient pas une session de ce projet dans le dossier du serveur après avoir repris d’un message : le fil est arrêté.");
+		}
+		const lock = await holdSession(held.file);
+		if (lock === undefined) {
+			await thread.child.stop();
+			throw new GuiError(502, `${HELD_BY_ANOTHER_SERVER} Le fil est arrêté.`);
+		}
+		thread.lock?.release();
+		thread.lock = lock;
+		thread.child.file = held.file;
+		const said = thread.forkKept ?? [];
+		thread.forkKept = undefined;
+		thread.events = [];
+		thread.bytes = 0;
+		thread.truncated = false;
+		clearPreview(thread);
+		thread.state.forked();
+		// The history reaches the pages in the snapshot that follows, not one record at a time before it.
+		const pages = [...thread.clients];
+		thread.clients.clear();
+		try { thread.child.replay([...historyRecords(held.file), ...said]); } finally { for (const page of pages) thread.clients.add(page); }
+		for (const client of thread.clients) stream(client, snapshotOf(thread));
+		noticed(thread);
+		refresh(thread);
+	};
 	let origin = "";
 	let ending = false;
 	let count = 0;
@@ -274,12 +377,34 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/threads") {
 				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: thread.name, exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;
 			}
-			if (route === "/api/new") {
-				if (threads.size + starting.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
-				const thread = { id: randomUUID(), name: `Fil ${++count}`, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false } as unknown as Thread;
+			if (route === "/api/sessions") {
+				const query = data.query ?? "";
+				if (Object.keys(data).some((name) => name !== "query") || typeof query !== "string" || query.length > MAX_QUERY) throw new GuiError(400, "Recherche invalide.");
+				const listing = await sessions.list(query.trim(), holder, () => ending);
+				if (listing === undefined) throw new GuiError(503, STOPPING);
+				json(response, 200, listing); return;
+			}
+			if (route === "/api/new" || route === "/api/open") {
+				// A thread counts from its making until it is accepted or refused, its session's check included.
+				if (threads.size + pending.size >= 16) throw new GuiError(429, "Terminez un fil avant d’en créer un autre (limite : 16).");
+				if (route === "/api/open" && forking.size > 0) throw new GuiError(409, OPEN_DURING_A_FORK);
+				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
+				// thread's session is a new file of the server's folder, which the thread holds from the start.
+				const opened = route === "/api/open" ? sessions.toOpen(data.handle, holder) : undefined;
+				const file = opened?.file ?? sessions.newFile();
+				const thread = { id: randomUUID(), name: `Fil ${++count}`, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false } as unknown as Thread;
+				pending.add(thread);
+				// The file is the thread's for the other servers of the user's too, before a child may write it.
+				thread.lock = await holdSession(file).then((lock) => {
+					if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
+					if (ending) { lock.release(); throw new GuiError(503, STOPPING); }
+					return lock;
+				}).catch((error: unknown) => { pending.delete(thread); throw error; });
 				// A child's error output is the server's own: its console, under the name of the thread.
-				thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, running: () => thread.state.runs(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+				try { thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd, env, requestMs: options.requestMs, session: sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
+					// A child that ended writes its session no more: another thread, of this server or another, may open it.
+					if (record.type === "child_exit") thread.lock?.release();
 					// A run that ends while no page shows the thread is one nobody has seen end.
 					if (record.type === "agent_settled" && thread.clients.size === 0) thread.unseen = true;
 					noticed(thread);
@@ -312,13 +437,22 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					if (passedOver || (KEPT.has(String(record.type)) && !HELD.has(String(record.method)))) {
 						const bytes = Buffer.byteLength(JSON.stringify(record));
 						thread.events.push({ record, bytes }); thread.bytes += bytes;
+						if (thread.forkKept !== undefined && thread.forkKept.length < MAX_FORK_KEPT) thread.forkKept.push(record);
 						while (thread.bytes > 8_000_000 || thread.events.length > 1000) { thread.bytes -= thread.events.shift()!.bytes; thread.truncated = true; }
 					}
 					for (const client of thread.clients) stream(client, record);
-				} });
-				starting.add(thread.child);
-				try { await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT); } finally { starting.delete(thread.child); }
-				if (ending) { await thread.child.stop(); throw new GuiError(503, STOPPING); }
+				} }); } catch (error) { pending.delete(thread); thread.lock.release(); throw error; }
+				try {
+					await thread.child.trust(options.packageRoot ?? PACKAGE_ROOT);
+					// A server that stopped meanwhile stopped the child: what asks it its session fails, and is answered as the stop.
+					if (opened !== undefined) await heldSession(thread, opened);
+					if (ending) throw new GuiError(503, STOPPING);
+				} catch (error) {
+					// Whatever refuses the thread ends its child, which writes its session no more, and lets the file go.
+					await thread.child.stop();
+					thread.lock.release();
+					throw error;
+				} finally { pending.delete(thread); }
 				threads.set(thread.id, thread);
 				noticed(thread);
 				json(response, 201, { id: thread.id, name: thread.name, permissionCommand: thread.child.permissionCommand }); return;
@@ -350,10 +484,19 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				return;
 			}
 			if (route === "/api/command") {
-				const answer = await thread.child.command(data.command);
-				// pi says no change of its model or of its thinking level over RPC: the state asks again.
-				if (object(data.command) && (data.command.type === "set_model" || data.command.type === "set_thinking_level")) refresh(thread);
-				json(response, 200, { data: answer }); return;
+				const fork = object(data.command) && data.command.type === "fork";
+				if (fork && forking.has(thread)) throw new GuiError(409, "Ce fil repart déjà d’un message : attendez la fin de ce départ.");
+				if (fork) { forking.add(thread); thread.forkKept = []; }
+				try {
+					const sent = thread.child.forksSent;
+					let answer: unknown;
+					try { answer = await thread.child.command(data.command); } finally { if (thread.child.forksSent !== sent) await followFork(thread); }
+					// pi says no change of its model or of its thinking level over RPC: the state asks again.
+					if (object(data.command) && (data.command.type === "set_model" || data.command.type === "set_thinking_level")) refresh(thread);
+					// pi says no change of the session's name either.
+					if (object(data.command) && data.command.type === "set_session_name") refresh(thread);
+					json(response, 200, { data: answer }); return;
+				} finally { if (fork) { forking.delete(thread); thread.forkKept = undefined; } }
 			}
 			if (route === "/api/answer") { thread.child.dialogs.answer(data.response); json(response, 200, {}); return; }
 			if (route === "/api/end") {
@@ -386,7 +529,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (closing) return closing;
 			ending = true;
 			closing = (async () => {
-				await Promise.all([...threads.values()].map((thread) => thread.child.stop()).concat([...starting].map((child) => child.stop())));
+				// The threads not yet accepted are stopped too: one may wait on pi's word on its session.
+				await Promise.all([...threads.values(), ...pending].map((thread) => thread.child?.stop()));
 				// Each request that acts on a thread answers before the connections are cut: once the
 				// children are stopped, nothing it waits for is left.
 				if (acting.size > 0) await Promise.all(acting);

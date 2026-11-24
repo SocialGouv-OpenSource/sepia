@@ -176,14 +176,14 @@ describe("GUI child lifecycle", () => {
 	});
 	it("gives a page, of pi's answer about its models, the fields it draws: no address or header of a model, which may carry a key", async () => {
 		const model = (id: string) => ({ id, name: id.toUpperCase(), provider: "gateway", api: "openai-completions", baseUrl: "https://gateway.example/v1", headers: { Authorization: "Bearer SECRET" }, reasoning: true, contextWindow: 1000, maxTokens: 10, cost: { input: 1 } });
-		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='get_available_models') { send({type:'response',id:request.id,success:true,data:{models:${JSON.stringify([model("a"), model("b")])}}}); } else if(request.type==='set_model'||request.type==='get_state') { const m = ${JSON.stringify(model("b"))}; send({type:'response',id:request.id,success:true,data: request.type==='set_model' ? m : {model:m,thinkingLevel:'high',sessionFile:'/x'}}); }`);
+		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='get_available_models') { send({type:'response',id:request.id,success:true,data:{models:${JSON.stringify([model("a"), model("b")])}}}); } else if(request.type==='set_model'||request.type==='get_state') { const m = ${JSON.stringify(model("b"))}; send({type:'response',id:request.id,success:true,data: request.type==='set_model' ? m : {model:m,thinkingLevel:'high',sessionFile:'/x',sessionName:'Revue du lot'}}); }`);
 		try {
 			await run.child.trust(REPO_ROOT);
 			const answers = [await run.child.command({ type: "get_available_models" }), await run.child.command({ type: "set_model", provider: "gateway", modelId: "b" }), await run.child.command({ type: "get_state" })];
 			assert.deepEqual(answers, [
 				{ models: [{ provider: "gateway", id: "a", name: "A", reasoning: true }, { provider: "gateway", id: "b", name: "B", reasoning: true }], hidden: 0 },
 				{ provider: "gateway", id: "b", name: "B", reasoning: true },
-				{ model: { provider: "gateway", id: "b", name: "B", reasoning: true }, thinkingLevel: "high", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null },
+				{ model: { provider: "gateway", id: "b", name: "B", reasoning: true }, thinkingLevel: "high", isStreaming: false, isCompacting: false, messageCount: null, pendingMessageCount: null, sessionName: "Revue du lot" },
 			]);
 			assert.doesNotMatch(JSON.stringify(answers), /SECRET|gateway\.example|sessionFile/);
 		} finally { await run.child.stop(); }
