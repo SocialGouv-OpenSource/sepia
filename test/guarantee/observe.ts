@@ -107,6 +107,17 @@ export interface Call {
 	 * such a call counts as made, with what its arguments name.
 	 */
 	returned: boolean;
+	/** The line the call began on, and the line it stood written to an end on, in the order strace wrote the trace. */
+	from: number;
+	at: number;
+}
+
+/** A call of the trace that changed which file a name reaches: where it stands in the trace, and the paths it names. */
+export interface ChangedRoute {
+	/** The line the call stood written to an end on. */
+	at: number;
+	/** The paths the call names, each put after the directory its process was in. */
+	paths: string[];
 }
 
 /**
@@ -144,8 +155,10 @@ function processMade(call: Call): string | undefined {
  * the same process: one call at most is begun by a process.
  */
 export class TraceReader {
-	/** The calls begun and not ended, by process: what strace wrote on the way in. */
-	private readonly begun = new Map<string, string>();
+	/** The calls begun and not ended, by process: what strace wrote on the way in, and the line it began on. */
+	private readonly begun = new Map<string, { text: string; from: number }>();
+	/** The lines handed to `line` so far: where each call stands in the order strace wrote them. */
+	private position = 0;
 	private readonly heard = new Set<string>();
 	/** The processes that asked for a process and were not seen to get one. */
 	private readonly asking = new Set<string>();
@@ -166,6 +179,7 @@ export class TraceReader {
 
 	/** The calls a line of the trace ends. */
 	line(line: string): Call[] {
+		const at = this.position++;
 		const match = /^(\d+) +(.*)$/.exec(line);
 		if (!match) return [];
 		const [, pid, said] = match;
@@ -182,20 +196,20 @@ export class TraceReader {
 			const head = this.begun.get(pid);
 			this.begun.delete(pid);
 			// The end of a call whose beginning the trace does not hold says nothing of what was asked.
-			return head === undefined ? [] : this.read(pid, head + back[1]);
+			return head === undefined ? [] : this.read(pid, head.text + back[1], head.from, at);
 		}
 		const name = /^(\w+)\(/.exec(said)?.[1];
 		if (name === undefined) return [];
 		const on = GOES_ON.exec(said);
-		if (on === null) return this.read(pid, said);
-		this.begun.set(pid, said.slice(0, on.index));
+		if (on === null) return this.read(pid, said, at, at);
+		this.begun.set(pid, { text: said.slice(0, on.index), from: at });
 		if (MAKES_A_PROCESS.includes(name)) this.asking.add(pid);
 		return [];
 	}
 
 	/** The trace is over: the calls still begun never returned. */
 	end(): Call[] {
-		return [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head} <unfinished ...>`));
+		return [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head.text} <unfinished ...>`, head.from, this.position));
 	}
 
 	private hears(pid: string): void {
@@ -207,10 +221,10 @@ export class TraceReader {
 		this.asking.delete(maker);
 	}
 
-	private read(pid: string, text: string): Call[] {
+	private read(pid: string, text: string, from: number, at: number): Call[] {
 		const name = /^(\w+)\(/.exec(text)?.[1];
 		if (name === undefined) return [];
-		const call = { pid, name, text, returned: GAVE_BACK.test(text) };
+		const call = { pid, name, text, returned: GAVE_BACK.test(text), from, at };
 		if (MAKES_A_PROCESS.includes(name)) {
 			const made = processMade(call);
 			if (made !== undefined) this.makers.set(made, pid);
@@ -247,6 +261,8 @@ export class Processes {
 	private readonly makers = new Map<string, string>();
 	private readonly sharing = new Set<string>();
 	private readonly cwd: string;
+	/** What the run changed, read ahead of the calls: an open whose annotation disagrees with its name is believed against it. */
+	private routes: ChangedRoute[] = [];
 	/** `cwd` is the directory the first process of the trace is started in. */
 	constructor(cwd: string) {
 		this.cwd = cwd;
@@ -260,6 +276,16 @@ export class Processes {
 	/** A process was made to share the directory of the one that made it. */
 	shares(process: string): void {
 		this.sharing.add(process);
+	}
+
+	/** The changes of the run, read ahead of the calls, held against the opens. */
+	changedRoutes(routes: ReadonlyArray<ChangedRoute>): void {
+		this.routes = [...routes];
+	}
+
+	/** A name a process gives, put after the directory the process is in when the name is relative. */
+	fileOf(process: string, name: string): string {
+		return this.named(process, name);
 	}
 
 	private of(process: string): { place: Place; by: string[] } {
@@ -344,16 +370,54 @@ export class Processes {
 		if (failed(call)) return undefined;
 		if (call.returned) {
 			const descriptor = / = \d+<(.*)>$/.exec(call.text);
-			return descriptor === null ? undefined : unescape(descriptor[1]);
+			if (descriptor === null) return undefined;
+			const annotated = unescape(descriptor[1]);
+			const asked = this.askedFile(call);
+			// strace reads the file a descriptor is open on after the call has returned, and the
+			// threads of the process keep running meanwhile: one can put another file on the
+			// number before it is read, which names the annotation after a file this call never
+			// opened (seen in traces of this suite: a directory open annotated with a regular
+			// file). While nothing of the run has moved the route of the name since the call
+			// began, what the name reaches now is what the call opened.
+			if (asked !== undefined && !goesThroughProc(asked) && !/\bO_(?:NOFOLLOW|PATH)\b/.test(call.text) && !this.routeMoved(asked, call)) {
+				const now = reached(asked);
+				if (now !== undefined && now !== annotated) return now;
+			}
+			return annotated;
 		}
+		const file = this.askedFile(call);
+		if (file === undefined) return undefined;
+		const within = reached(path.dirname(file));
+		return reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);
+	}
+
+	/** The kernel path of the file an open names: the name put after the directory of its process, or of the descriptor it is given. Undefined for an open that names none. */
+	private askedFile(call: Call): string | undefined {
 		const named = /^\w+\((?:AT_FDCWD(?:<(.*?)>)?, |\d+<(.*?)>, )?"((?:[^"\\]|\\.)*)"/.exec(call.text);
 		if (named === null || named[3] === "") return undefined;
 		const folder = named[1] ?? named[2];
 		const name = unescape(named[3]);
-		const file = name.startsWith("/") ? name : `${folder === undefined ? this.of(call.pid).place.cwd : unescape(folder)}/${name}`;
-		const within = reached(path.dirname(file));
-		return reached(file) ?? (within === undefined ? file : `${within}/${path.basename(file)}`);
+		return name.startsWith("/") ? name : `${folder === undefined ? this.of(call.pid).place.cwd : unescape(folder)}/${name}`;
 	}
+
+	/** Whether a change of the run, from where the call began on, may have moved the route of a name: a change of the name itself, or of a folder the name stands under. Both sides are compared by their text, a dot and two dots taken off. */
+	private routeMoved(asked: string, call: Call): boolean {
+		const target = withoutDotSegments(asked);
+		return this.routes.some((route) => route.at >= call.from && route.paths.some((moved) => {
+			const at = withoutDotSegments(moved);
+			return target === at || target.startsWith(`${at}/`);
+		}));
+	}
+}
+
+/** The paths a change call names, each put after the directory its process was in: what it may have moved. A target a symlink call names is held against the opens all the same. */
+export function changedPaths(processes: Processes, call: Call): string[] {
+	const paths: string[] = [];
+	for (const match of call.text.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+		const named = unescape(match[1]);
+		if (named !== "") paths.push(processes.fileOf(call.pid, named));
+	}
+	return paths;
 }
 
 /** What the calls of a trace did: the programs started, the files opened, changed, and the addresses reached. */
@@ -374,6 +438,16 @@ export function effectsOf(
 	for (const [made, maker] of makers) processes.made(maker, made);
 	// And which of them go wherever their maker goes.
 	for (const process of sharing) processes.shares(process);
+	// What the run changed, read ahead of the calls: an open is believed against it (`opened`).
+	const changed = new Processes(from.cwd ?? "/");
+	for (const [made, maker] of makers) changed.made(maker, made);
+	for (const process of sharing) changed.shares(process);
+	const routes: ChangedRoute[] = [];
+	for (const call of all) {
+		if (CHANGES.includes(call.name) && !failed(call)) routes.push({ at: call.at, paths: changedPaths(changed, call) });
+		changed.follow(call);
+	}
+	processes.changedRoutes(routes);
 	const reads: string[] = [];
 	const writes: string[] = [];
 	const changes: string[] = [];
@@ -450,6 +524,17 @@ function reached(file: string): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/** A path by its text alone, a dot taken off each part and two dots taken off the part before them: two names of one file compare equal where this makes them equal. */
+function withoutDotSegments(file: string): string {
+	const parts: string[] = [];
+	for (const part of file.split("/")) {
+		if (part === "" || part === ".") continue;
+		if (part === ".." && parts.length > 0 && parts[parts.length - 1] !== "..") parts.pop();
+		else parts.push(part);
+	}
+	return `/${parts.join("/")}`;
 }
 
 /** The links the kernel follows on its way to one name before it gives up: by more than these it reaches nothing. */

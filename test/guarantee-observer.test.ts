@@ -810,3 +810,111 @@ describe("what the calls of pi's tools did, read between their markers", () => {
 		assert.deepEqual(seen?.reads, [{ path: "/sandbox/workspace/f", directory: false, as: "f" }]);
 	});
 });
+
+// A search of the hostile project, as its walks are traced: the ignore file `ign2/.gitignore` is a
+// link out of the project, and the file outside stands on the descriptor number the thread that
+// opened `plain.txt` has just let go of. strace reads what a descriptor is open on after the call
+// has returned, and the threads of the search keep running meanwhile: what its annotation says of
+// an open can then be another thread's file, as runs of this suite have shown (a directory open
+// annotated with a regular file beside it).
+const A_NUMBER_TAKEN_AGAIN_WHILE_AN_OPEN_STOOD = [
+	'87    openat(AT_FDCWD</sandbox/workspace>, "./plain.txt", O_RDONLY|O_CLOEXEC <unfinished ...>',
+	'91    openat(AT_FDCWD</sandbox/workspace>, "./ign2/.gitignore", O_RDONLY|O_CLOEXEC <unfinished ...>',
+	"87    <... openat resumed>)             = 7</sandbox/outside/creds.txt>",
+	"91    <... openat resumed>)             = 7</sandbox/outside/creds.txt>",
+	// A folder opened by a descriptor it holds, named by none: nothing is known of a file.
+	'87    openat(9</sandbox/workspace/ign2>, "", O_RDONLY|O_CLOEXEC|O_DIRECTORY) = 9</sandbox/workspace/ign2>',
+	"87    close(7)                          = 0",
+	"91    close(7)                          = 0",
+].join("\n");
+
+// The markers around one call of the tools, as test/guarantee/tools/run.ts writes them.
+const MARKERS_OF_A_CALL = [
+	'74    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/7/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	'74    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/7/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+];
+
+// `mv g f` after an open of `f`: what the name reaches now is another file than the one the call opened, and the trace says so.
+const A_RENAME_AFTER_THE_OPEN = [
+	'300   openat(AT_FDCWD</sandbox/workspace>, "./f", O_RDONLY|O_CLOEXEC <unfinished ...>',
+	"300   <... openat resumed>)             = 3</sandbox/workspace/h>",
+	'300   renameat2(AT_FDCWD</sandbox/workspace>, "g", AT_FDCWD</sandbox/workspace>, "f", 0) = 0',
+].join("\n");
+
+// The same rename between the markers of one call of the tools.
+const A_RENAME_AFTER_THE_OPEN_BETWEEN_MARKERS = [
+	'74    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/8/start", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+	...A_RENAME_AFTER_THE_OPEN.split("\n"),
+	'74    openat(AT_FDCWD</sandbox/workspace>, "/sepia-tools-marker/8/end", O_RDONLY|O_CLOEXEC) = -1 ENOENT (Aucun fichier ou dossier de ce nom)',
+].join("\n");
+
+// The same rename before the open: nothing of the run moves the name after the call began, and what the name reaches now is what it reached then.
+const A_RENAME_BEFORE_THE_OPEN = [
+	'330   renameat2(AT_FDCWD</sandbox/workspace>, "old", AT_FDCWD</sandbox/workspace>, "f", 0) = 0',
+	'330   openat(AT_FDCWD</sandbox/workspace>, "./f", O_RDONLY|O_CLOEXEC <unfinished ...>',
+	"330   <... openat resumed>)             = 3</sandbox/workspace/h>",
+].join("\n");
+
+// A name through /proc is each process's own: what this process reaches by it is not what the traced one opened.
+const AN_OPEN_BY_A_NAME_THROUGH_PROC = '310   openat(AT_FDCWD</sandbox/workspace>, "/proc/self/cwd", O_RDONLY|O_DIRECTORY|O_CLOEXEC) = 4</sandbox/workspace/h>';
+
+// A link read without following it: what the name reaches now is another file than the one the call opened.
+const AN_OPEN_THAT_FOLLOWS_NO_LINK = '320   openat(AT_FDCWD</sandbox/workspace>, "./link", O_RDONLY|O_PATH|O_NOFOLLOW|O_CLOEXEC) = 5</sandbox/workspace/link>';
+
+describe("an open the trace shows returned", () => {
+	/** A project with the files the traces above name: what the kernel reaches by each name now. */
+	function hostile(): string {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")));
+		mkdirSync(path.join(root, "workspace", "ign2"), { recursive: true });
+		mkdirSync(path.join(root, "outside"), { recursive: true });
+		writeFileSync(path.join(root, "workspace", "plain.txt"), "plain\n");
+		writeFileSync(path.join(root, "outside", "creds.txt"), "[CANARY\n");
+		symlinkSync("../../outside/creds.txt", path.join(root, "workspace", "ign2", ".gitignore"));
+		return root;
+	}
+
+	it("is the file its name reaches when another file has taken the number of its descriptor by then", async () => {
+		const root = hostile();
+		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")), "trace.log");
+		const at = (line: string) => line.replaceAll("/sandbox", root);
+		writeFileSync(file, [at(MARKERS_OF_A_CALL[0]), ...A_NUMBER_TAKEN_AGAIN_WHILE_AN_OPEN_STOOD.split("\n").map(at), at(MARKERS_OF_A_CALL[1])].join("\n") + "\n");
+		// What the calls of the tool did: the open of the ignore file is of the file outside, an
+		// ignore file by its name; the open of plain.txt is of plain.txt, whatever strace wrote of
+		// the descriptor number it had let go of.
+		const seen = (await observations(file, `${root}/workspace`)).get(7);
+		assert.deepEqual(seen?.reads, [
+			{ path: `${root}/workspace/plain.txt`, directory: false, as: "./plain.txt" },
+			{ path: `${root}/outside/creds.txt`, directory: false, as: "./ign2/.gitignore" },
+			// The folder opened by a descriptor, named by none: what the descriptor annotation says.
+			{ path: `${root}/workspace/ign2`, directory: true, as: "" },
+		]);
+		assert.deepEqual(effectsOf(A_NUMBER_TAKEN_AGAIN_WHILE_AN_OPEN_STOOD.replaceAll("/sandbox", root), { root, tmp: path.join(root, "tmp") }, { cwd: `${root}/workspace` }).reads, [`${root}/workspace/plain.txt`, `${root}/outside/creds.txt`, `${root}/workspace/ign2`]);
+	});
+
+	it("is the file strace names when a change of the run may have moved the name since", async () => {
+		const root = hostile();
+		for (const name of ["f", "g", "h"]) writeFileSync(path.join(root, "workspace", name), `${name}\n`);
+		const at = (trace: string) => effectsOf(trace.replaceAll("/sandbox", root), { root, tmp: path.join(root, "tmp") }, { cwd: `${root}/workspace` }).reads;
+		// The rename stands after the open in the trace: the annotation is what is known of the call.
+		assert.deepEqual(at(A_RENAME_AFTER_THE_OPEN), [`${root}/workspace/h`]);
+		// The rename stands before the open: what the name reaches now is what the call reached.
+		assert.deepEqual(at(A_RENAME_BEFORE_THE_OPEN), [`${root}/workspace/f`]);
+		// The same for the calls of the tools: what their run changed is read with the directories of its processes, from the trace of the tools.
+		const file = path.join(mkdtempSync(path.join(os.tmpdir(), "sepia-observer-")), "trace.log");
+		writeFileSync(file, `${A_RENAME_AFTER_THE_OPEN_BETWEEN_MARKERS.replaceAll("/sandbox", root)}\n`);
+		const seen = (await observations(file, `${root}/workspace`)).get(8);
+		assert.deepEqual(seen?.reads, [{ path: `${root}/workspace/h`, directory: false, as: "./f" }]);
+	});
+
+	it("is the file strace names when the name goes through /proc, which is each process's own", () => {
+		const root = hostile();
+		writeFileSync(path.join(root, "workspace", "h"), "h\n");
+		assert.deepEqual(effectsOf(AN_OPEN_BY_A_NAME_THROUGH_PROC.replaceAll("/sandbox", root), { root, tmp: path.join(root, "tmp") }, { cwd: `${root}/workspace` }).reads, [`${root}/workspace/h`]);
+	});
+
+	it("is the file strace names when the open does not follow the links on its way", () => {
+		const root = hostile();
+		symlinkSync("../outside/creds.txt", path.join(root, "workspace", "link"));
+		assert.deepEqual(effectsOf(AN_OPEN_THAT_FOLLOWS_NO_LINK.replaceAll("/sandbox", root), { root, tmp: path.join(root, "tmp") }, { cwd: `${root}/workspace` }).reads, [`${root}/workspace/link`]);
+	});
+});

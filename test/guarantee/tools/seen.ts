@@ -6,7 +6,7 @@
 import { createReadStream } from "node:fs";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
-import { type Call, failed, GOES_SOMEWHERE, MAKES_A_PROCESS, Processes, type Start, TraceReader } from "../observe.ts";
+import { changedPaths, type Call, type ChangedRoute, failed, GOES_SOMEWHERE, MAKES_A_PROCESS, Processes, type Start, TraceReader } from "../observe.ts";
 
 const OPENS = ["open", "openat", "openat2", "creat"];
 const CHANGES = [
@@ -61,11 +61,22 @@ async function* callsOf(traceFile: string): AsyncGenerator<Call> {
 	for await (const line of linesOf(traceFile)) yield* reader.line(line);
 }
 
-/** Which process made which in a trace file, the made one first, and which of them share the directory of their maker. */
-async function makersOf(traceFile: string): Promise<{ makers: ReadonlyMap<string, string>; sharing: ReadonlySet<string> }> {
+/** Which process made which in a trace file, the made one first, which of them share the directory of their maker, and what the run changed: what `opened` believes an open against. */
+async function readersOf(traceFile: string, cwd: string): Promise<{ makers: ReadonlyMap<string, string>; sharing: ReadonlySet<string>; changes: ChangedRoute[] }> {
 	const reader = new TraceReader();
-	for await (const line of linesOf(traceFile)) reader.line(line);
-	return { makers: reader.makers, sharing: reader.sharing };
+	let changed = false;
+	for await (const line of linesOf(traceFile)) for (const call of reader.line(line)) if (CHANGES.includes(call.name) && !failed(call)) changed = true;
+	if (!changed) return { makers: reader.makers, sharing: reader.sharing, changes: [] };
+	// What the changed calls name, read with the directories their processes were in: the calls are followed as the observations below follow them, over the trace once more.
+	const probe = new Processes(cwd);
+	for (const [made, maker] of reader.makers) probe.made(maker, made);
+	for (const process of reader.sharing) probe.shares(process);
+	const changes: ChangedRoute[] = [];
+	for await (const call of callsOf(traceFile)) {
+		if (CHANGES.includes(call.name) && !failed(call)) changes.push({ at: call.at, paths: changedPaths(probe, call) });
+		probe.follow(call);
+	}
+	return { makers: reader.makers, sharing: reader.sharing, changes };
 }
 
 /** What each call of a tool did, by the number its markers give it. `cwd` is the directory the traced run was started in. */
@@ -74,10 +85,11 @@ export async function observations(traceFile: string, cwd = process.cwd()): Prom
 	let current: number | undefined;
 	// Which process made which is read first: a process may be heard of before the call that made it returns.
 	const processes = new Processes(cwd);
-	const { makers, sharing } = await makersOf(traceFile);
+	const { makers, sharing, changes } = await readersOf(traceFile, cwd);
 	for (const [made, maker] of makers) processes.made(maker, made);
 	// And which of them go wherever their maker goes: a program a tool starts may have a thread go somewhere.
 	for (const process of sharing) processes.shares(process);
+	processes.changedRoutes(changes);
 	for await (const call of callsOf(traceFile)) {
 		const { name, text } = call;
 		// Every process is followed through the whole run: where it is and what led to it is not a matter of one call.

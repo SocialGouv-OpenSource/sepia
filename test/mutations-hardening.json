@@ -12956,7 +12956,7 @@
 	{
 		"name": "a call still begun when the trace ends is no call",
 		"file": "test/guarantee/observe.ts",
-		"find": "\t\treturn [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head} <unfinished ...>`));",
+		"find": "\t\treturn [...this.begun].flatMap(([pid, head]) => this.read(pid, `${head.text} <unfinished ...>`, head.from, this.position));",
 		"replace": "\t\treturn [];",
 		"expect": "is a connection made, to the address its arguments name"
 	},
@@ -12977,8 +12977,8 @@
 	{
 		"name": "every call of a trace returned",
 		"file": "test/guarantee/observe.ts",
-		"find": "returned: GAVE_BACK.test(text) };",
-		"replace": "returned: true };",
+		"find": "const call = { pid, name, text, returned: GAVE_BACK.test(text), from, at };",
+		"replace": "const call = { pid, name, text, returned: true, from, at };",
 		"expect": "made the process first heard of while it alone was asking for one"
 	},
 	{
@@ -20383,5 +20383,54 @@
 		"tests": [
 			"test/scratch.test.ts"
 		]
+	},
+	{
+		"name": "a descriptor's annotation is believed over the name the call gave",
+		"file": "test/guarantee/observe.ts",
+		"find": "if (now !== undefined && now !== annotated) return now;",
+		"replace": "",
+		"expect": "is the file its name reaches when another file has taken the number of its descriptor by then"
+	},
+	{
+		"name": "a name through /proc is read by what this process reaches now",
+		"file": "test/guarantee/observe.ts",
+		"find": "!goesThroughProc(asked) && ",
+		"replace": "",
+		"expect": "is the file strace names when the name goes through /proc"
+	},
+	{
+		"name": "an open that does not follow links is read through them",
+		"file": "test/guarantee/observe.ts",
+		"find": " && !/\\bO_(?:NOFOLLOW|PATH)\\b/.test(call.text)",
+		"replace": "",
+		"expect": "is the file strace names when the open does not follow the links on its way"
+	},
+	{
+		"name": "a change of the run stands before the calls it may have moved",
+		"file": "test/guarantee/observe.ts",
+		"find": "route.at >= call.from",
+		"replace": "route.at < call.from",
+		"expect": "is the file strace names when a change of the run may have moved the name since"
+	},
+	{
+		"name": "what a line changed is not held against its opens",
+		"file": "test/guarantee/observe.ts",
+		"find": "\tprocesses.changedRoutes(routes);",
+		"replace": "",
+		"expect": "is the file strace names when a change of the run may have moved the name since"
+	},
+	{
+		"name": "what the tools' run changed is not held against its opens",
+		"file": "test/guarantee/tools/seen.ts",
+		"find": "\tprocesses.changedRoutes(changes);",
+		"replace": "",
+		"expect": "is the file strace names when a change of the run may have moved the name since"
+	},
+	{
+		"name": "an open that names no file is asked of the kernel",
+		"file": "test/guarantee/observe.ts",
+		"find": "asked !== undefined && !goesThroughProc(asked)",
+		"replace": "asked !== \"\" && !goesThroughProc(asked)",
+		"expect": "is the file its name reaches when another file has taken the number of its descriptor by then"
 	}
 ]

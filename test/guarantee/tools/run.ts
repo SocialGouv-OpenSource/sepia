@@ -255,6 +255,42 @@ function verdict(record: Record<string, any>, seen: Seen | undefined, mode: Mode
 
 /* ------------------------------------------------------------------ parent */
 
+/**
+ * What each finding stands on: for every open the verdict names, the lines of the trace the
+ * call was seen in, around the line that names the file. A red run then says which open was
+ * read how, without its trace being kept anywhere.
+ */
+async function explain(findings: Record<string, any>[], records: Record<string, any>[], traceFile: string): Promise<void> {
+	if (!findings.some((finding) => finding.problems.some((problem: string) => /^opens (?:hidden|denied) "/.test(problem)))) return;
+	const trace = readFileSync(traceFile, "utf8").split("\n");
+	const byId = new Map(records.map((record) => [record.id, record]));
+	const explained = new Set<string>();
+	for (const finding of findings) {
+		const record = byId.get(finding.id);
+		if (record === undefined) continue;
+		const targets = [...new Set(finding.problems.flatMap((problem: string) => {
+			const named = /^opens (?:hidden|denied) "(.*)" (?:\([^)]*\))?$/.exec(problem) ?? /^opens (?:hidden|denied) "(.*)" ?$/.exec(problem);
+			return named === null ? [] : [`${record.root}${named[1]}`];
+		}))];
+		const start = trace.findIndex((line) => line.includes(`"/sepia-tools-marker/${finding.id}/start"`));
+		const end = trace.findIndex((line) => line.includes(`"/sepia-tools-marker/${finding.id}/end"`));
+		if (targets.length === 0 || start === -1 || end === -1) continue;
+		console.error(`trace of ${finding.tool} ${finding.mode} call ${finding.id} [${finding.family}] (${record.root}): lines ${start}..${end} of ${trace.length}`);
+		for (const target of targets) {
+			// The same (call, target) stands under several modes: its lines are printed once.
+			if (explained.has(`${finding.id}:${target}`)) continue;
+			explained.add(`${finding.id}:${target}`);
+			let shown = 0;
+			for (let index = start; shown < 2 && index <= end; index++) {
+				if (!trace[index].includes(`<${target}>`)) continue;
+				shown++;
+				for (let near = Math.max(0, index - 10); near <= Math.min(trace.length - 1, index + 10); near++) console.error(`  T ${near}${near === index ? " <<" : "   "} ${trace[near].slice(0, 400)}`);
+				console.error("  ---");
+			}
+		}
+	}
+}
+
 async function parent(): Promise<void> {
 	mkdirSync(OUT, { recursive: true });
 	writeFileSync(RESULTS, "");
@@ -308,6 +344,7 @@ async function parent(): Promise<void> {
 		console.log(`  ${list.length} x ${kind}`);
 		for (const finding of list.slice(0, 4)) console.log(`      ${JSON.stringify(finding.raw).slice(0, 160)}${finding.layout === undefined ? "" : ` [${finding.layout}]`} -> ${(finding.problems as string[]).join("; ").slice(0, 300)}`);
 	}
+	await explain(findings as Record<string, any>[], records, TRACE);
 	if (existsSync(findingsFile) && findings.length > 0) process.exitCode = 1;
 }
 
