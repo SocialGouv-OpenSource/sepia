@@ -97,7 +97,7 @@ What shapes the options:
 - **C1.** A thin web UI written here: a `node:http` server and a page (the conversation, the
   composer, the list of threads, the dialogs), one `pi --mode rpc` child per thread, held to
   the same proof as a subagent. It listens on the loopback alone, with a token for each launch
-  sent as a header, exact Host and Origin checks and no cookie; it forwards only the RPC
+  sent as a header and exact Host and Origin checks; the server itself sets and reads no cookie, while the page keeps one, sepia-theme, its theme choice alone; it forwards only the RPC
   commands of a list; it shows what a model writes as text; it connects to nothing by itself;
   a page cannot loosen the permission mode without a question.
 

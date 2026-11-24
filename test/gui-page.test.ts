@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
 import { headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
-import { attentionOf, type ElementDouble, type Encode, Feed, type ImageFile, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
+import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -117,12 +117,15 @@ describe("the page's modules", () => {
 	});
 });
 
+/** Whether an attribute the page set is one dom.js's table gives its tag, or the theme of the page's root, which applyTheme() alone gives it. */
+const ofTheTable = (p: Awaited<ReturnType<typeof page>>, { tag, name, value }: AttributeSet) => (tag === "html" ? name === "data-theme" && p.dom.THEMES.includes(String(value)) : Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name));
+
 describe("dom.js, the closed builder of the page", () => {
 	it("refuses a tag outside its table, and an attribute its table does not give a tag, before it makes or sets anything", async () => {
 		const p = await page();
 		const { make, set } = p.dom;
 		const made = p.made.length; const sets = p.sets.length;
-		for (const tag of ["script", "img", "iframe", "style", "link", "form", "svg", "template", "object", "embed", "base", "meta", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
+		for (const tag of ["script", "img", "iframe", "style", "link", "form", "svg", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
 		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "type"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
@@ -176,10 +179,10 @@ describe("dom.js, the closed builder of the page", () => {
 		assert.ok(p.made.length > 10 && p.sets.length > 10, `${p.made.length} elements made, ${p.sets.length} attributes set`);
 		const { TAGS } = p.dom;
 		for (const tag of p.made) assert.ok(Object.hasOwn(TAGS, tag), `made ${tag}`);
-		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(TAGS, tag) && TAGS[tag].includes(name), `set ${name} on ${tag}`);
-		// The thread list, every kind of question, the controls, the Markdown, the cards and the folds were among them.
+		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
+		// The thread list, every kind of question, the controls, the Markdown, the cards, the folds and the theme of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "button aria-current", "button aria-pressed", "button disabled", "button type", "code class", "details open", "div class",
+			"a href", "a rel", "a target", "button aria-current", "button aria-pressed", "button disabled", "button type", "code class", "details open", "div class", "html data-theme",
 			"input aria-label", "input placeholder", "ol start", "p class", "pre class", "section hidden", "span class", "textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class",
 		].sort());
 		// The one address set is the parsed one, set once for the answer and once for its preview.
@@ -397,19 +400,239 @@ describe("the transcript of the page", () => {
 	});
 });
 
+/** The page's style, its comments taken out. */
+const STYLE = readFileSync(new URL("../gui/page/style.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, " ");
+/** The block that holds the palette: the `:root` rule that declares tokens. */
+const PALETTE = /:root \{([^}]*--[^}]*)\}/.exec(STYLE);
+/** Each token of the palette with its two colours, as `light-dark(<light>, <dark>)` writes them; a token written otherwise has none. */
+function paletteOf(block: string): Map<string, { light?: string; dark?: string; value: string }> {
+	const tokens = new Map<string, { light?: string; dark?: string; value: string }>();
+	for (const [, name, value] of block.matchAll(/(--[\w-]+)\s*:\s*([^;]*);/g)) {
+		const both = /^light-dark\(\s*(#[0-9a-f]{6})\s*,\s*(#[0-9a-f]{6})\s*\)$/i.exec(value.trim());
+		tokens.set(name, { light: both?.[1]?.toLowerCase(), dark: both?.[2]?.toLowerCase(), value: value.trim() });
+	}
+	return tokens;
+}
+/** The rules of the style outside the palette: each selector with its declarations, property and value. */
+const RULES = [...STYLE.replace(PALETTE?.[0] ?? "", " ").matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
+	selector: selector.trim(),
+	declarations: body.split(";").filter((declaration) => declaration.includes(":")).map((declaration) => ({ property: declaration.slice(0, declaration.indexOf(":")).trim(), value: declaration.slice(declaration.indexOf(":") + 1).trim() })),
+}));
+/** WCAG 2's relative luminance of a colour written #rrggbb. */
+function luminance(hex: string): number {
+	const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255).map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+/** WCAG 2's contrast ratio of two colours, the lighter over the darker. */
+function contrast(one: string, other: string): number {
+	const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a);
+	return (lighter + 0.05) / (darker + 0.05);
+}
+/** The colours CSS names, and the system's: a word of a value that is one of them is a colour outside the palette. */
+const NAMED_COLOURS = new Set(("aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent "
+	+ "canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext highlight highlighttext selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext").split(" "));
+/**
+ * The text tokens and the grounds they are read on: the page's, the side bar's, a card's, a raised
+ * one (a button, a code, a question) and the quiet accent of a button pressed, current or hovered.
+ * Each text token is read on each ground; the text of the main buttons is read on the accent.
+ */
+const TEXTS = ["--fg", "--fg-dim", "--accent", "--danger"];
+const GROUNDS = ["--bg", "--bg-card", "--bg-raise", "--bg-side", "--accent-quiet"];
+const READ_ON: [string, string][] = [...TEXTS.flatMap((text) => GROUNDS.map((ground): [string, string] => [text, ground])), ["--on-accent", "--accent"]];
+/** The edge of a field, the one thing that shows it where its ground is the one around it, on each ground a field stands on (WCAG's 3:1 for what identifies a control). */
+const EDGE_ON: [string, string][] = ["--bg", "--bg-card", "--bg-raise", "--bg-side"].map((ground) => ["--edge", ground]);
+
 describe("the sepia identity of the page", () => {
-	it("is sepia in the scheme the system asks for, light and dark from the same tokens", () => {
-		const css = readFileSync(new URL("../gui/page/style.css", import.meta.url), "utf8");
-		assert.match(css, /color-scheme: light dark/);
-		const tokens = (block: string): string[] => [...block.matchAll(/--[\w-]+(?=:)/g)].map((match) => match[0]).sort();
-		const root = /:root \{([^}]*)\}/.exec(css)?.[1] ?? "";
-		const dark = /prefers-color-scheme: dark\) \{\s*:root \{([^}]*)\}/.exec(css)?.[1] ?? "";
-		const palette = tokens(root);
-		assert.ok(palette.includes("--bg") && palette.includes("--accent") && palette.includes("--fg"), "the palette names its tokens");
-		assert.deepEqual(tokens(dark), palette, "the dark scheme restates every token");
-		// Outside the two token blocks, the rules wear the tokens: no colour value of its own.
-		const rules = css.replace(/:root \{[^}]*\}/g, " ").replace(/\/\*[^*]*\*\//g, " ");
-		assert.doesNotMatch(rules, /#[0-9a-fA-F]{3,8}(?![\w-])/);
+	it("writes every colour once, in a token that holds its light and its dark colour, and none outside the palette", () => {
+		assert.ok(PALETTE, "the style declares its palette in a :root rule");
+		const palette = paletteOf(PALETTE[1]);
+		assert.deepEqual([...palette.keys()].sort(), ["--accent", "--accent-quiet", "--bg", "--bg-card", "--bg-raise", "--bg-side", "--danger", "--edge", "--fg", "--fg-dim", "--line", "--line-soft", "--on-accent"]);
+		for (const [name, { light, dark, value }] of palette) assert.ok(light !== undefined && dark !== undefined, `${name}: ${value} is no light-dark() of two colours`);
+		// The system's scheme by default; the theme of the page's root holds one whatever the system asks.
+		assert.match(PALETTE[1], /(^|;)\s*color-scheme: light dark;/);
+		assert.deepEqual([...STYLE.matchAll(/([^{}]*)\{[^{}]*color-scheme:\s*([^;}]*)/g)].map(([, selector, scheme]) => `${selector.trim()} → ${scheme.trim()}`), [
+			":root → light dark", 'html[data-theme="light"] → light', 'html[data-theme="dark"] → dark',
+		]);
+		assert.doesNotMatch(STYLE, /prefers-color-scheme/, "the tokens hold both schemes: no rule restates them");
+		// Outside the palette, every value wears a token of it, and no colour of its own.
+		const rules = STYLE.replace(PALETTE[0], " ");
+		for (const [, token] of rules.matchAll(/var\((--[\w-]+)\)/g)) assert.ok(palette.has(token), `${token} is no token of the palette`);
+		const values = RULES.flatMap(({ declarations }) => declarations).map(({ value }) => value.replace(/var\(--[\w-]+\)/g, " "));
+		assert.ok(values.length > 100, `${values.length} values read`);
+		for (const value of values) {
+			assert.doesNotMatch(value, /#[0-9a-f]{3,8}(?![\w-])|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\s*\(/i, value);
+			for (const word of value.match(/[a-z][\w-]*/gi) ?? []) assert.ok(!NAMED_COLOURS.has(word.toLowerCase()), `${word} is a colour outside the palette, in ${value.trim()}`);
+		}
+	});
+	it("draws text in a text token, on a ground of the tokens its contrast is held on, the edge of every field in its own token, and no text at an opacity but a disabled control's", () => {
+		const tokensOf = (property: RegExp) => new Set(RULES.flatMap(({ declarations }) => declarations.filter((declaration) => property.test(declaration.property)).flatMap(({ value }) => [...value.matchAll(/var\((--[\w-]+)\)/g)].map(([, token]) => token))));
+		assert.deepEqual([...tokensOf(/^color$/)].sort(), [...TEXTS, "--on-accent"].sort(), "the tokens text is drawn in");
+		assert.deepEqual([...tokensOf(/^background(-color)?$/)].sort(), [...GROUNDS, "--accent"].sort(), "the tokens a ground is drawn in");
+		// Every rule that gives a field its border gives it the edge.
+		const fields = RULES.filter(({ selector, declarations }) => selector.split(",").some((part) => /^(textarea|input)$/.test(part.trim())) && declarations.some(({ property }) => property.startsWith("border")));
+		assert.ok(fields.length > 0, "a rule draws the border of a field");
+		for (const { selector, declarations } of fields) for (const { property, value } of declarations.filter(({ property }) => /^border(-color)?$/.test(property))) assert.match(value, /var\(--edge\)/, `${selector} { ${property}: ${value} }`);
+		// An opacity below 1 fades a text into its ground: a disabled control alone is drawn so, which WCAG leaves out.
+		for (const { selector, declarations } of RULES) for (const { value } of declarations.filter(({ property }) => property === "opacity")) {
+			if (Number(value) >= 1) continue;
+			assert.ok(selector.split(",").every((part) => /:disabled\b/.test(part)), `${selector} { opacity: ${value} }`);
+		}
+	});
+	it("keeps the contrast WCAG asks of text (AA, 4.5:1) for each text token on each ground it is read on, and of a field's edge (3:1), in the light and the dark scheme", () => {
+		const palette = paletteOf(PALETTE?.[1] ?? "");
+		const below: string[] = [];
+		for (const scheme of ["light", "dark"] as const) {
+			for (const [pairs, least] of [[READ_ON, 4.5], [EDGE_ON, 3]] as const) {
+				for (const [fore, ground] of pairs) {
+					const [one, other] = [palette.get(fore)?.[scheme], palette.get(ground)?.[scheme]];
+					assert.ok(one !== undefined && other !== undefined, `${scheme}: ${fore} on ${ground} are colours of the palette`);
+					const ratio = contrast(one, other);
+					if (ratio < least) below.push(`${scheme}: ${fore} ${one} on ${ground} ${other} is ${ratio.toFixed(2)}:1, under ${least}:1`);
+				}
+			}
+		}
+		assert.deepEqual(below, []);
+		assert.equal(READ_ON.length, 21);
+		// The measure is WCAG's: black on white is 21:1, a colour on itself 1:1, and the palette's own body text reads well past AA.
+		assert.equal(contrast("#000000", "#ffffff").toFixed(2), "21.00");
+		assert.equal(contrast("#777777", "#777777"), 1);
+		assert.equal(contrast("#767676", "#ffffff").toFixed(2), "4.54");
+	});
+});
+
+/** The theme the page's root holds, and which of Système, Clair and Sombre is pressed. */
+const themeShown = (p: Awaited<ReturnType<typeof page>>) => [p.root.getAttribute("data-theme"), ["theme-system", "theme-light", "theme-dark"].filter((id) => p.element(id).getAttribute("aria-pressed") === "true")];
+const THEME_BUTTON = { system: "theme-system", light: "theme-light", dark: "theme-dark" } as const;
+/** The cookies of a jar, each `name=value`. */
+const cookiesOf = (jar: Jar) => (typeof jar === "string" ? [] : jar.cookies.map(([name, value]) => `${name}=${value}`));
+/** The texts a page wrote to `document.cookie`. */
+const writtenTo = (jar: Jar) => (typeof jar === "string" ? [] : jar.written);
+/** What the page writes to keep a theme: its one cookie, for every path of the host, a year, sent to the host's own pages alone. */
+const KEEPS = (theme: string) => `sepia-theme=${theme}; Path=/; Max-Age=31536000; SameSite=Strict`;
+
+describe("the theme of the page", () => {
+	it("opens in the theme the browser kept for it, Système when it kept none, the button of that theme alone pressed", async () => {
+		for (const [kept, theme] of [[undefined, "system"], ["system", "system"], ["light", "light"], ["dark", "dark"]] as const) {
+			const jar = cookieJar([["autre", "x"], ...(kept === undefined ? [] : [["sepia-theme", kept] as [string, string]]), ["sepia-themes", "light"]]);
+			const p = await page("", undefined, undefined, undefined, jar);
+			assert.deepEqual(themeShown(p), [theme, [THEME_BUTTON[theme]]], String(kept));
+			// Opening writes nothing: what is kept is what a click chose.
+			assert.deepEqual(writtenTo(jar), []);
+			assert.equal(p.element("error").textContent, "");
+		}
+	});
+	it("draws the page in the theme a click chooses, its button alone pressed, keeps it a year for every port of the host, and a page opened later opens in it", async () => {
+		const jar = cookieJar([["autre", "x"]]);
+		const p = await page("", undefined, undefined, undefined, jar);
+		for (const theme of ["dark", "light", "system", "dark"] as const) {
+			p.element(THEME_BUTTON[theme]).onclick!();
+			await settled();
+			assert.deepEqual(themeShown(p), [theme, [THEME_BUTTON[theme]]], theme);
+			assert.deepEqual(cookiesOf(jar), ["autre=x", `sepia-theme=${theme}`], theme);
+			assert.equal(writtenTo(jar).at(-1), KEEPS(theme));
+			assert.equal(p.element("error").textContent, "", theme);
+		}
+		assert.equal(writtenTo(jar).length, 4);
+		// The theme needs no key: the page has none, and asked the server nothing.
+		assert.deepEqual(p.seen, []);
+		const later = await page("", undefined, undefined, undefined, jar);
+		assert.deepEqual(themeShown(later), ["dark", ["theme-dark"]]);
+	});
+	it("reads as Système anything else kept under its name, or two values that differ, and leaves them there until a click chooses", async () => {
+		const forgeries: [string, string][][] = [
+			...["Sombre", "DARK", "light dark", "", "null", "__proto__", "constructor", "toString", "hasOwnProperty", '"dark"', "dark%00", "<style>", "light,color-scheme:dark", "dark=light"].map((value): [string, string][] => [["sepia-theme", value]]),
+			[["sepia-theme", "dark"], ["sepia-theme", "light"]], [["sepia-theme", "light"], ["sepia-theme", "Sombre"]],
+		];
+		for (const cookies of forgeries) {
+			const jar = cookieJar(cookies.map(([name, value]) => [name, value]));
+			let p: Awaited<ReturnType<typeof page>> | undefined;
+			await assert.doesNotReject(async () => { p = await page("", undefined, undefined, undefined, jar); }, `the page opens under ${JSON.stringify(cookies)}`);
+			assert.deepEqual(themeShown(p!), ["system", ["theme-system"]], JSON.stringify(cookies));
+			assert.deepEqual(cookiesOf(jar), cookies.map(([name, value]) => `${name}=${value}`), JSON.stringify(cookies));
+		}
+		// Two that agree are that theme.
+		const p = await page("", undefined, undefined, undefined, cookieJar([["sepia-theme", "light"], ["autre", "x"], ["sepia-theme", "light"]]));
+		assert.deepEqual(themeShown(p), ["light", ["theme-light"]]);
+	});
+	it("draws the page's root in one of the three themes alone, and keeps none other", async () => {
+		const jar = cookieJar();
+		const p = await page("", undefined, undefined, undefined, jar);
+		const sets = p.sets.length;
+		for (const forged of ["Sombre", "dark ", "", "light; Path=/x", "dark; Max-Age=0", undefined, null, 1, "__proto__", "toString"]) {
+			assert.throws(() => p.dom.applyTheme(forged), /^Error: The page has no theme "/, String(forged));
+			assert.throws(() => p.dom.keepTheme(forged), /^Error: The page has no theme "/, String(forged));
+		}
+		assert.equal(p.sets.length, sets, "no attribute was set");
+		assert.deepEqual(writtenTo(jar), [], "no cookie was written");
+		assert.deepEqual(p.dom.THEMES, ["system", "light", "dark"]);
+		for (const theme of p.dom.THEMES) { p.dom.applyTheme(theme); assert.equal(p.root.getAttribute("data-theme"), theme); }
+	});
+	it("opens in Système and says so once when the browser refuses it its cookies, and draws in a theme chosen there all the same, saying it is not kept", async () => {
+		let p: Awaited<ReturnType<typeof page>> | undefined;
+		await assert.doesNotReject(async () => { p = await page("", undefined, undefined, undefined, "refused"); }, "a page whose browser refuses it its cookies still opens");
+		assert.deepEqual(themeShown(p!), ["system", ["theme-system"]]);
+		assert.equal(p!.element("error").textContent, "Le thème choisi n’a pas pu être lu, la page suit celui du système : The operation is insecure.");
+		// Once: what the error line says since, of another cause, holds when the tab leaves the screen and comes back.
+		const spent = await page("#spent", () => ({ status: 403, body: { error: "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée." } }), undefined, undefined, "refused");
+		await settled();
+		assert.match(spent.element("error").textContent, /^Cette adresse a déjà servi/);
+		spent.shown(false); spent.shown(true);
+		assert.equal(spent.element("error").textContent, "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée.");
+		// Nor does it come back on a line an action cleared.
+		spent.element("details").onclick!();
+		await settled();
+		spent.shown(false); spent.shown(true);
+		assert.equal(spent.element("error").textContent, "");
+		assert.deepEqual(themeShown(spent), ["system", ["theme-system"]]);
+		// The rest of the page runs: it says that it has no key.
+		assert.match(p!.element("connection").textContent, NO_KEY);
+		p!.element("theme-dark").onclick!();
+		await settled();
+		assert.deepEqual(themeShown(p!), ["dark", ["theme-dark"]]);
+		assert.equal(p!.element("error").textContent, "Le thème s’applique à cette page, mais le navigateur ne le garde pas pour la prochaine : The operation is insecure.");
+		// Its own choice holds on this tab when it comes back on screen: the browser keeps none to take instead.
+		p!.shown(false); p!.shown(true);
+		assert.deepEqual(themeShown(p!), ["dark", ["theme-dark"]]);
+		// The tab switch says nothing of the theme: what the error line held since the click holds.
+		assert.equal(p!.element("error").textContent, "Le thème s’applique à cette page, mais le navigateur ne le garde pas pour la prochaine : The operation is insecure.");
+	});
+	it("says a theme chosen is not kept when the browser keeps no cookie for the page, and opens in Système there", async () => {
+		const p = await page("", undefined, undefined, undefined, "ignored");
+		assert.deepEqual(themeShown(p), ["system", ["theme-system"]]);
+		assert.equal(p.element("error").textContent, "");
+		p.element("theme-light").onclick!();
+		await settled();
+		assert.deepEqual(themeShown(p), ["light", ["theme-light"]]);
+		assert.equal(p.element("error").textContent, "Le thème s’applique à cette page, mais le navigateur ne le garde pas pour la prochaine.");
+		// Its own choice holds on this tab when it comes back on screen: the browser keeps none to take instead.
+		p.shown(false); p.shown(true);
+		assert.deepEqual(themeShown(p), ["light", ["theme-light"]]);
+	});
+	it("takes, when its tab comes back on screen, the theme another tab of the browser chose meanwhile", async () => {
+		const jar = cookieJar();
+		const [one, other] = [await page("", undefined, undefined, undefined, jar), await page("", undefined, undefined, undefined, jar)];
+		other.shown(false);
+		one.element("theme-dark").onclick!();
+		await settled();
+		assert.deepEqual(themeShown(other), ["system", ["theme-system"]], "a tab is drawn again when it comes on screen");
+		other.shown(true);
+		assert.deepEqual(themeShown(other), ["dark", ["theme-dark"]]);
+		other.element("theme-light").onclick!();
+		await settled();
+		one.shown(false); one.shown(true);
+		assert.deepEqual(themeShown(one), ["light", ["theme-light"]]);
+	});
+	it("keeps the theme alone in the browser, in a cookie dom.js alone reaches, which the server never reads, and lets the page draw nothing until theme.js ran", () => {
+		for (const [route, file] of [...ROUTES].filter(([route]) => route.endsWith(".js"))) {
+			const source = code(file);
+			assert.doesNotMatch(source, /\b(localStorage|sessionStorage|indexedDB|cookieStore|caches|openDatabase)\b/, route);
+			if (route !== "/dom.js") assert.doesNotMatch(source, /\bcookie\b/i, `${route} reaches the cookies`);
+		}
+		assert.deepEqual([...code(ROUTES.get("/dom.js")!).matchAll(/document\.cookie\b(\s*=(?!=))?/g)].map(([, written]) => (written ? "write" : "read")), ["read", "write"]);
+		assert.match(code(ROUTES.get("/dom.js")!), /const THEME_COOKIE = "sepia-theme";/);
+		for (const file of readdirSync(new URL("../gui/", import.meta.url)).filter((name) => name.endsWith(".ts"))) assert.doesNotMatch(readFileSync(new URL(`../gui/${file}`, import.meta.url), "utf8"), /cookie/i, `gui/${file}`);
+		const html = readFileSync(ROUTES.get("/")!, "utf8");
+		assert.deepEqual([...html.matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag), ['<script type="module" blocking="render" src="/theme.js">', '<script type="module" src="/app.js">']);
 	});
 });
 
@@ -758,7 +981,7 @@ describe("the composer of the page", () => {
 		await until(() => canvases(p).length === 0 && p.element("message").value === "");
 		// Every element made and attribute set is of the page's table: a canvas takes its size alone.
 		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
-		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name), `set ${name} on ${tag}`);
+		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		assert.deepEqual([...new Set(p.sets.filter(({ tag }) => tag === "canvas").map(({ name }) => name))].sort(), ["height", "width"]);
 	});
 	it("shrinks an image until it fits, at SIZES sizes at most, and refuses one that does not, one the browser cannot read and a file past 50 MiB, saying why", async () => {
@@ -908,7 +1131,7 @@ describe("the row under the composer", () => {
 		p.event({ type: "child_exit", code: 0, signal: null });
 		assert.deepEqual(["permissions", "model", "level", "compact"].map((id) => p.element(id).disabled), [true, true, true, true]);
 		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
-		for (const { tag, name } of p.sets) assert.ok(Object.hasOwn(p.dom.TAGS, tag) && p.dom.TAGS[tag].includes(name), `set ${name} on ${tag}`);
+		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 	});
 	it("says what a compaction does, that it interrupts a run, sends it with the instructions given or none, and says why pi refused it", async () => {
 		let refusal: string | undefined;

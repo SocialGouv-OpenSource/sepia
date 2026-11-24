@@ -23,8 +23,9 @@ trades it once at `POST /api/key` (exact Origin and Host, no key) for the server
 it keeps in memory and sends in `X-Sepia-Key`. A spent code is refused (403). Each time a
 code is spent, the server prints a new one-time address on its console: a reloaded page has
 lost its key and says so, and is opened again at that address, in the same tab (the page
-takes a code from a fragment change too) or another. There are no cookies or browser storage
-entries. The static assets are public, contain no private state and are the only paths
+takes a code from a fragment change too) or another. The server sets no cookie and reads none;
+the one thing the page keeps in the browser is its theme, in a cookie of its own (below), no
+secret. The static assets are public, contain no private state and are the only paths
 served as files. All other API requests are POST with JSON (`Content-Type` exactly
 `application/json`, at most 256 000 characters, `BODY_LIMIT`; a command that carries images at
 most `COMMAND_BODY_LIMIT`, that and the 3 MiB of base64 of a message's images and 256 characters
@@ -42,7 +43,8 @@ each thread, the sending), `images.js` an image made from the user's file on a c
 `transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
 card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
 composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
-choice it opens, `fold.js` the folds and the one "Détails" toggle,
+choice it opens, `fold.js` the folds and the one "Détails" toggle, `theme.js` the theme the page
+is drawn in,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
 `bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown, the
 rows of the agents a call started and the bounds of a message's images, `dialogs.js` the question,
@@ -200,6 +202,39 @@ background says that its report comes later: it comes as the package's message
 (`sepia-agent-result`), drawn under its own label, as a message of the team (`sepia-team-message`)
 is. The page stops no agent.
 
+The theme (`theme.js`). The page's colours are the tokens of `style.css`, each written once as
+`light-dark(<light>, <dark>)`: ivory paper and a soft golden accent, warm charcoal and a soft amber
+accent; no rule writes a colour of its own. Which of the two is drawn is the page's
+`color-scheme`: the system's by default (`light dark` on `:root`), `light` or `dark` when the page's
+root holds `data-theme="light"` or `"dark"`. Three buttons of the side bar, « Système », « Clair »
+and « Sombre », set it through `applyTheme()` of `dom.js` (the root takes that attribute alone,
+one of `THEMES`, and `make()` builds no root), press the one chosen (`aria-pressed`), and keep it
+through `keepTheme()`: one cookie, `sepia-theme=<system|light|dark>; Path=/; Max-Age=31536000;
+SameSite=Strict`. A cookie of 127.0.0.1 is the same for every port, so that the choice outlives
+a server whose port the system picked; it is no secret and the server never reads it, but any
+page of 127.0.0.1 may write it, so that `keptTheme()` reads a theme only when every cookie of
+that name holds the same one of the three, and Système otherwise, leaving them there until a
+click chooses. Only `dom.js` reaches `document.cookie`, and the page keeps nothing else in the
+browser (the key stays in memory). A tab reads the theme kept again each time it comes on screen
+or leaves it, so that it takes one chosen meanwhile in another tab. `index.html` loads `theme.js`
+first with `blocking="render"`, so that the browser draws nothing before it has run and the page
+opens in the theme kept (a browser that does not know the attribute may draw a first frame in
+the system's scheme). A browser that throws on the page's cookies leaves it in Système, said on
+the error line; one that keeps none opens it in Système as one that kept none; a theme chosen in
+either applies to the page, is said not kept, and holds on that tab. The text tokens keep WCAG's
+AA contrast (4.5:1) on every ground, in both schemes: `--fg`, `--fg-dim`, `--accent` and
+`--danger` on `--bg`, `--bg-card`, `--bg-raise`, `--bg-side` and `--accent-quiet` (a button
+pressed, current or hovered), `--on-accent` on `--accent`; `--edge`, the border of a field, keeps
+3:1 on the four grounds a field stands on (WCAG's bound for what identifies a control). No text
+is drawn at an opacity but a disabled control's: the answer pi is writing is marked by a dashed
+border. `test/gui-page.test.ts` computes the ratios from the tokens and holds the rules to them
+(which tokens a text and a ground are drawn in, the field's border, the opacities), and
+`gui-browser.e2e.ts` measures, as Chromium computes them, every text a thread draws against the
+ground it stands on, faded by the opacity around it, each enabled button under the mouse, the
+placeholder and the border of each field, and the answer while it streams, in Clair and in
+Sombre; it also sees the first frame of a reload drawn in the theme kept, and the theme kept
+across two servers on two ports.
+
 Nothing starts pi until a thread is created. Each thread runs in the server's starting
 working directory. The child starts offline, without MCP and without a session file, in
 the permission mode a terminal session would start in: the one the user's configuration
@@ -333,7 +368,8 @@ task test
 (`test/fixtures/gui-page.ts`: `/x.js` is `gui/page/x.js`, each page a graph of modules of its own,
 on a DOM double that throws on every HTML sink and records every element made and attribute
 set), walks their import graph against `PAGE`, and reads their sources for what only `dom.js`
-may do.
+may do. The browser's cookies are a double there too (`cookieJar()`), a jar a test seeds and
+reads and two pages may share, or a browser that refuses or ignores them.
 
 The e2e suite uses the existing sandbox harness and scripted provider, an explicit child
 environment and a temporary home. `gui-browser.e2e.ts` drives the host's headless Chromium

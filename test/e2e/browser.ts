@@ -41,6 +41,12 @@ export interface Browser {
 	/** A script run in each document the page opens from now on, before any script of the document's own. */
 	beforeEachDocument(source: string): Promise<void>;
 	reload(): Promise<void>;
+	/** The scheme the system asks pages for (`prefers-color-scheme`), as the browser tells the page from now on. */
+	systemScheme(scheme: "light" | "dark"): Promise<void>;
+	/** The mouse moved to a point of the page's viewport, as a user moves it. */
+	hover(x: number, y: number): Promise<void>;
+	/** Every cookie the browser keeps, as it keeps it. */
+	cookies(): Promise<{ name: string; value: string; domain: string; path: string; expires: number; httpOnly: boolean; secure: boolean; session: boolean; sameSite?: string }[]>;
 	screenshot(file: string): Promise<void>;
 	/** Closes the browser as a user does, so that it writes its profile, and waits for it to end. */
 	close(): Promise<void>;
@@ -110,6 +116,9 @@ export async function startBrowser(root: string): Promise<Browser> {
 		async navigate(url) { await page.send("Page.navigate", { url }); await until(`location.href.startsWith(${JSON.stringify(new URL(url).origin)}) && document.readyState === "complete"`); },
 		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },
+		async systemScheme(scheme) { await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }); },
+		async hover(x, y) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); },
+		async cookies() { return (await whole.send("Storage.getCookies")).cookies as Awaited<ReturnType<Browser["cookies"]>>; },
 		async screenshot(file) { const shot = await page.send("Page.captureScreenshot", { format: "png" }); (await import("node:fs")).writeFileSync(file, Buffer.from(String(shot.data), "base64")); },
 		async close() {
 			if (closed) return;

@@ -8,6 +8,7 @@ import { putText } from "/text.js";
 import { abortRun, keepDraft, onDragOver, onDrop, onKey, onPaste, refuseDrag, refuseDrop, submitted } from "/composer.js";
 import { askCompact, chooseLevel, chooseModel } from "/settings.js";
 import { askMode, endThread, followAttention, newThread } from "/threads.js";
+import { chooseTheme, themeButtons } from "/theme.js";
 
 $("message").oninput = keepDraft;
 $("message").onkeydown = onKey;
@@ -21,6 +22,7 @@ $("level").onclick = action(chooseLevel);
 $("compact").onclick = action(askCompact);
 $("abort").onclick = action(abortRun);
 $("details").onclick = action(toggleDetails);
+for (const [button, theme] of themeButtons()) button.onclick = action(() => chooseTheme(theme));
 $("composer").onsubmit = submitted;
 $("composer").onpaste = onPaste;
 $("composer").ondragover = onDragOver;

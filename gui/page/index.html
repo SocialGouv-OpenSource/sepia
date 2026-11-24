@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>sepia · Conversations</title>
 <link rel="stylesheet" href="/style.css">
+<script type="module" blocking="render" src="/theme.js"></script>
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -12,6 +13,7 @@
  <h1>sepia <span>local</span></h1>
  <button id="new">Nouveau fil</button>
  <button id="notify" type="button">Activer les notifications</button>
+ <div id="theme" role="group" aria-label="Thème"><button id="theme-system" type="button" aria-pressed="true">Système</button><button id="theme-light" type="button" aria-pressed="false">Clair</button><button id="theme-dark" type="button" aria-pressed="false">Sombre</button></div>
  <nav id="threads" aria-label="Conversations"></nav>
  <p class="hint">Fils conservés pendant cette ouverture du serveur. Aucun historique sur disque.</p>
 </aside>

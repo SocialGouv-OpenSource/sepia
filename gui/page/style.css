@@ -1,37 +1,28 @@
-/* The sepia identity: warm paper, one bronze accent, no other hue. Light and dark both come
-   from the system (prefers-color-scheme); the tokens below are the whole palette. Text keeps
-   AA contrast on its ground in both schemes (body ≥ 10:1, dim ≥ 5:1, accent ≥ 7:1 on dark). */
+/* The sepia identity: ivory paper and a soft golden accent in light, warm charcoal and a soft
+   amber accent in dark, no other hue. Each token holds both colours (light-dark()), and the
+   scheme the page is drawn in picks one: the system's by default, or the one the theme control
+   holds on the page's root (theme.js). The tokens below are the whole palette; each text token
+   keeps AA contrast (4.5:1) on each ground, the quiet accent of a button pressed, current or
+   hovered included, and the edge of a field 3:1 on each ground, in both schemes
+   (test/gui-page.test.ts). No text is drawn at an opacity but that of a disabled control. */
 :root {
 	color-scheme: light dark;
-	--bg: #f3ecdd;
-	--bg-side: #ebe1cb;
-	--bg-card: #f8f2e3;
-	--bg-raise: #ede4d0;
-	--fg: #3a2e1e;
-	--fg-dim: #6e5e46;
-	--line: #d9cba9;
-	--line-soft: #e4d8bd;
-	--accent: #8a6a35;
-	--accent-quiet: #b99d62;
-	--on-accent: #fdf8ec;
-	--danger: #9c4634;
+	--bg: light-dark(#fbf6e4, #1c1a15);
+	--bg-side: light-dark(#f4ebcf, #221f19);
+	--bg-card: light-dark(#fffbee, #28241c);
+	--bg-raise: light-dark(#f2e7c7, #302b21);
+	--fg: light-dark(#3b3220, #efe5c9);
+	--fg-dim: light-dark(#6a5c3e, #bcae8a);
+	--line: light-dark(#dfcf9f, #443d2e);
+	--line-soft: light-dark(#ece2c2, #352f24);
+	--accent: light-dark(#7b5a13, #e5c271);
+	--accent-quiet: light-dark(#ecda9f, #4d4125);
+	--on-accent: light-dark(#fffdf4, #211b0c);
+	--danger: light-dark(#9e432f, #eba292);
+	--edge: light-dark(#8f7a4a, #8a7b59);
 }
-@media (prefers-color-scheme: dark) {
-	:root {
-		--bg: #181310;
-		--bg-side: #211a14;
-		--bg-card: #251e17;
-		--bg-raise: #2d241b;
-		--fg: #e7dac1;
-		--fg-dim: #a99879;
-		--line: #403528;
-		--line-soft: #332a20;
-		--accent: #c9a561;
-		--accent-quiet: #5d4c2c;
-		--on-accent: #1d160e;
-		--danger: #dc9282;
-	}
-}
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
 :root { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
 * { box-sizing: border-box; }
 body { margin: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
@@ -42,6 +33,10 @@ nav button { text-align: left; overflow-wrap: anywhere; } nav button[aria-curren
 /* What a thread asks of the user, said in words beside its name; the colour is a second sign. */
 nav .mark { color: var(--fg-dim); font-size: .8rem; } nav .mark.input { color: var(--accent); font-weight: 600; } nav .mark.exited { color: var(--danger); }
 #notify { margin-top: 10px; padding: 6px 10px; font-size: .85rem; }
+/* The theme: Système, Clair and Sombre side by side, the one chosen pressed. */
+#theme { display: flex; gap: 4px; margin-top: 10px; }
+#theme button { flex: 1; padding: 5px 6px; font-size: .8rem; }
+#theme button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
 main { width: 100%; max-width: 1100px; padding: 24px 36px; margin: 0 auto; }
 header, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } header { justify-content: space-between; }
 h2 { font-size: 1.2rem; }
@@ -57,7 +52,8 @@ article > strong, .head > strong { color: var(--accent); font-size: .8rem; }
 .head button, .codehead button { padding: 3px 9px; font-size: .8rem; }
 #details[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
 pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
-#active { opacity: .8; } #status { color: var(--fg-dim); font-size: .85rem; }
+/* The answer pi is writing: its border dashed, its text as an answer's. */
+#active article { border: 1px dashed var(--line); } #status { color: var(--fg-dim); font-size: .85rem; }
 #question { margin: 22px 0; padding: 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--bg-raise); }
 #question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
 #question .actions { margin-top: 16px; display: grid; }
@@ -87,8 +83,8 @@ details { margin: 8px 0 0; } summary { cursor: pointer; color: var(--fg-dim); }
 .card .tool { font-weight: 600; margin-right: 10px; } .card .state { color: var(--fg-dim); font-size: .85rem; margin-right: 10px; } .card .brief { color: var(--fg-dim); font-size: .85rem; }
 .card.awaiting .state, .card.running .state { color: var(--accent); } .card.failed .state, .card.stopped .state { color: var(--danger); }
 .card pre { max-height: 24em; overflow: auto; }
-textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--accent-quiet); border-radius: 7px; font: inherit; padding: 12px; }
-textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; }
+textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--edge); border-radius: 7px; font: inherit; padding: 12px; }
+textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; } ::placeholder { color: var(--fg-dim); opacity: 1; }
 #composer { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }
 #keys { margin: 8px 0 0; }
 /* The images of a message: each its canvas, shown smaller than it is drawn, its size and a button to take it out. */

@@ -20,6 +20,14 @@
  * requests; or no notifications at all, as in a browser without them. The tab of the page is on
  * screen until a test hides it (`document.visibilityState`).
  *
+ * The cookies the browser keeps for the page's host are a jar the test gives and reads (`Jar`,
+ * made by `cookieJar()`), which two pages may share as two tabs of one browser do; or
+ * `"refused"`, a browser that throws a SecurityError at every use of `document.cookie`; or
+ * `"ignored"`, one that reads none and keeps none written, as one whose settings block the site's
+ * cookies does. The page has no other storage. The document's root is the `<html>` element of
+ * index.html (`document.documentElement`), with its attributes, and the document tells its
+ * listeners when the tab comes on screen or leaves it (`visibilitychange`).
+ *
  * An image is a file double that says its size and its dimensions (`ImageFile`): the page's
  * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`. A
  * canvas encodes what it holds as a blob of its type that starts with that type's bytes, of the
@@ -77,6 +85,18 @@ type Environment = { document: DocumentDouble; location: { hash: string; pathnam
  * asking for it gives (`answer`, granted unless told); `absent` is a browser without them.
  */
 export type Notifications = { permission: "default" | "granted" | "denied"; answer?: "granted" | "denied" } | "absent";
+
+/**
+ * The cookies a browser keeps for the page's host: each name with its value, in the order
+ * `document.cookie` reads them, and every text the page wrote to `document.cookie`, whole. A
+ * cookie written replaces every one of its name, at the end. `"refused"` is a browser that throws
+ * at each use of `document.cookie`, `"ignored"` one that reads none and keeps none written.
+ */
+export type Jar = { cookies: [string, string][]; written: string[] } | "refused" | "ignored";
+/** A jar that holds these cookies, and nothing written yet. */
+export const cookieJar = (cookies: [string, string][] = []): Jar => ({ cookies, written: [] });
+/** What a browser that refuses the page its cookies throws at each use of them. */
+const REFUSED = () => new DOMException("The operation is insecure.", "SecurityError");
 
 /** A stream of the server's that stays open, to which a test writes records as the server would, a line each. */
 export class Feed {
@@ -169,7 +189,31 @@ export class ElementDouble {
 class DocumentDouble {
 	private readonly records: Records;
 	private readonly byId: Map<string, ElementDouble>;
-	constructor(records: Records, byId: Map<string, ElementDouble>) { this.records = records; this.byId = byId; }
+	private readonly jar: Jar;
+	/** The document's own listeners, by event. */
+	readonly listeners = new Map<string, ((event?: unknown) => void)[]>();
+	/** The `<html>` element of index.html, with its attributes. */
+	readonly documentElement: ElementDouble;
+	constructor(records: Records, byId: Map<string, ElementDouble>, jar: Jar) {
+		this.records = records; this.byId = byId; this.jar = jar;
+		this.documentElement = new ElementDouble(records, "html");
+		for (const [, name, value] of (/<html\b([^>]*)>/.exec(HTML)?.[1] ?? "").matchAll(/\s([a-z-]+)(?:="([^"]*)")?/g)) this.documentElement.attributes.set(name, value ?? "");
+	}
+	/** The cookies of the page's host, as a browser reads them to a page. */
+	get cookie(): string {
+		if (this.jar === "refused") throw REFUSED();
+		return this.jar === "ignored" ? "" : this.jar.cookies.map(([name, value]) => `${name}=${value}`).join("; ");
+	}
+	/** A cookie written: its name and value, before the first `;`, replace every cookie of that name. */
+	set cookie(text: string) {
+		if (this.jar === "refused") throw REFUSED();
+		if (this.jar === "ignored") return;
+		this.jar.written.push(String(text));
+		const pair = String(text).split(";")[0];
+		const name = pair.slice(0, pair.indexOf("=")).trim();
+		this.jar.cookies = [...this.jar.cookies.filter(([other]) => other !== name), [name, pair.slice(pair.indexOf("=") + 1).trim()]];
+	}
+	addEventListener(name: string, listener: (event?: unknown) => void): void { this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]); }
 	getElementById(id: string): ElementDouble {
 		const element = this.byId.get(id);
 		if (!element) throw new Error(`index.html has no element #${id}`);
@@ -214,16 +258,16 @@ export const attentionOf = (threads: unknown[] = []): string => `${JSON.stringif
  * `answer` is the server, by the URL a request goes to and the body it is sent, at once or
  * later. A body given as a text is a stream of it that stays open, as the server's stream of a
  * thread does, and a `Feed` is a stream the test writes to. `encode` gives the bytes a canvas
- * encodes to; `notifications` are the browser's.
+ * encodes to; `notifications` are the browser's, and `jar` the cookies it keeps for the page's host.
  */
-export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }) {
+export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }, jar: Jar = cookieJar()) {
 	const instance = String(++pages);
 	const records: Records = { made: [], sets: [], focused: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
 	const seen: Seen[] = [];
 	const listeners = new Map<string, (event?: unknown) => void>();
 	const location = { hash, pathname: "/" };
-	const document = new DocumentDouble(records, byId);
+	const document = new DocumentDouble(records, byId, jar);
 	const browser = notifications === "absent" ? undefined : { ...notifications };
 	environments.set(instance, {
 		document,
@@ -255,17 +299,19 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	});
 	await import(moduleOf("app.js", instance));
 	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
-	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble; link(raw: unknown): { anchor: ElementDouble; whole: ElementDouble } | undefined };
+	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; THEMES: readonly string[]; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble; link(raw: unknown): { anchor: ElementDouble; whole: ElementDouble } | undefined; applyTheme(theme: unknown): void; keepTheme(theme: unknown): boolean };
 	return {
-		seen, ...records, dom,
+		seen, ...records, dom, jar,
+		/** The page's root, the `<html>` element. */
+		root: document.documentElement,
 		/** What node resolved for the modules of this page, as they were linked. */
 		resolutions: resolutions.filter((resolution) => resolution.page === instance),
 		/** The address of the tab gets another fragment, as when an address is opened in it. */
 		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
 		/** An event of the window, as the page listens to it. */
 		window(name: string, event: unknown) { listeners.get(name)?.(event); },
-		/** The tab of the page is put on screen, or hidden. */
-		shown(visible: boolean) { document.visibilityState = visible ? "visible" : "hidden"; },
+		/** The tab of the page is put on screen, or hidden, and the document says so to its listeners. */
+		shown(visible: boolean) { document.visibilityState = visible ? "visible" : "hidden"; for (const listener of document.listeners.get("visibilitychange") ?? []) listener(); },
 		/** The permission to notify, as the browser gives it now; none in a browser without notifications. */
 		permission: () => browser?.permission,
 		element: (id: string) => byId.get(id)!,

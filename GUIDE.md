@@ -1931,6 +1931,22 @@ dans un onglet visible. Un onglet caché qui affiche un fil compte comme l'affic
 d'exécution n'y laisse pas la marque « fini, non vu », mais la notification la signale. Le titre de
 l'onglet ne change pas.
 
+Sous « Activer les notifications », trois boutons choisissent le thème : « Système » suit le réglage
+clair ou sombre du système (c'est le choix par défaut), « Clair » et « Sombre » s'y tiennent quel
+que soit ce réglage. Le navigateur garde ce choix un an, dans un cookie `sepia-theme` de
+l'adresse 127.0.0.1, le même pour tous ses ports : la page s'ouvre ensuite dans ce thème, rechargée
+comme au démarrage suivant de l'interface, même sur un autre port (sans `--port`, le système en
+choisit un à chaque démarrage). Un onglet qui revient à l'écran prend le thème choisi entre-temps
+dans un autre. C'est la seule chose que la page garde dans le navigateur, et ce n'est pas un secret
+(la clé de la page reste en mémoire) : le serveur ne lit pas ce cookie, et toute page servie sur
+127.0.0.1 peut le lire ou l'écrire ; une valeur autre que les trois est lue comme « Système ». Un
+navigateur qui refuse les cookies à la page la laisse en « Système » ; un thème choisi alors
+s'applique à la page ouverte, et la page dit qu'il n'est pas gardé. Les deux palettes, papier ivoire
+et or doux en clair, anthracite chaud et ambre doux en sombre, gardent pour chaque texte un
+contraste d'au moins 4,5:1 sur chacun de ses fonds, bouton survolé ou pressé et fil affiché compris,
+et pour le bord d'un champ de saisie 3:1 (le niveau AA des règles d'accessibilité WCAG). La réponse
+en cours d'écriture se distingue par une bordure en pointillés, sans être pâlie.
+
 ### Avec le binaire autonome
 
 ```bash

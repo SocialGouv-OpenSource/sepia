@@ -44,6 +44,71 @@ function edges(selector: string, text: string): string {
 }
 const inOrder = (lefts: number[]): boolean => lefts.every((left, index) => index === 0 || left > lefts[index - 1]);
 
+/** A click of the button of a theme, once the page's root holds it and the button is pressed. */
+async function chooseTheme(browser: Awaited<ReturnType<typeof startBrowser>>, theme: "system" | "light" | "dark"): Promise<void> {
+	await browser.evaluate(`document.getElementById("theme-${theme}").click(); true`);
+	await browser.until(`document.documentElement.getAttribute("data-theme") === "${theme}" && document.getElementById("theme-${theme}").getAttribute("aria-pressed") === "true"`);
+}
+
+/**
+ * A function of the page that measures what is drawn under an element, the element included, as
+ * the browser computes it: each text's colour against the ground it stands on (the background of
+ * the nearest element that has one), faded into that ground by the opacity of its element and of
+ * every element around it, at WCAG's 4.5:1; the placeholder of a field on the field's ground,
+ * at 4.5:1; and a field's border, which alone shows the field, against the field's ground and
+ * the ground around it, at WCAG's 3:1 for what identifies a control. It gives the number
+ * measured, each measure below its bound, and the fields measured. A text that is not drawn,
+ * or in a control that is disabled (which WCAG leaves out), is not measured.
+ */
+const MEASURE = `((root) => {
+	const rgb = (value) => { const match = /^rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)$/.exec(value); return match ? { channels: match.slice(1, 4).map(Number), alpha: match[4] === undefined ? 1 : Number(match[4]) } : null; };
+	const luminance = ({ channels }) => { const [r, g, b] = channels.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+	const ratio = (one, other) => { const [lighter, darker] = [luminance(one), luminance(other)].sort((a, b) => b - a); return (lighter + 0.05) / (darker + 0.05); };
+	const groundOf = (element) => { let ground = element; while (ground && rgb(getComputedStyle(ground).backgroundColor)?.alpha === 0) ground = ground.parentElement; return ground ?? document.documentElement; };
+	const opacityOf = (element) => { let opacity = 1; for (let node = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity); return opacity; };
+	const nameOf = (element) => element.localName + (element.id ? "#" + element.id : "") + (typeof element.className === "string" && element.className ? "." + element.className.split(" ").join(".") : "");
+	const below = []; const fields = []; let count = 0;
+	const measure = (element, color, ground, least, what) => {
+		const back = getComputedStyle(ground).backgroundColor;
+		const [fore, behind] = [rgb(color), rgb(back)];
+		if (!fore || !behind || fore.alpha !== 1 || behind.alpha !== 1) { below.push(what + ": " + color + " on " + back); return; }
+		count++;
+		const opacity = opacityOf(element);
+		const drawn = { channels: fore.channels.map((channel, at) => opacity * channel + (1 - opacity) * behind.channels[at]) };
+		const measured = ratio(drawn, behind);
+		if (measured < least) below.push(what + ": " + measured.toFixed(2) + ":1, " + color + (opacity < 1 ? " at opacity " + opacity : "") + " on " + back);
+	};
+	for (const element of [root, ...root.querySelectorAll("*")]) {
+		if (element.getClientRects().length === 0 || getComputedStyle(element).visibility !== "visible" || element.closest(":disabled") !== null) continue;
+		if ([...element.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== "")) measure(element, getComputedStyle(element).color, groundOf(element), 4.5, nameOf(element) + " " + JSON.stringify(element.textContent.slice(0, 40)));
+		if (!element.matches("textarea, input")) continue;
+		fields.push(nameOf(element));
+		if (element.placeholder) measure(element, getComputedStyle(element, "::placeholder").color, groundOf(element), 4.5, nameOf(element) + " placeholder");
+		for (const ground of [groundOf(element), groundOf(element.parentElement)]) measure(element, getComputedStyle(element).borderTopColor, ground, 3, nameOf(element) + " border on " + nameOf(ground));
+	}
+	return { count, below, fields };
+})`;
+type Measured = { count: number; below: string[]; fields: string[] };
+
+/**
+ * Each enabled button drawn under its own hover, the mouse moved over it as a user moves it: what
+ * MEASURE finds under it, with the buttons the browser did not take as hovered.
+ */
+async function hovered(browser: Awaited<ReturnType<typeof startBrowser>>): Promise<Measured & { hovered: number }> {
+	const buttons = await browser.evaluate<number[]>(`[...document.querySelectorAll("button")].flatMap((button, at) => (button.disabled || button.getClientRects().length === 0 ? [] : [at]))`);
+	const all: Measured & { hovered: number } = { count: 0, below: [], fields: [], hovered: 0 };
+	for (const at of buttons) {
+		const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => { const button = document.querySelectorAll("button")[${at}]; button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+		await browser.hover(x, y);
+		const measured = await browser.evaluate<Measured & { name: string; hover: boolean }>(`(() => { const button = document.querySelectorAll("button")[${at}]; return { ...${MEASURE}(button), name: button.id || button.textContent, hover: button.matches(":hover") }; })()`);
+		if (measured.hover) all.hovered++; else all.below.push(`${measured.name}: not hovered`);
+		all.count += measured.count;
+		all.below.push(...measured.below.map((line) => `hovered ${measured.name}: ${line}`));
+	}
+	await browser.hover(0, 0);
+	return all;
+}
+
 /** Every file under a folder, as bytes. */
 function files(folder: string): { file: string; bytes: Buffer }[] {
 	return readdirSync(folder, { withFileTypes: true, recursive: true }).filter((entry) => entry.isFile()).map((entry) => {
@@ -320,6 +385,132 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
 			await browser.until(`${listed}[0] === "Fil 1" && document.querySelectorAll("#threads button")[0].getAttribute("aria-current") === "true"`);
 			assert.equal(await browser.evaluate(`window.sepiaNotifications.made.length`), 2);
+		} finally { await browser.close(); await gui.close(); }
+		assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
+	});
+
+	it("draws the page in Clair or Sombre whatever the system asks, follows the system in Système, and keeps the choice across a reload", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
+		const gui = await startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), launch: () => { throw new Error("no thread is made"); } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		/** The ground of the page and of its side bar, as the browser computes them. */
+		const grounds = () => browser.evaluate<string[]>(`[document.documentElement, document.querySelector("aside")].map((element) => getComputedStyle(element).backgroundColor)`);
+		const LIGHT = ["rgb(251, 246, 228)", "rgb(244, 235, 207)"];
+		const DARK = ["rgb(28, 26, 21)", "rgb(34, 31, 25)"];
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			// A page that kept nothing opens in Système.
+			assert.deepEqual(await browser.evaluate(`[document.documentElement.getAttribute("data-theme"), document.cookie]`), ["system", ""]);
+			for (const system of ["light", "dark"] as const) {
+				await browser.systemScheme(system);
+				for (const [theme, expected] of [["light", LIGHT], ["dark", DARK], ["system", system === "light" ? LIGHT : DARK]] as const) {
+					await chooseTheme(browser, theme);
+					assert.deepEqual(await grounds(), expected, `${theme} under a ${system} system`);
+				}
+			}
+			// Sombre outlives a reload under a light system: the page, which lost its key, opens in it,
+			// and its first frame is drawn in it, before any script of the page but theme.js has run.
+			await chooseTheme(browser, "dark");
+			await browser.systemScheme("light");
+			await browser.beforeEachDocument(`requestAnimationFrame(() => { window.firstFrame = [document.documentElement.getAttribute("data-theme"), getComputedStyle(document.documentElement).backgroundColor]; })`);
+			await browser.reload();
+			await browser.until(`document.getElementById("connection").textContent.startsWith(${JSON.stringify(NO_KEY)}) && window.firstFrame !== undefined`);
+			assert.deepEqual(await browser.evaluate(`[document.documentElement.getAttribute("data-theme"), document.cookie, document.getElementById("theme-dark").getAttribute("aria-pressed")]`), ["dark", "sepia-theme=dark", "true"]);
+			assert.deepEqual(await grounds(), DARK);
+			assert.deepEqual(await browser.evaluate(`window.firstFrame`), ["dark", DARK[0]], "the first frame");
+		} finally { await browser.close(); await gui.close(); }
+	});
+
+	it("keeps the choice in one cookie of the host, so that the GUI started again on another port opens in it", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
+		const start = () => startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), launch: () => { throw new Error("no thread is made"); } });
+		const first = await start();
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await first.close(); throw error; });
+		let second: Awaited<ReturnType<typeof startGui>> | undefined;
+		try {
+			await browser.systemScheme("light");
+			await browser.navigate(first.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await chooseTheme(browser, "dark");
+			// The system picks the port of each start, as `sepia self gui` without --port has it: another one while the first holds its own.
+			second = await start();
+			assert.notEqual(new URL(second.url).port, new URL(first.url).port);
+			await browser.navigate(second.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			assert.deepEqual(await browser.evaluate(`[document.documentElement.getAttribute("data-theme"), document.getElementById("theme-dark").getAttribute("aria-pressed"), getComputedStyle(document.documentElement).backgroundColor]`), ["dark", "true", "rgb(28, 26, 21)"]);
+			// The one cookie the browser keeps: the theme's, for every path of the host, a year, sent to the host's own pages alone, and readable by the page.
+			const cookies = await browser.cookies();
+			assert.deepEqual(cookies.map(({ name, value, domain, path: where, httpOnly, secure, session, sameSite }) => ({ name, value, domain, where, httpOnly, secure, session, sameSite })), [
+				{ name: "sepia-theme", value: "dark", domain: "127.0.0.1", where: "/", httpOnly: false, secure: false, session: false, sameSite: "Strict" },
+			]);
+			const year = cookies[0].expires - Date.now() / 1000;
+			assert.ok(year > 365 * 86400 - 600 && year <= 365 * 86400, `${year} seconds left`);
+		} finally { await browser.close(); await first.close(); await second?.close(); }
+	});
+
+	it("draws the answer pi is writing at AA contrast in Clair and in Sombre, measured while it streams", async () => {
+		const answer = ["Une réponse **en cours**, avec du `code` et un [lien](https://example.com/).", "", "> Une citation.", "", "Elle continue encore un peu. ".repeat(10)].join("\n");
+		const sandbox = createSandbox({ script: { lead: [{ text: answer }] } });
+		const env = { ...childEnvironment(sandbox), SEPIA_FAKE_SLOW_STREAM: "1" };
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click(); true`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			// The preview holds the answer's label, its bold, its code and the host of its link.
+			await browser.until(`document.querySelector("#active .host") !== null`);
+			for (const [theme, system] of [["light", "dark"], ["dark", "light"]] as const) {
+				await browser.systemScheme(system);
+				await chooseTheme(browser, theme);
+				const preview = await browser.evaluate<Measured & { streaming: boolean }>(`({ ...${MEASURE}(document.getElementById("active")), streaming: !document.getElementById("messages").textContent.includes("Elle continue") })`);
+				assert.ok(preview.streaming, "the answer is still being written");
+				assert.ok(preview.count >= 5, `${preview.count} texts of the preview measured`);
+				assert.deepEqual(preview.below, [], theme);
+			}
+			await browser.until(`document.getElementById("messages").textContent.includes("Elle continue") && document.getElementById("active").textContent === ""`);
+		} finally { await browser.close(); await gui.close(); }
+	});
+
+	it("draws a thread in Clair and in Sombre with each of its texts at AA contrast on the ground it stands on", async () => {
+		const answer = ["# Palette", "", "Un paragraphe avec du **gras**, de l'*italique*, du `code` et un [lien](https://example.com/).", "", "> Une citation.", "", "- un", "- deux", "", "```sh", "echo bonjour", "```", "", "| a | b |", "|---|---|", "| 1 | 2 |"].join("\n");
+		const sandbox = createSandbox({ script: { lead: [{ text: answer, tool: "read", args: { path: "notes.txt" } }, { tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] }, files: { "notes.txt": "contenu\n" } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			// Two threads, the second shown, each with an answer, a card ended, a card that waits and its
+			// question: the list holds a thread shown and one that is not, each with its mark.
+			for (const count of [1, 2]) {
+				await browser.evaluate(`document.getElementById("new").click(); true`);
+				await browser.until(`document.querySelectorAll("#threads button").length === ${count} && document.querySelectorAll("#threads button")[${count - 1}].getAttribute("aria-current") === "true" && !document.getElementById("message").disabled`);
+				await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+				await browser.until(`!document.getElementById("question").hidden && document.querySelectorAll("#messages .card").length === 2 && document.querySelector("#threads button[aria-current='true'] .mark.input") !== null`);
+			}
+			await browser.until(`[...document.querySelectorAll("#threads button")].every((button) => button.querySelector(".mark.input") !== null)`);
+			await browser.evaluate(`document.getElementById("details").click(); true`);
+			for (const [theme, system] of [["light", "dark"], ["dark", "light"]] as const) {
+				await browser.systemScheme(system);
+				await chooseTheme(browser, theme);
+				// The top of the page, as the hovers of the theme before left it scrolled.
+				await browser.evaluate(`window.scrollTo(0, 0); true`);
+				const texts = await browser.evaluate<Measured>(`${MEASURE}(document.body)`);
+				assert.ok(texts.count > 50, `${texts.count} texts measured`);
+				assert.ok(texts.fields.includes("textarea#message"), `the fields measured: ${texts.fields.join(", ")}`);
+				assert.deepEqual(texts.below, [], theme);
+				if (process.env.SEPIA_GUI_SHOTS) { mkdirSync(process.env.SEPIA_GUI_SHOTS, { recursive: true }); await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, `theme-${theme}.png`)); }
+				// Each enabled button under the mouse, its ground the quiet accent: the thread shown and the one that is not, a theme, a question's answers, a copy.
+				const under = await hovered(browser);
+				assert.ok(under.hovered > 10, `${under.hovered} buttons hovered`);
+				assert.deepEqual(under.below, [], `${theme}, hovered`);
+			}
+			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini"))`);
 		} finally { await browser.close(); await gui.close(); }
 		assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
 	});

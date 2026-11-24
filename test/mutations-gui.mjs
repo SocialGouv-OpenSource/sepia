@@ -1133,9 +1133,9 @@ export const guiMutations = [
 	{
 		name: "the page loses the dark scheme of its identity",
 		file: "gui/page/style.css",
-		find: "@media (prefers-color-scheme: dark) {\n\t:root {\n\t\t--bg: #181310;\n\t\t--bg-side: #211a14;\n\t\t--bg-card: #251e17;\n\t\t--bg-raise: #2d241b;\n\t\t--fg: #e7dac1;\n\t\t--fg-dim: #a99879;\n\t\t--line: #403528;\n\t\t--line-soft: #332a20;\n\t\t--accent: #c9a561;\n\t\t--accent-quiet: #5d4c2c;\n\t\t--on-accent: #1d160e;\n\t\t--danger: #dc9282;\n\t}\n}\n",
-		replace: "",
-		expect: "is sepia in the scheme the system asks for, light and dark from the same tokens",
+		find: "\tcolor-scheme: light dark;\n",
+		replace: "\tcolor-scheme: light;\n",
+		expect: "writes every colour once, in a token that holds its light and its dark colour, and none outside the palette",
 		tests: ["test/gui-page.test.ts"],
 	},
 	{
