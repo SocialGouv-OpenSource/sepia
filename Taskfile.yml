@@ -174,3 +174,14 @@ tasks:
       # The programs of pi's package are a decoy for the time of the run: a test that starts the
       # pinned pi by a path of its own fails the gate (status 3), whatever it asserts.
       - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} SEPIA_PI_UNDER_TEST={{.CARRIER}} SEPIA_LAUNCHER_CARRIES_PACKAGE=1 task check
+
+  deb:
+    desc: Build the Debian package of the standalone binary - /usr/bin/sepia, the desktop shortcut with its action « Quitter sepia », and the icon; no root needed, and two builds of one tree give one file (task standalone builds the binary first)
+    deps: [standalone]
+    cmds:
+      - node scripts/deb.mjs build
+
+  test:deb:
+    desc: The tests of the Debian package - the tree it stages (contents, modes, control fields, sums), a reproducible build, the shortcut it installs, and the binary of the package answering --version; the standalone binary must be built (task deb builds it first)
+    cmds:
+      - node scripts/scratch.mjs node --test "test/package/*.test.ts"

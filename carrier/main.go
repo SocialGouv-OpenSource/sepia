@@ -8,7 +8,7 @@
 //	--pi=system        the first pi of the PATH, once it is seen to be the pi the gate certified
 //	--pi=system-untested   the same, of any version, saying what is not held
 //	--                 the end of its own words: everything after is pi's
-//	self …             its own commands: verify, path, version, gc, gui
+//	self …             its own commands: verify, path, version, gc, gui, launch, quit
 //
 // Everything else is pi's, unchanged.
 package main
@@ -27,7 +27,7 @@ var carrierVersion = "dev"
 
 // ownCommands are the carrier's own commands, the words `self` takes: what the carrier says it
 // knows is this list, and the package comment names it.
-var ownCommands = []string{"verify", "path", "version", "gc", "gui"}
+var ownCommands = []string{"verify", "path", "version", "gc", "gui", "launch", "quit"}
 
 // ownCommandList is the list as a sentence says it: "verify, path, version, gc or gui".
 func ownCommandList() string {
@@ -204,6 +204,16 @@ func self(words []string) int {
 			return 1
 		}
 		return 0
+	case "launch":
+		if len(words) > 1 {
+			return say("usage : sepia self launch, sans argument : il demande le dossier du projet au bureau, et ouvre l'interface de ce dossier.")
+		}
+		return launch()
+	case "quit":
+		if len(words) > 1 {
+			return say("usage : sepia self quit, sans argument : il termine les serveurs d'interface que le raccourci a lancés.")
+		}
+		return quit()
 	}
 	return say(fmt.Sprintf("sepia self: %q is not known: %s", words[0], ownCommandList()))
 }

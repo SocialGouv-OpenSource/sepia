@@ -194,7 +194,7 @@ describe("the carrier's own commands", () => {
 		const { project } = place();
 		for (const mode of ["bypass", "acceptEdits"]) {
 			const loaded = await load(project, mode);
-			for (const command of ["sepia self path", "sepia self which", "sepia self repair", "sepia self apply", "sepia self gui", "sepia --pi=embedded self gui --port 0", "sepia --pi=system self gui", "sepia --pi=system-untested self gui", "sepia --pi=system self apply", "~/.local/bin/sepia self gc", "env sepia self link"]) {
+			for (const command of ["sepia self path", "sepia self which", "sepia self repair", "sepia self apply", "sepia self gui", "sepia self launch", "sepia self quit", "sepia --pi=embedded self gui --port 0", "sepia --pi=system self gui", "sepia --pi=system-untested self gui", "sepia --pi=system self apply", "~/.local/bin/sepia self gc", "env sepia self link"]) {
 				assert.match((await call(loaded, "bash", { command })).refused ?? "", SELF, `${mode}: ${command}`);
 			}
 		}

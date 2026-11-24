@@ -396,7 +396,7 @@ describe("the tasks that run the tests, or a check that starts a pi,", () => {
 			.map((line) => line.replace(/^\s+- /, ""));
 		// What runs tests, generated lines, sessions, or pi behind a proxy.
 		const runs = commands.filter((command) => /node\b.* --test\b|test\/guarantee\/run\.ts|test\/real\/sessions\.ts|scripts\/egress\.mjs/.test(command));
-		assert.equal(runs.length, 6, `the tasks that run the tests were not found: ${JSON.stringify(runs)}`);
+		assert.equal(runs.length, 7, `the tasks that run the tests were not found: ${JSON.stringify(runs)}`);
 		for (const command of runs) assert.ok(command.startsWith("node scripts/scratch.mjs node "), command);
 	});
 });

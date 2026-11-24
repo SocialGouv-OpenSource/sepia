@@ -3,7 +3,9 @@ import { mutations as lotD1 } from "./mutations-gui-d1.mjs";
 import { mutations as lotL4 } from "./mutations-gui-l4.mjs";
 import { mutations as lotL5 } from "./mutations-gui-l5.mjs";
 import { mutations as lotL7 } from "./mutations-gui-l7.mjs";
+import { mutations as lotL8 } from "./mutations-gui-l8.mjs";
 export const guiMutations = [
+	...lotL8,
 	{
 		name: "GUI preview survives a settled turn without a final message",
 		file: "gui/server.ts",

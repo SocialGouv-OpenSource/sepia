@@ -1779,6 +1779,9 @@ en contient un.
 | `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
 | `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
+| `self gui [--port N]` | l'interface locale du dossier courant, sur le port donné ou un port libre (voir « L'interface web ») |
+| `self launch` | le raccourci de bureau : il demande le dossier du projet au bureau, et ouvre l'interface de ce dossier — une seule par dossier (voir « Le paquet Debian ») |
+| `self quit` | l'action « Quitter sepia » : elle termine les serveurs que le raccourci a lancés, et rien d'autre |
 
 `SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
 démarre hors ligne, comme le reste de sepia.
@@ -1811,6 +1814,67 @@ par un leurre, et un test qui le lancerait par son propre chemin au lieu du bina
 la porte ; ne sont pas vus un test qui importerait sa bibliothèque pour en appeler le `main`, et
 un pi installé ailleurs. Elle est passée en entier le 19 novembre 2026,
 en 2 heures environ.
+
+### Le paquet Debian
+
+```bash
+task deb                     # construit le paquet depuis le binaire autonome
+sudo dpkg -i .scratch/deb/sepia_<version>_<arch>.deb
+```
+
+`task deb` assemble l'arbre du paquet et le construit avec `dpkg-deb --root-owner-group`, sans
+droits de racine ; deux constructions du même arbre donnent le même fichier .deb (la version et
+l'heure viennent de `debian/changelog`, et tout l'arbre est daté par elle). `task test:deb` tient
+le paquet à tout ce qui suit, et `desktop-file-validate` passe sur le raccourci.
+
+Ce que le paquet installe :
+
+- `/usr/bin/sepia` — le binaire autonome ;
+- `/usr/share/applications/sepia.desktop` — le raccourci « sepia » ;
+- `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, et les tailles 16, 32 et 48 en PNG quand un
+  moteur de rendu (rsvg-convert ou inkscape) est sur la machine — l'icône ;
+- `/usr/share/doc/sepia/` — le copyright et le journal des versions.
+
+Le paquet ne dépend de rien : le binaire est statique. Il recommande `zenity | kdialog` (le
+sélecteur de dossiers) et `xdg-utils` (l'ouverture du navigateur) ; sans sélecteur, le raccourci
+le dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
+plutôt que de prendre le dossier maison sans demander.
+
+Le raccourci demande le dossier du projet au bureau (zenity, puis kdialog), prérempli avec le
+dernier ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par dossier :
+sous `$XDG_RUNTIME_DIR/sepia/<empreinte du dossier>/`, un verrou (flock) dit qu'un serveur vit, et
+le journal (0600) garde ce que dit le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) :
+ce code est la clé qui répond aux dialogues de l'interface, et un agent du projet peut lire le
+journal. L'adresse courante ne vit que dans la mémoire du raccourci qui veille sur le serveur : un
+deuxième raccourci pour le même dossier le lui demande, et c'est lui qui rouvre l'adresse dans le
+navigateur, sans la dire à personne ; si ce raccourci a été tué, le deuxième le dit, et il faut
+quitter l'interface puis la relancer. `self launch` n'écrit jamais l'adresse entière : lancé par le
+bureau, ce qu'il écrit part dans le journal de la session. Il n'écrit que sa forme, le code coupé,
+et ne transmet rien de ce que dit xdg-open, qui cite l'adresse. Si le navigateur ne peut pas
+l'ouvrir, il le dit par le bureau (une fenêtre de zenity, sinon une notification, sinon sa sortie
+d'erreur), avec le statut de xdg-open : quittez alors sepia et lancez `sepia self gui` dans un
+terminal, dans le dossier du projet, qui y affiche l'adresse. Un autre dossier lance un autre serveur, sur un port libre. Le raccourci reste en
+attente du serveur et lui transmet ce qu'on lui donne (Ctrl+C dans un terminal, la fin de
+session) ; le serveur tient aussi le verrou, qui reste pris même si le raccourci est tué.
+L'action « Quitter sepia » termine les serveurs que le raccourci a lancés pour ton utilisateur
+(SIGTERM, qui ferme les fils puis le serveur), et ne touche à rien que les verrous ne nomment pas
+ainsi : un verrou qui nommerait autre chose est dit, et laissé.
+
+Limites connues : l'adresse entière figure dans la ligne de commande de xdg-open, et dans celle
+d'un navigateur qu'il démarre ; un autre utilisateur de la machine peut la lire dans `/proc` là où
+il n'est pas monté avec `hidepid`, et le port local de l'interface lui est joignable. `self quit`
+lit le pid du verrou puis le signale par son numéro : un pid repris par un autre processus entre
+les deux serait signalé sans avoir été regardé.
+
+Où vivent les fichiers : le store et le dossier d'agent du binaire sous `<data root>` ; le
+verrou, le journal et la prise de réouverture (`reopen`) de chaque interface sous
+`$XDG_RUNTIME_DIR/sepia/<empreinte du dossier>/` — un dossier que `$XDG_RUNTIME_DIR` nettoie à la
+fin de session. Un dossier ou un journal accessible au-delà de son propriétaire est refusé : rien
+n'est lancé, et la raison dit le `chmod` qui le rend privé.
+
+Un agent ne peut lancer ni le raccourci ni l'action : `bash(sepia self:*)` est refusée dans tous
+les modes, et une ligne qui lance sepia est celle d'un autre agent à démarrer. Le raccourci, lui,
+est lancé par le bureau, hors de toute session d'agent.
 
 ## L'interface web (première version)
 

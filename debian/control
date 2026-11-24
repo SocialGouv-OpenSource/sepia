@@ -1,0 +1,15 @@
+Package: sepia
+Version: @VERSION@
+Section: devel
+Priority: optional
+Architecture: @ARCH@
+Recommends: zenity | kdialog, xdg-utils
+Installed-Size: @INSTALLED_SIZE@
+Maintainer: devthejo <devthejo@protonmail.com>
+Description: l'agent pi, autonome sur le poste
+ sepia est le binaire autonome de pi : il vérifie son magasin à chaque
+ lancement et fait tourner l'agent et son interface locale sans rien
+ installer d'autre.
+ .
+ Ce paquet installe le binaire, le raccourci de bureau avec son action
+ « Quitter sepia », et l'icône.
