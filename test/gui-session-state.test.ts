@@ -120,7 +120,8 @@ describe("what the GUI's server asks pi of its session", () => {
 			const joining = await stream(g, id);
 			const snapshot = await joining.until((record) => record.type === "snapshot");
 			assert.deepEqual((snapshot.state as { session: Session }).session, sessionOf(live.records.filter((record) => record.type === "session_state").at(-1)!));
-			assert.deepEqual(states(joining.records), []);
+			// Nothing of pi's answer comes before the snapshot; it may come in the same read as it.
+			assert.deepEqual(states(joining.records.slice(0, joining.records.indexOf(snapshot) + 1)), []);
 			await joining.until((record) => record.type === "session_state");
 			assert.deepEqual(states(joining.records), [[6, "other", "high"]]);
 			await joining.cancel();
