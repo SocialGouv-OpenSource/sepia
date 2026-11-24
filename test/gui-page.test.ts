@@ -22,6 +22,8 @@ const classed = (root: ElementDouble, name: string) => within(root).filter((elem
 /** What the page says when it copies nothing (controls.js). */
 const NOT_COPIED = "Copie refusée : ce texte contient des caractères qui ne s’affichent pas tels quels (la page les écrit sous la forme \\x… ou \\u…). Ce qui serait collé ne serait pas ce qui est affiché.";
 const NO_KEY = /^Cette page n’a pas de clé : une page rechargée la perd\. Ouvrez la dernière adresse à usage unique/;
+/** The tasks of the atelier's panel: each its state, by the mark the todo extension wrote, and its text. */
+const tasksOf = (p: { element(id: string): ElementDouble }) => classed(p.element("todo"), "task").map((task) => [task.children[0].className.replace(/^tm /, ""), task.children[1].textContent]);
 /** A thread as the server's attention stream says it: asking nothing, unless `fields` say otherwise. */
 const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
 
@@ -128,7 +130,7 @@ describe("dom.js, the closed builder of the page", () => {
 		const p = await page();
 		const { make, set } = p.dom;
 		const made = p.made.length; const sets = p.sets.length;
-		for (const tag of ["script", "img", "iframe", "style", "link", "form", "svg", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
+		for (const tag of ["script", "img", "iframe", "style", "link", "form", "use", "image", "foreignObject", "template", "object", "embed", "base", "meta", "html", "head", "body", "constructor", "__proto__", "toString"]) assert.throws(() => make(tag), new RegExp(`^Error: The page makes no ${tag} element\\.$`), tag);
 		assert.equal(p.made.length, made, "no element was made");
 		for (const [tag, name] of [["pre", "style"], ["button", "onclick"], ["div", "hidden"], ["pre", "id"], ["input", "type"], ["textarea", "href"], ["strong", "class"], ["article", "includes"], ["a", "onclick"], ["a", "style"], ["span", "href"], ["code", "style"], ["td", "style"], ["details", "ontoggle"]] as const) {
 			assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
@@ -141,7 +143,26 @@ describe("dom.js, the closed builder of the page", () => {
 			assert.throws(() => set(make("a"), "href", address), /^Error: The page gives an href through link\(\) alone\.$/, address);
 			assert.throws(() => make("a", { href: address }), /^Error: The page gives an href through link\(\) alone\.$/, address);
 		}
+		// The shape of a path is icon()'s alone, from the page's own table.
+		for (const shape of ["M0 0h16v16", "javascript:alert(1)"]) {
+			assert.throws(() => set(make("path"), "d", shape), /^Error: The page gives a path its shape through icon\(\) alone\.$/, shape);
+			assert.throws(() => make("path", { d: shape }), /^Error: The page gives a path its shape through icon\(\) alone\.$/, shape);
+		}
+		for (const [tag, name] of [["svg", "onload"], ["svg", "style"], ["svg", "href"], ["path", "fill"], ["path", "class"]] as const) assert.throws(() => make(tag, { [name]: "x" }), new RegExp(`^Error: The page gives no ${name} attribute to a ${tag} element\\.$`), `${tag} ${name}`);
 		assert.equal(p.sets.length, sets, "no attribute was set");
+	});
+	it("draws an icon of its own table alone, every path's shape from that table, and refuses a name the table does not hold", async () => {
+		const p = await page();
+		const { icon, ICONS } = await p.module("dom.js") as { icon(name: unknown): ElementDouble; ICONS: Record<string, { kind: string; d: readonly string[] }> };
+		assert.ok(Object.isFrozen(ICONS) && Object.values(ICONS).every((entry) => Object.isFrozen(entry) && Object.isFrozen(entry.d)), "the table and its entries are frozen");
+		for (const [name, { kind, d }] of Object.entries(ICONS)) {
+			const drawn = icon(name);
+			assert.deepEqual([drawn.localName, drawn.getAttribute("class"), drawn.getAttribute("viewBox"), drawn.getAttribute("aria-hidden")], ["svg", `ic ${kind}`, "0 0 16 16", "true"], name);
+			assert.deepEqual(drawn.children.map((path) => [path.localName, path.getAttribute("d")]), d.map((shape) => ["path", shape]), name);
+		}
+		const made = p.made.length;
+		for (const name of ["", "nope", "constructor", "__proto__", "toString", "<b>x</b>", undefined, 7]) assert.throws(() => icon(name), /^Error: The page has no icon "/, String(name));
+		assert.equal(p.made.length, made, "no element was made for a name the table does not hold");
 	});
 	it("makes a link of an http or https address alone, parsed with no base, naming no user or password, every character showing, and puts its host beside it", async () => {
 		const p = await page();
@@ -185,8 +206,8 @@ describe("dom.js, the closed builder of the page", () => {
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		// The thread list, every kind of question, the controls, the Markdown, the cards, the folds and the theme of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "button aria-current", "button aria-pressed", "button disabled", "button type", "code class", "details open", "div class", "html data-theme",
-			"input aria-label", "input placeholder", "ol start", "p class", "pre class", "section hidden", "span class", "textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class",
+			"a href", "a rel", "a target", "article class", "button aria-current", "button aria-pressed", "button class", "button disabled", "button hidden", "button type", "code class", "details class", "details open", "div class", "html data-theme",
+			"input aria-label", "input placeholder", "ol start", "p class", "path d", "pre class", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox", "textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class",
 		].sort());
 		// The one address set is the parsed one, set once for the answer and once for its preview.
 		assert.deepEqual(p.sets.filter(({ name }) => name === "href").map(({ value }) => value), ["https://example.com/", "https://example.com/"]);
@@ -232,7 +253,7 @@ describe("the transcript of the page", () => {
 	it("copies a block of code and an answer as drawn, and copies nothing the page spells out, saying why", async () => {
 		const p = await page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Voici :\n\n```\na\tb\n```" }] } }, { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Caché :\n\n```\nx\u200by\n```" }] } }]);
-		const [first, second] = p.element("messages").children;
+		const [first, second] = tagged(p.element("messages"), "article");
 		const copyOf = (article: ElementDouble, label: string) => tagged(article, "button").find((button) => button.textContent === label)!;
 		copyOf(first, "Copier").onclick!();
 		await settled();
@@ -255,35 +276,118 @@ describe("the transcript of the page", () => {
 		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Je lance." }, { type: "toolCall", id: "call-1", name: "bash", arguments: args }, { type: "toolCall", id: "call-2", name: "write", arguments: { path: "a.txt", content: "x" } }] } });
 		const [card, second] = classed(p.element("messages"), "card");
 		const state = () => classed(card, "state")[0].textContent;
-		assert.deepEqual([state(), card.attributes.get("class"), classed(card, "tool")[0].textContent], ["Prévu", "card planned", "bash"]);
-		assert.deepEqual(tagged(card, "p").map((note) => note.textContent), ["Arguments tels que le modèle les a écrits :"]);
-		assert.deepEqual(tagged(card, "pre").map((pre) => [pre.attributes.get("class"), pre.textContent]), [["literal", JSON.stringify(args, null, 2)]]);
+		// One line: the kind, the key argument, its measure and its state; the tool's name as pi names it under the fold.
+		assert.deepEqual([state(), card.attributes.get("class"), classed(card, "kind")[0].textContent, classed(card, "key")[0].textContent, classed(card, "tool")[0].textContent], ["Prévu", "card planned", "Commande", `$ ${args.command}`, "bash"]);
+		// A command is drawn whole, as the model wrote it, in the order of its text.
+		assert.deepEqual(tagged(classed(card, "given")[0], "pre").map((pre) => [pre.attributes.get("class"), pre.textContent]), [["literal", args.command]]);
+		assert.deepEqual(tagged(classed(second, "given")[0], "pre").map((pre) => pre.textContent), ["1 x"]);
 		p.event({ type: "tool_execution_start", toolCallId: "call-1", toolName: "bash", args });
 		assert.deepEqual([state(), card.attributes.get("class")], ["En attente de décision", "card awaiting"]);
 		// Updates carry the whole output so far: the card keeps the last, drawn once for those that come together.
-		const outputs = () => p.sets.filter(({ name, value }) => name === "class" && value === "output").length;
+		const outputs = () => p.sets.filter(({ name, value }) => name === "class" && value === "output literal").length;
 		const drawn = outputs();
 		for (const text of [undefined, "un\n", "un\ndeux\n"]) p.event({ type: "tool_execution_update", toolCallId: "call-1", toolName: "bash", args, partialResult: { content: text === undefined ? [] : [{ type: "text", text }], details: undefined } });
 		assert.deepEqual([state(), outputs()], ["En cours", drawn]);
 		await settled();
 		assert.equal(outputs(), drawn + 1);
 		assert.deepEqual(classed(card, "output").map((pre) => pre.textContent), ["un\ndeux\n"]);
+		// Its last line stands under its line, outside the fold.
+		assert.deepEqual(classed(card, "peek").map((peek) => peek.textContent), ["deux"]);
 		p.event({ type: "tool_execution_end", toolCallId: "call-1", toolName: "bash", result: { content: [{ type: "text", text: "un\ndeux\n" }] }, isError: false });
-		assert.equal(state(), "Terminé");
+		assert.deepEqual([state(), classed(card, "peek")[0].textContent], ["Terminé", ""]);
 		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "call-1", toolName: "bash", content: [{ type: "text", text: "un\ndeux\n" }], isError: false } });
-		assert.deepEqual(tagged(classed(card, "body")[0], "pre").map((pre) => pre.textContent), ["un\ndeux\n"]);
-		assert.deepEqual(classed(card, "body")[0].children.map((child) => child.textContent), ["Résultat :", "un\ndeux\n"]);
-		// A call the package refuses ends with an error: its result is the engine's reason.
+		assert.deepEqual(classed(card, "out")[0].children.map((child) => child.textContent), ["Résultatun\ndeux\n"]);
+		// A call that fails ends with an error: its result is the tool's.
 		p.event({ type: "tool_execution_start", toolCallId: "call-2", toolName: "write", args: { path: "a.txt", content: "x" } });
-		p.event({ type: "tool_execution_end", toolCallId: "call-2", toolName: "write", result: { content: [{ type: "text", text: "Refusé : a.txt" }], details: {} }, isError: true });
-		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "call-2", toolName: "write", content: [{ type: "text", text: "Refusé : a.txt" }], isError: true } });
-		assert.deepEqual([classed(second, "state")[0].textContent, second.attributes.get("class"), classed(second, "body")[0].textContent], ["Terminé avec une erreur", "card failed", "Résultat :Refusé : a.txt"]);
+		p.event({ type: "tool_execution_update", toolCallId: "call-2", toolName: "write", args: { path: "a.txt", content: "x" }, partialResult: { content: [] } });
+		p.event({ type: "tool_execution_end", toolCallId: "call-2", toolName: "write", result: { content: [{ type: "text", text: "EACCES : a.txt" }], details: {} }, isError: true });
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "call-2", toolName: "write", content: [{ type: "text", text: "EACCES : a.txt" }], isError: true } });
+		assert.deepEqual([classed(second, "state")[0].textContent, second.attributes.get("class"), classed(second, "out")[0].textContent], ["Erreur", "card failed", "ErreurEACCES : a.txt"]);
 		// A result is the card's: no other message is drawn for it, and a record that comes late changes nothing.
 		p.event({ type: "tool_execution_update", toolCallId: "call-1", toolName: "bash", args, partialResult: { content: [{ type: "text", text: "tard" }] } });
 		await settled();
-		assert.deepEqual([p.element("messages").children.length, state(), classed(card, "output").length], [1, "Terminé", 0]);
+		assert.deepEqual([tagged(p.element("messages"), "article").length, state(), classed(card, "output").length], [1, "Terminé", 0]);
 		p.event({ type: "tool_execution_end", toolCallId: "call-1", toolName: "bash", result: { content: [] }, isError: true });
 		assert.equal(state(), "Terminé");
+	});
+	it("says Refusé of a call the permission extension did not let run, with the engine's reason, and Erreur of one that ran and failed", async () => {
+		const reasons = ["The user refused this action. Do not retry it; ask what they would prefer.", "Denied by rule read(**/.env)", "Read-only mode: this call would change state, which is not allowed until the mode changes", "Blocked by the auto-mode classifier: x."];
+		for (const reason of reasons) {
+			for (const ran of [false, true]) {
+				const p = await page();
+				p.snapshot();
+				p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "c", name: "edit", arguments: { path: "a.txt", edits: [] } }] } });
+				const [card] = classed(p.element("messages"), "card");
+				p.event({ type: "tool_execution_start", toolCallId: "c", toolName: "edit", args: { path: "a.txt" } });
+				// Where the change to approve is, while the call awaits a decision.
+				assert.equal(classed(card, "peek")[0].textContent, "le changement à approuver est dans la question, sous le fil");
+				if (ran) p.event({ type: "tool_execution_update", toolCallId: "c", toolName: "edit", args: {}, partialResult: { content: [] } });
+				p.event({ type: "tool_execution_end", toolCallId: "c", toolName: "edit", result: { content: [{ type: "text", text: reason }], details: {} }, isError: true });
+				p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "c", toolName: "edit", content: [{ type: "text", text: reason }], isError: true } });
+				assert.deepEqual([classed(card, "state")[0].textContent, card.attributes.get("class"), classed(card, "out")[0].textContent], [ran ? "Erreur" : "Refusé", ran ? "card failed" : "card refused", `Erreur${reason}`], `${reason} ${ran}`);
+			}
+		}
+		// A command's own error output, however it reads, is no refusal: the call ran.
+		const p = await page();
+		p.snapshot();
+		p.event({ type: "tool_execution_start", toolCallId: "c", toolName: "bash", args: { command: "echo" } });
+		p.event({ type: "tool_execution_update", toolCallId: "c", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "The user refused this action" }] } });
+		p.event({ type: "tool_execution_end", toolCallId: "c", toolName: "bash", result: { content: [{ type: "text", text: "The user refused this action" }] }, isError: true });
+		assert.equal(classed(p.element("messages"), "state")[0].textContent, "Erreur");
+	});
+	it("names each kind of call on its line, its key argument beside it, and a tool of an MCP server by its server and its tool", async () => {
+		const p = await page();
+		const calls: [string, Record<string, unknown>, string, string][] = [
+			["bash", { command: "npm test\nmore" }, "Commande", "$ npm test…"],
+			["read", { path: "gui/page/cards.js", offset: 1, limit: 187 }, "Lecture", "gui/page/cards.js:1-187"],
+			["write", { path: "a.md", content: "x" }, "Écriture", "a.md"],
+			["edit", { path: "b.ts", edits: [] }, "Modification", "b.ts"],
+			["grep", { pattern: "kindOf", path: "gui/page/" }, "Recherche", "\"kindOf\" dans gui/page/"],
+			["find", { pattern: "*.ts" }, "Fichiers", "*.ts"],
+			["ls", {}, "Dossier", "."],
+			["web_search", { query: "pi rpc" }, "Recherche web", "« pi rpc »"],
+			["web_fetch", { url: "https://example.com/x" }, "Page web", "https://example.com/x"],
+			["todo", { todos: [{ content: "a", status: "completed" }, { content: "b", status: "in_progress" }] }, "Tâches", "2 tâche(s) écrite(s) · en cours : b"],
+			["ask_user", { question: "Les deux ?" }, "Question", "Les deux ?"],
+			["agent", { agent: "review", name: "relecteur", task: "relis", background: true }, "Agents", "relecteur (arrière-plan) : relis"],
+			["send_message", { to: "relecteur", message: "relis cards.js" }, "Message", "à relecteur : relis cards.js"],
+			["list_agents", {}, "Liste d’agents", "les agents de l’équipe"],
+			["stop_agent", { name: "relecteur" }, "Arrêt d’agent", "relecteur"],
+			["codemode", { code: "// lire\nawait tools.read({})" }, "Script", "// lire…"],
+			["mcp__github__get_issue", { repo: "a/b", number: 3 }, "MCP", "github › get_issue a/b"],
+			["inconnu", { x: "\u202e" }, "Outil", "inconnu \\u202e"],
+		];
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: calls.map(([name, args], index) => ({ type: "toolCall", id: `c${index}`, name, arguments: args })) } }]);
+		const cards = classed(p.element("messages"), "card");
+		assert.deepEqual(cards.map((card) => [classed(card, "kind")[0].textContent, classed(card, "key")[0].textContent]), calls.map(([, , kind, key]) => [kind, key]));
+		// Each line has its icon and its sign, from the page's own table.
+		for (const card of cards) assert.deepEqual(tagged(card, "summary")[0].children.map((child) => child.className), ["chev", "kicon", "kind", "key literal", "meta", "st planned"]);
+	});
+	it("nests the calls a script makes in its card, in the order they started, each with its own state; one the script ended before is cancelled, and a set pi did not keep whole is said", async () => {
+		const p = await page();
+		p.snapshot();
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "s", name: "codemode", arguments: { code: "// lire\nawait tools.read({ path: 'a' })" } }] } });
+		p.event({ type: "tool_execution_start", toolCallId: "s", toolName: "codemode", args: {} });
+		p.event({ type: "tool_execution_update", toolCallId: "s", toolName: "codemode", args: {}, partialResult: { content: [] } });
+		for (const [id, name, args] of [["n1", "read", { path: "a" }], ["n2", "grep", { pattern: "x" }], ["n3", "bash", { command: "make" }]] as const) p.event({ type: "tool_execution_start", toolCallId: id, toolName: name, args, parentToolCallId: "s" });
+		p.event({ type: "tool_execution_end", toolCallId: "n1", toolName: "read", result: { content: [{ type: "text", text: "a\nb" }] }, isError: false, durationMs: 40, parentToolCallId: "s" });
+		p.event({ type: "tool_execution_update", toolCallId: "n3", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "en cours" }] }, parentToolCallId: "s" });
+		await settled();
+		const [script] = classed(p.element("messages"), "card");
+		const nested = () => classed(classed(script, "nested")[0], "card").map((card) => [classed(card, "kind")[0].textContent, classed(card, "state")[0].textContent]);
+		assert.deepEqual(nested(), [["Lecture", "Terminé"], ["Recherche", "En attente de décision"], ["Commande", "En cours"]]);
+		// A call of the script has no result message: its record's result is drawn, and its measure.
+		const [read] = classed(classed(script, "nested")[0], "card");
+		assert.deepEqual([classed(read, "meta")[0].textContent, classed(read, "out")[0].textContent], ["2 lignes", "Lignes 1 à 21 a\n2 b"]);
+		// No card of the transcript stands for a call of the script: they are in its fold alone.
+		assert.equal(classed(p.element("messages"), "card").length, 4);
+		assert.equal(tagged(p.element("messages"), "article").length, 1);
+		p.event({ type: "tool_execution_end", toolCallId: "s", toolName: "codemode", result: { content: [{ type: "text", text: "fini" }] }, isError: false });
+		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "s", toolName: "codemode", content: [{ type: "text", text: "fini" }], isError: false, nestedCalls: { calls: [{ id: "n0", name: "ls", status: "ok" }, { id: "n1", name: "read", status: "ok" }, { id: "n2", name: "grep", status: "unfinished" }, { id: "n3", name: "bash", status: "unfinished" }], complete: false } } });
+		assert.deepEqual(nested(), [["Lecture", "Terminé"], ["Recherche", "Annulé"], ["Commande", "Annulé"]]);
+		assert.ok(classed(script, "note").some((note) => note.textContent === "Appels incomplets : pi en a gardé 4, la page en montre 3 ; d’autres ont pu avoir lieu sans être notés."), JSON.stringify(classed(script, "note").map((note) => note.textContent)));
+		// The script's output is its result.
+		assert.deepEqual(classed(script, "out").at(-1)!.children.map((child) => child.textContent), ["Sortie du scriptfini"]);
 	});
 	it("shows the end of a running output, 64 KiB at most, and how many bytes before it it does not show, at several sizes", async () => {
 		for (const [unit, bytes] of [["a", 1], ["é", 2], ["漢", 3], ["😀", 4]] as const) {
@@ -295,7 +399,7 @@ describe("the transcript of the page", () => {
 				const shown = classed(p.element("messages"), "output")[0].textContent;
 				const total = 5 + bytes * count;
 				assert.ok(Buffer.byteLength(shown) <= TAIL_BYTES && shown === `${"x".repeat(5)}${unit.repeat(count)}`.slice(-shown.length), `${unit} × ${count}`);
-				assert.equal(classed(p.element("messages"), "note").at(-1)!.textContent, total > TAIL_BYTES ? `${(total - Buffer.byteLength(shown)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} octets non affichés (début de la sortie).` : "Sortie en cours :", `${unit} × ${count}`);
+				assert.equal(classed(classed(p.element("messages"), "out")[0], "note")[0].textContent, total > TAIL_BYTES ? `Sortie en cours · ${(total - Buffer.byteLength(shown)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ")} octets non affichés (début de la sortie).` : "Sortie en cours :", `${unit} × ${count}`);
 				assert.ok(Buffer.byteLength(shown) > TAIL_BYTES - 4, `${unit} × ${count}: ${Buffer.byteLength(shown)}`);
 			}
 		}
@@ -309,31 +413,51 @@ describe("the transcript of the page", () => {
 		assert.deepEqual(cards.map((card) => [classed(card, "tool")[0].textContent, classed(card, "state")[0].textContent, classed(card, "output").map((pre) => pre.textContent)]), [
 			["bash", "En cours", ["sortie\\x1b[2J"]], ["read", "En attente de décision", []], ["grep", "En cours", ["trouvé"]],
 		]);
-		assert.equal(classed(cards[0], "body")[0].children[0].textContent, "1 234 octets non affichés (début de la sortie).");
+		assert.equal(classed(cards[0], "out")[0].children[0].textContent, "Sortie en cours · 1 234 octets non affichés (début de la sortie).");
 		// The card of a call no kept message holds is drawn on its own, its arguments said unknown.
-		assert.deepEqual(tagged(cards[2], "p").map((note) => note.textContent), ["Arguments non conservés par cette page.", "Sortie en cours :"]);
+		assert.deepEqual(classed(cards[2], "note").map((note) => note.textContent), ["Outil : grep", "Arguments non conservés par cette page.", "Sortie en cours :"]);
 		// The thread's process ends: what did not end never will.
 		p.event({ type: "child_exit", code: 1, signal: null });
 		assert.deepEqual(cards.map((card) => classed(card, "state")[0].textContent), ["Interrompu", "Interrompu", "Interrompu"]);
 		// The page holds what it shows of the state to its own bound too.
 		p.snapshot([], [], { ...NO_STATE, calls: [{ id: "c", name: "bash", state: "running", tail: "a".repeat(TAIL_BYTES + 10), hidden: 5 }] });
 		const [shown] = classed(p.element("messages"), "output").map((pre) => pre.textContent);
-		assert.deepEqual([shown.length, classed(p.element("messages"), "note").at(-1)!.textContent], [TAIL_BYTES, "15 octets non affichés (début de la sortie)."]);
+		assert.deepEqual([shown.length, classed(classed(p.element("messages"), "out")[0], "note")[0].textContent], [TAIL_BYTES, "Sortie en cours · 15 octets non affichés (début de la sortie)."]);
 	});
-	it("opens and closes every card and every reasoning at once with Détails, and draws a later one as the button says", async () => {
+	it("says how long a command has run and, silent for a minute, that it waits, how long it has been silent, from its own times and from those the server keeps", async () => {
+		const p = await page();
+		const now = Date.now();
+		p.snapshot([], [], { ...NO_STATE, running: true, calls: [{ id: "w", name: "bash", state: "running", startedAt: now - 12 * 60_000, outputAt: now - 3 * 60_000 }, { id: "r", name: "bash", state: "running", startedAt: now - 72_000, outputAt: now - 1000, tail: "ok 41\n" }] });
+		const cards = classed(p.element("messages"), "card");
+		// The snapshot itself says which command waits, before time passes on the page.
+		assert.deepEqual(cards.map((card) => classed(card, "state")[0].textContent), ["En attente", "En cours"]);
+		const cards2 = await p.module("cards.js") as { tick(now?: number): void };
+		cards2.tick(now);
+		assert.deepEqual(cards.map((card) => [classed(card, "state")[0].textContent, classed(card, "meta")[0].textContent, classed(card, "peek")[0].textContent]), [
+			["En attente", "12 min", "silencieuse depuis 3 min · aucune sortie"],
+			["En cours", "1 min 12", "ok 41"],
+		]);
+		// An output that comes makes it run again.
+		p.event({ type: "tool_execution_update", toolCallId: "w", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "exit status 0" }] } });
+		await settled();
+		assert.deepEqual([classed(cards[0], "state")[0].textContent, classed(cards[0], "peek")[0].textContent], ["En cours", "exit status 0"]);
+	});
+	it("opens and closes every card, every reasoning and every turn at once with Détails, and draws a later one as the button says", async () => {
 		const p = await page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "pourquoi" }, { type: "toolCall", id: "c", name: "bash", arguments: {} }] } }]);
 		const folds = () => tagged(p.element("messages"), "details").map((details) => details.hasAttribute("open"));
-		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[false, false], "false"]);
-		assert.equal(tagged(p.element("messages"), "summary")[0].textContent, "Réflexion");
+		// The turn is open; its reasoning and its card are folded.
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[true, false, false], "false"]);
+		assert.deepEqual(classed(tagged(p.element("messages"), "summary")[1], "kind").map((kind) => kind.textContent), ["Réflexion"]);
 		p.element("details").onclick!();
 		await settled();
-		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[true, true], "true"]);
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[true, true, true], "true"]);
+		// A later message, of a turn of its own, is drawn open as the button says.
 		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "thinking", thinking: "encore" }] } });
-		assert.deepEqual(folds(), [true, true, true]);
+		assert.deepEqual(folds(), [true, true, true, true, true]);
 		p.element("details").onclick!();
 		await settled();
-		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[false, false, false], "false"]);
+		assert.deepEqual([folds(), p.element("details").getAttribute("aria-pressed")], [[false, false, false, false, false], "false"]);
 	});
 	it("cuts a message at MESSAGE_LIMIT characters and says so, at several sizes, whatever its blocks", async () => {
 		// A pair of surrogates is never cut in two.
@@ -342,8 +466,9 @@ describe("the transcript of the page", () => {
 			for (const message of [{ role: "user", content: "a".repeat(length) }, { role: "assistant", content: [{ type: "text", text: "a".repeat(length - 10) }, { type: "thinking", thinking: "b".repeat(10) }, { type: "text", text: "c" }] }]) {
 				const p = await page();
 				p.snapshot([], [{ type: "message_end", message }]);
-				const article = p.element("messages").children[0];
-				const drawn = article.textContent.replace(/^(Vous|AssistantCopier la réponse)|Réflexion|Message coupé à 100 000 caractères\.$/g, "");
+				const [article] = tagged(p.element("messages"), "article");
+				// A reasoning's line says its first words, which its fold holds whole: what is counted is the fold.
+				const drawn = article.textContent.replace(/^(Vous|AssistantCopier la réponse)|Réflexionb*terminée|Message coupé à 100 000 caractères\.$/g, "");
 				const whole = message.role === "user" ? length : length + 1;
 				assert.equal(drawn.length, Math.min(whole, MESSAGE_LIMIT), `${message.role} ${length}`);
 				assert.equal(article.textContent.endsWith("Message coupé à 100 000 caractères."), whole > MESSAGE_LIMIT, `${message.role} ${length}`);
@@ -671,12 +796,19 @@ describe("GUI page behavior", () => {
 	it("draws an answer's text as Markdown, a reasoning folded and a tool call as its card, marked as a command, in the order of the message", async () => {
 		const p = await page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "je *lance*" }, { type: "toolCall", id: "c", name: "bash", arguments: { command: "echo a > b" } }, { type: "thinking", thinking: "pourquoi" }] } }]);
-		const blocks = p.element("messages").children[0].children.slice(1);
-		assert.deepEqual(blocks.map((block) => [block.localName, block.className, block.textContent]), [
-			["p", "", "je lance"], ["div", "card planned", `bashPrévu{"command":"echo a > b"}Arguments tels que le modèle les a écrits :${JSON.stringify({ command: "echo a > b" }, null, 2)}`], ["details", "", "Réflexionpourquoi"],
-		]);
-		// What the model wrote of a call is a command: its name, its line and its arguments are drawn in the order of their text.
-		assert.deepEqual(within(blocks[1]).filter((element) => element.className.split(" ").includes("literal")).map((element) => element.localName), ["span", "span", "pre"]);
+		// The message stands in its turn's group, whose head says what the turn holds.
+		const [group] = p.element("messages").children;
+		assert.deepEqual([group.localName, group.className, tagged(group, "summary")[0].textContent], ["details", "group", "Tour fini · 2 activités · 1 commande · 1 réflexion"]);
+		const [article] = tagged(group, "article");
+		const blocks = article.children.slice(1);
+		assert.deepEqual(blocks.map((block) => [block.localName, block.className]), [["p", ""], ["div", "ledger"]]);
+		assert.equal(blocks[0].textContent, "je lance");
+		// The call and the reasoning are lines of one ledger, in the order of the message.
+		const [call, thought] = blocks[1].children;
+		assert.deepEqual([call.className, classed(call, "kind")[0].textContent, classed(call, "key")[0].textContent], ["card planned", "Commande", "$ echo a > b"]);
+		assert.deepEqual([thought.className, classed(thought, "kind")[0].textContent, classed(thought, "key")[0].textContent, classed(thought, "thought-body")[0].textContent], ["card thought", "Réflexion", "pourquoi", "pourquoi"]);
+		// What the model wrote of a call is a command: its line, its name and its arguments are drawn in the order of their text.
+		assert.deepEqual(within(call).filter((element) => element.className.split(" ").includes("literal")).map((element) => element.localName), ["span", "span", "pre", "p"]);
 	});
 	it("says what a record too long for it was, and that a question too long was refused", async () => {
 		const p = await page();
@@ -709,7 +841,8 @@ describe("GUI page behavior", () => {
 			{ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "\x1b[31mrouge\x1b[39m" }] } },
 		]);
 		assert.equal(p.element("permissions").textContent, "Mode : demander");
-		assert.deepEqual(tagged(p.element("todo"), "pre").map((pre) => pre.textContent), ["☐ écrire\nfait\\x1b[2J\\x1b]8;;https://evil\\x07lien\\x1b[31"]);
+		await settled();
+		assert.deepEqual(tasksOf(p), [["todo", "écrire"], ["todo", "fait\\x1b[2J\\x1b]8;;https://evil\\x07lien\\x1b[31"]]);
 		assert.deepEqual(p.element("status").children.map((child) => child.textContent), ["classification…", "rouge\\x1b[2J"]);
 		// What a model writes keeps every sequence visible.
 		assert.ok(p.element("messages").textContent.includes("\\x1b[31mrouge\\x1b[39m"));
@@ -717,11 +850,13 @@ describe("GUI page behavior", () => {
 	it("draws the statuses and widgets of a snapshot from the thread's state, without their colours, whatever records it keeps", async () => {
 		const p = await page();
 		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: "réponse" } }], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2mdemander\x1b[22m" }, { key: "sepia-classifier", text: "classification…" }], widgets: [{ key: "sepia-todo", lines: ["\x1b[38;5;5m☐ écrire\x1b[39m", "☑ lire\x1b[2J"] }] });
-		assert.deepEqual([p.element("permissions").textContent, tagged(p.element("todo"), "pre").map((pre) => pre.textContent), p.element("status").children.map((child) => child.textContent)], ["Mode : demander", ["☐ écrire\n☑ lire\\x1b[2J"], ["classification…"]]);
+		await settled();
+		assert.deepEqual([p.element("permissions").textContent, tasksOf(p), p.element("status").children.map((child) => child.textContent)], ["Mode : demander", [["todo", "écrire"], ["done", "lire\\x1b[2J"]], ["classification…"]]);
 		// A record that comes after sets its key in place, or takes it away.
 		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-mode", statusText: "auto" });
 		p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
 		p.event({ type: "extension_ui_request", method: "setStatus", statusKey: "sepia-classifier" });
+		await settled();
 		assert.deepEqual([p.element("permissions").textContent, p.element("todo").hidden, p.element("todo").children, p.element("status").children], ["Mode : auto", true, [], []]);
 		// A snapshot draws its state in place of what was drawn.
 		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-classifier", text: "x" }] });
@@ -749,8 +884,8 @@ describe("GUI page behavior", () => {
 });
 
 /** What the line under the composer says of its keys (composer.js), out of a run and during one. */
-const KEYS_IDLE = "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu dans ce fil · une image se colle ou se dépose ici";
-const KEYS_RUNNING = "Entrée : remis au modèle après le tour en cours · Alt+Entrée : remis à la fin de l’exécution · Échap : interrompre";
+const KEYS_IDLE = "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu";
+const KEYS_RUNNING = "Entrée : orienter · Alt+Entrée : mettre en file · Échap : interrompre";
 const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
 /** The characters of base64 one image takes at most (images.js), the longest side it is drawn at, and the sizes it is tried at. */
 const IMAGE_BASE64 = IMAGES_BASE64 / MAX_IMAGES;
@@ -922,12 +1057,14 @@ describe("the composer of the page", () => {
 		const items = () => tagged(p.element("queue"), "li").map((item) => item.textContent);
 		const notes = () => classed(p.element("queue"), "note").map((note) => note.textContent);
 		assert.equal(p.element("queue").hidden, false);
-		assert.deepEqual(items(), [`Après le tour en cours · pilote ${text.visibleText(dangerous)}`, "À la fin de l’exécution · ensuite"]);
+		assert.deepEqual(items(), [`pilote ${text.visibleText(dangerous)} · part après le tour en cours`, "ensuite · part à la fin de l’exécution"]);
+		// One folded line says how many wait, the first of them, and that the next waits behind.
+		assert.equal(tagged(p.element("queue"), "summary")[0].textContent, `File d’attente · 2« pilote ${text.visibleText(dangerous)}… » · la suivante attend derrière`);
 		assert.deepEqual(notes(), ["Pi remet ces messages au modèle de lui-même ; cette page ne les retire pas. « Interrompre » arrête l’exécution sans les retirer : ils partent avec l’exécution suivante."]);
 		assert.deepEqual(tagged(p.element("queue"), "button"), [], "the queue is read only");
 		// A page that joins later draws the queue the thread's state holds.
 		p.snapshot([], [], { ...NO_STATE, queue: { steering: [], followUp: ["plus tard"], hidden: 3 } });
-		assert.deepEqual([items(), notes()[0]], [["À la fin de l’exécution · plus tard"], "3 autre(s) message(s) en attente, non affiché(s)."]);
+		assert.deepEqual([items(), notes()[0]], [["plus tard · part à la fin de l’exécution"], "3 autre(s) message(s) en attente, non affiché(s)."]);
 		p.event({ type: "queue_update", steering: [], followUp: [] });
 		assert.equal(p.element("queue").hidden, true);
 		for (const count of [QUEUE_TEXTS, QUEUE_TEXTS + 1, 100 * QUEUE_TEXTS]) {
@@ -935,7 +1072,7 @@ describe("the composer of the page", () => {
 				p.event({ type: "queue_update", steering: Array.from({ length: count }, () => "s".repeat(length)), followUp: Array.from({ length: count }, () => "f".repeat(length)) });
 				const drawn = items();
 				assert.equal(drawn.length, 2 * QUEUE_TEXTS, `${count} × ${length}`);
-				assert.ok(drawn.every((item) => item.length <= "À la fin de l’exécution · ".length + QUEUE_TEXT + 1), `${count} × ${length}`);
+				assert.ok(drawn.every((item) => item.length <= " · part à la fin de l’exécution".length + QUEUE_TEXT + 1), `${count} × ${length}`);
 				assert.equal(notes().length, count > QUEUE_TEXTS ? 2 : 1, `${count} × ${length}`);
 			}
 		}
@@ -1567,15 +1704,19 @@ describe("the row under the composer", () => {
 	it("draws the mode from the package's status, the model, the thinking level, the context gauge, tokens and cost, from a snapshot and from what pi answers after, and the context unknown when pi gives no measure of it", async () => {
 		const p = await page();
 		p.snapshot([], [], { ...NO_STATE, statuses: [{ key: "sepia-mode", text: "\x1b[2m⏸ plan\x1b[22m" }], session: SESSION });
-		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 % (24 000 / 200 000 jetons)", "Jetons : 12 345 (entrée 12 000 · sortie 345) · Coût : 0,1234 $"]);
+		assert.deepEqual(row(p), ["Mode : ⏸ plan", "Modèle : anthropic/claude-opus", "Réflexion : élevée", "Contexte : 12 %", "Coût : 0,12 $"]);
+		// The gauge of the context: ten cells, lit to the share used; the window's tokens are in the atelier.
+		assert.deepEqual(classed(p.element("context"), "cell").map((cell) => cell.className), ["cell on", ...Array(9).fill("cell")]);
+		await settled();
+		assert.deepEqual([p.element("count-context").textContent, classed(p.element("context-panel"), "crow").map((line) => line.textContent)], ["12 %", ["Jetons24 000 / 200 000", "Coût0,12 $", "Compactages0"]]);
 		// After a compaction pi counts no context until the model answers again; a provider that bills nothing has no cost.
 		p.event({ type: "session_state", session: { state: { ...SESSION.state, thinkingLevel: "minimal" }, stats: { ...SESSION.stats, cost: 0, contextUsage: { tokens: null, contextWindow: 200_000, percent: null } } } });
-		assert.deepEqual(row(p).slice(2), ["Réflexion : minimale", "Contexte : inconnu", "Jetons : 12 345 (entrée 12 000 · sortie 345)"]);
+		assert.deepEqual(row(p).slice(2), ["Réflexion : minimale", "Contexte : inconnu", ""]);
 		// A model without a window has no gauge; a provider that counts nothing says no tokens.
 		p.event({ type: "session_state", session: { state: SESSION.state, stats: { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0, contextUsage: null } } });
 		assert.deepEqual(row(p).slice(3), ["Contexte : inconnu", ""]);
 		p.event({ type: "session_state", session: { state: SESSION.state, stats: { ...SESSION.stats, contextUsage: { tokens: 150_000, contextWindow: 200_000, percent: 74.6 } } } });
-		assert.equal(p.element("context").textContent, "Contexte : 75 % (150 000 / 200 000 jetons)");
+		assert.equal(p.element("context").textContent, "Contexte : 75 %");
 		// What pi has not said is unknown, and what it says of a model is spelled out.
 		p.event({ type: "session_state", session: { state: { model: { provider: "x‮", id: "<b>m</b>" }, thinkingLevel: "ultra" }, stats: null } });
 		assert.deepEqual(row(p).slice(1), ["Modèle : x\\u202e/<b>m</b>", "Réflexion : inconnue", "Contexte : inconnu", ""]);
@@ -1674,31 +1815,45 @@ describe("the row under the composer", () => {
 });
 
 describe("the task list and the agents of a thread", () => {
-	it("draws the package's task list pinned above the composer, its height bounded, and puts it away while a question waits", async () => {
+	it("draws the package's task list in the atelier's panel, its progress and the sign of each task, its height bounded, and keeps it while a question waits, which the extension puts it away for", async () => {
 		const p = await page();
 		const html = readFileSync(new URL("../gui/page/index.html", import.meta.url), "utf8");
-		assert.ok(html.indexOf('id="queue"') < html.indexOf('id="todo"') && html.indexOf('id="todo"') < html.indexOf('id="composer"'), "the task list stands above the composer");
+		assert.ok(html.indexOf('id="atelier"') < html.indexOf('id="todo"') && html.indexOf('id="p-todo"') < html.indexOf('id="todo"'), "the task list stands in the atelier's panel");
 		// Its height is the style's: past it, the list scrolls.
 		const css = readFileSync(new URL("../gui/page/style.css", import.meta.url), "utf8");
-		assert.match(/#todo \{([^}]*)\}/.exec(css)?.[1] ?? "", /max-height: 12em;.*overflow-y: auto;/);
-		const todo = { ...NO_STATE, widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "▶ lire‮"] }] };
-		const shown = () => [p.element("todo").hidden, tagged(p.element("todo"), "pre").map((pre) => pre.textContent)];
+		assert.match(/#todo \{([^}]*)\}/.exec(css)?.[1] ?? "", /max-height: 18em;.*overflow-y: auto;/);
+		const todo = { ...NO_STATE, widgets: [{ key: "sepia-todo", lines: ["☑ écrire", "▶ lire‮", "☐ relire", "☐ ▶ tester"] }] };
+		const shown = () => [p.element("todo").hidden, tasksOf(p), p.element("count-todo").textContent, classed(p.element("todo"), "cell").map((cell) => cell.className)];
 		p.snapshot([], [], todo);
-		assert.deepEqual(shown(), [false, ["☐ écrire\n▶ lire\\u202e"]]);
+		await settled();
+		// A mark the extension did not write in front is the task's text: a model's ▶ makes no task current.
+		assert.deepEqual(shown(), [false, [["done", "écrire"], ["cur", "lire\\u202e"], ["todo", "relire"], ["todo", "▶ tester"]], "1 sur 4", ["cell on", "cell", "cell", "cell", "cell"]]);
 		for (const method of ["confirm", "select", "input", "editor"]) {
+			const before = shown()[1];
 			p.event({ type: "dialogs", dialogs: [{ id: method, method, title: "Autoriser ?", options: ["Oui"] }] });
-			assert.deepEqual(shown(), [true, []], method);
-			// A change while the question waits is drawn once it is answered.
+			// The extension puts its list away for the question: the panel keeps what it showed.
+			p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
+			await settled();
+			assert.deepEqual(shown()[1], before, method);
+			// A change while the question waits is drawn at once.
 			p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo", widgetLines: [`☑ ${method}`] });
-			assert.deepEqual(shown(), [true, []], method);
+			await settled();
+			assert.deepEqual(shown(), [false, [["done", method]], "1 sur 1", ["cell on", "cell on", "cell on", "cell on", "cell on"]], method);
 			p.event({ type: "dialogs", dialogs: [] });
-			assert.deepEqual(shown(), [false, [`☑ ${method}`]], method);
 		}
-		// A snapshot whose question waits draws the list put away.
-		p.snapshot([{ id: "q", method: "confirm", title: "Autoriser ?" }], [], todo);
-		assert.deepEqual(shown(), [true, []]);
+		// A todo call's result holds the list as the tool wrote it: it stands while the widget is put away, every task done included.
+		const q = await page();
+		q.snapshot([], [{ type: "message_end", message: { role: "toolResult", toolCallId: "t", toolName: "todo", content: [{ type: "text", text: "ok" }], details: { todos: [{ content: "écrire", status: "completed" }, { content: "lire\nplus", status: "completed" }, { content: 7, status: "?" }] }, isError: false } }], NO_STATE);
+		await settled();
+		assert.deepEqual([tasksOf(q), q.element("count-todo").textContent], [[["done", "écrire"], ["done", "lire"], ["todo", ""]], "2 sur 3"]);
+		// Taken away while no question waits, the list goes, and the panel says it has none.
+		p.event({ type: "extension_ui_request", method: "setWidget", widgetKey: "sepia-todo" });
+		await settled();
+		assert.deepEqual(shown(), [true, [], "", []]);
+		p.snapshot([], [], todo);
 		p.snapshot([], [], NO_STATE);
-		assert.deepEqual(shown(), [true, []]);
+		await settled();
+		assert.deepEqual(shown(), [true, [], "", []]);
 	});
 	it("draws a row for each agent an agent call started, from its updates, its result and the thread's state, MAX_AGENT_ROWS at most, and none for another tool", async () => {
 		const p = await page();
@@ -1710,14 +1865,17 @@ describe("the task list and the agents of a thread", () => {
 		p.event({ type: "tool_execution_update", toolCallId: "a", toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "0/2 agents done" }], details: { runs: [run("looker"), run("<b>reviewer</b>", { agent: "review", status: "failed", error: "\x1b[2Jéchec" })] } } });
 		p.event({ type: "tool_execution_update", toolCallId: "b", toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text: "x" }], details: { runs: [run("faux")] } } });
 		await settled();
-		assert.deepEqual(rows(agentCard), [["looker", " (explore)", " · En cours", "→ bash ls \\u202e"], ["<b>reviewer</b>", " (review)", " · Échec", "\\x1b[2Jéchec"]]);
+		assert.deepEqual(rows(agentCard), [["looker (explore) · En cours", "→ bash ls \\u202e"], ["<b>reviewer</b> (review) · Échec", "\\x1b[2Jéchec"]]);
 		assert.deepEqual(rows(bashCard), []);
 		// The rows stand under the card's fold, and its name in the order of its text.
-		assert.equal(agentCard.children[1].className, "agents");
+		assert.equal(classed(classed(agentCard, "body")[0], "agents").length, 1);
 		assert.deepEqual(classed(agentCard, "name").map((name) => name.className), ["literal name", "literal name"]);
 		// The result says how each ended; an agent left in the background says that its report comes later.
 		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "a", toolName: "agent", content: [{ type: "text", text: "fini" }], details: { runs: [run("looker", { status: "completed" }), run("veilleur", { status: "running", background: true })] }, isError: false } });
-		assert.deepEqual(rows(agentCard), [["looker", " (explore)", " · Terminé"], ["veilleur", " (explore)", " · En cours · en arrière-plan : son rapport arrivera comme un message", "→ bash ls \\u202e"]]);
+		assert.deepEqual(rows(agentCard), [["looker (explore) · Terminé"], ["veilleur (explore) · En cours · en arrière-plan : son rapport arrivera comme un message", "→ bash ls \\u202e"]]);
+		// The atelier keeps the agent left in the background after its turn, with what it did last.
+		await settled();
+		assert.deepEqual(classed(p.element("agents"), "arow").map((agent) => [classed(agent, "name")[0].textContent, classed(agent, "sub").map((sub) => sub.textContent)]), [["veilleur", ["→ bash ls \\u202e"]]]);
 		// A result without rows (a call refused) leaves those of its updates.
 		p.event({ type: "message_end", message: { role: "toolResult", toolCallId: "a", toolName: "agent", content: [{ type: "text", text: "Refusé" }], isError: true } });
 		assert.equal(rows(agentCard).length, 2);
@@ -1727,7 +1885,7 @@ describe("the task list and the agents of a thread", () => {
 			q.snapshot([], [], { ...NO_STATE, running: true, calls: [{ id: "c", name: "agent", state: "running", tail: "…", agents: { rows: Array.from({ length: count }, (_, index) => run(`a${index}`)), hidden: 2 } }] });
 			const [card] = classed(q.element("messages"), "card");
 			assert.equal(classed(card, "agent").length, MAX_AGENT_ROWS, String(count));
-			assert.deepEqual(classed(card, "note").map((note) => note.textContent).filter((text) => text.includes("agent")), [`${count + 2 - MAX_AGENT_ROWS} autre(s) agent(s) non affiché(s).`], String(count));
+			assert.deepEqual(classed(card, "note").map((note) => note.textContent).filter((text) => text.includes("non affiché")), [`${count + 2 - MAX_AGENT_ROWS} autre(s) agent(s) non affiché(s).`], String(count));
 		}
 	});
 	it("draws a background agent's report and a message of the team as the messages they are, and a message of another kind as a notice", async () => {
@@ -1738,12 +1896,17 @@ describe("the task list and the agents of a thread", () => {
 			{ type: "message_end", message: { role: "custom", customType: "constructor", content: "x", display: true } },
 			{ type: "message_end", message: { role: "custom", customType: "autre", content: "y", display: true } },
 		]);
-		assert.deepEqual(p.element("messages").children.map((article) => [tagged(article, "strong")[0].textContent, tagged(article, "pre").map((pre) => pre.textContent)]), [
-			["Rapport d’un agent en arrière-plan", ["Background agent \"veilleur\" (explore) finished a turn.\n\n<result>\nvu\n</result>"]],
+		// The report is one line of the turn's ledger: who reports and its first words, the report whole under its fold.
+		const [report] = classed(p.element("messages"), "card");
+		assert.deepEqual([report.className, classed(report, "kind")[0].textContent, classed(report, "key")[0].textContent, tagged(report, "pre").map((pre) => pre.textContent)], ["card report", "Rapport", "veilleur (arrière-plan) : vu", ["Background agent \"veilleur\" (explore) finished a turn.\n\n<result>\nvu\n</result>"]]);
+		assert.deepEqual(tagged(p.element("messages"), "article").map((article) => [tagged(article, "strong")[0].textContent, tagged(article, "pre").map((pre) => pre.textContent)]), [
 			["Message d’un agent", ["Message from agent \"veilleur\":\n\nbonjour"]],
 			["Information", ["x"]],
 			["Information", ["y"]],
 		]);
+		// The atelier keeps the report of the agent, which a button brings into view.
+		await settled();
+		assert.deepEqual(classed(p.element("agents"), "arow").map((agent) => [classed(agent, "name")[0].textContent, classed(agent, "sub").map((sub) => sub.textContent), tagged(agent, "button").map((button) => button.textContent)]), [["veilleur", ["vu"], ["↑ Lire dans le fil"]]]);
 	});
 });
 
@@ -1932,8 +2095,8 @@ describe("the saved sessions of the project", () => {
 		const p = await saving();
 		const labels = saved(p);
 		assert.equal(labels.length, 3);
-		assert.match(labels[0], /^Revue du lot · 2026-11-\d\d \d\d:\d\d$/);
-		assert.match(labels[1], /^Session sans titre · 2026-11-\d\d \d\d:\d\d · ouverte dans Fil 1$/);
+		assert.match(labels[0], /^Revue du lot · (\d{4}-\d\d-\d\d )?\d\d:\d\d$/);
+		assert.match(labels[1], /^Session sans titre · (\d{4}-\d\d-\d\d )?\d\d:\d\d · ouverte dans Fil 1$/);
 		// A title is the user's text: drawn as text, every character that acts on a screen spelled out.
 		assert.match(labels[2], /^<b>x<\/b>\\u202e\\x1b\[2J · /);
 		assert.deepEqual(savedNotes(p), [
@@ -1956,7 +2119,7 @@ describe("the saved sessions of the project", () => {
 	});
 	it("searches the titles once the typing pauses, and says when no session holds the search, or that there is none", async () => {
 		const p = await saving({ sessions: [], unread: 0, ignored: 0 });
-		assert.deepEqual(savedNotes(p), ["Aucune session enregistrée pour ce projet."]);
+		assert.deepEqual(savedNotes(p), ["Aucune session pour l’instant : chaque fil s’enregistre ici dès son premier message."]);
 		p.element("search").value = "rev";
 		p.element("search").oninput!();
 		p.element("search").value = "  revue ";
@@ -1964,7 +2127,7 @@ describe("the saved sessions of the project", () => {
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		// The typing that paused asked once, with what it holds.
 		assert.deepEqual(bodies(p, "/api/sessions"), [{}, { query: "revue" }]);
-		assert.deepEqual(savedNotes(p), ["Aucune session enregistrée de ce projet ne porte ce titre."]);
+		assert.deepEqual(savedNotes(p), ["Aucune session ne correspond à « revue »."]);
 	});
 	it("renames the selected thread's session from the name pi says it has, and says the name in the row", async () => {
 		const p = await saving(SAVED, () => ({ status: 200, body: {} }), { sessionName: "Ancien \x1b[2Jnom" });
@@ -2156,6 +2319,17 @@ describe("the changes of a thread", () => {
 		q.snapshot([dialog], [], NO_STATE);
 		assert.deepEqual([tagged(q.element("question"), "h3").map((heading) => heading.textContent), rowsUnder(q.element("question"))], [[text.visibleText(dialog.title)], []]);
 	});
+	it("draws a tab of a change as a tab, which the style draws as indentation, and every other control or invisible character of it spelled out", async () => {
+		const p = await page();
+		const { dialog, lines } = permissionQuestion("edit", { path: "a.ts", edits: [{ oldText: "\tun", newText: "\tun\u202e\x1b[2J\u200b" }] });
+		p.snapshot([dialog], [], { ...NO_STATE, change: lines });
+		assert.deepEqual(rowsUnder(p.element("question")), [[["del", "- \tun"], ["add", "+ \tun\\u202e\\x1b[2J\\u200b"]]]);
+		assert.match(STYLE, /\.diff \{ tab-size: 4;/);
+		// pi's diff in the changes of the session keeps its tabs too.
+		p.event(call("c", "edit", { path: "a.ts", edits: [] })); p.event(result("c", "edit", { diff: "-1 \tun\n+1 \tun\u202e", patch: patchOf("a.ts") }));
+		await settled();
+		assert.deepEqual(rowsUnder(p.element("changes")), [[["del", "-1 \tun"], ["add", "+1 \tun\\u202e"]]]);
+	});
 	it("draws a replacement whose first and last lines meet: a line taken out or put in twice is no unchanged line", async () => {
 		const p = await page();
 		const { dialog, lines } = permissionQuestion("edit", { path: "a.ts", edits: [{ oldText: "foo\nfoo", newText: "foo" }, { oldText: "foo", newText: "foo\nfoo" }, { oldText: "}\n}\n}", newText: "}" }, { oldText: "a\nb\na", newText: "a" }] });
@@ -2195,8 +2369,8 @@ describe("the changes of a thread", () => {
 		const question = p.element("question");
 		assert.equal(rowsUnder(question).length, 0);
 		p.event(widget);
-		// A write is all new: its lines, each added, spelled out as the question's text spells them. The change is no status of the thread.
-		assert.deepEqual(rowsUnder(question), [[["add", "+ a"], ["add", "+ \\x09b"], ["add", "+ "]]]);
+		// A write is all new: its lines, each added, a tab kept as a tab. The change is no status of the thread.
+		assert.deepEqual(rowsUnder(question), [[["add", "+ a"], ["add", "+ \tb"], ["add", "+ "]]]);
 		assert.equal(p.element("status").children.length, 0);
 		assert.deepEqual(classed(question, "note").map((note) => note.textContent), ["Contenu écrit, 2 ligne(s) :"]);
 		p.event({ ...widget, widgetLines: undefined });
@@ -2248,14 +2422,17 @@ describe("the changes of a thread", () => {
 			["a.ts", [[["same", "  4 keep"], ["del", "-5 gone"]], [["del", "-1 old"], ["add", "+1 new\\u202e"]]], []],
 			["b.md", [], ["3 ligne(s) écrite(s). Fichier selon les arguments de l’appel."]],
 		]);
-		assert.match(tagged(changes, "summary")[0].textContent, /3 fichier\(s\), 4 modification\(s\)/);
+		assert.equal(classed(changes, "pnote")[0].textContent, "4 modification(s) de 3 fichier(s), la plus récente en tête.");
 		assert.deepEqual(classed(changes, "path").map((path) => path.className), ["path literal", "path literal", "path literal"]);
-		// The view stays open as the user left it when a change comes, and the transcript drawn anew empties it.
-		p.dom.set(tagged(changes, "details")[0], "open", true);
+		// Each file's row says the lines its changes added and took out; the panel's head counts them all.
+		assert.deepEqual(classed(changes, "delta").map((delta) => delta.textContent), ["+1 −0", "+1 −2", "+3 −0"]);
+		await settled();
+		assert.equal(p.element("count-changes").textContent, "3 fichier(s) · +5 −2");
+		// A file's fold stays as the user left it when a change comes, and the transcript drawn anew empties the view.
+		p.dom.set(tagged(changes, "details")[1], "open", true);
 		p.event(call("8", "edit", { path: "d.ts", edits: [] })); p.event(result("8", "edit", { diff: "+1 d", patch: patchOf("d.ts") }));
 		await settled();
-		assert.equal(tagged(changes, "details")[0].hasAttribute("open"), true);
-		assert.equal(classed(changes, "path")[0].textContent, "d.ts");
+		assert.deepEqual(tagged(changes, "details").map((details) => [classed(details, "path")[0].textContent, details.hasAttribute("open")]), [["d.ts", false], ["Fichier inconnu : l’appel n’est plus dans cette page.", false], ["a.ts", true], ["b.md", false]]);
 		p.snapshot();
 		await settled();
 		assert.deepEqual([changes.hidden, changes.children], [true, []]);
@@ -2266,7 +2443,7 @@ describe("the changes of a thread", () => {
 			p.snapshot([], Array.from({ length: count }, (_, index) => ({ type: "message_end", message: { role: "toolResult", toolCallId: `c${index}`, toolName: "edit", content: [], details: { diff: `+1 ligne ${index}` }, isError: false } })));
 			const changes = p.element("changes");
 			// A snapshot is drawn a slice at a time: until its last change is drawn.
-			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count} modification(s)`) === true);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} modification(s) `) === true);
 			assert.equal(rowsUnder(changes).length, Math.min(count, MAX_CHANGES), String(count));
 			assert.deepEqual(classed(changes, "note").map((note) => note.textContent).filter((note) => note.includes("plus ancienne")), count > MAX_CHANGES ? [`${count - MAX_CHANGES} modification(s) plus ancienne(s), non affichée(s).`] : [], String(count));
 			// The newest first.
@@ -2376,7 +2553,7 @@ describe("the changes of a thread", () => {
 			const p = await page();
 			p.snapshot([], Array.from({ length: count }, (_, index) => result(`c${index}`, "edit", { diff: diffOf(length, String(index)), patch: patchOf(`f${index}.ts`) })));
 			const changes = p.element("changes");
-			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count} modification(s)`) === true);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count} modification(s) `) === true);
 			const drawn = rowsUnder(changes).reduce((sum, block) => sum + block.map(([, row]) => row).join("\n").length, 0);
 			const whole = Math.min(count, Math.floor(MAX_VIEW_CHARS / length));
 			assert.ok(drawn <= MAX_VIEW_CHARS, `${drawn} characters drawn`);
@@ -2385,8 +2562,9 @@ describe("the changes of a thread", () => {
 			// One change more: the view is drawn anew, and only its own block is made.
 			const made = p.made.length;
 			p.event(result("more", "edit", { diff: "+1 more", patch: patchOf("more.ts") }));
-			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count + 1} modification(s)`) === true);
-			assert.ok(p.made.length - made < 3 * count + 20, `${p.made.length - made} elements made for one change more`);
+			await until(() => classed(changes, "pnote")[0]?.textContent.startsWith(`${count + 1} modification(s) `) === true);
+			// The card of the result, which no call of the transcript holds, is a ledger line of its own: a constant cost.
+			assert.ok(p.made.length - made < 3 * count + 80, `${p.made.length - made} elements made for one change more`);
 		}
 	});
 	it("says that a record too long for the page, or the records a snapshot left out, may hold changes it does not list", async () => {
@@ -2409,5 +2587,201 @@ describe("the changes of a thread", () => {
 			assert.equal(notes().includes(older), truncated, String(truncated));
 			assert.equal(notes().some((note) => note.includes("non lu")), false);
 		}
+	});
+});
+
+describe("the turns of the transcript, the atelier and the bar", () => {
+	const user = (text: string, timestamp: number) => ({ type: "message_end", message: { role: "user", content: text, timestamp } });
+	const said = (content: unknown[], timestamp: number) => ({ type: "message_end", message: { role: "assistant", content, timestamp } });
+	const groups = (p: Awaited<ReturnType<typeof page>>) => p.element("messages").children.filter((child) => child.className === "group");
+	const digest = (group: ElementDouble) => tagged(group, "summary")[0].textContent;
+	it("puts each turn of the assistant in a group whose head is its digest once it ended, the running turn and the last finished one open, an earlier one folded", async () => {
+		const p = await page();
+		p.snapshot();
+		const turn = (at: number, calls: [string, string][]) => {
+			p.event(user("vas-y", at));
+			p.event({ type: "agent_start" });
+			p.event(said([{ type: "text", text: "je lis" }, ...calls.map(([id, name]) => ({ type: "toolCall", id, name, arguments: { path: "a" } }))], at + 1000));
+			p.event(said([{ type: "thinking", thinking: "donc" }, { type: "text", text: "fini" }], at + 125_000));
+		};
+		turn(10_000, [["r1", "read"], ["r2", "read"], ["g1", "grep"]]);
+		assert.deepEqual(groups(p).map((group) => [digest(group), group.hasAttribute("open")]), [["Tour en cours · 4 activités · 2 lectures · 1 recherche · 1 réflexion", true]]);
+		// The user's message stands on its own, before the turn.
+		assert.deepEqual(p.element("messages").children.map((child) => child.className), ["msg-user", "group"]);
+		p.event({ type: "agent_settled" });
+		assert.deepEqual(groups(p).map((group) => [digest(group), group.hasAttribute("open")]), [["Tour fini · 4 activités · 2 lectures · 1 recherche · 1 réflexion · 2 min 05", true]]);
+		turn(200_000, [["b1", "bash"]]);
+		p.event({ type: "agent_settled" });
+		// The turn before the last finished one folds to its digest.
+		assert.deepEqual(groups(p).map((group) => group.hasAttribute("open")), [false, true]);
+		turn(400_000, [["b2", "bash"]]);
+		assert.deepEqual(groups(p).map((group) => group.hasAttribute("open")), [false, true, true]);
+		p.event({ type: "agent_settled" });
+		assert.deepEqual(groups(p).map((group) => [digest(group).split(" · ")[0], group.hasAttribute("open")]), [["Tour fini", false], ["Tour fini", false], ["Tour fini", true]]);
+		// Détails holds every fold open: a turn that ends folds nothing.
+		p.element("details").onclick!();
+		await settled();
+		turn(600_000, [["b3", "bash"]]);
+		p.event({ type: "agent_settled" });
+		assert.deepEqual(groups(p).map((group) => group.hasAttribute("open")), [true, true, true, true]);
+		// A turn of a resumed history, with no run, ends at the next message of the user's.
+		const q = await page();
+		q.snapshot([], [said([{ type: "text", text: "avant" }], 5), user("après", 9)]);
+		assert.deepEqual(groups(q).map(digest), ["Tour fini · 0 activité"]);
+		assert.deepEqual(q.element("messages").children.map((child) => child.className), ["group", "msg-user"]);
+	});
+	it("lists the commands that run in the atelier, with their last line or how long they have been silent, and its panels say when they hold nothing", async () => {
+		const p = await page();
+		p.snapshot();
+		await settled();
+		assert.deepEqual(["agents", "commands"].map((id) => p.element(id).textContent), ["Aucun agent en arrière-plan.", "Aucune commande ne tourne."]);
+		const now = Date.now();
+		p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "w", name: "bash", arguments: { command: "tail -f gate.log" } }, { type: "toolCall", id: "r", name: "bash", arguments: { command: "make‮" } }, { type: "toolCall", id: "x", name: "read", arguments: { path: "a" } }] } }], {
+			...NO_STATE, running: true, calls: [{ id: "w", name: "bash", state: "running", startedAt: now - 12 * 60_000, outputAt: now - 3 * 60_000 - 5000 }, { id: "r", name: "bash", state: "running", startedAt: now - 1000, outputAt: now - 500, tail: "ok 41\n" }, { id: "x", name: "read", state: "running", startedAt: now }],
+		});
+		await settled();
+		const rows = classed(p.element("commands"), "cmdrow").map((row) => [classed(row, "mono")[0].textContent, classed(row, "meta")[0].textContent, classed(row, "peek")[0].textContent]);
+		assert.deepEqual(rows, [["$ tail -f gate.log", "12 min · en attente", "silencieuse depuis 3 min · aucune sortie"], ["$ make\\u202e", "moins d’une minute", "ok 41"]]);
+		assert.equal(p.element("count-background").textContent, "2 commandes · 0 en cours");
+		// The bar's run line says it in words, and the end of the ledger the same sentence.
+		assert.equal(p.element("runline").textContent, "En cours · moins d’une minute · 2 commandes tournent");
+		assert.deepEqual([p.element("runline-end").hidden, p.element("runline-end").textContent], [false, "En cours · moins d’une minute · 2 commandes tournent"]);
+	});
+	it("says in the bar what waits, shows the question pill while a question waits, and the triage jumps while a card fails or waits, each going to the next such card", async () => {
+		const p = await page();
+		const { dialog, lines } = permissionQuestion("edit", { path: "src/a.ts", edits: [{ oldText: "a", newText: "b\nc" }] });
+		p.snapshot([dialog, { id: "q2", method: "confirm", title: "Encore ?" }], [
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "e", name: "edit", arguments: { path: "src/a.ts" } }, { type: "toolCall", id: "f", name: "bash", arguments: { command: "false" } }, { type: "toolCall", id: "g", name: "bash", arguments: { command: "false" } }] } },
+			{ type: "tool_execution_start", toolCallId: "e", toolName: "edit", args: {} },
+		], { ...NO_STATE, change: lines, running: true });
+		await settled();
+		assert.equal(p.element("runline").textContent, "En cours · moins d’une minute · 1 modification attend votre décision");
+		assert.equal(classed(p.element("runline"), "waiting")[0].textContent, "1 modification attend votre décision");
+		assert.deepEqual(["goto-question", "next-error", "next-wait"].map((id) => p.element(id).hidden), [false, true, false]);
+		// The pill focuses the question's first choice: Enter or a click answers it, no key of the page's own.
+		const focused = p.focused.length;
+		p.element("goto-question").onclick!();
+		await settled();
+		assert.deepEqual(p.focused.slice(focused), ["button"]);
+		for (const id of ["f", "g"]) {
+			p.event({ type: "tool_execution_start", toolCallId: id, toolName: "bash", args: {} });
+			p.event({ type: "tool_execution_update", toolCallId: id, toolName: "bash", args: {}, partialResult: { content: [] } });
+			p.event({ type: "tool_execution_end", toolCallId: id, toolName: "bash", result: { content: [{ type: "text", text: "exit 1" }] }, isError: true });
+		}
+		await settled();
+		assert.equal(p.element("next-error").hidden, false);
+		// Each jump goes to the next failed card, from the first again past the last, and focuses its line.
+		const scrolled: string[] = [];
+		const [, failedOne, failedTwo] = classed(p.element("messages"), "card");
+		failedOne.scrollIntoView = () => { scrolled.push("f"); };
+		failedTwo.scrollIntoView = () => { scrolled.push("g"); };
+		for (let jump = 0; jump < 3; jump++) p.element("next-error").onclick!();
+		await settled();
+		assert.deepEqual(scrolled, ["f", "g", "f"]);
+		assert.deepEqual(p.focused.slice(-3), ["summary", "summary", "summary"]);
+		// The questions answered and nothing failing or waiting, the pill and the jumps go.
+		p.event({ type: "dialogs", dialogs: [] });
+		p.event({ type: "child_exit", code: 0, signal: null });
+		await settled();
+		assert.deepEqual(["goto-question", "next-wait"].map((id) => p.element(id).hidden), [true, true]);
+	});
+	it("heads a question with what it asks and how many wait behind it, numbers its choices by the style alone, and says that no key answers", async () => {
+		const p = await page();
+		const { dialog, lines } = permissionQuestion("edit", { path: "src/a.ts", edits: [{ oldText: "un\ndeux", newText: "un\nDEUX\ntrois" }] });
+		p.snapshot([dialog, { id: "q2", method: "confirm", title: "Encore ?" }], [], { ...NO_STATE, change: lines });
+		const question = p.element("question");
+		assert.deepEqual(classed(question, "qhead")[0].children.map((child) => child.textContent), ["", "Autorisation demandée", "modifier src/a.ts · +2 −1", "Question 1 sur 2 · la suivante attend derrière"]);
+		assert.deepEqual(classed(question, "qnote").map((note) => note.textContent), ["Les numéros orientent la liste ; aucune touche ne répond à une question."]);
+		// The numbers are the style's: a choice says its words and nothing else.
+		assert.deepEqual(tagged(classed(question, "choices")[0], "button").map((button) => button.textContent), ["Autoriser une fois", "Refuser", "Annuler"]);
+		assert.match(STYLE, /\.choices button::before \{ counter-increment: choice; content: counter\(choice\) \/ "";/);
+		// Answered, the next one says it is the last.
+		p.event({ type: "dialogs", dialogs: [{ id: "q2", method: "confirm", title: "Encore ?" }] });
+		assert.deepEqual(classed(question, "qhead")[0].children.map((child) => child.textContent), ["", "Question en attente", "Question 1 sur 1"]);
+	});
+	it("counts what comes while the reader is away from the end of the transcript, and brings them back to it", async () => {
+		const p = await page();
+		p.snapshot();
+		const scroller = p.element("scroll") as ElementDouble & { scrollTop: number; scrollHeight: number; clientHeight: number; onscroll?: () => void };
+		Object.assign(scroller, { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 });
+		scroller.onscroll!();
+		assert.deepEqual([p.element("backto").hidden, p.element("backto-text").textContent], [false, "Revenir à la fin"]);
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "a" }] } });
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "b" }] } });
+		assert.equal(p.element("backto-text").textContent, "Revenir à la fin · 2 lignes nouvelles");
+		p.element("backto").onclick!();
+		await settled();
+		assert.deepEqual([scroller.scrollTop, p.element("backto").hidden], [2000, true]);
+		// At the end, what comes is kept in view.
+		scroller.scrollHeight = 2600;
+		p.event({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "c" }] } });
+		assert.deepEqual([scroller.scrollTop, p.element("backto").hidden], [2600, true]);
+	});
+	it("opens the atelier at a panel from its chips, folds it from the bar or its head, and opens the sheet of a narrow window, which selecting a thread closes", async () => {
+		const p = await composing({ ...NO_STATE, widgets: [{ key: "sepia-todo", lines: ["☑ a", "☐ b"] }] });
+		await settled();
+		assert.deepEqual(tagged(p.element("chips"), "button").map((chip) => chip.textContent), ["0 en cours", "1/2", "0 fichier", "inconnu"]);
+		p.element("rail-toggle").onclick!();
+		await settled();
+		assert.equal(p.element("rail-toggle").getAttribute("aria-pressed"), "false");
+		p.dom.set(p.element("p-todo"), "open", false);
+		tagged(p.element("rail-chips"), "button")[1].onclick!();
+		await settled();
+		assert.deepEqual([p.element("rail-toggle").getAttribute("aria-pressed"), p.element("p-todo").hasAttribute("open")], ["true", true]);
+		p.element("rail-fold").onclick!();
+		await settled();
+		assert.equal(p.element("rail-toggle").getAttribute("aria-pressed"), "false");
+		p.element("sheet").onclick!();
+		await settled();
+		assert.equal(p.element("sheet").getAttribute("aria-pressed"), "true");
+		p.element("threads").children[1].onclick!();
+		await until(() => p.element("sheet").getAttribute("aria-pressed") === "false");
+	});
+	it("puts a message in pi's queue with « Mettre en file » during a run, and sends it as a prompt out of one", async () => {
+		const sent: Record<string, unknown>[] = [];
+		const p = await composing(NO_STATE, ({ command }) => { sent.push(command); return { status: 200, body: { data: {} } }; });
+		p.element("message").value = "plus tard";
+		p.element("queue-send").onclick!();
+		await until(() => sent.length === 1);
+		p.event({ type: "agent_start" });
+		p.element("message").value = "ensuite";
+		p.element("queue-send").onclick!();
+		await until(() => sent.length === 2);
+		assert.deepEqual(sent, [{ type: "prompt", message: "plus tard" }, { type: "prompt", message: "ensuite", streamingBehavior: "followUp" }]);
+		assert.equal(p.element("send-label").textContent, "Orienter");
+	});
+});
+
+describe("the ended reads of a ledger", () => {
+	const ended = (id: string, name: string) => [
+		{ type: "tool_execution_start", toolCallId: id, toolName: name, args: {} },
+		{ type: "tool_execution_end", toolCallId: id, toolName: name, result: { content: [{ type: "text", text: "x" }] }, isError: false },
+	];
+	it("fold, two or more in a row, into one line that says how many and of which kinds, and unfolds to their lines; a running, waiting or failed call is never folded into it", async () => {
+		const p = await page();
+		p.snapshot();
+		const calls: [string, string][] = [["r1", "read"], ["g1", "grep"], ["l1", "ls"], ["b1", "bash"], ["r2", "read"], ["r3", "read"], ["f1", "find"], ["r4", "read"]];
+		p.event({ type: "message_end", message: { role: "assistant", content: calls.map(([id, name]) => ({ type: "toolCall", id, name, arguments: { path: "a" } })) } });
+		const [ledger] = classed(p.element("messages"), "ledger");
+		const lines = () => ledger.children.map((line) => (line.className === "card grouped" ? `${classed(line, "kind")[0].textContent} (${classed(line, "key")[0].textContent}): ${classed(classed(line, "lines")[0], "kind").map((kind) => kind.textContent).join(", ")}` : `${classed(line, "kind")[0].textContent} ${classed(line, "state")[0].textContent}`));
+		// A command that ended well is no read: it ends a run.
+		for (const [id, name] of [["r1", "read"], ["g1", "grep"], ["l1", "ls"], ["b1", "bash"], ["r2", "read"]]) for (const record of ended(id, name)) p.event(record);
+		// r3 runs, f1 fails, r4 has not started: none of them is folded.
+		p.event({ type: "tool_execution_start", toolCallId: "r3", toolName: "read", args: {} });
+		p.event({ type: "tool_execution_update", toolCallId: "r3", toolName: "read", args: {}, partialResult: { content: [] } });
+		p.event({ type: "tool_execution_start", toolCallId: "f1", toolName: "find", args: {} });
+		p.event({ type: "tool_execution_end", toolCallId: "f1", toolName: "find", result: { content: [{ type: "text", text: "non" }] }, isError: true });
+		await settled();
+		assert.deepEqual(lines(), ["3 lectures terminées (lecture ×1 · recherche ×1 · dossier ×1): Lecture, Recherche, Dossier", "Commande Terminé", "Lecture Terminé", "Lecture En cours", "Fichiers Erreur", "Lecture Prévu"]);
+		// r3 ends: it joins the read before it.
+		for (const record of ended("r3", "read").slice(1)) p.event(record);
+		await settled();
+		assert.deepEqual(lines().slice(2), ["2 lectures terminées (lecture ×2): Lecture, Lecture", "Fichiers Erreur", "Lecture Prévu"]);
+		// The line of grouped reads unfolds to its lines, and Détails opens it with the others.
+		const group = classed(ledger, "grouped")[0];
+		assert.equal(tagged(group, "details")[0].hasAttribute("open"), false);
+		p.element("details").onclick!();
+		await settled();
+		assert.equal(tagged(group, "details")[0].hasAttribute("open"), true);
 	});
 });

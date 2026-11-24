@@ -12,6 +12,7 @@ import { grouped } from "/bounds.js";
 import { putDraft } from "/composer.js";
 import { button, error } from "/controls.js";
 import { $, make, set } from "/dom.js";
+import { putText } from "/text.js";
 import { closePicker, openPicker, rowThread, sessionName } from "/settings.js";
 import { select } from "/threads.js";
 
@@ -29,11 +30,29 @@ let searching;
 const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 const two = (value) => String(value).padStart(2, "0");
 
-/** A session as the list names it: its title, or that it has none, and when its file last changed. */
-function labelOf(session) {
+/** The days the list groups the sessions by, the one changed last first: today, yesterday, the six days before, then earlier. */
+const DAYS = Object.freeze(["Aujourd’hui", "Hier", "Cette semaine", "Plus tôt"]);
+const DAY = 24 * 60 * 60 * 1000;
+
+/** When a session's file last changed, or nothing when the server does not say. */
+const whenOf = (session) => (typeof session.modified === "number" && Number.isFinite(session.modified) ? new Date(session.modified) : undefined);
+
+/** The group of a date: how many days before today it is, by the page's clock. */
+function dayOf(when) {
+	if (when === undefined) return DAYS[3];
+	const today = new Date();
+	today.setHours(0, 0, 0, 0);
+	const days = Math.floor((today.getTime() - new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime()) / DAY);
+	return days <= 0 ? DAYS[0] : days === 1 ? DAYS[1] : days < 7 ? DAYS[2] : DAYS[3];
+}
+
+/** A session as the list names it: its title, or that it has none, then, dim, when its file last changed: the time of a day of this week, the date of an earlier one. */
+function labelOf(session, node) {
 	const title = typeof session.title === "string" && session.title !== "" ? session.title : "Session sans titre";
-	const when = typeof session.modified === "number" && Number.isFinite(session.modified) ? new Date(session.modified) : undefined;
-	return when === undefined ? title : `${title} · ${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ${two(when.getHours())}:${two(when.getMinutes())}`;
+	const when = whenOf(session);
+	node.append(make("span", { class: "sname" }, title));
+	if (when !== undefined) node.append(make("span", { class: "meta" }, ` · ${dayOf(when) === DAYS[3] ? `${when.getFullYear()}-${two(when.getMonth() + 1)}-${two(when.getDate())} ` : ""}${two(when.getHours())}:${two(when.getMinutes())}`));
+	return node;
 }
 
 /** Opens a saved session: the thread that holds it, or a thread of its own. */
@@ -51,12 +70,18 @@ async function openSaved(session) {
 function drawSessions(listing, query) {
 	const sessions = (Array.isArray(listing?.sessions) ? listing.sessions : []).filter((session) => typeof session?.handle === "string");
 	const list = $("saved");
-	list.replaceChildren(...sessions.map((session) => {
-		const node = button(labelOf(session), () => openSaved(session));
+	list.replaceChildren();
+	let day;
+	for (const session of sessions) {
+		// The sessions come the one changed last first: a day's group starts at its first.
+		const group = dayOf(whenOf(session));
+		if (group !== day) { day = group; list.append(make("p", { class: "day" }, group)); }
+		const node = labelOf(session, button("", () => openSaved(session)));
 		if (typeof session.thread?.name === "string") node.append(make("span", { class: "mark" }, ` · ouverte dans ${session.thread.name}`));
-		return node;
-	}));
-	if (sessions.length === 0) list.append(make("p", { class: "note" }, query ? "Aucune session enregistrée de ce projet ne porte ce titre." : "Aucune session enregistrée pour ce projet."));
+		list.append(node);
+	}
+	putText($("session-count"), sessions.length === 0 ? "" : grouped(sessions.length));
+	if (sessions.length === 0) list.append(make("p", { class: "note" }, query ? `Aucune session ne correspond à « ${query} ».` : "Aucune session pour l’instant : chaque fil s’enregistre ici dès son premier message."));
 	if (isCount(listing?.unread)) list.append(make("p", { class: "note" }, `${grouped(listing.unread)} fichier(s) non lu(s), plus ancien(s) ou au-delà du temps d’une lecture : cherchez par titre pour remonter plus loin.`));
 	if (isCount(listing?.ignored)) list.append(make("p", { class: "note" }, `${grouped(listing.ignored)} fichier(s) ignoré(s) : ni session lisible de ce projet, ni fichier ordinaire.`));
 	if (isCount(listing?.unlooked)) list.append(make("p", { class: "note" }, `${grouped(listing.unlooked)} entrée(s) du dossier non examinée(s), récentes ou non : le dossier en tient plus que le serveur n’en regarde.`));

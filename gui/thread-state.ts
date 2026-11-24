@@ -30,7 +30,12 @@ export const MORE_AGENTS = "…";
 /** What marks a text the state cut. */
 export const CUT = "…";
 
-type Call = { name: string; state: "started" | "running"; tail?: string; hidden?: number; agents?: { rows: AgentRow[]; hidden: number } };
+/**
+ * A running call: its tool's name, its state, the call that made it (`parent`, a script's for a
+ * call the script made), when it started and when its output last changed by the server's clock
+ * (ms since the epoch), the end of its output and the rows of its agents.
+ */
+type Call = { name: string; state: "started" | "running"; parent?: string; startedAt: number; outputAt?: number; tail?: string; hidden?: number; agents?: { rows: AgentRow[]; hidden: number } };
 
 /** A text cut to `length` characters, a pair of surrogates never split, with the mark after it. */
 function cut(text: string, length: number): string {
@@ -85,6 +90,10 @@ export class ThreadState {
 	private stops = new Map<string, string>();
 	/** What pi last answered of its state (`get_state`) and of its session (`get_session_stats`), as a page is given it. */
 	private session: { state: unknown; stats: unknown } = { state: null, stats: null };
+
+	/** The clock the state reads the time of a call from: the server's, or a test's. */
+	private readonly now: () => number;
+	constructor(now: () => number = Date.now) { this.now = now; }
 
 	/** Whether a run goes, from its `agent_start` to its `agent_settled` or the child's end. */
 	runs(): boolean { return this.running; }
@@ -191,7 +200,12 @@ export class ThreadState {
 			case "tool_execution_start":
 			case "tool_execution_update": {
 				if (!name(record.toolCallId)) return;
-				const call: Call = { name: name(record.toolName) ? record.toolName : "", state: record.type === "tool_execution_start" ? "started" : "running" };
+				const before = this.calls.get(record.toolCallId);
+				const call: Call = { name: name(record.toolName) ? record.toolName : "", state: record.type === "tool_execution_start" ? "started" : "running", startedAt: before?.startedAt ?? this.now() };
+				// A call a tool made keeps its parent's id, which the page files it under.
+				const parent = name(record.parentToolCallId) ? record.parentToolCallId : before?.parent;
+				if (parent !== undefined) call.parent = parent;
+				if (record.type === "tool_execution_update") call.outputAt = this.now();
 				// An update carries the whole output so far: the call holds its end, as its card shows
 				// it, and an `agent` call the rows of its agents its details give.
 				if (record.type === "tool_execution_update" && object(record.partialResult)) {

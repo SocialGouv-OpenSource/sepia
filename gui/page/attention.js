@@ -3,8 +3,7 @@
 // asks a question or ends a run. A notification says a fixed text and the thread's name as the
 // server makes it (`Fil N`), never what a model, a tool or an extension wrote. The browser is
 // asked for the permission to notify on a click of the user's alone, never as the page opens.
-import { $, set } from "/dom.js";
-import { putText } from "/text.js";
+import { $, icon, make, set } from "/dom.js";
 
 /** The marks of a thread in the list, the first that holds: what the thread asks of the user, in words. */
 const MARKS = [
@@ -66,7 +65,7 @@ export function notify(entry, notice) {
 export function showPermission() {
 	const control = $("notify");
 	const state = typeof Notification === "undefined" ? undefined : Notification.permission;
-	putText(control, typeof state === "string" && Object.hasOwn(PERMISSION, state) ? PERMISSION[state] : UNAVAILABLE);
+	control.replaceChildren(icon("bell"), make("span", {}, typeof state === "string" && Object.hasOwn(PERMISSION, state) ? PERMISSION[state] : UNAVAILABLE));
 	set(control, "disabled", state !== "default");
 }
 

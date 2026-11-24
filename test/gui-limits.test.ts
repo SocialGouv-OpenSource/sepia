@@ -79,6 +79,11 @@ function raw(origin: string, write: (socket: Socket) => void, ms: number): Promi
 	});
 }
 
+/** A thread's state without the times of its running calls, which the server's clock gives. */
+function timeless(state: Record<string, unknown>): Record<string, unknown> {
+	return { ...state, calls: (state.calls as Record<string, unknown>[]).map(({ startedAt: _started, outputAt: _output, ...held }) => held) };
+}
+
 describe("the bounds of the GUI's server", () => {
 	it("replays a streamed assistant preview and retains only the authoritative final", async () => {
 		const g = await gui(nodeChild(`
@@ -416,13 +421,16 @@ describe("the bounds of the GUI's server", () => {
 			// This child answers no question of the server's about its session: the state holds none.
 			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], change: null, running: true, compacting: false, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, session: { state: null, stats: null }, exit: null };
 			const before = await snapshot();
-			assert.deepEqual(before.state, state);
+			// A running call says when it started and when its output last changed, by the server's clock.
+			const timed = before.state.calls as { startedAt: number; outputAt: number }[];
+			assert.ok(timed.every((held) => Number.isSafeInteger(held.startedAt) && held.outputAt >= held.startedAt), JSON.stringify(timed.map(({ startedAt, outputAt }) => [startedAt, outputAt])));
+			assert.deepEqual(timeless(before.state), state);
 			// A status and a widget are no kept record: the state holds them.
 			assert.deepEqual([before.events.map((record) => record.message?.content), before.truncated], [["MARK-go"], false]);
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "flood" } }));
 			await until("MARK-end");
 			const during = await snapshot();
-			assert.deepEqual(during.state, state);
+			assert.deepEqual(timeless(during.state), state);
 			assert.deepEqual([during.events.length, during.truncated, during.events.at(-1)!.message!.content], [1000, true, "MARK-end"]);
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "settle" } }));
 			await until('"type":"agent_settled"');

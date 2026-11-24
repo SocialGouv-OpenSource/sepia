@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { startGui } from "../../gui/server.ts";
 import { startBrowser } from "./browser.ts";
+import { serve } from "../fixtures/gui-scripted.ts";
 import { createSandbox, type Sandbox } from "./harness.ts";
 import { packageUnderTest, piStart } from "../pi-under-test.ts";
 
@@ -94,8 +96,8 @@ type Measured = { count: number; below: string[]; fields: string[] };
  * Each enabled button drawn under its own hover, the mouse moved over it as a user moves it: what
  * MEASURE finds under it, with the buttons the browser did not take as hovered.
  */
-async function hovered(browser: Awaited<ReturnType<typeof startBrowser>>): Promise<Measured & { hovered: number }> {
-	const buttons = await browser.evaluate<number[]>(`[...document.querySelectorAll("button")].flatMap((button, at) => (button.disabled || button.getClientRects().length === 0 ? [] : [at]))`);
+async function hovered(browser: Awaited<ReturnType<typeof startBrowser>>, skipped = ""): Promise<Measured & { hovered: number }> {
+	const buttons = await browser.evaluate<number[]>(`[...document.querySelectorAll("button")].flatMap((button, at) => (button.disabled || button.getClientRects().length === 0 || (${JSON.stringify(skipped)} !== "" && button.matches(${JSON.stringify(skipped)})) ? [] : [at]))`);
 	const all: Measured & { hovered: number } = { count: 0, below: [], fields: [], hovered: 0 };
 	for (const at of buttons) {
 		const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => { const button = document.querySelectorAll("button")[${at}]; button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
@@ -371,7 +373,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
-	it("pins the agent's task list above the composer, its height bounded so that it scrolls, puts it away while a question waits, and says the thread's model under the composer", async () => {
+	it("draws the agent's task list in the atelier, its height bounded so that it scrolls, keeps it while a question waits, and says the thread's model under the composer", async () => {
 		const todos = Array.from({ length: 40 }, (_, index) => ({ content: `étape ${index}`, status: index === 0 ? "in_progress" : "pending" }));
 		const sandbox = createSandbox({ script: { lead: [{ tool: "todo", args: { todos } }, { tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
 		const env = childEnvironment(sandbox);
@@ -384,19 +386,19 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`!document.getElementById("message").disabled`);
 			await browser.until(`document.getElementById("model").textContent === "Modèle : fake/main" && document.getElementById("permissions").textContent === "Mode : demander"`);
 			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
-			// The question about the write comes once the list is set: the list is put away while it waits.
+			// The question about the write comes once the list is set: the atelier keeps the list while it waits, though the extension puts it away.
 			await browser.until(`!document.getElementById("question").hidden`);
-			assert.equal(await browser.evaluate(`document.getElementById("todo").hidden && document.getElementById("todo").getBoundingClientRect().height === 0`), true);
+			await browser.until(`!document.getElementById("todo").hidden && document.getElementById("todo").textContent.includes("étape 39")`);
 			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
 			await browser.until(`document.getElementById("question").hidden && !document.getElementById("todo").hidden && document.getElementById("todo").textContent.includes("étape 39")`);
-			const box = await browser.evaluate<{ client: number; scroll: number; overflow: string; above: boolean; lines: number }>(`(() => {
+			const box = await browser.evaluate<{ client: number; scroll: number; overflow: string; inRail: boolean; lines: number }>(`(() => {
 				const todo = document.getElementById("todo");
-				return { client: todo.clientHeight, scroll: todo.scrollHeight, overflow: getComputedStyle(todo).overflowY, above: todo.getBoundingClientRect().bottom <= document.getElementById("composer").getBoundingClientRect().top, lines: todo.textContent.split("étape").length - 1 };
+				return { client: todo.clientHeight, scroll: todo.scrollHeight, overflow: getComputedStyle(todo).overflowY, inRail: document.getElementById("atelier").contains(todo), lines: todo.textContent.split("étape").length - 1 };
 			})()`);
-			// Forty steps are drawn, in a panel shorter than they are, which scrolls, above the composer.
+			// Forty steps are drawn, in a panel of the atelier shorter than they are, which scrolls.
 			assert.equal(box.lines, 40);
 			assert.ok(box.scroll > box.client && box.client > 0 && box.client < 400, JSON.stringify(box));
-			assert.deepEqual([box.overflow, box.above], ["auto", true]);
+			assert.deepEqual([box.overflow, box.inRail], ["auto", true]);
 			assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
 			// The model of the thread, and each model offered for it, is a name: drawn in the order of its text.
 			await browser.evaluate(`document.getElementById("model").click(); true`);
@@ -451,7 +453,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 				{ title: "sepia · Fil 1", options: { body: "L’exécution est terminée.", tag: `sepia-${first}` } },
 			]);
 			// The marks are words, beside the name, and selecting the thread clears the one of its run.
-			assert.equal(await browser.evaluate(`document.querySelector("#threads button .mark.done")?.textContent`), " · fini, non vu");
+			assert.equal(await browser.evaluate(`document.querySelector("#threads button .mark.done")?.textContent`), "fini, non vu");
 			await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
 			await browser.until(`${listed}[0] === "Fil 1" && document.querySelectorAll("#threads button")[0].getAttribute("aria-current") === "true"`);
 			assert.equal(await browser.evaluate(`window.sepiaNotifications.made.length`), 2);
@@ -682,5 +684,82 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			// Each address the browser was given has served, and opens nothing now.
 			for (const code of [first, new URL(announced[0]).hash.slice(1)]) assert.equal(await trade(code), 403);
 		} finally { await gui.close(); }
+	});
+});
+
+describe("the design of the GUI in a real browser, on a scripted thread", { timeout: 300_000 }, () => {
+	it("draws every part of the page — the ledger, the turns, the atelier, the bar, the chips, the question, the queue, the dock — at AA in Clair and in Sombre, at 1440, 900 and 420 pixels, with no element outside the page's table and nothing wider than its column", async () => {
+		const site = await serve(false);
+		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-design-"))).catch((error: unknown) => { site.close(); throw error; });
+		try {
+			for (const [width, height] of [[1440, 900], [900, 900], [420, 900]] as const) {
+				await browser.viewport(width, height);
+				// A page loaded anew at each width: an address that differs in its fragment alone would not load it again.
+				await browser.navigate(site.url.replace("/#", `/?width=${width}#`));
+				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#threads button").length > 0`);
+				await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
+				await browser.until(`!document.getElementById("message").disabled && document.querySelectorAll("#messages .card").length > 10 && document.querySelectorAll("#commands .cmdrow").length === 2`);
+				// Every fold open: the bodies of the cards, the queue's messages and the files of the changes are drawn too.
+				await browser.evaluate(`document.getElementById("details").click(); for (const details of document.querySelectorAll("#queue details, #changes details")) details.open = true; true`);
+				const shape = await browser.evaluate<{ outside: string[]; wide: string[]; sideways: boolean; parts: Record<string, unknown> }>(`(async () => {
+					const { TAGS } = await import("/dom.js");
+					const outside = [];
+					for (const id of ["threads", "saved", "messages", "status", "question", "queue", "todo", "changes", "agents", "commands", "chips", "rail-chips", "context-panel", "runline", "runline-end", "context", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+						if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
+						for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
+					}
+					// A box that is no run of text and stands wider than its column would make the page scroll sideways or cut what it holds.
+					const wide = [...document.querySelectorAll("aside *, .dock *, #scroll *, .bar *, .chips *")].filter((element) => {
+						if (getComputedStyle(element).display === "inline" || element.closest("svg")) return false;
+						const box = element.getBoundingClientRect(); const column = element.closest("aside, .dock, #scroll, .bar, .chips").getBoundingClientRect();
+						return box.width > 0 && box.right > column.right + 1;
+					}).map((element) => element.localName + "." + element.getAttribute("class"));
+					const shown = (selector) => { const element = document.querySelector(selector); return element !== null && element.getClientRects().length > 0; };
+					const diffs = document.querySelector("#question .diffs");
+					const icon = document.querySelector("#messages .card .kicon svg.ic");
+					return { outside, wide, sideways: document.documentElement.scrollWidth > innerWidth, parts: {
+						// An icon is drawn: made in the namespace of SVG, it has a size of its own.
+						icon: icon.namespaceURI === "http://www.w3.org/2000/svg" && icon.getBoundingClientRect().width === 16,
+						// The whole change at a wide window; in a narrow one, a well that scrolls, 16 em, then 10 em high at most.
+						well: diffs.scrollHeight > diffs.clientHeight + 1 ? Math.round(diffs.clientHeight / parseFloat(getComputedStyle(diffs).fontSize)) : "whole",
+						ledger: shown("#messages .ledger .card"), nested: shown("#messages .nested .card"), digest: shown("#messages .group > summary"),
+						// A peek that says something stands under a folded card alone: every fold is open here.
+						peek: [...document.querySelectorAll("#messages .peek")].some((peek) => peek.textContent !== "" && peek.getClientRects().length > 0),
+						question: shown("#question .diffblock .add"), queue: shown("#queue .qbody li"), runline: shown("#runline-end"), pill: shown("#goto-question"),
+						rail: shown("#commands .cmdrow"), chips: shown("#chips .chip"),
+					} };
+				})()`);
+				assert.deepEqual([shape.outside, shape.wide, shape.sideways], [[], [], false], String(width));
+				const expected = width < 720 ? { rail: false, chips: true, well: 10 } : width < 1200 ? { rail: true, chips: false, well: 16 } : { rail: true, chips: false, well: "whole" };
+				assert.deepEqual(shape.parts, { icon: true, ledger: true, nested: true, digest: true, peek: false, question: true, queue: true, runline: true, pill: true, ...expected }, String(width));
+				for (const [theme, system] of [["light", "dark"], ["dark", "light"]] as const) {
+					await browser.systemScheme(system);
+					await chooseTheme(browser, theme);
+					const texts = await browser.evaluate<Measured>(`${MEASURE}(document.body)`);
+					assert.ok(texts.count > 150, `${texts.count} texts measured at ${width}`);
+					assert.deepEqual(texts.below, [], `${theme} at ${width}`);
+					if (width === 1440) {
+						// « Revenir à la fin » goes once a hover brings the end of the transcript into view: it is no button to stay under the mouse.
+						const under = await hovered(browser, "#backto");
+						assert.ok(under.hovered > 30, `${under.hovered} buttons hovered`);
+						assert.deepEqual(under.below, [], `${theme} at ${width}, hovered`);
+					}
+				}
+				if (width === 420) {
+					// The question open, the field and « Interrompre » stand in the window, the dock not scrolled; the row of the thread's state folds behind « … », a click opening it and another folding it.
+					const narrow = `(() => { const inside = (id) => { const box = document.getElementById(id).getBoundingClientRect(); return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight; }; return { question: !document.getElementById("question").hidden, field: inside("message"), abort: inside("abort"), dock: document.querySelector(".dock").scrollTop, row: document.getElementById("permissions").getClientRects().length > 0 }; })()`;
+					assert.deepEqual(await browser.evaluate(narrow), { question: true, field: true, abort: true, dock: 0, row: false });
+					await browser.evaluate(`document.getElementById("more").click(); true`);
+					await browser.until(`document.getElementById("permissions").getClientRects().length > 0 && document.getElementById("compact").getClientRects().length > 0`);
+					await browser.evaluate(`document.getElementById("more").click(); true`);
+					await browser.until(`document.getElementById("permissions").getClientRects().length === 0`);
+					// The sheet of a narrow window: the threads, the sessions and the atelier, over the thread.
+					await browser.evaluate(`document.getElementById("sheet").click(); true`);
+					await browser.until(`document.getElementById("commands").getClientRects().length > 0 && document.getElementById("saved").getClientRects().length > 0`);
+					const sheet = await browser.evaluate<Measured>(`${MEASURE}(document.body)`);
+					assert.deepEqual(sheet.below, [], "the sheet");
+				}
+			}
+		} finally { await browser.close(); site.close(); }
 	});
 });

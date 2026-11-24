@@ -1919,19 +1919,48 @@ copie est refusée, avec sa raison, quand le texte contient un caractère que la
 (autre qu'une tabulation ou un saut de ligne), puisque ce qui serait collé ne serait pas ce qui
 est lu.
 
-Chaque appel d'outil est une carte : son nom, son état et une ligne de ses arguments, puis, repliés,
-les arguments tels que le modèle les a écrits, la fin de sa sortie en cours et son résultat. Les
-états : « Prévu » ; « En attente de décision » dès que pi lance l'appel, ce qu'il fait avant la
-question de permission ; « En cours » à sa première sortie ; « Terminé » ; « Terminé avec une
-erreur », ce qui est aussi le cas d'un appel refusé, dont le résultat est la raison du refus ;
-« Interrompu » quand le processus du fil s'arrête avant. La sortie en cours montre ses 64 derniers
-Kio et dit combien d'octets la précèdent ; une page qui se reconnecte la retrouve pour les quatre
-appels en cours mis à jour en dernier. Le raisonnement du modèle est replié lui aussi, et le
-bouton « Détails » ouvre ou referme d'un coup toutes les cartes et tous les raisonnements, le temps
-que la page reste ouverte. Un message affiche ses 100 000 premiers caractères et dit qu'il est
-coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question en attente
-d'abord.
+La page tient en trois colonnes. À gauche, les fils ouverts et les sessions enregistrées, le thème et
+les notifications ; au centre, le fil ; à droite, « l'atelier » : ce qui tourne en arrière-plan (les
+agents lancés en arrière-plan, avec ce qu'ils font en dernier, et « Commandes qui tournent », dont
+une commande silencieuse depuis longtemps, `tail -f` par exemple, qui dit depuis quand et ce qu'elle
+a écrit en dernier), les tâches de l'agent, les modifications de la session et le contexte (sa
+jauge, les jetons, le coût, les compactages). En
+haut du fil, une barre dit où en est l'exécution (« En cours · 14 min · 2 commandes tournent… ») ;
+« Question » mène à la question qui attend, « Erreur suivante » et « Attente suivante » à l'appel
+suivant qui a échoué ou qui attend, « Détails » ouvre ou referme d'un coup tout ce qui est replié,
+« Atelier » (ou « Replier », en tête de l'atelier) réduit la colonne de droite à une bande
+d'icônes ou la rouvre, « Terminer » arrête le fil. Sous 1200 px de large,
+la colonne de gauche devient une bande d'icônes, que « Fils » ouvre en entier ; sous 720 px, une seule
+colonne reste : les fils et l'atelier s'ouvrent en feuille, et ce que compte l'atelier se lit dans
+une rangée de pastilles sous la barre.
 
+Chaque appel d'outil est une ligne repliée : une icône, son genre en français (« Commande »,
+« Lecture », « Écriture », « Modification », « Recherche », « Page web », « Agents », « Script »…),
+son argument principal (la commande, le chemin, l'adresse), sa mesure (durée, lignes, « +6 −2 ») et
+son état, en mots et par un signe, jamais par la couleur seule. Dépliée, elle montre les arguments
+tels que le modèle les a écrits, la fin de sa sortie en cours et son résultat. Les états :
+« Prévu » ; « En attente de décision » dès que pi lance l'appel, ce qu'il fait avant la question de
+permission (la ligne dit alors que le changement à approuver est dans la question, sous le fil) ;
+« En cours » à sa première sortie ; « En attente » quand un appel en cours n'a rien écrit depuis
+une minute, avec, hors du repli, depuis quand et sa dernière ligne ; « Terminé » ; « Erreur » ;
+« Refusé » pour un appel que l'extension de permissions n'a pas laissé tourner, dont le résultat est
+la raison du refus ; « Interrompu » quand le processus du fil s'arrête avant ; « Annulé » pour un
+appel d'un script que le script a terminé avant lui. Un script (codemode) montre ses appels,
+imbriqués sous lui dans l'ordre où ils ont commencé, et dit quand pi n'en a pas gardé toute la liste.
+Plusieurs lectures terminées à la suite (lecture, recherche, liste d'un dossier) se replient en une
+ligne, « 3 lectures terminées », qui se déplie en chacune ; un appel en cours, en attente ou en échec
+n'y entre jamais. Chaque tour de la conversation est un groupe dont l'en-tête le résume (« Tour fini ·
+9 activités · 2 commandes · … · 2 min 05 ») : le tour en cours et le dernier fini sont ouverts, les
+plus anciens repliés. La sortie en cours montre ses 64 derniers Kio et dit combien d'octets la
+précèdent ; une page qui se reconnecte la retrouve pour les quatre appels en cours mis à jour en
+dernier. Le raisonnement du modèle est replié lui aussi. Quand tu as remonté le fil, « Revenir à la
+fin » dit combien de lignes sont arrivées depuis. Un message affiche ses 100 000 premiers caractères
+et dit qu'il est coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question
+en attente d'abord.
+
+Une question s'affiche sous le fil, au-dessus de la zone de saisie : son en-tête dit l'appel qu'elle
+concerne et combien de questions attendent (« Question 1 sur 2 · la suivante attend derrière »), ses
+choix sont numérotés pour s'y repérer, et seul un clic y répond : aucune touche, pas même un numéro.
 Une question de 200 000 caractères au plus arrive entière dans la page, sans « Suite » : la page
 défile, et les choix viennent sous tout ce qu'ils approuvent. Une plus longue (l'écriture d'un
 fichier de plusieurs mégaoctets, par exemple) arrive en pages de 200 000 caractères au plus,
@@ -1948,12 +1977,13 @@ sur ce canal. La page dessine ce changement en différence de lignes (les lignes
 à la fin, puis les lignes retirées, « - », et ajoutées, « + » ; une écriture en lignes toutes
 ajoutées) pour la seule question dont le titre est celui du changement : toute autre question reste
 son texte, y compris une question du modèle (`ask_user`) qui imiterait un changement. Les
-caractères y sont écrits en clair comme dans le texte de la question (une tabulation en `\x09`).
+caractères y sont écrits en clair comme dans le texte de la question, sauf une tabulation, qui
+s'affiche en retrait de quatre colonnes.
 Un changement de plus de 4000 lignes, ou trop long pour être publié (128 000 caractères), est
 montré comme le texte de la question, qui le contient en entier, page après page quand elle en a
 plusieurs.
 
-Le volet « Modifications de la session », replié au-dessus de la conversation, liste ce que pi a
+Le panneau « Modifications » de l'atelier liste ce que pi a
 modifié : pour chaque édition, la différence qu'il a calculée lui-même sur les arguments qu'il a
 exécutés, sous le fichier que nomme le patch de son résultat, jamais les arguments écrits par le
 modèle ; pour une écriture, dont pi ne dit rien de plus, le fichier et le nombre de lignes que
@@ -1969,13 +1999,13 @@ modifications des plus anciens ne sont pas listées. Il n'y a ni commentaire de 
 modification du contenu proposé.
 
 Dans la zone de saisie, Entrée envoie et Maj+Entrée passe à la ligne ; ↑ dans une zone vide
-reprend le dernier message que le fil a reçu. Pendant une exécution, Entrée (ou « Envoyer ») envoie
-un message que pi remet au modèle après le tour en cours, Alt+Entrée un message qu'il remet à la
-fin de l'exécution ; si l'exécution s'achève entre-temps, pi en démarre une avec ce message, qui
+reprend le dernier message que le fil a reçu. Pendant une exécution, Entrée (ou « Orienter », le nom que
+prend « Envoyer ») envoie un message que pi remet au modèle après le tour en cours, Alt+Entrée (ou
+« Mettre en file ») un message qu'il remet à la fin de l'exécution ; si l'exécution s'achève entre-temps, pi en démarre une avec ce message, qui
 n'est donc pas perdu. Échap interrompt l'exécution, sauf quand une question attend : interrompre
 annulerait la question, et aucune touche de la zone de saisie n'y répond ; « Interrompre » le fait.
-Une question qui s'ouvre ne prend pas le focus. Les messages en attente chez pi s'affichent
-au-dessus de la zone de saisie, en lecture seule : la page ne les retire pas, puisque la même file
+Une question qui s'ouvre ne prend pas le focus. Les messages en attente chez pi s'affichent sur une
+ligne repliée, « File d'attente · N », au-dessus de la zone de saisie, en lecture seule : la page ne les retire pas, puisque la même file
 porte aussi ce qu'envoient les agents du paquet (le résultat d'un agent en arrière-plan, les
 messages d'équipe). « Interrompre » arrête l'exécution sans les retirer : ils partent avec
 l'exécution suivante.
@@ -2007,8 +2037,10 @@ encore pour ce fil.
 Sous la zone de saisie, une ligne donne l'état du fil : son mode (celui qu'affiche l'extension de
 permissions ; un clic ouvre sa question), son modèle et son niveau de réflexion, la part de la
 fenêtre de contexte qu'occupe la conversation (« Contexte : inconnu » quand pi n'en donne pas la
-mesure, comme juste après un compactage), et les jetons et le coût que pi a comptés, quand le
-fournisseur les donne. Un clic sur le modèle liste ceux pour lesquels pi a des identifiants, un clic
+mesure, comme juste après un compactage), et le coût que pi a compté, quand le fournisseur le donne ;
+les jetons sont dans le panneau « Contexte » de l'atelier. Sous 720 px de large, cette ligne et les
+boutons de la session se replient derrière « … », pour que la zone de saisie et « Interrompre »
+restent à l'écran, une question ouverte comprise. Un clic sur le modèle liste ceux pour lesquels pi a des identifiants, un clic
 sur le niveau ceux que prend le modèle : le choix part tel que pi l'a listé, et la ligne se met à
 jour quand pi a répondu. Pi ne signale pas de lui-même un changement de modèle : le serveur lui
 redemande son état à l'ouverture d'un fil, à la fin de chaque exécution et de chaque compactage,
@@ -2021,10 +2053,9 @@ consignes facultatives pour le résumé (2000 caractères au plus) : il est refu
 exécution ou quand une question attend, avec sa raison, et la page attend sa fin jusqu'à dix
 minutes. Une barre oblique au début des consignes ne lance aucune commande : ce texte va au résumé.
 
-La liste de tâches de l'agent (l'outil `todo`) s'affiche dans un panneau à elle, au-dessus de la
-zone de saisie, de hauteur bornée (au-delà, elle défile), et non parmi les autres états des
-extensions ; elle s'efface pendant qu'une question attend, comme dans le terminal, et revient
-ensuite. La carte d'un appel `agent` porte une ligne par agent lancé : son nom, son type, l'état de
+La liste de tâches de l'agent (l'outil `todo`) s'affiche dans le panneau « Tâches » de l'atelier,
+avec une règle d'avancement, et non parmi les autres états des extensions ; elle y reste pendant
+qu'une question attend, puisque la question est ailleurs, sous le fil. La carte d'un appel `agent` porte une ligne par agent lancé : son nom, son type, l'état de
 son exécution et, tant qu'il travaille, ce qu'il a fait en dernier, ou son erreur ; seize au plus,
 les autres comptés. Un agent laissé en arrière-plan le dit : son rapport arrive plus tard, comme un
 message à part (« Rapport d'un agent en arrière-plan »), et un message d'équipe sous « Message d'un

@@ -20,8 +20,9 @@
 // alone.
 import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
 import { grouped, headOf, MAX_CHANGES, MAX_DIFF_ROWS, MAX_CALL_FILES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS } from "/bounds.js";
+import { changesAre } from "/atelier.js";
 import { $, make, set } from "/dom.js";
-import { putCode } from "/text.js";
+import { putCode, putText } from "/text.js";
 
 /** The sign of each kind of row of a question's diff, written in front of its text. */
 const SIGNS = Object.freeze({ same: " ", del: "-", add: "+" });
@@ -51,6 +52,19 @@ function replaced({ oldText, newText }) {
 	];
 }
 
+/**
+ * The lines a change published for a question adds and takes out, for the question's head; none
+ * when no change is published for it.
+ */
+export function changeDelta(request) {
+	if (change === undefined || change.title !== request?.title) return undefined;
+	const parts = change.tool === "edit" ? change.edits.map(replaced) : [change.content.split("\n").map((text) => ["add", text])];
+	let plus = 0;
+	let minus = 0;
+	for (const part of parts) for (const [kind] of part) { if (kind === "add") plus++; else if (kind === "del") minus++; }
+	return { tool: change.tool, path: change.path, plus, minus };
+}
+
 /** An empty block of a diff, drawn as code: the question fills it with its rows, the view with pi's own. */
 function diffBlock() { return make("pre", { class: "diff literal" }); }
 
@@ -75,13 +89,19 @@ export function questionText(request) {
 	const rows = parts.reduce((sum, part) => sum + part.length, 0);
 	if (rows > MAX_DIFF_ROWS) return [title, make("p", { class: "note" }, `Changement de ${grouped(rows)} lignes, trop long pour être présenté ligne à ligne : il figure en entier dans le texte de la question.`)];
 	const elements = [make("h3", {}, change.head)];
-	if (change.tool === "write") elements.push(make("p", { class: "note" }, `Contenu écrit, ${grouped(linesOf(change.content))} ligne(s) :`));
+	// The replacements, whole, each in a block of its own: a row a line, its sign in front of it and its number beside it (the style counts the lines of each text).
+	const well = make("div", { class: "diffs" });
 	parts.forEach((part, index) => {
-		if (parts.length > 1) elements.push(make("p", { class: "note" }, `Remplacement ${index + 1} sur ${parts.length} :`));
-		const block = diffBlock();
-		for (const [kind, text] of part) block.append(make("span", { class: kind }, `${SIGNS[kind]} ${text}`));
-		elements.push(block);
+		const block = make("div", { class: "diffblock" });
+		if (change.tool === "write") block.append(make("p", { class: "note rh" }, `Contenu écrit, ${grouped(linesOf(change.content))} ligne(s) :`));
+		else if (parts.length > 1) block.append(make("p", { class: "note rh" }, `Remplacement ${index + 1} sur ${parts.length} :`));
+		const rows = diffBlock();
+		// A row is code: a tab stays a tab, drawn as indentation; every other such character is spelled out.
+		for (const [kind, text] of part) rows.append(putCode(make("span", { class: kind }), `${SIGNS[kind]} ${text}`));
+		block.append(rows);
+		well.append(block);
 	});
+	elements.push(well);
 	if (change.foot !== "") elements.push(make("p", { class: "rule" }, change.foot.replace(/^\n+/, "")));
 	return elements;
 }
@@ -96,8 +116,6 @@ let unread = 0;
 let older = false;
 /** The file of each call of an edit or a write, and the lines a write writes, by the id of the call. */
 const calls = new Map();
-/** The view of the changes, folded: made once, so that a change that comes leaves it open or closed. */
-let view;
 let scheduled = false;
 
 /** A tool call of the thread, as its assistant message names it: an edit's or a write's file, and the lines a write writes. */
@@ -155,6 +173,21 @@ export function changesFromRecent() { older = true; schedule(); }
 
 function schedule() { if (!scheduled) { scheduled = true; setTimeout(drawChanges, 0); } }
 
+/** The lines an entry adds and takes out: an edit's by the signs of pi's diff, a write's by the lines its call wrote. */
+function deltaOfDiff(entry) {
+	if (entry.tool === "write") return { plus: entry.lines ?? 0, minus: 0 };
+	let plus = 0;
+	let minus = 0;
+	for (const line of entry.diff.text.split("\n")) {
+		if (line.startsWith("+++") || line.startsWith("---")) continue;
+		if (line.startsWith("+")) plus++; else if (line.startsWith("-")) minus++;
+	}
+	return { plus, minus };
+}
+
+/** The fold of each file of the view, by its path. */
+const folds = new Map();
+
 /** A note of the view. */
 const note = (text) => make("p", { class: "note" }, text);
 
@@ -191,23 +224,38 @@ function drawChanges() {
 	const section = $("changes");
 	const shown = changes.length > 0 || unread > 0;
 	set(section, "hidden", !shown);
-	if (!shown) { section.replaceChildren(); return; }
+	if (!shown) { section.replaceChildren(); changesAre({ files: 0, plus: 0, minus: 0 }); return; }
 	const files = new Map();
 	for (let index = changes.length - 1; index >= 0; index--) {
 		const entry = changes[index];
 		if (!files.has(entry.path)) files.set(entry.path, []);
 		files.get(entry.path).push(entry);
 	}
-	view ??= make("details");
-	const body = [make("summary", {}, `Modifications de la session · ${grouped(files.size)} fichier(s), ${grouped(changes.length + dropped)} modification(s)`)];
+	const body = [make("p", { class: "pnote" }, `${grouped(changes.length + dropped)} modification(s) de ${grouped(files.size)} fichier(s), la plus récente en tête.`)];
 	body.push(note("D’après ce que pi a fait : pour une édition, le fichier et la différence qu’il a calculés ; pour une écriture, dont pi ne dit rien de plus, le fichier et les lignes que l’appel donne."));
 	if (dropped > 0) body.push(note(`${grouped(dropped)} modification(s) plus ancienne(s), non affichée(s).`));
 	if (older) body.push(note("Seuls les messages récents sont conservés : les modifications des plus anciens ne sont pas listées."));
 	if (unread > 0) body.push(note(`${grouped(unread)} enregistrement(s) de pi trop long(s) pour cette page, non lu(s) : une modification qu’il(s) porterai(en)t n’est pas listée.`));
 	const room = { rows: MAX_VIEW_ROWS, characters: MAX_VIEW_CHARS };
+	let plus = 0;
+	let minus = 0;
 	for (const [path, entries] of files) {
-		const file = make("div", { class: "file" });
-		file.append(make("p", { class: "path literal" }, path ?? "Fichier inconnu : l’appel n’est plus dans cette page."));
+		// A file is a row that says its path and the lines its edits added and took out, its diffs under its fold.
+		const delta = entries.reduce((sum, entry) => { const counted = deltaOfDiff(entry); return { plus: sum.plus + counted.plus, minus: sum.minus + counted.minus }; }, { plus: 0, minus: 0 });
+		plus += delta.plus;
+		minus += delta.minus;
+		// Made once for its file, so that a change that comes leaves it open or closed, and draws its row's count alone anew.
+		let fold = folds.get(path);
+		if (fold === undefined) {
+			const row = make("summary");
+			const counted = make("span", { class: "delta" });
+			row.append(make("span", { class: "path literal" }, path ?? "Fichier inconnu : l’appel n’est plus dans cette page."), counted);
+			fold = { file: make("details", { class: "file" }), row, counted };
+			folds.set(path, fold);
+		}
+		putText(fold.counted, `+${grouped(delta.plus)} −${grouped(delta.minus)}`);
+		const { file } = fold;
+		file.replaceChildren(fold.row);
 		for (const entry of entries) {
 			const drawn = drawnChange(entry, room);
 			room.rows -= drawn.rows;
@@ -216,8 +264,9 @@ function drawChanges() {
 		}
 		body.push(file);
 	}
-	view.replaceChildren(...body);
-	section.replaceChildren(view);
+	for (const path of folds.keys()) if (!files.has(path)) folds.delete(path);
+	section.replaceChildren(...body);
+	changesAre({ files: files.size, plus, minus });
 }
 
 /** The transcript is drawn anew: the changes drawn before, and the calls they name, are gone. */
@@ -227,6 +276,7 @@ export function forgetChanges() {
 	unread = 0;
 	older = false;
 	calls.clear();
+	folds.clear();
 	scheduled = false;
 	drawChanges();
 }

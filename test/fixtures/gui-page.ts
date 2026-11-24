@@ -154,6 +154,7 @@ export class ElementDouble {
 	insertAdjacentHTML(): never { throw new Error("HTML sink: insertAdjacentHTML"); }
 	setHTMLUnsafe(): never { throw new Error("HTML sink: setHTMLUnsafe"); }
 	append(...children: ElementDouble[]): void { this.children.push(...children); }
+	prepend(...children: ElementDouble[]): void { this.children.unshift(...children); }
 	replaceChildren(...children: ElementDouble[]): void { this.text = ""; this.children = children; }
 	setAttribute(name: string, value: unknown): void { this.records.sets.push({ tag: this.localName, name, value: String(value) }); this.attributes.set(name, String(value)); }
 	removeAttribute(name: string): void { this.records.sets.push({ tag: this.localName, name, value: false }); this.attributes.delete(name); }
@@ -233,6 +234,12 @@ class DocumentDouble {
 	/** Whether the tab of the page is on screen: a test hides it. */
 	visibilityState: "visible" | "hidden" = "visible";
 	createElement(tag: string): ElementDouble { this.records.made.push(tag); return new ElementDouble(this.records, tag); }
+	/** An element of an icon, made in the namespace of SVG, as the page makes the elements of its icons. */
+	createElementNS(namespace: string, tag: string): ElementDouble {
+		if (namespace !== "http://www.w3.org/2000/svg") throw new Error(`no element is made in ${namespace}`);
+		this.records.made.push(tag);
+		return new ElementDouble(this.records, tag);
+	}
 	write(): never { throw new Error("HTML sink: document.write"); }
 	writeln(): never { throw new Error("HTML sink: document.writeln"); }
 }

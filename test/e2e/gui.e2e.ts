@@ -174,12 +174,13 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command } }, { text: "fini" }] } });
 		const descendants = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(descendants)];
 		const classed = (root: ElementDouble, name: string) => descendants(root).filter((element) => element.className.split(" ").includes(name));
-		/** What a card of a page says: its tool, its state, its arguments, its running output and its result. */
+		/** What a card of a page says: its tool, its state, its arguments (a command whole, as the model wrote it), its running output and its result. */
 		const card = (drawn: Awaited<ReturnType<typeof page>>) => {
 			const [only, ...others] = classed(drawn.element("messages"), "card");
 			assert.equal(others.length, 0);
 			const text = (name: string) => classed(only, name).map((element) => element.textContent);
-			return { tool: text("tool")[0], state: text("state")[0], args: text("literal").at(-1), output: text("output")[0], result: text("result")[0] };
+			const given = classed(only, "given")[0];
+			return { tool: text("tool")[0], state: text("state")[0], args: descendants(given).find((element) => element.localName === "pre")?.textContent, output: text("output")[0], result: text("result")[0] };
 		};
 		const drawn = () => new Promise((resolve) => globalThis.setTimeout(resolve, 20));
 		try {
@@ -191,7 +192,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				const live = await page();
 				for (const record of stream.records.slice(0, stream.records.indexOf(asked) + 1)) live.event(record);
 				await drawn();
-				assert.deepEqual(card(live), { tool: "bash", state: "En attente de décision", args: JSON.stringify({ command }, null, 2), output: undefined, result: undefined });
+				assert.deepEqual(card(live), { tool: "bash", state: "En attente de décision", args: command, output: undefined, result: undefined });
 				assert.equal((await answer(f, thread, questions(asked)[0], { value: "Autoriser une fois" })).status, 200);
 				// While the command sleeps, a page that joins is sent the end of its output.
 				const update = await stream.until((record) => record.type === "tool_execution_update" && JSON.stringify(record.partialResult).includes("un"));

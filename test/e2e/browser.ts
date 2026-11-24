@@ -43,6 +43,8 @@ export interface Browser {
 	reload(): Promise<void>;
 	/** The scheme the system asks pages for (`prefers-color-scheme`), as the browser tells the page from now on. */
 	systemScheme(scheme: "light" | "dark"): Promise<void>;
+	/** The size of the page's viewport, in CSS pixels, as a window of that size gives it. */
+	viewport(width: number, height: number): Promise<void>;
 	/** The mouse moved to a point of the page's viewport, as a user moves it. */
 	hover(x: number, y: number): Promise<void>;
 	/** Every cookie the browser keeps, as it keeps it. */
@@ -117,6 +119,7 @@ export async function startBrowser(root: string): Promise<Browser> {
 		async beforeEachDocument(source) { await page.send("Page.addScriptToEvaluateOnNewDocument", { source }); },
 		async reload() { await page.send("Page.reload", { ignoreCache: true }); },
 		async systemScheme(scheme) { await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }); },
+		async viewport(width, height) { await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }); },
 		async hover(x, y) { await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }); },
 		async cookies() { return (await whole.send("Storage.getCookies")).cookies as Awaited<ReturnType<Browser["cookies"]>>; },
 		async screenshot(file) { const shot = await page.send("Page.captureScreenshot", { format: "png" }); (await import("node:fs")).writeFileSync(file, Buffer.from(String(shot.data), "base64")); },

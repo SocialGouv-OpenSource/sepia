@@ -23,108 +23,413 @@
 }
 html[data-theme="light"] { color-scheme: light; }
 html[data-theme="dark"] { color-scheme: dark; }
-:root { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+
+/* « Atelier »: the threads on the left, the thread in a centred column of 780 px, the workshop on
+   the right. Six sizes of type (12, 13, 14, 15, 17, 22 px), spacing by 4, 8, 12, 16, 24 px, two
+   families: the system's sans for what is said, its monospace for commands, paths, names and code.
+   Nothing moves on its own: no animation, no transition; a hover changes a colour, nothing else. */
+:root { font-family: system-ui, "Segoe UI", sans-serif; font-size: 15px; background: var(--bg); color: var(--fg); }
 * { box-sizing: border-box; }
-body { margin: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
-aside { background: var(--bg-side); padding: 24px 18px; border-right: 1px solid var(--line); }
-h1 { font-size: 1.5rem; margin-top: 0; letter-spacing: .01em; } h1 span { font-size: .7rem; color: var(--fg-dim); }
-nav { display: grid; gap: 8px; margin: 24px 0; }
-nav button { text-align: left; overflow-wrap: anywhere; } nav button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
-/* What a thread asks of the user, said in words beside its name; the colour is a second sign. */
-nav .mark { color: var(--fg-dim); font-size: .8rem; } nav .mark.input { color: var(--accent); font-weight: 600; } nav .mark.exited { color: var(--danger); }
-#notify { margin-top: 10px; padding: 6px 10px; font-size: .85rem; }
-/* The theme: Système, Clair and Sombre side by side, the one chosen pressed. */
-#theme { display: flex; gap: 4px; margin-top: 10px; }
-#theme button { flex: 1; padding: 5px 6px; font-size: .8rem; }
-#theme button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
-main { width: 100%; max-width: 1100px; padding: 24px 36px; margin: 0 auto; }
-header, .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } header { justify-content: space-between; }
-h2 { font-size: 1.2rem; }
-button { font: inherit; border: 1px solid var(--accent-quiet); border-radius: 7px; padding: 9px 13px; color: inherit; background: var(--bg-raise); cursor: pointer; white-space: pre-wrap; }
-button:hover:enabled { background: var(--accent-quiet); } button:disabled { opacity: .45; cursor: default; }
-button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#new, #send { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.hint, #connection { color: var(--fg-dim); font-size: .85rem; line-height: 1.5; }
-#error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; }
-article { margin: 16px 0; padding: 16px 20px; background: var(--bg-card); border: 1px solid var(--line-soft); border-radius: 10px; }
-article > strong, .head > strong { color: var(--accent); font-size: .8rem; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.head button, .codehead button { padding: 3px 9px; font-size: .8rem; }
-#details[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
-pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
-/* The answer pi is writing: its border dashed, its text as an answer's. */
-#active article { border: 1px dashed var(--line); } #status { color: var(--fg-dim); font-size: .85rem; }
-#question { margin: 22px 0; padding: 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--bg-raise); }
-#question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
-#question .actions { margin-top: 16px; display: grid; }
+body { margin: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr) 340px; height: 100dvh; overflow: hidden; }
+button { font: inherit; font-size: 13px; color: inherit; background: var(--bg-raise); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; text-align: left; white-space: pre-wrap; }
+button:hover:enabled { background: var(--accent-quiet); }
+button:disabled { opacity: .45; cursor: default; }
+button[hidden] { display: none; }
+button:focus-visible, textarea:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+summary:focus-visible { outline-offset: -2px; }
+svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg.ic.thick { stroke-width: 2; }
+svg.ic.fill path, svg.ic.half path + path { fill: currentColor; stroke: none; }
+button svg.ic { margin-right: 6px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.hint, #connection { color: var(--fg-dim); font-size: 12px; line-height: 1.5; }
+#connection { margin: 6px 0 0; }
+#error { color: var(--danger); white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; font-size: 13px; }
+#error:empty { display: none; }
+.note, .pnote, .noted { color: var(--fg-dim); font-size: 12px; margin: 6px 0 0; line-height: 1.5; }
+.empty { color: var(--fg-dim); font-size: 13px; margin: 4px 0 8px; }
+.empty.big { font-size: 17px; margin: 48px 0 8px; }
+.empty.big, .empty-thread .empty { text-align: center; }
 /* A command, a path, an address, a name and code are drawn in the order of their text: where a question asks about them, in the rules it offers, the model of a thread and the models offered for it, and wherever the page marks them `literal` (a tool's name and arguments, code, the host of a link, an agent's name and what it did, the rows of a diff). The bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. The property is not inherited, and a block inside such an element is laid out apart: every element under a `literal` one gets it too. */
-#question *, .literal, .literal *, #model, #picker .choices button { unicode-bidi: bidi-override; direction: ltr; }
+#question *, .literal, .literal *, #model, #model *, #picker .choices button { unicode-bidi: bidi-override; direction: ltr; }
+.literal { font-family: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+
+/* The side of the threads and the sessions. */
+aside { background: var(--bg-side); min-height: 0; overflow-y: auto; overflow-x: hidden; }
+aside, .scroll, #question, .diffs, #todo, #changes, .file pre { scrollbar-width: thin; scrollbar-color: var(--line) var(--bg-side); }
+.fils { border-right: 1px solid var(--line); padding: 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.brand { font-size: 22px; font-weight: 700; letter-spacing: .01em; margin: 0 0 6px; }
+.brand span { font-size: 12px; font-weight: 400; color: var(--fg-dim); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; margin-left: 4px; vertical-align: 4px; }
+.new, #new { width: 100%; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 8px; text-align: center; font-size: 14px; }
+.new:hover:enabled, .primary:hover:enabled, .pill:hover:enabled { background: var(--accent); }
+.shead { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg-dim); margin: 10px 0 2px; font-weight: 600; display: flex; align-items: baseline; gap: 6px; }
+.shead .n { margin-left: auto; font-weight: 400; }
+nav { display: grid; gap: 2px; }
+nav:not(:empty) + .side-note { display: none; }
+.side-note { font-size: 12px; margin: 0; }
+/* A thread: its sign, its name, and in words what it asks of the user; the colour is a second sign. */
+.trow { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 8px; align-items: start; padding: 6px 8px; border: 1px solid var(--bg-side); background: var(--bg-side); width: 100%; }
+.trow .mk { grid-row: 1 / span 2; padding-top: 1px; color: var(--fg-dim); }
+.trow .mk.input, .trow .mk.working { color: var(--accent); }
+.trow .mk.exited { color: var(--danger); }
+.trow .tname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .mark { grid-column: 2; font-size: 12px; color: var(--fg-dim); }
+.trow .mark.input { color: var(--accent); font-weight: 600; }
+.trow .mark.exited { color: var(--danger); font-weight: 600; }
+.trow[aria-current="true"] { background: var(--accent-quiet); border-color: var(--accent); }
+#sessions { display: grid; gap: 6px; }
+.search input { padding: 6px 10px; font-size: 13px; }
+#refresh { justify-self: start; }
+.quiet { background: var(--bg-side); border-color: var(--line-soft); color: var(--fg-dim); padding: 3px 9px; font-size: 12px; }
+#saved { display: grid; gap: 2px; }
+#saved .day { font-size: 12px; font-weight: 600; color: var(--fg-dim); margin: 8px 0 2px; }
+#saved button { background: var(--bg-side); border-color: var(--bg-side); padding: 4px 8px; overflow-wrap: anywhere; }
+#saved .meta, #saved .mark { color: var(--fg-dim); font-size: 12px; }
+#saved .note { margin: 4px 0 0; }
+.fils .hint { margin: 6px 0 0; }
+.foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line-soft); display: grid; gap: 8px; }
+.theme3 { display: flex; gap: 4px; }
+.theme3 button { flex: 1; padding: 5px 4px; text-align: center; }
+.theme3 button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
+.bell { background: var(--bg-side); border-color: var(--bg-side); color: var(--fg-dim); padding: 2px; }
+
+/* The middle: the bar, the chips of a narrow window, the transcript that scrolls alone and the dock that never does. */
+.maincol { display: flex; flex-direction: column; min-width: 0; height: 100dvh; }
+.bar { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 6px 8px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.titleblock { min-width: 0; flex: 1; margin: 0 4px; }
+#heading { font-size: 14px; margin: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run { font-size: 12px; color: var(--fg-dim); margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run .waiting, .runline .waiting { color: var(--accent); font-weight: 600; }
+.pill { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; border-radius: 999px; padding: 4px 10px; white-space: nowrap; display: inline-flex; align-items: center; }
+.ghost { background: var(--bg); border-color: var(--line-soft); color: var(--fg-dim); padding: 4px 6px; white-space: nowrap; display: inline-flex; align-items: center; }
+.barbtn { padding: 4px 6px; white-space: nowrap; display: inline-flex; align-items: center; }
+.barbtn[aria-pressed="true"] { background: var(--accent-quiet); border-color: var(--accent); }
+.sheet { display: none; }
+.sheet .hot { color: var(--accent); font-weight: 700; margin-left: 4px; }
+.sheet .hot:empty { display: none; }
+.chips { display: none; }
+.chip { border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--fg-dim); background: var(--bg-card); white-space: nowrap; display: inline-flex; align-items: center; }
+.chip.hot { color: var(--accent); font-weight: 700; }
+.chip svg.ic { margin-right: 5px; }
+.thread { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 24px 8px; }
+.wrap, .dock-inner { max-width: 780px; margin: 0 auto; }
+.dock { border-top: 1px solid var(--line); background: var(--bg); padding: 8px 24px 10px; }
+.dock-inner { display: flex; flex-direction: column; gap: 7px; }
+
+/* The transcript: what the user wrote on its own, a turn of the assistant in a group whose head is its digest. */
+.empty-thread { display: none; }
+#messages:empty ~ .empty-thread { display: block; }
+#messages:empty ~ .empty-thread .empty.big { margin-top: 64px; }
+#active:empty, #status:empty { display: none; }
+#status { color: var(--fg-dim); font-size: 12px; }
+article { margin: 10px 0; }
+.msg-user { background: var(--bg-card); border: 1px solid var(--line-soft); border-radius: 10px; padding: 10px 14px; }
+.msg-user pre, .notice pre { font: 15px/1.6 system-ui, "Segoe UI", sans-serif; margin: 4px 0 0; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.head > strong, article > strong { display: block; color: var(--accent); font-size: 12px; font-weight: 700; letter-spacing: .04em; }
+.head button, .codehead button, .fh button, .small { padding: 2px 8px; font-size: 12px; }
+.prose { line-height: 1.6; }
+.notice { color: var(--fg-dim); font-size: 13px; }
+/* The answer pi is writing: its border dashed, its text as an answer's. */
+#active article { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; }
+.group { border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-card); margin: 10px 0; }
+.group > summary { display: flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13px; color: var(--fg-dim); cursor: pointer; list-style: none; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary strong { color: var(--fg); font-weight: 600; }
+.group > summary .digest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gbody { padding: 0 14px 4px; }
+.gbody > article { margin: 8px 0; }
+.runline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg-dim); padding: 10px 2px; margin: 0; }
+.runline[hidden] { display: none; }
+.runline .st { color: var(--accent); }
+.backto { position: sticky; bottom: 4px; margin: 8px auto 4px; display: flex; align-items: center; border-radius: 999px; padding: 4px 12px; color: var(--fg-dim); }
+pre { font: 13px/1.55 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; }
+
 /* An answer's Markdown. */
-article p, article li, article th, article td, article h1, article h2, article h3, article h4, article h5, article h6 { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+article p, article li, article th, article td, article h1, article h2, article h3, article h4, article h5, article h6 { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 article p { margin: 8px 0 0; }
-article h1 { font-size: 1.25rem; } article h2 { font-size: 1.15rem; } article h3, article h4, article h5, article h6 { font-size: 1rem; }
+article h1 { font-size: 17px; } article h2 { font-size: 16px; } article h3, article h4, article h5, article h6 { font-size: 15px; }
 article h1, article h2, article h3, article h4, article h5, article h6 { margin: 16px 0 4px; }
 article ul, article ol { margin: 8px 0 0; padding-left: 26px; } li > p { margin: 2px 0; }
 blockquote { margin: 8px 0 0; padding: 2px 14px; border-left: 3px solid var(--accent-quiet); color: var(--fg-dim); }
-code { font: .9em ui-monospace, monospace; background: var(--bg-raise); border-radius: 4px; padding: 1px 4px; }
-pre code { background: none; padding: 0; font-size: inherit; }
+code { font: .9em ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; background: var(--bg-raise); border-radius: 4px; padding: 1px 4px; }
+pre code { background: var(--bg-raise); padding: 0; font-size: inherit; }
 .codeblock { margin: 10px 0 0; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
-.codehead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 8px 4px 12px; color: var(--fg-dim); font-size: .8rem; border-bottom: 1px solid var(--line-soft); }
+.codehead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 8px 4px 12px; color: var(--fg-dim); font-size: 12px; border-bottom: 1px solid var(--line-soft); }
 .codeblock pre { margin: 0; padding: 10px 12px; white-space: pre; overflow-x: auto; tab-size: 4; }
 .table { margin: 10px 0 0; overflow-x: auto; }
 table { border-collapse: collapse; } th, td { border: 1px solid var(--line); padding: 4px 9px; text-align: left; vertical-align: top; }
 th.center, td.center { text-align: center; } th.right, td.right { text-align: right; }
 a { color: var(--accent); } .host { color: var(--fg-dim); font-size: .85em; }
-.note { color: var(--fg-dim); font-size: .85rem; margin: 6px 0 0; }
-details { margin: 8px 0 0; } summary { cursor: pointer; color: var(--fg-dim); }
-/* A tool call's card: its name, its state and a line of its arguments, then folded what it was given and gave. */
-.card { margin: 10px 0 0; padding: 6px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
-.card details { margin: 0; } .card summary { color: inherit; overflow-wrap: anywhere; }
-.card .tool { font-weight: 600; margin-right: 10px; } .card .state { color: var(--fg-dim); font-size: .85rem; margin-right: 10px; } .card .brief { color: var(--fg-dim); font-size: .85rem; }
-.card.awaiting .state, .card.running .state { color: var(--accent); } .card.failed .state, .card.stopped .state { color: var(--danger); }
-.card pre { max-height: 24em; overflow: auto; }
-textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--edge); border-radius: 7px; font: inherit; padding: 12px; }
-textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; } ::placeholder { color: var(--fg-dim); opacity: 1; }
-#composer { border-top: 1px solid var(--line); margin-top: 25px; padding-top: 10px; } #composer .actions { margin-top: 10px; justify-content: flex-end; }
-#keys { margin: 8px 0 0; }
+details { margin: 0; } summary { cursor: pointer; }
+
+/* The ledger: one line a call, a reasoning or a report — its chevron, its icon, its kind, its key argument, its measure and its state — and its fold. */
+.ledger { background: var(--bg-card); border: 1px solid var(--line-soft); border-radius: 10px; margin: 10px 0; }
+.ledger .ledger { background: var(--bg); }
+.card { border-bottom: 1px solid var(--line-soft); }
+.card:last-child { border-bottom: 0; }
+.card > details > summary { display: grid; grid-template-columns: 10px 16px 104px minmax(0, 1fr) auto auto; column-gap: 9px; align-items: center; min-height: 34px; padding: 3px 12px 3px 10px; font-size: 13px; list-style: none; }
+.card > details > summary::-webkit-details-marker { display: none; }
+.chev, .kicon { color: var(--fg-dim); display: inline-flex; }
+.chev svg.ic { width: 10px; height: 10px; }
+.card > details[open] > summary .chev svg { transform: rotate(90deg); }
+.card.awaiting .kicon, .card.running .kicon, .card.waiting .kicon { color: var(--accent); }
+.card.awaiting > details > summary { box-shadow: inset 3px 0 0 var(--accent); }
+.kind { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.key { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.key .p { color: var(--fg-dim); }
+.card.thought .kind, .card.thought .key { font-style: italic; color: var(--fg-dim); font-weight: 400; }
+.card.thought .key { white-space: nowrap; }
+.meta { font-size: 12px; color: var(--fg-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.st { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 13px; color: var(--fg-dim); }
+.st svg.ic { width: 13px; height: 13px; }
+.st.awaiting, .st.running, .st.waiting, .st.run, .st.wait { color: var(--accent); }
+.st.failed, .st.refused, .st.stopped, .st.cancelled, .st.err { color: var(--danger); }
+.st.ended .state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* The peek: a running command's last line, how long it has been silent, or where the change to approve is; outside the fold, hidden while it is open. */
+.peek { font-size: 12px; color: var(--fg-dim); padding: 0 12px 6px 167px; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek:empty { display: none; }
+.peek.hint { color: var(--accent); font-weight: 600; }
+.card:has(> details[open]) > .peek { display: none; }
+.body { padding: 2px 14px 12px 167px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; line-height: 1.5; min-width: 0; }
+.body .note { margin: 0; }
+.body .out:empty, .body .calls:empty, .body .agents:empty, .body .given:empty { display: none; }
+.body .out, .body .calls, .body .agents, .body .given { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.nested { border-left: 2px solid var(--line); margin-left: 2px; }
+.thought-body { border-left: 2px solid var(--line-soft); padding: 2px 0 2px 12px; color: var(--fg-dim); font-style: italic; font-family: system-ui, "Segoe UI", sans-serif; font-size: 14px; line-height: 1.6; margin: 0; }
+.file { border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); min-width: 0; }
+.file .fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 10px; font-size: 12px; color: var(--fg-dim); border-bottom: 1px solid var(--line-soft); }
+.file pre { margin: 0; padding: 8px 12px; max-height: 22em; overflow-y: auto; }
+.file pre .ln { color: var(--fg-dim); }
+.file > .note { padding: 0 10px 6px; }
+.body pre.output { margin: 0; padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); max-height: 22em; overflow-y: auto; }
+/* The agents an agent call started, a row each under its card's fold, and in the workshop. */
+.agent .top, .arow .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.agent .name, .arow .name { font-weight: 600; }
+.agent .akind, .agent .state, .arow .akind { color: var(--fg-dim); font-size: 12px; }
+.agent.failed .state, .agent.aborted .state { color: var(--danger); }
+.agent.running .state { color: var(--accent); }
+
+/* The dock: the question, the queue, the composer and the row of the thread's state. */
+#question { border: 2px solid var(--accent); border-radius: 12px; background: var(--bg-card); padding: 10px 12px; display: grid; gap: 8px; max-height: 70dvh; overflow-y: auto; }
+#question[hidden] { display: none; }
+.qhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.qhead .shield { color: var(--accent); display: inline-flex; }
+.qtitle { color: var(--accent); font-weight: 700; font-size: 14px; }
+.qmeta { color: var(--fg-dim); }
+.qright { margin-left: auto; color: var(--fg-dim); font-size: 12px; text-align: right; }
+#question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; font-weight: 400; line-height: 1.45; margin: 0; }
+#question .rule { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font-size: 13px; }
+#question .text { display: grid; gap: 8px; }
+/* The whole change, in a well that scrolls only for a record that is no change a person reads at once. */
+.diffs { display: grid; gap: 8px; max-height: 28em; overflow-y: auto; }
+.diffblock { border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
+.diffblock .rh { margin: 0; padding: 3px 10px; border-bottom: 1px solid var(--line-soft); }
+/* A change as a diff: a row a line, its sign in front of it and its number beside it, counted by the style for each text of a replacement; the colour is a second sign, and a line taken out is never dimmed. */
+.diff { tab-size: 4; font: 13px/1.45 ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; margin: 0; }
+.diff span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .add { color: var(--accent); } .diff .del { color: var(--danger); } .diff .same { color: var(--fg-dim); }
+.diffblock .diff { padding: 4px 10px 4px 0; counter-reset: old new; }
+.diffblock .diff span { display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+.diffblock .diff span::before { color: var(--fg-dim); text-align: right; padding-right: 10px; font-variant-numeric: tabular-nums; }
+.diffblock .diff .same { counter-increment: old new; color: var(--fg-dim); }
+.diffblock .diff .same::before { content: counter(old) / ""; }
+.diffblock .diff .del { counter-increment: old; }
+.diffblock .diff .del::before { content: counter(old) / ""; }
+.diffblock .diff .add { counter-increment: new; background: var(--accent-quiet); box-shadow: inset 3px 0 0 var(--accent); }
+.diffblock .diff .add::before { content: counter(new) / ""; }
+/* The choices: buttons in the flow of their words, each numbered by the style to find one's way in the list; no key answers a question. */
+.choices { display: block; counter-reset: choice; }
+.choices button { display: inline-block; vertical-align: top; padding: 5px 11px; max-width: 100%; margin: 0 7px 7px 0; }
+.choices button::before { counter-increment: choice; content: counter(choice) / ""; display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-right: 9px; border: 1px solid var(--edge); border-radius: 5px; font: 12px ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; color: var(--fg-dim); vertical-align: 1px; }
+.choices button:hover:enabled::before { border-color: var(--accent); }
+.qnote { color: var(--fg-dim); font-size: 12px; margin: 0; }
+#question input, #question textarea { margin: 4px 0; }
+/* pi's queue, shown and never changed: one dashed line, its messages under its fold. */
+#queue[hidden] { display: none; }
+.queue { border: 1px dashed var(--edge); border-radius: 10px; font-size: 13px; }
+.queue > summary { display: flex; align-items: center; gap: 8px; padding: 6px 12px; list-style: none; }
+.queue > summary::-webkit-details-marker { display: none; }
+.queue .qsign { color: var(--accent); display: inline-flex; }
+.queue .qt { font-weight: 700; color: var(--accent); white-space: nowrap; }
+.queue .qnext { color: var(--fg-dim); font-size: 12px; flex: 1; min-width: 0; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qbody { padding: 0 12px 10px; }
+.qbody ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.qbody li { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.qbody .when { color: var(--fg-dim); font-size: 12px; }
+/* The composer: a card that holds the field, its images, the paths offered after an @, and its keys and buttons. */
+.composer { border: 1px solid var(--edge); border-radius: 12px; background: var(--bg-card); padding: 8px 12px; display: grid; gap: 7px; }
+.composer:focus-within { border-color: var(--accent); }
+.ta { position: relative; }
+textarea, input { width: 100%; background: var(--bg); color: inherit; border: 1px solid var(--edge); border-radius: 8px; font: inherit; padding: 7px 10px; }
+textarea { resize: vertical; }
+#message { min-height: 44px; font-size: 15px; }
+::placeholder { color: var(--fg-dim); opacity: 1; }
+.toolsrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.keys { color: var(--fg-dim); font-size: 12px; margin: 0 auto 0 0; flex: 1; min-width: 200px; }
+.toolsrow button { padding: 7px 12px; display: inline-flex; align-items: center; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.dang { color: var(--danger); background: var(--bg-card); }
 /* The paths offered after an @, under the composer's field: a bounded list that scrolls, the one under the keys marked. */
-#mentions { margin: 6px 0 0; padding: 8px 12px; border: 1px solid var(--accent-quiet); border-radius: 8px; background: var(--bg-raise); max-height: 18em; overflow-y: auto; }
+#mentions { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-raise); max-height: 18em; overflow-y: auto; }
+#mentions[hidden] { display: none; }
 #mentions .note:first-child { margin-top: 0; } #mentions .choices { display: grid; gap: 4px; margin: 6px 0 0; }
-#mentions .choices button { text-align: left; padding: 4px 10px; font-size: .9rem; overflow-wrap: anywhere; } #mentions button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
+#mentions .choices button { text-align: left; padding: 4px 10px; overflow-wrap: anywhere; margin: 0; } #mentions .choices button::before { content: none; } #mentions button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); }
 /* A path offered is drawn in the order of its text, as a path is wherever the page draws one. */
 #mentions .choices button { unicode-bidi: bidi-override; direction: ltr; }
 /* The images of a message: each its canvas, shown smaller than it is drawn, its size and a button to take it out. */
-.images { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 10px; } .images:empty { display: none; }
-.images .image { display: grid; gap: 4px; justify-items: start; }
-.images canvas { max-width: 160px; max-height: 120px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-raise); }
-.images button { padding: 3px 9px; font-size: .8rem; }
-/* pi's queue, shown and never changed. */
-#queue { margin: 18px 0 0; padding: 12px 16px; border: 1px dashed var(--accent-quiet); border-radius: 10px; }
-#queue h3 { font-size: .95rem; margin: 0; } #queue ul { margin: 8px 0 0; padding-left: 22px; }
-#queue li { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; } #queue li strong { color: var(--accent); font-size: .85rem; }
-/* The agent's task list, pinned above the composer: its height is bounded, and it scrolls. */
-#todo { margin: 18px 0 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-card); max-height: 12em; overflow-y: auto; }
-#todo h3 { font-size: .95rem; margin: 0; } #todo pre { font-size: .9rem; }
-/* The row under the composer: the mode, the model, the thinking level, the context, tokens and cost, Compact. */
-#settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; color: var(--fg-dim); font-size: .85rem; }
-#settings button { padding: 4px 10px; font-size: .85rem; overflow-wrap: anywhere; }
-#picker { margin: 10px 0 0; padding: 12px 16px; border: 1px solid var(--accent-quiet); border-radius: 10px; background: var(--bg-raise); max-height: 24em; overflow-y: auto; }
-#picker h3 { font-size: .95rem; margin: 0 0 8px; } #picker .choices { display: grid; gap: 6px; margin-bottom: 10px; } #picker .choices button { text-align: left; overflow-wrap: anywhere; }
-#picker button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); } #picker textarea { margin: 8px 0; }
-/* The agents an agent call started, a row each under its card's fold. */
-.card .agents:empty { display: none; } .card .agents { margin: 6px 0 2px; display: grid; gap: 4px; }
-.card .agent { font-size: .85rem; overflow-wrap: anywhere; } .card .agent .name { font-weight: 600; } .card .agent .kind, .card .agent .state { color: var(--fg-dim); }
-/* A change as a diff, in a question or in the changes of the session: a row a line, its sign in front of it, the colour a second sign. */
-.diff span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
-.diff .add { color: var(--accent); } .diff .del { color: var(--danger); } .diff .same { color: var(--fg-dim); }
-#question .diff { padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
-#question .rule { white-space: pre-wrap; overflow-wrap: anywhere; }
-#changes { margin: 12px 0 0; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-card); }
-#changes summary { color: var(--accent); } #changes .path { font-weight: 600; margin: 12px 0 0; overflow-wrap: anywhere; }
-#changes pre.diff { max-height: 24em; overflow: auto; }
-@media (max-width: 720px) { body { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; } nav { display: flex; flex-wrap: wrap; margin: 12px 0; } main { padding: 16px; } .hint { margin-bottom: 0; } }
-/* The saved sessions of the project, under the threads: a search, then a button per session. */
-#sessions { display: grid; gap: 8px; margin: 18px 0; } #sessions h3 { font-size: .95rem; margin: 0; }
-#search { font: inherit; padding: 7px 9px; border: 1px solid var(--edge); border-radius: 7px; background: var(--bg); color: inherit; }
-#saved { display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; } #saved button { text-align: left; overflow-wrap: anywhere; font-size: .85rem; padding: 6px 9px; }
-#saved .mark { color: var(--accent); } #saved .note { margin: 0; }
+.images { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .images:empty { display: none; }
+.images .image { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: var(--bg-raise); }
+.images canvas { max-width: 48px; max-height: 36px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg-raise); }
+.images .note { margin: 0; }
+.images button { padding: 2px 8px; font-size: 12px; }
+/* The row of the thread's state: the mode, the model, the thinking level, the context, the session, then Compact; it wraps, it never scrolls sideways. */
+.staterow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--fg-dim); font-size: 12px; }
+.sbtn { background: var(--bg); border: 1px solid var(--line-soft); border-radius: 8px; padding: 3px 10px; font-size: 13px; color: var(--fg-dim); display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.sbtn strong { color: var(--fg); font-weight: 600; }
+.usage:empty { display: none; }
+.compact { margin-left: auto; }
+.more { display: none; }
+.gauge { display: inline-flex; gap: 2px; }
+.gauge .cell { display: inline-block; width: 9px; height: 12px; border: 1px solid var(--edge); border-radius: 2px; }
+.gauge .cell.on { background: var(--accent); border-color: var(--accent); }
+.gauge.big .cell { width: 16px; height: 18px; }
+#picker { padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-raise); max-height: 24em; overflow-y: auto; }
+#picker[hidden] { display: none; }
+#picker h3 { font-size: 14px; margin: 0 0 8px; } #picker .choices { display: grid; gap: 6px; margin-bottom: 10px; } #picker .choices button { text-align: left; overflow-wrap: anywhere; margin: 0; } #picker .choices button::before { content: none; }
+#picker button[aria-current="true"] { border-color: var(--accent); background: var(--accent-quiet); } #picker textarea, #picker input { margin: 8px 0; }
+#picker .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* The workshop: its head, its chips when folded, its four panels. */
+.atelier { border-left: 1px solid var(--line); padding: 12px; }
+.railhead { display: flex; align-items: center; gap: 8px; padding: 2px 4px 10px; }
+.railhead h2 { font-size: 14px; margin: 0; font-weight: 700; }
+.railhead button { margin-left: auto; }
+.rail-chips { display: none; }
+.panel { border: 1px solid var(--line-soft); border-radius: 10px; background: var(--bg-card); margin-bottom: 10px; }
+.panel > summary { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; font-weight: 700; list-style: none; }
+.panel > summary::-webkit-details-marker { display: none; }
+.panel > summary svg.ic { color: var(--fg-dim); margin: 0; }
+.count { margin-left: auto; font-weight: 400; color: var(--fg-dim); font-size: 12px; text-align: right; }
+.count .hot { color: var(--accent); font-weight: 700; }
+.pbody { padding: 0 10px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13px; }
+.pbody .empty { margin: 2px 0 6px; }
+.sect { font-size: 12px; letter-spacing: .06em; color: var(--fg-dim); font-weight: 600; margin: 8px 0 2px; }
+.arow { padding: 6px 0 0; }
+.arow .st:last-child { margin-left: auto; font-size: 12px; }
+.sub { color: var(--fg-dim); font-size: 12px; margin: 2px 0 0 24px; overflow-wrap: anywhere; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.arow .small { margin: 4px 0 0 24px; }
+.cmdrow { padding: 6px 0 0; }
+.cline { display: flex; align-items: center; gap: 8px; }
+.cline .mono { overflow: hidden; text-overflow: ellipsis; white-space: pre; min-width: 0; flex: 1; font-size: 13px; }
+.cline .meta { flex: none; }
+.cmdrow .peek { padding: 0 0 0 21px; margin-top: 2px; }
+#todo[hidden] { display: none; }
+#todo:not([hidden]) + .empty, #changes:not([hidden]) + .empty { display: none; }
+#todo { max-height: 18em; overflow-y: auto; }
+.todo-gauge { display: flex; gap: 3px; padding: 2px 0 6px; }
+.todo-gauge .cell { flex: 1; height: 5px; border-radius: 3px; border: 1px solid var(--line); }
+.todo-gauge .cell.on { background: var(--accent); border-color: var(--accent); }
+.task { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; overflow-wrap: anywhere; }
+.task .tm { flex: none; color: var(--fg-dim); }
+.task .tm.cur { color: var(--accent); }
+.task.cur { font-weight: 600; }
+#changes[hidden] { display: none; }
+#changes { display: grid; gap: 4px; max-height: 40em; overflow-y: auto; }
+#changes .file { border: 0; background: var(--bg-card); }
+#changes .file > summary { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; list-style: none; }
+#changes .file > summary::-webkit-details-marker { display: none; }
+#changes .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#changes .delta { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--fg-dim); }
+#changes pre.diff { max-height: 24em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg-raise); }
+.crow { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+.crow .lab { color: var(--fg-dim); }
+.crow .val { margin-left: auto; font-variant-numeric: tabular-nums; }
+.bigpct { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 10px; padding: 2px 0 6px; }
+
+/* The workshop folded: its panels give way to a strip of chips, each opening it at its panel. */
+body:has(#rail-toggle[aria-pressed="false"]) { grid-template-columns: 248px minmax(0, 1fr) 60px; }
+body:has(#rail-toggle[aria-pressed="false"]) .atelier { padding: 10px 6px; }
+body:has(#rail-toggle[aria-pressed="false"]) .railhead, body:has(#rail-toggle[aria-pressed="false"]) .panels { display: none; }
+body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8px; justify-items: center; }
+.rail-chips .chip { flex-direction: column; gap: 2px; padding: 6px 4px; border-radius: 8px; white-space: normal; text-align: center; font-size: 11px; width: 48px; }
+.rail-chips .chip svg.ic { margin: 0; }
+
+/* 720 to 1199 px: the threads are a strip of their signs, the workshop narrower, the bar's buttons their icons. */
+@media (max-width: 1199px) {
+	body { grid-template-columns: 72px minmax(0, 1fr) 296px; }
+	body:has(#rail-toggle[aria-pressed="false"]) { grid-template-columns: 72px minmax(0, 1fr) 60px; }
+	.fils { padding: 10px 8px; align-items: center; }
+	.fils .wide, .fils #sessions, .brand, .side-note, .fils .shead { display: none; }
+	#new { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border-radius: 10px; }
+	#new svg.ic { margin: 0; }
+	#new .nlabel, .trow .tname, .trow .mark, .bell span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+	.trow { grid-template-columns: 1fr; padding: 6px; justify-items: center; }
+	.trow .mk { grid-row: auto; }
+	.foot { width: 100%; }
+	.theme3 { flex-direction: column; }
+	.theme3 button { font-size: 10px; padding: 4px 2px; }
+	.bell { text-align: center; }
+	.bell svg.ic { margin: 0; }
+	.sheet { display: inline-flex; }
+	.triage .blabel, .barbtn .blabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+	.triage svg.ic, .barbtn svg.ic { margin: 0; }
+	.triage, .barbtn { padding: 5px 9px; }
+	.count .cool { display: none; }
+	.keys { flex-basis: 100%; }
+	.card > details > summary { grid-template-columns: 10px 16px 92px minmax(0, 1fr) auto auto; }
+	.peek, .body { padding-left: 155px; }
+	/* A narrow window: the whole change does not fit, its well scrolls, and the choices stay on screen. */
+	.diffs { max-height: 16em; overflow-y: auto; border-bottom: 1px dashed var(--line); padding-bottom: 4px; }
+	/* The sheet: the threads and the sessions over the thread, whole. */
+	body:has(#sheet[aria-pressed="true"]) .fils { position: fixed; left: 0; top: 52px; bottom: 0; width: 300px; z-index: 2; align-items: stretch; padding: 16px 14px; border-right: 1px solid var(--line); }
+	body:has(#sheet[aria-pressed="true"]) .fils .wide, body:has(#sheet[aria-pressed="true"]) .fils .shead, body:has(#sheet[aria-pressed="true"]) .brand { display: revert; }
+	body:has(#sheet[aria-pressed="true"]) .fils #sessions { display: grid; }
+	body:has(#sheet[aria-pressed="true"]) #new { width: 100%; height: auto; padding: 8px; }
+	body:has(#sheet[aria-pressed="true"]) #new .nlabel, body:has(#sheet[aria-pressed="true"]) .trow .tname, body:has(#sheet[aria-pressed="true"]) .trow .mark, body:has(#sheet[aria-pressed="true"]) .bell span { position: static; width: auto; height: auto; clip: auto; }
+	body:has(#sheet[aria-pressed="true"]) .trow { grid-template-columns: 18px minmax(0, 1fr); justify-items: start; padding: 6px 8px; }
+	body:has(#sheet[aria-pressed="true"]) .trow .mk { grid-row: 1 / span 2; }
+	body:has(#sheet[aria-pressed="true"]) .theme3 { flex-direction: row; }
+}
+
+/* Under 720 px: one column; the threads and the workshop in a sheet over the thread, the workshop's counts a strip of chips under the bar. */
+@media (max-width: 719px) {
+	body, body:has(#rail-toggle[aria-pressed="false"]) { grid-template-columns: minmax(0, 1fr); }
+	.fils, .atelier { display: none; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
+	.chip { border: 1px solid var(--line); }
+	.scroll { padding: 10px 10px 6px; }
+	.dock { padding: 8px 10px 10px; }
+	.card > details > summary { grid-template-columns: 10px 16px 82px minmax(0, 1fr) auto; min-height: 40px; }
+	.card > details > summary .meta { display: none; }
+	.peek, .body { padding-left: 14px; }
+	.bar { padding: 5px 10px; gap: 6px; }
+	.pill .plabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+	.pill svg.ic { margin: 0; }
+	.triage, .atelier.barbtn, #rail-toggle, #end { display: none; }
+	.keys { display: none; }
+	#question { padding: 8px 10px; gap: 6px; }
+	.qright, .qnote { display: none; }
+	.diffs { max-height: 10em; }
+	/* A dock taller than the window scrolls: nothing of it is out of reach. */
+	.dock { max-height: 78dvh; overflow-y: auto; }
+	.choices button { display: block; width: 100%; margin: 0 0 5px; padding: 4px 10px; }
+	.staterow { gap: 4px 6px; }
+	/* The row and the session's buttons fold behind « … »: the field and « Interrompre » stay on screen, a question open included. */
+	.more { display: inline-flex; }
+	#settings > :not(#more) { display: none; }
+	#settings:has(#more[aria-pressed="true"]) > :not(#more) { display: revert; }
+	#question { max-height: 40dvh; }
+	.toolsrow button { padding: 6px 8px; font-size: 12px; white-space: nowrap; }
+	.toolsrow button svg.ic { margin-right: 4px; }
+	.sbtn { padding: 2px 7px; font-size: 12px; }
+	/* The sheet: the threads, then the workshop, under the bar, the thread put away until it closes. */
+	body:has(#sheet[aria-pressed="true"]) { display: flex; flex-direction: column; overflow-y: auto; height: auto; min-height: 100dvh; }
+	body:has(#sheet[aria-pressed="true"]) .maincol { order: 0; height: auto; position: sticky; top: 0; z-index: 2; }
+	body:has(#sheet[aria-pressed="true"]) .thread, body:has(#sheet[aria-pressed="true"]) .chips { display: none; }
+	body:has(#sheet[aria-pressed="true"]) .fils { display: flex; order: 1; position: static; width: auto; border: 0; }
+	body:has(#sheet[aria-pressed="true"]) .atelier { display: block; order: 2; border: 0; }
+	body:has(#sheet[aria-pressed="true"]) .railhead button { display: none; }
+}

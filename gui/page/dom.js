@@ -2,13 +2,15 @@
 // attribute it sets is one TAGS gives that tag, its value spelled out: no other module makes an
 // element, sets an attribute or reaches the document, and no HTML is parsed anywhere. Text
 // reaches an element through putText() of text.js, as printable() spells it. An address
-// becomes a link in link() alone, the one place that writes an href. The page's root takes the
-// theme alone, from applyTheme(), and the one cookie the page keeps is the theme's.
+// becomes a link in link() alone, the one place that writes an href. An icon is drawn by icon()
+// alone, from the page's own ICONS table: the shape of a path is never anyone else's text. The
+// page's root takes the theme alone, from applyTheme(), and the one cookie the page keeps is the
+// theme's.
 import { putText, showsAsItself, visibleText } from "/text.js";
 
 /** The tags the page makes or changes, each with the attributes it may be given. */
 export const TAGS = Object.freeze({
-	article: Object.freeze([]),
+	article: Object.freeze(["class"]),
 	strong: Object.freeze([]),
 	em: Object.freeze([]),
 	h1: Object.freeze([]),
@@ -33,14 +35,64 @@ export const TAGS = Object.freeze({
 	th: Object.freeze(["class"]),
 	td: Object.freeze(["class"]),
 	a: Object.freeze(["href", "rel", "target"]),
-	details: Object.freeze(["open"]),
+	details: Object.freeze(["class", "open"]),
 	summary: Object.freeze([]),
-	button: Object.freeze(["type", "aria-current", "aria-pressed", "disabled"]),
+	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden"]),
 	input: Object.freeze(["aria-label", "placeholder"]),
 	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
 	section: Object.freeze(["hidden"]),
 	// An image of the user's own file, drawn at its size (images.js): no address is ever given it.
 	canvas: Object.freeze(["width", "height"]),
+	// An icon of the page's own table, drawn by icon() alone: the shape of its paths is never anyone else's text.
+	svg: Object.freeze(["class", "viewBox", "aria-hidden"]),
+	path: Object.freeze(["d"]),
+});
+/** The namespace the elements of an icon are made in. */
+const SVG = "http://www.w3.org/2000/svg";
+/** The tags made in that namespace. */
+const OF_AN_ICON = new Set(["svg", "path"]);
+
+/**
+ * The icons of the page, each a 16 × 16 drawing of one or a few paths: how they are drawn
+ * (a line, a thick line, filled, or a ring with its second path filled) and their shapes.
+ */
+export const ICONS = Object.freeze({
+	chevron: Object.freeze({ kind: "line", d: Object.freeze(["M6 4l4 4-4 4"]) }),
+	read: Object.freeze({ kind: "line", d: Object.freeze(["M4 2h5l3 3v9H4zM9 2v3h3"]) }),
+	write: Object.freeze({ kind: "line", d: Object.freeze(["M4 2h5l3 3v9H4zM9 2v3h3M6 10.5h4M8 8.5v4"]) }),
+	edit: Object.freeze({ kind: "line", d: Object.freeze(["M3 13l1-3 7-7 2 2-7 7z"]) }),
+	search: Object.freeze({ kind: "line", d: Object.freeze(["M3.5 7a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M9.8 9.8l3.4 3.4"]) }),
+	files: Object.freeze({ kind: "line", d: Object.freeze(["M3 3h6l2 2v8H3zM5 7h4M5 10h4"]) }),
+	folder: Object.freeze({ kind: "line", d: Object.freeze(["M2 4h4l2 2h6v7H2z"]) }),
+	command: Object.freeze({ kind: "line", d: Object.freeze(["M3 5l4 3-4 3M9 12h4"]) }),
+	web: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11"]) }),
+	tasks: Object.freeze({ kind: "line", d: Object.freeze(["M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01"]) }),
+	question: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M6.2 6.1c.2-1 1-1.7 2-1.7 1 0 1.8.7 1.8 1.7 0 1.3-1.7 1.4-1.7 2.5M8.1 11h.01"]) }),
+	agents: Object.freeze({ kind: "line", d: Object.freeze(["M3.3 5.5a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M2 12.5c.4-2.4 1.8-3.8 3.5-3.8s3.1 1.4 3.5 3.8M9.7 6a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0M11.2 8.6c1.5.3 2.6 1.6 2.9 3.4"]) }),
+	message: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8h9M8.5 5l3 3-3 3"]) }),
+	plug: Object.freeze({ kind: "line", d: Object.freeze(["M6 2v3M10 2v3M4.5 5h7v3a3.5 3.5 0 0 1-7 0zM8 11.5V14"]) }),
+	script: Object.freeze({ kind: "line", d: Object.freeze(["M5.5 3.5c-1.2 0-1.7.6-1.7 1.7v1c0 .7-.3 1.1-1.3 1.3v1c1 .2 1.3.6 1.3 1.3v1c0 1.1.5 1.7 1.7 1.7M10.5 3.5c1.2 0 1.7.6 1.7 1.7v1c0 .7.3 1.1 1.3 1.3v1c-1 .2-1.3.6-1.3 1.3v1c0 1.1-.5 1.7-1.7 1.7"]) }),
+	thought: Object.freeze({ kind: "line", d: Object.freeze(["M4.5 11.5a2.5 2.5 0 1 1 .4-4.96A3.5 3.5 0 0 1 11.9 7.2 2.3 2.3 0 0 1 11 11.5z"]) }),
+	report: Object.freeze({ kind: "line", d: Object.freeze(["M4 2h5l3 3v9H4zM9 2v3h3M6 8h4M6 11h4"]) }),
+	shield: Object.freeze({ kind: "line", d: Object.freeze(["M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"]) }),
+	details: Object.freeze({ kind: "line", d: Object.freeze(["M3 5h10M3 8h10M3 11h10"]) }),
+	rail: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 3h11v10h-11zM10 3v10"]) }),
+	plus: Object.freeze({ kind: "line", d: Object.freeze(["M8 3v10M3 8h10"]) }),
+	up: Object.freeze({ kind: "line", d: Object.freeze(["M8 13V3M4 7l4-4 4 4"]) }),
+	down: Object.freeze({ kind: "line", d: Object.freeze(["M8 3v10M4 9l4 4 4-4"]) }),
+	queue: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8h9M8.5 5l3 3-3 3M13.5 4v8"]) }),
+	bell: Object.freeze({ kind: "line", d: Object.freeze(["M8 2.5a3.5 3.5 0 0 1 3.5 3.5c0 3 .8 4 1.5 4.5H3c.7-.5 1.5-1.5 1.5-4.5A3.5 3.5 0 0 1 8 2.5zM6.8 12.7a1.3 1.3 0 0 0 2.4 0"]) }),
+	image: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 3.5h11v9h-11zM2.5 10l3-3 3 3 2-2 3 3"]) }),
+	gauge: Object.freeze({ kind: "half", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0", "M8 3a5 5 0 0 1 5 5H8z"]) }),
+	// The signs of a state: a static shape beside words, never colour alone.
+	planned: Object.freeze({ kind: "line", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0"]) }),
+	ring: Object.freeze({ kind: "thick", d: Object.freeze(["M3.5 8a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0"]) }),
+	half: Object.freeze({ kind: "half", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0", "M8 3a5 5 0 0 1 0 10z"]) }),
+	tick: Object.freeze({ kind: "thick", d: Object.freeze(["M4.5 8.5l2.5 2.5 4.5-5.5"]) }),
+	failed: Object.freeze({ kind: "line", d: Object.freeze(["M3.5 3.5h9v9h-9zM6 6l4 4M10 6l-4 4"]) }),
+	refused: Object.freeze({ kind: "line", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M4.5 11.5l7-7"]) }),
+	stopped: Object.freeze({ kind: "fill", d: Object.freeze(["M4.5 4.5h7v7h-7z"]) }),
+	dot: Object.freeze({ kind: "fill", d: Object.freeze(["M4 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0"]) }),
 });
 /** The attributes that are there or not: given `true` or `false`, never a text. */
 const BOOLEAN = new Set(["disabled", "hidden", "open"]);
@@ -98,6 +150,7 @@ export function set(element, name, value) {
 	const tag = element.localName;
 	if (!Object.hasOwn(TAGS, tag) || !TAGS[tag].includes(name)) throw new Error(`The page gives no ${name} attribute to a ${tag} element.`);
 	if (name === "href") throw new Error("The page gives an href through link() alone.");
+	if (name === "d") throw new Error("The page gives a path its shape through icon() alone.");
 	if (BOOLEAN.has(name)) element.toggleAttribute(name, value === true);
 	else element.setAttribute(name, visibleText(value));
 	return element;
@@ -106,9 +159,25 @@ export function set(element, name, value) {
 /** A new element of a tag of the table, with attributes of the table and, when one is given, a text. */
 export function make(tag, attributes = {}, text) {
 	if (!Object.hasOwn(TAGS, tag)) throw new Error(`The page makes no ${tag} element.`);
-	const element = document.createElement(tag);
+	const element = OF_AN_ICON.has(tag) ? document.createElementNS(SVG, tag) : document.createElement(tag);
 	for (const [name, value] of Object.entries(attributes)) set(element, name, value);
 	return text === undefined ? element : putText(element, text);
+}
+
+/**
+ * The one place a path is given its shape: an icon of ICONS by its name, hidden from the screen
+ * reader (the words beside it say what it means), or throws for a name the table does not hold.
+ */
+export function icon(name) {
+	if (typeof name !== "string" || !Object.hasOwn(ICONS, name)) throw new Error(`The page has no icon "${visibleText(name)}".`);
+	const { kind, d } = ICONS[name];
+	const drawing = make("svg", { class: `ic ${kind}`, viewBox: "0 0 16 16", "aria-hidden": "true" });
+	for (const shape of d) {
+		const path = make("path");
+		path.setAttribute("d", shape);
+		drawing.append(path);
+	}
+	return drawing;
 }
 
 /**

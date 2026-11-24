@@ -24,9 +24,11 @@ import { editableText, putText } from "/text.js";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export const KEYS = Object.freeze({
-	idle: "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu dans ce fil · une image se colle ou se dépose ici",
-	running: "Entrée : remis au modèle après le tour en cours · Alt+Entrée : remis à la fin de l’exécution · Échap : interrompre",
+	idle: "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu",
+	running: "Entrée : orienter · Alt+Entrée : mettre en file · Échap : interrompre",
 });
+/** What the main button of the composer says: it sends out of a run, and orients the run during one. */
+export const SEND = Object.freeze({ idle: "Envoyer", running: "Orienter" });
 /** Why Escape interrupts nothing while a question waits. */
 export const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
 
@@ -42,7 +44,10 @@ function draftOf(id) {
 	return drafts.get(id);
 }
 
-function showKeys() { putText($("keys"), running ? KEYS.running : KEYS.idle); }
+function showKeys() {
+	putText($("keys"), running ? KEYS.running : KEYS.idle);
+	putText($("send-label"), running ? SEND.running : SEND.idle);
+}
 
 /** The images of the selected thread's draft, each its own canvas, and a word while one is made. */
 function showImages() {
@@ -173,6 +178,9 @@ export function send(behavior) {
 		} else if (kept.text === message) kept.text = "";
 	}).catch(error).finally(() => { if (thread === id) set($("send"), "disabled", false); });
 }
+
+/** The « Mettre en file » button: as Alt+Enter sends. */
+export function queued() { send("followUp"); }
 
 /** The Send button: as Enter sends. */
 export function submitted(submit) {

@@ -4,7 +4,7 @@ import { $, make, set } from "/dom.js";
 import { copiedAsDrawn, putText } from "/text.js";
 
 /** The controls that act on the selected thread. */
-const OF_A_THREAD = ["permissions", "model", "level", "compact", "end", "message", "send", "abort", "rename", "fork"];
+const OF_A_THREAD = ["permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork"];
 /** Why a text is not copied: what is pasted would not be what is read. */
 export const NOT_COPIED = "Copie refusée : ce texte contient des caractères qui ne s’affichent pas tels quels (la page les écrit sous la forme \\x… ou \\u…). Ce qui serait collé ne serait pas ce qui est affiché.";
 

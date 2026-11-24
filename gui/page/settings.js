@@ -13,6 +13,7 @@
 // waits, saying why. The row also says the name of the thread's session, which sessions.js renames.
 import { api } from "/api.js";
 import { grouped } from "/bounds.js";
+import { compacted, gauge, sessionStatsAre } from "/atelier.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { putText } from "/text.js";
@@ -40,6 +41,12 @@ const isCount = (value) => typeof value === "number" && Number.isFinite(value) &
 const isModel = (value) => typeof value?.provider === "string" && typeof value?.id === "string";
 const levelName = (name) => (typeof name === "string" && Object.hasOwn(LEVELS, name) ? LEVELS[name] : undefined);
 
+/** Under 720 px the row folds behind its « … » button: a click opens it, another folds it. */
+export function toggleRow() {
+	const more = $("more");
+	set(more, "aria-pressed", String(more.getAttribute("aria-pressed") !== "true"));
+}
+
 /** The row is of `id` from now on: what it said of another thread goes, and so does an open choice. */
 export function settingsFor(id) {
 	thread = id;
@@ -49,23 +56,25 @@ export function settingsFor(id) {
 	compactingIs(false);
 }
 
-/** The mode the package's status says, without its colours, or none. */
-export function modeIs(text) { putText($("permissions"), `Mode : ${typeof text === "string" && text.trim() ? text : "inconnu"}`); }
-
-/** The context gauge: the share of the model's window the conversation takes, or unknown. */
-function gaugeOf(usage) {
-	if (!isCount(usage?.percent)) return UNKNOWN_CONTEXT;
-	const share = `Contexte : ${Math.round(usage.percent)} %`;
-	return isCount(usage.tokens) && isCount(usage.contextWindow) ? `${share} (${grouped(Math.round(usage.tokens))} / ${grouped(Math.round(usage.contextWindow))} jetons)` : share;
+/** A control of the row: its label dim, its value strong. */
+function labelled(element, label, value) {
+	element.replaceChildren(make("span", {}, `${label} : `), make("strong", {}, value));
 }
 
-/** The tokens and the cost pi counted for the session, each when the provider gives it. */
+/** The mode the package's status says, without its colours, or none. */
+export function modeIs(text) { labelled($("permissions"), "Mode", typeof text === "string" && text.trim() ? text : "inconnu"); }
+
+/** The context gauge: the share of the model's window the conversation takes, or unknown; the window's tokens are the atelier's. */
+function gaugeOf(usage) {
+	const context = $("context");
+	if (!isCount(usage?.percent)) { context.replaceChildren(make("span", {}, UNKNOWN_CONTEXT)); return; }
+	const share = Math.round(usage.percent);
+	context.replaceChildren(make("span", {}, "Contexte : "), gauge(share), make("strong", {}, `${share} %`));
+}
+
+/** The cost pi counted for the session, when the provider bills it; its tokens are the atelier's. */
 function usageOf(stats) {
-	const tokens = stats?.tokens;
-	const said = [];
-	if (isCount(tokens?.total) && tokens.total > 0) said.push(`Jetons : ${grouped(Math.round(tokens.total))}${isCount(tokens.input) && isCount(tokens.output) ? ` (entrée ${grouped(Math.round(tokens.input))} · sortie ${grouped(Math.round(tokens.output))})` : ""}`);
-	if (isCount(stats?.cost) && stats.cost > 0) said.push(`Coût : ${stats.cost.toFixed(4).replace(".", ",")} $`);
-	return said.join(" · ");
+	return isCount(stats?.cost) && stats.cost > 0 ? `Coût : ${stats.cost.toFixed(2).replace(".", ",")} $` : "";
 }
 
 /** What pi last said of the thread's session (`state.session` of a snapshot, or a `session_state`): its model, its level, the context, tokens and cost. */
@@ -74,10 +83,11 @@ export function sessionIs(session) {
 	const stats = session?.stats;
 	model = isModel(state?.model) ? state.model : undefined;
 	level = levelName(state?.thinkingLevel) === undefined ? undefined : state.thinkingLevel;
-	putText($("model"), `Modèle : ${model ? `${model.provider}/${model.id}` : "inconnu"}`);
-	putText($("level"), `Réflexion : ${levelName(level) ?? "inconnue"}`);
-	putText($("context"), gaugeOf(stats?.contextUsage));
+	labelled($("model"), "Modèle", model ? `${model.provider}/${model.id}` : "inconnu");
+	labelled($("level"), "Réflexion", levelName(level) ?? "inconnue");
+	gaugeOf(stats?.contextUsage);
 	putText($("usage"), usageOf(stats));
+	sessionStatsAre(stats);
 	named = typeof state?.sessionName === "string" && state.sessionName ? state.sessionName : undefined;
 	putText($("session"), `Session : ${named ?? "sans nom"}`);
 }
@@ -88,6 +98,7 @@ export function compactingIs(value, ended) {
 	if (typeof ended?.errorMessage === "string" && ended.errorMessage) putText($("compacting"), `Compactage échoué : ${ended.errorMessage}`);
 	else if (ended?.aborted === true) putText($("compacting"), "Compactage interrompu.");
 	else putText($("compacting"), ended ? "Conversation compactée." : "");
+	if (ended !== undefined) compacted();
 }
 
 export function closePicker() {

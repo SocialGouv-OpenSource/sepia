@@ -4,15 +4,21 @@ import { api } from "/api.js";
 import { markOf, noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
 import { button, enabled, error } from "/controls.js";
-import { ended, fromState, interrupted, started, updated } from "/cards.js";
+import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
+import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, forget, putDraft, runningIs } from "/composer.js";
 import { changeCame, dialogs, forgetQuestion } from "/dialogs.js";
-import { $, make, onScreen, set } from "/dom.js";
+import { $, icon, make, onScreen, set } from "/dom.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { changeIs, changesFromRecent, isChange } from "/review.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
-import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, drawPreview, drawQueue, drawSkipped, drawSummary, drawTodo, statusesOf, takeStatus } from "/transcript.js";
+import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, drawPreview, drawQueue, drawSkipped, drawSummary, placeAlone, runEnds, runGoes, runStartedAt, runStarts, statusesOf, takeStatus } from "/transcript.js";
+
+/** How often what time changes is said again (how long a run and a command have gone, how long a command has been silent), in milliseconds. */
+export const RETOLD = 15_000;
+// Time changes words alone: nothing moves on its own. A timer of a page's double does not keep its test running.
+setInterval(() => { tick(); retell(); }, RETOLD)?.unref?.();
 
 /** The records of a snapshot drawn before the page yields to the browser, so that a long conversation never holds it. */
 const SLICE = 50;
@@ -36,14 +42,24 @@ async function records(response, signal, each) {
 	}
 }
 
-/** Draws the thread list: each thread by its name, and in words what it asks of the user. */
+/** The sign of each mark of a thread: a question, a run, a run that ended unseen, a process that ended. */
+const MARK_SIGNS = Object.freeze({ input: "question", working: "half", done: "dot", exited: "stopped" });
+
+/** Draws the thread list: each thread by its sign, its name, and in words what it asks of the user. */
 function drawList() {
 	$("threads").replaceChildren(...[...threads.values()].map((thread) => {
-		const node = set(button(thread.name, () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected));
 		const mark = markOf(thread);
-		if (mark !== undefined) node.append(make("span", { class: `mark ${mark.kind}` }, ` · ${mark.text}`));
+		const node = set(button("", () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected));
+		set(node, "class", "trow");
+		const sign = make("span", { class: `mk ${mark?.kind ?? "none"}` });
+		if (mark !== undefined) sign.append(icon(MARK_SIGNS[mark.kind]));
+		node.append(sign, make("span", { class: "tname" }, thread.name));
+		if (mark !== undefined) node.append(make("span", { class: "visually-hidden" }, " · "), make("span", { class: `mark ${mark.kind}` }, mark.text));
 		return node;
 	}));
+	putText($("thread-count"), threads.size === 0 ? "" : String(threads.size));
+	const hot = [...threads.values()].filter((thread) => thread.input === true && thread.id !== selected).length;
+	putText($("sheet-mark"), hot > 0 ? `${hot} ?` : "");
 }
 
 /** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen. */
@@ -90,7 +106,6 @@ function showQuestion(queue) {
 	dialogs(queue, async (response) => {
 		await api("answer", { thread, response });
 	});
-	drawTodo();
 }
 
 /** The snapshot being drawn: each one drawn anew, or a thread selected, ends the one before. */
@@ -130,6 +145,7 @@ async function drawSnapshot(record) {
 		compactingIs(record.state.compacting === true);
 		drawQueue(queueOf(record.state.queue));
 		enabled(!record.exited); if (record.exited) closePaths(); set($("end"), "disabled", false);
+		exitedIs(record.exited === true);
 		if (record.truncated) { putText($("connection"), "Connecté · seuls les messages récents sont conservés."); changesFromRecent(); }
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
@@ -139,7 +155,8 @@ async function drawSnapshot(record) {
 			}
 			for (const item of record.events.slice(from, from + SLICE)) apply(item);
 		}
-		fromState(record.state.calls);
+		fromState(record.state.calls, placeAlone);
+		if (record.state.running === true) { runGoes(); runIs(true, runStartedAt()); } else runEnds();
 		if (record.exited) interrupted();
 		if (record.active) apply(record.active);
 	} catch (cause) { error(cause); }
@@ -151,16 +168,16 @@ async function drawSnapshot(record) {
 function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
-	if (record.type === "agent_start") runningIs(true);
-	if (record.type === "agent_settled") runningIs(false);
+	if (record.type === "child_exit") { interrupted(); runEnds(); runIs(false); exitedIs(true); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "agent_start") { runStarts(); runIs(true); runningIs(true); }
+	if (record.type === "agent_settled") { runEnds(); runIs(false); runningIs(false); }
 	if (record.type === "session_state") sessionIs(record.session);
 	if (record.type === "compaction_start") compactingIs(true);
 	if (record.type === "compaction_end") compactingIs(false, record);
 	if (record.type === "queue_update") drawQueue(queueOf(record));
 	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); seenIn(record.message); }
-	if (record.type === "tool_execution_start") { started(record); seenInCall(record.args); }
-	if (record.type === "tool_execution_update") updated(record);
+	if (record.type === "tool_execution_start") { started(record, placeAlone); seenInCall(record.args); }
+	if (record.type === "tool_execution_update") updated(record, placeAlone);
 	if (record.type === "tool_execution_end") ended(record);
 	if (record.type === "record_skipped") drawSkipped(record);
 	if (record.type === "assistant_preview") drawPreview(record);
@@ -184,6 +201,7 @@ export async function select(id, name) {
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
 	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
+	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	putText($("heading"), name); enabled(false); drawList();
 	void (async () => {
 		while (!signal.aborted) {
@@ -209,7 +227,7 @@ export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
 	forget(id);
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); putText($("connection"), "Fil terminé."); }
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), "Fil terminé."); }
 	drawList();
 }
 

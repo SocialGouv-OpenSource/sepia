@@ -11,16 +11,20 @@ import { CUT, MAX_BACKGROUND, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAI
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
 const call = (type: string, id: unknown, name: unknown = "bash") => ({ type, toolCallId: id, toolName: name, args: {} });
-type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; change: string[] | null; running: boolean; compacting: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number; agents?: { rows: Record<string, unknown>[]; hidden: number } }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; session: { state: unknown; stats: unknown }; exit: unknown };
+type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; change: string[] | null; running: boolean; compacting: boolean; calls: { id: string; name: string; state: string; parent?: string; startedAt?: number; outputAt?: number; tail?: string; hidden?: number; agents?: { rows: Record<string, unknown>[]; hidden: number } }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; session: { state: unknown; stats: unknown }; exit: unknown };
 /** pi's queue as it writes it: every text of each kind. */
 const queued = (steering: unknown, followUp: unknown) => ({ type: "queue_update", steering, followUp });
 const NO_QUEUE = { steering: [], followUp: [], hidden: 0 };
 /** An update of a running call as pi writes it: the whole output so far. */
 const update = (id: string, text: string) => ({ type: "tool_execution_update", toolCallId: id, toolName: "bash", args: {}, partialResult: { content: [{ type: "text", text }], details: undefined } });
+/** The clock of the states these tests make: a call starts and puts out at 7. */
+const CLOCK = () => 7;
+/** A state's snapshot without the times of its running calls, which a test of times holds apart. */
+const timeless = (snapshot: Snapshot): Snapshot => ({ ...snapshot, calls: snapshot.calls.map(({ startedAt: _started, outputAt: _output, ...held }) => held) });
 const taken = (...records: Record<string, unknown>[]): Snapshot => {
-	const state = new ThreadState();
+	const state = new ThreadState(CLOCK);
 	for (const record of records) state.take(record);
-	return state.snapshot() as Snapshot;
+	return timeless(state.snapshot() as Snapshot);
 };
 
 describe("the state the GUI holds of a thread", () => {
@@ -94,7 +98,7 @@ describe("the state the GUI holds of a thread", () => {
 	});
 	it("follows a run and its tool calls: started, running, ended, all of them over when the run settles or the child ends", () => {
 		let state = new ThreadState();
-		const snapshot = () => state.snapshot() as Snapshot;
+		const snapshot = () => timeless(state.snapshot() as Snapshot);
 		state.take({ type: "agent_start" });
 		state.take(call("tool_execution_start", "a")); state.take(call("tool_execution_start", "b", "read")); state.take(call("tool_execution_update", "a"));
 		assert.deepEqual([snapshot().running, snapshot().calls], [true, [{ id: "a", name: "bash", state: "running" }, { id: "b", name: "read", state: "started" }]]);
@@ -131,14 +135,14 @@ describe("the state the GUI holds of a thread", () => {
 		const state = new ThreadState();
 		for (const record of [call("tool_execution_start", "a"), update("a", "x"), call("tool_execution_start", "b"), update("b", "y")]) state.take(record);
 		state.take(call("tool_execution_end", "b"));
-		assert.deepEqual((state.snapshot() as Snapshot).calls, [{ id: "a", name: "bash", state: "running", tail: "x", hidden: 0 }]);
+		assert.deepEqual(timeless(state.snapshot() as Snapshot).calls, [{ id: "a", name: "bash", state: "running", tail: "x", hidden: 0 }]);
 		// A call that ended frees its place: the one before it and three others hold theirs.
 		for (const id of ["c", "d", "e"]) { state.take(call("tool_execution_start", id)); state.take(update(id, id)); }
 		assert.deepEqual((state.snapshot() as Snapshot).calls.map((held) => held.tail), ["x", "c", "d", "e"]);
 		for (const end of [{ type: "agent_settled", aborted: false }, { type: "child_exit", code: 0, signal: null }]) {
 			const ending = new ThreadState();
 			for (const record of [call("tool_execution_start", "a"), update("a", "x"), end, call("tool_execution_start", "b"), update("b", "y")]) ending.take(record);
-			assert.deepEqual((ending.snapshot() as Snapshot).calls, [{ id: "b", name: "bash", state: "running", tail: "y", hidden: 0 }], end.type);
+			assert.deepEqual(timeless(ending.snapshot() as Snapshot).calls, [{ id: "b", name: "bash", state: "running", tail: "y", hidden: 0 }], end.type);
 		}
 	});
 	it("holds pi's queue as its last queue_update says it, past a settled run, and lets it go with the child", () => {
@@ -220,6 +224,24 @@ describe("the state the GUI holds of a thread", () => {
 		assert.deepEqual(session(), { state: first.state, stats: { tokens: { input: null, output: null, cacheRead: null, cacheWrite: null, total: null }, cost: 0, contextUsage: { tokens: null, contextWindow: 1000, percent: null } } });
 		state.takeSession({ model: { ...model, id: "other" }, thinkingLevel: "high" }, undefined);
 		assert.deepEqual([(session().state as { model: { id: string } }).model.id, (session().state as { thinkingLevel: string }).thinkingLevel, (session().stats as { cost: number }).cost], ["other", "high", 0]);
+	});
+	it("holds when each running call started and when its output last changed, by its clock, and the call that made it, for a page that joins later", () => {
+		let now = 100;
+		const state = new ThreadState(() => now);
+		state.take({ type: "tool_execution_start", toolCallId: "s", toolName: "codemode", args: {} });
+		now = 150;
+		state.take({ type: "tool_execution_start", toolCallId: "n", toolName: "read", args: {}, parentToolCallId: "s" });
+		now = 200;
+		state.take(update("s", "a"));
+		now = 260;
+		// An update of a call the script made keeps its parent, whether or not the update names it.
+		state.take({ type: "tool_execution_update", toolCallId: "n", toolName: "read", args: {}, partialResult: { content: [] } });
+		state.take({ type: "tool_execution_start", toolCallId: "x", toolName: "grep", args: {}, parentToolCallId: "p".repeat(MAX_NAME + 1) });
+		assert.deepEqual((state.snapshot() as Snapshot).calls.map(({ id, parent, startedAt, outputAt }) => ({ id, parent, startedAt, outputAt })), [
+			{ id: "s", parent: undefined, startedAt: 100, outputAt: 200 },
+			{ id: "n", parent: "s", startedAt: 150, outputAt: 260 },
+			{ id: "x", parent: undefined, startedAt: 260, outputAt: undefined },
+		]);
 	});
 	it("holds the rows of the agents a running agent call started, MAX_AGENT_ROWS of them each cut, with the end of its output, at several counts", () => {
 		const run = (index: number, fields: Record<string, unknown> = {}) => ({ name: `agent-${index}`, agent: "explore", task: "t".repeat(10_000), status: "running", background: false, output: "o".repeat(10_000), activity: ["read a", `bash ${index}`], usage: {}, notes: [], ...fields });

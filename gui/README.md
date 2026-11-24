@@ -42,10 +42,16 @@ and the browser's notifications, `composer.js` the composer (its keys, the draft
 each thread, the sending), `mentions.js` the paths the composer offers after an `@`, `images.js` an
 image made from the user's file on a canvas,
 `sessions.js` the saved sessions of the project, their renaming and the fork of one,
-`transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
-card per tool call (with a row per agent of an `agent` call), `review.js` the change a permission
+`transcript.js` the messages, the preview, the statuses, the turns and their digest, the groups of
+ended reads, pi's queue and the way back to the end, `cards.js` a ledger line per tool call (its
+state, its peek while it runs, the calls of a script nested under it, a row per agent of an `agent`
+call), `kinds.js` what each kind of tool is called and which argument and measure its line shows,
+`atelier.js` the right-hand column (the background agents and the commands that run, the tasks,
+the changes, the context), the bar's run line and triage, the strip and the sheet of a narrow
+window, `review.js` the change a permission
 question asks to approve, drawn as a diff, and the changes of the session, `settings.js` the row under the
-composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
+composer (the mode, the model, the thinking level, the context and its gauge, the cost, Compact;
+folded behind « … » in a narrow window) and the
 choice it opens, `fold.js` the folds and the one "Détails" toggle, `theme.js` the theme the page
 is drawn in,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
@@ -61,7 +67,9 @@ attribute or reaches the document, and no module parses HTML. An `href` is set b
 `dom.js` alone: the address parsed with no base (`URL.parse`), every character showing as
 itself, `http:` or `https:`, no user name or password; the href is the parsed address,
 `rel="noopener noreferrer"` and `target="_blank"`, and the host stands beside the link as text.
-Any other address stays the text it was written as.
+Any other address stays the text it was written as. An icon is an `svg` holding one `path`, made in the SVG namespace by
+`icon()` of `dom.js` alone: its `d` comes from the frozen `ICONS` table of the page, and `set()`
+refuses `d`, so no text a model or a tool writes becomes a drawing.
 
 `markdown.js` holds no DOM: `parse(text)` gives paragraphs, ATX headings, lists, block quotes,
 fenced and indented code (the language as text), GFM tables, emphasis, strong emphasis, code
