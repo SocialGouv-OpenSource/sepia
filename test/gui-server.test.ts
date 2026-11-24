@@ -3,6 +3,7 @@ import { mkdtempSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { changeIn, publishedChange } from "../extensions/shared/change.ts";
 import { editable, printable } from "../extensions/shared/visible.ts";
 import { startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
@@ -127,7 +128,52 @@ describe("the GUI server and the end of a thread", () => {
 	});
 });
 
+describe("the pi of a thread", () => {
+	it("is marked as the GUI's own (SEPIA_GUI_HOST=1), in its environment alone, whatever environment the server is given or inherits", async () => {
+		// At a prompt the child answers with the mark it was started with.
+		const script = ending(`(request, send) => send({ type: 'response', id: request.id, success: true, data: process.env.SEPIA_GUI_HOST ?? null })`, `() => process.exit(0)`);
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
+		const before = process.env.SEPIA_GUI_HOST;
+		delete process.env.SEPIA_GUI_HOST;
+		try {
+			for (const env of [{ PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, { PATH: process.env.PATH, HOME: place, SEPIA_GUI_HOST: "0" }, undefined]) {
+				const gui = await startGui({ cwd: place, env, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+				try {
+					const { body: { id } } = await asked(gui, "new", {});
+					const answer = await asked(gui, "command", { thread: id, command: { type: "prompt", message: "mark" } });
+					assert.deepEqual([answer.status, answer.body.data], [200, "1"], JSON.stringify(env));
+					assert.equal(process.env.SEPIA_GUI_HOST, undefined, "the server's own environment");
+				} finally { await gui.close(); }
+			}
+		} finally {
+			if (before !== undefined) process.env.SEPIA_GUI_HOST = before;
+		}
+	});
+});
+
 describe("the page the GUI server serves", () => {
+	it("reads a change with the package's own changeIn, from the file the server serves at the URL review.js imports", async () => {
+		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
+		try {
+			const served = async (url: string | URL) => {
+				const response = await fetch(url);
+				assert.equal(response.status, 200, String(url)); assert.equal(response.headers.get("content-type"), "text/javascript; charset=utf-8");
+				return response.text();
+			};
+			const review = await served(`${gui.origin}/review.js`);
+			const specifier = "../../extensions/shared/change.ts";
+			assert.ok(review.includes(`from "${specifier}";`), "review.js imports the package's definition");
+			const imported = await served(new URL(specifier, `${gui.origin}/review.js`));
+			assert.doesNotMatch(imported, /^import /m, `${specifier} imports nothing`);
+			const page = await import(`data:text/javascript,${encodeURIComponent(imported)}`) as { changeIn(lines: unknown): unknown; CHANGE_KEY: string };
+			const asked = { title: "t", head: "h", foot: "f" };
+			for (const lines of [[publishedChange("edit", { path: "a", edits: [{ oldText: "x", newText: "y" }] }, asked)], [publishedChange("write", { path: "a", content: "c" }, asked)], ["{"], [JSON.stringify({ tool: "edit", path: "a", edits: [null], ...asked })], undefined]) {
+				assert.deepEqual(page.changeIn(lines), changeIn(lines), JSON.stringify(lines));
+			}
+			assert.equal(page.CHANGE_KEY, "sepia-change");
+		} finally { await gui.close(); }
+	});
+
 	it("spells text out with the package's own printable(), from the file the server serves at the URL text.js imports", async () => {
 		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
 		try {

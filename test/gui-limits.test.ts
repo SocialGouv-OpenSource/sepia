@@ -414,7 +414,7 @@ describe("the bounds of the GUI's server", () => {
 			const tail = `${"x".repeat(64 * 1024 - 4)} fin`;
 			const queue = { steering: ["pilote"], followUp: ["ensuite"], hidden: 0 };
 			// This child answers no question of the server's about its session: the state holds none.
-			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], running: true, compacting: false, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, session: { state: null, stats: null }, exit: null };
+			const state = { statuses: [{ key: "sepia-mode", text: "demander" }], widgets: [{ key: "sepia-todo", lines: ["☐ écrire", "☐ lire"] }], change: null, running: true, compacting: false, calls: [{ id: "c1", name: "bash", state: "running", tail, hidden: Buffer.byteLength(`début ${"x".repeat(70000)} fin`) - tail.length }], queue, session: { state: null, stats: null }, exit: null };
 			const before = await snapshot();
 			assert.deepEqual(before.state, state);
 			// A status and a widget are no kept record: the state holds them.

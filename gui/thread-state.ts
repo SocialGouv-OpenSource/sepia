@@ -1,4 +1,5 @@
 import { LEAD_AGENT_NAME } from "../extensions/shared/env.ts";
+import { CHANGE_KEY, changeIn } from "../extensions/shared/change.ts";
 import type { RecordData } from "./dialogs.ts";
 import { agentRowsOf, type AgentRow, outputOf, queueOf, tailOf } from "./page/bounds.js";
 import { answerOf, object } from "./protocol.ts";
@@ -56,11 +57,15 @@ function setLast<V>(map: Map<string, V>, key: string, value: V, bound: number): 
  * is bounded; a snapshot carries it whole. A running call holds the end of its output, and an
  * `agent` call the rows of its agents, for a page that joins later, until it ends, the run
  * settles or the child ends. The queue is pi's last `queue_update`, which an interrupted run
- * leaves as it is: pi delivers it in the next run. It goes with the child.
+ * leaves as it is: pi delivers it in the next run. It goes with the child. The change the
+ * permission extension publishes beside its question (CHANGE_KEY) is held apart from the other
+ * widgets, whole or not at all: a page draws it only as it was published.
  */
 export class ThreadState {
 	private statuses = new Map<string, string>();
 	private widgets = new Map<string, string[]>();
+	/** The one line of the change published beside the question that waits, as changeIn reads it; none once it is taken away. */
+	private change: string[] | null = null;
 	private running = false;
 	private compacting = false;
 	private calls = new Map<string, Call>();
@@ -164,6 +169,8 @@ export class ThreadState {
 				if (record.method === "setStatus" && name(record.statusKey)) {
 					if (typeof record.statusText === "string") setLast(this.statuses, record.statusKey, cut(record.statusText, MAX_STATUS), MAX_KEYS);
 					else this.statuses.delete(record.statusKey);
+				} else if (record.method === "setWidget" && record.widgetKey === CHANGE_KEY) {
+					this.change = changeIn(record.widgetLines) === undefined ? null : (record.widgetLines as string[]).slice();
 				} else if (record.method === "setWidget" && name(record.widgetKey)) {
 					if (Array.isArray(record.widgetLines)) setLast(this.widgets, record.widgetKey, this.lines(record.widgetLines), MAX_KEYS);
 					else this.widgets.delete(record.widgetKey);
@@ -223,6 +230,7 @@ export class ThreadState {
 				this.calls.clear();
 				this.queue = queueOf(undefined);
 				this.exit = { code: record.code, signal: record.signal };
+				this.change = null;
 				return;
 		}
 	}
@@ -249,6 +257,7 @@ export class ThreadState {
 		return {
 			statuses: [...this.statuses].map(([key, text]) => ({ key, text })),
 			widgets: [...this.widgets].map(([key, lines]) => ({ key, lines })),
+			change: this.change,
 			running: this.running,
 			compacting: this.compacting,
 			calls: [...this.calls].map(([id, call]) => ({ id, ...call })),

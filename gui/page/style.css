@@ -57,8 +57,8 @@ pre { font: .95rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow
 #question { margin: 22px 0; padding: 20px; border: 2px solid var(--accent); border-radius: 10px; background: var(--bg-raise); }
 #question h3 { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; line-height: 1.5; }
 #question .actions { margin-top: 16px; display: grid; }
-/* A command, a path, an address, a name and code are drawn in the order of their text: where a question asks about them, in the rules it offers, the model of a thread and the models offered for it, and wherever the page marks them `literal` (a tool's name and arguments, code, the host of a link, an agent's name and what it did). The bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. */
-#question *, .literal, #model, #picker .choices button { unicode-bidi: bidi-override; direction: ltr; }
+/* A command, a path, an address, a name and code are drawn in the order of their text: where a question asks about them, in the rules it offers, the model of a thread and the models offered for it, and wherever the page marks them `literal` (a tool's name and arguments, code, the host of a link, an agent's name and what it did, the rows of a diff). The bidi algorithm would reorder right-to-left letters and what stands between them, and mirror a `>` into a `<`. Prose keeps the algorithm. The property is not inherited, and a block inside such an element is laid out apart: every element under a `literal` one gets it too. */
+#question *, .literal, .literal *, #model, #picker .choices button { unicode-bidi: bidi-override; direction: ltr; }
 /* An answer's Markdown. */
 article p, article li, article th, article td, article h1, article h2, article h3, article h4, article h5, article h6 { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 article p { margin: 8px 0 0; }
@@ -114,6 +114,14 @@ textarea { resize: vertical; } label { display: block; margin: 12px 0 8px; } ::p
 /* The agents an agent call started, a row each under its card's fold. */
 .card .agents:empty { display: none; } .card .agents { margin: 6px 0 2px; display: grid; gap: 4px; }
 .card .agent { font-size: .85rem; overflow-wrap: anywhere; } .card .agent .name { font-weight: 600; } .card .agent .kind, .card .agent .state { color: var(--fg-dim); }
+/* A change as a diff, in a question or in the changes of the session: a row a line, its sign in front of it, the colour a second sign. */
+.diff span { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff .add { color: var(--accent); } .diff .del { color: var(--danger); } .diff .same { color: var(--fg-dim); }
+#question .diff { padding: 8px 12px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); }
+#question .rule { white-space: pre-wrap; overflow-wrap: anywhere; }
+#changes { margin: 12px 0 0; padding: 8px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-card); }
+#changes summary { color: var(--accent); } #changes .path { font-weight: 600; margin: 12px 0 0; overflow-wrap: anywhere; }
+#changes pre.diff { max-height: 24em; overflow: auto; }
 @media (max-width: 720px) { body { grid-template-columns: 1fr; } aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; } nav { display: flex; flex-wrap: wrap; margin: 12px 0; } main { padding: 16px; } .hint { margin-bottom: 0; } }
 /* The saved sessions of the project, under the threads: a search, then a button per session. */
 #sessions { display: grid; gap: 8px; margin: 18px 0; } #sessions h3 { font-size: .95rem; margin: 0; }

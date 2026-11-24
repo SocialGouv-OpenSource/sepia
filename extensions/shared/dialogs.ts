@@ -14,7 +14,7 @@
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { isSubagent } from "./env.ts";
+import { isGuiHost, isSubagent } from "./env.ts";
 import { inTurn, questionCloses, questionOpens } from "./state.ts";
 import { dialogPages, editable, oneItem, printable, type Screen } from "./visible.ts";
 
@@ -27,9 +27,10 @@ export interface Dialogs {
 	 * pi's select. A title too tall for the screen is shown over several pages, the choices
 	 * under the last one only: a choice below the screen is taken without having been read.
 	 * `stops` are the choices that end the question from any page. Without them a page offers
-	 * to go on or to cancel, and a question that is cancelled has no answer.
+	 * to go on or to cancel, and a question that is cancelled has no answer. `shows` is told the
+	 * title of the dialog that offers the choices, as it is given pi, just before it is asked.
 	 */
-	select(title: string, options: string[], opts?: DialogOptions & { stops?: readonly string[] }): Promise<string | undefined>;
+	select(title: string, options: string[], opts?: DialogOptions & { stops?: readonly string[]; shows?: (title: string) => void }): Promise<string | undefined>;
 	/** pi's confirm, which is a select between yes and no: paged the same way. */
 	confirm: Ui["confirm"];
 	input: Ui["input"];
@@ -42,13 +43,26 @@ const CANCEL = "Annuler";
 const YES_NO = ["Yes", "No"];
 
 /**
- * The screen a dialog of this session is drawn on, as far as this process knows it. On pi's
- * own terminal rows are counted as its interface lays them out, by its own function. A
- * subagent draws nothing: its dialogs go whole to the session above it, which pages them
- * for the screen it has.
+ * The characters of a question the local GUI's page is sent in one dialog at most; a longer one
+ * goes in pages of that many. A character takes six bytes of JSON at most, so a dialog's record
+ * stays under 1.2 MB: well under what the GUI keeps of the questions that wait together
+ * (MAX_PENDING_BYTES of gui/dialogs.ts), past which it refuses a question, and under a record
+ * the GUI reads (MAX_RECORD). No question is refused for its length.
+ */
+export const GUI_PAGE = 200_000;
+
+/**
+ * The screen a dialog of this session is drawn on, as far as this process knows it; none where
+ * a question goes whole. On pi's own terminal rows are counted as its interface lays them out,
+ * by its own function. A subagent draws nothing: its dialogs go whole to the session above it,
+ * which pages them for the screen it has. The local GUI's page scrolls: a pi it started over
+ * RPC, which it marks (isGuiHost), sends it each question whole up to GUI_PAGE characters, and
+ * the choices come with all of it; a longer one in pages of GUI_PAGE characters. Any other
+ * program that drives pi over RPC gets pages of the default size.
  */
 function screenOf(ctx: Pick<ExtensionContext, "mode">): Screen | undefined {
 	if (isSubagent()) return undefined;
+	if (ctx.mode === "rpc" && isGuiHost()) return { scrolls: GUI_PAGE };
 	return ctx.mode === "tui" ? { rows: process.stdout.rows, columns: process.stdout.columns, wrap: wrapTextWithAnsi } : {};
 }
 
@@ -75,7 +89,7 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 	// a file, a server. All of it is spelled out here, so that no caller has to remember to.
 	const dialogs: Dialogs = {
 		select: async (given, options, opts) => {
-			const { stops, ...rest } = opts ?? {};
+			const { stops, shows, ...rest } = opts ?? {};
 			// Each choice is one item and no two read the same: the answer is read back by its place.
 			const spelled = options.map(oneItem);
 			const labels = spelled.map((label, index) => (spelled.indexOf(label) === index ? label : `${label} (${index + 1})`));
@@ -83,6 +97,7 @@ export function ask<T>(ctx: Pick<ExtensionContext, "ui" | "sessionManager" | "mo
 			const stopLabels = stops?.flatMap((stop) => (options.includes(stop) ? [labels[options.indexOf(stop)]] : []));
 			const shown = await lastPage(printable(given), labels, stopLabels ?? [CANCEL], rest);
 			if ("stopped" in shown) return stopLabels ? asGiven(shown.stopped) : undefined;
+			shows?.(shown.title);
 			return asGiven(await ui.select(shown.title, labels, rest));
 		},
 		confirm: async (given, text, opts) => {

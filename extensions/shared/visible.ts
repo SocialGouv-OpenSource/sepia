@@ -112,9 +112,17 @@ export function pageFor(terminal: { rows?: number; columns?: number }, header = 
 }
 
 /**
+ * What ends each piece of a line too long for a page but the last: the line goes on, where no
+ * line break stands, on the next page. Without it a cut reads as a break of the line.
+ */
+export const CONTINUES = "\u21b4";
+
+/**
  * Cut a text into pages that fit a dialog. Nothing is dropped: a text too tall for one dialog
  * is shown over several, so that what is approved has been on screen in full. `rowsOf` says
- * how many rows the screen gives a line; the one that draws the dialog knows best.
+ * how many rows the screen gives a line; the one that draws the dialog knows best. A line too
+ * long for a page is cut into pieces, each but the last marked CONTINUES, the mark measured
+ * with its piece.
  */
 export function pages(text: string, size: PageSize = DEFAULT_PAGE, rowsOf: (line: string) => number = (line) => Math.ceil(displayWidth(line) / size.columns)): string[] {
 	const result: string[] = [];
@@ -128,21 +136,21 @@ export function pages(text: string, size: PageSize = DEFAULT_PAGE, rowsOf: (line
 	};
 	// No page holds more characters than it has cells: a start of a line is never measured beyond that.
 	const cells = size.rows * size.columns;
-	/** A line as pieces that each fit a page: each the longest start of what is left that the screen lays out on a page. */
+	/** A line as pieces that each fit a page: each the longest start of what is left that the screen lays out on a page with its mark. */
 	const cut = (line: string): string[] => {
 		const points = Array.from(line);
 		const pieces: string[] = [];
 		let from = 0;
 		while (points.length - from > cells || rowsOf(points.slice(from).join("")) > size.rows) {
-			// `fits` characters fit a page (one always goes on it), `over` do not: found by bisection.
+			// `fits` characters fit a page with the mark (one always goes on it), `over` do not: found by bisection.
 			let fits = 1;
 			let over = Math.min(points.length - from, cells) + 1;
 			while (over - fits > 1) {
 				const middle = Math.floor((fits + over) / 2);
-				if (rowsOf(points.slice(from, from + middle).join("")) <= size.rows) fits = middle;
+				if (rowsOf(`${points.slice(from, from + middle).join("")}${CONTINUES}`) <= size.rows) fits = middle;
 				else over = middle;
 			}
-			pieces.push(points.slice(from, from + fits).join(""));
+			pieces.push(`${points.slice(from, from + fits).join("")}${CONTINUES}`);
 			from += fits;
 		}
 		pieces.push(points.slice(from).join(""));
@@ -168,6 +176,11 @@ export interface Screen {
 	columns?: number;
 	/** How the screen lays a text out on lines of a width. pi's interface wraps at words. */
 	wrap?: (text: string, width: number) => string[];
+	/**
+	 * Where the screen is a page that scrolls (the local GUI's): the characters of a title one
+	 * dialog holds at most. A longer title goes in pages of that many (scrolledPages).
+	 */
+	scrolls?: number;
 }
 
 /** The line of key hints under the choices of pi's dialog. On a narrow terminal it takes more than a row. */
@@ -189,6 +202,7 @@ const WIDEST_POSITION = " — page 9999/9999";
  * gives one.
  */
 export function dialogPages(title: string, choices: readonly (readonly string[])[], screen: Screen = {}): string[] {
+	if (screen.scrolls !== undefined) return scrolledPages(title, screen.scrolls);
 	const { columns } = pageFor(screen);
 	// pi's dialog draws its title and its choices two columns narrower than the terminal.
 	const width = Math.max(1, (screen.columns ?? DEFAULT_PAGE.columns) - 2);
@@ -220,3 +234,59 @@ export function dialogPages(title: string, choices: readonly (readonly string[])
 	return all.map((part, index) => `${header} — page ${index + 1}/${all.length}\n\n${part}`);
 }
 
+/** A header longer than this, in characters, is paged with the text of a scrolled title, under a short title. */
+const SCROLLED_HEADER = 4096;
+
+/**
+ * The titles of the dialogs that show `title` on a page that scrolls: the title whole where it
+ * holds `budget` characters at most. A longer one goes in pages of `budget` characters at most,
+ * each under the part of the title before its first blank line, as dialogPages heads its pages,
+ * the choices under the last only. Nothing is dropped: a line longer than a page is cut into
+ * pieces, each but the last marked CONTINUES. A character of a title takes six bytes of JSON at
+ * most (a lone surrogate, written `\uXXXX`): the record of a dialog stays bounded whatever its text.
+ */
+export function scrolledPages(title: string, budget: number): string[] {
+	if (title.length <= budget) return [title];
+	const blank = title.indexOf("\n\n");
+	const asked = blank < 0 ? title : title.slice(0, blank);
+	const kept = blank >= 0 && asked.length <= SCROLLED_HEADER;
+	const header = kept ? asked : `${Array.from(asked.split("\n", 1)[0].slice(0, 80)).slice(0, 40).join("")}…`;
+	// Each page is its header, its place among the others, a blank line and its part.
+	const parts = pagesOfCharacters(kept ? title.slice(blank + 2) : title, Math.max(3, budget - header.length - WIDEST_POSITION.length - 2));
+	return parts.map((part, index) => `${header} — page ${index + 1}/${parts.length}\n\n${part}`);
+}
+
+/**
+ * A text cut into pages of `room` characters at most, at its line breaks where it can: a line
+ * longer than a page is cut into pieces of a page with their mark (CONTINUES), never inside a
+ * pair of surrogates (a page holds three characters at least: two of a pair and the mark).
+ * Nothing is dropped, and the work is linear in the text.
+ */
+function pagesOfCharacters(text: string, room: number): string[] {
+	const result: string[] = [];
+	let current: string[] = [];
+	// The characters of the page being filled: its pieces and a line break between two.
+	let length = -1;
+	const put = (piece: string): void => {
+		if (current.length > 0 && length + 1 + piece.length > room) {
+			result.push(current.join("\n"));
+			current = [];
+			length = -1;
+		}
+		current.push(piece);
+		length += 1 + piece.length;
+	};
+	for (const line of text.split("\n")) {
+		let from = 0;
+		while (line.length - from > room) {
+			let to = from + room - CONTINUES.length;
+			const last = line.charCodeAt(to - 1);
+			if (last >= 0xd800 && last <= 0xdbff) to--;
+			put(`${line.slice(from, to)}${CONTINUES}`);
+			from = to;
+		}
+		put(line.slice(from));
+	}
+	result.push(current.join("\n"));
+	return result;
+}

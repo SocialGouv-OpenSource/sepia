@@ -14,6 +14,7 @@ import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { fold, forgetFolds } from "/fold.js";
 import { drawMarkdown } from "/prose.js";
+import { called, changed, changeUnread, forgetChanges } from "/review.js";
 import { modeIs } from "/settings.js";
 import { messageBlocks, withoutColours } from "/text.js";
 
@@ -32,7 +33,7 @@ const statuses = new Map();
 
 /** A message as an article of blocks: an answer's text as Markdown, a reasoning folded, a tool call as its card. */
 export function drawMessage(message, target = $("messages")) {
-	if (message?.role === "toolResult") { resulted(message); return; }
+	if (message?.role === "toolResult") { resulted(message); changed(message); return; }
 	const article = make("article");
 	const head = make("div", { class: "head" });
 	const custom = message?.role === "custom" && typeof message.customType === "string" && Object.hasOwn(CUSTOM, message.customType);
@@ -42,7 +43,7 @@ export function drawMessage(message, target = $("messages")) {
 	let cut = false;
 	const answer = [];
 	for (const block of messageBlocks(message)) {
-		if (block.kind === "call") { article.append(callCard(block)); continue; }
+		if (block.kind === "call") { called(block.id, block.tool, block.arguments); article.append(callCard(block)); continue; }
 		const shown = headOf(block.text, room);
 		room -= shown.text.length;
 		cut ||= shown.cut;
@@ -106,6 +107,8 @@ export function clearPreview() { $("active").replaceChildren(); }
 /** What the server says of a record it passed over: too long to be shown, or a question refused. */
 export function drawSkipped(record) {
 	drawMessage({ role: "custom", content: record.refused ? `Pi a posé une question trop longue pour cette page (${record.length} caractères) : elle a été refusée.` : `Pi a écrit un enregistrement trop long pour cette page (${record.length} caractères) : il n’est pas affiché.` });
+	// A message not read may be the result of an edit or a write: the changes of the session say so.
+	if (record.recordType === "message_end") changeUnread();
 }
 
 /** The statuses and widgets of the thread, each in its place. */
@@ -169,5 +172,5 @@ export function drawQueue(queue) {
 /** A conversation drawn from nothing. */
 export function clearTranscript() {
 	$("messages").replaceChildren(); $("active").replaceChildren(); statuses.clear(); drawStatuses();
-	forgetCards(); forgetFolds();
+	forgetCards(); forgetFolds(); forgetChanges();
 }

@@ -1597,8 +1597,8 @@
 	{
 		"name": "a long line is cut by its width whatever rows the screen gives it",
 		"file": "extensions/shared/visible.ts",
-		"find": "\t\t\t\tif (rowsOf(points.slice(from, from + middle).join(\"\")) <= size.rows) fits = middle;",
-		"replace": "\t\t\t\tif (displayWidth(points.slice(from, from + middle).join(\"\")) <= cells) fits = middle;",
+		"find": "\t\t\t\tif (rowsOf(`${points.slice(from, from + middle).join(\"\")}${CONTINUES}`) <= size.rows) fits = middle;",
+		"replace": "\t\t\t\tif (displayWidth(`${points.slice(from, from + middle).join(\"\")}${CONTINUES}`) <= cells) fits = middle;",
 		"expect": "counts the rows of a line as the screen wraps it, at words"
 	},
 	{
@@ -2825,7 +2825,7 @@
 	},
 	{
 		"name": "a replacement given beside the list of an edit is not shown",
-		"file": "extensions/permissions/index.ts",
+		"file": "extensions/shared/change.ts",
 		"find": "return [...listed, ...beside].map(",
 		"replace": "return listed.map(",
 		"expect": "holds every replacement an edit runs: the ones of its list, and a pair given beside the list"
@@ -3205,7 +3205,7 @@
 	{
 		"name": "the file a change is made to is said on its first page only",
 		"file": "extensions/permissions/index.ts",
-		"find": "`Autorisation requise — ${visible(reason)}\\n  ${what}\\n\\n${change.slice(1)}${proposed}`",
+		"find": "`${head}\\n\\n${change.slice(1)}${proposed}`",
 		"replace": "`Autorisation requise — ${visible(reason)}\\n\\n  ${what}${change}${proposed}`",
 		"expect": "a write of a few lines too long for the screen, page after page",
 		"tests": [

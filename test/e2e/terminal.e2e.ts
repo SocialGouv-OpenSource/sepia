@@ -7,11 +7,14 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { ENV_GUI_HOST } from "../../extensions/shared/env.ts";
+import { CONTINUES } from "../../extensions/shared/visible.ts";
 import { pathBehindTheDecoy } from "./harness.ts";
 import { type DialogOnScreen, dialogOn, startTerminal, type Terminal } from "./terminal.ts";
 
 const make = (name: string): string => `node -e "require('fs').writeFileSync('${name}','')"`;
-const packed = (text: string): string => text.replace(/\s+/g, "");
+/** A text without its blanks, nor the mark that ends a piece of a line cut to fit a page. */
+const packed = (text: string): string => text.replace(/\s+/g, "").replaceAll(CONTINUES, "");
 
 /**
  * Answer every page of the dialog that `command` opens with Enter, reading each from the
@@ -87,7 +90,25 @@ describe("a permission dialog on pi's own terminal, 80 columns by 24 rows", () =
 			assert.equal(shown[shown.length - 1].choices[0], "Autoriser une fois");
 			// What was approved has been on screen in full, in the dialogs themselves.
 			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			// The line goes on from page to page: a page it is cut at says so, where no line break stands. The rule offered after it is a line of its own.
+			const cut = (dialog: DialogOnScreen): boolean => dialog.text.filter((row) => row !== "").at(-1)?.endsWith(CONTINUES) === true;
+			assert.ok(cut(shown[0]), JSON.stringify(shown[0]));
+			assert.ok(shown.filter(cut).length >= 2 && !cut(shown[shown.length - 1]), JSON.stringify(shown, undefined, 1));
 			assert.ok(await created(terminal, "long-line.txt"));
+		} finally {
+			terminal.close();
+		}
+	});
+
+	it("keeps its pages under the mark of the GUI's server, which a pi started on a terminal from a thread's shell inherits", async () => {
+		const words = Array.from({ length: 26 }, (_, index) => String.fromCharCode(97 + index).repeat(39)).join(" ");
+		const command = `echo ${words}; ${make("marked-terminal.txt")}`;
+		const terminal = await startTerminal({ script: { lead: [{ tool: "bash", args: { command } }, { text: "done" }] }, prepare: (sandbox) => { sandbox.env[ENV_GUI_HOST] = "1"; }, columns: 80, rows: 24 });
+		try {
+			const shown = await approvePageByPage(terminal);
+			assert.ok(shown.length > 1, `${shown.length} page(s)`);
+			assert.ok(packed(shown.flatMap((dialog) => dialog.text).join("")).includes(packed(command)), JSON.stringify(shown, undefined, 1));
+			assert.ok(await created(terminal, "marked-terminal.txt"));
 		} finally {
 			terminal.close();
 		}

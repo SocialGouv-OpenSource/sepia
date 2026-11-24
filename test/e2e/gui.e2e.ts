@@ -11,6 +11,8 @@ import { sessionFolderOf } from "../../gui/sessions.ts";
 import { ENV_GUI_PROJECT } from "../../extensions/shared/env.ts";
 import { startGui } from "../../gui/server.ts";
 import { type RecordData } from "../../gui/dialogs.ts";
+import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
+import { GUI_PAGE } from "../../extensions/shared/dialogs.ts";
 import { attentionOf, type ElementDouble, page } from "../fixtures/gui-page.ts";
 import { createSandbox, type Sandbox, type SandboxOptions } from "./harness.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, packageUnderTest, piStart, REPO_ROOT } from "../pi-under-test.ts";
@@ -43,11 +45,11 @@ function childEnvironment(sandbox: Sandbox): NodeJS.ProcessEnv {
 /** A flag of no pi and of no extension. */
 const UNKNOWN_FLAG = "--registered-by-no-extension";
 
-/** `extraArgs` is given the folder of the sandbox, where a test may write an extension of its own. */
-async function fixture(options: SandboxOptions, extraArgs: (root: string) => string[] = () => []) {
+/** `extraArgs` is given the folder of the sandbox, where a test may write an extension of its own; `more` goes in the environment of each child. */
+async function fixture(options: SandboxOptions, extraArgs: (root: string) => string[] = () => [], more: NodeJS.ProcessEnv = {}) {
 	const sandbox = createSandbox(options);
 	const extra = extraArgs(path.dirname(sandbox.project));
-	const env = childEnvironment(sandbox);
+	const env = { ...childEnvironment(sandbox), ...more };
 	const pids = path.join(path.dirname(sandbox.project), "pids.jsonl");
 	const probe = path.join(path.dirname(sandbox.project), "observe.ts");
 	// Written when pi loads it, before pi validates its flags: a pi that ends at its start is counted too.
@@ -301,6 +303,78 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			} finally { await replay.close(); }
 		} finally { await f.gui.close(); }
 		await reaped(f.pids);
+	});
+
+	it("asks each question of a thread's pi whole, and holds the change published beside its question until it is answered, which a page draws as a diff", async () => {
+		const tall = `${Array.from({ length: 40 }, (_, index) => `echo step-${index + 1}`).join("\n")}\ntouch tall.txt`;
+		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: tall } }, { tool: "edit", args: { path: "notes.txt", edits: [{ oldText: "un\ndeux", newText: "un\nDEUX" }] } }, { text: "fini" }] }, files: { "notes.txt": "un\ndeux\n" } });
+		const descendants = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(descendants)];
+		const rows = (root: ElementDouble) => descendants(root).filter((element) => element.className.split(" ").includes("diff")).map((block) => block.children.map((row) => [row.className, row.textContent]));
+		const isChange = (record: RecordData) => record.type === "extension_ui_request" && record.method === "setWidget" && record.widgetKey === CHANGE_KEY;
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "go" });
+				// One question for the whole line, which offers to allow: no page of it.
+				const tallQuestion = questions(await stream.until((record) => questions(record).length > 0))[0];
+				assert.ok(["echo step-1\u23ce\n", "echo step-40\u23ce\n", "touch tall.txt"].every((part) => String(tallQuestion.title).includes(part)), String(tallQuestion.title));
+				assert.equal((tallQuestion.options as string[])[0], "Autoriser une fois");
+				assert.equal((await answer(f, thread, tallQuestion, { value: "Autoriser une fois" })).status, 200);
+				// The change comes before its question, with the question's own title.
+				const published = await stream.until((record) => isChange(record) && Array.isArray(record.widgetLines));
+				const asked = await stream.until((record) => questions(record).some((question) => question.id !== tallQuestion.id), stream.records.indexOf(published));
+				const editQuestion = questions(asked)[0];
+				const change = changeIn(published.widgetLines);
+				assert.deepEqual([change?.tool, change?.path, change?.title], ["edit", "notes.txt", editQuestion.title]);
+				// A page that joins now is sent it in the thread's state, and draws the question as a diff.
+				const joining = await events(f, thread);
+				try {
+					const snapshot = await joining.until((record) => record.type === "snapshot");
+					assert.deepEqual((snapshot.state as RecordData).change, published.widgetLines);
+					const later = await page();
+					later.event(snapshot);
+					assert.deepEqual(rows(later.element("question")), [[["same", "  un"], ["del", "- deux"], ["add", "+ DEUX"]]]);
+				} finally { await joining.close(); }
+				assert.equal((await answer(f, thread, editQuestion, { value: "Refuser" })).status, 200);
+				// Taken away once answered, and the thread's state holds it no more.
+				await stream.until((record) => isChange(record) && record.widgetLines === undefined, stream.records.indexOf(asked));
+				await stream.until((record) => record.type === "agent_settled");
+				const after = await events(f, thread);
+				try { assert.equal(((await after.until((record) => record.type === "snapshot")).state as RecordData).change, null); } finally { await after.close(); }
+				assert.equal(existsSync(path.join(f.sandbox.project, "tall.txt")), true);
+				assert.equal(readFileSync(path.join(f.sandbox.project, "notes.txt"), "utf8"), "un\ndeux\n");
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
+	});
+
+	it("asks a write of several megabytes in pages that each fit what the server keeps of a question, none refused, and, allowed on its last page, the file is written whole", async () => {
+		const content = `{\n${Array.from({ length: 28_000 }, (_, index) => `\t\t"node_modules/package-${index}": { "version": "1.0.${index}", "integrity": "sha512-${"a".repeat(40)}" },`).join("\n")}\n}\n`;
+		const f = await fixture({ script: { lead: [{ tool: "write", args: { path: "big.json", content } }, { text: "fini" }] } }, () => [], { SEPIA_FAKE_PIECE: "1000000" });
+		try {
+			const thread = await f.newThread(); const stream = await events(f, thread);
+			try {
+				await f.command(thread, { type: "prompt", message: "go" });
+				const pages: RecordData[] = [];
+				let from = 0;
+				// Each page is gone through, then the last allows: every question is the first to wait.
+				while (true) {
+					// A question the server refuses comes as a record it passed over, and never as a question.
+					const record = await stream.until((candidate) => (candidate.type === "record_skipped" && candidate.refused === true) || questions(candidate).some((question) => !pages.some((page) => page.id === question.id)), from);
+					assert.notEqual(record.type, "record_skipped", `page ${pages.length + 1} was refused: ${JSON.stringify(record)}`);
+					from = stream.records.indexOf(record);
+					const question = questions(record)[0];
+					pages.push(question);
+					assert.ok(Buffer.byteLength(JSON.stringify(question)) <= 6 * GUI_PAGE + 1024, `page ${pages.length} takes ${Buffer.byteLength(JSON.stringify(question))} bytes`);
+					const next = (question.options as string[]).find((option) => option.startsWith("Suite"));
+					assert.equal((await answer(f, thread, question, { value: next ?? "Autoriser une fois" })).status, 200);
+					if (next === undefined) break;
+				}
+				await stream.until((record) => record.type === "agent_settled", from);
+				assert.ok(content.length > 3_000_000 && pages.length > 15, `${pages.length} pages for ${content.length} characters`);
+				assert.deepEqual(stream.records.filter((record) => record.type === "record_skipped" && record.refused === true), []);
+				assert.equal(readFileSync(path.join(f.sandbox.project, "big.json"), "utf8"), content);
+			} finally { await stream.close(); }
+		} finally { await f.gui.close(); }
 	});
 
 	it("requires a mode question and relays its selection without allowing direct mode changes", async () => {

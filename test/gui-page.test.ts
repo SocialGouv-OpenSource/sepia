@@ -5,7 +5,8 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
-import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_IMAGES, MESSAGE_LIMIT, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_CALL_FILES, MAX_CHANGES, MAX_DIFF_ROWS, MAX_IMAGES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { CHANGE_KEY, publishedChange } from "../extensions/shared/change.ts";
 import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
@@ -2103,6 +2104,310 @@ describe("the saved sessions of the project", () => {
 			const messages = p.element("messages").children;
 			assert.deepEqual([messages[0].localName, messages[0].className, messages[0].textContent], ["p", "note", said]);
 			assert.match(messages[1].textContent, /bonjour/);
+		}
+	});
+});
+
+/** An assistant message that calls a tool, and a tool's result message, as pi writes them. */
+const call = (id: string, name: string, args: Record<string, unknown>) => ({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }] } });
+const result = (id: string, name: string, details: unknown, isError = false) => ({ type: "message_end", message: { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: "ok" }], details, isError } });
+/** The patch pi makes for an edit of a file: its two headers name the file, then come its hunks. */
+const patchOf = (file: string) => `--- ${file}\n+++ ${file}\n@@ -1,1 +1,1 @@\n-x\n+y\n`;
+/** Each file of the view of the changes: its name, the rows of its diffs and its notes. */
+const filesUnder = (changes: ElementDouble) => classed(changes, "file").map((file) => [classed(file, "path")[0].textContent, rowsUnder(file), classed(file, "note").map((note) => note.textContent)]);
+
+/** A permission question about a call, and the change published beside it, as the permission extension makes them. */
+function permissionQuestion(tool: string, input: Record<string, unknown>, title = `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}\n\n(la modification)`) {
+	const asked = { title, head: `Autorisation requise — Edits a file\n  ${tool} ${String(input.path)}`, foot: "\n\nRègle proposée : edit(/w/**)" };
+	const line = publishedChange(tool, input, asked);
+	assert.ok(line);
+	return { dialog: { id: `q-${tool}`, method: "select", title, options: ["Autoriser une fois", "Refuser"] }, widget: { type: "extension_ui_request", id: "w", method: "setWidget", widgetKey: CHANGE_KEY, widgetLines: [line] }, lines: [line] };
+}
+/** The rows of the diffs under an element: each its class and its text. */
+const rowsUnder = (root: ElementDouble) => classed(root, "diff").map((block) => block.children.map((row) => [row.className, row.textContent]));
+
+describe("the changes of a thread", () => {
+	it("draws the change a permission question asks to approve as a diff of its lines, only for the question whose title is the change's own", async () => {
+		const p = await page();
+		const { dialog, lines } = permissionQuestion("edit", { path: "src/a.ts", edits: [{ oldText: "un\ndeux\ntrois", newText: "un\nDEUX\u202e\ntrois" }, { oldText: "x", newText: "y\nz" }] });
+		p.snapshot([dialog], [], { ...NO_STATE, change: lines });
+		const question = p.element("question");
+		assert.deepEqual(tagged(question, "h3").map((heading) => heading.textContent), ["Autorisation requise — Edits a file\n  edit src/a.ts"]);
+		assert.deepEqual(rowsUnder(question), [
+			[["same", "  un"], ["del", "- deux"], ["add", "+ DEUX\\u202e"], ["same", "  trois"]],
+			[["del", "- x"], ["add", "+ y"], ["add", "+ z"]],
+		]);
+		// Each block is drawn in the order of its text, the rule offered in full stands after it, the choices under all of it.
+		assert.deepEqual(classed(question, "diff").map((block) => block.className), ["diff literal", "diff literal"]);
+		assert.deepEqual(classed(question, "rule").map((rule) => rule.textContent), ["Règle proposée : edit(/w/**)"]);
+		assert.deepEqual(classed(question, "note").map((note) => note.textContent), ["Remplacement 1 sur 2 :", "Remplacement 2 sur 2 :"]);
+		assert.deepEqual(tagged(question, "button").map((button) => button.textContent), ["Autoriser une fois", "Refuser", "Annuler"]);
+		// The change is no status of the thread.
+		assert.equal(p.element("status").children.length, 0);
+		// Another question, one a model writes in the shape of a change included, is its text: each
+		// is put as ask_user puts it (the model's labels, then the free answer), while the change
+		// stays published.
+		for (const title of [`${dialog.title} `, `${dialog.title.slice(0, -1)}`, "Autorisation requise — Edits a file\n  edit src/a.ts\n\n- deux\n+ DEUX", dialog.title.toUpperCase()]) {
+			p.event({ type: "dialogs", dialogs: [{ id: `ask-${title.length}`, method: "select", title, options: ["Autoriser une fois", "Autre réponse…"] }] });
+			assert.deepEqual([tagged(question, "h3").map((heading) => heading.textContent), rowsUnder(question)], [[text.visibleText(title)], []], title);
+		}
+		// No change published: the question is its text.
+		const q = await page();
+		q.snapshot([dialog], [], NO_STATE);
+		assert.deepEqual([tagged(q.element("question"), "h3").map((heading) => heading.textContent), rowsUnder(q.element("question"))], [[text.visibleText(dialog.title)], []]);
+	});
+	it("draws a replacement whose first and last lines meet: a line taken out or put in twice is no unchanged line", async () => {
+		const p = await page();
+		const { dialog, lines } = permissionQuestion("edit", { path: "a.ts", edits: [{ oldText: "foo\nfoo", newText: "foo" }, { oldText: "foo", newText: "foo\nfoo" }, { oldText: "}\n}\n}", newText: "}" }, { oldText: "a\nb\na", newText: "a" }] });
+		p.snapshot([dialog], [], { ...NO_STATE, change: lines });
+		assert.deepEqual(rowsUnder(p.element("question")), [
+			[["same", "  foo"], ["del", "- foo"]],
+			[["same", "  foo"], ["add", "+ foo"]],
+			[["same", "  }"], ["del", "- }"], ["del", "- }"]],
+			[["same", "  a"], ["del", "- b"], ["del", "- a"]],
+		]);
+	});
+	it("draws the change published before its question, as the extension publishes it, and the next one once the first is answered and taken away", async () => {
+		const p = await page();
+		p.snapshot();
+		const question = p.element("question");
+		const first = permissionQuestion("edit", { path: "one.ts", edits: [{ oldText: "a", newText: "b" }] });
+		const second = permissionQuestion("write", { path: "two.ts", content: "c\n" });
+		// The change comes while no question is drawn, then its question.
+		assert.doesNotThrow(() => p.event(first.widget));
+		assert.equal(question.hidden, true);
+		p.event({ type: "dialogs", dialogs: [first.dialog] });
+		assert.deepEqual(rowsUnder(question), [[["del", "- a"], ["add", "+ b"]]]);
+		// Answered, the question goes, then its change; the next change comes before its own question.
+		p.event({ type: "dialogs", dialogs: [] });
+		assert.doesNotThrow(() => p.event({ ...first.widget, widgetLines: undefined }));
+		assert.doesNotThrow(() => p.event(second.widget));
+		assert.equal(question.hidden, true);
+		p.event({ type: "dialogs", dialogs: [second.dialog] });
+		assert.deepEqual(rowsUnder(question), [[["add", "+ c"], ["add", "+ "]]]);
+		assert.equal(p.element("error").textContent, "");
+	});
+	it("draws the change that comes after its question, and the question's text once the change is taken away, keeping what is typed", async () => {
+		const p = await page();
+		const { dialog, widget } = permissionQuestion("write", { path: "notes.md", content: "a\n\tb\n" });
+		p.snapshot([dialog]);
+		p.element("message").value = "brouillon";
+		const question = p.element("question");
+		assert.equal(rowsUnder(question).length, 0);
+		p.event(widget);
+		// A write is all new: its lines, each added, spelled out as the question's text spells them. The change is no status of the thread.
+		assert.deepEqual(rowsUnder(question), [[["add", "+ a"], ["add", "+ \\x09b"], ["add", "+ "]]]);
+		assert.equal(p.element("status").children.length, 0);
+		assert.deepEqual(classed(question, "note").map((note) => note.textContent), ["Contenu écrit, 2 ligne(s) :"]);
+		p.event({ ...widget, widgetLines: undefined });
+		assert.deepEqual([rowsUnder(question), tagged(question, "h3").map((heading) => heading.textContent)], [[], [text.visibleText(dialog.title)]]);
+		assert.equal(p.element("message").value, "brouillon");
+		// What the page cannot read as a change is none.
+		p.event(widget);
+		assert.equal(rowsUnder(question).length, 1);
+		p.event({ ...widget, widgetLines: ["{"] });
+		assert.equal(rowsUnder(question).length, 0);
+	});
+	it("draws a change of more than MAX_DIFF_ROWS lines as the question's text, which holds it whole, at several sizes", async () => {
+		// The text replaced is one line, taken out: a change of `count` lines put in is `count + 1` rows.
+		for (const count of [MAX_DIFF_ROWS / 2, MAX_DIFF_ROWS - 1, MAX_DIFF_ROWS, 10_000]) {
+			const p = await page();
+			// Short lines: the change and its title stay under the characters a change is published within.
+			const lines = Array.from({ length: count }, (_, index) => String(index % 10)).join("\n");
+			const { dialog, lines: published } = permissionQuestion("edit", { path: "big.txt", edits: [{ oldText: "", newText: lines }] }, `Autorisation requise — Edits a file\n  edit big.txt\n\n- \n+ ${lines}`);
+			const made = p.made.length;
+			p.snapshot([dialog], [], { ...NO_STATE, change: published });
+			const question = p.element("question");
+			const drawn = rowsUnder(question).flat().length;
+			assert.equal(drawn, count + 1 <= MAX_DIFF_ROWS ? count + 1 : 0, String(count));
+			assert.ok(p.made.length - made <= MAX_DIFF_ROWS + 32, `${p.made.length - made} elements for ${count} lines`);
+			if (count + 1 > MAX_DIFF_ROWS) {
+				assert.equal(tagged(question, "h3")[0].textContent, dialog.title);
+				assert.match(classed(question, "note")[0].textContent, /trop long pour être présenté ligne à ligne/);
+			}
+		}
+	});
+	it("shows the changes of the session from the diffs pi computed, grouped by file, the file changed last first, each file's newest first; a write by its lines; a call that failed none", async () => {
+		const p = await page();
+		p.snapshot([], [
+			call("1", "edit", { path: "a.ts", edits: [] }), result("1", "edit", { diff: "-1 old\n+1 new\u202e", patch: patchOf("a.ts") }),
+			call("2", "write", { path: "b.md", content: "x\ny\nz\n" }), result("2", "write", undefined),
+			call("3", "edit", { path: "a.ts", edits: [] }), result("3", "edit", { diff: "  4 keep\n-5 gone", patch: patchOf("a.ts") }),
+			call("4", "edit", { path: "c.ts", edits: [] }), result("4", "edit", { diff: "+1 refused", patch: patchOf("c.ts") }, true),
+			call("5", "bash", { command: "ls" }), result("5", "bash", { diff: "+1 not an edit" }),
+			// An edit whose result says no diff changed nothing the page can show.
+			call("7", "edit", { path: "e.ts", edits: [] }), result("7", "edit", {}), result("7", "edit", { patch: patchOf("e.ts") }),
+			// A result whose call is no longer held, and that names no file: its file is said unknown.
+			result("6", "edit", { diff: "+9 orphan" }),
+		]);
+		await settled();
+		const changes = p.element("changes");
+		assert.equal(changes.hidden, false);
+		assert.deepEqual(filesUnder(changes), [
+			["Fichier inconnu : l’appel n’est plus dans cette page.", [[["add", "+9 orphan"]]], []],
+			["a.ts", [[["same", "  4 keep"], ["del", "-5 gone"]], [["del", "-1 old"], ["add", "+1 new\\u202e"]]], []],
+			["b.md", [], ["3 ligne(s) écrite(s). Fichier selon les arguments de l’appel."]],
+		]);
+		assert.match(tagged(changes, "summary")[0].textContent, /3 fichier\(s\), 4 modification\(s\)/);
+		assert.deepEqual(classed(changes, "path").map((path) => path.className), ["path literal", "path literal", "path literal"]);
+		// The view stays open as the user left it when a change comes, and the transcript drawn anew empties it.
+		p.dom.set(tagged(changes, "details")[0], "open", true);
+		p.event(call("8", "edit", { path: "d.ts", edits: [] })); p.event(result("8", "edit", { diff: "+1 d", patch: patchOf("d.ts") }));
+		await settled();
+		assert.equal(tagged(changes, "details")[0].hasAttribute("open"), true);
+		assert.equal(classed(changes, "path")[0].textContent, "d.ts");
+		p.snapshot();
+		await settled();
+		assert.deepEqual([changes.hidden, changes.children], [true, []]);
+	});
+	it("holds MAX_CHANGES changes and counts the others, and draws MAX_VIEW_ROWS rows of diffs at most, at several sizes", async () => {
+		for (const count of [1, MAX_CHANGES, MAX_CHANGES + 1, 3 * MAX_CHANGES]) {
+			const p = await page();
+			p.snapshot([], Array.from({ length: count }, (_, index) => ({ type: "message_end", message: { role: "toolResult", toolCallId: `c${index}`, toolName: "edit", content: [], details: { diff: `+1 ligne ${index}` }, isError: false } })));
+			const changes = p.element("changes");
+			// A snapshot is drawn a slice at a time: until its last change is drawn.
+			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count} modification(s)`) === true);
+			assert.equal(rowsUnder(changes).length, Math.min(count, MAX_CHANGES), String(count));
+			assert.deepEqual(classed(changes, "note").map((note) => note.textContent).filter((note) => note.includes("plus ancienne")), count > MAX_CHANGES ? [`${count - MAX_CHANGES} modification(s) plus ancienne(s), non affichée(s).`] : [], String(count));
+			// The newest first.
+			assert.deepEqual(rowsUnder(changes)[0], [["add", `+1 ligne ${count - 1}`]], String(count));
+		}
+		// Six diffs, each under the characters a diff is cut at.
+		for (const rows of [MAX_VIEW_ROWS / 8, MAX_VIEW_ROWS / 4, MAX_VIEW_ROWS / 2]) {
+			const p = await page();
+			const diff = Array.from({ length: rows }, (_, index) => `+${index} l`).join("\n");
+			p.snapshot([], Array.from({ length: 6 }, (_, index) => ({ type: "message_end", message: { role: "toolResult", toolCallId: `c${index}`, toolName: "edit", content: [], details: { diff }, isError: false } })));
+			await settled();
+			const drawn = rowsUnder(p.element("changes")).flat().length;
+			assert.ok(drawn <= MAX_VIEW_ROWS, `${drawn} rows drawn of ${6 * rows}`);
+			const whole = Math.min(6, Math.floor(MAX_VIEW_ROWS / rows));
+			assert.equal(drawn, whole * rows, String(rows));
+			assert.equal(classed(p.element("changes"), "note").filter((note) => note.textContent.startsWith("Différence de")).length, 6 - whole, String(rows));
+		}
+	});
+	it("releases the block of a change that leaves the view, and holds the ones it shows, at several sizes", async () => {
+		// A diff of 3000 rows: six of them fill MAX_VIEW_ROWS, so a run of edits pushes the older ones out.
+		const change = (index: number) => [
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: `c${index}`, name: "edit", arguments: { path: `f${index}.ts` } }] } },
+			{ type: "message_end", message: { role: "toolResult", toolCallId: `c${index}`, toolName: "edit", content: [{ type: "text", text: "ok" }], details: { diff: Array.from({ length: 3000 }, (_, row) => `+${row} l`).join("\n") } } },
+		];
+		const p = await page();
+		p.snapshot([], Array.from({ length: 5 }, (_, index) => change(index)).flat(), NO_STATE);
+		// Five blocks of 3000 rows are drawn: longer than the 5 s the small waits take.
+		const wait = async (holds: () => boolean): Promise<void> => { for (const deadline = Date.now() + 20_000; !holds() && Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 20))); };
+		await wait(() => p.drawnHeld() === 5);
+		// Three more: six are shown, and the two that left the view hold no block.
+		for (const index of [5, 6, 7]) {
+			for (const item of change(index)) p.event(item);
+			await wait(() => rowsUnder(p.element("changes")).length === Math.min(index + 1, 6));
+			await settled();
+		}
+		assert.ok(p.drawnHeld() <= rowsUnder(p.element("changes")).length, `${p.drawnHeld()} blocks held of ${rowsUnder(p.element("changes")).length} drawn in the view`);
+		// The shown ones are still held: one change more makes its own block alone.
+		const made = p.made.length;
+		for (const item of change(8)) p.event(item);
+		await wait(() => rowsUnder(p.element("changes")).length === 6);
+		await settled();
+		assert.ok(p.made.length - made < 3 * MAX_VIEW_ROWS, `${p.made.length - made} elements made for one change more`);
+	});
+	it("names the file of an edit as the patch pi made for its result names it, and a write's file as its call does, said so", async () => {
+		const p = await page();
+		p.snapshot([], [
+			// Two calls of one message given one id, as a provider may: each result names its own file.
+			{ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", id: "same", name: "edit", arguments: { path: "one.ts", edits: [] } }, { type: "toolCall", id: "same", name: "edit", arguments: { path: "two.ts", edits: [] } }] } },
+			result("same", "edit", { diff: "+1 un", patch: patchOf("one.ts") }), result("same", "edit", { diff: "+1 deux", patch: patchOf("two.ts") }),
+			// A name with a line break, as pi writes it in the headers.
+			call("nl", "edit", { path: "x" }), result("nl", "edit", { diff: "+1 nl", patch: patchOf("a\nb.ts") }),
+			// Headers that do not name one file, or no patch: the call's file, said so.
+			call("odd", "edit", { path: "called.ts" }), result("odd", "edit", { diff: "+1 odd", patch: "--- left.ts\n+++ right.ts\n@@" }),
+			call("none", "edit", { path: "called.ts" }), result("none", "edit", { diff: "+1 none" }),
+			call("w", "write", { path: "w.md", content: "a\n" }), result("w", "write", undefined),
+		]);
+		await settled();
+		const byCall = "Fichier selon les arguments de l’appel.";
+		// The headers are read within PATCH_HEADERS characters of the patch: a path that ends past them is not looked for.
+		for (const length of [1, PATCH_HEADERS - 4, PATCH_HEADERS - 3, 4 * PATCH_HEADERS]) {
+			const q = await page();
+			q.snapshot([], [call("long", "edit", { path: "called.ts" }), result("long", "edit", { diff: "+1 l", patch: patchOf("p".repeat(length)) })]);
+			await settled();
+			assert.equal(classed(q.element("changes"), "path")[0].textContent, length <= PATCH_HEADERS - 4 ? "p".repeat(length) : "called.ts", String(length));
+		}
+		assert.deepEqual(filesUnder(p.element("changes")), [
+			["w.md", [], [`1 ligne(s) écrite(s). ${byCall}`]],
+			["called.ts", [[["add", "+1 none"]], [["add", "+1 odd"]]], [byCall, byCall]],
+			["a\nb.ts", [[["add", "+1 nl"]]], []],
+			["two.ts", [[["add", "+1 deux"]]], []],
+			["one.ts", [[["add", "+1 un"]]], []],
+		]);
+	});
+	it("draws the first MESSAGE_LIMIT characters of a diff and says it is cut, at several sizes, one long line included", async () => {
+		const line = (length: number) => Array.from({ length: Math.ceil(length / 10) }, (_, index) => `+${index}`.padEnd(9, "x")).join("\n").slice(0, length);
+		for (const diff of [line(MESSAGE_LIMIT - 1), line(MESSAGE_LIMIT), line(MESSAGE_LIMIT + 1), line(40 * MESSAGE_LIMIT), `+${"y".repeat(3 * MESSAGE_LIMIT)}`]) {
+			const p = await page();
+			p.snapshot([], [result("c", "edit", { diff, patch: patchOf("a.ts") })]);
+			await settled();
+			const drawn = rowsUnder(p.element("changes")).flat().map(([, row]) => row).join("\n");
+			assert.equal(drawn, diff.slice(0, MESSAGE_LIMIT), `${diff.length} characters`);
+			assert.deepEqual(classed(p.element("changes"), "note").filter((note) => note.textContent.startsWith("Différence coupée")).map((note) => note.textContent), diff.length > MESSAGE_LIMIT ? [`Différence coupée à ${grouped(MESSAGE_LIMIT)} caractères.`] : [], `${diff.length} characters`);
+		}
+	});
+	it("remembers the file of MAX_CALL_FILES calls, the ones named last, a call named again among them, at several counts", async () => {
+		const written = (id: string, path: string) => ({ type: "toolCall", id, name: "write", arguments: { path, content: "a\n" } });
+		const fileOf = async (calls: { type: string; id: string; name: string; arguments: unknown }[], id: string) => {
+			const p = await page();
+			p.snapshot([], [{ type: "message_end", message: { role: "assistant", content: calls } }, result(id, "write", undefined)]);
+			await until(() => classed(p.element("changes"), "path").length === 1);
+			return classed(p.element("changes"), "path")[0].textContent;
+		};
+		const unknown = "Fichier inconnu : l’appel n’est plus dans cette page.";
+		for (const count of [1, MAX_CALL_FILES, MAX_CALL_FILES + 1, 3 * MAX_CALL_FILES]) {
+			const calls = Array.from({ length: count }, (_, index) => written(`c${index}`, `f${index}.md`));
+			assert.equal(await fileOf(calls, "c0"), count <= MAX_CALL_FILES ? "f0.md" : unknown, String(count));
+			assert.equal(await fileOf(calls, `c${count - 1}`), `f${count - 1}.md`, String(count));
+		}
+		// Named again after the second, the first is the newer of the two: the second goes first.
+		const again = [written("c0", "f0.md"), written("c1", "f1.md"), written("c0", "f0.md"), ...Array.from({ length: MAX_CALL_FILES - 1 }, (_, index) => written(`d${index}`, `g${index}.md`))];
+		assert.deepEqual([await fileOf(again, "c0"), await fileOf(again, "c1")], ["f0.md", unknown]);
+	});
+	it("draws MAX_VIEW_CHARS characters of diffs at most, a diff past them said, and makes the block of a diff once, at several sizes", async () => {
+		/** A diff of `length` characters, in lines of a thousand. */
+		const diffOf = (length: number, mark: string) => Array.from({ length: length / 1000 }, () => `+${mark}`.padEnd(999, "z")).join("\n").padEnd(length, "z");
+		for (const [length, count] of [[MESSAGE_LIMIT / 4, 40], [MESSAGE_LIMIT / 2, 20], [MESSAGE_LIMIT, 20]] as const) {
+			const p = await page();
+			p.snapshot([], Array.from({ length: count }, (_, index) => result(`c${index}`, "edit", { diff: diffOf(length, String(index)), patch: patchOf(`f${index}.ts`) })));
+			const changes = p.element("changes");
+			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count} modification(s)`) === true);
+			const drawn = rowsUnder(changes).reduce((sum, block) => sum + block.map(([, row]) => row).join("\n").length, 0);
+			const whole = Math.min(count, Math.floor(MAX_VIEW_CHARS / length));
+			assert.ok(drawn <= MAX_VIEW_CHARS, `${drawn} characters drawn`);
+			assert.equal(rowsUnder(changes).length, whole, String(length));
+			assert.equal(classed(changes, "note").filter((note) => note.textContent.startsWith("Différence de")).length, count - whole, String(length));
+			// One change more: the view is drawn anew, and only its own block is made.
+			const made = p.made.length;
+			p.event(result("more", "edit", { diff: "+1 more", patch: patchOf("more.ts") }));
+			await until(() => tagged(changes, "summary")[0]?.textContent.endsWith(` ${count + 1} modification(s)`) === true);
+			assert.ok(p.made.length - made < 3 * count + 20, `${p.made.length - made} elements made for one change more`);
+		}
+	});
+	it("says that a record too long for the page, or the records a snapshot left out, may hold changes it does not list", async () => {
+		const p = await page();
+		p.snapshot();
+		p.event({ type: "record_skipped", recordType: "extension_ui_request", length: 5_000_000, refused: true });
+		await settled();
+		assert.equal(p.element("changes").hidden, true);
+		p.event({ type: "record_skipped", recordType: "message_end", length: 5_000_000 });
+		p.event({ type: "record_skipped", recordType: "message_end", length: 6_000_000 });
+		await settled();
+		const notes = () => classed(p.element("changes"), "note").map((note) => note.textContent);
+		assert.equal(p.element("changes").hidden, false);
+		assert.ok(notes().includes("2 enregistrement(s) de pi trop long(s) pour cette page, non lu(s) : une modification qu’il(s) porterai(en)t n’est pas listée."), JSON.stringify(notes()));
+		const older = "Seuls les messages récents sont conservés : les modifications des plus anciens ne sont pas listées.";
+		assert.equal(notes().includes(older), false);
+		for (const truncated of [true, false]) {
+			p.event({ type: "snapshot", dialogs: [], events: [result("c", "edit", { diff: "+1 a", patch: patchOf("a.ts") })], state: NO_STATE, permissionCommand: "permissions", exited: false, truncated });
+			await settled();
+			assert.equal(notes().includes(older), truncated, String(truncated));
+			assert.equal(notes().some((note) => note.includes("non lu")), false);
 		}
 	});
 });

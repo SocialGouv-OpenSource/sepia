@@ -124,7 +124,11 @@ export default function (pi: ExtensionAPI, scriptFile = process.env.SEPIA_FAKE_S
 	const steps = script[agentName] ?? script["*"] ?? [];
 
 	const slow = process.env.SEPIA_FAKE_SLOW_STREAM === "1";
-	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }, { id: "thinker", name: "Fake thinker", reasoning: true }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : {}) });
+	// Characters a streamed piece holds, where a test asks for long ones: a call of megabytes streamed
+	// in pieces of a few characters is millions of updates, each carrying the message so far.
+	const piece = Number(process.env.SEPIA_FAKE_PIECE ?? 0);
+	const pieces = piece > 0 ? { tokenSize: { min: Math.ceil(piece / 4), max: Math.ceil(piece / 4) } } : {};
+	const main = fauxProvider({ provider: "fake", models: [{ id: "main" }, { id: "thinker", name: "Fake thinker", reasoning: true }], ...(slow ? { tokensPerSecond: 24, tokenSize: { min: 1, max: 1 } } : pieces) });
 	// A script that runs out keeps answering, so a test fails on its assertion rather than on
 	// a queue. A request to summarise is not a turn of the script.
 	let next = 0;

@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
+import { ENV_GUI_HOST, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
 import { readRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
@@ -46,6 +46,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/mentions.js", { file: new URL("./page/mentions.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
+	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
@@ -56,6 +57,9 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
 	// package spell out the same characters.
 	["/extensions/shared/visible.ts", { file: new URL("../extensions/shared/visible.ts", import.meta.url), type: SCRIPT, strip: true }],
+	// The one definition of the change a permission question publishes beside it, which review.js
+	// imports the same way: the extension, the server and the page read one shape.
+	["/extensions/shared/change.ts", { file: new URL("../extensions/shared/change.ts", import.meta.url), type: SCRIPT, strip: true }],
 ]);
 
 /** The checkout's launcher is absolute, and Node is the current runtime, never a PATH name. */
@@ -327,6 +331,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		noticed(thread);
 		refresh(thread);
 	};
+	// The page scrolls: each thread's pi sends it its questions whole. Set on the children alone.
+	env[ENV_GUI_HOST] = "1";
 	let origin = "";
 	let ending = false;
 	let count = 0;

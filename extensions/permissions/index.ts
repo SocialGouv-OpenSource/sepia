@@ -38,6 +38,7 @@ import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/
 import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
+import { CHANGE_KEY, publishedChange, replacementsOf } from "../shared/change.ts";
 import { ask, type Dialogs, notify } from "../shared/dialogs.ts";
 import { agentsAtWork, enterSession, leaveSession, MODE_FILE, publishMode, type SessionState } from "../shared/state.ts";
 import { actsOnScreen, displayWidth, printable, visible } from "../shared/visible.ts";
@@ -190,9 +191,7 @@ const PROPOSED_RULE = "la règle proposée";
 function changeDetail(call: ToolCall): string {
 	if (call.toolName === "write" && typeof call.input.content === "string") return `\n${visible(call.input.content)}`;
 	if (call.toolName !== "edit") return "";
-	const listed = Array.isArray(call.input.edits) ? (call.input.edits as { oldText?: unknown; newText?: unknown }[]) : [];
-	const beside = call.input.oldText !== undefined || call.input.newText !== undefined ? [{ oldText: call.input.oldText, newText: call.input.newText }] : [];
-	return [...listed, ...beside].map((edit) => `\n- ${visible(String(edit.oldText ?? ""))}\n+ ${visible(String(edit.newText ?? ""))}`).join("");
+	return replacementsOf(call.input).map((edit) => `\n- ${visible(edit.oldText)}\n+ ${visible(edit.newText)}`).join("");
 }
 
 /**
@@ -1069,7 +1068,8 @@ export default function (pi: ExtensionAPI) {
 		const proposed = wide ? `\n\nRègle proposée : ${rule}` : "";
 		// A change is paged under the call it belongs to: every page of it, the one that offers
 		// to allow among them, says which file is written. A call without one is the text itself.
-		const asked = change === "" ? `Autorisation requise — ${visible(reason)}\n\n  ${what}${proposed}` : `Autorisation requise — ${visible(reason)}\n  ${what}\n\n${change.slice(1)}${proposed}`;
+		const head = `Autorisation requise — ${visible(reason)}\n  ${what}`;
+		const asked = change === "" ? `Autorisation requise — ${visible(reason)}\n\n  ${what}${proposed}` : `${head}\n\n${change.slice(1)}${proposed}`;
 		// A label never carries the rule as written: it is shown through visible(), and the
 		// choice is read back by its place in the list.
 		const options: { label: string; action: "once" | "session" | "save" | "deny" | "feedback" }[] = [{ label: ALLOW_ONCE, action: "once" }];
@@ -1079,12 +1079,27 @@ export default function (pi: ExtensionAPI) {
 			if (!sessionOnly) options.push({ label: alwaysSaved(named), action: "save" });
 		}
 		options.push({ label: DENY, action: "deny" }, { label: DENY_WITH_FEEDBACK, action: "feedback" });
-		// A refusal ends the question from any page of it; only the last page offers to allow.
-		const choice = await ui.select(
-			asked,
-			options.map((option) => option.label),
-			{ stops: [DENY, DENY_WITH_FEEDBACK] },
-		);
+		// Over RPC the change goes beside the question as well, for a program that draws it as a
+		// change: with the title of the dialog that offers to allow, and away once it is answered.
+		// A subagent's question goes whole to its caller, which relays the question alone.
+		let published = false;
+		const shows = change === "" || ctx.mode !== "rpc" || isSubagent() ? undefined : (title: string): void => {
+			const line = publishedChange(call.toolName, call.input, { title, head: printable(head), foot: printable(proposed) });
+			if (line === undefined) return;
+			ctx.ui.setWidget(CHANGE_KEY, [line]);
+			published = true;
+		};
+		let choice: string | undefined;
+		try {
+			// A refusal ends the question from any page of it; only the last page offers to allow.
+			choice = await ui.select(
+				asked,
+				options.map((option) => option.label),
+				{ stops: [DENY, DENY_WITH_FEEDBACK], shows },
+			);
+		} finally {
+			if (published) ctx.ui.setWidget(CHANGE_KEY, undefined);
+		}
 		const action = options.find((option) => option.label === choice)?.action;
 
 		if (action === "once") return undefined;

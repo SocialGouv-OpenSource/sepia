@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { conversationForJudge } from "../extensions/permissions/classifier-prompt.ts";
 import { withoutDeniedLines } from "../extensions/permissions/grep-filter.ts";
-import { actsOnScreen, editable, pages, printable, showsAsItself, visible } from "../extensions/shared/visible.ts";
+import { actsOnScreen, CONTINUES, editable, pages, printable, showsAsItself, visible } from "../extensions/shared/visible.ts";
 import { discoverAgentFiles, parseAgentFile } from "../extensions/subagents/agents.ts";
 import { download, RedirectElsewhere } from "../extensions/web/index.ts";
 
@@ -83,11 +83,13 @@ describe("a text too tall for one dialog", () => {
 		assert.ok(parts[parts.length - 1].includes("node write.js"));
 	});
 
-	it("cuts one very long line too", () => {
+	it("cuts one very long line too, each cut piece said to continue", () => {
 		const line = "x".repeat(5000);
 		const parts = pages(line);
 		assert.ok(parts.length >= 4);
-		assert.equal(parts.join(""), line);
+		assert.deepEqual(parts.slice(0, -1).filter((part) => !part.endsWith(CONTINUES)), []);
+		assert.equal(parts.at(-1)!.endsWith(CONTINUES), false);
+		assert.equal(parts.map((part) => part.replace(new RegExp(`${CONTINUES}$`), "")).join(""), line);
 	});
 
 	it("leaves a short text on one page", () => {

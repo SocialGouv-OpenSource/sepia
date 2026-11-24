@@ -16,6 +16,8 @@ export interface Loaded {
 	shown: string[];
 	/** The questions put, in order. */
 	dialogs: { title: string; options: string[] }[];
+	/** The widgets set and the questions put, in the order they came. */
+	seen: ({ widget: string; lines: string[] | undefined } | { select: string })[];
 	/** The commands the extension registered, by name. */
 	commands: Map<string, (args: string, ctx: unknown) => unknown>;
 	ctx: () => unknown;
@@ -46,9 +48,9 @@ let loads = 0;
  * A fresh instance of the extension, started in `project` in the mode given. Every question is
  * refused, unless `answer` chooses. `from` is the root of the package the extension is loaded
  * from, this checkout unless another copy is named: what the extension finds of itself
- * (`import.meta.url`) is that copy.
+ * (`import.meta.url`) is that copy. `screen` is the mode pi runs in (RPC unless told).
  */
-export async function load(project: string, mode: string, { from, answer }: { from?: string; answer?: (title: string, options: string[]) => string } = {}): Promise<Loaded> {
+export async function load(project: string, mode: string, { from, answer, screen = "rpc" }: { from?: string; answer?: (title: string, options: string[]) => string; screen?: string } = {}): Promise<Loaded> {
 	const entry = from === undefined ? new URL("../extensions/permissions/index.ts", import.meta.url).href : pathToFileURL(path.join(from, "extensions", "permissions", "index.ts")).href;
 	// The extension keeps its state in its closure: each load is a module of its own.
 	const { default: permissions } = (await import(`${entry}?load=${loads++}`)) as { default: (pi: unknown) => void };
@@ -73,15 +75,17 @@ export async function load(project: string, mode: string, { from, answer }: { fr
 	permissions(pi);
 	const shown: string[] = [];
 	const dialogs: { title: string; options: string[] }[] = [];
+	const seen: Loaded["seen"] = [];
 	const theme = new Proxy({}, { get: () => (...parts: string[]) => parts[parts.length - 1] });
 	const none = async () => undefined;
 	const ui = {
 		theme,
 		notify: (text: string) => shown.push(text),
 		setStatus: () => undefined,
-		setWidget: () => undefined,
+		setWidget: (widget: string, lines: string[] | undefined) => { seen.push({ widget, lines }); },
 		select: async (title: string, options: string[]) => {
 			dialogs.push({ title, options });
+			seen.push({ select: title });
 			return answer?.(title, options) ?? "Refuser";
 		},
 		confirm: none,
@@ -89,9 +93,9 @@ export async function load(project: string, mode: string, { from, answer }: { fr
 		editor: none,
 	};
 	const sessionManager = { getSessionId: () => "a-session", getSessionFile: () => undefined, getBranch: () => entries };
-	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: "rpc", isProjectTrusted: () => false, sessionManager });
+	const ctx = () => ({ hasUI: true, ui, cwd: project, mode: screen, isProjectTrusted: () => false, sessionManager });
 	await (handlers.get("session_start") as Handler)({ reason: "startup" }, ctx());
-	return { handlers, shown, dialogs, commands, ctx };
+	return { handlers, shown, dialogs, seen, commands, ctx };
 }
 
 /** One call through the extension: whether a question was put, and the reason of a refusal. */

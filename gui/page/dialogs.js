@@ -1,9 +1,14 @@
 // The question the selected thread waits on: the first of its queue, and the choices it offers.
+// Its text is review.js's: the change a permission question asks to approve, as a diff, when the
+// change published beside it is this question's own.
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
+import { questionText } from "/review.js";
 import { editableText } from "/text.js";
 
 let currentQuestion;
+/** The element that holds the text of the question drawn. */
+let shownText;
 
 /** Forgets the question drawn: the next queue draws its first question anew. */
 export function forgetQuestion() { currentQuestion = undefined; }
@@ -24,7 +29,9 @@ export function dialogs(queue, answer) {
 	question.replaceChildren(); set(question, "hidden", !request);
 	if (!request) return;
 	const reply = (fields) => answer({ type: "extension_ui_response", id: request.id, ...fields });
-	question.append(make("h3", {}, request.title));
+	shownText = make("div", { class: "text" });
+	shownText.append(...questionText(request));
+	question.append(shownText);
 	if (request.message) question.append(make("pre", {}, request.message));
 	const choices = make("div", { class: "actions" });
 	if (request.method === "select") for (const option of request.options) choices.append(button(option, () => reply({ value: option })));
@@ -36,4 +43,9 @@ export function dialogs(queue, answer) {
 	}
 	choices.append(button("Annuler", () => reply({ cancelled: true })));
 	question.append(choices);
+}
+
+/** The change published for the question drawn came or went: its text is drawn anew, and nothing typed in it is lost. */
+export function changeCame() {
+	if (currentQuestion !== undefined) shownText.replaceChildren(...questionText(currentQuestion));
 }

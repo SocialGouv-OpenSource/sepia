@@ -176,7 +176,11 @@ jusqu'à la dernière, la seule qui propose d'autoriser ; refuser reste possible
 page. C'est la session qui dessine le dialogue qui le découpe, pour l'écran qu'elle a :
 la question d'un subagent arrive entière et est paginée comme les tiennes, de même qu'une
 question de l'agent (`ask_user`) ou une confirmation, dont les pages proposent « Suite » ou
-« Annuler ». Dans le terminal de pi, les pages sont mesurées comme il les dessine : lignes
+« Annuler ». Une ligne trop longue pour une page est coupée, et chaque morceau sauf le dernier
+finit par « ↴ » : la ligne continue à la page suivante, là où elle n'a pas de saut de ligne.
+L'interface web, dont la page défile, reçoit chaque question entière jusqu'à 200 000 caractères,
+et en pages de 200 000 caractères au plus au-delà (voir « L'interface web »).
+Dans le terminal de pi, les pages sont mesurées comme il les dessine : lignes
 repliées aux mots, caractères larges, rangées de la raison et des choix comptées, pour que
 les choix restent à l'écran sous ce qu'ils approuvent. Une page est aussi haute que l'écran
 le permet, au-dessus des choix qu'elle propose : plus le terminal est haut, moins il y a de
@@ -1837,7 +1841,7 @@ actifs, « Terminer le fil » arrête le sien, et arrêter le serveur les termin
 restent enregistrées et se rouvrent ensuite. Ce qu'écrivent le modèle, un outil ou une extension s'affiche comme du texte, les
 caractères invisibles et de contrôle écrits en clair, comme dans les dialogues du terminal ; la
 sortie d'erreur d'un fil va dans le terminal du serveur, précédée de « [Fil N] ». Cette version n'a
-ni panneau de fichiers, ni terminal, ni vue diff.
+ni panneau de fichiers, ni terminal.
 
 Le texte d'une réponse se lit comme du Markdown : titres, listes, citations, blocs de code,
 tableaux, emphase, code et liens. Le HTML reste du texte, une image (`![…](…)`) aussi : la page
@@ -1863,6 +1867,42 @@ bouton « Détails » ouvre ou referme d'un coup toutes les cartes et tous les r
 que la page reste ouverte. Un message affiche ses 100 000 premiers caractères et dit qu'il est
 coupé ; à la reconnexion, une longue conversation s'affiche par tranches, la question en attente
 d'abord.
+
+Une question de 200 000 caractères au plus arrive entière dans la page, sans « Suite » : la page
+défile, et les choix viennent sous tout ce qu'ils approuvent. Une plus longue (l'écriture d'un
+fichier de plusieurs mégaoctets, par exemple) arrive en pages de 200 000 caractères au plus,
+chacune sous l'en-tête de la question et son numéro de page, avec « Suite » ; seule la dernière
+propose d'autoriser, refuser reste possible à chaque page, et aucune question n'est refusée pour
+sa longueur. Le serveur marque pour cela le pi de chaque fil
+(`SEPIA_GUI_HOST=1`, dans l'environnement du fil seulement, jamais dans le sien) ; un pi qu'un agent
+lance depuis le shell d'un fil hérite de la marque, qui ne change que le découpage de ses propres
+questions, jamais une décision. Le terminal de pi garde ses pages, marque ou non. Pour une édition
+ou une écriture, l'extension de permissions du pi du fil publie à côté de sa question le changement
+qu'elle demande d'approuver (la question d'un subagent, relayée par le fil, reste son texte) : les remplacements tels que pi les exécutera (une paire donnée à côté de la
+liste comprise), ou le contenu écrit, avec le titre exact de la question ; un modèle n'écrit pas
+sur ce canal. La page dessine ce changement en différence de lignes (les lignes communes au début et
+à la fin, puis les lignes retirées, « - », et ajoutées, « + » ; une écriture en lignes toutes
+ajoutées) pour la seule question dont le titre est celui du changement : toute autre question reste
+son texte, y compris une question du modèle (`ask_user`) qui imiterait un changement. Les
+caractères y sont écrits en clair comme dans le texte de la question (une tabulation en `\x09`).
+Un changement de plus de 4000 lignes, ou trop long pour être publié (128 000 caractères), est
+montré comme le texte de la question, qui le contient en entier, page après page quand elle en a
+plusieurs.
+
+Le volet « Modifications de la session », replié au-dessus de la conversation, liste ce que pi a
+modifié : pour chaque édition, la différence qu'il a calculée lui-même sur les arguments qu'il a
+exécutés, sous le fichier que nomme le patch de son résultat, jamais les arguments écrits par le
+modèle ; pour une écriture, dont pi ne dit rien de plus, le fichier et le nombre de lignes que
+donnent les arguments de l'appel, ce que le volet signale (« Fichier selon les arguments de
+l'appel »), comme pour une édition dont le résultat ne nomme pas son fichier. Les fichiers sont
+groupés, le dernier modifié d'abord, et pour chacun ses modifications les plus récentes d'abord ;
+un appel refusé ou en échec n'y figure pas. La page garde les 200 dernières modifications (les plus
+anciennes sont comptées), coupe une différence à 100 000 caractères et le dit, et dessine 20 000
+lignes et 1 000 000 de caractères de différences au plus, une différence au-delà signalée sans être
+dessinée. Un enregistrement de pi trop long pour la page, qui pourrait porter une modification, y
+est compté ; après une reconnexion qui n'a gardé que les messages récents, le volet dit que les
+modifications des plus anciens ne sont pas listées. Il n'y a ni commentaire de ligne, ni
+modification du contenu proposé.
 
 Dans la zone de saisie, Entrée envoie et Maj+Entrée passe à la ligne ; ↑ dans une zone vide
 reprend le dernier message que le fil a reçu. Pendant une exécution, Entrée (ou « Envoyer ») envoie

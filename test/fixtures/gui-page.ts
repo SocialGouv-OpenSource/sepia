@@ -252,7 +252,7 @@ function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 /** What the page asked of the server, and what the history of its tab was told, in order. */
 export type Seen = { fetch?: { url: string; headers: Record<string, string>; body: unknown }; replaceState?: unknown[]; copied?: string; asked?: "notifications"; notified?: { title: string; options: unknown } };
 /** A thread state with nothing set, as a new thread's snapshot carries it. */
-export const NO_STATE = { statuses: [], widgets: [], running: false, compacting: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null }, exit: null };
+export const NO_STATE = { statuses: [], widgets: [], change: null, running: false, compacting: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null }, exit: null };
 
 /** The URL of a module of the page's folder, in the graph of page `page`. */
 const moduleOf = (name: string, page: string): string => `${new URL(name, FOLDER).href}?page=${page}`;
@@ -311,8 +311,9 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	await import(moduleOf("app.js", instance));
 	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
 	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; THEMES: readonly string[]; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble; link(raw: unknown): { anchor: ElementDouble; whole: ElementDouble } | undefined; applyTheme(theme: unknown): void; keepTheme(theme: unknown): boolean };
+	const review = await import(moduleOf("review.js", instance)) as { drawnHeld(): number; changeCount(): number };
 	return {
-		seen, ...records, dom, jar,
+		seen, ...records, dom, jar, drawnHeld: () => review.drawnHeld(),
 		/** The page's root, the `<html>` element. */
 		root: document.documentElement,
 		/** What node resolved for the modules of this page, as they were linked. */

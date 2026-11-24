@@ -410,12 +410,14 @@ describe("a start in a project that holds what cannot be read", () => {
 		const parses = Object.fromEntries(sources.map((file) => [file, readFileSync(path.join(root, file), "utf8").split("JSON.parse(").length - 1] as const).filter(([, count]) => count > 0));
 		// Besides the one reader: the reply of a classifier, a line a subagent sends, the name and the value of each
 		// leading member of a record too long to read (the shared reader of pi's records), a file of a team's own, and in
-		// the permission code a text of this package's own making and the grants a caller hands a subagent. Each is counted:
-		// one more parse in a file that has some is looked at as one in a file that had none.
+		// the permission code a text of this package's own making and the grants a caller hands a subagent, and the
+		// line of a change the permission extension itself wrote for the GUI (change.ts, its own making, bounded).
+		// Each is counted: one more parse in a file that has some is looked at as one in a file that had none.
 		assert.deepEqual(parses, {
 			"extensions/permissions/classifier-prompt.ts": 1,
 			"extensions/permissions/index.ts": 2,
 			"extensions/permissions/json-file.ts": 1,
+			"extensions/shared/change.ts": 1,
 			"extensions/shared/record-reader.ts": 2,
 			"extensions/subagents/runner.ts": 1,
 			"extensions/subagents/team.ts": 1,

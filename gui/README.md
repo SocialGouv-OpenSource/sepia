@@ -43,14 +43,18 @@ each thread, the sending), `mentions.js` the paths the composer offers after an 
 image made from the user's file on a canvas,
 `sessions.js` the saved sessions of the project, their renaming and the fork of one,
 `transcript.js` the messages, the preview, the statuses, the task list and pi's queue, `cards.js` a
-card per tool call (with a row per agent of an `agent` call), `settings.js` the row under the
+card per tool call (with a row per agent of an `agent` call), `review.js` the change a permission
+question asks to approve, drawn as a diff, and the changes of the session, `settings.js` the row under the
 composer (the mode, the model, the thinking level, the context, tokens and cost, Compact) and the
 choice it opens, `fold.js` the folds and the one "Détails" toggle, `theme.js` the theme the page
 is drawn in,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
 `bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown, the
 rows of the agents a call started and the bounds of a message's images, `dialogs.js` the question,
-`controls.js` the buttons and the copy of a text, `text.js` the spelling of text. `dom.js` is
+`controls.js` the buttons and the copy of a text, `text.js` the spelling of text. Two files of the
+package are served beside them at the URL their specifier resolves to, types stripped:
+`extensions/shared/visible.ts`, which `text.js` imports, and `extensions/shared/change.ts`, which
+`review.js` imports. `dom.js` is
 the one builder: it makes an element only of a tag of its table and sets only the attributes
 its table gives that tag, each value spelled out; no other module makes an element, sets an
 attribute or reaches the document, and no module parses HTML. An `href` is set by `link()` of
@@ -230,6 +234,58 @@ permission on a click of « Activer les notifications » alone, never as it open
 button what the browser answered. The title of the tab says nothing new. The page draws its list from
 this stream alone; `/api/threads` stays, for other clients.
 
+Reviewing changes (`review.js`). The GUI's server marks the pi of each thread (`SEPIA_GUI_HOST=1`,
+set in the environment of each child alone, never in the server's own): over RPC, such a pi sends
+each of its questions whole up to 200 000 characters (`GUI_PAGE` and `screenOf` of
+`extensions/shared/dialogs.ts`), where any other RPC program gets pages of 14 rows; the page
+scrolls, and the choices come under all of the question. A longer question goes in pages of
+`GUI_PAGE` characters at most (`scrolledPages` of `extensions/shared/visible.ts`), each under the
+question's header and its place, a line cut marked `↴`, the choices under the last page only and a
+refusal on each: a character takes six bytes of JSON at most, so a page's record stays under
+1.2 MB, under what the GUI keeps of the questions that wait (`MAX_PENDING_BYTES`, 4 MB) and under a
+record it reads, and no question is refused for its length. A subagent's question goes whole to its
+caller, as before, and pi's terminal keeps its pages. A pi an
+agent starts from a thread's shell inherits the mark: it changes only the paging of that pi's own
+RPC questions, and no decision (the mark is read in `screenOf` alone, which a test holds). Before
+its question about an edit or a write, the permission extension publishes, over RPC alone and from
+no subagent (whose question its caller relays as text), a widget of its own key (`sepia-change`, `extensions/shared/change.ts`; a model reaches a widget only under
+the key of the task list): one line of JSON with the tool, the path, the replacements of the edit
+as pi prepared them (a pair given beside the list included) or the content of the write, the exact
+title of the question pi is about to be handed, and the parts of that title before and after the
+change (the reason and the call; a rule offered in full). The line is ASCII alone: every character
+from U+007F on is written `\uXXXX`, so that a program that draws the widget as text draws nothing
+that acts on a screen. It takes the widget away once the
+question is answered, refused or closed. A change whose line passes 128 000 characters
+(`MAX_CHANGE`) is not published: the question holds it whole as its text. The thread's state holds
+the change apart from the other widgets, whole or not at all, read back field by field (`changeIn`),
+and lets it go when it is taken away or the child ends; a snapshot carries it. The page draws a
+diff of the lines of the change only for the question whose title equals the change's own: the
+reason and the call, each replacement as the lines both texts begin and end with, the lines taken
+out (`-`) then the lines put in (`+`), a write as its lines all put in, then the rule offered. Any
+other question is drawn as its text, as before, one a model writes in the shape of a change
+included. A change of more than 4000 rows (`MAX_DIFF_ROWS`) is drawn as the question's text, which
+holds it whole, with a note. Each row is spelled out as the question's text is (`printable()`, a tab
+as `\x09`), in the order of its text (a row is a block of its own, which `.literal *` of the style
+reaches; the property is not inherited), its sign in front and its colour a second sign. The view
+« Modifications de la session », folded above the conversation, lists the changes of the thread from
+what pi says it did: the diff pi computed for each edit on the arguments it prepared
+(`details.diff` of the result message), under the file the patch of the same result names (the
+text its `--- ` and `+++ ` headers both give, `details.patch`, read within its first 16 384
+characters, `PATCH_HEADERS`), never the model's arguments; a write,
+for which pi says nothing more, is said by its call's file and lines, marked « Fichier selon les
+arguments de l’appel », as is an edit whose result names no file. A call that failed or was refused
+is no change. They are grouped by file, the file changed last first, each file's changes the newest
+first; a result whose file the page cannot tell (its call no longer held: the files of the last
+1000 calls, `MAX_CALL_FILES`) is under « Fichier inconnu ». The page holds the last 200 changes
+(`MAX_CHANGES`), counting the others, draws each diff's first 100 000 characters with its tabs
+(`editable()`) and says when it cut one, and 20 000 rows and 1 000 000 characters of diffs at most
+together (`MAX_VIEW_ROWS`, `MAX_VIEW_CHARS`), a diff past them said and not drawn. The block of a
+diff is made once and moved when the view is drawn anew. A record of pi's too long for the page
+(`record_skipped` of a `message_end`) is counted in the view as one that may hold a change, and a
+snapshot that kept the recent records alone is said there. The view stays open or closed as the
+user left it when a change comes, and is drawn anew with the transcript. Not reachable from the page: line comments,
+word-level emphasis, editing the proposed content, a diff of a write against the file it replaces.
+
 The package's task list (the widget `sepia-todo` of `extensions/todo.ts`) is drawn in a panel of its
 own pinned above the composer, its height bounded by the page's style (12em, then it scrolls), and
 not among the other statuses and widgets; it is put away while a question of the thread waits, as
@@ -282,7 +338,7 @@ folder (below), in the permission mode a terminal session would start in: the on
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
 never looser than that configuration; the page changes it only through the mode question. A thread
 starts on the configured pi model and provider, which the row under the composer changes. This
-version has no file pane, terminal or diff view, and lists no file of the project
+version has no file pane or terminal, and lists no file of the project
 (`@` offers the paths a thread already showed). The server keeps at most 16 threads,
 those still proving themselves or their session counted, streams a thread to at most 8 pages and the attention of
 the threads to at most 8 pages, and cuts a page
@@ -296,7 +352,8 @@ on the server. It retains the most recent 1000 conversation/UI records, bounded 
 JSON per thread, and holds a state of each thread beside them: the latest status and widget of
 each key (16 keys of each kind, a status cut at 4096 characters, a widget at 256 lines and
 16 384 characters, a cut marked `…`), whether a run goes and whether pi compacts, the tool calls
-running (64 at most), pi's queue as the page shows it, what pi last said of its session (its model
+running (64 at most), pi's queue as the page shows it, the change published beside the question
+that waits (128 000 characters at most), what pi last said of its session (its model
 by provider, id, name and whether it reasons, its thinking level, the context, tokens and cost),
 and how the child ended, with the end of the output of the four running calls updated last
 (64 KiB of UTF-8 each) and the rows of the agents of those that are `agent` calls. Statuses and widgets are no retained record: past 1000 records they
@@ -328,8 +385,9 @@ path as `--launcher` and its own package as `--package-root`. These internal arg
 a required pair, and the root must identify the package containing the server. A server
 started directly from a store without them refuses to fall back to checkout execution.
 `env` is host configuration, never
-HTTP input; absent it, the server inherits its environment, removes inherited `SEPIA_*`
-team state and forces `PI_OFFLINE=1` before starting pi.
+HTTP input; absent it, the server inherits its environment and removes inherited `SEPIA_*`
+team state. Either way it forces `PI_OFFLINE=1` and sets `SEPIA_GUI_HOST=1` in the environment of
+each child, never in its own.
 
 The carrier preserves the working directory and standard streams and uses its normal
 environment filter for the server and each thread, including Bash's executable variables,

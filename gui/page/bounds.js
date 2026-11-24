@@ -1,6 +1,6 @@
 // What the page shows of a long text: the head of a message, the tail of a tool's running
-// output, the messages waiting in pi's queue, the rows of the agents a call started, and the
-// bounds of the images a message carries.
+// output, the messages waiting in pi's queue, the rows of the agents a call started, the bounds
+// of the images a message carries, and of the changes it draws as diffs (review.js).
 // The server holds the same tail, queue and rows for a page that joins later, and checks
 // the same images (thread-state.ts and protocol.ts import this file), so that both cut at the
 // same place.
@@ -144,3 +144,16 @@ export function agentRowsOf(value) {
 export function grouped(count) {
 	return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
+
+/** The rows of a change's diff a question draws at most: past it, the question's text, which holds the change whole. */
+export const MAX_DIFF_ROWS = 4000;
+/** The changes of the session the page holds at most, the newest; the others are counted. */
+export const MAX_CHANGES = 200;
+/** The rows of the diffs the view of the session's changes draws together at most: past it, a diff is said and not drawn. */
+export const MAX_VIEW_ROWS = 20_000;
+/** The characters of the diffs the view draws together at most, each cut at MESSAGE_LIMIT: past it, a diff is said and not drawn. */
+export const MAX_VIEW_CHARS = 1_000_000;
+/** The calls of an edit or a write the page remembers the file of, the ones named last: a write's file is its call's. */
+export const MAX_CALL_FILES = 1000;
+/** The characters of an edit's patch its file is looked for in, among the headers: a path is far shorter, and the look stops there. */
+export const PATCH_HEADERS = 16_384;

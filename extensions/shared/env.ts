@@ -42,6 +42,15 @@ export function guiProject(): string | undefined {
 	return holder[key]?.project;
 }
 
+/**
+ * Set to `1` by the local GUI's server on the pi of each thread, and by nothing else: that pi's
+ * questions over RPC go to a page that scrolls, whole up to GUI_PAGE characters and in pages of
+ * that many past it, instead of in pages of a terminal's size. A pi an agent starts from such
+ * a thread's shell inherits it, and so is asked its own RPC questions so too. It is read for the
+ * paging of questions alone, never for a decision.
+ */
+export const ENV_GUI_HOST = "SEPIA_GUI_HOST";
+
 /** The variables above that carry a caller's state, as opposed to the agent's own name. */
 export const HARNESS_STATE_VARIABLES = [ENV_PERMISSION_MODE, ENV_SESSION_ALLOW, ENV_TEAM_DIR, ENV_PROJECT_ROOT, ENV_DEPTH] as const;
 
@@ -78,4 +87,9 @@ export function screenFacts(mode: string): ScreenFacts {
 
 export function isSubagent(): boolean {
 	return Boolean(process.env[ENV_AGENT_NAME]);
+}
+
+/** Whether the GUI's server started this process, or a process it started did (ENV_GUI_HOST). */
+export function isGuiHost(): boolean {
+	return process.env[ENV_GUI_HOST] === "1";
 }

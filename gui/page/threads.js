@@ -6,9 +6,10 @@ import { queueOf } from "/bounds.js";
 import { button, enabled, error } from "/controls.js";
 import { ended, fromState, interrupted, started, updated } from "/cards.js";
 import { composeFor, forget, putDraft, runningIs } from "/composer.js";
-import { dialogs, forgetQuestion } from "/dialogs.js";
+import { changeCame, dialogs, forgetQuestion } from "/dialogs.js";
 import { $, make, onScreen, set } from "/dom.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
+import { changeIs, changesFromRecent, isChange } from "/review.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
 import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, drawPreview, drawQueue, drawSkipped, drawSummary, drawTodo, statusesOf, takeStatus } from "/transcript.js";
@@ -120,6 +121,8 @@ async function drawSnapshot(record) {
 	try {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
+		// The change published beside the question, before the question it is drawn in.
+		changeIs(record.state.change);
 		showQuestion(record.dialogs);
 		statusesOf(record.state);
 		runningIs(record.state.running);
@@ -127,7 +130,7 @@ async function drawSnapshot(record) {
 		compactingIs(record.state.compacting === true);
 		drawQueue(queueOf(record.state.queue));
 		enabled(!record.exited); if (record.exited) closePaths(); set($("end"), "disabled", false);
-		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
+		if (record.truncated) { putText($("connection"), "Connecté · seuls les messages récents sont conservés."); changesFromRecent(); }
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
 			if (from > 0) {
@@ -171,6 +174,7 @@ function apply(record) {
 		editorRequests.add(`${selected}:${record.id}`);
 		putDraft(record.text);
 	}
+	if (isChange(record)) { changeIs(record.widgetLines); changeCame(); return; }
 	if (record.method === "setStatus" || record.method === "setWidget") takeStatus(record);
 }
 

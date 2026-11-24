@@ -5,12 +5,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AGENT_NAME, AGENT_TEXT, MAX_AGENT_ROWS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
+import { CHANGE_KEY, MAX_CHANGE, publishedChange } from "../extensions/shared/change.ts";
 import { CUT, MAX_BACKGROUND, MAX_CALLS, MAX_KEYS, MAX_NAME, MAX_STATUS, MAX_TAILS, MAX_WIDGET, MAX_WIDGET_LINES, MORE_AGENTS, ThreadState } from "../gui/thread-state.ts";
 
 const status = (key: unknown, text?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setStatus", statusKey: key, statusText: text });
 const widget = (key: unknown, lines?: unknown) => ({ type: "extension_ui_request", id: "x", method: "setWidget", widgetKey: key, widgetLines: lines });
 const call = (type: string, id: unknown, name: unknown = "bash") => ({ type, toolCallId: id, toolName: name, args: {} });
-type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; running: boolean; compacting: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number; agents?: { rows: Record<string, unknown>[]; hidden: number } }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; session: { state: unknown; stats: unknown }; exit: unknown };
+type Snapshot = { statuses: { key: string; text: string }[]; widgets: { key: string; lines: string[] }[]; change: string[] | null; running: boolean; compacting: boolean; calls: { id: string; name: string; state: string; tail?: string; hidden?: number; agents?: { rows: Record<string, unknown>[]; hidden: number } }[]; queue: { steering: string[]; followUp: string[]; hidden: number }; session: { state: unknown; stats: unknown }; exit: unknown };
 /** pi's queue as it writes it: every text of each kind. */
 const queued = (steering: unknown, followUp: unknown) => ({ type: "queue_update", steering, followUp });
 const NO_QUEUE = { steering: [], followUp: [], hidden: 0 };
@@ -27,7 +28,25 @@ describe("the state the GUI holds of a thread", () => {
 		const state = taken(status("mode", "défaut"), widget("todo", ["☐ a"]), status("classifier", "classification…"), status("mode", "demander"), status("classifier"), widget("plan", ["x"]), widget("plan"), status("other", "o"));
 		assert.deepEqual([state.statuses, state.widgets], [[{ key: "mode", text: "demander" }, { key: "other", text: "o" }], [{ key: "todo", lines: ["☐ a"] }]]);
 		// Other requests, and records that say nothing of the thread, change nothing.
-		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], running: false, compacting: false, calls: [], queue: NO_QUEUE, session: { state: null, stats: null }, exit: null });
+		assert.deepEqual(taken({ type: "extension_ui_request", method: "notify", message: "m" }, { type: "message_end", message: {} }, { type: "turn_end" }), { statuses: [], widgets: [], change: null, running: false, compacting: false, calls: [], queue: NO_QUEUE, session: { state: null, stats: null }, exit: null });
+	});
+	it("holds the change published beside the question apart from the widgets, whole or not at all, at several sizes, and lets it go when it is taken away or the child ends", () => {
+		// ASCII alone, which the line carries as it is: a character beyond is written out (test/dialogs-and-state.test.ts).
+		const asked = { title: "Autorisation requise - x", head: "Autorisation requise", foot: "" };
+		const line = (length: number) => JSON.stringify({ tool: "write", path: "a.txt", content: "c".repeat(length), ...asked });
+		const room = MAX_CHANGE - line(0).length;
+		const published = publishedChange("write", { path: "a.txt", content: "c".repeat(room) }, asked)!;
+		assert.equal(published, line(room));
+		for (const length of [0, room - 1, room, room + 1, 10 * room]) {
+			const held = taken(widget(CHANGE_KEY, [line(length)]), widget("other", ["o"]));
+			assert.deepEqual([held.change, held.widgets], [length <= room ? [line(length)] : null, [{ key: "other", lines: ["o"] }]], String(length));
+		}
+		// Only one line of the shape published is a change: anything else is none.
+		for (const lines of [[line(1), line(1)], ["{"], [JSON.stringify({ tool: "edit", path: "a", edits: "x", ...asked })], "x"]) assert.equal(taken(widget(CHANGE_KEY, lines)).change, null, JSON.stringify(lines));
+		assert.equal(taken(widget(CHANGE_KEY, [line(1)]), widget(CHANGE_KEY)).change, null);
+		assert.equal(taken(widget(CHANGE_KEY, [line(1)]), { type: "child_exit", code: 0, signal: null }).change, null);
+		// A run that settles leaves the question, and the change beside it, where they are.
+		assert.deepEqual(taken(widget(CHANGE_KEY, [line(1)]), { type: "agent_settled" }).change, [line(1)]);
 	});
 	it("keeps the last MAX_KEYS keys of each kind, at several counts", () => {
 		for (const count of [1, MAX_KEYS, MAX_KEYS + 1, 10 * MAX_KEYS]) {
@@ -61,7 +80,10 @@ describe("the state the GUI holds of a thread", () => {
 		// writes a control character (six for one), stays under a quarter of the snapshot's bound.
 		const most = taken(...Array.from({ length: 2 * MAX_KEYS }, (_, index) => [status(`${index}`.padEnd(MAX_NAME, "k"), "s".repeat(10 * MAX_STATUS)), widget(`${index}`.padEnd(MAX_NAME, "k"), Array.from({ length: 2 * MAX_WIDGET_LINES }, () => "w".repeat(MAX_WIDGET)))]).flat(), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => call("tool_execution_start", `${index}`.padEnd(MAX_NAME, "c"), "n".repeat(MAX_NAME))), ...Array.from({ length: 2 * MAX_CALLS }, (_, index) => update(`${index}`.padEnd(MAX_NAME, "c"), "\x01".repeat(2 * TAIL_BYTES))), queued(Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT)), Array(2 * QUEUE_TEXTS).fill("\x01".repeat(2 * QUEUE_TEXT))),
 			// The calls that hold their output last are agent calls, each with twice the rows a card shows, every text at twice its bound.
-			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })));
+			...Array.from({ length: MAX_TAILS }, (_, index) => ({ type: "tool_execution_update", toolCallId: `agent-${index}`.padEnd(MAX_NAME, "a"), toolName: "agent", args: {}, partialResult: { content: [{ type: "text", text: "\x01".repeat(2 * TAIL_BYTES) }], details: { runs: Array.from({ length: 2 * MAX_AGENT_ROWS }, () => ({ name: "\x01".repeat(2 * AGENT_NAME), agent: "\x01".repeat(2 * AGENT_NAME), status: "running", activity: ["\x01".repeat(2 * AGENT_TEXT)], error: "\x01".repeat(2 * AGENT_TEXT) })) } } })),
+			// The change published beside a question, at its bound, every character one JSON writes out.
+			widget(CHANGE_KEY, [publishedChange("write", { path: "a", content: "\x01".repeat(MAX_CHANGE / 6 - 100) }, { title: "t", head: "h", foot: "" })]));
+		assert.ok((most.change?.[0].length ?? 0) > MAX_CHANGE - 1000, "the change is held at its bound");
 		assert.ok((most.calls as Snapshot["calls"]).filter((held) => held.agents?.rows.length === MAX_AGENT_ROWS).length === MAX_TAILS);
 		assert.ok(Buffer.byteLength(JSON.stringify(most)) < 3_000_000, String(Buffer.byteLength(JSON.stringify(most))));
 	});

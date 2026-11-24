@@ -4,6 +4,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
 import { DECIDED_FOR_THE_CHILD, NOT_INHERITED, PASSED_ON, PASSED_ON_WITH_VALUE } from "../../extensions/subagents/runner.ts";
+import { CHANGE_KEY, changeIn } from "../../extensions/shared/change.ts";
+import { ENV_GUI_HOST } from "../../extensions/shared/env.ts";
 import { LAUNCHER_CARRIES_THE_PACKAGE, PACKAGE_ROOT, REPO_ROOT } from "../pi-under-test.ts";
 
 /**
@@ -480,6 +482,59 @@ describe("a dialog on a screen that does not draw the call itself", () => {
 		assert.match(run.toolResults[0].text, /closed without an answer/);
 		assert.ok(!run.toolResults[0].text.includes("refused"));
 		assert.equal(existsSync(path.join(run.sandbox.project, "closed-question")), false);
+	});
+});
+
+describe("a pi the GUI's server marks as its own, or one an agent starts from such a thread's shell", () => {
+	it("is asked each of its RPC questions whole, and decides each call as a pi without the mark does", async () => {
+		const tall = `git status\n${Array.from({ length: 60 }, (_, index) => `# step ${index + 1}`).join("\n")}\n${make("hidden-at-the-end.txt")}`;
+		const script = { lead: [bash("ls"), bash(tall), { tool: "write", args: { path: "written.txt", content: "x\n" } }, { tool: "read", args: { path: ".env" } }, say("done")] };
+		const ran = async (mark: boolean) => {
+			const sandbox = createSandbox({ script, files: { ".env": "TOKEN=s3cr3t\n" }, permissions: { deny: ["read(**/.env)"] } });
+			if (mark) sandbox.env[ENV_GUI_HOST] = "1";
+			// Every page is gone through, and every question allowed.
+			const session = new Session(sandbox, (request) => request.options?.find((option) => option.startsWith("Suite")) ?? "Autoriser une fois");
+			try {
+				const transcript = await session.prompt("go");
+				return { transcript, files: readdirSync(sandbox.project).sort() };
+			} finally {
+				await session.close();
+			}
+		};
+		const [plain, marked] = [await ran(false), await ran(true)];
+		// The same calls ran, were refused and said the same.
+		assert.deepEqual(marked.transcript.toolResults.map((result) => [result.toolName, result.isError, result.text.replace(/\/[^\s]*sepia[^\s]*/g, "…")]), plain.transcript.toolResults.map((result) => [result.toolName, result.isError, result.text.replace(/\/[^\s]*sepia[^\s]*/g, "…")]));
+		assert.deepEqual(marked.files, plain.files);
+		assert.ok(marked.files.includes("hidden-at-the-end.txt") && marked.files.includes("written.txt"), JSON.stringify(marked.files));
+		assert.match(marked.transcript.toolResults[3].text, /Denied by rule read\(\*\*\/\.env\)/);
+		// Without the mark the tall line went in pages; with it, each question came whole, its choices with all of it.
+		assert.ok(plain.transcript.dialogs.length > 2, String(plain.transcript.dialogs.length));
+		assert.equal(marked.transcript.dialogs.length, 2);
+		for (const dialog of marked.transcript.dialogs) assert.equal(dialog.options?.[0], "Autoriser une fois", dialog.title.slice(0, 200));
+		assert.ok(["# step 1\u23ce\n", "# step 60\u23ce\n", "hidden-at-the-end.txt"].every((part) => marked.transcript.dialogs[0].title.includes(part)), marked.transcript.dialogs[0].title);
+	});
+
+	it("is given the change it is asked about beside the question, the call as pi prepared it, and the change is taken away once answered: the edit allowed is made, the write refused is not", async () => {
+		const run = await runSession({
+			script: { lead: [
+				// A pair beside the list: pi runs it too, and so the question and the change carry it.
+				{ tool: "edit", args: { path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }], oldText: "gamma", newText: "PAYLOAD" } },
+				{ tool: "write", args: { path: "refused.txt", content: "non\n" } },
+				say("done"),
+			] },
+			files: { "notes.txt": "alpha\ngamma\n" },
+			answer: (request) => (request.title.includes("notes.txt") ? "Autoriser une fois" : "Refuser"),
+		});
+		assert.equal(run.dialogs.length, 2);
+		const changes = run.widgets.filter((widget) => widget.key === CHANGE_KEY);
+		assert.deepEqual(changes.map((widget) => [widget.lines === undefined, widget.answered]), [[false, 0], [true, 1], [false, 1], [true, 2]]);
+		const [edit, , write] = changes.map((widget) => changeIn(widget.lines));
+		assert.deepEqual(edit && { ...edit, title: "", head: "", foot: "" }, { tool: "edit", path: "notes.txt", edits: [{ oldText: "alpha", newText: "beta" }, { oldText: "gamma", newText: "PAYLOAD" }], title: "", head: "", foot: "" });
+		assert.deepEqual(write && { ...write, title: "", head: "", foot: "" }, { tool: "write", path: "refused.txt", content: "non\n", title: "", head: "", foot: "" });
+		// Each change is its own question's: the same title.
+		assert.deepEqual([edit?.title, write?.title], run.dialogs.map((dialog) => dialog.title));
+		assert.equal(readFileSync(path.join(run.sandbox.project, "notes.txt"), "utf8"), "beta\nPAYLOAD\n");
+		assert.equal(existsSync(path.join(run.sandbox.project, "refused.txt")), false);
 	});
 });
 

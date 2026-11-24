@@ -131,6 +131,8 @@ export interface Transcript {
 	/** Dialogs the session asked for, with the answer given. */
 	dialogs: { title: string; options?: string[]; answer: string | undefined }[];
 	notifications: string[];
+	/** The widgets the session set, or took away (no lines), each with how many dialogs had been answered then. */
+	widgets: { key: string; lines: string[] | undefined; answered: number }[];
 }
 
 function textOf(content: unknown): string {
@@ -145,7 +147,7 @@ export type DialogAnswer = (request: { method: string; title: string; options?: 
 
 /** A pi session in RPC mode, with the test in the place of the user. */
 export class Session {
-	readonly transcript: Transcript = { toolResults: [], assistantTexts: [], customMessages: [], dialogs: [], notifications: [] };
+	readonly transcript: Transcript = { toolResults: [], assistantTexts: [], customMessages: [], dialogs: [], notifications: [], widgets: [] };
 	private readonly process: AgentProcess;
 	private settled: (() => void) | undefined;
 	private settleCount = 0;
@@ -174,6 +176,10 @@ export class Session {
 			onUiRequest: async (request: RpcExtensionUIRequest): Promise<RpcExtensionUIResponse | undefined> => {
 				if (request.method === "notify") {
 					this.transcript.notifications.push(request.message);
+					return undefined;
+				}
+				if (request.method === "setWidget") {
+					this.transcript.widgets.push({ key: request.widgetKey, lines: request.widgetLines, answered: this.transcript.dialogs.length });
 					return undefined;
 				}
 				if (request.method !== "select" && request.method !== "confirm" && request.method !== "input" && request.method !== "editor") {

@@ -301,6 +301,76 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
+	it("draws the change a permission question asks to approve as a diff, live, approved it is made and refused it is not, a question of the model shaped like a change asked once the change is taken away stays text, and the session's changes are listed, each row in the order of its text", async () => {
+		// The model's question reads like the permission question of the edit, and comes once that
+		// question is answered and its change taken away: it is drawn as its text. That a question
+		// drawn while a change is published is a diff only under the change's own title is held by
+		// the page's unit tests, which put such a question beside the change.
+		const shaped = "Autorisation requise — Edits a file\n  edit notes.txt\n\n- trois\n+ TROIS";
+		const sandbox = createSandbox({
+			script: { lead: [
+				{ tool: "edit", args: { path: "notes.txt", edits: [{ oldText: "un\ndeux", newText: "un\nDEUX \u05e9\u05dc\u05d5\u05dd > x" }] } },
+				{ tool: "edit", args: { path: "notes.txt", edits: [{ oldText: "trois", newText: "TROIS" }] } },
+				{ tool: "ask_user", args: { question: shaped, options: [{ label: "Autoriser une fois" }] } },
+				{ text: "fini" },
+			] },
+			files: { "notes.txt": "un\ndeux\ntrois\n" },
+		});
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		const rows = `[...document.querySelectorAll("#question .diff span")].map((row) => [row.className, row.textContent])`;
+		const notes = () => readFileSync(path.join(sandbox.project, "notes.txt"), "utf8");
+		const choose = (label: string) => browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === ${JSON.stringify(label)}).click(); true`);
+		try {
+			// Every text the line of the connection shows, kept from the start of the page: a stream
+			// that failed and was taken again says so there, and a diff it then drew came from the snapshot.
+			await browser.beforeEachDocument(`(() => {
+				const said = [];
+				Object.defineProperty(window, "sepiaConnection", { value: said });
+				new MutationObserver(() => { const line = document.getElementById("connection"); if (line && said.at(-1) !== line.textContent) said.push(line.textContent); }).observe(document, { childList: true, characterData: true, subtree: true });
+			})()`);
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`document.querySelectorAll("#question .diff span").length > 0`);
+			if (process.env.SEPIA_GUI_SHOTS) { mkdirSync(process.env.SEPIA_GUI_SHOTS, { recursive: true }); await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, "change-question.png")); }
+			assert.deepEqual(await browser.evaluate(rows), [["same", "  un"], ["del", "- deux"], ["add", `+ DEUX ${HEBREW.slice(0, 4)} > x`]]);
+			assert.match(await browser.evaluate<string>(`document.querySelector("#question h3").textContent`), /^Autorisation requise — .*\n {2}edit notes\.txt$/s);
+			// The diff is drawn in the order of its text, as the question is.
+			const added = await browser.evaluate<number[] | null>(edges("#question .diff span.add", `${HEBREW.slice(0, 4)} > x`));
+			assert.ok(added && inOrder(added), `the added row draws ${JSON.stringify(added)}`);
+			assert.equal(notes(), "un\ndeux\ntrois\n");
+			await choose("Autoriser une fois");
+			// The next question is the second edit's: refused, it is not made.
+			await browser.until(`JSON.stringify(${rows}) === ${JSON.stringify(JSON.stringify([["del", "- trois"], ["add", "+ TROIS"]]))}`);
+			assert.equal(notes(), `un\nDEUX ${HEBREW.slice(0, 4)} > x\ntrois\n`);
+			await choose("Refuser");
+			// The model's question shaped like a change is its text.
+			await browser.until(`document.querySelector("#question h3")?.textContent === ${JSON.stringify(shaped)}`);
+			assert.equal(await browser.evaluate(`document.querySelectorAll("#question .diff").length`), 0);
+			await choose("Autoriser une fois");
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini"))`);
+			assert.equal(notes(), `un\nDEUX ${HEBREW.slice(0, 4)} > x\ntrois\n`);
+			// The session's changes: the edit made, from the diff pi computed; the refused one is none.
+			await browser.until(`!document.getElementById("changes").hidden`);
+			await browser.evaluate(`document.querySelector("#changes details").open = true; true`);
+			if (process.env.SEPIA_GUI_SHOTS) await browser.screenshot(path.join(process.env.SEPIA_GUI_SHOTS, "changes-view.png"));
+			const listed = await browser.evaluate<{ files: string[]; rows: string[][] }>(`({ files: [...document.querySelectorAll("#changes .path")].map((path) => path.textContent), rows: [...document.querySelectorAll("#changes .diff span")].map((row) => [row.className, row.textContent]) })`);
+			assert.deepEqual(listed.files, ["notes.txt"]);
+			assert.deepEqual(listed.rows.filter(([kind]) => kind !== "same"), [["del", "-2 deux"], ["add", `+2 DEUX ${HEBREW.slice(0, 4)} > x`]]);
+			// The view draws each row in the order of its text too.
+			const viewed = await browser.evaluate<number[] | null>(edges("#changes .diff span.add", `${HEBREW.slice(0, 4)} > x`));
+			assert.ok(viewed && inOrder(viewed), `the Changes view draws ${JSON.stringify(viewed)}`);
+			// Each change and each question came on the stream the page followed from the start: it never failed and was taken again.
+			const said = await browser.evaluate<string[]>(`window.sepiaConnection`);
+			assert.deepEqual(said.filter((line) => line.includes("interrompue")), [], JSON.stringify(said));
+			assert.equal(await browser.evaluate(`document.getElementById("error").textContent`), "");
+		} finally { await browser.close(); await gui.close(); }
+	});
+
 	it("pins the agent's task list above the composer, its height bounded so that it scrolls, puts it away while a question waits, and says the thread's model under the composer", async () => {
 		const todos = Array.from({ length: 40 }, (_, index) => ({ content: `étape ${index}`, status: index === 0 ? "in_progress" : "pending" }));
 		const sandbox = createSandbox({ script: { lead: [{ tool: "todo", args: { todos } }, { tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
