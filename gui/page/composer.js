@@ -8,18 +8,23 @@
 // Escape interrupts the run, unless a question waits: interrupting cancels every question, and no
 // key of the composer answers one. Up on an empty composer gives back the last text sent to the
 // thread. An image is pasted or dropped on the composer; a file dropped anywhere else is refused,
-// since the browser would open it in place of the page, which would lose its key.
+// since the browser would open it in place of the page, which would lose its key. An `@` typed at
+// the start of a word offers the paths the thread has already shown (mentions.js): Up and Down
+// choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
+// Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
+// message as typed when it writes none (the name typed whole, or nothing offered).
 import { api } from "/api.js";
 import { grouped } from "/bounds.js";
 import { action, button, error } from "/controls.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
+import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
 import { editableText, putText } from "/text.js";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export const KEYS = Object.freeze({
-	idle: "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · une image se colle ou se dépose ici",
+	idle: "Entrée : envoyer · Maj+Entrée : nouvelle ligne · ↑ : dernier message envoyé · @ : un chemin déjà vu dans ce fil · une image se colle ou se dépose ici",
 	running: "Entrée : remis au modèle après le tour en cours · Alt+Entrée : remis à la fin de l’exécution · Échap : interrompre",
 });
 /** Why Escape interrupts nothing while a question waits. */
@@ -55,11 +60,12 @@ function showImages() {
 
 /**
  * The composer now writes to `id`, and shows its draft. The draft of the thread before is kept
- * already: every change of the composer's text keeps it (`keepDraft`).
+ * already: every change of the composer's text keeps it (`typed`, `keepDraft`).
  */
 export function composeFor(id) {
 	thread = id;
 	running = false;
+	forgetPaths();
 	$("message").value = id === undefined ? "" : draftOf(id).text;
 	showImages();
 	showKeys();
@@ -78,8 +84,57 @@ export function runningIs(value) {
 	showKeys();
 }
 
-/** The draft of the selected thread, kept as it is typed. */
-export function keepDraft() { if (thread !== undefined) draftOf(thread).text = $("message").value; }
+/** The mention the caret ends, if any: none while text is selected. */
+function mentionHere() {
+	const message = $("message");
+	return message.selectionStart === message.selectionEnd ? mentionAt(message.value, message.selectionStart) : undefined;
+}
+
+/**
+ * The paths offered for the mention the caret ends, if any. A list opens on what the user types
+ * alone (`opening`); any other change of the text follows the list it finds open, or closes it.
+ */
+function follow(opening) {
+	const mention = mentionHere();
+	if (mention !== undefined && (opening || pathsShown())) offerPaths(mention, write);
+	else closePaths();
+}
+
+/**
+ * Writes a name in the place of the mention it completes, as the mention pi's own editor writes,
+ * a space after it, and puts the caret after that space.
+ */
+function write(name, { start, end }) {
+	const message = $("message");
+	// A composer that takes no input, its thread's process ended or its stream cut, is written nothing.
+	if (message.disabled) {
+		closePaths();
+		return;
+	}
+	const text = message.value;
+	const mention = mentionOf(name);
+	const after = text.slice(end);
+	message.value = `${text.slice(0, start)}${mention}${after.startsWith(" ") ? "" : " "}${after}`;
+	const caret = start + mention.length + 1;
+	message.setSelectionRange(caret, caret);
+	message.focus();
+	keepDraft();
+}
+
+/** The composer's text is the draft of the selected thread. */
+function keep() { if (thread !== undefined) draftOf(thread).text = $("message").value; }
+
+/** The draft of the selected thread, kept as it is typed; an `@` being typed offers the paths seen. */
+export function typed() {
+	keep();
+	follow(true);
+}
+
+/** The draft of the selected thread, kept after a change the user did not type. */
+export function keepDraft() {
+	keep();
+	follow(false);
+}
 
 /** A text an extension puts in the composer (`set_editor_text`), a tab kept as a tab. */
 export function putDraft(text) {
@@ -127,11 +182,39 @@ export function submitted(submit) {
 
 export function abortRun() { return api("command", { thread, command: { type: "abort" } }); }
 
+/**
+ * A key of the list of paths, while one is drawn; whether the key was the list's. A key acts on
+ * the list as it is drawn, never on one made again at the key. Escape closes it and interrupts
+ * nothing, wherever the caret went. Enter writes the name drawn as chosen when it is a completion
+ * of what is typed; when there is none — the caret gone from the word, the list offering nothing,
+ * or only names that hold what is typed without starting with it — the list closes and Enter sends
+ * the message as typed, while Tab is the browser's.
+ */
+function choosing(event) {
+	if (!pathsShown() || event.altKey) return false;
+	const here = completes(mentionHere());
+	if (event.key === "Escape") closePaths();
+	else if (!here) { closePaths(); return false; }
+	else if (event.key === "Enter" || event.key === "Tab") {
+		const choice = completesChoice();
+		// A completion of what is typed is written; none, and Enter sends the message as typed while Tab is
+		// the browser's.
+		if (!choice) { closePaths(); if (event.key === "Enter") return false; event.preventDefault(); return true; }
+		write(choice.name, choice.mention);
+	}
+	else if (!offersAPath()) return false;
+	else if (event.key === "ArrowDown" || event.key === "ArrowUp") moveChoice(event.key === "ArrowDown" ? 1 : -1);
+	else return false;
+	event.preventDefault();
+	return true;
+}
+
 /** The keys of the composer. None of them answers a question. */
 export function onKey(event) {
 	// A key that ends the composition of a character (an input method) is not the user's Enter.
 	if (event.isComposing || event.keyCode === 229) return;
 	if (event.shiftKey || event.ctrlKey || event.metaKey) return;
+	if (choosing(event)) return;
 	if (event.key === "Enter") {
 		event.preventDefault();
 		action(() => send(event.altKey ? "followUp" : "steer"))();

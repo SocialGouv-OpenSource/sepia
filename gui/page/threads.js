@@ -8,6 +8,7 @@ import { ended, fromState, interrupted, started, updated } from "/cards.js";
 import { composeFor, forget, putDraft, runningIs } from "/composer.js";
 import { dialogs, forgetQuestion } from "/dialogs.js";
 import { $, make, onScreen, set } from "/dom.js";
+import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
 import { clearPreview, clearTranscript, drawMessage, drawPreview, drawQueue, drawSkipped, drawTodo, statusesOf, takeStatus } from "/transcript.js";
@@ -125,7 +126,7 @@ async function drawSnapshot(record) {
 		sessionIs(record.state.session);
 		compactingIs(record.state.compacting === true);
 		drawQueue(queueOf(record.state.queue));
-		enabled(!record.exited); set($("end"), "disabled", false);
+		enabled(!record.exited); if (record.exited) closePaths(); set($("end"), "disabled", false);
 		if (record.truncated) putText($("connection"), "Connecté · seuls les messages récents sont conservés.");
 		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
@@ -147,15 +148,15 @@ async function drawSnapshot(record) {
 function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "child_exit") { interrupted(); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
 	if (record.type === "agent_start") runningIs(true);
 	if (record.type === "agent_settled") runningIs(false);
 	if (record.type === "session_state") sessionIs(record.session);
 	if (record.type === "compaction_start") compactingIs(true);
 	if (record.type === "compaction_end") compactingIs(false, record);
 	if (record.type === "queue_update") drawQueue(queueOf(record));
-	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); }
-	if (record.type === "tool_execution_start") started(record);
+	if (record.type === "message_end") { clearPreview(); drawMessage(record.message); seenIn(record.message); }
+	if (record.type === "tool_execution_start") { started(record); seenInCall(record.args); }
 	if (record.type === "tool_execution_update") updated(record);
 	if (record.type === "tool_execution_end") ended(record);
 	if (record.type === "record_skipped") drawSkipped(record);
@@ -186,7 +187,7 @@ export async function select(id, name) {
 				await records(response, signal, event);
 			} catch (cause) { if (signal.aborted) return; error(cause); }
 			if (signal.aborted) return;
-			enabled(false); putText($("connection"), "Connexion interrompue · nouvelle tentative…");
+			closePaths(); enabled(false); putText($("connection"), "Connexion interrompue · nouvelle tentative…");
 			await new Promise((resolve) => setTimeout(resolve, 1500));
 		}
 	})();
