@@ -2602,6 +2602,37 @@ Known and still open:
 - A process a child left behind that writes without a pause keeps the thread or the run reading;
   a question put to the user before a stop stays on screen after it, its answer dropped.
 
+## The GUI at the level of the references, wave A (2026-11-24)
+
+From the plan of `/home/jo/.claude/plans/sepia-gui-parity.md`, each lot written by an agent in a work
+tree of its own, then applied one by one onto `selfcontained`, its battery run on the merged tree
+(`.scratch/lot-checks-full.sh`: types, the GUI units, the GUI sessions in Chromium and through the
+rebuilt binary, every GUI mutation, `task test`, `task test:e2e`, and the mutations of the files
+outside the GUI a lot touches) before its signed commit: D1 the palettes and the theme, L7 the
+@-mentions, L4 the saved sessions, L5 the review of changes, L8 the Debian package and its desktop
+launcher, D2 the design « Atelier » that Jo approved on its mock-ups and then on captures of the real
+page. What the merges taught:
+
+- Lots written apart meet at seams their own runs cannot see: a field L4 added under D1's contrast
+  audit, a test of L4 reading attributes without D1's root, a describe block a conflict resolution
+  left open, a census of programs that ask whether node runs them and of the tasks that run tests
+  that L8 did not know. Each was red on the merged tree only, and fixed there with its witness.
+- A fix of a review is new surface: L8's answer to its two highs (the one-time address in a journal
+  the agent reads) was a socket, and the bounded re-review found the opener's error quoting the
+  address through it. Only a high reopens the loop (Jo's rule); the mediums were cheap and fixed.
+- The intermittent `tools` family was the test lying to itself: strace annotates a descriptor by
+  reading `/proc/<pid>/fd/<n>` after the call returns, while sibling threads reuse the number.
+  `opened()` of `test/guarantee/observe.ts` believes the name over the annotation where the route
+  stood (`44c10e2`).
+
+Verified on `a08c9c8`, the wave whole: `task check:standalone` green in 2 h 40 min under `env -i`,
+confined, the payload and the binary built again first: types, the carrier's Go tests, 2289 unit
+tests, the 48 tests of the guarantee suite, the 14 families in full, none broken (150 lines of
+`options`, 30 of `pairs` and 17 of git timed out, the 12 of `started` that never end), 295 sessions
+through the binary, 286 passed and 9 skipped; the decoy's journal empty. After it, `task egress`
+through that binary: no connection attempt at either start. Not run on this tree: `task test:real`,
+`task egress -- --online`, a review of D2 by a reviewer of its own (its runs and the battery only).
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
