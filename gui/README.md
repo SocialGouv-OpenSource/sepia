@@ -227,8 +227,9 @@ is, once 16 MB wait for it): a stream for each thread would take the six connect
 one server, and its requests would wait behind them. It sends a snapshot of every thread and of the
 folders (`{ type: "snapshot", threads, folders }`), then each thread made or changed (`{ type:
 "thread", thread }`), each thread ended (`{ type: "gone", id }`), the folders on a change of their
-structure alone (`{ type: "folders", folders }`: an add, a forget, a name, a pin, a fold, a proposal,
-the migration, a folder found gone or back), and a folder's last activity at most once a second a
+structure alone (`{ type: "folders", folders }`: an add, a forget, a name, a pin of a folder or of a
+session, a fold, a proposal made anew, the migration, a deletion, a folder found gone or back; a page
+reads its listing again on it, which shows a session's pin), and a folder's last activity at most once a second a
 folder (`{ type: "folder_activity", id, lastActivity }`, `FOLDER_ACTIVITY_MS`). A thread is `{ id,
 name, folder, session, title, lastActivity, input, working, done, endedAt, exited, exitSeen, code,
 signal }`, from the server's own state of it and never from what a model writes: its folder an id
@@ -683,9 +684,12 @@ only), and `/api/new` (`{ folder }`, `{ private: true }` or `{ path, confirmed? 
 `/api/new`, `/api/folders/proposal` and `/api/folders/migration` answer 428 with the home folder's
 question until they are sent `confirmed`. `/api/events`' snapshot gains the
 thread's `folder` (`{ id, label, path, private }`), its `session` handle and its `title`.
-`test/gui-server.test.ts` holds the routes of `server.ts` to a closed list of exact paths: no route
-takes a prefix of an address, and none lists a directory (`readdir`, `opendir`, `folderEntries` are
-absent from the source).
+`ROUTES` of `server.ts` is the closed list of exact paths: an address that is none of them is answered
+404 before its body is read. `test/gui-server.test.ts` holds every word `route` of the source to a
+form it knows (`route === "…"` of a member of `ROUTES`, the one `startsWith("/api/")`, the gate, the
+page's map),
+every member to its branch, and the methods of `folders` the server calls to a list: none lists a
+directory (`readdir`, `opendir`, `folderEntries` are absent from the source).
 
 **One server per agent directory** (`holdServer` of `sessions.ts`, `serverId` of `folders.ts`). The
 server holds a socket of Linux's abstract namespace, `sepia-gui-server-<sha256 of a secret>`, beside
@@ -708,7 +712,8 @@ bytes, `MAX_FOLDER_NAME` 80 characters, `MAX_PINNED_SESSIONS` 64), an entry with
 and counted, an unknown field not kept. A file that is no JSON, or not of this schema, is set aside
 under `gui-folders.json.illisible-<time>`; one that cannot be read (a link, a pipe, too large, held,
 unreadable) is left and never written while the server runs; one of a newer version is read and
-never written; each is said on the console and in the answer's `notice`. Nothing is written before
+never written; each is said on the console and in the answer's `notice`, one text per cause (a write
+that failed is one cause, said once, and no longer said once a write succeeds). Nothing is written before
 the first change: the starting folder is kept in memory (`start`), the draft's default, until its
 first session makes it a group. A write is atomic (a draft `gui-folders.json.<pid>.<uuid>.tmp` made
 `wx`, 0600, written whole and synced, then renamed), synchronous, a change at once and the times of
@@ -718,12 +723,17 @@ with no call that blocks (`stillThere`, `LOOK_MS` 2 s, `exists` null when the lo
 at `/api/folders`, when a page subscribes, and before a new session there (409 when it is gone, or
 leads elsewhere by a link). `check()` takes a typed path of `MAX_PATH` bytes at most, no control
 character, absolute (`~` and `~/` are the server's `HOME`; `~user` is refused), made real by the
-kernel, a folder that is readable and enterable, refused when it is one of sepia's own (the agent
-directory, `<data root>/store`, `<data root>/gui-private`, as written and as real, and what they hold)
-or too wide (`/`, `/bin`, `/boot`, `/dev`, `/etc`, `/lib*`, `/proc`, `/run`, `/sbin`, `/sys`, `/usr`,
-`/usr/bin`, `/usr/sbin`, `/usr/lib*`, `/var`), and answers the real path, its label, the id of the
-folder it already is, and the question for the home folder; it lists nothing. `add()` adds a folder
-once by its real path, whatever adds it at the same time. `forget()` refuses (409) while a thread,
+kernel, a folder that is readable and enterable, refused (`refusal`, the one judge of the check, the
+file read, the old folders and `addReal`) when it is one of sepia's own (the agent directory and the
+data root, as written and as real, what they hold, and every folder that holds one of them but the
+home folder, which is asked about) or too wide (`/`, `/bin`, `/boot`, `/dev`, `/etc`, `/lib*`,
+`/proc`, `/run`, `/sbin`, `/sys`, `/usr`, `/usr/bin`, `/usr/sbin`, `/usr/lib*`, `/var`, and every
+folder that holds the home folder), and answers the real path, its label, the id of the folder it
+already is, and the question for the home folder; it lists nothing. `addReal()` adds a folder by the
+real path a check gave (a typed path's, a proposal's, an old folder's), never resolved again: judged
+again, and 409 `gone` unless `stillThere` says it still stands at that path; once, whatever adds it
+at the same time. `add()` is `check()` then `addReal()`. `usable()` answers 404 for a folder taken out
+of the list during its look. `forget()` refuses (409) while a thread,
 pending or accepted, works in the folder, deletes nothing, unpins its sessions, and the server forgets
 the handles of its sessions. Proposals (`propose()`: the launcher's lines) are checked as a typed path,
 kept in memory, `MAX_PROPOSALS` (8) at most, the oldest going, one already added or the starting
@@ -749,7 +759,14 @@ handle of « Sans dossier » alone (400 « Seule une session sans dossier se sup
 `gui-sessions/private`, its header naming a private folder by its shape). The deletion is refused
 while a thread of this server holds the session or any thread forks (409 `DELETE_WHILE_OPEN`), and
 takes the session's `holdSession` first and keeps it to its end (409 `HELD_BY_ANOTHER_SERVER` when
-another server holds it). It removes the private folder, then the session file, then its pin, on the
+another server holds it); the header is read under that hold. The private folder is kept (`kept`, in the measure and the deletion, the
+session file alone unlinked) while a thread whose child has not ended, pending or accepted, works in
+it, or while another file of `gui-sessions/private` names it in its header (a fork works in the
+folder of the session it forked from), one whose header cannot be read included
+(`headerFolderOf`), and past `MAX_SHARING_LOOK` (10 000) entries of that folder: the folder goes
+with the last session that names it. A folder kept with no session left stays on disk: a fork's
+that pi never wrote, or two sessions of one folder deleted at the same moment, each seeing the other. Otherwise it removes the private folder, then the session file, then its pin,
+whose write failing is a notice (cause `write`), not a failure: what went is answered 200. On the
 model of `scripts/scratch.mjs`, which stays apart: the real `gui-private` is held by a descriptor that
 opens nothing (`holdFolder` of `extensions/shared/regular-file.ts`: `O_PATH | O_NOFOLLOW |
 O_DIRECTORY`, so a link in its place is refused), checked to be the user's, and the private folder is
@@ -757,11 +774,15 @@ held from it the same way; every folder below is entered only as the folder it i
 descriptor of its parent, through `/proc/self/fd/N/<name>`, names as bytes; a link or a file is
 unlinked as the entry it is, never followed; a folder is opened to its owner (0700) before it is
 listed; a mount point listed below the private folder (`/proc/self/mountinfo`) or a folder of another
-device met on the way, more than 64 levels (`MAX_DEPTH`), an entry that cannot be opened or removed,
-or another folder put in the place of the private folder, stops it, and the 409 says what is left
-(`RemovalStopped`); the session file is unlinked from the descriptor of `gui-sessions/private`, a
-regular file only. A deletion that stops in the folder leaves the session listed. `measurePrivate`
-counts the same tree, `MAX_MEASURED` (10 000) entries at most (`bounded` past it).
+device met on the way, more than 64 levels (`MAX_DEPTH`), more than `MAX_REMOVED` (1 000 000)
+entries looked at, the server's stop, an entry that cannot be opened or removed, or another folder
+put in the place of the private folder, stops it, and the 409 says what is left (`RemovalStopped`);
+the session file is unlinked from the descriptor of `gui-sessions/private`, a regular file only. A
+deletion that stops in the folder leaves the session listed. `measurePrivate` counts the same tree,
+`MAX_MEASURED` (10 000) entries at most (`bounded` past it). Neither blocks the server: each folder
+is read through `opendir`, a few entries at a time (the deletion `BATCH`, 1024, then the folder read
+again), never listed whole, and the server runs between every `ENTRIES_PER_YIELD` (256) entries,
+every descriptor held meanwhile.
 
 **The sessions of every folder** (`listAcross`, `SessionFolder` of `sessions.ts`). `/api/sessions`
 without `folder` reads the groups in the panel's order (pinned by `order`, then by last activity,

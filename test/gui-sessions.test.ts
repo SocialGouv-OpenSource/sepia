@@ -6,14 +6,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
-import { Folders } from "../gui/folders.ts";
+import { ERRORS, Folders } from "../gui/folders.ts";
 import { readLauncherLines } from "../gui/launch.ts";
 import { DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
 import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
@@ -978,6 +978,30 @@ async function groups(s: Awaited<ReturnType<typeof served>>, data: Record<string
 	return body as { groups: { folder: string; sessions: Listed[]; more: number; ignored: number }[]; skipped: string[]; searched: { query: string; titles: number; notSearched: number; folderNames: boolean } | null };
 }
 
+/** The attention stream of a page of `s`: the types of the records it sent, heartbeats left out, and the next of a type waited for 5 s at most. */
+async function pageOf(s: { gui: { origin: string; key: string } }) {
+	const controller = new AbortController();
+	const answer = await fetch(`${s.gui.origin}/api/attention`, { method: "POST", headers: { Origin: s.gui.origin, "X-Sepia-Key": s.gui.key, "Content-Type": "application/json" }, body: "{}", signal: controller.signal });
+	const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+	const sent: string[] = [];
+	let buffer = "";
+	const recordOf = async (type: string): Promise<void> => {
+		const from = sent.lastIndexOf(type) + 1;
+		for (const deadline = Date.now() + 5000; !sent.slice(from).includes(type);) {
+			const chunk = await Promise.race([reader.read(), new Promise<"late">((resolve) => setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now())))]);
+			assert.notEqual(chunk, "late", `no ${type} record came: ${JSON.stringify(sent)}`);
+			if (chunk === "late" || chunk.done) assert.fail("the stream ended");
+			buffer += chunk.value;
+			for (let end = buffer.indexOf("\n"); end !== -1; end = buffer.indexOf("\n")) {
+				const type = JSON.parse(buffer.slice(0, end)).type as string;
+				buffer = buffer.slice(end + 1);
+				if (type !== "heartbeat") sent.push(type);
+			}
+		}
+	};
+	return { sent, recordOf, close: () => controller.abort() };
+}
+
 describe("the threads of the GUI across folders", () => {
 	it("starts each thread's child in its own folder, tells it that folder, hands it its folder's sessions and the one agent directory: an added folder, another, a typed path, « Sans dossier »", async () => {
 		const p = project();
@@ -1123,7 +1147,7 @@ describe("the threads of the GUI across folders", () => {
 			const measured = await s.post("sessions/measure", { handle: listed.handle });
 			assert.equal(measured.status, 200, JSON.stringify(measured.body));
 			assert.deepEqual(check(MEASURED, measured.body), []);
-			assert.deepEqual([measured.body.files, measured.body.bounded], [2, false]);
+			assert.deepEqual([measured.body.files, measured.body.bounded, measured.body.kept], [2, false, false]);
 			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
 			// Another server of the user's holds it.
@@ -1149,13 +1173,87 @@ describe("the threads of the GUI across folders", () => {
 		} finally { await s.gui.close(); }
 	});
 
+	it("keeps the private folder a live thread works in when a session of it is deleted: the session before a fork, while the fork's thread works there", async () => {
+		const s = await served();
+		try {
+			const made = await s.post("new", { private: true });
+			assert.equal(made.status, 201, JSON.stringify(made.body));
+			const own = s.places()[0][0];
+			write(s.args()[0].at(-1)!, own, chain(2), "new");
+			writeFileSync(path.join(own, "work.txt"), "le travail du fil");
+			assert.equal((await s.post("command", { thread: made.body.id, command: { type: "fork", entryId: "u1" } })).status, 200);
+			// pi writes the fork's file at its next message: until then the folder is named by no other file.
+			unlinkSync(path.join(privateSessions(s), "forked.jsonl"));
+			const [before] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			assert.equal(before.thread, undefined, "the session before the fork is held by no thread");
+			const measured = await s.post("sessions/measure", { handle: before.handle });
+			assert.deepEqual(measured, { status: 200, body: { files: 0, bytes: 0, bounded: false, kept: true } });
+			assert.equal((await s.post("folders")).status, 200);
+			const page = await pageOf(s);
+			await page.recordOf("snapshot");
+			const deleted = await s.post("sessions/delete", { handle: before.handle });
+			assert.deepEqual(deleted, { status: 200, body: { files: 0, bytes: 0, kept: true } });
+			// The other pages read their listing again.
+			await page.recordOf("folders");
+			page.close();
+			assert.deepEqual(check(DELETED, deleted.body), []);
+			assert.equal(readFileSync(path.join(own, "work.txt"), "utf8"), "le travail du fil");
+			assert.equal(existsSync(s.args()[0].at(-1)!), false);
+			// Once its thread ended, the last session that names the folder takes it.
+			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
+			write(path.join(privateSessions(s), "last.jsonl"), own, chain(1));
+			const [last] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			assert.deepEqual(await s.post("sessions/delete", { handle: last.handle }), { status: 200, body: { files: 1, bytes: 17, kept: false } });
+			assert.equal(existsSync(own), false);
+		} finally { await s.gui.close(); }
+	});
+
+	it("deletes no session « Sans dossier » while a thread forks, whose new file pi writes before it answers", async () => {
+		const s = await served({ forkDelayMs: 1500 }, { requestMs: 500 });
+		try {
+			const made = await s.post("new", { private: true });
+			const own = s.places()[0][0];
+			write(s.args()[0].at(-1)!, own, chain(2), "new");
+			const forking = s.post("command", { thread: made.body.id, command: { type: "fork", entryId: "u1" } });
+			const fork = path.join(privateSessions(s), "forked.jsonl");
+			for (const deadline = Date.now() + 5000; !existsSync(fork);) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
+			const written = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions.find((session) => session.title === "avant le fork")!;
+			assert.equal(written.thread, undefined);
+			assert.deepEqual(await s.post("sessions/delete", { handle: written.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.equal((await forking).status, 200);
+			assert.ok(existsSync(fork));
+		} finally { await s.gui.close(); }
+	});
+
+	it("adds the typed folder that was checked, or none: a link put in its place while the thread starts refuses the thread", async () => {
+		const p = project();
+		const x = folderBeside(p, "x");
+		const y = folderBeside(p, "y");
+		let swapped = false;
+		const s = await served({}, { p, before: () => { if (swapped) return; swapped = true; renameSync(x, `${x}.moved`); symlinkSync(y, x); } });
+		try {
+			const made = await s.post("new", { path: x });
+			assert.deepEqual([made.status, made.body.error], [409, ERRORS.gone]);
+			const listed = ((await s.post("folders")).body.folders as { path: string }[]).map((folder) => folder.path);
+			assert.ok(!listed.includes(y) && !listed.includes(x), JSON.stringify(listed));
+		} finally { await s.gui.close(); }
+	});
+
 	it("pins a session by its handle, lists it pinned wherever it stands, and refuses a handle it did not give", async () => {
 		const s = await served();
 		try {
 			for (let index = 0; index < 8; index++) write(s.file(`${index}.jsonl`), s.project, chain(1, () => `session ${index}`));
 			aged(...Array.from({ length: 8 }, (_, index) => s.file(`${index}.jsonl`)));
 			const oldest = (await s.listed()).sessions.find((session) => session.title === "session 0")!;
+			// Another page reads its listing again on the folders record a pin sends. The folders are
+			// looked at first, so that the page's subscription finds nothing changed to send.
+			assert.equal((await s.post("folders")).status, 200);
+			const page = await pageOf(s);
+			await page.recordOf("snapshot");
 			assert.deepEqual(await s.post("sessions/pin", { handle: oldest.handle, pinned: true }), { status: 200, body: {} });
+			await page.recordOf("folders");
+			assert.deepEqual(page.sent, ["snapshot", "folders"]);
+			page.close();
 			const overview = (await groups(s)).groups.find((group) => group.folder === s.id)!;
 			assert.deepEqual(overview.sessions.map((session) => [session.title, session.pinned]), [["session 7", false], ["session 6", false], ["session 5", false], ["session 4", false], ["session 3", false], ["session 0", true]]);
 			assert.equal(overview.more, 2);

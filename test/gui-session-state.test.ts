@@ -13,6 +13,7 @@ import { describe, it } from "node:test";
 import { COMPACT_DURING_A_RUN } from "../gui/child.ts";
 import { startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
+import { homeBeside } from "./fixtures/gui-home.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 
@@ -47,7 +48,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 
 async function gui(launch: () => { program: string; args: string[] }) {
 	const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-session-"));
-	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
+	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, ...homeBeside(where), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
 	const post = (route: string, data: unknown) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Sepia-Key": started.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 	const command = async (thread: string, command: unknown) => { const answer = await post("command", { thread, command }); assert.equal(answer.status, 200, await answer.clone().text()); return ((await answer.json()) as { data: unknown }).data; };
 	/** The commands the child read, in order, with how many readings of its state were waiting at each. */

@@ -87,10 +87,14 @@ export const LISTED: Shape = { object: { handle: "string", title: "string", name
 export const GROUP: Shape = { object: { folder: GROUP_ID, sessions: { array: LISTED }, more: "number", unread: "number", ignored: "number", unlooked: "number", unsure: "number" } };
 /** `/api/sessions` `{ query?, folder?, limit? }`: the groups read, the groups past the budget, and what a search searched. */
 export const SESSIONS: Shape = { object: { groups: { array: GROUP }, skipped: { array: GROUP_ID }, searched: maybe({ object: { query: "string", titles: "number", notSearched: "number", folderNames: "boolean" } }) } };
-/** `/api/sessions/measure` `{ handle }` (a session « Sans dossier »): what deleting it takes away, counted within a bound. */
-export const MEASURED: Shape = { object: { files: "number", bytes: "number", bounded: "boolean" } };
-/** `/api/sessions/delete` `{ handle }` (a session « Sans dossier »): what went. */
-export const DELETED: Shape = { object: { files: "number", bytes: "number" } };
+/**
+ * `/api/sessions/measure` `{ handle }` (a session « Sans dossier »): what deleting it takes away,
+ * counted within a bound; `kept` when its private folder stays (a thread or another session works
+ * in it: a fork works in the folder of the session it forked from), its files and bytes then 0.
+ */
+export const MEASURED: Shape = { object: { files: "number", bytes: "number", bounded: "boolean", kept: "boolean" } };
+/** `/api/sessions/delete` `{ handle }` (a session « Sans dossier »): what went; `kept` when the private folder stayed, the session file alone gone. */
+export const DELETED: Shape = { object: { files: "number", bytes: "number", kept: "boolean" } };
 
 /** `/api/new` `{ folder }` | `{ private: true }` | `{ path, confirmed? }` and `/api/open` `{ handle }` (201). */
 export const MADE: Shape = { object: { id: "string", name: "string", permissionCommand: "string", folder: GROUP_ID, session: maybe("string") } };
@@ -174,8 +178,9 @@ export const answers = {
 	changed: { folder: { ...folders.folders[1], folded: false } },
 	nothing: {},
 	proposal: { folder: { ...folders.folders[0], id: "f_DDDDDDDDDDDDDDDDDDDDDD", path: "/home/jo/lab/ai/docs", name: null, label: "docs", pinned: false, order: null } },
-	measured: { files: 3, bytes: 18_432, bounded: false },
-	deleted: { files: 3, bytes: 18_432 },
+	measured: { files: 3, bytes: 18_432, bounded: false, kept: false },
+	measuredKept: { files: 0, bytes: 0, bounded: false, kept: true },
+	deleted: { files: 3, bytes: 18_432, kept: false },
 	made: { id: "t7", name: "Fil 7", permissionCommand: "permissions", folder: "private", session: null },
 	eventsSnapshot: { folder: { id: "private", label: "Sans dossier", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
 } as const;

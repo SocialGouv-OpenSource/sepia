@@ -2672,7 +2672,12 @@ Known and still open:
 - The note of a group the listing's budget passed says « « Actualiser » le relit », and the page has no
   such button any more: the listing is read again on a search, a thread's end, a change of the
   folders, a reconnection and the page's own actions.
-- `/api/sessions/pin` sends no `folders` record: another page sees a pin at its next listing.
+- A private folder kept by a deletion (a thread or another session works in it) stays on disk once no
+  session names it: a fork's whose file pi never wrote, or two sessions of one folder deleted at the
+  same moment, each seeing the other.
+- The old folders' scan at the start and the listing of a group's sessions (`SessionFolder`) still
+  list a folder whole before they keep their bound of entries; the measure and the deletion of a
+  session « Sans dossier » no longer do.
 - The desktop (wave L9-B) holds the same lock as `self launch` and `self gui`: which side yields when
   both run is L9-B's decision.
 

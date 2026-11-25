@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { changeIn, publishedChange } from "../extensions/shared/change.ts";
 import { editable, printable } from "../extensions/shared/visible.ts";
-import { startGui } from "../gui/server.ts";
+import { ROUTES, startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
+import { homeBeside } from "./fixtures/gui-home.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 /** A child that proves this package, writes to its error output at its start, for a prompt and when its input ends, and answers any other command with nothing. */
@@ -26,7 +27,7 @@ describe("the GUI server and the error output of a thread's child", () => {
 	it("writes it to the server's console under the name of the thread, and into no record or answer the page gets", async (t) => {
 		const logged = t.mock.method(console, "error", () => {});
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const page: string[] = [];
 		const api = async (route: string, data: unknown = {}) => {
 			const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -87,7 +88,7 @@ describe("the GUI server and the end of a thread", () => {
 		// At a prompt the child leaves behind a process that holds the output the prompt names, and it ends when its input does, as pi does.
 		const script = ending(`(request, send) => { const kept = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: request.message === 'stdout' ? ['ignore', 'inherit', 'ignore'] : ['ignore', 'ignore', 'inherit'], detached: true }); kept.unref(); send({ type: 'response', id: request.id, success: true, data: kept.pid }); }`, `() => process.exit(0)`);
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const kept: number[] = [];
 		try {
 			const ended = await asked(gui, "new", { path: place });
@@ -105,7 +106,7 @@ describe("the GUI server and the end of a thread", () => {
 		// When its input ends the child asks a question, then notifies; it lets a first SIGTERM pass, as pi does while it shuts down.
 		const script = ending(`() => {}`, `(send) => { process.on('SIGTERM', () => {}); send({ type: 'extension_ui_request', id: 'late-q', method: 'confirm', title: 'Asked while ending', message: 'm' }); send({ type: 'extension_ui_request', id: 'after', method: 'notify', message: 'after the question' }); setTimeout(() => process.exit(0), 1200); }`);
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		try {
 			const { body: { id } } = await asked(gui, "new", { path: place });
 			const controller = new AbortController();
@@ -137,10 +138,9 @@ describe("the pi of a thread", () => {
 		delete process.env.SEPIA_GUI_HOST;
 		// A server that inherits this process's environment finds a throwaway home and agent directory there.
 		const kept = { HOME: process.env.HOME, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR };
-		process.env.HOME = path.join(place, "home");
-		process.env.PI_CODING_AGENT_DIR = path.join(place, "agent");
+		Object.assign(process.env, homeBeside(place));
 		try {
-			for (const env of [{ PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), SEPIA_GUI_HOST: "0" }, undefined]) {
+			for (const env of [{ PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, { PATH: process.env.PATH, ...homeBeside(place), SEPIA_GUI_HOST: "0" }, undefined]) {
 				const gui = await startGui({ cwd: place, env, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 				try {
 					const { body: { id } } = await asked(gui, "new", { path: place });
@@ -159,7 +159,7 @@ describe("the pi of a thread", () => {
 /** An environment whose home and agent directory are a folder of the test's own. */
 function throwaway(): NodeJS.ProcessEnv {
 	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-	return { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" };
+	return { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" };
 }
 
 describe("the page the GUI server serves", () => {
@@ -214,20 +214,109 @@ describe("the page the GUI server serves", () => {
 	});
 });
 
+/** Every word `route` of a source, with what stands around it: the forms a census of the routes knows, and the others. */
+function routeUses(source: string): { compared: string[]; other: string[] } {
+	const compared: string[] = [];
+	const other: string[] = [];
+	for (const match of source.matchAll(/\broute\b/g)) {
+		const at = match.index;
+		const after = source.slice(at, at + 80);
+		const before = source.slice(Math.max(0, at - 40), at);
+		const exact = /^route === "([^"]+)"/.exec(after);
+		if (exact) { compared.push(exact[1]); continue; }
+		if (/^route = request\.url \?\? "";/.test(after) && /const $/.test(before)) continue;
+		if (/^route\.startsWith\("\/api\/"\);/.test(after)) continue;
+		if (/ROUTES\.has\($/.test(before) || /PAGE\.get\($/.test(before)) continue;
+		other.push(`${before.slice(-25)}⟦route⟧${after.slice(5, 40)}`);
+	}
+	return { compared, other };
+}
+/** The methods of the folders the server calls. */
+const foldersCalled = (source: string): string[] => [...new Set([...source.matchAll(/(?<![.\w])folders\.(\w+)\(/g)].map((match) => match[1]))].sort();
+const SERVER_FOLDERS_CALLS = ["acceptProposal", "activity", "addReal", "answerMigration", "change", "check", "deletePrivate", "dropPrivateFolder", "flush", "forget", "isPrivateFolder", "look", "measurePrivate", "pinSession", "pinnedOf", "privateFolder", "privateFolderAgain", "propose", "sessionFolderFor", "sessionsOfPath", "usable", "used", "view"];
+
 describe("the routes of the GUI server", () => {
 	it("are a closed list of exact paths: no route takes a prefix of an address or lists a folder", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
-		const routes = [...source.matchAll(/route === "([^"]+)"/g)].map((match) => match[1]).sort();
-		assert.deepEqual([...new Set(routes)], [
+		assert.deepEqual([...ROUTES].sort(), [
 			"/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
 			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open", "/api/sessions", "/api/sessions/delete",
 			"/api/sessions/measure", "/api/sessions/pin", "/api/threads",
 		]);
-		// A route is matched whole: no prefix, no pattern, no part of the address read.
-		assert.deepEqual([...source.matchAll(/route\.(startsWith|endsWith|includes|match|slice|split|replace)\(([^)]*)\)/g)].map((match) => `${match[1]}(${match[2]})`), ['startsWith("/api/")']);
+		const { compared, other } = routeUses(source);
+		// Every test of `route` is one of the forms read here: a route written another way is no route the census sees.
+		assert.deepEqual(other, []);
+		assert.deepEqual([...new Set(compared)].filter((route) => !ROUTES.has(route)), []);
+		assert.deepEqual([...ROUTES].filter((route) => !compared.includes(route)), []);
+		// What the server asks of the folders lists no folder: a method added is looked at here first.
+		assert.deepEqual(foldersCalled(source), SERVER_FOLDERS_CALLS);
 		assert.doesNotMatch(source, /new URL\(request\.url|searchParams|readdir|opendir|folderEntries/);
 	});
+
+	it("are held by a census that sees a route written the other way round, tested in a list, or a method of the folders added", () => {
+		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
+		const branch = 'if (route === "/api/folders/check") {';
+		for (const planted of ['if ("/api/folders/complete" === route) { json(response, 200, {}); return; }\n', 'if (["/api/folders/ls"].includes(route)) { json(response, 200, {}); return; }\n']) {
+			assert.notDeepEqual(routeUses(source.replace(branch, `${planted}${branch}`)).other, [], planted);
+		}
+		assert.notDeepEqual(foldersCalled(source.replace(branch, `json(response, 200, folders.complete(data.prefix));\n${branch}`)), SERVER_FOLDERS_CALLS);
+	});
+
+	it("answer 404 to an address that is none of them, before its body is read", async () => {
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-routes-"));
+		const project = path.join(place, "project");
+		mkdirSync(project);
+		const gui = await startGui({ cwd: project, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => { throw new Error("no thread is made"); } });
+		try {
+			for (const route of ["/api/folders/complete", "/api/folders/", "/api/sessions/pin/x", "/api/folders?x=1"]) {
+				const answer = await fetch(`${gui.origin}${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "text/plain" }, body: "not json" });
+				assert.deepEqual([answer.status, await answer.json()], [404, { error: "Adresse introuvable." }], route);
+			}
+		} finally { await gui.close(); }
+	});
 });
+
+/**
+ * The options a call of `startGui` is given, as the top-level keys of its object, a spread written
+ * `...name`; or the name the call is given instead of an object. Strings, templates and comments are
+ * passed over; undefined for a call that cannot be read.
+ */
+function startGuiOptions(text: string, at: number): { keys: string[]; spreads: string[] } | { name: string } | undefined {
+	let index = text.indexOf("(", at) + 1;
+	while (/\s/.test(text[index] ?? "")) index++;
+	if (text[index] !== "{") {
+		const name = /^[\w.]+/.exec(text.slice(index))?.[0];
+		return name === undefined ? undefined : { name };
+	}
+	const keys: string[] = [];
+	const spreads: string[] = [];
+	let depth = 0;
+	let expectKey = true;
+	for (; index < text.length; index++) {
+		const char = text[index];
+		if (char === '"' || char === "'" || char === "`") {
+			for (index++; index < text.length && text[index] !== char; index++) if (text[index] === "\\") index++;
+			expectKey = false;
+			continue;
+		}
+		if (char === "/" && text[index + 1] === "/") { index = text.indexOf("\n", index); if (index < 0) return undefined; continue; }
+		if (char === "/" && text[index + 1] === "*") { index = text.indexOf("*/", index) + 1; if (index <= 0) return undefined; continue; }
+		if ("({[".includes(char)) { depth++; if (depth === 1) expectKey = true; continue; }
+		if (")}]".includes(char)) { depth--; if (depth === 0) return { keys, spreads }; continue; }
+		if (depth === 1 && char === ",") { expectKey = true; continue; }
+		if (depth === 1 && expectKey && !/\s/.test(char)) {
+			const spread = /^\.\.\.([\w.]+)/.exec(text.slice(index));
+			const key = /^(\w+)\s*(?=[:,}(])/.exec(text.slice(index));
+			if (spread) { spreads.push(spread[1]); index += spread[0].length - 1; }
+			else if (key) { keys.push(key[1]); index += key[0].length - 1; }
+			expectKey = false;
+		}
+	}
+	return undefined;
+}
+
+/** Whether a call of `startGui` gives the server an environment of the test's own: an `env` key of its options, or the options of the fixture that hold one (`serving`). */
+const ownEnvironment = (options: ReturnType<typeof startGuiOptions>): boolean => options !== undefined && ("name" in options ? /(^|\.)serving$/.test(options.name) : options.keys.includes("env") || options.spreads.some((spread) => /(^|\.)serving$/.test(spread)));
 
 describe("the tests that start a GUI server", () => {
 	it("each give it an environment of their own, whose home and agent directory are throwaway", () => {
@@ -235,11 +324,24 @@ describe("the tests that start a GUI server", () => {
 		const bare: string[] = [];
 		for (const name of files) {
 			const text = readFileSync(path.join(REPO_ROOT, "test", name), "utf8");
-			for (const match of text.matchAll(/startGui\(([^;]*)/g)) {
-				// The call's own words: an options object that names `env`, or the options of a fixture that hold one (`serving`).
-				if (!/\benv\b|serving/.test(match[1])) bare.push(`${name}: ${match[0].slice(0, 100)}`);
+			for (const match of text.matchAll(/\bstartGui\(/g)) {
+				if (!ownEnvironment(startGuiOptions(text, match.index))) bare.push(`${name}: ${text.slice(match.index, match.index + 100)}`);
 			}
 		}
 		assert.deepEqual(bare, []);
+	});
+
+	it("are read by the options object the call is given, never by a word of it", () => {
+		const call = "start" + "Gui(";
+		const read = (text: string) => ownEnvironment(startGuiOptions(text, 0));
+		assert.equal(read(`${call}{ cwd: dir, launch: () => { throw new Error("no env needed"); } });`), false);
+		assert.equal(read(`${call}{ cwd: dir, launch: () => { const environment = 1; return x; } }); // env`), false);
+		assert.equal(read(`${call}options);`), false);
+		assert.equal(read(`${call}{ cwd, launch: () => ({ env: {} }) });`), false);
+		assert.equal(read(`${call}{ cwd: "{env:", launch });`), false);
+		assert.equal(read(`${call}{ cwd, env, launch });`), true);
+		assert.equal(read(`${call}{ cwd, env: { HOME: x }, launch });`), true);
+		assert.equal(read(`${call}{ ...f.serving, secondServer: true });`), true);
+		assert.equal(read(`${call}f.serving);`), true);
 	});
 });

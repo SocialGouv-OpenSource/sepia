@@ -14,6 +14,7 @@ import { MAX_FOLDER_NAME, MAX_FOLDERS, MAX_PATH } from "../gui/folders.ts";
 import { MAX_PAGES, startGui } from "../gui/server.ts";
 import { ATTENTION_RECORD, check } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
+import { homeBeside } from "./fixtures/gui-home.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 /**
@@ -56,7 +57,7 @@ createInterface({ input: process.stdin }).on('line', (line) => { const request =
 async function gui(first: typeof child = child) {
 	const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-attention-"));
 	let started = 0;
-	return withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => (++started === 1 ? first() : child()) }));
+	return withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, ...homeBeside(where), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => (++started === 1 ? first() : child()) }));
 }
 /** The requests of a page, on a server started. */
 function withApi(where: string, started: Awaited<ReturnType<typeof startGui>>) {
@@ -374,6 +375,25 @@ describe("the attention stream across folders", () => {
 		} finally { await g.close(); }
 	});
 
+	it("sends the folders for a proposal made anew alone: a folder proposed again, the starting folder or a refused one sends nothing", async () => {
+		const g = await gui(talker);
+		try {
+			const page = await attention(g);
+			await page.until((record) => record.type === "snapshot", 0, true);
+			const proposed = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-proposed-"));
+			assert.ok(await g.propose(proposed));
+			await page.until((record) => record.type === "folders", 0, true);
+			for (let index = 0; index < 3; index++) assert.ok(await g.propose(proposed));
+			assert.equal(await g.propose(g.where), undefined);
+			await assert.rejects(g.propose("/etc"));
+			// A proposal made anew after them: every record sent before it has come by then.
+			const other = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-proposed-"));
+			await g.propose(other);
+			await page.until((record) => record.type === "folders" && (record.folders as { proposals: unknown[] }).proposals.length === 2, 0, true);
+			assert.equal(page.all.filter((record) => record.type === "folders").length, 2);
+		} finally { await g.close(); }
+	});
+
 	it("sends a bounded stream over 100 messages: one entry a change, a folder's activity once a second at most, never the folders", async () => {
 		const g = await gui(talker);
 		try {
@@ -433,14 +453,14 @@ describe("the attention stream across folders", () => {
 
 	it("sends a snapshot of MAX_FOLDERS folders of MAX_PATH bytes each under the cut of a page", async () => {
 		const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-attention-"));
-		const agent = path.join(where, "agent");
+		const { HOME, PI_CODING_AGENT_DIR: agent } = homeBeside(where);
 		mkdirSync(path.join(agent, "sepia"), { recursive: true });
 		const folders = Array.from({ length: MAX_FOLDERS }, (_, index) => {
 			const head = `/${String(index).padStart(3, "0")}/`;
 			return { id: `f_${String(index).padStart(22, "0")}`, path: head + "p".repeat(MAX_PATH - head.length), name: "n".repeat(MAX_FOLDER_NAME), pinned: false, order: null, folded: false, added: 1, lastActivity: null, lastUsed: null };
 		});
 		writeFileSync(path.join(agent, "sepia", "gui-folders.json"), JSON.stringify({ version: 1, folders, private: { pinned: false, order: null, folded: false, lastActivity: null, lastUsed: null }, pinnedSessions: [], migrated: true }));
-		const g = withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: agent, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: child }));
+		const g = withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME, PI_CODING_AGENT_DIR: agent, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: child }));
 		try {
 			const answer = await g.post("attention");
 			const reader = answer.body!.getReader();

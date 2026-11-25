@@ -74,6 +74,16 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/extensions/shared/change.ts", { file: new URL("../extensions/shared/change.ts", import.meta.url), type: SCRIPT, strip: true }],
 ]);
 
+/**
+ * The routes of the API, each matched whole: an address that is none of them is answered 404 before
+ * its body is read, whatever a branch below may test. `test/gui-server.test.ts` holds every test of
+ * the address to this list.
+ */
+export const ROUTES: ReadonlySet<string> = new Set([
+	"/api/key", "/api/threads", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
+	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
+]);
+
 /** The checkout's launcher is absolute, and Node is the current runtime, never a PATH name. */
 export const checkoutLaunch: Launch = (args) => ({ program: process.execPath, args: [resolve(PACKAGE_ROOT, "bin/pi"), "-e", PACKAGE_ROOT, ...args] });
 
@@ -384,6 +394,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const forking = new Set<Thread>();
 	/** The threads whose folder is being chosen, which count as threads already. */
 	let choosing = 0;
+	/** Whether a thread, accepted or not, whose child has not ended works in a private folder, holding another session file than `file`. */
+	const workedIn = (cwd: string, file: string): boolean => [...pending, ...threads.values()].some((thread) => !thread.child?.exited && thread.folder.private && thread.folder.path === cwd && fileOf(thread) !== file);
 	/** The session file a thread holds: the one it was made for, then the one its child says, none once its child ended. */
 	const fileOf = (thread: Thread): string | undefined => (thread.child === undefined ? thread.file : thread.child.exited ? undefined : thread.child.file);
 	/** The live thread that holds a session file, accepted or not, of every folder: a file is open in one live thread at a time. */
@@ -501,6 +513,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (!("text" in read)) throw new GuiError(500, "Page indisponible.");
 				response.writeHead(200, { "Content-Type": asset.type }); response.end(asset.strip ? stripTypeScriptTypes(read.text) : read.text); return;
 			}
+			if (!ROUTES.has(route)) throw new GuiError(404, "Adresse introuvable.");
 			// POST makes browsers send Origin even for the event stream. EventSource cannot
 			// carry our header; fetch reads these newline-delimited JSON records instead.
 			if (request.method !== "POST") throw new GuiError(405, "Utilisez POST.");
@@ -587,7 +600,11 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/sessions/pin") {
 				exactly(data, "handle", "pinned");
 				const { sessions, name } = handled(data.handle);
-				json(response, 200, folders.pinSession(sessions.group, name.toString("utf8"), data.pinned)); return;
+				const before = folders.pinnedOf(sessions.group).length;
+				json(response, 200, folders.pinSession(sessions.group, name.toString("utf8"), data.pinned));
+				// The other pages read their listing again on a change of the folders, and see the pin there.
+				if (folders.pinnedOf(sessions.group).length !== before) foldersChanged();
+				return;
 			}
 			if (route === "/api/sessions/measure" || route === "/api/sessions/delete") {
 				exactly(data, "handle");
@@ -595,15 +612,23 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// sessions, its header naming a private folder by its shape (`measurePrivate`, `deletePrivate`).
 				const { sessions, name } = handled(data.handle);
 				const file = join(sessions.folder, name.toString("utf8"));
-				if (route === "/api/sessions/measure") { json(response, 200, folders.measurePrivate(sessions.located(name).opened.cwd, file)); return; }
+				// The private folder goes with the last session that names it, and never while a thread works in it.
+				if (route === "/api/sessions/measure") {
+					const cwd = sessions.located(name).opened.cwd;
+					json(response, 200, await folders.measurePrivate(cwd, file, { inUse: () => workedIn(cwd, file) })); return;
+				}
 				if (holder(file) !== undefined || forking.size > 0) throw new GuiError(409, DELETE_WHILE_OPEN);
 				// The deletion holds the session for the other servers of the user's, and for this one (a
 				// thread that opens it meanwhile is refused its hold), to its end.
 				const lock = await holdSession(file);
 				if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
 				try {
-					const removed = folders.deletePrivate(sessions.located(name).opened.cwd, file);
+					// The header is read under the hold: the folder taken is the one it names then.
+					const cwd = sessions.located(name).opened.cwd;
+					const removed = await folders.deletePrivate(cwd, file, { inUse: () => workedIn(cwd, file), ending: () => ending });
 					handles.forgetFile(sessions.folder, name);
+					// The other pages read their listing again, and see what a failed write of the pin said.
+					foldersChanged();
 					json(response, 200, removed); return;
 				} finally { lock.release(); }
 			}
@@ -727,7 +752,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					if (ending) throw new GuiError(503, STOPPING);
 					// A typed path becomes a group once its first thread is accepted, once whatever adds it at the same time.
 					if (adding !== undefined) {
-						const added = await folders.add(adding.path, { confirmed: adding.confirmed });
+						// By the real path that was checked and that the child works in, never resolved again.
+					const added = await folders.addReal(adding.path, { confirmed: adding.confirmed });
 						folder.key = added.id;
 						folder.sessions = sessionsOf(folder.sessions.folder, added.id, folder.sessions.accepts);
 						foldersChanged();
@@ -818,8 +844,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		folders,
 		/** A folder a program of the user's account proposes (the launcher's line): kept until the page's click, and sent to the pages. */
 		async propose(typed: string) {
+			const before = new Set(folders.view().proposals.map((proposal) => proposal.id));
 			const proposal = await folders.propose(typed);
-			foldersChanged();
+			// A proposal made anew changes what the pages draw; a folder proposed again, added or the starting folder, nothing.
+			if (proposal !== undefined && !before.has(proposal.id)) foldersChanged();
 			return proposal;
 		},
 		close(): Promise<void> {

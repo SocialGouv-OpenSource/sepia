@@ -2234,11 +2234,13 @@ serveur ne liste jamais le contenu d'un dossier. Sont refusés, avec la raison :
 - « Ce chemin n’existe pas. », « Ce chemin n’est pas un dossier. », « Ce dossier ne vous est pas
   lisible. » ;
 - « Ce dossier est un dossier interne de sepia : il ne peut pas servir de dossier de session. » : le
-  dossier d'agent, et sous le dossier de données de sepia `store` et `gui-private`, ou ce qu'ils
-  contiennent ;
+  dossier d'agent et le dossier de données de sepia (`${XDG_DATA_HOME:-~/.local/share}/sepia`, qui
+  tient ses magasins, les dossiers privés et, pour le binaire, le dossier d'agent), ce qu'ils
+  contiennent, et tout dossier qui contient l'un d'eux (`~/.local`, `~/.local/share`, `~/.pi`…), ton
+  dossier personnel excepté, qui est demandé ;
 - « Ce dossier est trop large pour une session : choisissez le dossier d’un projet. » : `/`, `/bin`,
   `/boot`, `/dev`, `/etc`, `/lib…`, `/proc`, `/run`, `/sbin`, `/sys`, `/usr`, `/usr/bin`, `/usr/sbin`,
-  `/usr/lib…` et `/var`.
+  `/usr/lib…`, `/var`, et tout dossier qui contient ton dossier personnel (`/home`…).
 
 Ton dossier personnel ne sert qu'une fois confirmé : la page pose la question qui montre son chemin
 entier, « Ouvrir une session dans tout votre dossier personnel (/home/…) ? », avec « Oui, commencer
@@ -2246,7 +2248,9 @@ ici » et « Non ». Elle ne la pose que pour un chemin tapé : quand le dossier
 (le dossier de départ, une proposition, un ancien dossier), elle affiche la question du serveur comme
 une erreur ; tape `~` dans le champ pour la confirmer. Un chemin tapé devient un groupe du panneau
 quand le fil de sa première session est accepté, une seule fois même si deux pages l'ajoutent
-ensemble.
+ensemble. Le dossier ajouté est celui qui a été vérifié, par son chemin réel : si un lien a pris sa
+place entre-temps, il n'est pas ajouté (« Ce dossier n’existe plus là, ou son chemin mène maintenant
+ailleurs (un lien) : … »), qu'il vienne d'un chemin tapé, d'une proposition ou d'un ancien dossier.
 
 Une fois le fil créé, le bouton disparaît : une session reste dans le dossier où elle commence, pi la
 reprend toujours là, et repartir d'un message reste dans ce dossier. Il n'y a pas de moyen de déplacer
@@ -2266,7 +2270,8 @@ dépôt. Ses sessions sont enregistrées sous `<dossier d'agent>/sepia/gui-sessi
 travaille comme dans tout dossier, avec les mêmes outils, le même mode et les mêmes règles : c'est
 l'espace de travail de la session (en `acceptEdits`, il y écrit sans demander). Un fil refusé avant
 d'avoir démarré rend son dossier privé, encore vide ; rouvrir une session dont le dossier privé a
-disparu le recrée, vide, sous le même nom ; repartir d'un message reste dans le même dossier privé.
+disparu le recrée, vide, sous le même nom ; repartir d'un message reste dans le même dossier privé :
+la session d'avant et celle qui en repart travaillent alors dans un seul dossier.
 
 « Supprimer… », dans le « … » d'une session enregistrée de « Sans dossier » (jamais d'une session d'un
 dossier ajouté, que l'interface ne supprime pas), demande d'abord au serveur ce que la suppression
@@ -2275,12 +2280,24 @@ emporte, puis : « Supprimer cette session et son dossier privé ? Les fichiers 
 le focus sur « Garder ». Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
 « au moins ». C'est refusé tant qu'un fil tient la session, ou qu'un fil repart d'un message (« Cette
 session est ouverte dans un fil : terminez-le avant de la supprimer. »), et tant qu'une autre
-interface la tient. Le serveur retire d'abord le dossier privé, puis le fichier de la session, et son
-épinglage. Un lien dans le dossier est retiré comme lien, jamais suivi ; un point de montage dans le
-dossier, un dossier remplacé par un lien pendant la suppression, une entrée qui ne peut être ni
-ouverte ni retirée, arrêtent la suppression, qui dit ce qui reste (« La suppression s’est arrêtée
-(…) : … ») : la session reste alors listée, et peut être supprimée de nouveau. Rien hors du dossier
-privé et du fichier de la session n'est atteint.
+interface la tient.
+
+Le dossier privé part avec la dernière session qui y travaille : tant qu'un fil travaille dedans, ou
+qu'une autre session enregistrée le nomme (celle qui repart d'un message travaille dans le dossier de
+celle d'avant), seule la session est supprimée et le dossier reste, avec ce qu'il tient. Une session dont le début ne peut pas être lu compte comme une
+qui le nomme, et plus de 10 000 sessions « Sans dossier » aussi : le dossier reste.
+
+Le serveur retire d'abord le dossier privé, puis le fichier de la session, et son épinglage ; si
+l'épinglage ne peut pas être écrit, la suppression est faite quand même, et le panneau le dit jusqu'à
+la prochaine écriture réussie. Un lien dans le dossier est retiré comme lien, jamais suivi ; un point
+de montage dans le dossier, un dossier remplacé par un lien pendant la suppression, une entrée qui ne
+peut être ni ouverte ni retirée, plus de 64 niveaux de dossiers, plus de 1 000 000 d'entrées, ou
+l'arrêt de l'interface, arrêtent la suppression, qui dit ce qui reste (« La suppression s’est arrêtée
+(…) : … ») : la session reste alors listée, et peut être supprimée de nouveau ; un dossier de plus de
+64 niveaux ne se supprime pas depuis l'interface (il s'arrête au même endroit à chaque fois). Le
+serveur continue de répondre pendant la mesure et la suppression : il lit chaque dossier quelques
+entrées à la fois, jamais en entier. Rien hors du dossier privé et du fichier de la session n'est
+atteint.
 
 ### Dossiers proposés, anciens dossiers
 

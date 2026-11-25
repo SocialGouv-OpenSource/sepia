@@ -249,6 +249,21 @@ export function titled(text: string): string {
 	return `${line.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_TITLE - 1 : MAX_TITLE)}…`;
 }
 
+/**
+ * The folder the header of a session file names, read as `located` reads it: `null` when the file
+ * is gone or holds no header pi would take (no session runs from it), `undefined` when it cannot be
+ * told (held by another program, unreadable, no regular file, a first entry cut by HEAD_BYTES).
+ */
+export function headerFolderOf(file: string): string | null | undefined {
+	const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
+	if ("missing" in head) return null;
+	if (!("bytes" in head)) return undefined;
+	const cut = head.bytes.length >= HEAD_BYTES;
+	const first = wholeLines(head.bytes, false, cut).map(parsed).find((entry) => entry !== undefined);
+	if (first === undefined) return cut ? undefined : null;
+	return headerOf(first)?.cwd ?? null;
+}
+
 /** The lines of a piece of a file that are whole: a line a piece cuts at its start (`cutBefore`) or at its end (`cutAfter`) is no entry. */
 function wholeLines(bytes: Buffer, cutBefore: boolean, cutAfter: boolean): string[] {
 	const lines = bytes.toString("utf8").split("\n");

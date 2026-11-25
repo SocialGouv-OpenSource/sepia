@@ -20,9 +20,11 @@
  * agent's line or tool never writes it: the permission extension denies it (`builtInDeny`).
  *
  * A folder is a path the user typed, or a program proposed, made real and checked (`check`): no
- * folder of sepia's own (the agent directory, the data root's stores and private folders), no
- * folder too wide (`/`, the system's), the home folder only once confirmed. Every look at the disk
- * a page waits on is asynchronous and bounded in time.
+ * folder of sepia's own (the agent directory and the data root, what they hold, and every folder
+ * that holds one of them), no folder too wide (`/`, the system's, a folder that holds the home
+ * folder), the home folder only once confirmed. A folder is added by the real path that was
+ * checked, which is never resolved again: it is added only while it still stands there
+ * (`addReal`). Every look at the disk a page waits on is asynchronous and bounded in time.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { access, constants, lstatSync, mkdirSync, realpath, realpathSync, renameSync, rmdirSync, stat, type Stats, writeFileSync } from "node:fs";
@@ -30,10 +32,10 @@ import { userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
-import { readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
-import { deletePrivateSession, measurePrivate, PRIVATE_ID, SESSION_NAME } from "./private-removal.ts";
+import { folderReader, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
 import { GuiError, object } from "./protocol.ts";
-import { makeSessionFolder } from "./sessions.ts";
+import { headerFolderOf, makeSessionFolder } from "./sessions.ts";
 
 /** The folders the list holds at most. */
 export const MAX_FOLDERS = 256;
@@ -51,6 +53,8 @@ export const MAX_MIGRATION = 256;
 export const MIGRATION_ENTRIES = 1000;
 /** What the scan reads of the head of a session file. */
 const HEADER_BYTES = 32 * 1024;
+/** The entries of the folder of the sessions of « Sans dossier » a deletion looks at for another session of the same private folder: past them, the folder is kept. */
+export const MAX_SHARING_LOOK = 10_000;
 /**
  * The bytes of the file at most: every folder at MAX_PATH bytes twice (JSON doubles a quote or a
  * backslash) with its fixed fields and a name of MAX_FOLDER_NAME characters of four bytes and
@@ -272,7 +276,8 @@ export class Folders {
 	readonly privateSessions: string;
 	private state: State = { folders: [], private: { pinned: false, order: null, folded: false, lastActivity: null, lastUsed: null }, pinnedSessions: [], migrated: false };
 	private writable = true;
-	private notices: string[] = [];
+	/** What the answers say, one text per cause: a later text of a cause replaces the one before. */
+	private readonly notices = new Map<string, string>();
 	private start: { path: string; label: string } | null = null;
 	private proposals: ProposalView[] = [];
 	private migration: Found[] = [];
@@ -292,8 +297,10 @@ export class Folders {
 		const data = realBeside(this.dataRoot);
 		this.guiPrivate = join(data, "gui-private");
 		this.privateSessions = join(agent, "sepia", "gui-sessions", PRIVATE);
-		// sepia's own folders, as written and as the kernel reaches them: no session works there.
-		this.refusedRoots = [...new Set([agent, realBeside(agent), join(this.dataRoot, "store"), join(data, "store"), join(this.dataRoot, "gui-private"), this.guiPrivate])];
+		// sepia's own folders, as written and as the kernel reaches them: no session works there, nor in
+		// a folder that holds one. The data root holds the stores, the private folders, the binary's agent
+		// directory and the launcher's files.
+		this.refusedRoots = [...new Set([agent, realBeside(agent), this.dataRoot, data])];
 		this.now = now;
 		this.log = log;
 	}
@@ -317,13 +324,21 @@ export class Folders {
 		return folders;
 	}
 
-	/** Whether a real path is one of sepia's own folders or below one. */
-	private internal(path: string): boolean {
-		return this.refusedRoots.some((root) => under(path, root));
+	/**
+	 * Why a real path may not serve a session, or undefined: one of sepia's own folders, below one,
+	 * or a folder that holds one (`internal`), but the home folder, which holds them and is asked
+	 * about; `/`, a folder of the system, or a folder that holds the home folder (`tooWide`).
+	 */
+	private refusal(path: string): string | undefined {
+		if (this.refusedRoots.some((root) => under(path, root))) return ERRORS.internal;
+		if (tooWide(path) || (path !== this.home && under(this.home, path))) return ERRORS.tooWide;
+		if (path !== this.home && this.refusedRoots.some((root) => under(root, path))) return ERRORS.internal;
+		return undefined;
 	}
 
-	private say(text: string): void {
-		this.notices.push(text);
+	/** Says a text on the console and in the answers, under its cause: a cause says one text at a time. */
+	private say(text: string, cause: string = text): void {
+		this.notices.set(cause, text);
 		this.log(text);
 	}
 
@@ -343,7 +358,7 @@ export class Folders {
 			this.setAside("ce n’est pas du JSON");
 			return;
 		}
-		const parsed = parsedState(value, (path) => this.internal(path) || tooWide(path));
+		const parsed = parsedState(value, (path) => this.refusal(path) !== undefined);
 		if (parsed === undefined) {
 			this.setAside("ce n’est pas un fichier de dossiers de cette version");
 			return;
@@ -412,7 +427,7 @@ export class Folders {
 			if (!object(header) || header.type !== "session" || !pathShape(header.cwd)) continue;
 			const cwd = header.cwd;
 			if (createHash("sha256").update(cwd).digest("hex").slice(0, 32) !== entry.text) continue;
-			if (this.internal(cwd) || tooWide(cwd) || this.byPath(cwd) !== undefined || this.migration.some((found) => found.path === cwd)) continue;
+			if (this.refusal(cwd) !== undefined || this.byPath(cwd) !== undefined || this.migration.some((found) => found.path === cwd)) continue;
 			if ((await stillThere(cwd)) !== true) continue;
 			this.migration.push({ id: newId("m_"), path: cwd, label: labelOf(cwd), sessions, modified: newest.modified });
 		}
@@ -446,7 +461,7 @@ export class Folders {
 			start: this.start !== null && this.byPath(this.start.path) === undefined ? { ...this.start } : null,
 			proposals: this.proposals.map((proposal) => ({ ...proposal })),
 			migration: migration.length > 0 || (this.migrationMore > 0 && !this.state.migrated) ? { folders: migration.map(({ id, path, label, sessions }) => ({ id, path, label, sessions })), more: this.migrationMore } : null,
-			notice: this.notices.length > 0 ? this.notices.join(" ") : null,
+			notice: this.notices.size > 0 ? [...this.notices.values()].join(" ") : null,
 		};
 	}
 
@@ -499,24 +514,34 @@ export class Folders {
 		} catch {
 			throw new GuiError(403, ERRORS.unreadable);
 		}
-		if (this.internal(real)) throw new GuiError(422, ERRORS.internal);
-		if (tooWide(real)) throw new GuiError(422, ERRORS.tooWide);
+		const refused = this.refusal(real);
+		if (refused !== undefined) throw new GuiError(422, refused);
 		const known = this.byPath(real);
 		return { path: real, label: labelOf(real, known?.name ?? null), known: known?.id ?? null, confirm: real === this.home ? homeQuestion(this.home) : null };
 	}
 
-	/**
-	 * Adds a folder by a typed path, checked again: once, by its real path, whatever adds it at the
-	 * same time; the home folder only `confirmed` (else 428 with the question). Written at once.
-	 */
+	/** Adds a folder by a typed path: checked (`check`), then added by the real path the check gave (`addReal`). */
 	async add(typed: unknown, { confirmed = false }: { confirmed?: boolean } = {}): Promise<FolderView> {
-		const checked = await this.check(typed);
-		if (checked.confirm !== null && confirmed !== true) throw new GuiError(428, checked.confirm);
-		// Checked again after the wait: another add of the same folder may have come in between.
-		const known = this.byPath(checked.path);
+		return this.addReal((await this.check(typed)).path, { confirmed });
+	}
+
+	/**
+	 * Adds a folder by the real path a check gave (a typed path's, a proposal's, an old folder's),
+	 * never resolved again: refused as `check` refuses it, 409 when it no longer stands at that
+	 * path (gone, or a link put there since: it would lead elsewhere); once, whatever adds it at
+	 * the same time; the home folder only `confirmed` (else 428 with the question). Written at once.
+	 */
+	async addReal(path: string, { confirmed = false }: { confirmed?: boolean } = {}): Promise<FolderView> {
+		if (!pathShape(path)) throw new GuiError(400, ERRORS.invalid);
+		const refused = this.refusal(path);
+		if (refused !== undefined) throw new GuiError(422, refused);
+		if (path === this.home && confirmed !== true) throw new GuiError(428, homeQuestion(this.home));
+		if ((await stillThere(path)) !== true) throw new GuiError(409, ERRORS.gone);
+		// Looked at again after the wait: another add of the same folder may have come in between.
+		const known = this.byPath(path);
 		if (known !== undefined) return this.folderView(known);
 		if (this.state.folders.length >= MAX_FOLDERS) throw new GuiError(409, ERRORS.tooManyFolders);
-		const folder: Folder = { id: newId("f_"), path: checked.path, name: null, pinned: false, order: null, folded: false, added: this.now(), lastActivity: null, lastUsed: null };
+		const folder: Folder = { id: newId("f_"), path, name: null, pinned: false, order: null, folded: false, added: this.now(), lastActivity: null, lastUsed: null };
 		this.commit(() => { this.state.folders.push(folder); });
 		this.exists.set(folder.id, true);
 		this.proposals = this.proposals.filter((proposal) => proposal.path !== folder.path);
@@ -528,6 +553,8 @@ export class Folders {
 		const folder = this.byId(id);
 		if (folder === undefined) throw new GuiError(404, ERRORS.unknownFolder);
 		const there = (await stillThere(folder.path)) ?? null;
+		// The folder may have left the list during the look: nothing of it serves a session then.
+		if (this.byId(id) !== folder) throw new GuiError(404, ERRORS.unknownFolder);
 		this.exists.set(folder.id, there);
 		if (there !== true) throw new GuiError(409, ERRORS.gone);
 		return this.folderView(folder);
@@ -617,7 +644,7 @@ export class Folders {
 			this.proposals = this.proposals.filter((each) => each !== proposal);
 			return { folder: null };
 		}
-		const folder = await this.add(proposal.path, { confirmed: body.confirmed === true });
+		const folder = await this.addReal(proposal.path, { confirmed: body.confirmed === true });
 		this.proposals = this.proposals.filter((each) => each !== proposal);
 		return { folder };
 	}
@@ -652,7 +679,7 @@ export class Folders {
 		const left: string[] = [];
 		for (const found of chosen) {
 			try {
-				await this.add(found.path, { confirmed });
+				await this.addReal(found.path, { confirmed });
 			} catch (error) {
 				if (!(error instanceof GuiError)) throw error;
 				left.push(`${found.path} (${error.message})`);
@@ -663,7 +690,7 @@ export class Folders {
 			this.commit(() => { this.state.migrated = true; });
 			this.migrationMore = 0;
 		}
-		if (left.length > 0) this.say(`Des anciens dossiers n’ont pas été ajoutés : ${left.join(" ; ")}.`);
+		if (left.length > 0) this.say(`Des anciens dossiers n’ont pas été ajoutés : ${left.join(" ; ")}.`, "migration");
 		return this.view();
 	}
 
@@ -768,17 +795,76 @@ export class Folders {
 		return { place: { guiPrivate: this.guiPrivate, id: basename(cwd) }, name: basename(file) };
 	}
 
-	/** What deleting a session « Sans dossier » takes away (`MEASURED`): its private folder's files and bytes, counted within a bound. */
-	measurePrivate(cwd: string, file: string): { files: number; bytes: number; bounded: boolean } {
-		return measurePrivate(this.placeOf(cwd, file).place);
+	/**
+	 * Whether a private folder serves another session than the one named `name`: a file of the
+	 * folder of the sessions of « Sans dossier » whose header names it (a fork works in the folder
+	 * of the session it forked from), or one whose header cannot be read; MAX_SHARING_LOOK entries
+	 * at most, past which it may. Read an entry at a time, the server let run between them.
+	 */
+	private async sharedFolder(cwd: string, name: string): Promise<boolean> {
+		let dir: ReturnType<typeof folderReader>;
+		try {
+			dir = folderReader(this.privateSessions);
+		} catch (error) {
+			return code(error) !== "ENOENT";
+		}
+		try {
+			for (let looked = 1; ; looked++) {
+				const entry = dir.next();
+				if (entry === null) return false;
+				if (looked > MAX_SHARING_LOOK) return true;
+				if (looked % ENTRIES_PER_YIELD === 0) await new Promise((resolve) => setImmediate(resolve));
+				const text = entry.name.toString("utf8");
+				// The listing gives neither a link nor a name that is no session's: no thread opens them.
+				if (text === name || !entry.isFile() || !sessionName(text)) continue;
+				const named = headerFolderOf(join(this.privateSessions, text));
+				if (named === undefined || named === cwd) return true;
+			}
+		} finally {
+			dir.close();
+		}
 	}
 
-	/** Deletes a session « Sans dossier » (`DELETED`): its private folder by descriptors, then its file, and its pin. The caller holds the session (`holdSession`) throughout. */
-	deletePrivate(cwd: string, file: string, between?: (name: Buffer) => void): { files: number; bytes: number } {
+	/**
+	 * Whether deleting a session « Sans dossier » keeps its private folder: while a thread works in
+	 * it (`inUse`, asked again after the look at the other sessions), or another session works in
+	 * it (`sharedFolder`). The folder then goes with the last session that names it.
+	 */
+	private async keepsFolder(cwd: string, name: string, inUse: () => boolean): Promise<boolean> {
+		return inUse() || (await this.sharedFolder(cwd, name)) || inUse();
+	}
+
+	/**
+	 * What deleting a session « Sans dossier » takes away (`MEASURED`): its private folder's files
+	 * and bytes, counted within a bound, or nothing of it when the folder is kept (`kept`).
+	 */
+	async measurePrivate(cwd: string, file: string, { inUse = () => false }: { inUse?: () => boolean } = {}): Promise<{ files: number; bytes: number; bounded: boolean; kept: boolean }> {
 		const { place, name } = this.placeOf(cwd, file);
-		const removed = deletePrivateSession(place, this.privateSessions, name, between);
-		if (this.state.pinnedSessions.some((pin) => pin.folder === PRIVATE && pin.file === name)) this.pinSession(PRIVATE, name, false);
-		return removed;
+		if (await this.keepsFolder(cwd, name, inUse)) return { files: 0, bytes: 0, bounded: false, kept: true };
+		return { ...(await measurePrivate(place)), kept: false };
+	}
+
+	/**
+	 * Deletes a session « Sans dossier » (`DELETED`): its private folder by descriptors, then its
+	 * file, or its file alone when the folder is kept (`keepsFolder`); then its pin, whose write may
+	 * fail once the rest is gone, which is said (`notice`) and not undone. The caller holds the
+	 * session (`holdSession`) throughout.
+	 */
+	async deletePrivate(cwd: string, file: string, { inUse = () => false, ...walk }: { inUse?: () => boolean } & Walk = {}): Promise<{ files: number; bytes: number; kept: boolean }> {
+		const { place, name } = this.placeOf(cwd, file);
+		const kept = await this.keepsFolder(cwd, name, inUse);
+		let removed = { files: 0, bytes: 0 };
+		if (kept) removeSessionFile(this.privateSessions, name);
+		else removed = await deletePrivateSession(place, this.privateSessions, name, walk);
+		if (this.state.pinnedSessions.some((pin) => pin.folder === PRIVATE && pin.file === name)) {
+			this.state.pinnedSessions = this.state.pinnedSessions.filter((pin) => !(pin.folder === PRIVATE && pin.file === name));
+			try {
+				this.write();
+			} catch (error) {
+				this.say(`Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? (error instanceof Error ? error.message : String(error))}) : une session supprimée y reste épinglée jusqu’à la prochaine écriture.`, "write");
+			}
+		}
+		return { ...removed, kept };
 	}
 
 	/** Changes the state and writes it at once; a write that fails leaves the state as it was. */
@@ -801,7 +887,7 @@ export class Folders {
 			try {
 				this.write();
 			} catch (error) {
-				this.say(`Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? String(error)}) : les dernières activités ne sont pas gardées.`);
+				this.say(`Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? String(error)}) : les dernières activités ne sont pas gardées.`, "write");
 			}
 		}, COALESCE_MS);
 		this.timer.unref();
@@ -824,5 +910,7 @@ export class Folders {
 		const draft = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
 		writeFileSync(draft, text, { flag: "wx", mode: 0o600, flush: true });
 		renameSync(draft, this.file);
+		// What a failed write said no longer holds once the file is written.
+		this.notices.delete("write");
 	}
 }

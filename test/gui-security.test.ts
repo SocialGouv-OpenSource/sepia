@@ -7,11 +7,12 @@ import { connect } from "node:net";
 import { describe, it } from "node:test";
 import { allowedRequest, CSP, KEY_HEADER } from "../gui/security.ts";
 import { startGui } from "../gui/server.ts";
+import { homeBeside } from "./fixtures/gui-home.ts";
 
 /** An environment whose home and agent directory are a folder of the test's own. */
 function throwaway(): NodeJS.ProcessEnv {
 	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-security-"));
-	return { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" };
+	return { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" };
 }
 
 const origin = "http://127.0.0.1:43123";

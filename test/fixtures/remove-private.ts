@@ -10,12 +10,12 @@ import { removePrivate } from "../../gui/private-removal.ts";
 
 const [guiPrivate, id, name, point] = process.argv.slice(2);
 try {
-	const removed = removePrivate({ guiPrivate, id }, (entry) => {
+	const removed = await removePrivate({ guiPrivate, id }, { between: (entry) => {
 		if (name !== undefined && entry.toString("utf8") === name) {
 			const mount = spawnSync("mount", ["-t", "tmpfs", "none", point], { encoding: "utf8" });
 			if (mount.status !== 0) throw new Error(`mount failed: ${mount.stderr}`);
 		}
-	});
+	} });
 	console.log(JSON.stringify({ removed }));
 } catch (error) {
 	console.log(JSON.stringify({ stopped: error instanceof Error ? error.message : String(error), status: (error as { status?: number }).status ?? null }));

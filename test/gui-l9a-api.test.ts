@@ -15,6 +15,7 @@ describe("the contract of the GUI across folders", () => {
 			[NOTHING, answers.nothing, "nothing"],
 			[PROPOSAL_ANSWERED, answers.proposal, "proposal"],
 			[MEASURED, answers.measured, "measured"],
+			[MEASURED, answers.measuredKept, "measuredKept"],
 			[DELETED, answers.deleted, "deleted"],
 			[MADE, answers.made, "made"],
 			[EVENTS_SNAPSHOT_GAINS, answers.eventsSnapshot, "eventsSnapshot"],

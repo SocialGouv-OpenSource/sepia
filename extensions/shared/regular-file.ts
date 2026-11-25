@@ -12,7 +12,7 @@
  * (`/proc/sys/fs/lease-break-time`), and what is read then is the file.
  */
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
+import { closeSync, constants, type Dirent, fstatSync, lstatSync, openSync, opendirSync, readFileSync, readSync, type Stats, statSync } from "node:fs";
 
 export type FileText = { text: string } | { missing: true } | { problem: "not a regular file" | "too large" | "unreadable" | "held"; detail: string };
 /** `from`: where in the file the bytes start, for a read of its tail. */
@@ -198,6 +198,18 @@ function reopened(named: number): number | "held" | undefined {
 export function holdFolder(at: string | Buffer): number {
 	if (O_PATH === undefined) throw new Error("a folder is held by a descriptor on Linux alone");
 	return openSync(at, O_PATH | constants.O_NOFOLLOW | constants.O_DIRECTORY);
+}
+
+/**
+ * A folder read an entry at a time, never listed whole (node's `opendir`, which asks the kernel for
+ * a few entries at a time): `next()` gives the next entry, its name as the bytes the file system
+ * holds and its type as the folder gives it, a link never followed; null at the end. `close()` lets
+ * the folder go. Throws as `opendirSync` does when the folder cannot be opened.
+ */
+export function folderReader(folder: string): { next(): Dirent<Buffer> | null; close(): void } {
+	// node's types give no "buffer" encoding for opendir, which takes it.
+	const dir = opendirSync(folder, { encoding: "buffer" as BufferEncoding });
+	return { next: () => dir.readSync() as Dirent<Buffer> | null, close: () => dir.closeSync() };
 }
 
 /** What the regular file at `file` holds as text, when it holds at most `limit` bytes. A link is followed to what it leads to. */
