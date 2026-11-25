@@ -1779,9 +1779,9 @@ en contient un.
 | `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
 | `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
-| `self gui [--port N]` | l'interface locale du dossier courant, sur le port donné ou un port libre (voir « L'interface web ») |
-| `self launch` | le raccourci de bureau : il demande le dossier du projet au bureau, et ouvre l'interface de ce dossier — une seule par dossier (voir « Le paquet Debian ») |
-| `self quit` | l'action « Quitter sepia » : elle termine les serveurs que le raccourci a lancés, et rien d'autre |
+| `self gui [--port N]` | l'interface locale, une seule par utilisateur, sur le port donné ou un port libre ; le dossier où elle démarre est celui que propose une nouvelle session (voir « L'interface web ») |
+| `self launch` | le raccourci de bureau : il demande un dossier au bureau, puis lance l'interface, ou propose ce dossier à celle qui tourne déjà (voir « Le paquet Debian ») |
+| `self quit` | l'action « Quitter sepia » : elle termine l'interface de l'utilisateur, lancée par le raccourci ou dans un terminal, et rien d'autre |
 
 `SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
 démarre hors ligne, comme le reste de sepia.
@@ -1840,25 +1840,36 @@ sélecteur de dossiers) et `xdg-utils` (l'ouverture du navigateur) ; sans sélec
 le dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
 plutôt que de prendre le dossier maison sans demander.
 
-Le raccourci demande le dossier du projet au bureau (zenity, puis kdialog), prérempli avec le
-dernier ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par dossier :
-sous `$XDG_RUNTIME_DIR/sepia/<empreinte du dossier>/`, un verrou (flock) dit qu'un serveur vit, et
-le journal (0600) garde ce que dit le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) :
-ce code est la clé qui répond aux dialogues de l'interface, et un agent du projet peut lire le
-journal. L'adresse courante ne vit que dans la mémoire du raccourci qui veille sur le serveur : un
-deuxième raccourci pour le même dossier le lui demande, et c'est lui qui rouvre l'adresse dans le
-navigateur, sans la dire à personne ; si ce raccourci a été tué, le deuxième le dit, et il faut
-quitter l'interface puis la relancer. `self launch` n'écrit jamais l'adresse entière : lancé par le
-bureau, ce qu'il écrit part dans le journal de la session. Il n'écrit que sa forme, le code coupé,
-et ne transmet rien de ce que dit xdg-open, qui cite l'adresse. Si le navigateur ne peut pas
-l'ouvrir, il le dit par le bureau (une fenêtre de zenity, sinon une notification, sinon sa sortie
-d'erreur), avec le statut de xdg-open : quittez alors sepia et lancez `sepia self gui` dans un
-terminal, dans le dossier du projet, qui y affiche l'adresse. Un autre dossier lance un autre serveur, sur un port libre. Le raccourci reste en
-attente du serveur et lui transmet ce qu'on lui donne (Ctrl+C dans un terminal, la fin de
-session) ; le serveur tient aussi le verrou, qui reste pris même si le raccourci est tué.
-L'action « Quitter sepia » termine les serveurs que le raccourci a lancés pour ton utilisateur
-(SIGTERM, qui ferme les fils puis le serveur), et ne touche à rien que les verrous ne nomment pas
-ainsi : un verrou qui nommerait autre chose est dit, et laissé.
+Le raccourci demande un dossier au bureau (zenity, puis kdialog), prérempli avec le dernier
+ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par utilisateur : sous
+`$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
+`<data root>/run/`), un verrou (flock) dit qu'un serveur vit, et le journal (0600) garde ce que dit
+le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) : ce code est la clé
+qui répond aux dialogues de l'interface, et un agent peut lire le journal. Le premier raccourci
+lance l'interface dans le dossier choisi, qui devient le dossier que propose une nouvelle session.
+L'adresse courante ne vit que dans la mémoire du raccourci qui veille sur le serveur : un deuxième
+raccourci le lui demande, avec le dossier que tu viens de choisir, et c'est lui qui rouvre l'adresse
+dans le navigateur, sans la dire à personne, et qui passe le dossier au serveur ; la page le
+propose alors (« Un programme de votre compte (le raccourci, ou un autre) propose le dossier … »,
+voir « Dossiers proposés ») et ne l'ajoute qu'à ton clic. Le dossier n'est écrit ni dans la réponse
+au deuxième raccourci, ni dans le journal, ni sur ses sorties : le raccourci y dit seulement
+« dossier transmis à l’interface ». Un sélecteur annulé alors qu'une interface tourne rouvre sa page
+sans rien proposer ; sans interface, il ne lance rien (« annulé. »). Si le raccourci qui veille a été
+tué, le deuxième le dit, et il faut quitter l'interface puis la relancer ; si l'interface a été
+lancée dans un terminal (`sepia self gui`), aucun raccourci ne garde son adresse, et le deuxième le
+dit par le bureau : « une interface sepia tourne déjà, lancée dans un terminal : ajoutez <dossier>
+depuis sa page (« Dossier » → tapez le chemin). » `self launch` n'écrit jamais l'adresse entière :
+lancé par le bureau, ce qu'il écrit part dans le journal de la session. Il n'écrit que sa forme, le
+code coupé, et ne transmet rien de ce que dit xdg-open, qui cite l'adresse. Si le navigateur ne peut
+pas l'ouvrir, il le dit par le bureau (une fenêtre de zenity, sinon une notification, sinon sa
+sortie d'erreur), avec le statut de xdg-open : quittez alors sepia et lancez `sepia self gui` dans
+un terminal, qui y affiche l'adresse. Le raccourci reste en attente du serveur et lui transmet ce
+qu'on lui donne (Ctrl+C dans un terminal, la fin de session) ; il passe son verrou au serveur, qui le
+tient tant qu'il vit, même si le raccourci est tué. L'action « Quitter sepia » termine l'interface de
+ton utilisateur, qu'elle ait été lancée par le raccourci ou dans un terminal, et celles qu'une
+version précédente lançait par dossier (SIGTERM, qui ferme les fils puis le serveur) ; elle ne
+touche à rien que les verrous ne nomment pas ainsi : un verrou qui nommerait autre chose est dit, et
+laissé.
 
 Limites connues : l'adresse entière figure dans la ligne de commande de xdg-open, et dans celle
 d'un navigateur qu'il démarre ; un autre utilisateur de la machine peut la lire dans `/proc` là où
@@ -1867,9 +1878,9 @@ lit le pid du verrou puis le signale par son numéro : un pid repris par un autr
 les deux serait signalé sans avoir été regardé.
 
 Où vivent les fichiers : le store et le dossier d'agent du binaire sous `<data root>` ; le
-verrou, le journal et la prise de réouverture (`reopen`) de chaque interface sous
-`$XDG_RUNTIME_DIR/sepia/<empreinte du dossier>/` — un dossier que `$XDG_RUNTIME_DIR` nettoie à la
-fin de session. Un dossier ou un journal accessible au-delà de son propriétaire est refusé : rien
+verrou, le journal et la prise de réouverture (`reopen`) de l'interface sous
+`$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` — un dossier que `$XDG_RUNTIME_DIR`
+nettoie à la fin de session. Un dossier ou un journal accessible au-delà de son propriétaire est refusé : rien
 n'est lancé, et la raison dit le `chmod` qui le rend privé.
 
 Un agent ne peut lancer ni le raccourci ni l'action : `bash(sepia self:*)` est refusée dans tous
@@ -1891,8 +1902,9 @@ proposées et les appels d'outils s'affichent dans l'ordre du texte ; un enregis
 pour un fil est sauté (le fil continue), et une commande sans réponse au bout de 60 s échoue sans
 arrêter le fil. Le serveur n'écoute que sur
 `127.0.0.1`. Chaque fil a son propre processus pi, qui démarre hors ligne et sans MCP, dans le
-mode que donne ton `defaultMode`, comme une session du terminal ; sa session est enregistrée sur
-disque, dans un dossier du serveur (voir « Sessions enregistrées » plus bas).
+mode que donne ton `defaultMode`, comme une session du terminal, dans le dossier de sa session
+(voir « Une interface pour tous les dossiers » plus bas) ; sa session est enregistrée sur disque,
+dans un dossier du serveur (voir « Sessions enregistrées »).
 Le bouton « Mode », sous la zone de saisie, ouvre la question du mode : la page ne change jamais le
 mode autrement.
 La page affiche le texte de la réponse pendant sa rédaction et retrouve cet aperçu à la
@@ -1919,8 +1931,10 @@ copie est refusée, avec sa raison, quand le texte contient un caractère que la
 (autre qu'une tabulation ou un saut de ligne), puisque ce qui serait collé ne serait pas ce qui
 est lu.
 
-La page tient en trois colonnes. À gauche, les fils ouverts et les sessions enregistrées, le thème et
-les notifications ; au centre, le fil ; à droite, « l'atelier » : ce qui tourne en arrière-plan (les
+La page tient en trois colonnes. À gauche, le panneau des sessions de tous les dossiers (voir « Le
+panneau des sessions » plus bas), le thème et les notifications ; au centre, le fil, sous une barre
+dont le titre dit le dossier et la session (« sepia › Titre ») et une ligne où elle travaille
+(« Travaille dans ~/… », ou « un dossier privé ») ; à droite, « l'atelier » : ce qui tourne en arrière-plan (les
 agents lancés en arrière-plan, avec ce qu'ils font en dernier, et « Commandes qui tournent », dont
 une commande silencieuse depuis longtemps, `tail -f` par exemple, qui dit depuis quand et ce qu'elle
 a écrit en dernier), les tâches de l'agent, les modifications de la session et le contexte (sa
@@ -1929,10 +1943,11 @@ haut du fil, une barre dit où en est l'exécution (« En cours · 14 min · 2 c
 « Question » mène à la question qui attend, « Erreur suivante » et « Attente suivante » à l'appel
 suivant qui a échoué ou qui attend, « Détails » ouvre ou referme d'un coup tout ce qui est replié,
 « Atelier » (ou « Replier », en tête de l'atelier) réduit la colonne de droite à une bande
-d'icônes ou la rouvre, « Terminer » arrête le fil. Sous 1200 px de large,
-la colonne de gauche devient une bande d'icônes, que « Fils » ouvre en entier ; sous 720 px, une seule
-colonne reste : les fils et l'atelier s'ouvrent en feuille, et ce que compte l'atelier se lit dans
-une rangée de pastilles sous la barre.
+d'icônes ou la rouvre, « Terminer » arrête le fil. Le panneau fait 304 px de large ; de 720 à 1199 px, il devient une
+bande de 64 px : « Nouvelle session », la recherche, un signe par session « À traiter » (avec
+l'initiale de son dossier), et « Tout », qui ouvre le panneau entier en feuille de 320 px ; sous
+720 px, une seule colonne reste : « Sessions » ouvre en feuille, sur toute la largeur, le panneau
+puis l'atelier, et ce que compte l'atelier se lit dans une rangée de pastilles sous la barre.
 
 Chaque appel d'outil est une ligne repliée : une icône, son genre en français (« Commande »,
 « Lecture », « Écriture », « Modification », « Recherche », « Page web », « Agents », « Script »…),
@@ -2072,24 +2087,26 @@ base64 pour un message) avant de la transmettre à pi, et ne garde ni ne renvoie
 données d'aucune image : dans la conversation, une image est dite par sa taille (« Image de N Kio,
 non affichée »).
 
-La liste des fils dit, en mots à côté de chaque nom, ce que chacun attend de toi : « question en
-attente », « en cours », « fini, non vu » (une exécution s'est achevée alors qu'aucune page
-n'affichait ce fil ; ouvrir le fil efface la marque, même après une page rechargée, puisque c'est le
-serveur qui la garde), ou « arrêté », avec le code ou le signal de son processus. La couleur n'est
-qu'un second signe. Ces états viennent de ce que le serveur sait du fil (une question en attente,
-une exécution en cours, la fin de son processus), jamais du texte du modèle ; la page les suit pour
-tous les fils sur une seule connexion au serveur, quel que soit leur nombre, et huit pages au plus
-peuvent les suivre à la fois.
+Le panneau dit, en mots à côté du nom de chaque session vivante (celle qu'un fil tient), ce
+qu'elle attend de toi : « question en attente », « en cours », « fini, non vu » (une exécution s'est
+achevée alors qu'aucune page n'affichait ce fil ; ouvrir le fil efface la marque, même après une page
+rechargée, puisque c'est le serveur qui la garde), « arrêté », avec le code ou le signal de son
+processus, ou « ouvert » pour un fil au repos. La couleur n'est qu'un second signe. Ces états viennent
+de ce que le serveur sait du fil (une question en attente, une exécution en cours, la fin de son
+processus), jamais du texte du modèle ; la page les suit pour tous les fils de tous les dossiers sur
+une seule connexion au serveur, quel que soit leur nombre, et huit pages au plus peuvent les suivre
+à la fois.
 « Activer les notifications » demande au navigateur s'il laisse la page notifier : seulement quand tu
 cliques, jamais à l'ouverture de la page, et le bouton dit ensuite sa réponse. Une fois permis, le
 navigateur affiche une notification quand un fil que la page n'affiche pas (un autre fil est
 sélectionné, ou l'onglet est caché) pose une question, termine une exécution ou voit son processus
-s'arrêter pendant l'une d'elles : son titre est « sepia · Fil N », son texte une phrase fixe
-(« Une question attend votre réponse. », « L’exécution est terminée. », « Le processus du fil s’est
-arrêté. ») ; elle ne reprend rien de ce qu'écrit le modèle, et rien n'est notifié pour le fil affiché
-dans un onglet visible. Un onglet caché qui affiche un fil compte comme l'affichant : sa fin
-d'exécution n'y laisse pas la marque « fini, non vu », mais la notification la signale. Le titre de
-l'onglet ne change pas.
+s'arrêter pendant l'une d'elles : son titre est « sepia · Fil N · » suivi du nom du dossier, ou de
+« un dossier » quand ce nom dépasse 80 caractères ou contient un caractère qui ne s'affiche pas tel
+quel, son texte une phrase fixe (« Une question attend votre réponse. », « L’exécution est
+terminée. », « Le processus du fil s’est arrêté. ») ; elle ne reprend rien de ce qu'écrit le modèle,
+et rien n'est notifié pour le fil affiché dans un onglet visible. Un onglet caché qui affiche un fil
+compte comme l'affichant : sa fin d'exécution n'y laisse pas la marque « fini, non vu », mais la
+notification la signale. Le titre de l'onglet ne change pas.
 
 Sous « Activer les notifications », trois boutons choisissent le thème : « Système » suit le réglage
 clair ou sombre du système (c'est le choix par défaut), « Clair » et « Sombre » s'y tiennent quel
@@ -2107,48 +2124,276 @@ contraste d'au moins 4,5:1 sur chacun de ses fonds, bouton survolé ou pressé e
 et pour le bord d'un champ de saisie 3:1 (le niveau AA des règles d'accessibilité WCAG). La réponse
 en cours d'écriture se distingue par une bordure en pointillés, sans être pâlie.
 
+### Une interface pour tous les dossiers
+
+Une seule interface sert tous tes dossiers : chaque fil travaille dans le dossier de sa session,
+avec son propre processus pi, démarré dans ce dossier et qui sait pour quel dossier le serveur l'a
+lancé. Une interface tourne par dossier d'agent, donc une par utilisateur tant que
+`PI_CODING_AGENT_DIR` ne nomme pas un autre dossier : le serveur tient, tant qu'il vit, un nom que le
+noyau libère à son arrêt, fait d'un secret gardé dans `<dossier d'agent>/sepia/gui-server.id` (0600)
+qu'un autre utilisateur ne peut pas deviner et qu'aucun agent n'écrit. Un deuxième serveur pour le
+même dossier d'agent, par quelque chemin qu'il le nomme, ne démarre pas (statut 1) : « Une interface
+sepia tourne déjà pour ce dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis
+sa page (« Dossier » → tapez <dossier>), ou quittez-la d’abord. » Avec le binaire, un deuxième
+`sepia self gui` est refusé plus tôt encore, avant de toucher au store (voir « Avec le binaire
+autonome »). L'interface tient seize fils au plus, tous dossiers confondus : « Terminez un fil avant
+d’en créer un autre (limite : 16). »
+
+Le dossier où démarre le serveur est celui que propose une nouvelle session ; il ne devient un groupe
+du panneau qu'à sa première session. Un dossier de départ qui ne peut pas servir (`/`, un dossier du
+système, un dossier de sepia) est dit, et la page propose un autre dossier.
+
+### Le panneau des sessions
+
+Le panneau, à gauche, liste ensemble les sessions vivantes, qu'un fil tient (un signe et un mot
+disent leur état, voir plus haut), et les sessions enregistrées (ni signe ni mot, l'heure ou la date de
+leur dernière modification), de tous les dossiers. De haut en bas :
+
+- « À traiter » : ce qui attend ta réponse, dans tous les dossiers — d'abord les questions, puis les
+  fils arrêtés que tu n'as pas vus, puis les exécutions finies non vues ; dans chaque genre, celle qui
+  attend depuis le plus longtemps d'abord ; chaque ligne nomme son dossier. Une ligne s'en va quand sa
+  cause s'en va : la question répondue, le fil affiché, le fil terminé. Ce qui tourne n'y est que
+  compté, avec les noms de ses dossiers (« 2 en cours — sepia, iterion · voir », qui applique le filtre
+  « En cours ») ; un appel d'outil en erreur n'y entre jamais (« Erreur suivante », dans la barre du
+  fil, le trouve).
+- « Épinglées » : les sessions épinglées, qui ne figurent alors que là ; leur groupe le dit (« + 1
+  épinglée plus haut »). 64 sessions au plus s'épinglent (« Trop de sessions épinglées (64 au
+  plus). »).
+- « Dossiers » : un groupe par dossier — les dossiers épinglés d'abord, puis les autres, le plus
+  récemment actif d'abord, et « Sans dossier » toujours en dernier. Un groupe montre ses sessions
+  vivantes, puis ses cinq sessions enregistrées les plus récentes, puis « Afficher N de plus » ; son
+  chemin s'affiche sous son nom quand le nom n'est pas celui du dossier, ou que deux dossiers portent
+  le même. Son « + » ouvre une nouvelle session dans ce dossier ; son « … » propose « Renommer… »,
+  « Épingler » ou « Désépingler », « Replier » ou « Déplier », et « Retirer de la liste ». Un nom fait
+  80 caractères au plus, sans caractère de contrôle ; un nom vide rend celui du dossier. Un groupe
+  replié dit ce qui y compte encore (« 1 question », « 1 arrêtée », « 1 finie, non vue », « 1 en
+  cours »). Un groupe vide dit « Aucune session dans ce dossier. », avec « Nouvelle session ici ».
+  « Retirer de la liste » ne supprime rien : les sessions du dossier restent sur disque, et ajouter le
+  dossier de nouveau les retrouve ; c'est refusé tant qu'une session de ce dossier est ouverte dans un
+  fil (« Une session de ce dossier est ouverte : terminez-la avant de retirer le dossier. »). « Sans
+  dossier » ne se renomme ni ne se retire, mais s'épingle et se replie. Un dossier qui n'est plus à
+  son chemin, ou dont le chemin mène maintenant ailleurs par un lien, le dit, et une nouvelle session y
+  est refusée : retire-le de la liste et ajoute-le de nouveau.
+- Le « … » d'une session propose « Ouvrir », « Épingler » ou « Désépingler », « Renommer… » et, pour une
+  session enregistrée de « Sans dossier », « Supprimer… » (voir « Sans dossier » plus bas).
+
+Le nom, l'épinglage et le repli d'un dossier, et les sessions épinglées, sont gardés par le serveur :
+une autre page, ou la page rechargée, les voit tels quels.
+
+« Chronologique », à côté de « Par dossier », liste toutes les sessions sous le jour de leur dernière
+modification — « Aujourd’hui », « Hier », « Cette semaine », « Plus tôt » —, chacune avec le nom de
+son dossier.
+
+« Filtre » montre quatre pastilles, chacune avec son compte : « Une question attend », « En cours »,
+« Fini, non vu », « Arrêté ». Plusieurs pastilles s'ajoutent les unes aux autres : une session reste
+quand elle est de l'une d'elles. Le filtre ne garde que des sessions vivantes et ne s'applique pas à
+« À traiter » ; une ligne dit ce qu'il cache, « Filtre : En cours · 3 dossiers sans session de ce
+filtre · Effacer ».
+
+Le champ « Rechercher partout… » (Ctrl+K, 200 caractères au plus) cherche, sans tenir compte de la
+casse, dans les titres des sessions de tous les dossiers — 500 fichiers au plus par dossier et 2 000
+en tout, les plus récents d'abord — et dans les noms des dossiers : un dossier dont le nom contient
+la recherche montre ses cinq premières sessions. Les résultats restent groupés par dossier, le
+passage trouvé souligné, et l'en-tête dit ce qui a été cherché : « 4 sessions dans 3 dossiers, sur
+les titres et les noms de dossiers · 2 000 cherchées, 340 non cherchées ». Entrée ouvre le premier
+résultat, ↓ descend dans la liste.
+
+Le titre d'une session est le nom qu'on lui a donné, sinon son premier message, 200 caractères au plus.
+La vue d'ensemble lit au plus cinq sessions par dossier (et ses sessions épinglées), 400 débuts de
+fichiers en tout, 50 000 entrées des dossiers de sessions, et deux secondes : un groupe qu'elle n'a pas
+lu le dit (« Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. »),
+et « Afficher N de plus » lit un dossier seul, jusqu'à 200 sessions. La liste se relit d'elle-même
+(voir « Sessions enregistrées »).
+
+### Une nouvelle session, et son dossier
+
+« Nouvelle session » (Alt+N) ouvre un brouillon dans le dossier de la session affichée, ou dans celui
+dont tu as pressé le « + » ; sans session affichée, dans le dossier où le serveur a démarré tant qu'il
+n'est pas encore un groupe, sinon dans le dernier dossier utilisé, sinon dans « Sans dossier ». La
+ligne « Nouvelle session — brouillon, pas encore envoyée » se met en tête de son groupe, le titre de la
+barre dit « <dossier> › Nouvelle session », et la ligne en dessous « Travaillera dans ~/… » ou
+« Travaillera dans un dossier privé, créé à l’envoi ». Rien n'est créé sur le serveur avant le
+premier envoi : c'est lui qui crée le fil, dans le dossier choisi, puis envoie le message et ses
+images.
+
+Le bouton « Dossier : … », au début de la rangée sous la zone de saisie, ouvre le choix du dossier
+(Ctrl+O, ou Alt+O si le navigateur garde Ctrl+O) : un champ « Filtrer, ou taper un chemin : ~/… »,
+« Récents » (les dossiers ajoutés, le dernier utilisé d'abord, celui qui est choisi coché),
+« Choisir un dossier… », qui donne le focus au champ (une page ne peut pas ouvrir le sélecteur de
+dossiers du système), et « Sans dossier — un dossier privé, créé pour cette session ». Il le rappelle :
+« Une session reste dans le dossier où elle commence : pi la reprend toujours là. » Un texte qui ne
+commence ni par `/` ni par `~` filtre les dossiers connus, par leur nom ou leur chemin, et Entrée
+prend le premier. Un chemin qui commence par `/` ou `~` est vérifié par le serveur à Entrée : un
+chemin absolu, ou `~` et `~/…` pour ton dossier personnel (`~nom` est refusé), de 4 096 octets au plus,
+sans caractère de contrôle, d'un dossier qui existe et que tu peux lire et traverser. Le serveur le
+rend réel (les liens suivis) et garde ce chemin réel ; la page ne reçoit que lui et son nom, et le
+serveur ne liste jamais le contenu d'un dossier. Sont refusés, avec la raison :
+
+- « Chemin invalide : donnez un chemin absolu, qui commence par / ou ~. » ;
+- « Chemin trop long (4 096 octets au plus). » ;
+- « Ce chemin n’existe pas. », « Ce chemin n’est pas un dossier. », « Ce dossier ne vous est pas
+  lisible. » ;
+- « Ce dossier est un dossier interne de sepia : il ne peut pas servir de dossier de session. » : le
+  dossier d'agent, et sous le dossier de données de sepia `store` et `gui-private`, ou ce qu'ils
+  contiennent ;
+- « Ce dossier est trop large pour une session : choisissez le dossier d’un projet. » : `/`, `/bin`,
+  `/boot`, `/dev`, `/etc`, `/lib…`, `/proc`, `/run`, `/sbin`, `/sys`, `/usr`, `/usr/bin`, `/usr/sbin`,
+  `/usr/lib…` et `/var`.
+
+Ton dossier personnel ne sert qu'une fois confirmé : la page pose la question qui montre son chemin
+entier, « Ouvrir une session dans tout votre dossier personnel (/home/…) ? », avec « Oui, commencer
+ici » et « Non ». Elle ne la pose que pour un chemin tapé : quand le dossier personnel arrive autrement
+(le dossier de départ, une proposition, un ancien dossier), elle affiche la question du serveur comme
+une erreur ; tape `~` dans le champ pour la confirmer. Un chemin tapé devient un groupe du panneau
+quand le fil de sa première session est accepté, une seule fois même si deux pages l'ajoutent
+ensemble.
+
+Une fois le fil créé, le bouton disparaît : une session reste dans le dossier où elle commence, pi la
+reprend toujours là, et repartir d'un message reste dans ce dossier. Il n'y a pas de moyen de déplacer
+une session.
+
+Au premier lancement (aucun dossier ajouté, rien de proposé, aucune session), le panneau dit « Pas
+encore de session. », ce qu'est le dossier d'une session, ce que fait « Sans dossier », ce que
+rassemble « À traiter », et les touches ; le bouton « Dossier » est alors marqué d'un bord de
+couleur, pour qu'on le voie avant le premier envoi.
+
+### « Sans dossier »
+
+Une session « Sans dossier » travaille dans un dossier privé que le serveur crée pour elle à son
+premier envoi, sous `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/<identifiant>/` : mode 0700, un
+nom tiré au hasard, jamais donné par la page, que l'interface tourne depuis le binaire ou depuis le
+dépôt. Ses sessions sont enregistrées sous `<dossier d'agent>/sepia/gui-sessions/private/`. L'agent y
+travaille comme dans tout dossier, avec les mêmes outils, le même mode et les mêmes règles : c'est
+l'espace de travail de la session (en `acceptEdits`, il y écrit sans demander). Un fil refusé avant
+d'avoir démarré rend son dossier privé, encore vide ; rouvrir une session dont le dossier privé a
+disparu le recrée, vide, sous le même nom ; repartir d'un message reste dans le même dossier privé.
+
+« Supprimer… », dans le « … » d'une session enregistrée de « Sans dossier » (jamais d'une session d'un
+dossier ajouté, que l'interface ne supprime pas), demande d'abord au serveur ce que la suppression
+emporte, puis : « Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits
+(N fichiers, taille) partent avec. Cette action ne s’annule pas. », avec « Supprimer » et « Garder »,
+le focus sur « Garder ». Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
+« au moins ». C'est refusé tant qu'un fil tient la session, ou qu'un fil repart d'un message (« Cette
+session est ouverte dans un fil : terminez-le avant de la supprimer. »), et tant qu'une autre
+interface la tient. Le serveur retire d'abord le dossier privé, puis le fichier de la session, et son
+épinglage. Un lien dans le dossier est retiré comme lien, jamais suivi ; un point de montage dans le
+dossier, un dossier remplacé par un lien pendant la suppression, une entrée qui ne peut être ni
+ouverte ni retirée, arrêtent la suppression, qui dit ce qui reste (« La suppression s’est arrêtée
+(…) : … ») : la session reste alors listée, et peut être supprimée de nouveau. Rien hors du dossier
+privé et du fichier de la session n'est atteint.
+
+### Dossiers proposés, anciens dossiers
+
+Un deuxième clic sur le raccourci, pendant que l'interface tourne, lui passe le dossier choisi (voir
+« Le paquet Debian ») : la page le propose dans une bande au-dessus du panneau, « Un programme de votre
+compte (le raccourci, ou un autre) propose le dossier ~/… — », avec « Ajouter » et « Ignorer », et ne
+l'ajoute qu'à ton clic. Le clic est nécessaire : le raccourci sait quel utilisateur se connecte à lui,
+pas quel programme, et ne distingue donc pas ton sélecteur de dossiers d'un autre programme de ton
+compte, un agent compris ; un dossier qui entrerait seul dans la liste pourrait venir de lui. Le
+serveur vérifie le dossier proposé comme un chemin tapé, ne propose ni un dossier déjà ajouté ni celui
+où il a démarré, garde huit propositions au plus (la plus ancienne part au-delà), et seulement en
+mémoire : elles ne survivent pas à son arrêt.
+
+Les versions précédentes de l'interface gardaient les sessions de chaque dossier de projet sous
+`<dossier d'agent>/sepia/gui-sessions/<empreinte du dossier>`, où elles restent. Tant que tu n'as pas
+répondu, chaque démarrage les cherche une fois (256 entrées au plus) : un dossier dont la session la
+plus récente nomme un dossier qui existe encore, n'est pas encore ajouté et peut servir est proposé
+dans une carte, « Des sessions d’anciens dossiers ont été retrouvées », chacun avec son nombre de
+sessions et « Ajouter », puis « Tout ajouter » et « Ignorer ». Rien n'est ajouté sans ton clic :
+l'en-tête d'une session est un fichier qu'un agent a pu écrire. La carte revient au démarrage suivant
+jusqu'à « Tout ajouter » ou « Ignorer » ; un dossier ignoré garde ses sessions sur disque, et l'ajouter
+plus tard en tapant son chemin les retrouve.
+
+### Les touches du panneau
+
+Le panneau entend ses touches avant le reste de la page, et une touche qu'il prend ne va pas plus
+loin :
+
+| Touche | Effet |
+|---|---|
+| Alt+N | une nouvelle session (le navigateur garde Ctrl+N pour ses fenêtres) |
+| Ctrl+K | la recherche dans tous les dossiers ; Entrée y ouvre le premier résultat |
+| Alt+Maj+↓, Alt+Maj+↑ | la session suivante ou précédente de « À traiter », en boucle |
+| F2 | renommer le dossier ou la session qui a le focus dans le panneau |
+| Maj+F10, touche Menu | le « … » du dossier ou de la session qui a le focus dans le panneau |
+| Ctrl+O, Alt+O | le choix du dossier d'un brouillon |
+| Échap | ferme le choix du dossier ; hors de la zone de saisie, ferme un menu, un renommage ou une confirmation du panneau ; dans la recherche, l'efface, ou, déjà vide, rend la main à la zone de saisie ; il n'interrompt alors rien |
+| ↑ ↓ Début Fin | dans le panneau ou dans « À traiter », d'une ligne à l'autre ; → et ← déplient et replient un dossier, ← sur une session remonte à son dossier, Entrée ouvre |
+
+Dans la zone de saisie, Échap interrompt l'exécution comme avant, quand ni le choix du dossier ni une
+question ne sont ouverts.
+
+### Ce que l'interface garde, et où
+
+- `<dossier d'agent>/sepia/gui-folders.json` (0600) : les dossiers ajoutés, leur nom, leur épinglage,
+  leur repli, l'heure de leur dernière activité et de leur dernier usage, les sessions épinglées (par
+  le nom de leur fichier), et si la carte des anciens dossiers a eu sa réponse. Il n'est écrit qu'au
+  premier changement, d'un bloc (un brouillon écrit en entier puis renommé), les heures d'activité au
+  plus cinq secondes après. Un fichier qui n'est pas du JSON, ou pas de ce format, est mis de côté sous
+  `gui-folders.json.illisible-<heure>` et la liste repart de zéro ; un fichier qui ne peut pas être lu
+  (un lien, un tube, plus de 3 Mio, tenu par un autre programme) est laissé tel quel, et rien n'y est
+  écrit tant que l'interface tourne ; un fichier d'une version plus récente de sepia est lu, jamais
+  écrit. Chaque fois, la page le dit en tête du panneau.
+- `<dossier d'agent>/sepia/gui-server.id` (0600) : le secret dont est fait le nom que tient
+  l'interface de ce dossier d'agent. Un fichier qui n'en est pas un, ou ouvert à d'autres que toi,
+  empêche le démarrage : retire-le, l'interface en refait un.
+- `<dossier d'agent>/sepia/gui-sessions/` : les sessions de chaque dossier, et celles de « Sans
+  dossier » sous `private/` ; `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/` : les dossiers
+  privés.
+- En mémoire seulement : le dossier de départ tant qu'il n'est pas un groupe, et les propositions.
+
+Aucune ligne de shell ni aucun outil d'un agent n'écrit `gui-folders.json`, ses brouillons
+(`gui-folders.json.*`) ni `gui-server.id`, dans aucun mode, `bypass` compris : des règles intégrées
+le refusent pour le dossier d'agent de la session, par son chemin, et pour tout autre dossier d'agent,
+par le nom (`/**/sepia/gui-folders.json`). Un agent peut les lire. Seule la page, par tes clics,
+change la liste des dossiers.
+
 ### Sessions enregistrées
 
-Pi enregistre la session de chaque fil dans un dossier que le serveur choisit pour le projet :
-`<dossier d'agent>/sepia/gui-sessions/<empreinte du chemin réel du projet>` (le dossier d'agent est
-`~/.pi/agent`, ou celui que nomme `PI_CODING_AGENT_DIR`, lu comme pi le lit : `~` au début, une
-adresse `file://`). Le serveur le crée à son démarrage, chaque dossier du chemin qui manque sous le
-dossier d'agent en mode 0700 : les transcriptions ne sont lisibles que par toi. Il refuse de démarrer si l'un
-d'eux est un lien, un fichier ou appartient à un autre utilisateur. Il le donne à chaque fil
-(`--session-dir`, avec le fichier de sa session) : le réglage `sessionDir` du projet et la variable
-`PI_CODING_AGENT_SESSION_DIR` n'y changent rien, et le serveur ne lit aucun autre dossier. Les
-transcriptions y sont entières, images collées comprises : pi les enregistre telles qu'il les a
-reçues.
+Pi enregistre la session de chaque fil dans un dossier que le serveur choisit pour le dossier de la
+session : `<dossier d'agent>/sepia/gui-sessions/<empreinte du chemin réel du dossier>`, ou
+`gui-sessions/private` pour « Sans dossier » (le dossier d'agent est `~/.pi/agent`, ou celui que nomme
+`PI_CODING_AGENT_DIR`, lu comme pi le lit : `~` au début, une adresse `file://` ; le serveur le prend
+une fois, à son démarrage, par son chemin réel, et le donne tel quel à chaque fil, quel que soit son
+dossier). Le serveur crée un dossier de sessions à sa première utilisation, chaque dossier du chemin
+qui manque sous le dossier d'agent en mode 0700 : les transcriptions ne sont lisibles que par toi. Il
+refuse de démarrer, ou de se servir de ce dossier, si l'un d'eux est un lien, un fichier ou
+appartient à un autre utilisateur. Il le donne à chaque fil (`--session-dir`, avec le fichier de sa
+session) : le réglage `sessionDir` du projet et la variable `PI_CODING_AGENT_SESSION_DIR` n'y changent
+rien, et le serveur ne lit aucun autre dossier. Les transcriptions y sont entières, images collées
+comprises : pi les enregistre telles qu'il les a reçues.
 
-Sous la liste des fils, « Sessions enregistrées » liste celles du projet, la plus récemment modifiée
-d'abord : 200 au plus, chacune par le nom qu'on lui a donné ou, à défaut, par son premier message, et
-la date de sa dernière modification ; une session qu'un fil de ce serveur tient encore le dit
-(« ouverte dans Fil N »). Le champ de recherche cherche dans ces titres, sans tenir compte de la
-casse, parmi les 500 fichiers les plus récents. La liste dit combien de fichiers elle n'a pas lus
-(plus anciens, ou au-delà de deux secondes de lecture), combien elle a écartés (un lien, un tube, un
-dossier, un nom qui n'est pas du texte, un fichier qui n'est pas une session, la session d'un autre
-dossier de projet), et combien d'entrées du dossier elle n'a pas examinées : elle en regarde 10 000
-au plus, dans l'ordre que donne le dossier, récentes ou non. Pour un titre, le serveur lit le début
-de chaque fichier (32 Kio) et, pour un nom donné plus tard, sa fin : 1 Mio par fichier tant que la
-liste a lu moins de 64 Mio de fins de fichiers, 8 Kio au-delà. Un nom donné entre les deux n'est pas
-vu : la liste dit combien de sessions longues ont un titre peut-être pas à jour. Le serveur n'attend
-jamais un fichier qu'un autre programme tient (un tel fichier est écarté). « Actualiser » relit la
-liste ; elle se relit aussi après un nouveau fil, un fil terminé, une session ouverte, renommée ou
-reprise d'un message.
+Dans le panneau, les sessions enregistrées d'un dossier viennent la plus récemment modifiée d'abord,
+chacune par le nom qu'on lui a donné ou, à défaut, par son premier message, avec l'heure ou la date de
+sa dernière modification. Sous un groupe, le panneau dit combien de fichiers il n'a pas lus (plus
+anciens, ou au-delà du temps d'une lecture), combien il a écartés (un lien, un tube, un dossier, un nom
+qui n'est pas du texte, un fichier qui n'est pas une session, la session d'un autre dossier), et
+combien d'entrées du dossier il n'a pas examinées : il en regarde 10 000 au plus, dans l'ordre que donne
+le dossier, récentes ou non. Pour un titre, le serveur lit le début de chaque fichier (32 Kio) et,
+pour un nom donné plus tard, sa fin : 1 Mio par fichier tant que la liste a lu moins de 64 Mio de fins
+de fichiers, 8 Kio au-delà. Un nom donné entre les deux n'est pas vu : le panneau dit combien de
+sessions longues ont un titre peut-être pas à jour. Le serveur n'attend jamais un fichier qu'un autre
+programme tient (un tel fichier est écarté). La liste se relit à chaque recherche, quand un fil se
+termine, quand la liste des dossiers change, à la reconnexion de la page, et après une session
+ouverte, renommée, reprise d'un message, épinglée ou supprimée, une proposition ou la carte des
+anciens dossiers répondues.
 
-Un clic ouvre la session dans un fil à elle, ou sélectionne le fil qui la tient : une session ne
-s'ouvre que dans un fil vivant à la fois, deux pages qui l'ouvrent ensemble comprises, et deux
-interfaces du même projet aussi (`sepia self gui` lancé deux fois) : le fil d'un serveur tient le
-fichier pour les autres jusqu'à la fin de son processus pi, au moyen d'un nom que le noyau libère
+Un clic ouvre la session dans un fil à elle, dans le dossier de la session, ou sélectionne le fil qui
+la tient : une session ne s'ouvre que dans un fil vivant à la fois, deux pages qui l'ouvrent ensemble
+comprises (« Cette session est déjà ouverte dans un fil de cette interface : une session ne s’ouvre
+que dans un fil à la fois. »), et une autre interface aussi (celle d'un autre dossier d'agent, ou un
+serveur lancé ailleurs) : le fil d'un serveur tient le fichier pour les autres jusqu'à la fin de son
+processus pi, au moyen d'un nom que le noyau libère
 quand le serveur s'arrête, de quelque façon qu'il s'arrête ; une interface lancée dans un autre espace
 réseau (`unshare -n`, un conteneur) ne le voit pas. La page désigne la session par un identifiant que
 le serveur lui a donné, jamais par un chemin. Le serveur refuse une session enregistrée pour un autre
-dossier de projet (pi la ferait tourner dans ce dossier), un fichier qui n'est pas une session, une
+dossier que celui de son groupe (pi la ferait tourner dans ce dossier), la session d'un dossier qui
+n'est plus à son chemin, un fichier qui n'est pas une session, une
 session de plus de 256 Mio (pi la lit entière), un fichier qu'un autre programme tient en ce moment
 (réessaie), et toute ouverture pendant qu'un fil repart d'un message. Il vérifie ensuite que pi tient
 bien la session demandée et que le fichier est toujours celui qu'il a regardé (le même fichier, dont
-l'en-tête donne la même session et ce projet : pi le relit par son nom), et arrête le fil sinon. Le
-processus pi de chaque fil sait en plus pour quel projet le serveur l'a lancé : une session qui
+l'en-tête donne la même session et ce dossier : pi le relit par son nom), et arrête le fil sinon. Le
+processus pi de chaque fil sait en plus pour quel dossier le serveur l'a lancé : une session qui
 tourne dans un autre dossier, parce que l'en-tête de son fichier a changé entre la vérification du
 serveur et la lecture de pi, ou au moment d'en repartir, n'exécute rien, et le fil le dit.
 
@@ -2181,7 +2426,8 @@ aux yeux du serveur : un agent que le paquet arrête de lui-même (inactif depui
 jusqu'à ce que `list_agents` le dise arrêté. Quoi que pi réponde, le serveur lui demande ensuite quel
 fichier il tient : un départ que pi a fait sans le dire est suivi, et un départ dont la nouvelle
 session tournerait dans un autre dossier arrête le fil. La page ne revient pas sur les fichiers que le
-modèle a modifiés et n'archive aucune session.
+modèle a modifiés, n'archive aucune session, et ne supprime que les sessions « Sans dossier »
+(voir plus haut).
 
 ### Avec le binaire autonome
 
@@ -2189,7 +2435,8 @@ modèle a modifiés et n'archive aucune session.
 sepia self gui              # ou : sepia self gui --port 8080
 ```
 
-lancé depuis le répertoire du projet, démarre la même interface depuis le store du binaire. Le
+lancé depuis n'importe quel dossier (celui que proposera une nouvelle session), démarre la même
+interface depuis le store du binaire, une seule par utilisateur. Le
 binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serveur tourne), puis
 exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
 chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
@@ -2200,6 +2447,13 @@ du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statu
 hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre. Le
 dépôt ou la racine des données atteints par un lien symbolique conviennent.
 
+- Une interface qui tourne déjà pour ce dossier d'agent : un deuxième `sepia self gui` sort avec le
+  statut 1 avant de toucher au store, et dit « sepia: une interface tourne déjà pour cet utilisateur
+  (pid N) — une seule à la fois. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez
+  <dossier>. Ou quittez-la (Ctrl+C dans son terminal, ou « Quitter sepia »). » Le verrou est sous
+  `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
+  `<data root>/run/`) ; il est pris avant le store, gardé par le serveur tant qu'il vit, et
+  `sepia self quit` termine aussi une interface lancée ainsi dans un terminal.
 - Un store changé avant le démarrage : `sepia self gui` sort avec le statut 65 et dit que
   l'interface locale ne démarre pas. Un nouveau fil qui trouve le store changé (un fichier
   modifié, retiré ou ajouté) ne démarre pas : la page dit que pi s'est arrêté avant d'avoir

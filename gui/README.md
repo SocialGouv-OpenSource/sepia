@@ -1,6 +1,7 @@
 # Local GUI
 
-Start the standalone binary from the project directory:
+Start the standalone binary from any folder (the folder a new session's draft starts in, until its
+first session makes it a group); one interface runs for an agent directory ("Across folders", below):
 
 ```sh
 sepia self gui [--port N]
@@ -36,12 +37,16 @@ No CORS permission is granted. The CSP permits scripts, styles and connections o
 this origin; all content from pi uses text sinks, including dialog titles and choices.
 The page is ES modules served from that origin, each a route of `PAGE` in `server.ts` and
 imported by its path (`/dom.js`): `app.js` wires the controls of `index.html`, `api.js` holds
-the key and makes the requests, `threads.js` the thread list from the attention stream, the selected
-thread's stream and what is done with each record, `attention.js` the mark of each thread in the list
-and the browser's notifications, `composer.js` the composer (its keys, the draft and the images of
-each thread, the sending), `mentions.js` the paths the composer offers after an `@`, `images.js` an
+the key and makes the requests, `threads.js` the attention stream it hands the panel, the selected
+thread's stream and what is done with each record, a new session's draft and the thread its first
+send makes (`openDraft`, `startThread`), the bar's crumb and its working folder, `attention.js` the
+mark of a live thread (read from `triage.js`) and the browser's notifications, `composer.js` the
+composer (its keys, the draft and the images of each thread, the first send of a new session's draft,
+the sending), `mentions.js` the paths the composer offers after an `@`, `images.js` an
 image made from the user's file on a canvas,
-`sessions.js` the saved sessions of the project, their renaming and the fork of one,
+`sessions.js` the opening of a saved session, its renaming and the fork of one, `triage.js` and
+`listing.js` the panel's model (pure: no markup, no request), `panel.js` the panel drawn from it,
+`folders.js` the folder control of a draft and its popover, `keys.js` the keys of the panel,
 `transcript.js` the messages, the preview, the statuses, the turns and their digest, the groups of
 ended reads, pi's queue and the way back to the end, `cards.js` a ledger line per tool call (its
 state, its peek while it runs, the calls of a script nested under it, a row per agent of an `agent`
@@ -215,32 +220,46 @@ saying why (pi aborts a run before it compacts), and waits for its answer up to 
 way, done, interrupted or failed, from `compaction_start` and `compaction_end` and the thread's
 state. A model and each model offered are drawn in the order of their text.
 
-Attention across threads (`attention.js`). A page follows every thread on one stream,
-`POST /api/attention` (the key and the exact Host and Origin, as every route; 8 pages at most,
-`MAX_PAGES`, the bound of a thread's pages too; a heartbeat every 15 s; cut, as a thread's stream is,
-once 16 MB wait for it): a stream for each thread would take the six connections a browser opens to
-one server, and its requests would wait behind them. It sends a snapshot of every thread
-(`{ type: "snapshot", threads }`), then each thread made or changed (`{ type: "thread", thread }`) and
-each thread ended (`{ type: "gone", id }`). A thread is `{ id, name, input, working, done, exited,
-code, signal }`, from the server's own state of it and never from what a model writes: a question
-waits, a run goes (from `agent_start` to `agent_settled` or the child's end), a run ended while no page
-streamed the thread, its process ended and how. What is sent is a change of these, not each record of
-the child, and nothing of a thread whose child has not proven itself. `done` is the server's: set when
-a run settles while no page streams the thread, cleared when a page opens the thread's stream, which is
-all a page has to do with it. So the mark outlives a reloaded page, which loses its key and what it
-held, and the page sends no request of its own that the server would have to believe. A page whose tab
-is hidden while it streams the thread counts as showing it: no mark, but a notification. The list
-draws each thread's name and, in words beside it, the first that holds of « arrêté » (with its status
-or its signal), « question en attente », « en cours », « fini, non vu »; the colour is a second sign.
-The browser shows a notification when a thread the page does not show (another thread is selected, or
-the tab is hidden: `document.visibilityState`) asks a question, ends a run, or its process ends during
-a run: its title is `sepia · ` and the thread's name when it is one the server makes (`Fil N`), « un
-fil » otherwise, its text one of three fixed sentences, its tag the thread's id (a later notification
-of the thread takes the place of the one before, whichever page made it); a thread the page is told
-of for the first time, by a snapshot or a change, notifies nothing. The page asks the browser for the
-permission on a click of « Activer les notifications » alone, never as it opens, and says on that
-button what the browser answered. The title of the tab says nothing new. The page draws its list from
-this stream alone; `/api/threads` stays, for other clients.
+Attention across threads (`attention.js`, `triage.js`). A page follows every thread of every folder
+on one stream, `POST /api/attention` (the key and the exact Host and Origin, as every route; 8 pages at
+most, `MAX_PAGES`, the bound of a thread's pages too; a heartbeat every 15 s; cut, as a thread's stream
+is, once 16 MB wait for it): a stream for each thread would take the six connections a browser opens to
+one server, and its requests would wait behind them. It sends a snapshot of every thread and of the
+folders (`{ type: "snapshot", threads, folders }`), then each thread made or changed (`{ type:
+"thread", thread }`), each thread ended (`{ type: "gone", id }`), the folders on a change of their
+structure alone (`{ type: "folders", folders }`: an add, a forget, a name, a pin, a fold, a proposal,
+the migration, a folder found gone or back), and a folder's last activity at most once a second a
+folder (`{ type: "folder_activity", id, lastActivity }`, `FOLDER_ACTIVITY_MS`). A thread is `{ id,
+name, folder, session, title, lastActivity, input, working, done, endedAt, exited, exitSeen, code,
+signal }`, from the server's own state of it and never from what a model writes: its folder an id
+(`private` for « Sans dossier »), its session the handle of the file it holds (which joins the live
+thread to its saved row; none once its child ended), its title the server's (the name pi gives, else
+the user's first message, else the listed title, else « Nouvelle session », `MAX_TITLE` characters at
+most), no path; a question waits, a run goes (from `agent_start` to `agent_settled` or the child's
+end), a run ended while no page streamed the thread (and when), its process ended and how, and whether
+a page showed it since. `lastActivity` moves at `message_end`, `agent_start`, `agent_settled`,
+`child_exit`, a dialog asked, an answer, and a change of model, level or name, never at each record. What is sent is a change of these,
+not each record of the child, and nothing of a thread whose child has not proven itself. `done` is the
+server's: set when a run settles while no page streams the thread, cleared when a page opens the
+thread's stream; `exitSeen` is set when the child ends while a page streams the thread, or when a page
+opens its stream after. So the marks outlive a reloaded page, which loses its key and what it held,
+and the page sends no request of its own that the server would have to believe. A page whose tab is
+hidden while it streams the thread counts as showing it: no mark, but a notification. A row draws a
+live thread's sign and, in words beside its name, the first that holds of « arrêté » (with its status
+or its signal), « question en attente », « en cours », « fini, non vu », « ouvert » (`stateOf`,
+`wordsOf`); the colour is a second sign. « À traiter » (`triage()`) lists the threads that need the
+user — a question, then a stopped thread no page showed since, then a run ended unseen, each kind the
+longest waiting first —, and counts the running ones with the labels of their folders. The browser
+shows a notification when a thread the page does not show (another thread is selected, or the tab is
+hidden: `document.visibilityState`) asks a question, ends a run, or its process ends during a run: its
+title is `sepia · `, the thread's name when it is one the server makes (`Fil N`), « un fil »
+otherwise, then ` · ` and its folder's label when that label shows as itself and holds 80 characters
+at most (`NOTIFIED_LABEL`), « un dossier » otherwise; its text one of three fixed sentences, its tag
+the thread's id (a later notification of the thread takes the place of the one before, whichever page
+made it); a thread the page is told of for the first time, by a snapshot or a change, notifies
+nothing. The page asks the browser for the permission on a click of « Activer les notifications »
+alone, never as it opens, and says on that button what the browser answered. The title of the tab
+says nothing new. `/api/threads` stays, for other clients.
 
 Reviewing changes (`review.js`). The GUI's server marks the pi of each thread (`SEPIA_GUI_HOST=1`,
 set in the environment of each child alone, never in the server's own): over RPC, such a pi sends
@@ -340,15 +359,17 @@ placeholder and the border of each field, and the answer while it streams, in Cl
 Sombre; it also sees the first frame of a reload drawn in the theme kept, and the theme kept
 across two servers on two ports.
 
-Nothing starts pi until a thread is created. Each thread runs in the server's starting
-working directory. The child starts offline and without MCP, its session saved in the server's
-folder (below), in the permission mode a terminal session would start in: the one the user's configuration
+Nothing starts pi until a thread is created. Each thread runs in its own folder (an added
+folder, a typed path, or a private folder: "Across folders", below), which is its child's working
+directory and `SEPIA_GUI_PROJECT`. The child starts offline and without MCP, its session saved in the
+server's folder of sessions for that folder (below), in the permission mode a terminal session would start in: the one the user's configuration
 gives (`defaultMode`, `default` when it says nothing). No flag sets the mode, so a thread is
 never looser than that configuration; the page changes it only through the mode question. A thread
 starts on the configured pi model and provider, which the row under the composer changes. This
 version has no file pane or terminal, and lists no file of the project
-(`@` offers the paths a thread already showed). The server keeps at most 16 threads,
-those still proving themselves or their session counted, streams a thread to at most 8 pages and the attention of
+(`@` offers the paths a thread already showed). The server keeps at most 16 threads
+(`MAX_THREADS`), every folder together, those still proving themselves, their session or their
+folder counted, streams a thread to at most 8 pages and the attention of
 the threads to at most 8 pages, and cuts a page
 that does not read once 16 MB wait for it (the page reconnects to a snapshot). It sends the
 page a closed list of pi's records: `message_end`, `tool_execution_start`, `_update` and
@@ -384,7 +405,10 @@ wait (a process the child left behind may hold it open). A question written once
 has ended is neither shown nor answerable. A thread start or a command in flight when the server
 stops is answered 503.
 
-`startGui({ launch, cwd, env, packageRoot, port })` is the embedding entry point. `launch` is a
+`startGui({ launch, cwd, env, packageRoot, port })` is the embedding entry point; it answers the
+server with its `folders` (`gui/folders.ts`) and `propose(path)`, the entry of a launcher's line
+(below). `secondServer` starts a server beside the one an agent directory has, for the tests that
+prove a session open in one live thread of two servers; nothing else sets it. `launch` is a
 function given once by the host; it receives the RPC arguments and returns an absolute
 `program` and its `args`. It is never supplied by the browser. The default is the current
 Node on the checkout's `bin/pi`, with this package passed explicitly. The carrier execs
@@ -395,7 +419,11 @@ started directly from a store without them refuses to fall back to checkout exec
 `env` is host configuration, never
 HTTP input; absent it, the server inherits its environment and removes inherited `SEPIA_*`
 team state. Either way it forces `PI_OFFLINE=1` and sets `SEPIA_GUI_HOST=1` in the environment of
-each child, never in its own.
+each child, never in its own, and gives each child a copy of its own with the thread's folder as
+`SEPIA_GUI_PROJECT` and the agent directory, resolved once at the start from the starting folder and
+made real, as `PI_CODING_AGENT_DIR`: a relative one would name another directory in each folder.
+`cwd` is the starting folder. Every `startGui(` of the tests names an `env` whose home and agent
+directory are the test's own (`test/gui-server.test.ts` reads the tests for it).
 
 The carrier preserves the working directory and standard streams and uses its normal
 environment filter for the server and each thread, including Bash's executable variables,
@@ -451,14 +479,17 @@ Timeouts cancel questions; a disconnect does not. Reconnecting gets every pendin
 Notifications, statuses, widgets, titles and editor text are relayed without an answer; the
 latest status and widget of each key are also held in the thread's state.
 
-Saved sessions (`sessions.ts`, `sessions.js`). pi saves each thread's session in a folder the
-server chooses: `<agent directory>/sepia/gui-sessions/<first 32 hex digits of the sha256 of the
-project's real path>`, the agent directory being the one pi reads in the child's environment
-(`PI_CODING_AGENT_DIR` as pi's `normalizePath` reads it: a leading `~` the home, a `file://` URL the
-path it names; or `~/.pi/agent`). The server makes that folder at its start (`makeSessionFolder`):
-the agent directory and each folder below it that is not there, with mode 0700, so that the
-transcripts, pasted images included, are the user's alone; it refuses to start when one of them is a
-link, no folder, or another user's. Every child is given
+Saved sessions (`sessions.ts`, `sessions.js`, `panel.js`). pi saves each thread's session in a
+folder the server chooses for the thread's folder: `<agent directory>/sepia/gui-sessions/<first 32
+hex digits of the sha256 of the folder's real path>` for an added folder or a typed path, and
+`gui-sessions/private` for every session « Sans dossier »; the agent directory being the one pi
+reads in the server's environment (`PI_CODING_AGENT_DIR` as pi's `normalizePath` reads it: a leading
+`~` the home, a `file://` URL the path it names, a relative one from the starting folder; or
+`~/.pi/agent`), resolved once and made real. The server makes `gui-sessions` at its start and a
+folder of sessions at its first use (`makeSessionFolder`): the agent directory and each folder below
+it that is not there, with mode 0700, so that the transcripts, pasted images included, are the
+user's alone; it refuses to start, or that folder's use (500), when one of them is a link, no folder,
+or another user's. Every child is given
 `--session-dir` with that folder, which pi puts before `PI_CODING_AGENT_SESSION_DIR` and the
 project's `sessionDir` setting, and `--session` with the file it holds: for a new thread a new file
 of the folder the server names in pi's own shape (the time, then a random UUID), which pi creates,
@@ -466,7 +497,7 @@ refusing one that stands there, at the thread's first message; for a resumed one
 So the server knows from a thread's start which file it holds (`ThreadChild.file`), and a fork,
 which pi writes in `--session-dir`, lands in the folder too. No `--no-session` and no
 `--session-id` (which makes pi open the header of every file of the folder, a pipe included). Each
-child is also told the project's real path (`SEPIA_GUI_PROJECT`, `ENV_GUI_PROJECT` of
+child is also told its folder's real path (`SEPIA_GUI_PROJECT`, `ENV_GUI_PROJECT` of
 `extensions/shared/env.ts`): the permission extension takes it out of the environment as it loads
 (the commands and agents of the thread do not inherit it), and a session that works in another folder
 than that one does not start its checks, so nothing runs in it and the thread is told why. pi runs a
@@ -481,34 +512,40 @@ and end in `.jsonl`, the first 10 000 entries the folder gives looked at (`MAX_E
 order of time, the others counted as not looked at (`unlooked`), each read through the one reader
 (`readRegularBytes` of `shared/regular-file.ts`, links not followed, its tail with `tail`) inside
 `withNoLeaseWait`, so that a file another process holds under a lease is said held at once, never
-waited for. `POST /api/sessions` (`{ query? }`, 200 characters at most, `MAX_QUERY`) lists the
+waited for. A folder's listing (`SessionFolder.list`; `POST /api/sessions`, below) takes the
 files by their `lstat` time, the most recent first, files changed at the same time by their names:
 of each it reads its first 32 KiB (`HEAD_BYTES`: the header, the first message of the user's, a
 name) and, when the file is longer, its end for the name given last, read backwards: 1 MiB of it
 (`NAME_BYTES`) while the listing has read less than 64 MiB of ends (`NAME_BUDGET`), 8 KiB
 (`TAIL_BYTES`) past that. A file whose end read holds no name and does not reach its head may hold
 one in between: it is counted (`unsure`). Entries are read as pi reads them (a blank or malformed
-line passed over, the first parsed line the header). A file is a session of the project when its
-header is of type `session`, with an id of 1 to 256 characters, and its `cwd` is the project's real
-path exactly, as pi writes it; any other entry is counted as ignored. It reads 200 files
-(`MAX_LISTED`), or for a search 500 (`MAX_SEARCHED`) and keeps those whose title holds the search
-whatever its case, 200 sessions at most, and stops after 2 s (`LISTING_MS`), yielding to the server
-every 16 files and giving up once the server stops; the files not read are counted (`unread`). A
-listing is `{ sessions, unread, ignored, unlooked, unsure }`, a session `{ handle, title, named,
-modified, created, thread? }`: its title is the name it was last given (`session_info`, a cleared
-one none) or its first message of the user's, on one line, 200 characters at most (`MAX_TITLE`), and
-`thread` the live thread of this server that holds it. A handle is an HMAC-SHA256 of the file's name
-under a secret the server draws at its start, kept with the name it stands for once a listing gave
-it (the last 10 000, `MAX_HANDLES`): no path and no id reach a page, and a handle another server
-made, or one of no file, opens nothing (404).
+line passed over, the first parsed line the header). A file is a session of the group when its
+header is of type `session`, with an id of 1 to 256 characters, and its `cwd` is the folder's real
+path exactly, as pi writes it, or for « Sans dossier » a private folder by its shape
+(`isPrivateFolder`: a name of the id's shape in the real `gui-private`); any other entry is counted
+as ignored. It reads the files it is asked to (`reads`: 200 at most for a folder alone, `MAX_LISTED`,
+or for a search 500, `MAX_SEARCHED`) and keeps those whose title holds the search whatever its case,
+200 sessions at most, the group's pinned files whatever their age, and stops after 2 s
+(`LISTING_MS`), yielding to the server every 16 files and every 64 entries and giving up once the
+server stops; the files not read are counted (`unread`, and `more` for « Afficher N de plus »). A
+group's listing is `{ folder, sessions, more, unread, ignored, unlooked, unsure }`, a session `{
+handle, title, named, modified, created, folder, pinned, thread? }`: its title is the name it was
+last given (`session_info`, a cleared one none) or its first message of the user's, on one line, 200
+characters at most (`MAX_TITLE`), and `thread` the live thread of this server that holds it. A handle
+is an HMAC-SHA256 of the folder of sessions and the file's name under a secret the server draws at
+its start (`Handles`, one map for every folder), kept with the folder and the name it stands for once
+a listing gave it (the last 10 000, `MAX_HANDLES`): no path and no id reach a page, the same file
+name in two folders has two handles, a handle another server made, one of no file, or one of a folder
+taken out of the list opens nothing (404).
 
 `POST /api/open` (`{ handle }`) finds the file its handle names, looked at again with `lstat`, and
 refuses (409) while a live thread holds it, starting ones included, so that two pages that open it at
 once get one thread, while any thread of the server forks (pi writes a fork's file before it
 answers), and while another program holds the file under a lease; refuses a file gone (404), past
 256 MiB (`MAX_SESSION_BYTES`, 413: pi reads a session whole), one whose first parsed line is no
-header (422), and one whose header names another folder than the project's (409: pi would run the
-session there). A session file a thread holds is held for the other servers of the user's too
+header (422), and one whose header names another folder than its group's (409: pi would run the
+session there); the folder of an added group is looked at first (409 when it no longer stands at its
+path), and a private folder that is gone is made again, empty, under the same name. A session file a thread holds is held for the other servers of the user's too
 (`holdSession`): a socket of Linux's abstract namespace named after the file, taken before the child
 starts and let go when the child ends, which the kernel lets go with the server's process however it
 ends; another server's open of it is refused (409, `HELD_BY_ANOTHER_SERVER`). Node takes no lock on a
@@ -518,7 +555,7 @@ refused, and the server stops the children of the ones not yet accepted when it 
 starts with the file, and once its child is proven asks pi for its state (`get_state`, on the server's
 side alone): a child that says another session id than the header's, or another file, or does not
 say, is refused (502); so is one whose file is no longer the one the server looked at (another device
-or inode, or a header that no longer gives the same id and the project: `stillOpened`). A refused
+or inode, or a header that no longer gives the same id and the thread's folder: `stillOpened`). A refused
 thread's child is stopped, whatever refused it. The thread starts with the history the server reads
 from the file's last 8 MiB (`HISTORY_BYTES`), never `get_messages`, which answers in one record and
 is the model's context after a compaction: the branch pi resumes, read as pi reads it
@@ -555,8 +592,8 @@ without an error, a `list_agents` result says it stopped or failed, the fork or 
 (idle for 20 minutes) counts until `list_agents` says so. A fork has 3 minutes (`LONGER_LIMITS`):
 pi ends the session, then starts the new one. Whatever pi answered, error and late answer included,
 the server then asks pi which file it holds (`followFork`): a child that does not say is stopped
-(502); the same file, nothing changed; a file outside the folder, or a new file or a file before
-whose header names another folder than the project, stops the thread (502); a new file another server
+(502); the same file, nothing changed; a file outside the thread's folder of sessions, or a new file
+or a file before whose header names another folder than the thread's own, stops the thread (502); a new file another server
 holds too. Otherwise the thread holds it from now on, for the other servers too, the file before is let
 go and stays saved and listed, the thread's records become the new file's history followed by what
 the new session said as it started (the records kept since the fork was sent, 64 at most), its
@@ -590,15 +627,16 @@ task test
 ```
 
 `test/gui-sessions.test.ts` holds the folder of sessions and its modes, its listing on forged files
-(a link, a FIFO, a folder, a name that is no text and its homonym, another project's, 2 GB with a
+(a link, a FIFO, a folder, a name that is no text and its homonym, another folder's, 2 GB with a
 name just past its head), its bounds at several counts (files, entries, time, the ends read for a
 name), a lease on a listed, an opened and a resumed file, the handles, the history against pi's own
 `SessionManager` on generated files, its compactions, summaries and nesting, and threads whose
-scripted children resume, hold, swap and fork a session, two servers on one project, the thread
+scripted children resume, hold, swap and fork a session, two servers on one agent directory (the
+test's `secondServer`), the thread
 limit and a stop during a resumed thread's check; `test/startup.test.ts` the permission extension
-told a GUI project; `test/e2e/gui.e2e.ts` resumes a session after a restart of the server, forks one
+told a GUI folder; `test/e2e/gui.e2e.ts` resumes a session after a restart of the server, forks one
 with real pi, stops one whose header was rewritten for another folder before its fork, runs nothing
-in a pi told another project, and gives the judge of auto mode a user's turn a saved session holds.
+in a pi told another folder, and gives the judge of auto mode a user's turn a saved session holds.
 
 `test/gui-page.test.ts` loads the page's modules in node as a browser loads them
 (`test/fixtures/gui-page.ts`: `/x.js` is `gui/page/x.js`, each page a graph of modules of its own,
@@ -624,21 +662,168 @@ replacement. Its reload test explicitly controls a real GUI child from the host 
 test-owned command; production HTTP still refuses reload. The older `gui.e2e.ts` sessions
 import the checkout server even when their children use the binary.
 
-## Across folders (wave L9-A): the contract
+## Across folders (wave L9-A)
 
 One server serves every folder the user added, and the page draws them in one panel (design B,
-« triage d'abord »). The shape of every answer and stream record of that wave is data in
-`test/fixtures/gui-l9a-api.ts`, held by `test/gui-l9a-api.test.ts`: the server's tests check
-its answers with `check()` against those shapes, and the page's tests are fed the examples. A
-field the contract does not have is refused, and a lot that needs one changes the fixture first.
-The routes stay POST with a JSON body on the raw path, with no id or path in an address:
-`/api/folders` (the folders, « Sans dossier », the home folder, the starting folder while it is
-no group yet, the proposals, the old folders found once, a notice), `/api/folders/check` (one
-typed path, made real and checked; `confirm` when it is the home folder),
-`/api/folders/change`, `/api/folders/forget`, `/api/folders/proposal`, `/api/folders/migration`,
-`/api/sessions` (the groups read, the groups past the budget, what a search searched),
-`/api/sessions/pin`, `/api/sessions/measure` and `/api/sessions/delete` (a session « Sans
-dossier » only), and `/api/new` (`{ folder }`, `{ private: true }` or `{ path, confirmed? }`).
-The attention stream carries every folder's threads, with no path in an entry; it sends
-`folders` on a change of structure alone, and `folder_activity` at most once a second a folder.
-No route lists a directory. The plan is `/home/jo/.claude/plans/sepia-l9a.md`.
+« triage d'abord »). The plan is `/home/jo/.claude/plans/sepia-l9a.md`.
+
+**The contract.** The shape of every answer and stream record of the wave is data in
+`test/fixtures/gui-l9a-api.ts`, held by `test/gui-l9a-api.test.ts`: the server's tests check its
+answers with `check()` against those shapes, and the page's tests are fed the examples. A field the
+contract does not have is refused, and a change that needs one changes the fixture first. The routes
+stay POST with a JSON body on the raw path, with no id or path in an address:
+`/api/folders` (the folders, « Sans dossier », the home folder, the starting folder while it is no
+group yet, the proposals, the old folders found once, a notice), `/api/folders/check` (one typed path,
+made real and checked; `confirm` when it is the home folder), `/api/folders/change` (exactly one of
+`name`, `pinned`, `order`, `folded`), `/api/folders/forget`, `/api/folders/proposal`,
+`/api/folders/migration` (`{ add: [id…] }`, `{ all: true }` or `{ ignore: true }`), `/api/sessions`
+(`{ query?, folder?, limit? }`: the groups read, the groups past the budget, what a search searched),
+`/api/sessions/pin`, `/api/sessions/measure` and `/api/sessions/delete` (a session « Sans dossier »
+only), and `/api/new` (`{ folder }`, `{ private: true }` or `{ path, confirmed? }`; `{}` is refused).
+`/api/new`, `/api/folders/proposal` and `/api/folders/migration` answer 428 with the home folder's
+question until they are sent `confirmed`. `/api/events`' snapshot gains the
+thread's `folder` (`{ id, label, path, private }`), its `session` handle and its `title`.
+`test/gui-server.test.ts` holds the routes of `server.ts` to a closed list of exact paths: no route
+takes a prefix of an address, and none lists a directory (`readdir`, `opendir`, `folderEntries` are
+absent from the source).
+
+**One server per agent directory** (`holdServer` of `sessions.ts`, `serverId` of `folders.ts`). The
+server holds a socket of Linux's abstract namespace, `sepia-gui-server-<sha256 of a secret>`, beside
+the one each session holds (`holdSession`); the secret is 32 random bytes kept in `<agent
+directory>/sepia/gui-server.id` (made once, `wx`, 0600, read through the one reader: a file that is
+no id, not the user's or open to others refuses the start), so that another user cannot take the
+name first. The agent directory is taken by its real path: a link to it names the same server
+(`test/gui-lifecycle.test.ts`). A second server throws « Une interface sepia tourne déjà pour ce
+dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » →
+tapez …), ou quittez-la d’abord. », which `server.ts` ends with 1. The carrier takes a lock of its
+own before (`carrier/gui.go`, below).
+
+**The folders** (`gui/folders.ts`, the only reader and writer of `<agent directory>/sepia/
+gui-folders.json`; no HTTP: an error is a `GuiError` with its status and its French text). Schema
+version 1: `{ version, folders: [{ id, path, name, pinned, order, folded, added, lastActivity, lastUsed
+}], private: { pinned, order, folded, lastActivity, lastUsed }, pinnedSessions: [{ folder, file }],
+migrated }`. Read once, at the start, through `readRegularBytes` (no link followed, `FOLDERS_BYTES` =
+3 MiB, under `withNoLeaseWait`); every field checked and bounded (`MAX_FOLDERS` 256, `MAX_PATH` 4096
+bytes, `MAX_FOLDER_NAME` 80 characters, `MAX_PINNED_SESSIONS` 64), an entry with a wrong field dropped
+and counted, an unknown field not kept. A file that is no JSON, or not of this schema, is set aside
+under `gui-folders.json.illisible-<time>`; one that cannot be read (a link, a pipe, too large, held,
+unreadable) is left and never written while the server runs; one of a newer version is read and
+never written; each is said on the console and in the answer's `notice`. Nothing is written before
+the first change: the starting folder is kept in memory (`start`), the draft's default, until its
+first session makes it a group. A write is atomic (a draft `gui-folders.json.<pid>.<uuid>.tmp` made
+`wx`, 0600, written whole and synced, then renamed), synchronous, a change at once and the times of
+activity and use within `COALESCE_MS` (5 s), what waits written at the server's close. Ids are the
+server's (`f_`, `p_`, `m_` and 22 characters of base64url). A path is kept real and looked at again
+with no call that blocks (`stillThere`, `LOOK_MS` 2 s, `exists` null when the look did not end):
+at `/api/folders`, when a page subscribes, and before a new session there (409 when it is gone, or
+leads elsewhere by a link). `check()` takes a typed path of `MAX_PATH` bytes at most, no control
+character, absolute (`~` and `~/` are the server's `HOME`; `~user` is refused), made real by the
+kernel, a folder that is readable and enterable, refused when it is one of sepia's own (the agent
+directory, `<data root>/store`, `<data root>/gui-private`, as written and as real, and what they hold)
+or too wide (`/`, `/bin`, `/boot`, `/dev`, `/etc`, `/lib*`, `/proc`, `/run`, `/sbin`, `/sys`, `/usr`,
+`/usr/bin`, `/usr/sbin`, `/usr/lib*`, `/var`), and answers the real path, its label, the id of the
+folder it already is, and the question for the home folder; it lists nothing. `add()` adds a folder
+once by its real path, whatever adds it at the same time. `forget()` refuses (409) while a thread,
+pending or accepted, works in the folder, deletes nothing, unpins its sessions, and the server forgets
+the handles of its sessions. Proposals (`propose()`: the launcher's lines) are checked as a typed path,
+kept in memory, `MAX_PROPOSALS` (8) at most, the oldest going, one already added or the starting
+folder never proposed. The old per-project folders (`gui-sessions/<digest>`) are scanned once while
+`migrated` is not set: `MAX_MIGRATION` (256) entries, each folder's newest session among its first
+`MIGRATION_ENTRIES` (1000), kept when its header names a folder whose digest is the folder's name,
+that stands, that may serve a session and is not added; offered, never added, since a header is a
+file an agent may have written; `migrated` is written after « Tout ajouter » or « Ignorer » alone.
+
+**« Sans dossier ».** A private folder is `<data root>/gui-private/<22 base64url>`, the data root
+being `${XDG_DATA_HOME:-$HOME/.local/share}/sepia` as `carrier/environment.go` reads it (a relative
+`XDG_DATA_HOME` is refused), for a checkout as for the binary: outside the agent directory, whose
+every write is a protected path. It is made by the server alone, at `/api/new { private: true }`:
+`gui-private` by `makeSessionFolder`'s walk (each folder the user's, 0700, no link), then `mkdirSync`
+0700 without `recursive`; the page never sends an id or a path. Whether a session's `cwd` is one is a
+matter of shape alone (`isPrivateFolder`: its parent the real `gui-private`, its name of the id's
+shape), which decides the listing, the open and the checks; `/api/open` makes a folder that is gone
+again, under the same name; a thread refused before its child is accepted gives back its folder by
+`rmdir`, never recursive. The sessions of every private folder are in `gui-sessions/private`.
+
+**The deletion** (`gui/private-removal.ts`). `/api/sessions/measure` and `/api/sessions/delete` take a
+handle of « Sans dossier » alone (400 « Seule une session sans dossier se supprime ici. »: its file in
+`gui-sessions/private`, its header naming a private folder by its shape). The deletion is refused
+while a thread of this server holds the session or any thread forks (409 `DELETE_WHILE_OPEN`), and
+takes the session's `holdSession` first and keeps it to its end (409 `HELD_BY_ANOTHER_SERVER` when
+another server holds it). It removes the private folder, then the session file, then its pin, on the
+model of `scripts/scratch.mjs`, which stays apart: the real `gui-private` is held by a descriptor that
+opens nothing (`holdFolder` of `extensions/shared/regular-file.ts`: `O_PATH | O_NOFOLLOW |
+O_DIRECTORY`, so a link in its place is refused), checked to be the user's, and the private folder is
+held from it the same way; every folder below is entered only as the folder it is, from the
+descriptor of its parent, through `/proc/self/fd/N/<name>`, names as bytes; a link or a file is
+unlinked as the entry it is, never followed; a folder is opened to its owner (0700) before it is
+listed; a mount point listed below the private folder (`/proc/self/mountinfo`) or a folder of another
+device met on the way, more than 64 levels (`MAX_DEPTH`), an entry that cannot be opened or removed,
+or another folder put in the place of the private folder, stops it, and the 409 says what is left
+(`RemovalStopped`); the session file is unlinked from the descriptor of `gui-sessions/private`, a
+regular file only. A deletion that stops in the folder leaves the session listed. `measurePrivate`
+counts the same tree, `MAX_MEASURED` (10 000) entries at most (`bounded` past it).
+
+**The sessions of every folder** (`listAcross`, `SessionFolder` of `sessions.ts`). `/api/sessions`
+without `folder` reads the groups in the panel's order (pinned by `order`, then by last activity,
+« Sans dossier » last) under one shared budget (`budget()`): `PER_FOLDER` (5) sessions of each group
+and its pinned ones, a folded group its pinned ones alone, `MAX_TOTAL_READ` (400) heads,
+`MAX_TOTAL_ENTRIES` (50 000) entries, each folder still `MAX_ENTRIES` (10 000), `LISTING_MS` for every
+folder together and `NAME_BUDGET` shared; a group not begun once the budget is spent is `skipped`. A
+search reads the titles of `MAX_SEARCHED` (500) files a group and `MAX_TOTAL_SEARCHED` (2000) in all,
+and a group whose label holds the search lists its first `PER_FOLDER` sessions; `searched` says the
+query, the titles searched, those not searched, and that folder names were searched. With `folder`
+and `limit` (1 to `MAX_LISTED`) one group is read alone, with its own bounds (« Afficher N de plus »).
+Each group's four counts of what was not read stay (`unread`, `ignored`, `unlooked`, `unsure`).
+
+**The threads.** A thread has its folder (`{ key, path, private, sessions }`): its child's working
+directory, `SEPIA_GUI_PROJECT` and `--session-dir`, and the agent directory as `PI_CODING_AGENT_DIR`.
+`heldSession`, `followFork` and `/api/open` hold the thread's own folder, never any folder the server
+knows. A typed path's thread works there before the folder is added: the folder is added once the
+thread is accepted, and a refused thread adds nothing. `/api/new` and `/api/open` count a thread from
+the moment its folder is being chosen (`choosing`), so that a look at the disk does not let a
+seventeenth through. `holder()` walks every thread of every folder: a file is open in one live
+thread of the server.
+
+**The launchers** (`gui/launch.ts`, `carrier/gui.go`, `carrier/launch.go`). `launchOptions` takes the
+lone internal word `--launched`, with which the launcher starts the server; the server then reads its
+standard input (`readLauncherLines`): lines `dossier\t<absolute path>\n` of `MAX_LAUNCHER_LINE` (4110)
+bytes at most, strict UTF-8, each a `propose()` made in order, anything else said by a fixed text
+(« ligne du lanceur ignorée », « dossier proposé par le lanceur refusé »), never the line. `sepia
+self gui` takes a flock on `<XDG_RUNTIME_DIR>/sepia/gui-<sha256 of the agent directory's real
+path>/lock` (`<data root>/run/gui-…` without `XDG_RUNTIME_DIR`) before it touches the store, keeps it
+across its exec into the server, and is its one writer (`pid\nagent\n` at offset 0); a second start
+ends with 1. `self launch` takes the same lock first and hands it to the `self gui --launched` it
+starts as descriptor 3 (`SEPIA_GUI_LOCK_FD=3`, checked by device and inode, dropped before the exec),
+with a pipe on its input; a second shortcut writes `open\t<folder>\n` (or `open\n`, its picker
+cancelled) to the instance's reopen socket, which takes the user's own connection alone
+(`SO_PEERCRED`), reads 4110 bytes at most within 1 s, answers « demande inconnue » or « dossier
+refusé » for anything but its grammar and an absolute path made real, and writes the real path as a
+line to the server's input; the folder is said nowhere else. The comments at the head of
+`carrier/gui.go` and `carrier/launch.go` say the rest.
+
+**Tests.** `test/gui-folders.test.ts` (the file of folders at its bounds, forged files, a typed path,
+the folders added, proposed and found, the private folders, the deletion — a link planted inside to a
+folder outside, a folder swapped for a link during the walk, a mount made during it through
+`test/fixtures/remove-private.ts` under `unshare -rm` —, the server's id); `test/gui-sessions.test.ts`
+(threads across folders: four threads in four folders and their argv, working directory and agent
+directory; the routes of the folders; a launcher's line; a listing of every folder at its bounds);
+`test/gui-attention.test.ts` (the entry's exact keys, no path, `exitSeen`, `folders` reaching a second
+page, a snapshot of `MAX_FOLDERS` folders of `MAX_PATH` bytes under a page's cut, a stream bounded over
+100 messages, a look at the folders that does not end); `test/gui-lifecycle.test.ts` (one server per agent directory); `test/gui-limits.test.ts`
+(a snapshot with a 4095-byte path and a 200-character title); `test/gui-panel-model.test.ts` (the
+model of `listing.js` and `triage.js` on the contract's examples); `test/gui-panel.test.ts` (the panel
+drawn: triage, groups, menus, the tree's tab stop, keys, the draft, the popover, the deletion, the
+proposals, the search); `test/gui-launch.test.ts` (`--launched` and the launcher's lines);
+`test/shipped-defaults.test.ts` (no line or tool of the agent's writes `gui-folders.json`, its drafts
+or `gui-server.id`, in the five modes, from a checkout and from a store); `test/e2e/gui.e2e.ts` (two
+folders and « Sans dossier » writing unasked in acceptEdits, a session of a folder resumed there after
+a restart, a fork that stays in its folder); `test/e2e/gui-browser.e2e.ts` (the panel in Chromium at
+1440, 900 and 420 in both schemes, a draft's first send, a typed path refused then taken, a proposal,
+rename, pin and fold agreed by two pages, the keys); `test/e2e/gui-standalone.e2e.ts` (a second `self
+gui` refused before the store, the starting folder offered, a second shortcut's folder proposed and
+`self quit`). The mutations are `test/mutations-gui-l9a-server.mjs`, `-page.mjs`, `-panel.mjs` and
+`-launch.mjs`, imported by `test/mutations-gui.mjs`, and the deny ones in `test/mutations.mjs`. A
+mutation of code that removes (`private-removal.ts`, `holdFolder`, the private folders of
+`folders.ts`) is run only in a confinement — bwrap, the file system read-only but a copy of the tree,
+an empty home, a private `/tmp`, no network, a process namespace of its own —, on that copy; a battery
+on the merged tree leaves those mutations out.
