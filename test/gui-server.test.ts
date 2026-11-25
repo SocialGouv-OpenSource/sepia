@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -26,7 +26,7 @@ describe("the GUI server and the error output of a thread's child", () => {
 	it("writes it to the server's console under the name of the thread, and into no record or answer the page gets", async (t) => {
 		const logged = t.mock.method(console, "error", () => {});
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const page: string[] = [];
 		const api = async (route: string, data: unknown = {}) => {
 			const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
@@ -35,7 +35,7 @@ describe("the GUI server and the error output of a thread's child", () => {
 			return JSON.parse(text) as Record<string, unknown>;
 		};
 		try {
-			const { id } = await api("new");
+			const { id } = await api("new", { path: place });
 			const controller = new AbortController();
 			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
 			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -87,11 +87,11 @@ describe("the GUI server and the end of a thread", () => {
 		// At a prompt the child leaves behind a process that holds the output the prompt names, and it ends when its input does, as pi does.
 		const script = ending(`(request, send) => { const kept = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: request.message === 'stdout' ? ['ignore', 'inherit', 'ignore'] : ['ignore', 'ignore', 'inherit'], detached: true }); kept.unref(); send({ type: 'response', id: request.id, success: true, data: kept.pid }); }`, `() => process.exit(0)`);
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		const kept: number[] = [];
 		try {
-			const ended = await asked(gui, "new", {});
-			const closed = await asked(gui, "new", {});
+			const ended = await asked(gui, "new", { path: place });
+			const closed = await asked(gui, "new", { path: place });
 			for (const [thread, output] of [[ended, "stderr"], [closed, "stdout"]] as const) kept.push((await asked(gui, "command", { thread: thread.body.id, command: { type: "prompt", message: output } })).body.data as number);
 			assert.equal(await within(asked(gui, "end", { thread: ended.body.id }), 8000), "settled", "/api/end of a thread whose child's error output is held");
 			assert.equal(await within(gui.close(), 8000), "settled", "the close of the server, with a thread whose child's output is held");
@@ -105,9 +105,9 @@ describe("the GUI server and the end of a thread", () => {
 		// When its input ends the child asks a question, then notifies; it lets a first SIGTERM pass, as pi does while it shuts down.
 		const script = ending(`() => {}`, `(send) => { process.on('SIGTERM', () => {}); send({ type: 'extension_ui_request', id: 'late-q', method: 'confirm', title: 'Asked while ending', message: 'm' }); send({ type: 'extension_ui_request', id: 'after', method: 'notify', message: 'after the question' }); setTimeout(() => process.exit(0), 1200); }`);
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
-		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
+		const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 		try {
-			const { body: { id } } = await asked(gui, "new", {});
+			const { body: { id } } = await asked(gui, "new", { path: place });
 			const controller = new AbortController();
 			const events = await fetch(`${gui.origin}/api/events`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify({ thread: id }), signal: controller.signal });
 			const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -135,11 +135,15 @@ describe("the pi of a thread", () => {
 		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
 		const before = process.env.SEPIA_GUI_HOST;
 		delete process.env.SEPIA_GUI_HOST;
+		// A server that inherits this process's environment finds a throwaway home and agent directory there.
+		const kept = { HOME: process.env.HOME, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR };
+		process.env.HOME = path.join(place, "home");
+		process.env.PI_CODING_AGENT_DIR = path.join(place, "agent");
 		try {
-			for (const env of [{ PATH: process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8" }, { PATH: process.env.PATH, HOME: place, SEPIA_GUI_HOST: "0" }, undefined]) {
+			for (const env of [{ PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" }, { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), SEPIA_GUI_HOST: "0" }, undefined]) {
 				const gui = await startGui({ cwd: place, env, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", script] }) });
 				try {
-					const { body: { id } } = await asked(gui, "new", {});
+					const { body: { id } } = await asked(gui, "new", { path: place });
 					const answer = await asked(gui, "command", { thread: id, command: { type: "prompt", message: "mark" } });
 					assert.deepEqual([answer.status, answer.body.data], [200, "1"], JSON.stringify(env));
 					assert.equal(process.env.SEPIA_GUI_HOST, undefined, "the server's own environment");
@@ -147,13 +151,20 @@ describe("the pi of a thread", () => {
 			}
 		} finally {
 			if (before !== undefined) process.env.SEPIA_GUI_HOST = before;
+			for (const [name, value] of Object.entries(kept)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
 		}
 	});
 });
 
+/** An environment whose home and agent directory are a folder of the test's own. */
+function throwaway(): NodeJS.ProcessEnv {
+	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-server-"));
+	return { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" };
+}
+
 describe("the page the GUI server serves", () => {
 	it("reads a change with the package's own changeIn, from the file the server serves at the URL review.js imports", async () => {
-		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
+		const gui = await startGui({ env: throwaway(), launch: () => { throw new Error("must not start"); } });
 		try {
 			const served = async (url: string | URL) => {
 				const response = await fetch(url);
@@ -175,7 +186,7 @@ describe("the page the GUI server serves", () => {
 	});
 
 	it("spells text out with the package's own printable(), from the file the server serves at the URL text.js imports", async () => {
-		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
+		const gui = await startGui({ env: throwaway(), launch: () => { throw new Error("must not start"); } });
 		try {
 			const served = async (url: string | URL) => {
 				const response = await fetch(url);
@@ -200,5 +211,35 @@ describe("the page the GUI server serves", () => {
 				if (page.visibleText(sample) !== printable(sample) || page.editableText(sample) !== editable(sample)) assert.fail(`U+${code.toString(16).padStart(4, "0")}: the page gives ${JSON.stringify([page.visibleText(sample), page.editableText(sample)])}, the package ${JSON.stringify([printable(sample), editable(sample)])}`);
 			}
 		} finally { await gui.close(); }
+	});
+});
+
+describe("the routes of the GUI server", () => {
+	it("are a closed list of exact paths: no route takes a prefix of an address or lists a folder", () => {
+		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
+		const routes = [...source.matchAll(/route === "([^"]+)"/g)].map((match) => match[1]).sort();
+		assert.deepEqual([...new Set(routes)], [
+			"/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
+			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open", "/api/sessions", "/api/sessions/delete",
+			"/api/sessions/measure", "/api/sessions/pin", "/api/threads",
+		]);
+		// A route is matched whole: no prefix, no pattern, no part of the address read.
+		assert.deepEqual([...source.matchAll(/route\.(startsWith|endsWith|includes|match|slice|split|replace)\(([^)]*)\)/g)].map((match) => `${match[1]}(${match[2]})`), ['startsWith("/api/")']);
+		assert.doesNotMatch(source, /new URL\(request\.url|searchParams|readdir|opendir|folderEntries/);
+	});
+});
+
+describe("the tests that start a GUI server", () => {
+	it("each give it an environment of their own, whose home and agent directory are throwaway", () => {
+		const files = [...readdirSync(path.join(REPO_ROOT, "test"), { recursive: true, encoding: "utf8" })].filter((name) => /\.(ts|mts)$/.test(name) && !name.includes("node_modules"));
+		const bare: string[] = [];
+		for (const name of files) {
+			const text = readFileSync(path.join(REPO_ROOT, "test", name), "utf8");
+			for (const match of text.matchAll(/startGui\(([^;]*)/g)) {
+				// The call's own words: an options object that names `env`, or the options of a fixture that hold one (`serving`).
+				if (!/\benv\b|serving/.test(match[1])) bare.push(`${name}: ${match[0].slice(0, 100)}`);
+			}
+		}
+		assert.deepEqual(bare, []);
 	});
 });

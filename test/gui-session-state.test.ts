@@ -47,12 +47,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 
 async function gui(launch: () => { program: string; args: string[] }) {
 	const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-session-"));
-	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: where, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
+	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
 	const post = (route: string, data: unknown) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Sepia-Key": started.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 	const command = async (thread: string, command: unknown) => { const answer = await post("command", { thread, command }); assert.equal(answer.status, 200, await answer.clone().text()); return ((await answer.json()) as { data: unknown }).data; };
 	/** The commands the child read, in order, with how many readings of its state were waiting at each. */
 	const seen = () => readFileSync(path.join(where, "seen.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as { type: string; waiting: number });
-	return { ...started, post, command, seen };
+	return { ...started, post, command, seen, where };
 }
 
 /** The records of a thread's stream as they come; `until` gives the first from `from` on that holds, or fails after five seconds. */
@@ -95,7 +95,7 @@ describe("what the GUI's server asks pi of its session", () => {
 	it("asks pi for its state and its stats when a page opens a thread, when a run settles, when a compaction ends and after a model or a level is chosen, holds them for a snapshot and sends them to the thread's pages", async () => {
 		const g = await gui(child());
 		try {
-			const { id } = await (await g.post("new", {})).json() as { id: string };
+			const { id } = await (await g.post("new", { path: g.where })).json() as { id: string };
 			const live = await stream(g, id);
 			// A new thread's snapshot holds nothing of its session yet: the page that opens it is sent pi's answer after it.
 			const first = await live.until((record) => record.type === "snapshot");
@@ -136,7 +136,7 @@ describe("what the GUI's server asks pi of its session", () => {
 	it("asks once at a time, and once more after for what was asked meanwhile: a model chosen while pi answers is the one held", async () => {
 		const g = await gui(child({ slow: 400 }));
 		try {
-			const { id } = await (await g.post("new", {})).json() as { id: string };
+			const { id } = await (await g.post("new", { path: g.where })).json() as { id: string };
 			const live = await stream(g, id);
 			// The page that opens the thread starts an asking, which pi answers in 400 ms with the model it has when asked.
 			await live.until((record) => record.type === "snapshot");
@@ -155,7 +155,7 @@ describe("what the GUI's server asks pi of its session", () => {
 		const logged = t.mock.method(console, "error", () => {});
 		const g = await gui(child({ failStats: true }));
 		try {
-			const { id } = await (await g.post("new", {})).json() as { id: string };
+			const { id } = await (await g.post("new", { path: g.where })).json() as { id: string };
 			const live = await stream(g, id);
 			const answered = await live.until((record) => record.type === "session_state");
 			assert.deepEqual([sessionOf(answered).state?.model?.id, sessionOf(answered).stats], ["main", null]);
@@ -164,7 +164,7 @@ describe("what the GUI's server asks pi of its session", () => {
 		} finally { await g.close(); }
 		const slow = await gui(child({ slow: 2000 }));
 		try {
-			const { id } = await (await slow.post("new", {})).json() as { id: string };
+			const { id } = await (await slow.post("new", { path: slow.where })).json() as { id: string };
 			const live = await stream(slow, id);
 			for (const deadline = Date.now() + 5000; !slow.seen().some((line) => line.type === "get_state");) { if (Date.now() > deadline) assert.fail("never asked"); await new Promise((resolve) => setTimeout(resolve, 10)); }
 			assert.equal((await slow.post("end", { thread: id })).status, 200);
@@ -175,7 +175,7 @@ describe("what the GUI's server asks pi of its session", () => {
 	it("refuses a compaction while a run goes, as the thread's state follows the run, and sends one once the run has settled", async () => {
 		const g = await gui(child());
 		try {
-			const { id } = await (await g.post("new", {})).json() as { id: string };
+			const { id } = await (await g.post("new", { path: g.where })).json() as { id: string };
 			const live = await stream(g, id);
 			await g.command(id, { type: "prompt", message: "start" });
 			await live.until((record) => record.type === "agent_start");

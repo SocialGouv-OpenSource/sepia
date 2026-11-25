@@ -104,12 +104,12 @@ const threads = [
 	{ id: "t3", name: "Fil 3", input: false, working: false, done: true, exited: false, code: null, signal: null },
 	{ id: "t4", name: "Fil 4", input: false, working: false, done: false, exited: true, code: 143, signal: null },
 ];
-const sessions = { sessions: [
+const sessions = { groups: [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA", sessions: [
 	{ handle: "a".repeat(43), title: "Palette et choix du thème (D1)", named: true, modified: now - 3 * 60 * min, created: null },
 	{ handle: "b".repeat(43), title: "Attention entre les fils (L6)", named: true, modified: now - 5 * 60 * min, created: null },
 	{ handle: "c".repeat(43), title: "État sous le compositeur (L3)", named: true, modified: now - 26 * 60 * min, created: null },
 	{ handle: "d".repeat(43), title: "Lecture du transcript (L1)", named: true, modified: now - 4 * 24 * 60 * min, created: null },
-], unread: 0, ignored: 0 };
+].map((session) => ({ ...session, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", pinned: false })), more: 0, unread: 0, ignored: 0, unlooked: 0, unsure: 0 }], skipped: [], searched: null };
 
 /** A server of the page and its scripted thread, or of a new thread with nothing in it. */
 export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
@@ -130,7 +130,7 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 		};
 		if (route === "/api/key") send({ key: "k" });
 		else if (route === "/api/attention") send({ type: "snapshot", threads: empty ? [{ ...threads[0], input: false, working: false }] : threads }, true);
-		else if (route === "/api/sessions") send(empty ? { sessions: [], unread: 0, ignored: 0 } : sessions);
+		else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : sessions);
 		else if (route === "/api/events") send(empty
 			? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false }
 			: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false }, true);

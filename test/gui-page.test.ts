@@ -2060,8 +2060,13 @@ describe("the attention of the threads", () => {
 
 /** What the page says of a fork before the user picks a message (sessions.js). */
 const FORK_NOTE = "Pi repart du message choisi, dans ce même fil : une nouvelle session reprend la conversation jusqu’à ce message, dont le texte revient dans la zone de saisie, et la session d’avant reste enregistrée. C’est refusé pendant une exécution ou un compactage, quand une question attend, et tant que des agents lancés en arrière-plan peuvent encore travailler : pi les arrêterait.";
+/** A listing of one folder's sessions as the server gives it across folders (`SESSIONS` of the contract). */
+function groupedListing({ sessions, unread = 0, ignored = 0, unlooked = 0, unsure = 0 }: { sessions: Record<string, unknown>[]; unread?: number; ignored?: number; unlooked?: number; unsure?: number }) {
+	const folder = "f_AAAAAAAAAAAAAAAAAAAAAA";
+	return { groups: [{ folder, sessions: sessions.map((session) => ({ ...session, folder, pinned: false })), more: unread, unread, ignored, unlooked, unsure }], skipped: [], searched: null };
+}
 /** The saved sessions the server lists: one never opened, one a live thread holds, one whose title acts on a screen. */
-const SAVED = {
+const SAVED = groupedListing({
 	sessions: [
 		{ handle: "h".repeat(43), title: "Revue du lot", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: "2026-11-20T09:00:00.000Z" },
 		{ handle: "i".repeat(43), title: "", named: false, modified: Date.UTC(2026, 10, 19, 9, 5), created: null, thread: { id: "t", name: "Fil 1" } },
@@ -2071,7 +2076,7 @@ const SAVED = {
 	ignored: 2,
 	unlooked: 4,
 	unsure: 1,
-};
+});
 /** A page whose server lists `listing` and opens a session as `Fil 9`; `fields` of the session state its threads hold. */
 async function saving(listing: unknown = SAVED, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), session: Record<string, unknown> = {}) {
 	const p = await page("#code", (url, body) => {
@@ -2118,7 +2123,7 @@ describe("the saved sessions of the project", () => {
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 	});
 	it("searches the titles once the typing pauses, and says when no session holds the search, or that there is none", async () => {
-		const p = await saving({ sessions: [], unread: 0, ignored: 0 });
+		const p = await saving(groupedListing({ sessions: [] }));
 		assert.deepEqual(savedNotes(p), ["Aucune session pour l’instant : chaque fil s’enregistre ici dès son premier message."]);
 		p.element("search").value = "rev";
 		p.element("search").oninput!();
@@ -2179,7 +2184,7 @@ describe("the saved sessions of the project", () => {
 		const p = await page("#code", async (url, body) => {
 			if (url === "/api/key") return { status: 200, body: { key: "k" } };
 			if (url === "/api/attention") return { status: 200, body: attentionOf([]) };
-			if (url === "/api/sessions" && (body as { query?: string }).query === "ancien") { await late; return { status: 200, body: { sessions: [{ handle: "a".repeat(43), title: "Réponse ancienne", named: false, modified: 1, created: null }], unread: 0, ignored: 0 } }; }
+			if (url === "/api/sessions" && (body as { query?: string }).query === "ancien") { await late; return { status: 200, body: groupedListing({ sessions: [{ handle: "a".repeat(43), title: "Réponse ancienne", named: false, modified: 1, created: null }] }) }; }
 			if (url === "/api/sessions") return { status: 200, body: SAVED };
 			return { status: 200, body: {} };
 		});

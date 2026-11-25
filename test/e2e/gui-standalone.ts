@@ -70,7 +70,7 @@ export default function(pi) {
 			const { key } = await exchange.json() as { key: string }; assert.notEqual(key, bootstrap);
 			assert.equal((await post("key", { code: bootstrap })).status, 403);
 			const api = (route: string, data: unknown = {}, headers: Record<string, string> = {}) => post(route, data, { "X-Sepia-Key": key, ...headers });
-			async function newThread() { const response = await api("new"); const body = await response.json() as RecordData; assert.equal(response.status, 201, JSON.stringify(body)); for (const observation of observed()) ownPids.add(Number(observation.pid)); return String(body.id); }
+			async function newThread() { const response = await api("new", { path: sandbox.project }); const body = await response.json() as RecordData; assert.equal(response.status, 201, JSON.stringify(body)); for (const observation of observed()) ownPids.add(Number(observation.pid)); return String(body.id); }
 			async function command(thread: string, command: RecordData) { const response = await api("command", { thread, command }); const body = await response.json() as RecordData; assert.equal(response.status, 200, JSON.stringify(body)); return body.data as RecordData; }
 			async function events(thread: string) {
 				const response = await api("events", { thread }); assert.equal(response.status, 200);

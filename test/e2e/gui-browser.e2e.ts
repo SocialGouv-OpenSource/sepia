@@ -496,7 +496,8 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 
 	it("keeps the choice in one cookie of the host, so that the GUI started again on another port opens in it", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
-		const start = () => startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), launch: () => { throw new Error("no thread is made"); } });
+		// The second start is a test's second server of the agent directory, which holds the first's port meanwhile.
+		const start = (secondServer?: true) => startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), secondServer, launch: () => { throw new Error("no thread is made"); } });
 		const first = await start();
 		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await first.close(); throw error; });
 		let second: Awaited<ReturnType<typeof startGui>> | undefined;
@@ -506,7 +507,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
 			await chooseTheme(browser, "dark");
 			// The system picks the port of each start, as `sepia self gui` without --port has it: another one while the first holds its own.
-			second = await start();
+			second = await start(true);
 			assert.notEqual(new URL(second.url).port, new URL(first.url).port);
 			await browser.navigate(second.url);
 			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);

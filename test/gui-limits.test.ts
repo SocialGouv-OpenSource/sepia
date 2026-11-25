@@ -4,7 +4,7 @@
  * request may take to arrive, and the headers of every answer.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -14,6 +14,8 @@ import { IMAGES_BASE64, MAX_IMAGES } from "../gui/page/bounds.js";
 import { CSP } from "../gui/security.ts";
 import { BODY_LIMIT, COMMAND_BODY_LIMIT, SNAPSHOT_LIMIT, startGui } from "../gui/server.ts";
 import { MAX_RECORD } from "../extensions/shared/record-reader.ts";
+import { MAX_TITLE } from "../gui/sessions.ts";
+import { check, EVENTS_SNAPSHOT_GAINS } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
@@ -60,9 +62,9 @@ function records(stream: ReadableStream) {
 }
 async function gui(launch: () => { program: string; args: string[] }) {
 	const where = place();
-	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: where, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
+	const started = await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch });
 	const post = (route: string, body: string, headers: Record<string, string> = {}, signal?: AbortSignal) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Sepia-Key": started.key, "Content-Type": "application/json", ...headers }, body, signal });
-	return { ...started, post, url: started.url, close: () => started.close() };
+	return { ...started, post, url: started.url, close: () => started.close(), where, fresh: JSON.stringify({ path: where }) };
 }
 
 /** What a raw connection to the server is answered, and when it ends, at most `ms` after it is opened. */
@@ -99,7 +101,7 @@ describe("the bounds of the GUI's server", () => {
 			}
 		`));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const open = async () => {
 				const answer = await g.post("events", JSON.stringify({ thread: id }), {}, AbortSignal.timeout(5000));
 				return answer.body!.pipeThrough(new TextDecoderStream()).getReader();
@@ -164,7 +166,7 @@ describe("the bounds of the GUI's server", () => {
 		// The child says the images of each prompt it is handed: the type and the characters of each.
 		const g = await gui(nodeChild("send({ type: 'message_end', message: { role: 'assistant', content: 'MARK ' + request.message + ' ' + (request.images ?? []).map((image) => image.mimeType + ':' + image.data.length).join(',') } });"));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
 			let read = "";
 			const until = async (mark: string) => { while (!read.includes(mark)) { const chunk = await reader.read(); if (chunk.done) assert.fail(`no ${mark}`); read += chunk.value; } };
@@ -215,7 +217,7 @@ describe("the bounds of the GUI's server", () => {
 		const g = await gui(nodeChild(`${made} for (const record of records) send(record); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });`,
 			`send({ type: 'response', id: request.id, command: request.type, success: true, data: { messages: [{ role: 'user', content: [{ type: 'image', data: 'QUJD'.repeat(2000), mimeType: 'image/png' }] }] } });`));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
 			let read = "";
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
@@ -256,14 +258,14 @@ describe("the bounds of the GUI's server", () => {
 		// Each child proves itself a second after it is asked: the seventeenth request comes while none has.
 		const g = await gui(shellChild(1));
 		try {
-			const answers = await Promise.all(Array.from({ length: 17 }, () => g.post("new", "{}")));
+			const answers = await Promise.all(Array.from({ length: 17 }, () => g.post("new", g.fresh)));
 			const statuses = answers.map((answer) => answer.status).sort();
 			assert.deepEqual(statuses, [...Array(16).fill(201), 429]);
 			const refused = answers.find((answer) => answer.status === 429)!;
 			assert.deepEqual(await refused.json(), { error: "Terminez un fil avant d’en créer un autre (limite : 16)." });
 			const made = await Promise.all(answers.filter((answer) => answer.status === 201).map((answer) => answer.json() as Promise<{ id: string }>));
 			assert.equal((await g.post("end", JSON.stringify({ thread: made[0].id }))).status, 200);
-			assert.equal((await g.post("new", "{}")).status, 201);
+			assert.equal((await g.post("new", g.fresh)).status, 201);
 		} finally { await g.close(); }
 	});
 
@@ -271,7 +273,7 @@ describe("the bounds of the GUI's server", () => {
 		const g = await gui(shellChild(0));
 		const pages: AbortController[] = [];
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const open = async () => {
 				const controller = new AbortController();
 				const answer = await g.post("events", JSON.stringify({ thread: id }), {}, controller.signal);
@@ -292,7 +294,7 @@ describe("the bounds of the GUI's server", () => {
 		// 48 records of a megabyte, then a mark: more than the cut and every buffer of the loopback.
 		const g = await gui(nodeChild("const big = 'x'.repeat(1_000_000); for (let index = 0; index < 48; index++) send({ type: 'message_end', message: { role: 'assistant', content: big } }); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });"));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const body = JSON.stringify({ thread: id });
 			let slow: Socket | undefined;
 			const received: Buffer[] = [];
@@ -330,7 +332,7 @@ describe("the bounds of the GUI's server", () => {
 		const over = (head: string, tail: string) => `process.stdout.write(${JSON.stringify(head)} + 'x'.repeat(${4 * 1024 * 1024 + 1 - head.length - tail.length}) + ${JSON.stringify(tail)} + '\\n');`;
 		const g = await gui(nodeChild(`${over('{"type":"agent_end","messages":[{"content":"', '"}]}')} ${over('{"type":"message_end","message":{"role":"assistant","content":"', '"}}')} send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });`));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
 			let read = "";
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
@@ -367,7 +369,7 @@ describe("the bounds of the GUI's server", () => {
 		];
 		const g = await gui(nodeChild(`for (const record of ${JSON.stringify([...passedOver, ...forwarded].sort(() => 0))}) send(record); send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-end' } });`));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
 			let read = "";
 			await g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } }));
@@ -402,7 +404,7 @@ describe("the bounds of the GUI's server", () => {
 			else process.exit(3);
 		`));
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const snapshot = async () => {
 				const reader = (await g.post("events", JSON.stringify({ thread: id }))).body!.pipeThrough(new TextDecoderStream()).getReader();
 				let text = "";
@@ -468,7 +470,7 @@ describe("the bounds of the GUI's server", () => {
 			const sizes: { fill: number; events: number; truncated: boolean }[] = [];
 			const ends = (content: string) => (record: Record<string, unknown>) => record.type === "message_end" && (record.message as { content: unknown }).content === content;
 			for (const fill of [4, 25, 60]) {
-				const { id } = await (await g.post("new", "{}")).json() as { id: string };
+				const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 				const command = (message: string) => g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message } }));
 				const live = records((await g.post("events", JSON.stringify({ thread: id }))).body!);
 				await command("heavy"); await live.until(ends("MARK-heavy"));
@@ -500,6 +502,45 @@ describe("the bounds of the GUI's server", () => {
 		} finally { await g.close(); }
 	});
 
+	it("keeps a snapshot under its bound with the thread's folder of a path as long as the kernel takes and a title of MAX_TITLE characters", { timeout: 120_000 }, async () => {
+		const wide = (length: number) => `'漢'.repeat(${length})`;
+		const g = await gui(nodeChild(`
+			if (request.message === 'title') send({ type: 'message_end', message: { role: 'user', content: 'T'.repeat(300) } });
+			else {
+				for (let index = 0; index < 60; index++) send({ type: 'message_end', message: { role: 'assistant', content: ${wide(100_000)} } });
+				send({ type: 'message_end', message: { role: 'assistant', content: 'MARK-full' } });
+			}
+		`));
+		try {
+			// A folder whose real path takes 4 095 bytes, the most a path the kernel is handed holds.
+			let long = g.where;
+			while (Buffer.byteLength(long) < 4095 - 256) long = path.join(long, "d".repeat(250));
+			long = path.join(long, "e".repeat(4095 - Buffer.byteLength(long) - 1));
+			assert.equal(Buffer.byteLength(long), 4095);
+			mkdirSync(long, { recursive: true });
+			const made = await g.post("new", JSON.stringify({ path: long }));
+			assert.equal(made.status, 201, await made.clone().text());
+			const { id } = await made.json() as { id: string };
+			const command = (message: string) => g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message } }));
+			const live = records((await g.post("events", JSON.stringify({ thread: id }))).body!);
+			await command("title"); await command("full");
+			await live.until((record) => record.type === "message_end" && (record.message as { content: unknown }).content === "MARK-full");
+			await live.cancel();
+			const page = (await g.post("events", JSON.stringify({ thread: id }))).body!.getReader();
+			let bytes = Buffer.alloc(0);
+			while (!bytes.includes(10)) { const chunk = await page.read(); assert.equal(chunk.done, false, "the stream ended before its snapshot"); bytes = Buffer.concat([bytes, Buffer.from(chunk.value!)]); }
+			await page.cancel();
+			const line = bytes.subarray(0, bytes.indexOf(10));
+			assert.ok(line.length <= SNAPSHOT_LIMIT, `a snapshot of ${line.length} bytes`);
+			const snapshot = JSON.parse(line.toString("utf8")) as { folder: { id: string; label: string; path: string; private: boolean }; session: string | null; title: string; events: { message?: { content: unknown } }[]; truncated: boolean };
+			const { folder, session, title } = snapshot;
+			assert.deepEqual(check(EVENTS_SNAPSHOT_GAINS, { folder, session, title }), []);
+			assert.deepEqual([folder.path, folder.private, [...title].length, title.endsWith("…")], [long, false, MAX_TITLE + 1, true]);
+			assert.equal(snapshot.events.at(-1)!.message!.content, "MARK-full");
+			assert.equal(snapshot.truncated, true);
+		} finally { await g.close(); }
+	});
+
 	it("ends a request whose headers take more than 10 s, or which takes more than 30 s to arrive, with 408", { timeout: 60_000 }, async () => {
 		const g = await gui(shellChild(0));
 		try {
@@ -521,7 +562,7 @@ describe("the bounds of the GUI's server", () => {
 		const g = await gui(shellChild(0));
 		const controller = new AbortController();
 		try {
-			const { id } = await (await g.post("new", "{}")).json() as { id: string };
+			const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 			const answers = {
 				page: await fetch(g.origin), script: await fetch(`${g.origin}/app.js`), missing: await fetch(`${g.origin}/nothing`),
 				refused: await fetch(`${g.origin}/api/threads`, { method: "POST", headers: { Origin: g.origin, "Content-Type": "application/json" }, body: "{}" }),
@@ -554,7 +595,7 @@ describe("a GUI server that stops", () => {
 		// The child never proves itself: the start is still in flight when the server stops.
 		const { starts, launch } = counted("exec cat >/dev/null");
 		const g = await gui(launch);
-		const started = g.post("new", "{}").then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
+		const started = g.post("new", g.fresh).then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
 		await until(() => starts.count === 1, "the thread's child is started");
 		await g.close();
 		assert.deepEqual(await started, { status: 503, body: { error: "Le serveur s’arrête." } });
@@ -565,7 +606,7 @@ describe("a GUI server that stops", () => {
 		// The child proves itself, then says on its error output that a prompt came, and never answers it.
 		const { launch } = counted(`printf '%s\\n' '${PROOF}'; IFS= read -r prompt; echo MARK-prompt >&2; exec cat >/dev/null`);
 		const g = await gui(launch);
-		const { id } = await (await g.post("new", "{}")).json() as { id: string };
+		const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 		const commanded = g.post("command", JSON.stringify({ thread: id, command: { type: "prompt", message: "go" } })).then(async (answer) => ({ status: answer.status, body: await answer.json() }), (error: Error) => ({ status: 0, body: error.message }));
 		await until(() => logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-prompt")), "the prompt reached the child");
 		await g.close();
@@ -579,7 +620,7 @@ describe("a GUI server that stops", () => {
 		const { starts, launch } = counted(`trap '' TERM; printf '%s\n' '${PROOF}'; echo MARK-ready >&2; IFS= read -r line; echo "GOT-$line" >&2; while :; do sleep 1; done`);
 		const logged = t.mock.method(console, "error", () => {});
 		const g = await gui(launch);
-		const { id } = await (await g.post("new", "{}")).json() as { id: string };
+		const { id } = await (await g.post("new", g.fresh)).json() as { id: string };
 		await until(() => logged.mock.calls.some((call) => String(call.arguments[0]).includes("MARK-ready")), "the child's error output reaches the log");
 		const { port, host } = new URL(g.origin);
 		let answer = "";
@@ -619,7 +660,7 @@ describe("a GUI server that stops", () => {
 		// The first child proves itself, then outlives the end of its input and SIGTERM: the server stops it by SIGKILL, which takes it 1.5 s.
 		const { starts, launch } = counted(`trap '' TERM; printf '%s\\n' '${PROOF}'; while :; do sleep 1; done`);
 		const g = await gui(launch);
-		assert.equal((await g.post("new", "{}")).status, 201);
+		assert.equal((await g.post("new", g.fresh)).status, 201);
 		const { port, host } = new URL(g.origin);
 		let answer = "";
 		const socket = connect(Number(port), "127.0.0.1");

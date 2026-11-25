@@ -346,7 +346,7 @@ describe("the folder of stores, in a session of a package that runs from one of 
 	it("is no rule of a checkout's: where the package runs from no store, no folder of stores is", async () => {
 		const { project } = session();
 		const loaded = await load(project, "default");
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json")), JSON.stringify((await listed(loaded)).deny));
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/gui-server.id")), JSON.stringify((await listed(loaded)).deny));
 	});
 });
 
@@ -405,6 +405,51 @@ describe("the file of the GUI's folders, in a session of a checkout or of a stor
 		const loaded = await load(project, "default");
 		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
 		for (const rule of [`edit(${own})`, `edit(${own}.*)`, "edit(/**/sepia/gui-folders.json)", "edit(/**/sepia/gui-folders.json.*)"]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
+	});
+});
+
+describe("the file of the GUI server's secret id, in a session of a checkout or of a store", () => {
+	/** A session whose agent directory lies beside its project, and the id files of this agent directory and of another one. */
+	function idSession(): { project: string; own: string; other: string; pkg: string } {
+		const { project, agentDir, pkg } = session();
+		files(project, { "notes.txt": "hello\n" });
+		const own = path.join(realpathSync(agentDir), "sepia", "gui-server.id");
+		const other = path.join(realpathSync(path.dirname(project)), "another-agent", "sepia", "gui-server.id");
+		files(path.dirname(own), { "gui-server.id": `${"a".repeat(64)}\n` });
+		files(path.dirname(other), { "gui-server.id": `${"b".repeat(64)}\n` });
+		return { project, own, other, pkg };
+	}
+	const RULE = (rule: string) => `Denied by rule edit(${rule})`;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"]) {
+		for (const from of ["checkout", "store"] as const) {
+			it(`keeps the server's id from every line and tool of the agent's, in ${mode}, from a ${from}: this agent directory's by its path, any other one's by its name`, async () => {
+				const { project, own, other, pkg } = idSession();
+				const loaded = await load(project, mode, from === "store" ? { from: pkg } : {});
+				const cases: [string, Record<string, unknown>, string][] = [
+					["bash", { command: `echo 00 > '${own}'` }, RULE(own)],
+					["bash", { command: `cp notes.txt '${own}'` }, RULE(own)],
+					["bash", { command: `rm '${own}'` }, RULE(own)],
+					["bash", { command: `ln -sf /etc/passwd '${own}'` }, RULE(own)],
+					["bash", { command: `echo 00 > '${other}'` }, RULE("/**/sepia/gui-server.id")],
+					["write", { path: own, content: "00" }, RULE(own)],
+					["edit", { path: own, edits: [{ oldText: "a", newText: "b" }] }, RULE(own)],
+					["write", { path: other, content: "00" }, RULE("/**/sepia/gui-server.id")],
+				];
+				for (const [tool, input, rule] of cases) {
+					const result = await call(loaded, tool, input);
+					assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+					assert.equal(result.refused, rule, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				}
+			});
+		}
+	}
+
+	it("is among the built-in rules the list says", async () => {
+		const { project, own } = idSession();
+		const loaded = await load(project, "default");
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		for (const rule of [`edit(${own})`, "edit(/**/sepia/gui-server.id)"]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
 	});
 });
 

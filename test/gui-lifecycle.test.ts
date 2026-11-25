@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
+import { mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync } from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { it } from "node:test";
 import { ThreadChild } from "../gui/child.ts";
+import { startGui } from "../gui/server.ts";
 import { untilShutdown } from "../gui/shutdown.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import type { RecordData } from "../gui/dialogs.ts";
@@ -151,4 +155,28 @@ it("keeps both signal handlers until cleanup finishes even during startup", asyn
 		reaped(); assert.equal(await run, 130);
 		assert.equal(signals.listenerCount("SIGINT"), 0); assert.equal(signals.listenerCount("SIGTERM"), 0);
 	}
+});
+
+it("runs one server for an agent directory, whatever path names it, until it closes; only a test's second server runs beside it", async () => {
+	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-gui-one-")));
+	const agent = path.join(where, "agent");
+	mkdirSync(agent);
+	symlinkSync(agent, path.join(where, "through"));
+	mkdirSync(path.join(where, "project"));
+	const env = (agentDir: string): NodeJS.ProcessEnv => ({ PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: agentDir, TMPDIR: where, LANG: "C.UTF-8" });
+	const launch = () => { throw new Error("no thread is made"); };
+	const first = await startGui({ cwd: path.join(where, "project"), env: env(agent), launch });
+	let beside: Awaited<ReturnType<typeof startGui>> | undefined;
+	try {
+		for (const agentDir of [agent, path.join(where, "through")]) {
+			await assert.rejects(startGui({ cwd: where, env: env(agentDir), launch }), (error: Error) => {
+				assert.equal(error.message, `Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${where}), ou quittez-la d’abord.`);
+				return true;
+			}, agentDir);
+		}
+		beside = await startGui({ cwd: where, env: env(agent), launch, secondServer: true });
+		// The name it holds is made of a secret of the agent directory's, the user's alone.
+		assert.equal(statSync(path.join(agent, "sepia", "gui-server.id")).mode & 0o777, 0o600);
+	} finally { await beside?.close(); await first.close(); }
+	await (await startGui({ cwd: where, env: env(path.join(where, "through")), launch })).close();
 });

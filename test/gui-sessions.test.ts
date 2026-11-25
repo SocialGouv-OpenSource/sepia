@@ -6,14 +6,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
-import { HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
-import { HEAD_BYTES, HISTORY_BYTES, historyOf, holdSession, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
+import { Folders } from "../gui/folders.ts";
+import { DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
+import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
+import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
 import "./fixtures/own-agent-directory.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -42,10 +44,14 @@ function project() {
 	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: root, LANG: "C.UTF-8", PI_CODING_AGENT_DIR: path.join(root, "agent") };
 	const { folder, project: real, agent } = sessionFolderOf(cwd, env);
 	makeSessionFolder(agent, folder);
-	return { root, cwd, env, folder, project: real, sessions: new SessionFolder(folder, real, randomBytes(32)), file: (name: string) => path.join(folder, name) };
+	return { root, cwd, env, folder, project: real, sessions: folderOf(folder, real), file: (name: string) => path.join(folder, name) };
 }
+/** The sessions of an added folder whose real path is `real`, with handles of a server of their own. */
+const folderOf = (folder: string, real: string) => new SessionFolder(folder, "f_AAAAAAAAAAAAAAAAAAAAAA", (cwd) => cwd === real, new Handles(randomBytes(32)));
 const nobody = () => undefined;
-const list = (sessions: SessionFolder, query = "") => sessions.list(query, nobody, () => false).then((listing) => listing!);
+const list = (sessions: SessionFolder, query = "") => sessions.list({ query, reads: query === "" ? MAX_LISTED : MAX_SEARCHED }, nobody, () => false).then((listing) => listing!);
+/** The session a handle names, to open, as the server reads it. */
+const opens = (sessions: SessionFolder, handle: unknown, holder: Holder = nobody) => sessions.toOpen(sessions.named(handle), holder);
 /** Gives the files the times `order` says, the first the oldest. */
 function aged(...files: string[]): void {
 	files.forEach((file, index) => utimesSync(file, 1_000_000 + index, 1_000_000 + index));
@@ -84,16 +90,30 @@ describe("the folder the server makes for them", () => {
 		const { folder, agent, project: real } = sessionFolderOf(cwd, env);
 		const launch = () => ({ program: process.execPath, args: [] });
 		await (await startGui({ cwd, env, launch })).close();
-		// The transcripts pi writes there, pasted images included, are the user's alone.
-		for (const made of [agent, path.join(agent, "sepia"), path.join(agent, "sepia", "gui-sessions"), folder]) assert.equal(lstatSync(made).mode & 0o777, 0o700, made);
+		// The transcripts pi writes there, pasted images included, are the user's alone; a folder's own is made at its first use.
+		for (const made of [agent, path.join(agent, "sepia"), path.join(agent, "sepia", "gui-sessions")]) assert.equal(lstatSync(made).mode & 0o777, 0o700, made);
+		assert.equal(existsSync(folder), false);
+		const id = await added(env, cwd);
+		const gui = await startGui({ cwd, env, launch });
+		const post = (route: string, data: unknown) => fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) }).then(async (response) => ({ status: response.status, body: await response.json() as Record<string, unknown> }));
+		try {
+			assert.equal((await post("sessions", {})).status, 200);
+			assert.equal(lstatSync(folder).mode & 0o777, 0o700, folder);
+		} finally { await gui.close(); }
 		const outside = path.join(root, "outside");
 		mkdirSync(outside);
 		write(path.join(outside, "x.jsonl"), real, [message("u1", null, "user", "lue ailleurs")]);
 		renameSync(folder, path.join(root, "moved"));
 		symlinkSync(outside, folder);
 		// A listing reads no folder a link leads to, whatever it holds.
-		await assert.rejects(new SessionFolder(folder, real, randomBytes(32)).list("", nobody, () => false), refused(500, /lien ou un fichier/));
-		await assert.rejects(startGui({ cwd, env, launch }), /n’est pas un dossier/);
+		await assert.rejects(folderOf(folder, real).list({ query: "", reads: MAX_LISTED }, nobody, () => false), refused(500, /lien ou un fichier/));
+		// A link in the place of a folder's own is refused where it is made, and nothing is listed through it.
+		const again = await startGui({ cwd, env, launch });
+		try {
+			const answer = await fetch(`${again.origin}/api/sessions`, { method: "POST", headers: { Origin: again.origin, "X-Sepia-Key": again.key, "Content-Type": "application/json" }, body: JSON.stringify({ folder: id, limit: 5 }) });
+			assert.equal(answer.status, 500);
+			assert.match(((await answer.json()) as { error: string }).error, /n’est pas un dossier/);
+		} finally { await again.close(); }
 		const { folder: other } = sessionFolderOf(cwd, { ...env, PI_CODING_AGENT_DIR: path.join(root, "agent2") });
 		mkdirSync(path.dirname(path.dirname(other)), { recursive: true });
 		writeFileSync(path.dirname(other), "un fichier");
@@ -154,7 +174,7 @@ describe("the listing of a project's GUI sessions", () => {
 		assert.ok((used.user + used.system) / 1000 < 2000, `${(used.user + used.system) / 1000} ms`);
 		// Listed, the file of 2 GB still does not open: pi would read it whole.
 		const handle = listing.sessions.find((session) => session.title === "énorme")!.handle;
-		assert.throws(() => p.sessions.toOpen(handle, nobody), refused(413, new RegExp(`${MAX_SESSION_BYTES / 1024 / 1024} Mio`)));
+		assert.throws(() => opens(p.sessions, handle), refused(413, new RegExp(`${MAX_SESSION_BYTES / 1024 / 1024} Mio`)));
 	});
 	it("lists MAX_LISTED sessions at most, the others counted as not read, and searches the titles of MAX_SEARCHED files at most whatever their case, the others counted, at several counts", async () => {
 		for (const count of [3, MAX_LISTED, MAX_LISTED + 1, MAX_SEARCHED + 10]) {
@@ -180,12 +200,12 @@ describe("the listing of a project's GUI sessions", () => {
 	it("gives up between two files once the server stops, which it hears between them", async () => {
 		const p = project();
 		for (let index = 0; index < 40; index++) write(p.file(`${index}.jsonl`), p.project, [message("u1", null, "user", `m ${index}`)]);
-		assert.equal(await p.sessions.list("", nobody, () => true), undefined);
-		assert.equal((await p.sessions.list("", nobody, () => false))?.sessions.length, 40);
+		assert.equal(await p.sessions.list({ query: "", reads: MAX_LISTED }, nobody, () => true), undefined);
+		assert.equal((await p.sessions.list({ query: "", reads: MAX_LISTED }, nobody, () => false))?.sessions.length, 40);
 		// The server stops while the listing reads: the listing lets it run between files, and gives up.
 		let stopped = false;
 		setImmediate(() => { stopped = true; });
-		assert.equal(await p.sessions.list("", nobody, () => stopped), undefined);
+		assert.equal(await p.sessions.list({ query: "", reads: MAX_LISTED }, nobody, () => stopped), undefined);
 	});
 	it("reads files for LISTING_MS at most, the others counted as not read", async (t) => {
 		const p = project();
@@ -261,29 +281,29 @@ describe("a session opened by its handle", () => {
 		write(p.file("x.jsonl"), p.project, chain(2), "the-id");
 		const [listed] = (await list(p.sessions)).sessions;
 		const stats = statSync(p.file("x.jsonl"));
-		assert.deepEqual(p.sessions.toOpen(listed.handle, nobody), { file: p.file("x.jsonl"), id: "the-id", dev: stats.dev, ino: stats.ino });
-		const [foreign] = (await list(new SessionFolder(p.folder, p.project, randomBytes(32)))).sessions;
+		assert.deepEqual(opens(p.sessions, listed.handle), { file: p.file("x.jsonl"), id: "the-id", cwd: p.project, dev: stats.dev, ino: stats.ino });
+		const [foreign] = (await list(folderOf(p.folder, p.project))).sessions;
 		assert.notEqual(foreign.handle, listed.handle);
-		for (const handle of [foreign.handle, "A".repeat(43)]) assert.throws(() => p.sessions.toOpen(handle, nobody), refused(404), handle);
-		for (const handle of ["x.jsonl", p.file("x.jsonl"), "the-id", "", 7, null, undefined, { handle: listed.handle }, `${listed.handle}=`]) assert.throws(() => p.sessions.toOpen(handle, nobody), refused(400), String(handle));
+		for (const handle of [foreign.handle, "A".repeat(43)]) assert.throws(() => opens(p.sessions, handle), refused(404), handle);
+		for (const handle of ["x.jsonl", p.file("x.jsonl"), "the-id", "", 7, null, undefined, { handle: listed.handle }, `${listed.handle}=`]) assert.throws(() => opens(p.sessions, handle), refused(400), String(handle));
 	});
 	it("is refused while a live thread holds it, past MAX_SESSION_BYTES, when it is no session, and when its header names another folder than the project by the time it opens", async () => {
 		const p = project();
 		write(p.file("x.jsonl"), p.project, chain(2));
 		const [listed] = (await list(p.sessions)).sessions;
-		assert.throws(() => p.sessions.toOpen(listed.handle, (file) => (file === p.file("x.jsonl") ? { id: "t", name: "Fil 3" } : undefined)), refused(409, /« Fil 3 »/));
+		assert.throws(() => opens(p.sessions, listed.handle, (file) => (file === p.file("x.jsonl") ? { id: "t", name: "Fil 3" } : undefined)), refused(409, /déjà ouverte dans un fil de cette interface/));
 		write(p.file("x.jsonl"), path.join(p.root, "elsewhere"), chain(2));
-		assert.throws(() => p.sessions.toOpen(listed.handle, nobody), refused(409, /autre dossier de projet/));
+		assert.throws(() => opens(p.sessions, listed.handle), refused(409, /enregistrée pour un autre dossier/));
 		writeFileSync(p.file("x.jsonl"), "\n\n{ pas du JSON\n[1]\n");
-		assert.throws(() => p.sessions.toOpen(listed.handle, nobody), refused(422));
+		assert.throws(() => opens(p.sessions, listed.handle), refused(422));
 		write(p.file("x.jsonl"), p.project, chain(2));
 		const descriptor = openSync(p.file("x.jsonl"), "r+");
 		ftruncateSync(descriptor, MAX_SESSION_BYTES + 1);
 		closeSync(descriptor);
-		assert.throws(() => p.sessions.toOpen(listed.handle, nobody), refused(413));
+		assert.throws(() => opens(p.sessions, listed.handle), refused(413));
 		// A file gone since it was listed is no session to open.
 		renameSync(p.file("x.jsonl"), p.file("y.jsonl"));
-		assert.throws(() => p.sessions.toOpen(listed.handle, nobody), refused(404));
+		assert.throws(() => opens(p.sessions, listed.handle), refused(404));
 	});
 	it("waits for no lease another process holds on its file: it is refused at once, and said held", { skip: LEASES ? false : "no python3, or the kernel grants no lease" }, async () => {
 		const p = project();
@@ -292,7 +312,7 @@ describe("a session opened by its handle", () => {
 		const holder = await leased(p.file("held.jsonl"), 120);
 		try {
 			const began = Date.now();
-			assert.throws(() => p.sessions.toOpen(listed.handle, nobody), refused(409, /Un autre programme tient ce fichier/));
+			assert.throws(() => opens(p.sessions, listed.handle), refused(409, /Un autre programme tient ce fichier/));
 			assert.ok(Date.now() - began < 10_000, `${Date.now() - began} ms`);
 		} finally { holder.end(); }
 	});
@@ -473,6 +493,7 @@ let file = arg('--session');
 appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(1)) + '\\n');
 appendFileSync(${JSON.stringify(`${log}.pid`)}, process.pid + '\\n');
 appendFileSync(${JSON.stringify(`${log}.env`)}, JSON.stringify(process.env.SEPIA_GUI_PROJECT ?? null) + '\\n');
+appendFileSync(${JSON.stringify(`${log}.cwd`)}, JSON.stringify([process.cwd(), process.env.PI_CODING_AGENT_DIR ?? null]) + '\\n');
 let id; try { id = JSON.parse(readFileSync(file, 'utf8').split('\\n')[0]).id; } catch { id = 'new'; }
 const says = ${JSON.stringify(says)};
 let name; let streaming = false; let compacting = false; let forkedOnce = false;
@@ -491,7 +512,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 	else if (request.type === 'fork') {
 		forkedOnce = true;
 		const forked = says.forkFile ?? join(folder, 'forked.jsonl');
-		writeFileSync(forked, [{ type: 'session', version: 3, id: 'forked', timestamp: 'x', cwd: says.forkCwd ?? ${JSON.stringify(cwd)} }, ...(says.forkEmpty ? [] : [{ type: 'message', id: 'u0', parentId: null, timestamp: 'x', message: { role: 'user', content: 'avant le fork' } }])].map((entry) => JSON.stringify(entry)).join('\\n') + '\\n');
+		writeFileSync(forked, [{ type: 'session', version: 3, id: 'forked', timestamp: 'x', cwd: says.forkCwd ?? process.cwd() }, ...(says.forkEmpty ? [] : [{ type: 'message', id: 'u0', parentId: null, timestamp: 'x', message: { role: 'user', content: 'avant le fork' } }])].map((entry) => JSON.stringify(entry)).join('\\n') + '\\n');
 		file = forked; id = 'forked';
 		if (says.forkNotice) send({ type: 'extension_ui_request', id: 'n-fork', method: 'notify', message: 'Permissions : le contrôle des actions n’a pas pu démarrer.', notifyType: 'error' });
 		setTimeout(() => {
@@ -521,6 +542,12 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 	return (args: readonly string[]) => ({ program: process.execPath, args: ["--input-type=module", "-e", script, "--", ...args] });
 }
 
+/** Adds a folder to the list of the agent directory `env` names, as the server's own Folders does. */
+async function added(env: NodeJS.ProcessEnv, folder: string): Promise<string> {
+	const list = await Folders.open({ agent: realpathSync(env.PI_CODING_AGENT_DIR!), env, start: folder, log: () => {} });
+	return (await list.add(folder)).id;
+}
+
 /** Whether a process still runs. */
 function alive(pid: number): boolean {
 	try { process.kill(pid, 0); return true; } catch { return false; }
@@ -530,10 +557,12 @@ function alive(pid: number): boolean {
  * A server of a project (a new one, or `p`) whose threads' children are `fake`, with the requests
  * of a page; `before` runs as each child is started, `requestMs` is the server's.
  */
-async function served(says: Says = {}, { p = project(), before, requestMs }: { p?: ReturnType<typeof project>; before?: (args: readonly string[]) => void; requestMs?: number } = {}) {
+async function served(says: Says = {}, { p = project(), before, requestMs, secondServer }: { p?: ReturnType<typeof project>; before?: (args: readonly string[]) => void; requestMs?: number; secondServer?: true } = {}) {
 	const log = path.join(p.root, `args-${randomBytes(4).toString("hex")}.jsonl`);
 	const launch = fake(log, p.project, says);
-	const gui = await startGui({ cwd: p.cwd, env: { ...p.env, PI_CODING_AGENT_SESSION_DIR: path.join(p.root, "elsewhere") }, packageRoot: REPO_ROOT, requestMs, launch: (args) => { before?.(args); return launch(args); } });
+	// The project is a folder of the list already, as one that had a session: its saved sessions are listed.
+	const folder = await added(p.env, p.cwd);
+	const gui = await startGui({ cwd: p.cwd, env: { ...p.env, PI_CODING_AGENT_SESSION_DIR: path.join(p.root, "elsewhere") }, packageRoot: REPO_ROOT, requestMs, secondServer, launch: (args) => { before?.(args); return launch(args); } });
 	const post = async (route: string, data: unknown = {}) => {
 		const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 		return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -569,14 +598,24 @@ async function served(says: Says = {}, { p = project(), before, requestMs }: { p
 	const pids = () => (existsSync(`${log}.pid`) ? readFileSync(`${log}.pid`, "utf8").trim().split("\n").map(Number) : []);
 	/** The project each child was told by its server, in the order they started. */
 	const projects = () => readFileSync(`${log}.env`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string | null);
-	return { ...p, gui, post, stream, args, pids, projects, listed: async () => (await post("sessions")).body as { sessions: { handle: string; title: string; thread?: { id: string; name: string } }[]; unlooked: number; unsure: number } };
+	/** The folder each child worked in and the agent directory it was told, in the order they started. */
+	const places = () => readFileSync(`${log}.cwd`, "utf8").trim().split("\n").map((line) => JSON.parse(line) as [string, string | null]);
+	/** The saved sessions of the project's folder, MAX_LISTED at most, and what the listing did not read. */
+	const listed = async () => {
+		const { status, body } = await post("sessions", { folder, limit: MAX_LISTED });
+		assert.equal(status, 200, JSON.stringify(body));
+		const groups = body.groups as { sessions: Listed[]; unlooked: number; unsure: number }[];
+		return { sessions: groups.flatMap((group) => group.sessions), unlooked: groups.reduce((sum, group) => sum + group.unlooked, 0), unsure: groups.reduce((sum, group) => sum + group.unsure, 0) };
+	};
+	return { ...p, gui, post, stream, args, pids, projects, places, listed, id: folder, log };
 }
+type Listed = { handle: string; title: string; folder: string; pinned: boolean; thread?: { id: string; name: string } };
 
 describe("the threads of the GUI and their sessions", () => {
 	it("starts each thread's child with the server's folder of sessions and a file of it, whatever the environment says: a new thread a new file, a saved session the file its handle names, with its history", async () => {
 		const s = await served();
 		try {
-			const made = await s.post("new");
+			const made = await s.post("new", { path: s.cwd });
 			assert.equal(made.status, 201, JSON.stringify(made.body));
 			const [first] = s.args();
 			assert.deepEqual(first.slice(0, 5), ["--mode", "rpc", "--no-mcp", "--session-dir", s.folder]);
@@ -604,11 +643,11 @@ describe("the threads of the GUI and their sessions", () => {
 			const both = await Promise.all([s.post("open", { handle: listed.handle }), s.post("open", { handle: listed.handle })]);
 			assert.deepEqual(both.map((answer) => answer.status).sort(), [201, 409], JSON.stringify(both));
 			const thread = both.find((answer) => answer.status === 201)!.body;
-			assert.match(String(both.find((answer) => answer.status === 409)!.body.error), new RegExp(`déjà ouverte dans « ${String(thread.name)} »`));
+			assert.match(String(both.find((answer) => answer.status === 409)!.body.error), /déjà ouverte dans un fil de cette interface/);
 			assert.deepEqual((await s.listed()).sessions.map((session) => session.thread), [{ id: thread.id, name: thread.name }]);
 			assert.equal((await s.post("open", { handle: listed.handle })).status, 409);
 			// A new thread holds the file it was given from its start: once pi has written it, the list says so.
-			const made = await s.post("new");
+			const made = await s.post("new", { path: s.cwd });
 			write(s.args().at(-1)!.at(-1)!, s.project, chain(1), "new");
 			const held = (await s.listed()).sessions.find((session) => session.thread?.id === made.body.id);
 			assert.ok(held, JSON.stringify(await s.listed()));
@@ -628,7 +667,7 @@ describe("the threads of the GUI and their sessions", () => {
 		const s = await served();
 		try {
 			assert.equal((await s.post("sessions", { query: "q".repeat(MAX_QUERY) })).status, 200);
-			for (const data of [{ query: "q".repeat(MAX_QUERY + 1) }, { query: 7 }, { query: "x", folder: "/" }, { path: "/etc" }]) assert.deepEqual((await s.post("sessions", data)), { status: 400, body: { error: "Recherche invalide." } }, JSON.stringify(data).slice(0, 60));
+			for (const data of [{ query: "q".repeat(MAX_QUERY + 1) }, { query: 7 }, { query: "x", limit: 3 }, { folder: 7 }, { folder: "private", limit: MAX_LISTED + 1 }, { folder: "private", limit: 0 }, { folder: "private", limit: 1.5 }, { path: "/etc" }]) assert.deepEqual((await s.post("sessions", data)), { status: 400, body: { error: "Recherche invalide." } }, JSON.stringify(data).slice(0, 60));
 		} finally { await s.gui.close(); }
 	});
 	it("stops a child that says it holds another session than the one opened, or says nothing of it, and refuses its thread", async () => {
@@ -671,7 +710,8 @@ describe("the threads of the GUI and their sessions", () => {
 		const p = project();
 		write(p.file("saved.jsonl"), p.project, chain(2), "saved-id");
 		const first = await served({}, { p });
-		const second = await served({}, { p });
+		// A second server of one agent directory, which only a test starts: the session is held across servers all the same.
+		const second = await served({}, { p, secondServer: true });
 		try {
 			const [listed] = (await first.listed()).sessions;
 			const [seen] = (await second.listed()).sessions;
@@ -679,7 +719,7 @@ describe("the threads of the GUI and their sessions", () => {
 			assert.equal(held.status, 201);
 			assert.deepEqual(await second.post("open", { handle: seen.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } });
 			// A new thread's file is held from its start, once pi has written it too.
-			const made = await first.post("new");
+			const made = await first.post("new", { path: first.cwd });
 			write(first.args().at(-1)!.at(-1)!, p.project, chain(1), "new");
 			const fresh = (await second.listed()).sessions.find((session) => session.title === "message 0" && session.handle !== seen.handle)!;
 			assert.equal((await second.post("open", { handle: fresh.handle })).status, 409);
@@ -734,7 +774,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("refuses a fork during a run, while a question waits and while a background agent may be at work; after one, the thread holds the new file, its pages draw the fork's history anew, and the session before stays listed", async () => {
 		const s = await served();
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			const id = String(thread.id);
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			const page = await s.stream(id);
@@ -783,7 +823,7 @@ describe("the threads of the GUI and their sessions", () => {
 			const s = await served(says);
 			const other = heldElsewhere ? await holdSession(s.file("forked.jsonl")) : undefined;
 			try {
-				const { body: thread } = await s.post("new");
+				const { body: thread } = await s.post("new", { path: s.cwd });
 				write(s.args()[0].at(-1)!, cwdBefore ?? s.project, chain(2), "new");
 				const forked = await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
 				assert.equal(forked.status, 502, `${what}: ${JSON.stringify(forked.body)}`);
@@ -794,7 +834,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("leaves a thread as it was after a fork pi refused, and stops one whose pi says nothing of its session after a fork", async () => {
 		const s = await served({ forkRefused: true });
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 400, body: { error: "Invalid entry ID for forking" } });
 			const page = await s.stream(String(thread.id));
@@ -805,7 +845,7 @@ describe("the threads of the GUI and their sessions", () => {
 		} finally { await s.gui.close(); }
 		const silent = await served({ stateFailsAfterFork: true });
 		try {
-			const { body: thread } = await silent.post("new");
+			const { body: thread } = await silent.post("new", { path: silent.cwd });
 			write(silent.args()[0].at(-1)!, silent.project, chain(2), "new");
 			const forked = await silent.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
 			assert.equal(forked.status, 502, JSON.stringify(forked.body));
@@ -815,7 +855,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("opens no session while a thread forks, whose file pi writes before it answers past the limit of a request, nor forks it again meanwhile, and the thread then holds it", async () => {
 		const s = await served({ forkDelayMs: 1500 }, { requestMs: 500 });
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			const forking = s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
 			for (const deadline = Date.now() + 5000; !existsSync(s.file("forked.jsonl"));) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
@@ -830,7 +870,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("follows a fork pi carried out whatever it answered, and keeps what the new session said as it started after its history", async () => {
 		const s = await served({ forkError: true, forkNotice: true });
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			const page = await s.stream(String(thread.id));
 			await page.until((record) => record.type === "snapshot");
@@ -846,7 +886,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("refuses a fork while pi compacts the conversation, and while pi says it streams though no run was seen to start", async () => {
 		const s = await served();
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			const page = await s.stream(String(thread.id));
 			await page.until((record) => record.type === "snapshot");
@@ -872,7 +912,7 @@ describe("the threads of the GUI and their sessions", () => {
 		// The fork's file holds no message, whose end would put the answer away by itself.
 		const s = await served({ forkEmpty: true });
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
 			const page = await s.stream(String(thread.id));
 			await page.until((record) => record.type === "snapshot");
@@ -894,7 +934,7 @@ describe("the threads of the GUI and their sessions", () => {
 	it("tells the thread's pages the name pi says the session has once it is renamed", async () => {
 		const s = await served();
 		try {
-			const { body: thread } = await s.post("new");
+			const { body: thread } = await s.post("new", { path: s.cwd });
 			const page = await s.stream(String(thread.id));
 			await page.until((record) => record.type === "snapshot");
 			const from = page.records.length;
@@ -908,11 +948,375 @@ describe("the threads of the GUI and their sessions", () => {
 		for (const forkFile of [path.join(os.tmpdir(), `sepia-gui-fork-${process.pid}-${Date.now()}.jsonl`), p.file("forked.txt")]) {
 			const s = await served({ forkFile }, { p });
 			try {
-				const { body: thread } = await s.post("new");
+				const { body: thread } = await s.post("new", { path: s.cwd });
 				const forked = await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
 				assert.equal(forked.status, 502, JSON.stringify(forked.body));
 				for (const deadline = Date.now() + 5000; !((await s.post("threads")).body.threads as Entry[])[0]?.exited;) { if (Date.now() > deadline) assert.fail("the thread lives on"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			} finally { await s.gui.close(); }
 		}
+	});
+});
+
+/** A folder of the test's own beside the project, made, by its real path. */
+function folderBeside(p: ReturnType<typeof project>, name: string): string {
+	const made = path.join(p.root, name);
+	mkdirSync(made, { recursive: true });
+	return realpathSync(made);
+}
+/** The folder of the saved sessions of a folder, by its real path, under the agent directory of `p`. */
+const sessionsDir = (p: ReturnType<typeof project>, real: string) => path.join(realpathSync(p.env.PI_CODING_AGENT_DIR!), "sepia", "gui-sessions", createHash("sha256").update(real).digest("hex").slice(0, 32));
+/** The folder of the private folders of « Sans dossier » for `p`'s home, and that of their sessions. */
+const privateRoot = (p: ReturnType<typeof project>) => path.join(p.root, ".local", "share", "sepia", "gui-private");
+const privateSessions = (p: ReturnType<typeof project>) => path.join(realpathSync(p.env.PI_CODING_AGENT_DIR!), "sepia", "gui-sessions", "private");
+/** Every group a listing of every folder gives, by its id. */
+async function groups(s: Awaited<ReturnType<typeof served>>, data: Record<string, unknown> = {}) {
+	const { status, body } = await s.post("sessions", data);
+	assert.equal(status, 200, JSON.stringify(body));
+	assert.deepEqual(check(SESSIONS, body), [], JSON.stringify(body).slice(0, 2000));
+	return body as { groups: { folder: string; sessions: Listed[]; more: number; ignored: number }[]; skipped: string[]; searched: { query: string; titles: number; notSearched: number; folderNames: boolean } | null };
+}
+
+describe("the threads of the GUI across folders", () => {
+	it("starts each thread's child in its own folder, tells it that folder, hands it its folder's sessions and the one agent directory: an added folder, another, a typed path, « Sans dossier »", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const c = folderBeside(p, "c");
+		const bId = await added(p.env, b);
+		const s = await served({}, { p });
+		try {
+			const made = [];
+			for (const data of [{ folder: s.id }, { folder: bId }, { path: c }, { private: true }]) {
+				const answer = await s.post("new", data);
+				assert.equal(answer.status, 201, JSON.stringify(answer.body));
+				assert.deepEqual(check(MADE, answer.body), []);
+				made.push(answer.body);
+			}
+			const folders = (await s.post("folders")).body as { folders: { id: string; path: string }[] };
+			const cId = folders.folders.find((folder) => folder.path === c)!.id;
+			assert.deepEqual(made.map((answer) => answer.folder), [s.id, bId, cId, "private"]);
+			const agent = realpathSync(p.env.PI_CODING_AGENT_DIR!);
+			const places = s.places();
+			const own = places[3][0];
+			assert.equal(path.dirname(own), privateRoot(p));
+			assert.equal(lstatSync(own).mode & 0o777, 0o700);
+			assert.deepEqual(places, [[p.project, agent], [b, agent], [c, agent], [own, agent]]);
+			assert.deepEqual(s.projects(), [p.project, b, c, own]);
+			assert.deepEqual(s.args().map((args) => args[args.indexOf("--session-dir") + 1]), [sessionsDir(p, p.project), sessionsDir(p, b), sessionsDir(p, c), privateSessions(p)]);
+			for (const args of s.args()) assert.equal(path.dirname(args.at(-1)!), args[args.indexOf("--session-dir") + 1]);
+		} finally { await s.gui.close(); }
+	});
+
+	it("resolves a relative agent directory once, from the starting folder, for every thread of every folder", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		// The relative agent directory is a link: every child is handed the folder it leads to.
+		mkdirSync(path.join(p.root, "real-agent"));
+		symlinkSync(path.join(p.root, "real-agent"), path.join(p.project, "rel-agent"));
+		const env = { ...p.env, PI_CODING_AGENT_DIR: "rel-agent" };
+		const log = path.join(p.root, "relative.jsonl");
+		const gui = await startGui({ cwd: p.cwd, env, packageRoot: REPO_ROOT, launch: fake(log, p.project) });
+		try {
+			for (const data of [{ path: p.cwd }, { path: b }]) {
+				const answer = await fetch(`${gui.origin}/api/new`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+				assert.equal(answer.status, 201, await answer.text());
+			}
+		} finally { await gui.close(); }
+		const agent = path.join(p.root, "real-agent");
+		assert.deepEqual(readFileSync(`${log}.cwd`, "utf8").trim().split("\n").map((line) => JSON.parse(line)), [[p.project, agent], [b, agent]]);
+	});
+
+	it("lists each folder's sessions in its own group: a header that names another folder is listed in neither, a private file that names an added folder is ignored, and one file name in two folders has two handles", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const bId = await added(p.env, b);
+		const s = await served({}, { p });
+		try {
+			const inA = sessionsDir(p, p.project);
+			const inB = sessionsDir(p, b);
+			const own = privateSessions(p);
+			for (const dir of [inA, inB, own]) mkdirSync(dir, { recursive: true });
+			const privateFolder = path.join(privateRoot(p), "A".repeat(22));
+			write(path.join(inA, "a.jsonl"), p.project, chain(1, () => "dans A"));
+			write(path.join(inA, "same.jsonl"), p.project, chain(1, () => "même nom A"));
+			write(path.join(inA, "names-b.jsonl"), b, chain(1, () => "écrit dans A pour B"));
+			write(path.join(inB, "b.jsonl"), b, chain(1, () => "dans B"));
+			write(path.join(inB, "same.jsonl"), b, chain(1, () => "même nom B"));
+			write(path.join(own, "mine.jsonl"), privateFolder, chain(1, () => "sans dossier"));
+			write(path.join(own, "names-a.jsonl"), p.project, chain(1, () => "privé pour A"));
+			const listed = await groups(s);
+			const titles = Object.fromEntries(listed.groups.map((group) => [group.folder, group.sessions.map((session) => session.title).sort()]));
+			assert.deepEqual(titles, { [s.id]: ["dans A", "même nom A"], [bId]: ["dans B", "même nom B"], private: ["sans dossier"] });
+			assert.deepEqual(listed.groups.map((group) => [group.folder, group.ignored]).sort(), [[bId, 0], [s.id, 1], ["private", 1]].sort());
+			const handles = listed.groups.flatMap((group) => group.sessions).filter((session) => session.title.startsWith("même nom")).map((session) => session.handle);
+			assert.equal(new Set(handles).size, 2);
+			assert.doesNotMatch(JSON.stringify(listed), /\.jsonl|gui-sessions|gui-private/);
+		} finally { await s.gui.close(); }
+	});
+
+	it("opens a session in one live thread across every folder: two pages that open it at once in one folder while another folder has a thread, one 409", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const bId = await added(p.env, b);
+		const s = await served({}, { p });
+		try {
+			assert.equal((await s.post("new", { folder: bId })).status, 201);
+			write(s.file("saved.jsonl"), s.project, chain(2), "saved-id");
+			const [listed] = (await s.listed()).sessions;
+			const both = await Promise.all([s.post("open", { handle: listed.handle }), s.post("open", { handle: listed.handle })]);
+			assert.deepEqual(both.map((answer) => answer.status).sort(), [201, 409], JSON.stringify(both));
+			assert.equal(both.find((answer) => answer.status === 201)!.body.folder, s.id);
+		} finally { await s.gui.close(); }
+	});
+
+	it("stops a thread whose fork is written in another folder's folder of sessions", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		await added(p.env, b);
+		mkdirSync(sessionsDir(p, b), { recursive: true });
+		// The fork's header names the thread's own folder: the folder of sessions alone is another's.
+		const s = await served({ forkFile: path.join(sessionsDir(p, b), "forked.jsonl") }, { p });
+		try {
+			const { body: thread } = await s.post("new", { path: s.cwd });
+			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
+			const forked = await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
+			assert.equal(forked.status, 502, JSON.stringify(forked.body));
+			for (const deadline = Date.now() + 5000; !((await s.post("threads")).body.threads as Entry[])[0]?.exited;) { if (Date.now() > deadline) assert.fail("the thread lives on"); await new Promise((resolve) => setTimeout(resolve, 20)); }
+		} finally { await s.gui.close(); }
+	});
+
+	it("opens a session « Sans dossier » again in its private folder, made again when it is gone, and a fork stays there", async () => {
+		const s = await served();
+		try {
+			const made = await s.post("new", { private: true });
+			assert.equal(made.status, 201, JSON.stringify(made.body));
+			const own = s.places()[0][0];
+			write(s.args()[0].at(-1)!, own, chain(2), "new");
+			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
+			rmdirSync(own);
+			const [listed] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			const opened = await s.post("open", { handle: listed.handle });
+			assert.equal(opened.status, 201, JSON.stringify(opened.body));
+			assert.equal(opened.body.folder, "private");
+			assert.equal(s.places()[1][0], own);
+			assert.equal(lstatSync(own).mode & 0o777, 0o700);
+			const forked = await s.post("command", { thread: opened.body.id, command: { type: "fork", entryId: "u1" } });
+			assert.equal(forked.status, 200, JSON.stringify(forked.body));
+			assert.deepEqual((await groups(s)).groups.find((group) => group.folder === "private")!.sessions.map((session) => [session.title, session.thread?.id ?? null]).sort(), [["avant le fork", opened.body.id], ["message 0", null]]);
+		} finally { await s.gui.close(); }
+	});
+
+	it("deletes a session « Sans dossier » and its private folder: refused while a thread holds it or another server does, for an added folder's session and for one whose header names another folder; then gone from the listing", async () => {
+		const s = await served();
+		const outside = path.join(s.root, "outside");
+		mkdirSync(outside);
+		writeFileSync(path.join(outside, "kept.txt"), "kept");
+		try {
+			const made = await s.post("new", { private: true });
+			const own = s.places()[0][0];
+			const file = s.args()[0].at(-1)!;
+			write(file, own, chain(2), "new");
+			writeFileSync(path.join(own, "notes.txt"), "écrit par l’agent");
+			symlinkSync(outside, path.join(own, "dehors"));
+			const [listed] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			const measured = await s.post("sessions/measure", { handle: listed.handle });
+			assert.equal(measured.status, 200, JSON.stringify(measured.body));
+			assert.deepEqual(check(MEASURED, measured.body), []);
+			assert.deepEqual([measured.body.files, measured.body.bounded], [2, false]);
+			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
+			// Another server of the user's holds it.
+			const other = await holdSession(file);
+			assert.ok(other);
+			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } }); } finally { other.release(); }
+			// An added folder's session is not deleted here.
+			write(s.file("added.jsonl"), s.project, chain(1));
+			const [ofA] = (await s.listed()).sessions;
+			assert.deepEqual(await s.post("sessions/delete", { handle: ofA.handle }), { status: 400, body: { error: "Seule une session sans dossier se supprime ici." } });
+			for (const data of [{}, { handle: listed.handle, more: 1 }, { handle: "x" }]) assert.equal((await s.post("sessions/delete", data)).status, 400, JSON.stringify(data));
+			// A header rewritten for an added folder: nothing removed.
+			write(file, s.project, chain(2), "new");
+			assert.equal((await s.post("sessions/delete", { handle: listed.handle })).status, 409);
+			assert.deepEqual([existsSync(file), existsSync(own)], [true, true]);
+			write(file, own, chain(2), "new");
+			const deleted = await s.post("sessions/delete", { handle: listed.handle });
+			assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+			assert.deepEqual(check(DELETED, deleted.body), []);
+			assert.deepEqual([existsSync(file), existsSync(own), readFileSync(path.join(outside, "kept.txt"), "utf8")], [false, false, "kept"]);
+			assert.deepEqual((await groups(s)).groups.find((group) => group.folder === "private")!.sessions, []);
+			assert.equal((await s.post("open", { handle: listed.handle })).status, 404);
+		} finally { await s.gui.close(); }
+	});
+
+	it("pins a session by its handle, lists it pinned wherever it stands, and refuses a handle it did not give", async () => {
+		const s = await served();
+		try {
+			for (let index = 0; index < 8; index++) write(s.file(`${index}.jsonl`), s.project, chain(1, () => `session ${index}`));
+			aged(...Array.from({ length: 8 }, (_, index) => s.file(`${index}.jsonl`)));
+			const oldest = (await s.listed()).sessions.find((session) => session.title === "session 0")!;
+			assert.deepEqual(await s.post("sessions/pin", { handle: oldest.handle, pinned: true }), { status: 200, body: {} });
+			const overview = (await groups(s)).groups.find((group) => group.folder === s.id)!;
+			assert.deepEqual(overview.sessions.map((session) => [session.title, session.pinned]), [["session 7", false], ["session 6", false], ["session 5", false], ["session 4", false], ["session 3", false], ["session 0", true]]);
+			assert.equal(overview.more, 2);
+			// A folded folder reads its pinned sessions alone.
+			assert.equal((await s.post("folders/change", { id: s.id, folded: true })).status, 200);
+			const folded = (await groups(s)).groups.find((group) => group.folder === s.id)!;
+			assert.deepEqual([folded.sessions.map((session) => session.title), folded.more], [["session 0"], 7]);
+			assert.deepEqual(await s.post("sessions/pin", { handle: "A".repeat(43), pinned: true }), { status: 404, body: { error: "Session introuvable : elle a été déplacée ou retirée. Actualisez la liste." } });
+			for (const data of [{ handle: oldest.handle }, { handle: oldest.handle, pinned: "oui" }, { handle: 7, pinned: true }]) assert.equal((await s.post("sessions/pin", data)).status, 400, JSON.stringify(data));
+		} finally { await s.gui.close(); }
+	});
+
+	it("takes a folder out of the list only once no thread works in it, and its handles open nothing from then on", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const bId = await added(p.env, b);
+		const s = await served({}, { p });
+		try {
+			mkdirSync(sessionsDir(p, b), { recursive: true });
+			write(path.join(sessionsDir(p, b), "kept.jsonl"), b, chain(1, () => "dans B"));
+			const [listed] = (await groups(s)).groups.find((group) => group.folder === bId)!.sessions;
+			const thread = await s.post("new", { folder: bId });
+			assert.deepEqual(await s.post("folders/forget", { id: bId }), { status: 409, body: { error: "Une session de ce dossier est ouverte : terminez-la avant de retirer le dossier." } });
+			assert.equal((await s.post("end", { thread: thread.body.id })).status, 200);
+			assert.deepEqual(await s.post("folders/forget", { id: bId }), { status: 200, body: {} });
+			assert.equal((await s.post("open", { handle: listed.handle })).status, 404);
+			assert.equal(existsSync(path.join(sessionsDir(p, b), "kept.jsonl")), true);
+			assert.deepEqual(((await s.post("folders")).body.folders as { id: string }[]).map((folder) => folder.id), [s.id]);
+			// Added again, the folder finds its sessions once listed again: a handle given before opens nothing until then.
+			const again = await s.post("new", { path: b });
+			assert.equal(again.status, 201);
+			assert.equal((await s.post("end", { thread: again.body.id })).status, 200);
+			assert.equal((await s.post("open", { handle: listed.handle })).status, 404);
+			assert.equal((await groups(s)).groups.find((group) => group.folder === again.body.folder)!.sessions.length, 1);
+		} finally { await s.gui.close(); }
+	});
+
+	it("counts a thread still proving itself in a folder: the folder is not taken out of the list meanwhile", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const bId = await added(p.env, b);
+		const s = await served({ stateDelayMs: 1500 }, { p });
+		try {
+			mkdirSync(sessionsDir(p, b), { recursive: true });
+			write(path.join(sessionsDir(p, b), "kept.jsonl"), b, chain(1), "kept-id");
+			const [listed] = (await groups(s)).groups.find((group) => group.folder === bId)!.sessions;
+			const opening = s.post("open", { handle: listed.handle });
+			for (const deadline = Date.now() + 5000; s.pids().length === 0;) { if (Date.now() > deadline) assert.fail("no child started"); await new Promise((resolve) => setTimeout(resolve, 20)); }
+			assert.equal((await s.post("folders/forget", { id: bId })).status, 409);
+			assert.equal((await opening).status, 201);
+		} finally { await s.gui.close(); }
+	});
+
+	it("adds a typed folder once its first thread is accepted, nothing for a thread refused, and takes back the private folder made for a refused thread", async () => {
+		const p = project();
+		const c = folderBeside(p, "c");
+		// A child that lists no command of this package: every thread is refused.
+		const gui = await startGui({ cwd: p.cwd, env: p.env, packageRoot: REPO_ROOT, launch: () => ({ program: process.execPath, args: ["--input-type=module", "-e", "import { createInterface } from 'node:readline'; createInterface({ input: process.stdin }).on('line', (line) => process.stdout.write(JSON.stringify({ type: 'response', id: JSON.parse(line).id, success: true, data: { commands: [] } }) + '\\n'));"] }) });
+		const post = (route: string, data: unknown) => fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) }).then(async (response) => ({ status: response.status, body: await response.json() as Record<string, unknown> }));
+		try {
+			assert.equal((await post("new", { path: c })).status, 502);
+			assert.equal((await post("new", { private: true })).status, 502);
+			const folders = (await post("folders", {})).body as { folders: unknown[]; start: { path: string } | null };
+			assert.deepEqual([folders.folders, folders.start?.path], [[], p.project]);
+			assert.deepEqual(existsSync(privateRoot(p)) ? readdirSync(privateRoot(p)) : [], []);
+			for (const data of [{}, { path: c, folder: "x" }, { private: false }, { private: true, path: c }, { path: c, confirmed: "oui" }, { path: "relative" }]) assert.equal((await post("new", data)).status, 400, JSON.stringify(data));
+			for (const folder of ["f_AAAAAAAAAAAAAAAAAAAAAA", 7]) assert.equal((await post("new", { folder })).status, 404, String(folder));
+			// The home folder is asked about first.
+			const home = await post("new", { path: "~" });
+			assert.deepEqual([home.status, home.body.error], [428, `Ouvrir une session dans tout votre dossier personnel (${p.root}) ?`]);
+		} finally { await gui.close(); }
+	});
+});
+
+describe("the routes of the folders", () => {
+	it("answer in the contract's shapes: the folders, a typed path checked, a change, a proposal taken, the old folders ignored; and refuse a body that is not theirs", async () => {
+		const p = project();
+		const b = folderBeside(p, "b");
+		const d = folderBeside(p, "d");
+		const s = await served({}, { p });
+		try {
+			const folders = await s.post("folders", {});
+			assert.equal(folders.status, 200);
+			assert.deepEqual(check(FOLDERS, folders.body), []);
+			assert.equal((await s.post("folders", { all: true })).status, 400);
+			const checked = await s.post("folders/check", { path: b });
+			assert.deepEqual([checked.status, check(CHECKED, checked.body), checked.body.path, checked.body.known], [200, [], b, null]);
+			assert.deepEqual(await s.post("folders/check", { path: "relatif" }), { status: 400, body: { error: "Chemin invalide : donnez un chemin absolu, qui commence par / ou ~." } });
+			assert.equal((await s.post("folders/check", { path: b, more: 1 })).status, 400);
+			const changed = await s.post("folders/change", { id: s.id, name: "Projet" });
+			assert.deepEqual([changed.status, check(CHANGED, changed.body), (changed.body.folder as { label: string }).label], [200, [], "Projet"]);
+			assert.equal((await s.post("folders/change", { id: "private", name: "x" })).status, 400);
+			// A program of the user's account proposes a folder: it is added at the page's word alone.
+			const proposed = await s.gui.propose(d);
+			assert.ok(proposed);
+			assert.deepEqual(((await s.post("folders", {})).body.folders as { path: string }[]).map((folder) => folder.path), [p.project]);
+			const taken = await s.post("folders/proposal", { id: proposed.id, accept: true });
+			assert.deepEqual([taken.status, check(PROPOSAL_ANSWERED, taken.body), (taken.body.folder as { path: string }).path], [200, [], d]);
+			assert.equal((await s.post("folders/proposal", { id: proposed.id, accept: true })).status, 404);
+			const ignored = await s.post("folders/migration", { ignore: true });
+			assert.deepEqual([ignored.status, check(MIGRATED, ignored.body)], [200, []]);
+			assert.deepEqual(((await s.post("folders", {})).body.folders as { path: string }[]).map((folder) => folder.path), [p.project, d]);
+		} finally { await s.gui.close(); }
+	});
+});
+
+describe("a listing of every folder", () => {
+	/** `count` groups of `files` sessions each, the folder of each made, with one set of handles. */
+	function across(count: number, files: number) {
+		const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "sepia-gui-across-")));
+		const handles = new Handles(randomBytes(32));
+		return Array.from({ length: count }, (_, index) => {
+			const dir = path.join(root, `g${index}`);
+			const cwd = path.join(root, `folder-${index}`);
+			mkdirSync(dir);
+			const names = Array.from({ length: files }, (_, at) => {
+				const file = path.join(dir, `${String(at).padStart(4, "0")}.jsonl`);
+				write(file, cwd, chain(1, () => `titre ${index}.${at}`));
+				return file;
+			});
+			aged(...names);
+			return new SessionFolder(dir, `f_${String(index).padStart(22, "0")}`, (where) => where === cwd, handles);
+		});
+	}
+	const all = (folders: SessionFolder[], query = "", how: (index: number) => Partial<{ heads: boolean; pinned: Set<string>; label: boolean }> = () => ({})) =>
+		listAcross(folders.map((sessions, index) => ({ sessions, heads: true, pinned: new Set<string>(), label: false, ...how(index) })), query, nobody, () => false).then((listing) => listing!);
+
+	it("reads PER_FOLDER sessions of each folder, the others counted, its pinned ones besides, none but those of a folded folder", async () => {
+		for (const files of [PER_FOLDER - 1, PER_FOLDER, PER_FOLDER + 3]) {
+			const folders = across(3, files);
+			const listing = await all(folders, "", (index) => (index === 1 ? { heads: false, pinned: new Set(["0000.jsonl"]) } : index === 2 ? { pinned: new Set(["0000.jsonl"]) } : {}));
+			assert.deepEqual(check(SESSIONS, listing), []);
+			assert.deepEqual(listing.groups.map((group) => [group.sessions.length, group.more]), [
+				[Math.min(files, PER_FOLDER), Math.max(0, files - PER_FOLDER)],
+				[1, files - 1],
+				[Math.min(files, PER_FOLDER) + (files > PER_FOLDER ? 1 : 0), Math.max(0, files - PER_FOLDER - 1)],
+			], String(files));
+			assert.deepEqual(listing.skipped, []);
+		}
+	});
+
+	it("reads MAX_TOTAL_READ heads at most, every folder together, the folders not begun skipped, at several counts", async () => {
+		for (const count of [MAX_TOTAL_READ / PER_FOLDER - 1, MAX_TOTAL_READ / PER_FOLDER, MAX_TOTAL_READ / PER_FOLDER + 3]) {
+			const listing = await all(across(count, PER_FOLDER));
+			const read = Math.min(count, MAX_TOTAL_READ / PER_FOLDER);
+			assert.deepEqual([listing.groups.length, listing.skipped.length], [read, count - read], String(count));
+			assert.equal(listing.groups.reduce((sum, group) => sum + group.sessions.length, 0), read * PER_FOLDER);
+		}
+	});
+
+	it("searches the titles of every folder and the label of each: a folder whose label holds the search lists its first sessions, and the search says what it searched", async () => {
+		const folders = across(3, 8);
+		const listing = await all(folders, "titre 2.", (index) => ({ label: index === 0 }));
+		assert.deepEqual(listing.groups.map((group) => group.sessions.length), [PER_FOLDER, 0, 8]);
+		assert.deepEqual(listing.searched, { query: "titre 2.", titles: 16, notSearched: 0, folderNames: true });
+		assert.equal(MAX_TOTAL_SEARCHED, 2000);
+	});
+
+	it("lets the server run between the entries of a folder, and gives up once it stops", async () => {
+		const p = project();
+		for (let index = 0; index < 1000; index++) writeFileSync(p.file(`n${index}.txt`), "");
+		let stopped = false;
+		setImmediate(() => { stopped = true; });
+		assert.equal(await p.sessions.list({ query: "", reads: MAX_LISTED }, nobody, () => stopped), undefined);
 	});
 });

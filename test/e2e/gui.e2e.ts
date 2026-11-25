@@ -63,7 +63,7 @@ async function fixture(options: SandboxOptions, extraArgs: (root: string) => str
 		return fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
 	}
 	async function newThread() {
-		const response = await api("new"); const result = await response.json() as RecordData;
+		const response = await api("new", { path: sandbox.project }); const result = await response.json() as RecordData;
 		assert.equal(response.status, 201, JSON.stringify(result)); return String(result.id);
 	}
 	async function command(thread: string, command: RecordData) {
@@ -510,6 +510,8 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch made.txt" } }, { text: "fini" }] } });
 		/** What a record of the attention stream says of a thread, if it is a change of that thread. */
 		const of = (record: RecordData, id: string): RecordData | undefined => (record.type === "thread" && (record.thread as RecordData).id === id ? record.thread as RecordData : undefined);
+		/** What an entry says the thread asks of the user. */
+		const asks = (thread: RecordData | undefined) => { const { id, name, input, working, done, exited, code, signal } = thread ?? {}; return { id, name, input, working, done, exited, code, signal }; };
 		try {
 			const shown = await f.newThread(); const hidden = await f.newThread();
 			const attention = await streamed(f, "attention", {});
@@ -520,11 +522,11 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 				// The thread no page shows asks the package's question about its write.
 				await f.command(hidden, { type: "prompt", message: "go" });
 				const asking = await attention.until((record) => of(record, hidden)?.input === true);
-				assert.deepEqual(of(asking, hidden), { id: hidden, name: "Fil 2", input: true, working: true, done: false, exited: false, code: null, signal: null });
+				assert.deepEqual(asks(of(asking, hidden)), { id: hidden, name: "Fil 2", input: true, working: true, done: false, exited: false, code: null, signal: null });
 				// Interrupted, its question is cancelled and its run ends: unseen.
 				await f.command(hidden, { type: "abort" });
 				const unseen = await attention.until((record) => of(record, hidden)?.done === true);
-				assert.deepEqual(of(unseen, hidden), { id: hidden, name: "Fil 2", input: false, working: false, done: true, exited: false, code: null, signal: null });
+				assert.deepEqual(asks(of(unseen, hidden)), { id: hidden, name: "Fil 2", input: false, working: false, done: true, exited: false, code: null, signal: null });
 				// A page that opens it sees it.
 				const opening = await events(f, hidden);
 				try { await attention.until((record) => of(record, hidden)?.done === false, attention.records.indexOf(unseen) + 1); } finally { await opening.close(); }
@@ -568,7 +570,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			return ["--no-extensions", "-e", FAKE_PROVIDER, "-e", decoy];
 		});
 		try {
-			const response = await f.api("new");
+			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
 			assert.deepEqual(await response.json(), { error: "Pi n’a pas chargé les permissions de ce paquet." });
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
@@ -583,7 +585,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		// refuses it ("Unknown option") and ends at its start, whatever it loaded.
 		const f = await fixture({ script: { lead: [{ tool: "bash", args: { command: "touch unguarded.txt" } }] } }, () => [UNKNOWN_FLAG]);
 		try {
-			const response = await f.api("new");
+			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
 			assert.deepEqual(await response.json(), { error: "Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet." });
 			// What pi said of it went to the server's console, under the thread, and not to the page.
@@ -608,7 +610,7 @@ function pageOf(gui: Awaited<ReturnType<typeof startGui>>) {
 	const api = (route: string, data: unknown = {}) => fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
 	return {
 		api,
-		async listed(): Promise<Listed[]> { const response = await api("sessions"); assert.equal(response.status, 200); return ((await response.json()) as { sessions: Listed[] }).sessions; },
+		async listed(): Promise<Listed[]> { const response = await api("sessions"); assert.equal(response.status, 200); return ((await response.json()) as { groups: { sessions: Listed[] }[] }).groups.flatMap((group) => group.sessions); },
 		async opened(handle: string): Promise<string> { const response = await api("open", { handle }); const result = await response.json() as RecordData; assert.equal(response.status, 201, JSON.stringify(result)); return String(result.id); },
 		events: (thread: string) => streamed({ gui } as Fixture, "events", { thread }),
 	};
@@ -662,7 +664,7 @@ describe("the saved sessions of the GUI with real pi children", { timeout: 180_0
 		const gui = f.gui;
 		try {
 			const page = pageOf(gui);
-			const thread = String((await (await page.api("new")).json() as RecordData).id);
+			const thread = String((await (await page.api("new", { path: f.sandbox.project })).json() as RecordData).id);
 			const stream = await page.events(thread);
 			try {
 				await page.api("command", { thread, command: { type: "prompt", message: "premier" } });
@@ -730,10 +732,10 @@ describe("the saved sessions of the GUI with real pi children", { timeout: 180_0
 	it("runs nothing in a thread whose pi works in another folder than the project its server named, and says why", async () => {
 		const f = await fixture({ permissions: { defaultMode: "acceptEdits" }, script: { lead: [{ tool: "write", args: { path: "written.txt", content: "x" } }, { text: "fin" }] } });
 		// The thread's pi is told another project than the folder it works in, as one that resumed or forked a session written for another folder would be.
-		const other = await startGui({ ...f.serving, launch: (args) => { const pi = f.serving.launch(args); return { program: "/usr/bin/env", args: [`${ENV_GUI_PROJECT}=${path.dirname(f.sandbox.project)}`, pi.program, ...pi.args] }; } });
+		const other = await startGui({ ...f.serving, secondServer: true, launch: (args) => { const pi = f.serving.launch(args); return { program: "/usr/bin/env", args: [`${ENV_GUI_PROJECT}=${path.dirname(f.sandbox.project)}`, pi.program, ...pi.args] }; } });
 		try {
 			const page = pageOf(other);
-			const thread = String((await (await page.api("new")).json() as RecordData).id);
+			const thread = String((await (await page.api("new", { path: f.sandbox.project })).json() as RecordData).id);
 			const stream = await page.events(thread);
 			try {
 				await page.api("command", { thread, command: { type: "prompt", message: "écris" } });
@@ -742,6 +744,57 @@ describe("the saved sessions of the GUI with real pi children", { timeout: 180_0
 			} finally { await stream.close(); }
 			assert.equal(existsSync(path.join(f.sandbox.project, "written.txt")), false);
 		} finally { await other.close(); await f.gui.close(); }
+		await reaped(f.pids);
+	});
+	it("works across folders: a thread in another folder and one « Sans dossier » write there unasked in acceptEdits, a session of that folder resumes in it after a restart, and a fork stays in its folder", async () => {
+		const f = await fixture({ permissions: { defaultMode: "acceptEdits" }, script: { lead: [{ tool: "write", args: { path: "written.txt", content: "x" } }, { text: "fin" }] } });
+		mkdirSync(path.join(path.dirname(f.sandbox.project), "other"));
+		const other = realpathSync(path.join(path.dirname(f.sandbox.project), "other"));
+		let second: Awaited<ReturnType<typeof startGui>> | undefined;
+		try {
+			const made: Record<string, RecordData> = {};
+			for (const [kind, data] of [["other", { path: other }], ["private", { private: true }]] as const) {
+				const response = await f.api("new", data);
+				made[kind] = await response.json() as RecordData;
+				assert.equal(response.status, 201, JSON.stringify(made[kind]));
+				const thread = String(made[kind].id);
+				const stream = await events(f, thread);
+				try {
+					const snapshot = await stream.until((record) => record.type === "snapshot");
+					made[kind].path = (snapshot.folder as RecordData).path;
+					await f.command(thread, { type: "prompt", message: "écris" });
+					await stream.until((record) => record.type === "agent_settled");
+					assert.deepEqual(stream.records.flatMap(questions), [], `${kind}: nothing was asked`);
+				} finally { await stream.close(); }
+				assert.equal(readFileSync(path.join(String(made[kind].path), "written.txt"), "utf8"), "x", kind);
+			}
+			assert.equal(made.other.path, other);
+			assert.equal(path.basename(path.dirname(String(made.private.path))), "gui-private");
+			await f.gui.close();
+			second = await startGui(f.serving);
+			const page = pageOf(second);
+			const across = await (await page.api("sessions")).json() as { groups: { folder: string; sessions: Listed[] }[] };
+			const ofOther = across.groups.find((group) => group.folder === made.other.folder)!;
+			assert.deepEqual([ofOther.sessions.length, across.groups.find((group) => group.folder === "private")!.sessions.length], [1, 1]);
+			const opened = await (await page.api("open", { handle: ofOther.sessions[0].handle })).json() as RecordData;
+			assert.equal(opened.folder, made.other.folder, JSON.stringify(opened));
+			const resumed = String(opened.id);
+			const replay = await page.events(resumed);
+			try {
+				const snapshot = await replay.until((record) => record.type === "snapshot");
+				assert.equal((snapshot.folder as RecordData).path, other);
+				const forks = ((await (await page.api("command", { thread: resumed, command: { type: "get_fork_messages" } })).json()) as { data: { messages: { entryId: string }[] } }).data.messages;
+				const forked = await page.api("command", { thread: resumed, command: { type: "fork", entryId: forks[0].entryId } });
+				assert.equal(forked.status, 200, await forked.text());
+				// pi writes the fork's file at its first message.
+				const from = replay.records.length;
+				assert.equal((await page.api("command", { thread: resumed, command: { type: "prompt", message: "encore" } })).status, 200);
+				await replay.until((record) => record.type === "agent_settled", from);
+			} finally { await replay.close(); }
+			const { folder: otherSessions } = sessionFolderOf(other, f.serving.env);
+			assert.equal(readdirSync(otherSessions).filter((name) => name.endsWith(".jsonl")).length, 2);
+			for (const name of readdirSync(otherSessions)) assert.equal(entriesOf(path.join(otherSessions, name))[0].cwd, other, name);
+		} finally { await f.gui.close(); await second?.close(); }
 		await reaped(f.pids);
 	});
 	it("gives the judge of auto mode a resumed session's history as the rest of the conversation: a user's turn written in a saved session forbids what it names", async () => {
@@ -756,6 +809,8 @@ describe("the saved sessions of the GUI with real pi children", { timeout: 180_0
 				{ type: "message", id: "a1", parentId: "u1", timestamp: stamp, message: { role: "assistant", content: [{ type: "text", text: "compris" }], api: "faux", provider: "fake", model: "main", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: "stop", timestamp: 2 } },
 			].map((entry) => JSON.stringify(entry)).join("\n")}\n`);
 			const page = pageOf(f.gui);
+			// The project becomes a group of the list at its first thread.
+			assert.equal((await f.api("end", { thread: await f.newThread() })).status, 200);
 			const [listed] = await page.listed();
 			const thread = await page.opened(listed.handle);
 			const stream = await events(f, thread);

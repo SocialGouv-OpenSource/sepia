@@ -4,13 +4,15 @@
  * bounds of that stream.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect, type Socket } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { MAX_FOLDER_NAME, MAX_FOLDERS, MAX_PATH } from "../gui/folders.ts";
 import { MAX_PAGES, startGui } from "../gui/server.ts";
+import { ATTENTION_RECORD, check } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
@@ -54,19 +56,19 @@ createInterface({ input: process.stdin }).on('line', (line) => { const request =
 async function gui(first: typeof child = child) {
 	const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-attention-"));
 	let started = 0;
-	return withApi(await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: where, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => (++started === 1 ? first() : child()) }));
+	return withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => (++started === 1 ? first() : child()) }));
 }
 /** The requests of a page, on a server started. */
-function withApi(started: Awaited<ReturnType<typeof startGui>>) {
+function withApi(where: string, started: Awaited<ReturnType<typeof startGui>>) {
 	const post = (route: string, data: unknown = {}, signal?: AbortSignal) => fetch(`${started.origin}/api/${route}`, { method: "POST", headers: { Origin: started.origin, "X-Sepia-Key": started.key, "Content-Type": "application/json" }, body: JSON.stringify(data), signal });
 	/** A thread made, by its id. */
 	const made = async (): Promise<string> => {
-		const answer = await post("new");
+		const answer = await post("new", { path: where });
 		assert.equal(answer.status, 201);
 		return ((await answer.json()) as { id: string }).id;
 	};
 	const prompt = async (thread: string, message: string) => assert.equal((await post("command", { thread, command: { type: "prompt", message } })).status, 200, message);
-	return { ...started, post, made, prompt };
+	return { ...started, post, made, prompt, where };
 }
 type Gui = ReturnType<typeof withApi>;
 
@@ -74,26 +76,47 @@ type Entry = { id: string; name: string; input: boolean; working: boolean; done:
 /** A thread as the attention stream says it, asking nothing unless `fields` say otherwise. */
 const entry = (id: string, name: string, fields: Partial<Entry> = {}): Entry => ({ id, name, input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
 
-/** The records of a stream of the server, each parsed whole as it comes, heartbeats left out. */
+/** What a thread's entry says of what it asks of the user, the fields that do not move with the clock and the session. */
+const asks = (thread: unknown): Entry => {
+	const { id, name, input, working, done, exited, code, signal } = thread as Entry;
+	return { id, name, input, working, done, exited, code, signal };
+};
+/** A record as these tests read it: a thread's entry by what it asks of the user. */
+function shown(record: Record<string, unknown>): Record<string, unknown> {
+	if (record.type === "thread") return { type: "thread", thread: asks(record.thread) };
+	if (record.type === "snapshot") return { type: "snapshot", threads: (record.threads as unknown[]).map(asks) };
+	return record;
+}
+
+/**
+ * The records of a stream of the server, each parsed whole as it comes, heartbeats left out:
+ * `all` as they came, each held to the contract, `seen` the threads' as `shown` reads them.
+ */
 function records(stream: ReadableStream) {
 	const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
 	const seen: Record<string, unknown>[] = [];
+	const all: Record<string, unknown>[] = [];
 	let buffer = "";
 	return {
 		seen,
-		/** The first record from the `from`th on that holds, waited for. */
-		async until(holds: (record: Record<string, unknown>) => boolean, from = 0): Promise<Record<string, unknown>> {
+		all,
+		/** The first record from the `from`th on that holds, waited for: of `seen`, or of `all` when `whole`. */
+		async until(holds: (record: Record<string, unknown>) => boolean, from = 0, whole = false): Promise<Record<string, unknown>> {
+			const list = whole ? all : seen;
 			for (const deadline = Date.now() + 20_000; ;) {
-				const found = seen.slice(from).find(holds);
+				const found = list.slice(from).find(holds);
 				if (found) return found;
-				if (Date.now() > deadline) assert.fail(`never came: ${JSON.stringify(seen)}`);
+				if (Date.now() > deadline) assert.fail(`never came: ${JSON.stringify(list).slice(0, 4000)}`);
 				const chunk = await reader.read();
-				if (chunk.done) assert.fail(`the stream ended: ${JSON.stringify(seen)}`);
+				if (chunk.done) assert.fail(`the stream ended: ${JSON.stringify(list).slice(0, 4000)}`);
 				buffer += chunk.value;
 				for (let end = buffer.indexOf("\n"); end !== -1; end = buffer.indexOf("\n")) {
 					const record = JSON.parse(buffer.slice(0, end)) as Record<string, unknown>;
 					buffer = buffer.slice(end + 1);
-					if (record.type !== "heartbeat") seen.push(record);
+					assert.deepEqual(check(ATTENTION_RECORD, record), [], JSON.stringify(record).slice(0, 2000));
+					if (record.type === "heartbeat") continue;
+					all.push(record);
+					if (record.type !== "folders" && record.type !== "folder_activity") seen.push(shown(record));
 				}
 			}
 		},
@@ -107,7 +130,7 @@ async function attention(g: Gui) {
 	return records(answer.body!);
 }
 /** Whether a record of the attention stream says this of a thread. */
-const says = (expected: Entry) => (record: Record<string, unknown>) => record.type === "thread" && JSON.stringify(record.thread) === JSON.stringify(expected);
+const says = (expected: Entry) => (record: Record<string, unknown>) => record.type === "thread" && JSON.stringify(asks(record.thread)) === JSON.stringify(expected);
 
 /** The status a request to the attention stream is answered, its headers as given: the Host and the Origin among them. */
 function answered(origin: string, headers: Record<string, string>, method = "POST"): Promise<number> {
@@ -170,7 +193,7 @@ describe("the attention stream of the GUI's server", () => {
 		const g = await gui(unproven);
 		try {
 			const page = await attention(g);
-			const refused = await g.post("new");
+			const refused = await g.post("new", { path: g.where });
 			assert.deepEqual([refused.status, await refused.json()], [502, { error: "Pi n’a pas chargé les permissions de ce paquet." }]);
 			const id = await g.made();
 			await page.until(says(entry(id, "Fil 2")));
@@ -292,5 +315,143 @@ describe("the attention stream of the GUI's server", () => {
 			assert.equal(got.includes('"input":true'), false);
 			assert.ok(bytes > 30_000_000 && got.length < bytes / 2, `${got.length} of ${bytes}`);
 		} finally { slow?.destroy(); await g.close(); }
+	});
+});
+
+/** A child that proves this package and, at a prompt of a number, writes that many `message_end`; at `exit` it ends. */
+const talker = () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
+const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+	const request = JSON.parse(line);
+	if (request.type === 'get_commands') { send({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${JSON.stringify(permissions)} } }] } }); return; }
+	send({ type: 'response', id: request.id, success: true, data: request.type === 'get_state' ? { sessionName: request.id === 'never' ? 'x' : undefined } : {} });
+	if (request.type !== 'prompt') return;
+	if (request.message === 'exit') process.exit(4);
+	if (request.message === 'user') send({ type: 'message_end', message: { role: 'user', content: 'Une question de ' + '${"t".repeat(300)}' } });
+	// The messages come 5 ms apart, as a model writes them: the clock moves between them.
+	for (let index = 0; index < Number(request.message) || 0; index++) setTimeout(() => send({ type: 'message_end', message: { role: 'assistant', content: 'm' + index } }), 5 * index);
+});`] });
+
+describe("the attention stream across folders", () => {
+	it("says each thread by its folder's id, its session's handle and a title of the server's, with no path, as the contract has it", async () => {
+		const g = await gui(talker);
+		try {
+			const page = await attention(g);
+			const id = await g.made();
+			await g.prompt(id, "user");
+			const entry = (await page.until((record) => record.type === "thread" && String((record.thread as { title: string }).title).startsWith("Une question"), 0, true)).thread as Record<string, unknown>;
+			assert.deepEqual(Object.keys(entry).sort(), ["code", "done", "endedAt", "exitSeen", "exited", "folder", "id", "input", "lastActivity", "name", "session", "signal", "title", "working"]);
+			assert.match(String(entry.folder), /^f_[A-Za-z0-9_-]{22}$/);
+			assert.match(String(entry.session), /^[A-Za-z0-9_-]{43}$/);
+			assert.equal([...String(entry.title)].length, 201);
+			assert.doesNotMatch(JSON.stringify(page.all.filter((record) => record.type !== "folders" && record.type !== "snapshot")), new RegExp(`${g.where.replaceAll("/", "\\/")}|\\.jsonl|gui-sessions`));
+			// The snapshot a page joins with carries the folders, held to the contract like every record.
+			const joining = await attention(g);
+			const snapshot = await joining.until((record) => record.type === "snapshot", 0, true);
+			assert.equal(((joining.all[0].folders as { folders: { id: string }[] }).folders)[0].id, entry.folder);
+			assert.equal((snapshot.threads as unknown[]).length, 1);
+		} finally { await g.close(); }
+	});
+
+	it("sends the folders on a change of their structure alone: the first thread of a folder, a rename seen by a second page; no run, message or question", async () => {
+		const g = await gui(talker);
+		try {
+			const first = await attention(g);
+			const id = await g.made();
+			await first.until((record) => record.type === "folders", 0, true);
+			const second = await attention(g);
+			await second.until((record) => record.type === "snapshot", 0, true);
+			const before = first.all.length;
+			await g.prompt(id, "5");
+			await first.until((record) => record.type === "thread", before, true);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			const folder = ((await (await g.post("folders")).json()) as { folders: { id: string }[] }).folders[0].id;
+			assert.equal((await g.post("folders/change", { id: folder, name: "Mon projet" })).status, 200);
+			const renamed = await second.until((record) => record.type === "folders", 0, true);
+			assert.equal(((renamed.folders as { folders: { label: string }[] }).folders)[0].label, "Mon projet");
+			await first.until((record) => record.type === "folders", before, true);
+			assert.equal(first.all.filter((record) => record.type === "folders").length, 2);
+		} finally { await g.close(); }
+	});
+
+	it("sends a bounded stream over 100 messages: one entry a change, a folder's activity once a second at most, never the folders", async () => {
+		const g = await gui(talker);
+		try {
+			const id = await g.made();
+			const answer = await g.post("attention");
+			const reader = answer.body!.getReader();
+			let bytes = 0;
+			let text = "";
+			const reading = (async () => { for (;;) { const chunk = await reader.read(); if (chunk.done) return; bytes += chunk.value.length; text += Buffer.from(chunk.value).toString("utf8"); } })().catch(() => undefined);
+			await g.prompt(id, "100");
+			await new Promise((resolve) => setTimeout(resolve, 2000));
+			await reader.cancel();
+			await reading;
+			const lines = text.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+			const snapshot = Buffer.byteLength(text.split("\n")[0]) + 1;
+			assert.equal(lines.filter((record) => record.type === "folders").length, 0);
+			assert.ok(lines.filter((record) => record.type === "folder_activity").length <= 2, JSON.stringify(lines.map((record) => record.type)));
+			// Each entry weighs some 400 bytes: a change of the clock at most for each message.
+			assert.ok(bytes - snapshot < 100 * 600, `${bytes - snapshot} bytes after the snapshot`);
+		} finally { await g.close(); }
+	});
+
+	it("says the end of a thread's child unseen until a page opens the thread, and seen when a page showed it", async () => {
+		const g = await gui(talker);
+		const controller = new AbortController();
+		try {
+			const page = await attention(g);
+			const hidden = await g.made();
+			const shown = await g.made();
+			assert.equal((await g.post("events", { thread: shown }, controller.signal)).status, 200);
+			await g.prompt(hidden, "exit");
+			await g.prompt(shown, "exit").catch(() => undefined);
+			const ended = (await page.until((record) => record.type === "thread" && (record.thread as Entry).id === hidden && (record.thread as Entry).exited, 0, true)).thread as { exitSeen: boolean };
+			assert.equal(ended.exitSeen, false);
+			const seen = (await page.until((record) => record.type === "thread" && (record.thread as Entry).id === shown && (record.thread as Entry).exited, 0, true)).thread as { exitSeen: boolean };
+			assert.equal(seen.exitSeen, true);
+			const from = page.all.length;
+			assert.equal((await g.post("events", { thread: hidden }, controller.signal)).status, 200);
+			const now = await page.until((record) => record.type === "thread" && (record.thread as Entry).id === hidden && (record.thread as { exitSeen: boolean }).exitSeen, from, true);
+			assert.equal((now.thread as { exitSeen: boolean }).exitSeen, true);
+		} finally { controller.abort(); await g.close(); }
+	});
+
+	it("sends a page its snapshot, and a thread answers, while a look at the folders does not end", async (t) => {
+		const g = await gui(talker);
+		try {
+			const id = await g.made();
+			// A look that takes three seconds, longer than a page waits here.
+			t.mock.method(g.folders, "look", () => new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 3000)));
+			const began = Date.now();
+			const page = await attention(g);
+			await page.until((record) => record.type === "snapshot", 0, true);
+			assert.equal((await g.post("command", { thread: id, command: { type: "prompt", message: "1" } })).status, 200);
+			assert.ok(Date.now() - began < 2000, `${Date.now() - began} ms`);
+		} finally { await g.close(); }
+	});
+
+	it("sends a snapshot of MAX_FOLDERS folders of MAX_PATH bytes each under the cut of a page", async () => {
+		const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-attention-"));
+		const agent = path.join(where, "agent");
+		mkdirSync(path.join(agent, "sepia"), { recursive: true });
+		const folders = Array.from({ length: MAX_FOLDERS }, (_, index) => {
+			const head = `/${String(index).padStart(3, "0")}/`;
+			return { id: `f_${String(index).padStart(22, "0")}`, path: head + "p".repeat(MAX_PATH - head.length), name: "n".repeat(MAX_FOLDER_NAME), pinned: false, order: null, folded: false, added: 1, lastActivity: null, lastUsed: null };
+		});
+		writeFileSync(path.join(agent, "sepia", "gui-folders.json"), JSON.stringify({ version: 1, folders, private: { pinned: false, order: null, folded: false, lastActivity: null, lastUsed: null }, pinnedSessions: [], migrated: true }));
+		const g = withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: agent, TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: child }));
+		try {
+			const answer = await g.post("attention");
+			const reader = answer.body!.getReader();
+			let bytes = Buffer.alloc(0);
+			while (!bytes.includes(10)) { const chunk = await reader.read(); assert.equal(chunk.done, false); bytes = Buffer.concat([bytes, Buffer.from(chunk.value!)]); }
+			await reader.cancel();
+			const line = bytes.subarray(0, bytes.indexOf(10));
+			const snapshot = JSON.parse(line.toString("utf8")) as Record<string, unknown>;
+			assert.deepEqual(check(ATTENTION_RECORD, snapshot), []);
+			assert.equal((snapshot.folders as { folders: unknown[] }).folders.length, MAX_FOLDERS);
+			assert.ok(line.length < 16_000_000 / 8, `${line.length} bytes`);
+		} finally { await g.close(); }
 	});
 });

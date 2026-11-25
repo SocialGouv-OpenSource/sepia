@@ -171,7 +171,7 @@ describe("the carried GUI server and its independently verified children", { ski
 				if (kind === "missing" || kind === "link") { renameSync(asset, path.join(f.root, "saved-app.js")); if (kind === "link") symlinkSync(path.join(f.root, "saved-app.js"), asset); }
 				if (kind === "extra") writeFileSync(path.join(folder, "unexpected.js"), "extra\n");
 				// The thread's carrier refuses the store and ends: the cause is said on the server's console.
-				const refused = await gui.api("new"); assert.equal(refused.status, 502); assert.match(await refused.text(), /Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet/);
+				const refused = await gui.api("new", { path: f.sandbox.project }); assert.equal(refused.status, 502); assert.match(await refused.text(), /Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet/);
 				assert.deepEqual(await (await gui.api("threads")).json(), { threads: [] });
 				await waitFor(() => gui.errors().includes("is not as this binary made it") || undefined, "the carrier's refusal on the server's console");
 				await gui.stop();
@@ -190,7 +190,7 @@ describe("the carried GUI server and its independently verified children", { ski
 			try {
 				const thread = await gui.newThread(); renameSync(launcher, launcher + ".old");
 				if (replace) { copyFileSync(piStart().program, launcher); chmodSync(launcher, 0o755); }
-				const response = await gui.api("new"); assert.equal(response.status, 502); assert.match(await response.text(), /Redémarrez l’interface/);
+				const response = await gui.api("new", { path: f.sandbox.project }); assert.equal(response.status, 502); assert.match(await response.text(), /Redémarrez l’interface/);
 				assert.deepEqual((await gui.command(thread, { type: "get_messages" })).messages, []);
 			} finally { await gui.stop(); await f.cleanup(); }
 		}

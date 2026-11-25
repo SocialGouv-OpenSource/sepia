@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
 import { request } from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
 import { connect } from "node:net";
 import { describe, it } from "node:test";
 import { allowedRequest, CSP, KEY_HEADER } from "../gui/security.ts";
 import { startGui } from "../gui/server.ts";
+
+/** An environment whose home and agent directory are a folder of the test's own. */
+function throwaway(): NodeJS.ProcessEnv {
+	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-security-"));
+	return { PATH: process.env.PATH, HOME: path.join(place, "home"), PI_CODING_AGENT_DIR: path.join(place, "agent"), TMPDIR: place, LANG: "C.UTF-8" };
+}
 
 const origin = "http://127.0.0.1:43123";
 const key = "AbC-test-key";
@@ -34,7 +43,7 @@ describe("GUI request boundary", () => {
 	});
 	it("opens with a one-time code, traded once for the key and replaced by a new address", async () => {
 		const announced: string[] = [];
-		const gui = await startGui({ launch: () => { throw new Error("must not start"); }, announce: (url) => announced.push(url) });
+		const gui = await startGui({ env: throwaway(), launch: () => { throw new Error("must not start"); }, announce: (url) => announced.push(url) });
 		const trade = (code: unknown, headers: Record<string, string> = { Origin: gui.origin }, extra: Record<string, unknown> = {}) => fetch(`${gui.origin}/api/key`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({ code, ...extra }) });
 		try {
 			const first = new URL(gui.url).hash.slice(1);
@@ -59,7 +68,7 @@ describe("GUI request boundary", () => {
 		} finally { await gui.close(); }
 	});
 	it("listens on 127.0.0.1 alone", async () => {
-		const gui = await startGui({ launch: () => { throw new Error("must not start"); } });
+		const gui = await startGui({ env: throwaway(), launch: () => { throw new Error("must not start"); } });
 		try {
 			assert.match(gui.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 			const port = Number(new URL(gui.origin).port);
@@ -74,13 +83,13 @@ describe("GUI request boundary", () => {
 	});
 	it("protects every HTTP API, serves only fixed assets and never sets a cookie", async () => {
 		let launches = 0;
-		const gui = await startGui({ launch: () => { launches++; throw new Error("must not start"); } });
+		const gui = await startGui({ env: throwaway(), launch: () => { launches++; throw new Error("must not start"); } });
 		try {
 			assert.match(gui.url, new RegExp(`^${gui.origin}/#[A-Za-z0-9_-]{43}$`));
 			const page = await fetch(gui.origin);
 			assert.equal(page.status, 200); assert.equal(page.headers.get("content-security-policy"), CSP); assert.equal(page.headers.get("set-cookie"), null);
 			assert.doesNotMatch(await page.text(), new RegExp(gui.key));
-			for (const route of ["threads", "new", "events", "attention", "command", "answer", "end"]) {
+			for (const route of ["threads", "new", "open", "events", "attention", "command", "answer", "end", "folders", "folders/check", "folders/change", "folders/forget", "folders/proposal", "folders/migration", "sessions", "sessions/pin", "sessions/measure", "sessions/delete"]) {
 				const result = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { origin: gui.origin, "Content-Type": "application/json" }, body: "{}" });
 				assert.equal(result.status, 403); await result.text();
 			}

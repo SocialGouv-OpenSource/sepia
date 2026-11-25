@@ -1,16 +1,18 @@
 /**
- * The saved sessions of the GUI's threads, in a folder the server chooses:
- * `<agent directory>/sepia/gui-sessions/<digest of the project's real path>`. Every child is
- * handed it (`--session-dir`), which pi puts before its environment and the project's
- * `sessionDir` setting: no setting of the project moves a thread's transcript elsewhere, and the
- * server lists only the folder it chose. The server makes that folder, the user's alone.
+ * The saved sessions of the GUI's threads, in folders the server chooses: for each folder the
+ * user added, `<agent directory>/sepia/gui-sessions/<digest of the folder's real path>`, and for
+ * « Sans dossier » `<agent directory>/sepia/gui-sessions/private`. Every child is handed the one
+ * of its thread's folder (`--session-dir`), which pi puts before its environment and the
+ * project's `sessionDir` setting: no setting of the project moves a thread's transcript
+ * elsewhere, and the server lists only the folders it chose. The server makes them, the user's alone.
  *
- * The server reads that folder alone, through the one lister of a folder and the one reader of a
- * file of this package: regular files only, no link followed, a bounded head and tail of each,
+ * The server reads those folders alone, through the one lister of a folder and the one reader of
+ * a file of this package: regular files only, no link followed, a bounded head and tail of each,
  * never waiting for another process's lease; pi's own library is not loaded into the server. A
- * page names a session by a handle the server makes of the file's name under a secret of its
- * own, never by a path or by an id the file holds: a handle the server did not give opens
- * nothing.
+ * page names a session by a handle the server makes of the folder of sessions and the file's name
+ * under a secret of its own, never by a path or by an id the file holds: a handle the server did
+ * not give opens nothing. A folder of sessions takes a session only when its header names the
+ * folder it serves (`accepts`): an added folder's real path, or a private folder by its shape.
  */
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync, type Stats } from "node:fs";
@@ -46,8 +48,18 @@ export const HEAD_BYTES = 32 * 1024;
 export const NAME_BYTES = 1024 * 1024;
 export const NAME_BUDGET = 64 * 1024 * 1024;
 export const TAIL_BYTES = 8 * 1024;
-/** The milliseconds a listing reads files for at most: past them, the others are counted. */
+/** The milliseconds a listing reads files for at most, every folder together: past them, the others are counted, and the folders not begun are skipped. */
 export const LISTING_MS = 2000;
+/** The sessions of a folder an overview of every folder reads at most, its pinned sessions besides. */
+export const PER_FOLDER = 5;
+/** The heads of files a listing of every folder reads at most, every folder together. */
+export const MAX_TOTAL_READ = 400;
+/** The entries of the folders of sessions a listing of every folder looks at at most, every folder together. */
+export const MAX_TOTAL_ENTRIES = 50_000;
+/** The files a search of every folder reads the titles of at most, every folder together. */
+export const MAX_TOTAL_SEARCHED = 2000;
+/** The entries of a folder of sessions looked at between two yields to the server. */
+const ENTRIES_PER_YIELD = 64;
 /** The bytes of a session a thread opens at most: pi reads a session file whole. */
 export const MAX_SESSION_BYTES = 256 * 1024 * 1024;
 /** What a resumed thread shows of its history: the end of its file, and of it the last messages. */
@@ -61,21 +73,75 @@ export const MAX_NESTING = 256;
 export const MAX_HANDLES = 10_000;
 /** The characters of the id a session's header gives at most. */
 const MAX_ID = 256;
+/** Why a session a handle names is not opened: the server gave no such handle, or its file is gone. */
+export const NOT_FOUND = "Session introuvable : elle a été déplacée ou retirée. Actualisez la liste.";
 /** A handle as the server makes it: a sha256 in base64url. */
 const HANDLE = /^[A-Za-z0-9_-]{43}$/;
 
-/** What a listing says of a session: its handle, its title, whether that is the name it was given, and when its file last changed. */
-export type Listed = { handle: string; title: string; named: boolean; modified: number; created: string | null; thread?: { id: string; name: string } };
+/** What a listing says of a session: its handle, its title, whether that is the name it was given, when its file last changed, its group and whether it is pinned. */
+export type Listed = { handle: string; title: string; named: boolean; modified: number; created: string | null; folder: string; pinned: boolean; thread?: { id: string; name: string } };
 /**
- * A listing: the sessions, the files of the folder not read (older than those read, or past the
- * listing's time), the entries that are no session of this project, the entries of the folder
- * not looked at (past MAX_ENTRIES), and the sessions whose name may lie where it was not read.
+ * A listing of one group: the sessions, the files of the folder not read (older than those read,
+ * or past the listing's bounds), the entries that are no session of this group, the entries of
+ * the folder not looked at (past MAX_ENTRIES), and the sessions whose name may lie where it was
+ * not read. `more` counts the files not read, which « Afficher plus » reads.
  */
-export type Listing = { sessions: Listed[]; unread: number; ignored: number; unlooked: number; unsure: number };
+export type Listing = { sessions: Listed[]; more: number; unread: number; ignored: number; unlooked: number; unsure: number };
 /** A file of the folder, as the folder lists it and as `lstat` describes it. */
 type Candidate = { name: Buffer; file: string; modified: number; size: number };
-/** A session a thread opens: its file, the id its header gives, and the file as `lstat` saw it (device and inode). */
-export type Opened = { file: string; id: string; dev: number; ino: number };
+/** A session a thread opens: its file, the id its header gives, the folder it names, and the file as `lstat` saw it (device and inode). */
+export type Opened = { file: string; id: string; cwd: string; dev: number; ino: number };
+/** Who holds a session file: the live thread, by its id and its name. */
+export type Holder = (file: string) => { id: string; name: string } | undefined;
+/**
+ * What a listing of several folders shares: what is left of the heads it reads, of the entries it
+ * looks at, of the titles it searches and of the ends of files it reads for a name, and when it began.
+ */
+export type Budget = { reads: number; entries: number; searched: number; names: number; began: number };
+/** A budget for a listing of every folder. */
+export const budget = (): Budget => ({ reads: MAX_TOTAL_READ, entries: MAX_TOTAL_ENTRIES, searched: MAX_TOTAL_SEARCHED, names: NAME_BUDGET, began: performance.now() });
+
+/**
+ * The handles the server gave, one map for every folder of sessions: a handle is the HMAC, under a
+ * secret of the server's run, of the folder of sessions and the file's name, and names that folder
+ * and that name, with the title the listing gave it. MAX_HANDLES at most: past them, the ones
+ * given longest ago go.
+ */
+export class Handles {
+	private readonly secret: Buffer;
+	private readonly given = new Map<string, { dir: string; name: Buffer; title?: string }>();
+
+	constructor(secret: Buffer) {
+		this.secret = secret;
+	}
+
+	/** The handle of a file of a folder of sessions, kept to open it by. */
+	give(dir: string, name: Buffer, title?: string): string {
+		const handle = createHmac("sha256", this.secret).update(dir).update("\0").update(name).digest("base64url");
+		const before = this.given.get(handle);
+		this.given.delete(handle);
+		this.given.set(handle, { dir, name, title: title ?? before?.title });
+		if (this.given.size > MAX_HANDLES) this.given.delete(this.given.keys().next().value as string);
+		return handle;
+	}
+
+	/** What a handle of the page names: undefined for one the server did not give, or no longer keeps. 400 for one that is no handle. */
+	find(handle: unknown): { dir: string; name: Buffer; title?: string } | undefined {
+		if (typeof handle !== "string" || !HANDLE.test(handle)) throw new GuiError(400, "Session invalide.");
+		const found = [...this.given].find(([given]) => sameSecret(handle, given));
+		return found === undefined ? undefined : found[1];
+	}
+
+	/** Forgets every handle of a folder of sessions (a folder taken out of the list): none of them opens anything. */
+	forget(dir: string): void {
+		for (const [handle, entry] of this.given) if (entry.dir === dir) this.given.delete(handle);
+	}
+
+	/** Forgets the handle of one file (a session deleted). */
+	forgetFile(dir: string, name: Buffer): void {
+		for (const [handle, entry] of this.given) if (entry.dir === dir && entry.name.equals(name)) this.given.delete(handle);
+	}
+}
 
 /**
  * The agent directory a child of the server reads, as pi finds it in that environment
@@ -128,17 +194,30 @@ export function makeSessionFolder(agent: string, folder: string): void {
  * same network namespace (`unshare -n` gives a process another one).
  */
 export async function holdSession(file: string): Promise<{ release(): void } | undefined> {
-	const name = `\0sepia-gui-session-${createHash("sha256").update(file).digest("hex")}`;
+	return holdName(`\0sepia-gui-session-${createHash("sha256").update(file).digest("hex")}`, "La session ne peut pas être réservée pour ce fil");
+}
+
+/**
+ * The one server of an agent directory, held as a session is: an abstract socket named after the
+ * server's secret id (`serverId` of folders.ts, kept in the agent directory's `sepia/gui-server.id`,
+ * which every path to the directory reaches), which another user cannot guess and take first.
+ * Undefined when another server of the user's holds it.
+ */
+export async function holdServer(id: Buffer): Promise<{ release(): void } | undefined> {
+	return holdName(`\0sepia-gui-server-${createHash("sha256").update(id).digest("hex")}`, "L’interface ne peut pas être réservée pour ce dossier d’agent");
+}
+
+async function holdName(name: string, what: string): Promise<{ release(): void } | undefined> {
 	const socket = createServer((connection) => connection.destroy());
 	socket.maxConnections = 0;
 	return new Promise((resolve, reject) => {
 		socket.once("error", (error: NodeJS.ErrnoException) => {
 			if (error.code === "EADDRINUSE") resolve(undefined);
-			else reject(new GuiError(500, `La session ne peut pas être réservée pour ce fil (${error.code ?? error.message}).`));
+			else reject(new GuiError(500, `${what} (${error.code ?? error.message}).`));
 		});
 		socket.listen({ path: name, exclusive: true }, () => {
 			socket.unref();
-			socket.on("error", (error) => console.error(`La réservation d’une session s’est interrompue : ${error.message}`));
+			socket.on("error", (error) => console.error(`Une réservation de l’interface s’est interrompue : ${error.message}`));
 			resolve({ release: () => { socket.close(); } });
 		});
 	});
@@ -157,13 +236,13 @@ function headerOf(entry: unknown): { id: string; cwd: string; created: string | 
 }
 
 /** The text of a user message, as pi's listing reads it: the text itself, or its text blocks joined. */
-function textOf(content: unknown): string {
+export function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	return Array.isArray(content) ? content.flatMap((block) => (object(block) && block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join(" ") : "";
 }
 
 /** A title on one line: its blanks one space, cut to MAX_TITLE characters, a pair of surrogates never split. */
-function titled(text: string): string {
+export function titled(text: string): string {
 	const line = text.replace(/[\t\n\r ]+/g, " ").replace(/^ | $/g, "");
 	if (line.length <= MAX_TITLE) return line;
 	const last = line.charCodeAt(MAX_TITLE - 1);
@@ -284,18 +363,23 @@ export function historyOf(file: string): { records: RecordData[]; hidden: number
 	return { records: shown.map((record) => withoutImageData(record)), hidden: items.length - shown.length, earlier };
 }
 
-/** The saved sessions of the project, in the folder the server chose for it. */
+/** What a listing of one group is asked: a search, how many files it reads, whether it reads heads at all, and which files are pinned. */
+export type ListOptions = { query: string; reads: number; heads?: boolean; pinned?: ReadonlySet<string>; label?: boolean };
+
+/** The saved sessions of a group (an added folder, or « Sans dossier »), in the folder the server chose for it. */
 export class SessionFolder {
 	readonly folder: string;
-	readonly project: string;
-	private readonly secret: Buffer;
-	/** The names of the files the server gave a handle in a listing, by that handle: the one listed last at the end. */
-	private readonly handles = new Map<string, Buffer>();
+	/** The group's id in every answer: an added folder's, or `private`. */
+	group: string;
+	/** Whether a header's folder is one of the group's: an added folder's real path, or a private folder by its shape. */
+	readonly accepts: (cwd: string) => boolean;
+	private readonly handles: Handles;
 
-	constructor(folder: string, project: string, secret: Buffer) {
+	constructor(folder: string, group: string, accepts: (cwd: string) => boolean, handles: Handles) {
 		this.folder = folder;
-		this.project = project;
-		this.secret = secret;
+		this.group = group;
+		this.accepts = accepts;
+		this.handles = handles;
 	}
 
 	/**
@@ -320,37 +404,44 @@ export class SessionFolder {
 		return dirname(file) === this.folder && basename(file).endsWith(".jsonl");
 	}
 
+	/** The handle of a file of the folder: what the page names it by. */
+	handleOf(file: string): string {
+		return this.handles.give(this.folder, Buffer.from(basename(file)));
+	}
+
+	/** The name of the file a handle the server gave this folder names: 400 for no handle, 404 for one it did not give this folder, or no longer keeps. */
+	named(handle: unknown): Buffer {
+		const found = this.handles.find(handle);
+		if (found === undefined || found.dir !== this.folder) throw new GuiError(404, NOT_FOUND);
+		return found.name;
+	}
+
 	/**
-	 * Whether a session file of a thread is still this project's: its header, read again, names the
-	 * project's folder (and, given, the id it gave), or the file is not there yet (pi writes a new
-	 * session's file at its first message, with the folder the session runs in). Not when it cannot
-	 * be read, a link and a file another process holds included.
+	 * Whether a session file of a thread is still of the folder the thread works in: its header,
+	 * read again, names that very folder (and, given, the id it gave), or the file is not there yet
+	 * (pi writes a new session's file at its first message, with the folder the session runs in).
+	 * Not when it cannot be read, a link and a file another process holds included.
 	 */
-	ofTheProject(file: string, id?: string): boolean {
+	ofTheFolder(file: string, folderPath: string, id?: string): boolean {
 		const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
 		if ("missing" in head) return id === undefined;
 		if (!("bytes" in head)) return false;
 		const header = headerOf(wholeLines(head.bytes, false, head.bytes.length >= HEAD_BYTES).map(parsed).find((entry) => entry !== undefined));
-		return header !== undefined && header.cwd === this.project && (id === undefined || header.id === id);
+		return header !== undefined && header.cwd === folderPath && (id === undefined || header.id === id);
 	}
 
 	/**
 	 * Whether the file a thread opened is still the one the server looked at: a regular file of the
-	 * same device and inode, whose header still gives the id and the project it gave. pi read it
-	 * meanwhile, by its name, and runs the session in the folder its header names.
+	 * same device and inode, whose header still gives the id and names the thread's folder. pi read
+	 * it meanwhile, by its name, and runs the session in the folder its header names.
 	 */
-	stillOpened(opened: Opened): boolean {
+	stillOpened(opened: Opened, folderPath: string): boolean {
 		let stats: Stats | undefined;
 		try { stats = lstatSync(opened.file, { throwIfNoEntry: false }); } catch { stats = undefined; }
-		return stats !== undefined && stats.isFile() && stats.dev === opened.dev && stats.ino === opened.ino && this.ofTheProject(opened.file, opened.id);
+		return stats !== undefined && stats.isFile() && stats.dev === opened.dev && stats.ino === opened.ino && this.ofTheFolder(opened.file, folderPath, opened.id);
 	}
 
-	/** The handle of a file of the folder: what the page names it by. */
-	private handleOf(name: Buffer): string {
-		return createHmac("sha256", this.secret).update(name).digest("base64url");
-	}
-
-	/** The folder, as a folder of the user's that is no link: what the server made of it at its start. */
+	/** The folder, as a folder of the user's that is no link: what the server made of it. */
 	private folderStats(): Stats | undefined {
 		let stats: Stats | undefined;
 		try { stats = lstatSync(this.folder, { throwIfNoEntry: false }); } catch { throw new GuiError(500, "Le dossier des sessions ne peut pas être lu."); }
@@ -361,10 +452,12 @@ export class SessionFolder {
 	/**
 	 * The files of the folder that may be sessions, the most recently changed first, and how many
 	 * entries are not: a link, a folder, anything but a regular file, a name that is no text or
-	 * does not end in `.jsonl`. The first MAX_ENTRIES the folder gives are looked at, the others
-	 * counted as not looked at: the folder gives them in no order of time.
+	 * does not end in `.jsonl`. The first MAX_ENTRIES the folder gives are looked at, fewer when
+	 * the listing's budget of entries is spent, the others counted as not looked at: the folder
+	 * gives them in no order of time. The server is let run between every ENTRIES_PER_YIELD
+	 * entries; undefined once it stops.
 	 */
-	private candidates(): { files: Candidate[]; ignored: number; unlooked: number } {
+	private async candidates(budget: Budget | undefined, ending: () => boolean): Promise<{ files: Candidate[]; ignored: number; unlooked: number } | undefined> {
 		if (this.folderStats() === undefined) return { files: [], ignored: 0, unlooked: 0 };
 		let entries: ReturnType<typeof folderEntries>;
 		try {
@@ -373,9 +466,16 @@ export class SessionFolder {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return { files: [], ignored: 0, unlooked: 0 };
 			throw new GuiError(500, "Le dossier des sessions ne peut pas être lu.");
 		}
+		const looked = Math.min(entries.length, MAX_ENTRIES, budget === undefined ? Infinity : Math.max(0, budget.entries));
+		if (budget !== undefined) budget.entries -= looked;
 		const files: Candidate[] = [];
 		let ignored = 0;
-		for (const entry of entries.slice(0, MAX_ENTRIES)) {
+		for (let index = 0; index < looked; index++) {
+			if (index > 0 && index % ENTRIES_PER_YIELD === 0) {
+				await new Promise((resolve) => setImmediate(resolve));
+				if (ending()) return undefined;
+			}
+			const entry = entries[index];
 			const file = join(this.folder, entry.text);
 			let stats: Stats | undefined;
 			// lstat says what stands there, a link not followed; a name that is no text names another entry, or none.
@@ -387,14 +487,14 @@ export class SessionFolder {
 		}
 		// Two files changed in the same millisecond stand in the order of their names, whatever order the folder gives.
 		files.sort((a, b) => b.modified - a.modified || Buffer.compare(b.name, a.name));
-		return { files, ignored, unlooked: Math.max(0, entries.length - MAX_ENTRIES) };
+		return { files, ignored, unlooked: entries.length - looked };
 	}
 
 	/**
 	 * What the start and the end of a file say of its session: undefined when it is none of this
-	 * project's (no header, another project's folder, not read). Its title is the name it was
-	 * last given, or its first message of the user's. A file longer than its head is read at its end
-	 * for that name, `tail` bytes of it: `unsure` when what lies between was not read and the end
+	 * group's (no header, a header that names another folder, not read). Its title is the name it
+	 * was last given, or its first message of the user's. A file longer than its head is read at its
+	 * end for that name, `tail` bytes of it: `unsure` when what lies between was not read and the end
 	 * holds no name, which a name given there would be.
 	 */
 	private summaryOf(candidate: Candidate, tail: number): { title: string; named: boolean; created: string | null; unsure: boolean } | undefined {
@@ -412,7 +512,7 @@ export class SessionFolder {
 				if (entry === undefined) continue;
 				if (header === undefined) {
 					header = headerOf(entry);
-					if (header === undefined || header.cwd !== this.project) return undefined;
+					if (header === undefined || !this.accepts(header.cwd)) return undefined;
 				} else if (object(entry) && entry.type === "session_info") name = nameOf(entry);
 				else if (first === undefined && object(entry) && entry.type === "message" && object(entry.message) && entry.message.role === "user") first = textOf(entry.message.content) || undefined;
 			}
@@ -438,71 +538,118 @@ export class SessionFolder {
 	}
 
 	/**
-	 * The sessions of the project, the most recently changed first: MAX_LISTED at most, of
-	 * MAX_LISTED files read, or, for a search, of MAX_SEARCHED files read, those whose title holds
-	 * the search, whatever its case; reading stops after LISTING_MS. What was not read is counted,
-	 * and so are the entries that are no session of this project. `holder` names the live thread
-	 * that holds a file; the listing yields to the server between files, and gives up once `ending`.
+	 * The sessions of the group, the most recently changed first: `reads` files read at most, and
+	 * MAX_LISTED sessions; for a search, those whose title holds the search, whatever its case (a
+	 * group whose label holds it, `label`, lists its first files whatever their titles). The pinned
+	 * files are read whatever their age, and the only ones when `heads` is false (a folded group).
+	 * Reading stops past LISTING_MS and past the budget a listing of several folders shares. What
+	 * was not read is counted, and so are the entries that are no session of this group. `holder`
+	 * names the live thread that holds a file; the listing yields to the server between files and
+	 * between entries, and gives up once `ending`.
 	 */
-	async list(query: string, holder: (file: string) => { id: string; name: string } | undefined, ending: () => boolean): Promise<Listing | undefined> {
-		const began = performance.now();
-		const wanted = query.toLowerCase();
-		const { files, ignored: notFiles, unlooked } = this.candidates();
+	async list({ query, reads, heads = true, pinned = new Set(), label = false }: ListOptions, holder: Holder, ending: () => boolean, budget?: Budget): Promise<Listing | undefined> {
+		const began = budget?.began ?? performance.now();
+		const wanted = label ? "" : query.toLowerCase();
+		const found = await this.candidates(budget, ending);
+		if (found === undefined) return undefined;
+		const { files, ignored: notFiles, unlooked } = found;
 		const sessions: Listed[] = [];
 		let ignored = notFiles;
 		let unread = 0;
 		let unsure = 0;
-		let budget = NAME_BUDGET;
-		const reads = query === "" ? MAX_LISTED : MAX_SEARCHED;
+		let read = 0;
+		let names = budget?.names ?? NAME_BUDGET;
+		const searching = wanted !== "";
 		for (let index = 0; index < files.length; index++) {
-			if (index >= reads || sessions.length >= MAX_LISTED || performance.now() - began > LISTING_MS) { unread += files.length - index; break; }
+			const candidate = files[index];
+			const isPinned = pinned.has(candidate.name.toString("utf8"));
+			const spent = budget !== undefined && (searching ? budget.searched <= 0 : budget.reads <= 0);
+			const own = !heads || read >= reads || sessions.length >= MAX_LISTED;
+			if (performance.now() - began > LISTING_MS || ((own || spent) && !isPinned)) { unread++; continue; }
 			if (index > 0 && index % 16 === 0) {
 				await new Promise((resolve) => setImmediate(resolve));
 				if (ending()) return undefined;
 			}
-			const candidate = files[index];
-			const tail = budget >= NAME_BYTES ? NAME_BYTES : TAIL_BYTES;
-			if (candidate.size > HEAD_BYTES) budget -= tail;
+			if (!isPinned) read++;
+			if (budget !== undefined) { if (searching) budget.searched--; else budget.reads--; }
+			const tail = names >= NAME_BYTES ? NAME_BYTES : TAIL_BYTES;
+			if (candidate.size > HEAD_BYTES) names -= tail;
 			const summary = this.summaryOf(candidate, tail);
 			if (summary === undefined) { ignored++; continue; }
-			if (wanted !== "" && !summary.title.toLowerCase().includes(wanted)) continue;
+			if (searching && !isPinned && !summary.title.toLowerCase().includes(wanted)) continue;
 			if (summary.unsure) unsure++;
-			const handle = this.handleOf(candidate.name);
-			this.handles.delete(handle);
-			this.handles.set(handle, candidate.name);
-			if (this.handles.size > MAX_HANDLES) this.handles.delete(this.handles.keys().next().value as string);
+			const handle = this.handles.give(this.folder, candidate.name, summary.title);
 			const thread = holder(candidate.file);
-			sessions.push({ handle, title: summary.title, named: summary.named, modified: candidate.modified, created: summary.created, ...(thread ? { thread } : {}) });
+			sessions.push({ handle, title: summary.title, named: summary.named, modified: candidate.modified, created: summary.created, folder: this.group, pinned: isPinned, ...(thread ? { thread } : {}) });
 		}
-		return { sessions, unread, ignored, unlooked, unsure };
+		if (budget !== undefined) budget.names = names;
+		return { sessions, more: unread, unread, ignored, unlooked, unsure };
 	}
 
 	/**
-	 * The session a page asks to open by its handle, for a thread of its own: its file, the id its
-	 * header gives, which pi must then say it holds, and the file as `lstat` saw it. Refused, saying
-	 * why, when the server gave no listed file that handle or the file is gone, while a live thread
-	 * holds the file, when the file is past MAX_SESSION_BYTES, while another program holds it under
-	 * a lease, when its header is no session's, or names another folder than the project's: pi
-	 * would run that session in that folder.
+	 * Where a handle the server gave this folder leads, and what its header says, for a session to
+	 * open or to delete: its file, the id and the folder its header gives, and the file as `lstat`
+	 * saw it. Refused, saying why, when the file is gone, while another program holds it under a
+	 * lease, when its header is no session's, or names a folder that is not the group's: pi would
+	 * run that session in that folder.
 	 */
-	toOpen(handle: unknown, holder: (file: string) => { id: string; name: string } | undefined): Opened {
-		if (typeof handle !== "string" || !HANDLE.test(handle)) throw new GuiError(400, "Session invalide.");
-		const name = [...this.handles].find(([given]) => sameSecret(handle, given))?.[1];
+	located(name: Buffer): { opened: Opened; size: number } {
 		this.folderStats();
-		const file = name === undefined ? undefined : join(this.folder, name.toString("utf8"));
+		const file = join(this.folder, name.toString("utf8"));
 		let stats: Stats | undefined;
-		try { stats = file === undefined ? undefined : lstatSync(file, { throwIfNoEntry: false }); } catch { stats = undefined; }
-		if (file === undefined || stats === undefined || !stats.isFile()) throw new GuiError(404, "Session introuvable : elle a été déplacée ou retirée. Actualisez la liste.");
-		const thread = holder(file);
-		if (thread !== undefined) throw new GuiError(409, `Cette session est déjà ouverte dans « ${thread.name} » : une session ne s’ouvre que dans un fil à la fois.`);
-		if (stats.size > MAX_SESSION_BYTES) throw new GuiError(413, `Cette session pèse plus de ${MAX_SESSION_BYTES / 1024 / 1024} Mio : elle n’est pas reprise ici.`);
+		try { stats = lstatSync(file, { throwIfNoEntry: false }); } catch { stats = undefined; }
+		if (stats === undefined || !stats.isFile()) throw new GuiError(404, NOT_FOUND);
 		const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
 		if ("problem" in head && head.problem === "held") throw new GuiError(409, "Un autre programme tient ce fichier de session en ce moment : réessayez dans un instant.");
 		const lines = "bytes" in head ? wholeLines(head.bytes, false, head.bytes.length >= HEAD_BYTES) : [];
 		const first = lines.map(parsed).find((entry) => entry !== undefined);
 		const header = headerOf(first);
 		if (header === undefined) throw new GuiError(422, "Ce fichier n’est pas une session lisible : il n’est pas repris.");
-		if (header.cwd !== this.project) throw new GuiError(409, "Cette session a été enregistrée pour un autre dossier de projet : elle n’est pas reprise ici.");
-		return { file, id: header.id, dev: stats.dev, ino: stats.ino };
+		if (!this.accepts(header.cwd)) throw new GuiError(409, "Cette session a été enregistrée pour un autre dossier : elle n’est pas reprise ici.");
+		return { opened: { file, id: header.id, cwd: header.cwd, dev: stats.dev, ino: stats.ino }, size: stats.size };
 	}
+
+	/**
+	 * The session a page asks to open by a handle the server gave this folder, for a thread of its
+	 * own: as `located` says it, refused besides while a live thread holds the file, and when the
+	 * file is past MAX_SESSION_BYTES.
+	 */
+	toOpen(name: Buffer, holder: Holder): Opened {
+		const file = join(this.folder, name.toString("utf8"));
+		const thread = holder(file);
+		if (thread !== undefined) throw new GuiError(409, "Cette session est déjà ouverte dans un fil de cette interface : une session ne s’ouvre que dans un fil à la fois.");
+		const { opened, size } = this.located(name);
+		if (size > MAX_SESSION_BYTES) throw new GuiError(413, `Cette session pèse plus de ${MAX_SESSION_BYTES / 1024 / 1024} Mio : elle n’est pas reprise ici.`);
+		return opened;
+	}
+}
+
+/** A group a listing of several folders reads: its sessions, how it is read, and whether its label holds the search. */
+export type ListedGroup = { sessions: SessionFolder; heads: boolean; pinned: ReadonlySet<string>; label: boolean };
+/** A listing of several groups (`SESSIONS` of the contract). */
+export type Across = { groups: (Listing & { folder: string })[]; skipped: string[]; searched: { query: string; titles: number; notSearched: number; folderNames: boolean } | null };
+
+/**
+ * The sessions of several groups, in the order given, under one budget: an overview reads
+ * PER_FOLDER sessions of each group and its pinned ones (a folded group its pinned ones alone), a
+ * search the titles of MAX_SEARCHED files of each group and MAX_TOTAL_SEARCHED in all, a group
+ * whose label holds the search its first PER_FOLDER sessions. The groups not begun once the budget
+ * is spent, or past LISTING_MS, are `skipped`. Undefined once the server stops.
+ */
+export async function listAcross(groups: readonly ListedGroup[], query: string, holder: Holder, ending: () => boolean): Promise<Across | undefined> {
+	const shared = budget();
+	const listed: Across["groups"] = [];
+	const skipped: string[] = [];
+	let titles = 0;
+	let notSearched = 0;
+	for (const group of groups) {
+		const searching = query !== "" && !group.label;
+		if (performance.now() - shared.began > LISTING_MS || shared.entries <= 0 || (searching ? shared.searched <= 0 : shared.reads <= 0)) { skipped.push(group.sessions.group); continue; }
+		const before = shared.searched;
+		const listing = await group.sessions.list({ query, reads: searching ? MAX_SEARCHED : PER_FOLDER, heads: group.heads, pinned: group.pinned, label: group.label }, holder, ending, shared);
+		if (listing === undefined) return undefined;
+		if (searching) { titles += before - shared.searched; notSearched += listing.unread; }
+		listed.push({ folder: group.sessions.group, ...listing });
+	}
+	return { groups: listed, skipped, searched: query === "" ? null : { query, titles, notSearched, folderNames: true } };
 }

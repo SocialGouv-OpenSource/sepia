@@ -56,8 +56,12 @@ async function openSaved(session) {
 }
 
 /** Draws the list the server gave, and what it did not read or did not take for a session of this project. */
-function drawSessions(listing, query) {
-	const sessions = (Array.isArray(listing?.sessions) ? listing.sessions : []).filter((session) => typeof session?.handle === "string");
+function drawSessions(across, query) {
+	// The groups of every folder, drawn as one list until the panel of folders draws them apart.
+	const groups = Array.isArray(across?.groups) ? across.groups : [];
+	const sum = (key) => groups.reduce((total, group) => total + (isCount(group?.[key]) ? group[key] : 0), 0);
+	const listing = { sessions: groups.flatMap((group) => (Array.isArray(group?.sessions) ? group.sessions : [])).sort((a, b) => (b?.modified ?? 0) - (a?.modified ?? 0)), unread: sum("unread"), ignored: sum("ignored"), unlooked: sum("unlooked"), unsure: sum("unsure") };
+	const sessions = listing.sessions.filter((session) => typeof session?.handle === "string");
 	const list = $("saved");
 	list.replaceChildren();
 	let day;

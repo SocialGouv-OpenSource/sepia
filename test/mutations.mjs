@@ -2751,6 +2751,22 @@ export const mutations = [
 		tests: ["test/shipped-defaults.test.ts"],
 	},
 	{
+		name: "the agent writes this agent directory's secret id of the GUI's server",
+		file: permissions,
+		find: "\t\t\t`edit(${agentDir}/sepia/gui-server.id)`,\n",
+		replace: "",
+		expect: "keeps the server's id from every line and tool of the agent's, in bypass, from a checkout",
+		tests: ["test/shipped-defaults.test.ts"],
+	},
+	{
+		name: "the agent writes another agent directory's secret id of the GUI's server",
+		file: permissions,
+		find: "\t\t\t\"edit(/**/sepia/gui-server.id)\",\n",
+		replace: "",
+		expect: "keeps the server's id from every line and tool of the agent's, in bypass, from a checkout",
+		tests: ["test/shipped-defaults.test.ts"],
+	},
+	{
 		name: "the rule on the stores covers the store alone, not its lock nor the others",
 		file: permissions,
 		find: "const STORES = SHIPPED === undefined ? undefined : path.dirname(path.dirname(PACKAGE_ROOT));",

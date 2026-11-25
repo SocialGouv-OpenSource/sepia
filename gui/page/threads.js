@@ -218,9 +218,21 @@ export async function select(id, name) {
 	})();
 }
 
+/**
+ * Where a new thread works until the panel of folders chooses: the server's starting folder while
+ * it is no group yet, else the folder used last, else « Sans dossier ».
+ */
+async function whereNew() {
+	const folders = await (await api("folders")).json();
+	if (typeof folders?.start?.path === "string") return { path: folders.start.path };
+	const used = (Array.isArray(folders?.folders) ? folders.folders : []).filter((folder) => typeof folder?.id === "string" && folder.exists !== false);
+	used.sort((a, b) => (b.lastUsed ?? -1) - (a.lastUsed ?? -1));
+	return used.length > 0 ? { folder: used[0].id } : { private: true };
+}
+
 export async function newThread() {
 	set($("new"), "disabled", true);
-	try { const thread = await (await api("new")).json(); await select(thread.id, thread.name); } finally { set($("new"), "disabled", false); }
+	try { const thread = await (await api("new", await whereNew())).json(); await select(thread.id, thread.name); } finally { set($("new"), "disabled", false); }
 }
 
 export async function endThread() {

@@ -734,7 +734,11 @@ export class Folders {
 		if (id === PRIVATE) return { dir: this.privateSessions, path: null, accepts: (cwd) => this.isPrivateFolder(cwd) };
 		const folder = this.byId(id);
 		if (folder === undefined) throw new GuiError(404, ERRORS.unknownFolder);
-		const path = folder.path;
+		return this.sessionsOfPath(folder.path);
+	}
+
+	/** The folder of the saved sessions of a folder by its real path, added or about to be (its first thread not yet accepted). */
+	sessionsOfPath(path: string): GroupSessions {
 		return { dir: join(this.agent, "sepia", "gui-sessions", createHash("sha256").update(path).digest("hex").slice(0, 32)), path, accepts: (cwd) => cwd === path };
 	}
 
