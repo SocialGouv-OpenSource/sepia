@@ -250,7 +250,7 @@ func TestHelperProcessThatStartsFromAStore(t *testing.T) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(3)
 	}
-	err = run(Selection{Mode: "embedded"}, data, store, m, hold)
+	err = run(Selection{Mode: "embedded"}, data, store, m, hold, nil)
 	fmt.Fprintln(os.Stderr, err)
 	os.Exit(3)
 }

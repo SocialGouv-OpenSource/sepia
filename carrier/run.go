@@ -16,9 +16,9 @@ import (
 	"time"
 )
 
-func run(chosen Selection, data, store string, manifest *Manifest, hold *storeHold) error {
+func run(chosen Selection, data, store string, manifest *Manifest, hold *storeHold, gui *guiHold) error {
 	if guiCommand(chosen) {
-		return runGui(chosen, data, store, hold)
+		return runGui(chosen, data, store, hold, gui)
 	}
 	arguments := piArguments(storePackage(store), chosen.Rest)
 	env := environment(data, store, os.Environ())

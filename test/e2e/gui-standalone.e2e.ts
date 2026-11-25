@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 import { request } from "node:http";
 import { describe, it } from "node:test";
 import { ThreadChild } from "../../gui/child.ts";
@@ -92,6 +94,81 @@ describe("the carried GUI server and its independently verified children", { ski
 			assert.deepEqual(await again.stop(), { code: 143, signal: null });
 			assert.equal(f.control(["self", "gc"]).status, 0); assert.equal(existsSync(f.store), false);
 		} finally { await gui.stop(); await f.cleanup(); }
+	});
+
+	it("is one interface per user: a second self gui refused before the store, the starting folder offered, its sessions still found", async () => {
+		const f = carriedFixture({ script: { lead: [{ echo: "Reply: " }] } });
+		const project = realpathSync(f.sandbox.project);
+		const agent = realpathSync(f.agent);
+		// Without XDG_RUNTIME_DIR the lock is under the data root, named by the digest of the agent directory the server takes.
+		const lock = path.join(f.data, "sepia", "run", `gui-${createHash("sha256").update(agent).digest("hex")}`, "lock");
+		let gui = await f.start();
+		try {
+			assert.equal(readFileSync(lock, "utf8"), `${gui.child.pid}\n${agent}\n`);
+			const second = f.control(["self", "gui"]);
+			assert.equal(second.status, 1, second.stderr);
+			assert.ok(second.stderr.includes(`une interface tourne déjà pour cet utilisateur (pid ${gui.child.pid})`), second.stderr);
+			assert.ok(second.stderr.includes(`« Dossier » puis tapez ${project}.`), second.stderr);
+			// The starting folder is offered, not added, until its first session.
+			const listed = await (await gui.api("folders")).json() as { folders: { path: string }[]; start: { path: string } | null };
+			assert.deepEqual([listed.folders.map((folder) => folder.path), listed.start?.path], [[], project]);
+			const thread = await gui.newThread();
+			const stream = await gui.events(thread);
+			try {
+				await gui.command(thread, { type: "prompt", message: "kept across a restart" });
+				await stream.until((record) => record.type === "agent_settled");
+			} finally { await stream.close(); }
+			// A thread re-enters the carrier and holds its own store lock, never the user's lock.
+			for (const row of f.observed()) {
+				const descriptors = readdirSync(`/proc/${row.pid}/fd`).map((fd) => { try { return readlinkSync(`/proc/${row.pid}/fd/${fd}`); } catch { return ""; } });
+				assert.ok(!descriptors.includes(lock), `thread ${row.pid} holds the user's lock`);
+			}
+			assert.deepEqual(await gui.stop(), { code: 143, signal: null });
+			// The sessions of the folder stay where an interface of one folder kept them.
+			const kept = path.join(f.agent, "sepia", "gui-sessions", createHash("sha256").update(project).digest("hex").slice(0, 32));
+			assert.equal(readdirSync(kept).filter((name) => name.endsWith(".jsonl")).length, 1);
+			gui = await f.start();
+			const sessions = await (await gui.api("sessions")).json() as { groups: { sessions: { title: string }[] }[] };
+			assert.deepEqual(sessions.groups.flatMap((group) => group.sessions.map((session) => session.title)), ["kept across a restart"]);
+		} finally { await gui.stop(); await f.cleanup(); }
+	});
+
+	it("hands a second shortcut's folder to the running interface as a proposal, and quits it", async () => {
+		const f = carriedFixture();
+		const bin = path.join(f.root, "desktop"); mkdirSync(bin);
+		const opened = path.join(f.root, "opened");
+		writeFileSync(path.join(bin, "zenity"), `#!/bin/sh\nprintf '%s\\n' "$FAKE_FOLDER"\n`, { mode: 0o700 });
+		writeFileSync(path.join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${opened}'\n`, { mode: 0o700 });
+		const runtime = path.join(f.root, "runtime"); mkdirSync(runtime, { mode: 0o700 });
+		mkdirSync(path.join(f.root, "autre dossier"));
+		const other = realpathSync(path.join(f.root, "autre dossier"));
+		const env = { ...f.env, PATH: `${bin}:${f.env.PATH}`, XDG_RUNTIME_DIR: runtime, FAKE_FOLDER: f.sandbox.project };
+		const shortcut = (folder: string) => { const invocation = piStart(["self", "launch"]); return spawn(invocation.program, invocation.args, { cwd: f.root, env: { ...env, FAKE_FOLDER: folder }, stdio: ["ignore", "pipe", "pipe"] }); };
+		const launcher = shortcut(f.sandbox.project);
+		let said = ""; launcher.stdout.on("data", (part) => { said += String(part); }); launcher.stderr.on("data", (part) => { said += String(part); });
+		const ended = new Promise<number | null>((resolve) => launcher.once("close", (code) => resolve(code)));
+		const addresses = () => existsSync(opened) ? readFileSync(opened, "utf8").trim().split("\n").filter(Boolean) : [];
+		try {
+			const first = await waitFor(() => addresses()[0], `the launcher opens no address: ${said}`);
+			const origin = new URL(first).origin;
+			const post = (route: string, data: unknown, key?: string) => fetch(`${origin}/api/${route}`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", ...(key ? { "X-Sepia-Key": key } : {}) }, body: JSON.stringify(data), signal: AbortSignal.timeout(60_000) });
+			const { key } = await (await post("key", { code: new URL(first).hash.slice(1) })).json() as { key: string };
+			const folders = async () => await (await post("folders", {}, key)).json() as { folders: { path: string }[]; start: { path: string } | null; proposals: { path: string }[] };
+			assert.equal((await folders()).start?.path, realpathSync(f.sandbox.project));
+			// The second shortcut: no second server, the folder proposed, the page opened again.
+			const second = shortcut(other);
+			let secondSaid = ""; second.stdout.on("data", (part) => { secondSaid += String(part); }); second.stderr.on("data", (part) => { secondSaid += String(part); });
+			assert.equal(await new Promise((resolve) => second.once("close", resolve)), 0, secondSaid);
+			let proposed = await folders();
+			for (let tries = 0; tries < 300 && proposed.proposals.length === 0; tries++) { await new Promise((resolve) => setTimeout(resolve, 20)); proposed = await folders(); }
+			assert.deepEqual([proposed.folders.map((folder) => folder.path), proposed.proposals.map((proposal) => proposal.path)], [[], [other]]);
+			await waitFor(() => addresses().length === 2 || undefined, "the second shortcut opens the page");
+			assert.ok(!said.includes(other) && !secondSaid.includes(other), `${said}\n${secondSaid}`);
+			assert.match(said, /dossier transmis à l’interface/);
+			const quit = spawnSync(piStart(["self", "quit"]).program, piStart(["self", "quit"]).args, { cwd: f.root, env, encoding: "utf8", timeout: 60_000 });
+			assert.equal(quit.status, 0, quit.stdout + quit.stderr);
+			assert.notEqual(await ended, null);
+		} finally { launcher.kill("SIGTERM"); await ended; await f.cleanup(); }
 	});
 
 	it("runs the carried server and a thread from a data root reached through a link", async () => {

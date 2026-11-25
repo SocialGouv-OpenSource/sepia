@@ -453,6 +453,14 @@ describe("the folders proposed", () => {
 		assert.equal((await refused(() => folders.propose("/etc"))).status, 422);
 	});
 
+	it("never offer the folder the server started in, which is the draft's default already", async () => {
+		const w = world();
+		const folders = await w.open();
+		assert.notEqual(folders.view().start, null);
+		assert.equal(await folders.propose(w.start), undefined);
+		assert.deepEqual(folders.view().proposals, []);
+	});
+
 	it("are added on acceptance, checked again, or dropped", async () => {
 		const w = world();
 		const folders = await w.open();

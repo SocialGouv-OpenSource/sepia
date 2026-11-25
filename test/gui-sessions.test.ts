@@ -9,10 +9,12 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { PassThrough } from "node:stream";
 import { describe, it } from "node:test";
 import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
 import { Folders } from "../gui/folders.ts";
+import { readLauncherLines } from "../gui/launch.ts";
 import { DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
 import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
 import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
@@ -1255,6 +1257,31 @@ describe("the routes of the folders", () => {
 			assert.equal((await s.post("folders/proposal", { id: proposed.id, accept: true })).status, 404);
 			const ignored = await s.post("folders/migration", { ignore: true });
 			assert.deepEqual([ignored.status, check(MIGRATED, ignored.body)], [200, []]);
+			assert.deepEqual(((await s.post("folders", {})).body.folders as { path: string }[]).map((folder) => folder.path), [p.project, d]);
+		} finally { await s.gui.close(); }
+	});
+});
+
+describe("a folder the launcher hands the server", () => {
+	it("is a proposal: nothing is added before the page's word, and the page's word adds it", async () => {
+		const p = project();
+		const d = folderBeside(p, "d");
+		const s = await served({}, { p });
+		try {
+			const input = new PassThrough();
+			const said: string[] = [];
+			const stop = readLauncherLines(input, (path) => s.gui.propose(path), (text) => said.push(text));
+			input.write(`dossier\t${d}\n`);
+			let listed: { folders: { path: string }[]; proposals: { id: string; path: string }[] } | undefined;
+			for (let tries = 0; tries < 100; tries++) {
+				listed = (await s.post("folders", {})).body as typeof listed;
+				if (listed!.proposals.length > 0) break;
+				await new Promise((resolve) => setTimeout(resolve, 10));
+			}
+			stop();
+			assert.deepEqual([listed!.folders.map((folder) => folder.path), listed!.proposals.map((proposal) => proposal.path), said], [[p.project], [d], []]);
+			const taken = await s.post("folders/proposal", { id: listed!.proposals[0].id, accept: true });
+			assert.equal(taken.status, 200);
 			assert.deepEqual(((await s.post("folders", {})).body.folders as { path: string }[]).map((folder) => folder.path), [p.project, d]);
 		} finally { await s.gui.close(); }
 	});

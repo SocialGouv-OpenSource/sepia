@@ -598,6 +598,8 @@ export class Folders {
 	async propose(typed: unknown): Promise<ProposalView | undefined> {
 		const checked = await this.check(typed);
 		if (checked.known !== null) return undefined;
+		// The folder the server started in is the draft's default already: there is nothing to propose.
+		if (this.start !== null && this.start.path === checked.path) return undefined;
 		const already = this.proposals.find((proposal) => proposal.path === checked.path);
 		if (already !== undefined) return { ...already };
 		const proposal = { id: newId("p_"), path: checked.path, label: checked.label };

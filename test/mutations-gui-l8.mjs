@@ -27,7 +27,7 @@ export const mutations = [
 	{
 		"name": "the launcher does not answer a second shortcut",
 		"file": "carrier/launch.go",
-		"find": "\t\tgo serveReopens(reopens, real, reading.latest)",
+		"find": "\t\tgo serveReopens(reopens, reading.latest, &launcherLines{pipe: inWrite})",
 		"replace": "\t\t_ = reopens",
 		"expect": "TestLaunchReopensTheLastAddress",
 		"runner": "go"
@@ -58,16 +58,16 @@ export const mutations = [
 	},
 	{
 		"name": "a runtime folder readable by others is run in",
-		"file": "carrier/launch.go",
-		"find": "\tapps := filepath.Join(root, \"sepia\")\n\tif err := privateFolder(apps); err != nil {\n\t\tsay(err.Error())\n\t\treturn \"\", false\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\tsay(fmt.Sprintf(\"%s ne peut pas être fait : %v\", apps, err))\n\t\treturn \"\", false\n\t}\n\tif err := privateFolder(apps); err != nil {\n\t\tsay(err.Error())\n\t\treturn \"\", false\n\t}",
-		"replace": "\tapps := filepath.Join(root, \"sepia\")\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\tsay(fmt.Sprintf(\"%s ne peut pas être fait : %v\", apps, err))\n\t\treturn \"\", false\n\t}",
+		"file": "carrier/gui.go",
+		"find": "\tif err := privateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}\n\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", fmt.Errorf(\"%s ne peut pas être fait : %v\", apps, err)\n\t}\n\tif err := privateFolder(apps); err != nil {\n\t\treturn \"\", err\n\t}",
+		"replace": "\tif !create {\n\t\treturn apps, nil\n\t}\n\tif err := os.MkdirAll(apps, 0o700); err != nil {\n\t\treturn \"\", fmt.Errorf(\"%s ne peut pas être fait : %v\", apps, err)\n\t}",
 		"expect": "TestLaunchRefusesWhatAnotherUserCouldRead",
 		"runner": "go"
 	},
 	{
 		"name": "an instance folder made loose since it was looked at is run in",
-		"file": "carrier/launch.go",
-		"find": "\tbetweenTheLooks(dir)\n\t// Another launch may have made it, or made it loose, since the look above.\n\tif err := privateFolder(dir); err != nil {\n\t\treturn \"\", err\n\t}",
+		"file": "carrier/gui.go",
+		"find": "\tbetweenTheLooks(dir)\n\t// Another start may have made it, or made it loose, since the look above.\n\tif err := privateFolder(dir); err != nil {\n\t\treturn \"\", err\n\t}",
 		"replace": "\tbetweenTheLooks(dir)",
 		"expect": "TestLaunchRefusesWhatAnotherUserCouldRead",
 		"runner": "go"
@@ -162,9 +162,9 @@ export const mutations = [
 	},
 	{
 		"name": "the pid of the server is not written in the lock",
-		"file": "carrier/launch.go",
-		"find": "\t} else if _, err := fmt.Fprintf(lock, \"%d\\n%s\\n\", pid, real); err != nil {",
-		"replace": "\t} else if _, err := fmt.Fprintf(lock, \"999999\\n%s\\n\", real); err != nil {",
+		"file": "carrier/gui.go",
+		"find": "\tbody := fmt.Sprintf(\"%d\\n%s\\n\", pid, agent)\n",
+		"replace": "\tbody := fmt.Sprintf(\"999999\\n%s\\n\", agent)\n",
 		"expect": "TestLaunchStartsAndOpens",
 		"runner": "go"
 	},
@@ -333,7 +333,7 @@ export const mutations = [
 	{
 		"name": "a failure of the opener is not told",
 		"file": "carrier/launch.go",
-		"find": "\t\t\topenFailed.Store(true)\n\t\t\topenerFailed(real, status)\n",
+		"find": "\t\t\topenFailed.Store(true)\n\t\t\topenerFailed(status)\n",
 		"replace": "\t\t\topenFailed.Store(true)\n\t\t\t_ = status\n",
 		"expect": "TestTheCodeIsSaidNowhere",
 		"runner": "go"

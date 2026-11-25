@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -83,8 +84,12 @@ func withServerScript(t *testing.T, root, before string) {
 		t.Fatal(err)
 	}
 	script := filepath.Join(root, "fake-server.sh")
-	body := before
-	if body != "" && !strings.HasSuffix(body, "\n") {
+	// What the launcher hands the server on its input is kept, read apart: it holds neither
+	// the outputs nor the lock.
+	body := "if [ -n \"$FAKE_STDIN\" ]; then /bin/cat <&0 >> \"$FAKE_STDIN\" 2>/dev/null 3>&- & fi\n"
+	body += "if [ -n \"$FAKE_STARTED\" ]; then printf '%s\\n' \"${SEPIA_GUI_LOCK_FD-unset}\" > \"$FAKE_STARTED.variable\"; fi\n"
+	body += before
+	if before != "" && !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
 	body += "echo \"$(pwd)\" >> \"$FAKE_STARTED\"\n"
@@ -92,8 +97,13 @@ func withServerScript(t *testing.T, root, before string) {
 	if err := os.WriteFile(script, []byte("#!/bin/bash\n"+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The server is this test binary, which takes the user's lock as `self gui` does, then
+	// becomes the script (gui_test.go, TestFakeGuiProcess).
+	t.Setenv("FAKE_GUI_PROBE", "1")
+	t.Setenv("FAKE_GUI_SCRIPT", script)
+	t.Setenv("FAKE_STDIN", filepath.Join(root, "stdin"))
 	previous := startGuiCommand
-	startGuiCommand = func(string) *exec.Cmd { return exec.Command("/bin/bash", script) }
+	startGuiCommand = func(string) *exec.Cmd { return exec.Command(os.Args[0], "-test.run=^TestFakeGuiProcess$") }
 	t.Cleanup(func() { startGuiCommand = previous })
 }
 
@@ -148,12 +158,26 @@ func readLock(t *testing.T, dir string) (int, string) {
 	return pid, where
 }
 
-// instanceFolder is the instance folder a test expects for a project: named by the digest of
-// its real path.
+// instanceFolder is the instance folder a test expects: the user's, named by the digest of the
+// real path of the agent directory the server takes from that folder.
 func instanceFolder(t *testing.T, apps, proj string) string {
 	t.Helper()
-	sum := sha256.Sum256([]byte(proj))
-	return filepath.Join(apps, hex.EncodeToString(sum[:]))
+	sum := sha256.Sum256([]byte(agentOf(t, proj)))
+	return filepath.Join(apps, guiFolderPrefix+hex.EncodeToString(sum[:]))
+}
+
+// agentOf is the real path of the agent directory a server started in a folder takes.
+func agentOf(t *testing.T, proj string) string {
+	t.Helper()
+	data, err := dataRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent, err := realAgent(data, os.Environ(), proj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agent
 }
 
 // captureOutput runs what prints, and answers what it said on both outputs.
@@ -273,8 +297,8 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 		t.Fatalf("the journal does not hold the shape of the address, code cut: %q", body)
 	}
 	pid, where := readLock(t, dir)
-	if where != proj {
-		t.Fatalf("the lock names %q, where the folder is %q", where, proj)
+	if where != agentOf(t, proj) {
+		t.Fatalf("the lock names %q, where the agent directory is %q", where, agentOf(t, proj))
 	}
 	if !alive(pid) {
 		t.Fatalf("the lock names pid %d, which does not run", pid)
@@ -393,6 +417,12 @@ func TestLaunchSaysWhereTheLauncherThatHoldsIsGone(t *testing.T) {
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		t.Fatal(err)
 	}
+	// The socket of a launcher killed outright stays, and nothing listens on it.
+	if listener := listenForReopens(dir); listener == nil {
+		t.Fatal("no socket of a launcher")
+	} else {
+		listener.Close()
+	}
 	t.Cleanup(func() {
 		entries, _ := os.ReadDir(apps)
 		for _, entry := range entries {
@@ -475,12 +505,16 @@ func TestTheJournalKeepsWhatALineTooLongCannotEnd(t *testing.T) {
 	<-done
 }
 
-// TestLaunchAnotherFolderStartsAnotherServer: a shortcut for another folder starts another
-// server, in an instance folder of its own.
-func TestLaunchAnotherFolderStartsAnotherServer(t *testing.T) {
+// TestLaunchAnotherFolderGoesToTheRunningInstance: a shortcut for another folder starts no
+// server: the launcher that supervises hands the folder, by its real path, to the server on its
+// standard input, and opens the page.
+func TestLaunchAnotherFolderGoesToTheRunningInstance(t *testing.T) {
 	root, proj := launchPlace(t)
 	other := filepath.Join(root, "other")
 	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(root, "other-link")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
@@ -493,36 +527,29 @@ func TestLaunchAnotherFolderStartsAnotherServer(t *testing.T) {
 		return err == nil && len(strings.Split(strings.TrimSpace(string(body)), "\n")) == 1
 	})
 	openedAddresses(t, 1)
+	if variable, _ := os.ReadFile(os.Getenv("FAKE_STARTED") + ".variable"); strings.TrimSpace(string(variable)) != "unset" {
+		t.Fatalf("the server sees the variable that named the lock: %q", variable)
+	}
 
-	os.Setenv("FAKE_FOLDER", other)
-	go func() { done <- launch() }()
-	waitFor(t, "the second server started", func() bool {
-		body, err := os.ReadFile(os.Getenv("FAKE_STARTED"))
-		return err == nil && len(strings.Split(strings.TrimSpace(string(body)), "\n")) == 2
-	})
+	t.Setenv("FAKE_FOLDER", filepath.Join(root, "other-link"))
+	if code := launchWithin(t, 15*time.Second); code != 0 {
+		t.Fatalf("a launch for another folder answered %d, where the user's interface lives", code)
+	}
 	openedAddresses(t, 2)
-
+	waitFor(t, "the folder on the server's input", func() bool {
+		body, _ := os.ReadFile(os.Getenv("FAKE_STDIN"))
+		return string(body) == "dossier\t"+other+"\n"
+	})
+	started, _ := os.ReadFile(os.Getenv("FAKE_STARTED"))
+	if lines := strings.Split(strings.TrimSpace(string(started)), "\n"); len(lines) != 1 || lines[0] != proj {
+		t.Fatalf("the servers started are %q, where one is started, in %s", started, proj)
+	}
 	apps := filepath.Join(root, "run", "sepia")
-	entries, err := os.ReadDir(apps)
-	if err != nil || len(entries) != 2 {
-		t.Fatalf("two instance folders are expected under %s: %v %v", apps, entries, err)
+	if entries, err := os.ReadDir(apps); err != nil || len(entries) != 1 {
+		t.Fatalf("one instance folder is expected under %s: %v %v", apps, entries, err)
 	}
-	if _, err := os.Stat(instanceFolder(t, apps, proj)); err != nil {
-		t.Fatalf("the instance folder of %s is not there: %v", proj, err)
-	}
-	if _, err := os.Stat(instanceFolder(t, apps, other)); err != nil {
-		t.Fatalf("the instance folder of %s is not there: %v", other, err)
-	}
-	for _, entry := range entries {
-		if pid, _ := readLock(t, filepath.Join(apps, entry.Name())); !alive(pid) {
-			t.Fatalf("the server of %s does not run", entry.Name())
-		}
-	}
-	for _, entry := range entries {
-		pid, _ := readLock(t, filepath.Join(apps, entry.Name()))
-		syscall.Kill(pid, syscall.SIGTERM)
-	}
-	<-done
+	pid, _ := readLock(t, instanceFolder(t, apps, proj))
+	syscall.Kill(pid, syscall.SIGTERM)
 	<-done
 }
 
@@ -549,8 +576,8 @@ func TestLaunchTakesAStaleLock(t *testing.T) {
 	})
 	openedAddresses(t, 1)
 	pid, where := readLock(t, dir)
-	if where != proj {
-		t.Fatalf("the lock names %q, where the folder is %q", where, proj)
+	if where != agentOf(t, proj) {
+		t.Fatalf("the lock names %q, where the agent directory is %q", where, agentOf(t, proj))
 	}
 	if pid == 999999 {
 		t.Fatalf("the lock still names the dead pid")
@@ -574,9 +601,11 @@ func TestLaunchRefusesWhatAnotherUserCouldRead(t *testing.T) {
 	withFakeServer(t, root)
 	apps := filepath.Join(root, "run", "sepia")
 	dir := instanceFolder(t, apps, proj)
+	// A server refuses a loose folder by itself too: what the launcher owes is to start none.
 	started := func() bool {
 		_, err := os.ReadFile(os.Getenv("FAKE_STARTED"))
-		return err == nil
+		_, probed := os.ReadFile(os.Getenv("FAKE_STARTED") + ".probe")
+		return err == nil || probed == nil
 	}
 	opened := func() bool {
 		_, err := os.ReadFile(os.Getenv("FAKE_OPENER"))
@@ -1004,12 +1033,34 @@ func TestTheLauncherTakesNoArgument(t *testing.T) {
 // ends the launcher before anything is asked or started.
 func TestTheLauncherRequiresARuntimeDirectory(t *testing.T) {
 	launchPlace(t)
-	for _, named := range []string{"", "relative/path"} {
-		t.Setenv("XDG_RUNTIME_DIR", named)
-		if code := launch(); code == 0 {
-			t.Fatalf("launch answered 0 where XDG_RUNTIME_DIR is %q", named)
-		}
+	t.Setenv("XDG_RUNTIME_DIR", "relative/path")
+	if code := launch(); code == 0 {
+		t.Fatalf("launch answered 0 where XDG_RUNTIME_DIR is relative")
 	}
+}
+
+// TestQuitVisitsTheFolderOfTheDataRoot: without a runtime directory the user's interface keeps
+// its lock under the data root, and quit ends it there too.
+func TestQuitVisitsTheFolderOfTheDataRoot(t *testing.T) {
+	root, proj := launchPlace(t)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
+	t.Setenv("FAKE_STARTED", filepath.Join(root, "started"))
+	withFakeServer(t, root)
+	done := make(chan int, 1)
+	go func() { done <- launch() }()
+	openedAddresses(t, 1)
+	fallback := filepath.Join(root, "data", "sepia", "run")
+	pid, _ := readLock(t, instanceFolder(t, fallback, proj))
+	if _, err := os.Lstat(filepath.Join(root, "run", "sepia")); !os.IsNotExist(err) {
+		t.Fatalf("a runtime folder was made where none is set: %v", err)
+	}
+	code := 0
+	said, _ := captureOutput(t, func() { code = quit() })
+	if code != 0 || alive(pid) || !strings.Contains(said, "terminé") {
+		t.Fatalf("quit answered %d (%q), and the server under the data root runs: %v", code, said, alive(pid))
+	}
+	<-done
 }
 
 // TestQuitEndsOnlyTheServersOfTheShortcut: the action ends the server the shortcut started,
@@ -1066,7 +1117,7 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	if !alive(stranger.Process.Pid) {
 		t.Fatalf("the stranger the lock names was ended")
 	}
-	if !strings.Contains(said, "sepia quitte : "+proj) || !strings.Contains(said, "terminé") {
+	if !strings.Contains(said, "sepia quitte : "+agentOf(t, proj)) || !strings.Contains(said, "terminé") {
 		t.Fatalf("quit said %q", said)
 	}
 	if !strings.Contains(reasons, "je n'y touche pas") {
@@ -1501,5 +1552,261 @@ func TestQuitDoesNotWaitOnAFifoLock(t *testing.T) {
 		}
 		<-done
 		t.Fatalf("quit waits on a fifo at the place of a lock")
+	}
+}
+
+// supervised starts a launcher with a fake server for the test, and answers the instance
+// folder, what the server got on its input so far, and how to end it.
+func supervised(t *testing.T) (root, proj, dir string, input func() string) {
+	t.Helper()
+	root, proj = launchPlace(t)
+	t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
+	t.Setenv("FAKE_STARTED", filepath.Join(root, "started"))
+	withFakeServer(t, root)
+	done := make(chan int, 1)
+	go func() { done <- launch() }()
+	openedAddresses(t, 1)
+	dir = instanceFolder(t, filepath.Join(root, "run", "sepia"), proj)
+	t.Cleanup(func() {
+		if pid, _ := readLock(t, dir); pid > 0 {
+			syscall.Kill(pid, syscall.SIGTERM)
+		}
+		<-done
+	})
+	input = func() string {
+		body, _ := os.ReadFile(os.Getenv("FAKE_STDIN"))
+		return string(body)
+	}
+	return root, proj, dir, input
+}
+
+// knock writes a request to the socket of a second shortcut, then waits for the answer, and
+// answers it with the time it took.
+func knock(t *testing.T, dir string, request []byte, closeAfter bool) (string, time.Duration) {
+	t.Helper()
+	short, done, err := shortSocketPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: short, Net: "unix"})
+	done()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	began := time.Now()
+	// Written apart: the launcher stops reading a request past its bound, and a write of more
+	// ends with the connection.
+	go func() {
+		_, _ = conn.Write(request)
+		if closeAfter {
+			conn.CloseWrite()
+		}
+	}()
+	_ = conn.SetReadDeadline(time.Now().Add(15 * time.Second))
+	reply, _ := io.ReadAll(conn)
+	return strings.TrimSpace(string(reply)), time.Since(began)
+}
+
+// TestReopenAnswersOnlyItsUser: a connection the kernel says is another user's is answered
+// nothing, and nothing of it reaches the server or the browser.
+func TestReopenAnswersOnlyItsUser(t *testing.T) {
+	root, _, dir, input := supervised(t)
+	other := filepath.Join(root, "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	previous := connectingUser
+	connectingUser = func(*net.UnixConn) (int, bool) { return os.Getuid() + 1, true }
+	reply, _ := knock(t, dir, []byte("open\t"+other+"\n"), false)
+	connectingUser = previous
+	if reply != "" || input() != "" {
+		t.Fatalf("another user is answered %q, and the server got %q", reply, input())
+	}
+	if body, _ := os.ReadFile(os.Getenv("FAKE_OPENER")); len(strings.Split(strings.TrimSpace(string(body)), "\n")) != 1 {
+		t.Fatalf("another user's knock opened the page: %q", body)
+	}
+	if reply, _ := knock(t, dir, []byte("open\t"+other+"\n"), false); reply != "ok" {
+		t.Fatalf("the user is answered %q", reply)
+	}
+	waitFor(t, "the folder on the server's input", func() bool { return input() == "dossier\t"+other+"\n" })
+}
+
+// TestReopenRefusesAnUnknownRequest: anything but `open\n` and `open\t<absolute folder>\n` is a
+// fixed refusal, and nothing reaches the server nor the browser.
+func TestReopenRefusesAnUnknownRequest(t *testing.T) {
+	root, _, dir, input := supervised(t)
+	file := filepath.Join(root, "a-file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(root, "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for request, answer := range map[string]string{
+		"hello\n":                       unknownRequest,
+		"OPEN\n":                        unknownRequest,
+		"open":                          unknownRequest,
+		"open\t\n":                      unknownRequest,
+		"open\n\n":                      unknownRequest,
+		"open\t" + other:                unknownRequest,
+		"open\t" + other + "\nmore\n":   unknownRequest,
+		"open\t" + other + "\x00x\n":    unknownRequest,
+		"open " + other + "\n":          unknownRequest,
+		"open\tproj\n":                  refusedFolder,
+		"open\t.\n":                     refusedFolder,
+		"open\t~/proj\n":                refusedFolder,
+		"open\t" + file + "\n":          refusedFolder,
+		"open\t" + root + "/missing\n":  refusedFolder,
+	} {
+		if reply, _ := knock(t, dir, []byte(request), true); reply != answer {
+			t.Fatalf("%q is answered %q, where %q is", request, reply, answer)
+		}
+	}
+	if got := input(); got != "" {
+		t.Fatalf("a refused request reached the server: %q", got)
+	}
+	if body, _ := os.ReadFile(os.Getenv("FAKE_OPENER")); len(strings.Split(strings.TrimSpace(string(body)), "\n")) != 1 {
+		t.Fatalf("a refused request opened the page: %q", body)
+	}
+	if reply, _ := knock(t, dir, []byte("open\n"), false); reply != "ok" {
+		t.Fatalf("`open` is answered %q", reply)
+	}
+	openedAddresses(t, 2)
+	if got := input(); got != "" {
+		t.Fatalf("`open` handed the server a folder: %q", got)
+	}
+}
+
+// TestReopenBoundsWhatItReads: a request longer than a folder's line is refused once it passes
+// the bound, without waiting for its end; one that never ends is refused within a second or
+// so; a folder whose path takes the whole bound is taken.
+func TestReopenBoundsWhatItReads(t *testing.T) {
+	root, _, dir, input := supervised(t)
+	// A request that goes on past the bound is refused at the bound, well before the second a
+	// request is given: what follows it is not read.
+	if reply, took := knock(t, dir, []byte("open\t/"+strings.Repeat("a", 1<<20)), false); reply != unknownRequest || took > 800*time.Millisecond {
+		t.Fatalf("a request of a megabyte is answered %q after %s", reply, took)
+	}
+	if reply, took := knock(t, dir, []byte("open\t/x"), false); reply != unknownRequest || took > 3*time.Second {
+		t.Fatalf("a request that never ends is answered %q after %s", reply, took)
+	}
+	// A folder of the longest path the kernel takes (PATH_MAX, its NUL included), made in
+	// parts of 200.
+	longest := maxFolder - 1
+	deep := root
+	for len(deep)+201 <= longest {
+		deep = filepath.Join(deep, strings.Repeat("d", 200))
+	}
+	deep = filepath.Join(deep, strings.Repeat("e", longest-len(deep)-1))
+	if err := os.MkdirAll(deep, 0o700); err != nil {
+		t.Fatal(truncate(err.Error(), 200))
+	}
+	if len(deep) != longest {
+		t.Fatalf("the deep folder is %d bytes", len(deep))
+	}
+	if reply, _ := knock(t, dir, []byte("open\t"+deep+"\n"), false); reply != "ok" {
+		t.Fatalf("a folder of %d bytes is answered %q", len(deep), reply)
+	}
+	waitFor(t, "the deep folder on the server's input", func() bool { return input() == "dossier\t"+deep+"\n" })
+}
+
+// TestTheFolderIsSaidNowhere: the folder a second shortcut hands the interface reaches the
+// server's input alone: not the answer, not the journal, not what either launcher prints, not
+// the desktop. The supervising launcher says a folder went, not which.
+func TestTheFolderIsSaidNowhere(t *testing.T) {
+	var told []string
+	previous := tellTheDesktop
+	tellTheDesktop = func(text string) { told = append(told, text) }
+	t.Cleanup(func() { tellTheDesktop = previous })
+	var root, proj, dir string
+	var input func() string
+	secret := ""
+	said, reasons := captureOutput(t, func() {
+		root, proj, dir, input = supervised(t)
+		secret = filepath.Join(root, "dossier-tres-prive-42")
+		if err := os.MkdirAll(secret, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FAKE_FOLDER", secret)
+		if code := launchWithin(t, 15*time.Second); code != 0 {
+			t.Fatalf("the second launch answered %d", code)
+		}
+		waitFor(t, "the folder on the server's input", func() bool { return input() == "dossier\t"+secret+"\n" })
+	})
+	_ = proj
+	journal, err := os.ReadFile(filepath.Join(dir, journalName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for where, text := range map[string]string{"stdout": said, "stderr": reasons, "the journal": string(journal), "the desktop": strings.Join(told, "\n")} {
+		if strings.Contains(text, "dossier-tres-prive-42") {
+			t.Fatalf("%s holds the folder: %q", where, text)
+		}
+	}
+	if !strings.Contains(said, "dossier transmis à l’interface") {
+		t.Fatalf("the launcher does not say a folder went to the interface: %q", said)
+	}
+}
+
+// TestATerminalInstanceIsSaid: an interface started in a terminal holds the user's lock and has
+// no launcher to hand a folder to: the shortcut says so — where to add the folder —, starts
+// nothing, and answers 1.
+func TestATerminalInstanceIsSaid(t *testing.T) {
+	root, proj := launchPlace(t)
+	t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
+	t.Setenv("FAKE_STARTED", filepath.Join(root, "started"))
+	withFakeServer(t, root)
+	var told []string
+	previous := tellTheDesktop
+	tellTheDesktop = func(text string) { told = append(told, text) }
+	t.Cleanup(func() { tellTheDesktop = previous })
+	// The terminal's server: the lock taken as `self gui` takes it, in this process.
+	data, err := dataRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := holdGui(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.release()
+	if code := launch(); code != 1 {
+		t.Fatalf("launch answered %d where a terminal's interface holds the lock", code)
+	}
+	if want := terminalInstance(proj); len(told) != 1 || told[0] != want || !strings.Contains(want, "lancée dans un terminal : ajoutez "+proj+" depuis sa page") {
+		t.Fatalf("the desktop is told %q, where %q is said", told, want)
+	}
+	if _, err := os.Stat(os.Getenv("FAKE_STARTED")); !os.IsNotExist(err) {
+		t.Fatalf("a server was started beside the terminal's")
+	}
+	if _, err := os.Stat(os.Getenv("FAKE_OPENER")); !os.IsNotExist(err) {
+		t.Fatalf("a page was opened for the terminal's interface")
+	}
+}
+
+// TestACancelledPickerOpensThePage: a picker cancelled while the user's interface runs opens
+// its page and hands it no folder; where none runs, it makes nothing.
+func TestACancelledPickerOpensThePage(t *testing.T) {
+	root, _, _, input := supervised(t)
+	fakeProgram(t, filepath.Join(root, "bin"), "zenity", "exit 1")
+	if code := launchWithin(t, 15*time.Second); code != 0 {
+		t.Fatalf("a cancelled launch answered %d where the interface runs", code)
+	}
+	openedAddresses(t, 2)
+	if got := input(); got != "" {
+		t.Fatalf("a cancelled launch handed the server a folder: %q", got)
+	}
+}
+
+// TestTheLauncherStartsTheServerLaunched: the server the launcher starts is `self gui
+// --launched`, the word the carrier passes on to the server so that it reads its input.
+func TestTheLauncherStartsTheServerLaunched(t *testing.T) {
+	if got := startGuiCommand("/bin/sepia").Args; !sameWords(got, []string{"/bin/sepia", "self", "gui", launchedWord}) {
+		t.Fatalf("the launcher starts %q", got)
+	}
+	if port, err := guiPort(Selection{Mode: "embedded", Own: true, Rest: []string{"gui", launchedWord}}); err != nil || port != "0" {
+		t.Fatalf("self gui %s answers %q, %v", launchedWord, port, err)
 	}
 }

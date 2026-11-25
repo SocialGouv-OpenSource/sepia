@@ -5,18 +5,22 @@ package main
 //
 // `self launch` asks the desktop for a project folder — zenity, then kdialog — prefilled with
 // the last one chosen, kept in the binary's data root. Without a picker it says so and takes
-// the last folder; it never takes the home directory without having asked. It then starts or
-// reopens the local interface of that folder:
+// the last folder; it never takes the home directory without having asked. It then starts the
+// local interface with that folder as its starting folder, or hands the folder to the one that
+// runs:
 //
-//   - One instance per folder. A lock (flock) is taken on
-//     `<XDG_RUNTIME_DIR>/sepia/<digest of the folder>/lock`, held by the launcher for as long
-//     as it supervises the server, and handed to the server itself as an extra descriptor, so
-//     that the lock is held while the server lives even if the launcher is killed outright. A
-//     lock that cannot be taken is a server that lives: the shortcut asks the launcher that
-//     supervises, over a socket of the instance folder, and that launcher opens the address it
-//     holds — the address is said to no one. Where no launcher answers (one killed, its server
-//     kept living on the lock it was handed), the shortcut says so: quit the interface, then
-//     launch again.
+//   - One instance per user: the lock of `self gui` (gui.go), on
+//     `<XDG_RUNTIME_DIR>/sepia/gui-<digest of the agent directory>/lock`, held by the launcher
+//     for as long as it supervises the server, and handed to the server itself as descriptor 3,
+//     so that the lock is held while the server lives even if the launcher is killed outright.
+//     The server alone writes into the lock. A lock that cannot be taken is a server that lives:
+//     the shortcut asks the launcher that supervises, over a socket of the instance folder,
+//     with the folder picked (`open\t<folder>\n`, or `open\n` when the picker was cancelled),
+//     and that launcher hands the folder to the server on its standard input — a proposal the
+//     user accepts on the page, never a folder added — and opens the address it holds; the
+//     address and the folder are said to no one. Where no launcher answers — a server started
+//     in a terminal, or a launcher killed whose server kept living on the lock it was handed —,
+//     the shortcut says so.
 //   - The server's output goes to `journal` (0600) in the same folder (0700), with the code of
 //     every one-time address cut: the code is the key that answers the dialogs of the
 //     interface, and the journal is readable by whatever the folder's project runs. The
@@ -25,8 +29,10 @@ package main
 //   - The launcher stays while the server runs and forwards SIGINT and SIGTERM to it, which
 //     ends the threads then the server.
 //
-// `self quit` walks the folders of `<XDG_RUNTIME_DIR>/sepia/` and ends every server whose
-// lock names one of this user's processes that is the local interface: the pid is read again
+// `self quit` walks the folders of `<XDG_RUNTIME_DIR>/sepia/` and of `<data root>/run/` — the
+// per-user one, a server started in a terminal included, and the per-folder ones older
+// launchers made — and ends every server whose lock names one of this user's processes that is
+// the local interface: the pid is read again
 // from /proc at the moment it is acted on, and anything else the lock names is left, said.
 //
 // An agent's shell can run neither word: `bash(sepia self:*)` is denied in every mode
@@ -37,8 +43,7 @@ package main
 
 import (
 	"bufio"
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -100,9 +105,24 @@ var (
 	reopenWaits = 10 * time.Second
 )
 
-// startGuiCommand is the command the launcher starts for a folder: this binary, `self gui`,
-// which takes a free port and runs the interface of its working directory.
-var startGuiCommand = func(self string) *exec.Cmd { return exec.Command(self, "self", "gui") }
+// What a second shortcut asks the launcher that supervises, and what the launcher hands the
+// server: one line each, of a folder of at most maxFolder bytes.
+const (
+	// maxReopenRequest bounds what the launcher reads of a second shortcut: `open\t`, a path,
+	// a line end.
+	maxReopenRequest = 4110
+	// maxFolder bounds the path a request names, as the server bounds a typed path.
+	maxFolder = 4096
+	// unknownRequest and refusedFolder are the launcher's fixed answers to a request it does
+	// not take: never the request itself.
+	unknownRequest = "demande inconnue"
+	refusedFolder  = "dossier refusé"
+)
+
+// startGuiCommand is the command the launcher starts: this binary, `self gui --launched`,
+// which takes a free port, starts in the folder picked and reads the folders of later
+// shortcuts on its standard input.
+var startGuiCommand = func(self string) *exec.Cmd { return exec.Command(self, "self", "gui", launchedWord) }
 
 // launch is `self launch`: the word the desktop entry runs.
 func launch() int {
@@ -115,27 +135,45 @@ func launch() int {
 	if err != nil {
 		return say(err.Error())
 	}
+	base := real
 	if cancelled {
-		fmt.Println("annulé.")
-		return 0
+		if base, err = os.Getwd(); err != nil {
+			base = "/"
+		}
 	}
-	apps, ok := runtimeFolder()
-	if !ok {
-		return 2
+	agent, err := realAgent(data, os.Environ(), base)
+	if err != nil {
+		return say("le dossier d'agent ne peut pas être lu : " + err.Error())
 	}
-	dir, err := projectFolder(apps, real)
+	if cancelled {
+		// A cancel makes nothing: it opens the page of the interface that runs, if one does.
+		return reopenIfRunning(data, agent)
+	}
+	dir, err := guiFolder(data, agent, true)
 	if err != nil {
 		return say(err.Error())
 	}
-	lock, held, err := takeLock(dir)
+	lock, held, err := takeLock(dir, true)
 	if err != nil {
 		return say(err.Error())
 	}
 	if held {
-		lock.Close()
 		return reopen(dir, real)
 	}
 	return start(lock, dir, real, data)
+}
+
+// reopenIfRunning is what a cancelled picker does: it asks the interface that runs to open its
+// page, and makes nothing where none runs.
+func reopenIfRunning(data, agent string) int {
+	dir, err := guiFolder(data, agent, false)
+	if err == nil {
+		if _, held, lockErr := takeLock(dir, false); lockErr == nil && held {
+			return reopen(dir, "")
+		}
+	}
+	fmt.Println("annulé.")
+	return 0
 }
 
 // pickFolder asks the desktop for a project folder — zenity, then kdialog — prefilled with
@@ -338,57 +376,9 @@ func keepLastProject(data, real string) {
 	}
 }
 
-// runtimeFolder is `<XDG_RUNTIME_DIR>/sepia`, made once, private to the user: nothing of it
-// may be reachable by another user, and nothing of it is reached through a link. It is
-// created when absent; ok is false where it cannot be, and the launcher runs nothing.
-func runtimeFolder() (string, bool) {
-	root := os.Getenv("XDG_RUNTIME_DIR")
-	if root == "" {
-		say("XDG_RUNTIME_DIR n'est pas posé : je ne sais pas où tenir le verrou et le journal de l'interface. Lancez sepia depuis votre session de bureau.")
-		return "", false
-	}
-	if !filepath.IsAbs(root) {
-		say("XDG_RUNTIME_DIR est " + root + ", qui n'est pas un chemin absolu.")
-		return "", false
-	}
-	apps := filepath.Join(root, "sepia")
-	if err := privateFolder(apps); err != nil {
-		say(err.Error())
-		return "", false
-	}
-	if err := os.MkdirAll(apps, 0o700); err != nil {
-		say(fmt.Sprintf("%s ne peut pas être fait : %v", apps, err))
-		return "", false
-	}
-	if err := privateFolder(apps); err != nil {
-		say(err.Error())
-		return "", false
-	}
-	return apps, true
-}
-
 // betweenTheLooks is called between the making of an instance folder and the look at it
 // again: a test makes the folder loose there.
 var betweenTheLooks = func(dir string) {}
-
-// projectFolder is the instance folder of a project: named by the digest of its real path,
-// so that the same folder through two names is one instance, made once, private to the user.
-func projectFolder(apps, real string) (string, error) {
-	sum := sha256.Sum256([]byte(real))
-	dir := filepath.Join(apps, hex.EncodeToString(sum[:]))
-	if err := privateFolder(dir); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("%s ne peut pas être fait : %v", dir, err)
-	}
-	betweenTheLooks(dir)
-	// Another launch may have made it, or made it loose, since the look above.
-	if err := privateFolder(dir); err != nil {
-		return "", err
-	}
-	return dir, nil
-}
 
 // privateFolder refuses what is not a private folder: a link leads elsewhere, and a bit for
 // the group or the others would give the one-time addresses of the journal away. What is not
@@ -455,10 +445,18 @@ func readBounded(file *os.File, limit int64) ([]byte, error) {
 }
 
 // takeLock opens the lock of an instance folder and takes it without waiting. held says
-// whether the lock is held: one another process holds is a server of this folder that lives.
-func takeLock(dir string) (lock *os.File, held bool, err error) {
+// whether the lock is held: one another process holds is an interface of this user's that
+// lives. Without `create`, a lock that is not there is one nobody holds.
+func takeLock(dir string, create bool) (lock *os.File, held bool, err error) {
 	lockPath := filepath.Join(dir, lockName)
-	lock, err = openPrivate(lockPath, os.O_RDWR|os.O_CREATE)
+	flags := os.O_RDWR
+	if create {
+		flags |= os.O_CREATE
+	}
+	lock, err = openPrivate(lockPath, flags)
+	if !create && errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -474,35 +472,59 @@ func takeLock(dir string) (lock *os.File, held bool, err error) {
 	}
 }
 
-// reopen is what a second shortcut for a folder does while its server lives: it asks the
-// launcher that supervises, and that launcher opens the address it holds. The address itself
-// is said to no one: it is the key that answers the dialogs of the interface.
+// reopen is what a second shortcut does while the user's interface lives: it asks the
+// launcher that supervises, handing it the folder picked — empty for a cancelled picker —, and
+// that launcher hands the folder to the server and opens the address it holds. The address
+// itself is said to no one: it is the key that answers the dialogs of the interface.
 func reopen(dir, real string) int {
 	short, done, err := shortSocketPath(dir)
 	if err != nil {
-		return say(fmt.Sprintf("l'interface de %s tourne déjà, mais son dossier %s ne peut pas être ouvert : %v", real, dir, err))
+		return say(fmt.Sprintf("une interface sepia tourne déjà, mais son dossier %s ne peut pas être ouvert : %v", dir, err))
+	}
+	if _, err := os.Lstat(filepath.Join(dir, reopenName)); errors.Is(err, fs.ErrNotExist) {
+		// No launcher ever listened beside this lock: the server was started in a terminal.
+		done()
+		tellTheDesktop(terminalInstance(real))
+		return 1
 	}
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: short, Net: "unix"})
 	done()
 	if err != nil {
-		fmt.Printf("l'interface de %s tourne déjà, mais le lanceur qui garde son adresse ne répond plus (%v). Quittez-la — l'action « Quitter sepia » du raccourci, ou `sepia self quit` — puis relancez le raccourci.\n", real, err)
+		fmt.Printf("une interface sepia tourne déjà, mais le lanceur qui garde son adresse ne répond plus (%v). Quittez-la — l'action « Quitter sepia » du raccourci, ou `sepia self quit` — puis relancez le raccourci.\n", err)
 		return 1
 	}
 	defer conn.Close()
-	if _, err := conn.Write([]byte("open\n")); err != nil {
-		return say(fmt.Sprintf("l'interface de %s tourne déjà, et sa réouverture n'a pas pu être demandée : %v", real, err))
+	request := "open\n"
+	if real != "" {
+		request = "open\t" + real + "\n"
+	}
+	if _, err := conn.Write([]byte(request)); err != nil {
+		return say(fmt.Sprintf("une interface sepia tourne déjà, et sa réouverture n'a pas pu être demandée : %v", err))
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(reopenWaits))
-	reply, err := io.ReadAll(conn)
+	reply, err := io.ReadAll(io.LimitReader(conn, 4096))
 	if err != nil && len(reply) == 0 {
-		return say(fmt.Sprintf("l'interface de %s tourne déjà, et sa réouverture n'a pas répondu : %v", real, err))
+		return say(fmt.Sprintf("une interface sepia tourne déjà, et sa réouverture n'a pas répondu : %v", err))
 	}
 	said := strings.TrimSpace(string(reply))
 	if said != "ok" {
-		return say(fmt.Sprintf("l'interface de %s tourne déjà, et son adresse n'a pas été rouverte : %s", real, said))
+		return say(fmt.Sprintf("une interface sepia tourne déjà, et son adresse n'a pas été rouverte : %s", truncate(said, 200)))
 	}
-	fmt.Printf("sepia tourne déjà pour %s ; j'ouvre la dernière adresse à usage unique.\n", real)
+	if real != "" {
+		fmt.Println("sepia tourne déjà ; le dossier choisi est proposé sur sa page, et j'ouvre la dernière adresse à usage unique.")
+	} else {
+		fmt.Println("sepia tourne déjà ; j'ouvre la dernière adresse à usage unique.")
+	}
 	return 0
+}
+
+// terminalInstance is what a shortcut says of an interface started in a terminal: it has no
+// launcher to hand the folder to, and its address was printed once, in that terminal.
+func terminalInstance(real string) string {
+	if real == "" {
+		return "une interface sepia tourne déjà, lancée dans un terminal : son adresse est dans ce terminal."
+	}
+	return fmt.Sprintf("une interface sepia tourne déjà, lancée dans un terminal : ajoutez %s depuis sa page (« Dossier » → tapez le chemin).", real)
 }
 
 // start starts the interface of the folder and supervises it: its output goes to the
@@ -544,15 +566,29 @@ func start(lock *os.File, dir, real, data string) int {
 		lock.Close()
 		return say(err.Error())
 	}
+	// The folders of later shortcuts go to the server on its standard input, one line each.
+	inRead, inWrite, err := os.Pipe()
+	if err != nil {
+		outRead.Close()
+		outWrite.Close()
+		errRead.Close()
+		errWrite.Close()
+		lock.Close()
+		return say(err.Error())
+	}
+	defer inWrite.Close()
 	child := startGuiCommand(self)
 	child.Dir = real
+	child.Stdin = inRead
 	child.Stdout = outWrite
 	child.Stderr = errWrite
 	child.ExtraFiles = []*os.File{lock}
+	child.Env = append(withoutName(os.Environ(), guiLockVariable), fmt.Sprintf("%s=%d", guiLockVariable, guiLockDescriptor))
 	// The launcher holds the lock while it supervises, and the server is handed the descriptor
 	// as one of its extra files: the launcher's own descriptor keeps its close-on-exec flag,
 	// so nothing else the launcher runs afterwards holds the lock.
 	startErr := child.Start()
+	inRead.Close()
 	outWrite.Close()
 	errWrite.Close()
 	if startErr != nil {
@@ -561,12 +597,8 @@ func start(lock *os.File, dir, real, data string) int {
 		lock.Close()
 		return say(fmt.Sprintf("l'interface de %s ne peut pas être lancée : %v", real, startErr))
 	}
+	// The server writes its pid into the lock itself (gui.go): one writer.
 	pid := child.Process.Pid
-	if _, err := lock.Seek(0, 0); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le verrou de %s ne dit pas le serveur à quitter : %v\n", real, err)
-	} else if _, err := fmt.Fprintf(lock, "%d\n%s\n", pid, real); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le verrou de %s ne dit pas le serveur à quitter : %v\n", real, err)
-	}
 	keepLastProject(data, real)
 
 	// What the server prints goes to the journal with the code of every address cut, and the
@@ -592,7 +624,7 @@ func start(lock *os.File, dir, real, data string) int {
 			reopens.Close()
 			_ = os.Remove(filepath.Join(dir, reopenName))
 		}()
-		go serveReopens(reopens, real, reading.latest)
+		go serveReopens(reopens, reading.latest, &launcherLines{pipe: inWrite})
 	}
 
 	sigs := make(chan os.Signal, 2)
@@ -628,10 +660,10 @@ func start(lock *os.File, dir, real, data string) int {
 		fmt.Printf("sepia écoute pour %s : %s\n", real, redacted(address))
 		if err := openAddress(address, func(status string) {
 			openFailed.Store(true)
-			openerFailed(real, status)
+			openerFailed(status)
 		}); err != nil {
 			openFailed.Store(true)
-			openerFailed(real, err.Error())
+			openerFailed(err.Error())
 		}
 	}
 	// ended is the tee's channel: nilled once it has closed, so that the select below stops
@@ -797,26 +829,100 @@ func shortSocketPath(dir string) (string, func(), error) {
 
 // serveReopens answers a second shortcut: it says nothing of the address, and opens it
 // itself. What connects is told by the kernel, and only this user's processes are answered.
-func serveReopens(listener *net.UnixListener, real string, latest *currentAddress) {
+func serveReopens(listener *net.UnixListener, latest *currentAddress, lines *launcherLines) {
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
 			return
 		}
-		go answerReopen(conn, real, latest)
+		go answerReopen(conn, latest, lines)
 	}
 }
 
-// answerReopen opens the address the launcher holds, for a second shortcut: it answers "ok",
-// or what went wrong, and never the address.
-func answerReopen(conn *net.UnixConn, real string, latest *currentAddress) {
+// launcherLines is the server's standard input: the folders of later shortcuts, one line
+// each, `dossier\t<real path>\n`, written one at a time.
+type launcherLines struct {
+	sync.Mutex
+	pipe *os.File
+}
+
+// send hands the server a folder, within a second: a server that reads nothing does not hold
+// the launcher.
+func (lines *launcherLines) send(folder string) error {
+	lines.Lock()
+	defer lines.Unlock()
+	_ = lines.pipe.SetWriteDeadline(time.Now().Add(time.Second))
+	_, err := lines.pipe.WriteString("dossier\t" + folder + "\n")
+	return err
+}
+
+// readRequest reads what a second shortcut asks, within maxReopenRequest bytes and a second:
+// `open\n`, or `open\t<path>\n` and nothing after. ok is false for anything else.
+func readRequest(conn *net.UnixConn) (folder string, ok bool) {
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	heard := make([]byte, 0, 512)
+	chunk := make([]byte, 1024)
+	for !bytes.Contains(heard, []byte("\n")) && len(heard) <= maxReopenRequest {
+		n, err := conn.Read(chunk)
+		heard = append(heard, chunk[:n]...)
+		if err != nil {
+			break
+		}
+	}
+	if len(heard) > maxReopenRequest {
+		return "", false
+	}
+	text := string(heard)
+	if text == "open\n" {
+		return "", true
+	}
+	path, found := strings.CutPrefix(text, "open\t")
+	path, ended := strings.CutSuffix(path, "\n")
+	if !found || !ended || path == "" || strings.ContainsAny(path, "\x00\n") {
+		return "", false
+	}
+	return path, true
+}
+
+// askedFolder checks the folder a second shortcut names: an absolute path, then the folder the
+// kernel reaches, which the server's line can hold.
+func askedFolder(path string) (string, bool) {
+	if !filepath.IsAbs(path) {
+		return "", false
+	}
+	real, err := realFolder(path)
+	if err != nil || len(real) > maxFolder || strings.ContainsAny(real, "\x00\n") {
+		return "", false
+	}
+	return real, true
+}
+
+// answerReopen opens the address the launcher holds, for a second shortcut, and hands the
+// server the folder it names: it answers "ok", or a fixed text, and never the address nor the
+// folder. The folder is said nowhere: not in the answer, not in the journal, not on the
+// launcher's outputs.
+func answerReopen(conn *net.UnixConn, latest *currentAddress, lines *launcherLines) {
 	defer conn.Close()
-	if uid, ok := peerUser(conn); !ok || uid != os.Getuid() {
+	if uid, ok := connectingUser(conn); !ok || uid != os.Getuid() {
 		return
 	}
-	heard := make([]byte, 64)
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-	_, _ = conn.Read(heard)
+	asked, ok := readRequest(conn)
+	if !ok {
+		fmt.Fprintln(conn, unknownRequest)
+		return
+	}
+	if asked != "" {
+		real, ok := askedFolder(asked)
+		if !ok {
+			fmt.Fprintln(conn, refusedFolder)
+			return
+		}
+		if err := lines.send(real); err != nil {
+			fmt.Fprintln(conn, "l'interface n'a pas reçu le dossier")
+			return
+		}
+		fmt.Println("dossier transmis à l’interface")
+	}
 	for waited := time.Now().Add(reopenWaits); latest.held() == ""; {
 		if time.Now().After(waited) {
 			fmt.Fprintln(conn, "le lanceur de l'interface n'a encore aucune adresse à rouvrir")
@@ -826,13 +932,17 @@ func answerReopen(conn *net.UnixConn, real string, latest *currentAddress) {
 	}
 	// The reply is "ok" once the browser is started; what it says is never forwarded, since
 	// its words quote the address, and a later failure is said by the launcher in a fixed text.
-	if err := openAddress(latest.held(), func(status string) { openerFailed(real, status) }); err != nil {
-		fmt.Fprintf(conn, "l'interface de %s tourne, et son adresse n'a pas pu être ouverte (%s)\n", real, err)
-		openerFailed(real, err.Error())
+	if err := openAddress(latest.held(), func(status string) { openerFailed(status) }); err != nil {
+		fmt.Fprintf(conn, "l'interface tourne, et son adresse n'a pas pu être ouverte (%s)\n", err)
+		openerFailed(err.Error())
 		return
 	}
 	fmt.Fprintln(conn, "ok")
 }
+
+// connectingUser is who connects to the socket of a second shortcut. A variable, since a test
+// puts another user in the kernel's place.
+var connectingUser = peerUser
 
 // peerUser is who connects, as the kernel says it: not what the connection claims.
 func peerUser(conn *net.UnixConn) (int, bool) {
@@ -928,6 +1038,17 @@ func openAddress(address string, failed func(status string)) error {
 	return nil
 }
 
+// withoutName is an environment without the pairs of one name.
+func withoutName(env []string, name string) []string {
+	kept := make([]string, 0, len(env))
+	for _, pair := range env {
+		if key, _, _ := strings.Cut(pair, "="); key != name {
+			kept = append(kept, pair)
+		}
+	}
+	return kept
+}
+
 // tellTheDesktop is how a launcher started by the desktop says what went wrong: a dialog of
 // zenity, else a notification, else its error output alone. A variable, since a test reads it.
 var tellTheDesktop = func(text string) {
@@ -946,49 +1067,60 @@ var tellTheDesktop = func(text string) {
 }
 
 // openerFailed says that the browser could not open the address, in words of the launcher's
-// own: never the address, and never what the opener said of it.
-func openerFailed(real, why string) {
-	tellTheDesktop(fmt.Sprintf("l'ouverture par xdg-open a échoué (%s) : l'interface de %s tourne, mais le navigateur ne l'a pas ouverte. Quittez sepia (l'action « Quitter sepia » du raccourci), puis lancez `sepia self gui` dans un terminal, dans le dossier du projet : il y affiche l'adresse à ouvrir.", why, real))
+// own: never the address, never what the opener said of it, and no folder.
+func openerFailed(why string) {
+	tellTheDesktop(fmt.Sprintf("l'ouverture par xdg-open a échoué (%s) : l'interface sepia tourne, mais le navigateur ne l'a pas ouverte. Quittez sepia (l'action « Quitter sepia » du raccourci), puis lancez `sepia self gui` dans un terminal, dans le dossier du projet : il y affiche l'adresse à ouvrir.", why))
 }
 
-// quit is `self quit`: the desktop action. It ends every server the shortcut started for
-// this user, and nothing else, and answers 1 when something live was left.
+// quit is `self quit`: the desktop action. It ends every interface of this user's — the one
+// the shortcut started, one started in a terminal, and the per-folder ones older launchers
+// started —, and nothing else, and answers 1 when something live was left.
 func quit() int {
-	root := os.Getenv("XDG_RUNTIME_DIR")
-	if root == "" || !filepath.IsAbs(root) {
-		fmt.Println("rien à quitter : XDG_RUNTIME_DIR n'est " + (func() string {
-			if root == "" {
-				return "pas posé"
-			}
-			return "pas un chemin absolu (" + root + ")"
-		})() + ", et le raccourci n'a rien lancé ici.")
-		return 0
+	places := []string{}
+	if root := os.Getenv("XDG_RUNTIME_DIR"); root != "" && filepath.IsAbs(root) {
+		places = append(places, filepath.Join(root, "sepia"))
+	} else if root != "" {
+		fmt.Fprintf(os.Stderr, "sepia: XDG_RUNTIME_DIR est %s, qui n'est pas un chemin absolu : il n'est pas parcouru.\n", root)
 	}
-	apps := filepath.Join(root, "sepia")
-	info, err := os.Lstat(apps)
-	if errors.Is(err, fs.ErrNotExist) {
-		fmt.Println("rien à quitter : le raccourci n'a lancé aucun serveur.")
-		return 0
+	if data, err := dataRoot(); err == nil {
+		places = append(places, filepath.Join(data, "run"))
 	}
-	if err != nil {
-		return say(err.Error())
-	}
-	if !info.IsDir() {
-		return say(apps + " n'est pas un dossier : rien n'est quitté.")
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		fmt.Fprintf(os.Stderr, "sepia: %s est accessible au-delà de son propriétaire (mode %04o) : les serveurs sont quittés tel quel, et rien d'autre n'y est touché.\n", apps, info.Mode().Perm())
-	}
-	entries, err := os.ReadDir(apps)
-	if err != nil {
-		return say(err.Error())
-	}
-	left := 0
-	for _, entry := range entries {
-		if !entry.IsDir() {
+	left, seen := 0, false
+	for _, apps := range places {
+		info, err := os.Lstat(apps)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		left += endOfOne(filepath.Join(apps, entry.Name()))
+		seen = true
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sepia: %v\n", err)
+			left++
+			continue
+		}
+		if !info.IsDir() {
+			fmt.Fprintf(os.Stderr, "sepia: %s n'est pas un dossier : rien n'y est quitté.\n", apps)
+			left++
+			continue
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			fmt.Fprintf(os.Stderr, "sepia: %s est accessible au-delà de son propriétaire (mode %04o) : les serveurs sont quittés tel quel, et rien d'autre n'y est touché.\n", apps, info.Mode().Perm())
+		}
+		entries, err := os.ReadDir(apps)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sepia: %v\n", err)
+			left++
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			left += endOfOne(filepath.Join(apps, entry.Name()))
+		}
+	}
+	if !seen {
+		fmt.Println("rien à quitter : aucune interface n'a été lancée.")
+		return 0
 	}
 	if left > 0 {
 		fmt.Fprintf(os.Stderr, "sepia: %d instance(s) n'ont pas été quittées, dites ci-dessus pourquoi.\n", left)

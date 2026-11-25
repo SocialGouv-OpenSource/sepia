@@ -12,7 +12,7 @@ import { type RecordData } from "./dialogs.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
-import { launchOptions } from "./launch.ts";
+import { launchOptions, readLauncherLines } from "./launch.ts";
 import { ERRORS, Folders, PRIVATE, serverId } from "./folders.ts";
 import { budget, Handles, historyOf, holdServer, holdSession, listAcross, makeSessionFolder, MAX_LISTED, MAX_QUERY, MAX_SEARCHED, MAX_TOTAL_SEARCHED, NOT_FOUND, type Opened, SessionFolder, sessionFolderOf, textOf, titled } from "./sessions.ts";
 import { untilShutdown } from "./shutdown.ts";
@@ -848,12 +848,16 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 // node runs the file a link leads to, and keeps the link in the script it hands this one: the
 // script is this server when it reaches this very file (a data root reached through a link).
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+	let stopReading: (() => void) | undefined;
 	try {
-		const configuration = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
+		const { launched, ...configuration } = launchOptions(process.argv.slice(2), PACKAGE_ROOT, checkoutLaunch);
 		process.exitCode = await untilShutdown(async () => {
 			const gui = await startGui({ ...configuration, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
 			console.log(`Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu’une fois :\n${gui.url}`);
+			// Started by the launcher, the server reads the folders of later shortcuts on its input:
+			// each a proposal the page shows, added at the user's click alone.
+			if (launched) stopReading = readLauncherLines(process.stdin, (path) => gui.propose(path), (text) => console.error(text));
 			return gui;
 		});
-	} catch (error) { console.error(`Impossible de démarrer l’interface locale. ${error instanceof Error ? error.message : ""}`); process.exitCode = 1; }
+	} catch (error) { console.error(`Impossible de démarrer l’interface locale. ${error instanceof Error ? error.message : ""}`); process.exitCode = 1; } finally { stopReading?.(); }
 }

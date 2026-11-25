@@ -48,9 +48,18 @@ func main() {
 	if err != nil {
 		stop(2, err.Error())
 	}
+	var gui *guiHold
 	if guiCommand(chosen) {
 		if _, err := guiPort(chosen); err != nil {
 			stop(2, err.Error())
+		}
+		// One interface per user: a second start is refused before the store is touched.
+		data, err := dataRoot()
+		if err != nil {
+			stop(78, err.Error())
+		}
+		if gui, err = holdGui(data); err != nil {
+			end(err)
 		}
 	} else if chosen.Own {
 		os.Exit(self(chosen.Rest))
@@ -73,7 +82,7 @@ func main() {
 	for _, warning := range startDefaults(data, os.Environ(), store) {
 		fmt.Fprintln(os.Stderr, "sepia: "+warning)
 	}
-	if err := run(chosen, data, store, manifest, hold); err != nil {
+	if err := run(chosen, data, store, manifest, hold, gui); err != nil {
 		if guiCommand(chosen) {
 			stop(126, "l’interface locale ne peut pas démarrer : "+err.Error())
 		}
