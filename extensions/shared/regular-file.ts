@@ -188,6 +188,18 @@ function reopened(named: number): number | "held" | undefined {
 	}
 }
 
+/**
+ * A folder held by a descriptor that opens nothing of it (`O_PATH`), as the folder it is: a link
+ * in its place is refused (`ENOTDIR` under `O_NOFOLLOW` with `O_DIRECTORY`), and so is anything
+ * that is no folder. What it holds is reached through `/proc/self/fd/N/<name>`, which names the
+ * very folder whatever is put under its name later. Linux only: elsewhere it throws. For the GUI's
+ * removal of a private folder, which walks by descriptors and reads no file.
+ */
+export function holdFolder(at: string | Buffer): number {
+	if (O_PATH === undefined) throw new Error("a folder is held by a descriptor on Linux alone");
+	return openSync(at, O_PATH | constants.O_NOFOLLOW | constants.O_DIRECTORY);
+}
+
 /** What the regular file at `file` holds as text, when it holds at most `limit` bytes. A link is followed to what it leads to. */
 export function readRegularFile(file: string, limit: number): FileText {
 	const read = readRegularBytes(file, limit);

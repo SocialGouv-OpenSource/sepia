@@ -832,6 +832,13 @@ export default function (pi: ExtensionAPI) {
 			// The stores are written by the carrier alone: a store changed under a session is one
 			// its next reload ends, and a lock taken away lets a gc remove a store in use.
 			...(STORES === undefined ? [] : [`edit(${realOrSelf(STORES)}/**)`]),
+			// The folders the GUI serves are the user's choice, kept by its server alone: a folder
+			// an agent put there would be offered as the user's. This agent directory's file and its
+			// drafts, and any other agent directory's by name.
+			`edit(${agentDir}/sepia/gui-folders.json)`,
+			`edit(${agentDir}/sepia/gui-folders.json.*)`,
+			"edit(/**/sepia/gui-folders.json)",
+			"edit(/**/sepia/gui-folders.json.*)",
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),

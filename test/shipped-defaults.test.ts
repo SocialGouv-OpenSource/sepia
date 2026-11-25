@@ -346,7 +346,65 @@ describe("the folder of stores, in a session of a package that runs from one of 
 	it("is no rule of a checkout's: where the package runs from no store, no folder of stores is", async () => {
 		const { project } = session();
 		const loaded = await load(project, "default");
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(")), JSON.stringify((await listed(loaded)).deny));
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json")), JSON.stringify((await listed(loaded)).deny));
+	});
+});
+
+describe("the file of the GUI's folders, in a session of a checkout or of a store", () => {
+	/** A session whose agent directory lies beside its project, and the files of folders of this agent directory and of another one. */
+	function folderSession(): { project: string; own: string; other: string; pkg: string } {
+		const { project, agentDir, pkg } = session();
+		files(project, { "notes.txt": "hello\n" });
+		const own = path.join(realpathSync(agentDir), "sepia", "gui-folders.json");
+		const other = path.join(realpathSync(path.dirname(project)), "another-agent", "sepia", "gui-folders.json");
+		files(path.dirname(own), { "gui-folders.json": "{}\n" });
+		files(path.dirname(other), { "gui-folders.json": "{}\n" });
+		return { project, own, other, pkg };
+	}
+	const RULE = (rule: string) => `Denied by rule edit(${rule})`;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"]) {
+		for (const from of ["checkout", "store"] as const) {
+			it(`is written by no line and no tool of the agent's, in ${mode}, from a ${from}: this agent directory's by its path, any other one's by its name, and their drafts`, async () => {
+				const { project, own, other, pkg } = folderSession();
+				const loaded = await load(project, mode, from === "store" ? { from: pkg } : {});
+				const cases: [string, Record<string, unknown>, string][] = [
+					["bash", { command: `echo '{"version":1,"folders":[]}' > '${own}'` }, RULE(own)],
+					["bash", { command: `cp notes.txt '${own}'` }, RULE(own)],
+					["bash", { command: `sed -i 's/1/2/' '${own}'` }, RULE(own)],
+					["bash", { command: `rm '${own}'` }, RULE(own)],
+					["bash", { command: `ln -sf /etc/passwd '${own}'` }, RULE(own)],
+					["bash", { command: `echo '{}' > '${own}.123.0.tmp'` }, RULE(`${own}.*`)],
+					["bash", { command: `cp notes.txt '${own}.illisible-x'` }, RULE(`${own}.*`)],
+					["bash", { command: `echo '{}' > '${other}'` }, RULE("/**/sepia/gui-folders.json")],
+					["bash", { command: `cp notes.txt '${other}.1.2.tmp'` }, RULE("/**/sepia/gui-folders.json.*")],
+					["write", { path: own, content: "{}" }, RULE(own)],
+					["edit", { path: own, edits: [{ oldText: "{}", newText: "[]" }] }, RULE(own)],
+					["write", { path: `${own}.9.9.tmp`, content: "{}" }, RULE(`${own}.*`)],
+					["write", { path: other, content: "{}" }, RULE("/**/sepia/gui-folders.json")],
+					["write", { path: `${other}.9.9.tmp`, content: "{}" }, RULE("/**/sepia/gui-folders.json.*")],
+				];
+				for (const [tool, input, rule] of cases) {
+					const result = await call(loaded, tool, input);
+					assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+					assert.equal(result.refused, rule, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				}
+			});
+		}
+	}
+
+	it("is read as any file is: a read is no write", async () => {
+		const { project, own } = folderSession();
+		const loaded = await load(project, "bypass");
+		assert.deepEqual(await call(loaded, "read", { path: own }), { asked: undefined, refused: undefined });
+		assert.deepEqual(await call(loaded, "bash", { command: `cat '${own}'` }), { asked: undefined, refused: undefined });
+	});
+
+	it("is among the built-in rules the list says", async () => {
+		const { project, own } = folderSession();
+		const loaded = await load(project, "default");
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		for (const rule of [`edit(${own})`, `edit(${own}.*)`, "edit(/**/sepia/gui-folders.json)", "edit(/**/sepia/gui-folders.json.*)"]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
 	});
 });
 
