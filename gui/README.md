@@ -623,3 +623,22 @@ mandatory in the standalone gate. Its disposable stores cover GC, tampering and 
 replacement. Its reload test explicitly controls a real GUI child from the host through a
 test-owned command; production HTTP still refuses reload. The older `gui.e2e.ts` sessions
 import the checkout server even when their children use the binary.
+
+## Across folders (wave L9-A): the contract
+
+One server serves every folder the user added, and the page draws them in one panel (design B,
+« triage d'abord »). The shape of every answer and stream record of that wave is data in
+`test/fixtures/gui-l9a-api.ts`, held by `test/gui-l9a-api.test.ts`: the server's tests check
+its answers with `check()` against those shapes, and the page's tests are fed the examples. A
+field the contract does not have is refused, and a lot that needs one changes the fixture first.
+The routes stay POST with a JSON body on the raw path, with no id or path in an address:
+`/api/folders` (the folders, « Sans dossier », the home folder, the starting folder while it is
+no group yet, the proposals, the old folders found once, a notice), `/api/folders/check` (one
+typed path, made real and checked; `confirm` when it is the home folder),
+`/api/folders/change`, `/api/folders/forget`, `/api/folders/proposal`, `/api/folders/migration`,
+`/api/sessions` (the groups read, the groups past the budget, what a search searched),
+`/api/sessions/pin`, `/api/sessions/measure` and `/api/sessions/delete` (a session « Sans
+dossier » only), and `/api/new` (`{ folder }`, `{ private: true }` or `{ path, confirmed? }`).
+The attention stream carries every folder's threads, with no path in an entry; it sends
+`folders` on a change of structure alone, and `folder_activity` at most once a second a folder.
+No route lists a directory. The plan is `/home/jo/.claude/plans/sepia-l9a.md`.
