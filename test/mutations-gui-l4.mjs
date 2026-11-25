@@ -199,7 +199,7 @@ export const mutations = [
 	{ name: "L4 the project of a GUI thread stays in the environment", file: "extensions/shared/env.ts", find: "\t\tdelete process.env[ENV_GUI_PROJECT];\n", replace: "", expect: GUI_PROJECT_TAKEN, tests: startup },
 	{ name: "L4 the project of a GUI thread leaves the environment only at the session's start", file: "extensions/permissions/index.ts", find: "\tguiProject();\n\tlet mode: Mode", replace: "\tlet mode: Mode", expect: GUI_PROJECT_TAKEN, tests: startup },
 	// The review's fixes: the page.
-	{ name: "L4 the page draws a listing an older request answered last", file: "gui/page/panel.js", find: "if (mine === asked) { listing = answer; draw(); }", replace: "{ listing = answer; draw(); }", expect: ORDERED, tests: page },
+	{ name: "L4 the page draws a listing an older request answered last", file: "gui/page/panel.js", find: "if (mine === asked) { listing = answer; listedFor = query; draw(); }", replace: "{ listing = answer; listedFor = query; draw(); }", expect: ORDERED, tests: page },
 	{ name: "L4 the page opens a fork's choice for another thread", file: "gui/page/sessions.js", find: "\tif (rowThread() !== id) return;\n\tconst messages", replace: "\tconst messages", expect: FORK_GUARDS, tests: page },
 	{ name: "L4 the page puts a fork's text in another thread's composer", file: "gui/page/sessions.js", find: "\t\t\tif (rowThread() !== id) return;\n\t\t\tclosePicker();", replace: "\t\t\tclosePicker();", expect: FORK_GUARDS, tests: page },
 	{ name: "L4 the page says nothing of a fork pi did not carry out", file: "gui/page/sessions.js", find: "if (forked?.cancelled === true) throw", replace: "if (false) throw", expect: FORK_GUARDS, tests: page },

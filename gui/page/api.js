@@ -5,10 +5,14 @@
 let key = "";
 export const NO_KEY = "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
 
-/** A request of the API, with the key; a refusal throws the server's reason. */
+/** A request of the API, with the key; a refusal throws the server's reason, its status beside it (428: a question the user answers first). */
 export async function api(route, data = {}, signal) {
 	const response = await fetch(`/api/${route}`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", "X-Sepia-Key": key }, body: JSON.stringify(data), signal, cache: "no-store" });
-	if (!response.ok) throw new Error((await response.json()).error ?? "Requête refusée.");
+	if (!response.ok) {
+		const refusal = new Error((await response.json()).error ?? "Requête refusée.");
+		refusal.status = response.status;
+		throw refusal;
+	}
 	return response;
 }
 

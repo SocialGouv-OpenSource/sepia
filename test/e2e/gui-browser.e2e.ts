@@ -726,12 +726,20 @@ describe("the panel of sessions across folders in a real browser", { timeout: 30
 			await browser.until(`document.querySelector("#folder-popover .fp-error")?.textContent === "Ce chemin n’existe pas."`);
 			await browser.evaluate(typedPath(other));
 			await browser.until(`document.getElementById("folder-chosen").textContent === "autre" && document.getElementById("folder-popover").hidden`);
-			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			// Enter, then Enter again and « Envoyer » while the server makes the thread (its answer held 1.5 s by the page's own fetch): one thread, one prompt.
+			await browser.evaluate(`window.made = []; const fetched = window.fetch; window.fetch = async (url, init) => { if (String(url).endsWith("/api/new")) { window.made.push(init.body); await new Promise((resolve) => setTimeout(resolve, 1500)); } return fetched(url, init); }; true`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; true`);
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Enter" }));
+			await browser.until(`window.made.length === 1 && document.getElementById("connection").textContent === "La session se crée : le message part dès qu’elle existe."`);
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Enter" }));
+			await browser.evaluate(`document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`document.getElementById("error").textContent === "La session se crée : le message part dès qu’elle existe."`);
 			// The first send starts the thread in that folder: its row is live, current, in the folder's group.
 			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini")) && ${groupNamed("autre")}?.querySelector(".srow.live[aria-current='true']") !== null && ${groupNamed("autre")} !== undefined`);
 			assert.equal(await browser.evaluate(`document.getElementById("folder-control").hidden`), true);
 			assert.match(await browser.evaluate<string>(`document.getElementById("heading").textContent`), /^autre › /);
 			assert.ok(((await api("folders", {})).folders as { path: string }[]).some((folder) => folder.path === other));
+			assert.deepEqual([await browser.evaluate(`window.made.length`), ((await api("threads", {})).threads as unknown[]).length], [1, 1]);
 			// The home folder is asked about before it is used: « Non » keeps the draft where it was.
 			await browser.evaluate(keyOn("document.body", { key: "n", code: "KeyN", altKey: true }));
 			await browser.until(`!document.getElementById("folder-control").hidden`);
@@ -914,8 +922,8 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 			["a deletion's confirmation", "(() => { const search = document.getElementById('search'); search.value = ''; search.dispatchEvent(new Event('input')); return true; })()", "document.getElementById('search-head').hidden"],
 			["", "document.querySelector('#groups .fgroup.private .srowi:has(.srow.saved) .rmore').click(), true", "document.querySelector('#groups .menu') !== null"],
 			["", "[...document.querySelectorAll('#groups .menu button')].find((button) => button.textContent === 'Supprimer…').click(), true", "document.querySelectorAll('.confirm button').length === 2"],
-			["the folder's popover", "document.getElementById('new').click(), true", "!document.getElementById('folder-control').hidden"],
-			["", "document.getElementById('folder-control').click(), true", "!document.getElementById('folder-popover').hidden"],
+			["the folder's control", "document.getElementById('new').click(), true", "!document.getElementById('folder-control').hidden"],
+			["the folder's popover", "document.getElementById('folder-control').click(), true", "!document.getElementById('folder-popover').hidden"],
 		];
 		try {
 			for (const [width, sheet] of [[1440, false], [900, false], [900, true], [420, true]] as const) {
@@ -944,9 +952,10 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 							if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 							for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
 						}
-						const wide = [...document.querySelectorAll("#fils *")].filter((element) => {
+						// The panel, the dock with the folder's control and its popover (which stands over the dock, within it), and the bar.
+						const wide = [...document.querySelectorAll("#fils *, .dock *, .bar *")].filter((element) => {
 							if (getComputedStyle(element).display === "inline" || element.closest("svg")) return false;
-							const box = element.getBoundingClientRect(); const column = document.getElementById("fils").getBoundingClientRect();
+							const box = element.getBoundingClientRect(); const column = (element.parentElement.closest("#folder-popover") ?? element.closest("#fils, .dock, .bar")).getBoundingClientRect();
 							return box.width > 0 && box.right > column.right + 1;
 						}).map((element) => element.localName + "." + element.getAttribute("class"));
 						return { outside, wide };

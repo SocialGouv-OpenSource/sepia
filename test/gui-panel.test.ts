@@ -407,6 +407,24 @@ describe("the panel of sessions across folders", () => {
 		await until(() => bodies(p, "/api/sessions").length > listed);
 		assert.deepEqual(bodies(p, "/api/sessions/delete"), [{ handle: "h4" }, { handle: "h4" }]);
 		assert.equal(classed(p.element("groups"), "confirm").length, 0);
+		// What went is said once it went.
+		await until(() => text(p.element("notice")) === "Session supprimée, avec son dossier privé (3 fichiers, 18 Kio).");
+		assert.equal(p.element("notice").hidden, false);
+	});
+	it("says, when a session's private folder stays because a thread or another session works in it, that the session alone goes", async () => {
+		const { p } = await panelPage({ answer: (url) => {
+			if (url === "/api/sessions/measure") return { status: 200, body: contract.answers.measuredKept };
+			if (url === "/api/sessions/delete") return { status: 200, body: { files: 0, bytes: 0, kept: true } };
+			return undefined;
+		} });
+		const itemOf = () => classed(groupOf(p, "Sans dossier"), "srowi").find((item) => text(classed(item, "sname")[0]) === "Une question sur jq")!;
+		buttonNamed(itemOf(), "Actions de la session")!.onclick!();
+		await settled();
+		buttonNamed(itemOf(), "Supprimer…")!.onclick!();
+		await until(() => tagged(classed(p.element("groups"), "confirm")[0] ?? p.element("groups"), "button").length === 2);
+		assert.equal(text(tagged(classed(p.element("groups"), "confirm")[0], "p")[0]), "Supprimer cette session ? Son dossier privé reste : un fil ou une autre session y travaille. Cette action ne s’annule pas.");
+		buttonNamed(classed(p.element("groups"), "confirm")[0], "Supprimer")!.onclick!();
+		await until(() => text(p.element("notice")) === "Session supprimée. Son dossier privé reste : un fil ou une autre session y travaille.");
 	});
 	it("draws the folders a program proposes and the old folders found, each added on a click alone, and the first run", async () => {
 		const { p } = await panelPage({ answer: (url) => (url === "/api/folders/migration" ? { status: 200, body: { ...contract.folders, migration: null } } : undefined) });
@@ -441,5 +459,241 @@ describe("the panel of sessions across folders", () => {
 		assert.ok(classed(p.element("groups"), "day").length > 0);
 		assert.ok(classed(p.element("groups"), "srow").every((row) => classed(row, "fname").length === 1));
 		assert.equal(classed(p.element("groups"), "fgroup").length, 0);
+	});
+});
+
+describe("the panel and the composer, held to what the user did last", () => {
+	/** A request the test lets go when it says so: what the page does meanwhile is what is held. */
+	function held<T>(value: T) {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		return { answer: gate.then(() => value) as unknown as Answer, release };
+	}
+	const waited = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	const enter = (p: Page) => p.element("message").onkeydown!({ key: "Enter", preventDefault() {}, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, isComposing: false });
+	it("makes one thread of a draft however often it is sent while its thread is made, and sends a thread's text once while pi has not taken it", async () => {
+		const made = held({ status: 200, body: contract.answers.made });
+		const prompt = held({ status: 200, body: {} });
+		let commands = 0;
+		const { p } = await panelPage({ answer: (url) => (url === "/api/new" ? made.answer : url === "/api/command" && commands++ === 0 ? prompt.answer : undefined) });
+		p.element("new").onclick!();
+		await settled();
+		p.element("message").value = "Commit et pousse la branche";
+		enter(p);
+		await until(() => bodies(p, "/api/new").length === 1);
+		assert.equal(p.element("connection").textContent, "La session se crée : le message part dès qu’elle existe.");
+		// Enter again, « Envoyer » and « Mettre en file » while the thread is made: no second thread.
+		enter(p);
+		await settled();
+		assert.equal(p.element("error").textContent, "La session se crée : le message part dès qu’elle existe.");
+		p.element("composer").onsubmit!({ preventDefault() {} });
+		p.element("queue-send").onclick!();
+		await settled();
+		made.release();
+		// The thread made holds the draft's text until pi took it: Enter there sends nothing more.
+		await until(() => bodies(p, "/api/events").at(-1)?.thread === "t7" && bodies(p, "/api/command").length === 1);
+		enter(p);
+		await settled();
+		assert.equal(p.element("error").textContent, "Un envoi est en cours dans ce fil : attendez qu’il soit parti.");
+		prompt.release();
+		await until(() => p.element("message").value === "");
+		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA" }]);
+		assert.deepEqual(bodies(p, "/api/command"), [{ thread: "t7", command: { type: "prompt", message: "Commit et pousse la branche" } }]);
+		// Once taken, a send goes again.
+		p.element("message").value = "Et la suite";
+		enter(p);
+		await until(() => bodies(p, "/api/command").length === 2);
+	});
+	it("sends a thread's text once while pi has not taken it, whichever way it is sent", async () => {
+		const prompt = held({ status: 200, body: {} });
+		const { p } = await panelPage({ answer: (url) => (url === "/api/command" ? prompt.answer : undefined) });
+		classed(groupOf(p, "sepia"), "srow")[0].onclick!();
+		await until(() => p.element("message").disabled === false);
+		p.element("message").value = "Relance la suite";
+		enter(p);
+		await until(() => bodies(p, "/api/command").length === 1);
+		// The thread's records give its controls back while the send is under way: the send still waits.
+		p.element("send").disabled = false;
+		enter(p);
+		p.element("queue-send").onclick!();
+		await settled();
+		assert.equal(bodies(p, "/api/command").length, 1);
+		assert.equal(p.element("error").textContent, "Un envoi est en cours dans ce fil : attendez qu’il soit parti.");
+		prompt.release();
+		await until(() => p.element("message").value === "");
+	});
+	it("starts a draft in the folder it was given, which the page may know nothing of yet, never in another", async () => {
+		// The « + » of a group the folders record does not name yet.
+		const threads = [{ ...contract.threads[4], id: "t50", folder: "f_ZZZZZZZZZZZZZZZZZZZZZZ", title: "Un fil d’un dossier qui vient d’être ajouté" }];
+		const { p } = await panelPage({ threads });
+		tagged(groupOf(p, "Dossier inconnu"), "button").find((button) => button.getAttribute("title") === "Nouvelle session dans Dossier inconnu")!.onclick!();
+		await settled();
+		assert.deepEqual([p.element("folder-chosen").textContent, p.element("where").textContent], ["Dossier inconnu", "Travaillera dans un dossier que la page ne connaît pas encore : le serveur le vérifie à l’envoi."]);
+		p.element("message").value = "go";
+		p.element("composer").onsubmit!({ preventDefault() {} });
+		await until(() => bodies(p, "/api/new").length === 1);
+		assert.deepEqual(bodies(p, "/api/new"), [{ folder: "f_ZZZZZZZZZZZZZZZZZZZZZZ" }]);
+		// A typed path the server knows as a folder whose record has not reached the page.
+		const { p: q } = await panelPage({ answer: (url) => (url === "/api/folders/check" ? { status: 200, body: { path: "/home/jo/lab/ai/docs", label: "docs", known: "f_DDDDDDDDDDDDDDDDDDDDDD", confirm: null } } : undefined) });
+		q.element("new").onclick!();
+		await settled();
+		q.element("folder-control").onclick!();
+		await settled();
+		const field = tagged(q.element("folder-popover"), "input")[0];
+		field.value = "~/lab/ai/docs"; field.oninput!(); field.onkeydown!({ key: "Enter", preventDefault() {} });
+		await until(() => q.element("folder-chosen").textContent === "docs");
+		assert.equal(q.element("where").textContent, "Travaillera dans ~/lab/ai/docs");
+		q.element("message").value = "go";
+		q.element("composer").onsubmit!({ preventDefault() {} });
+		await until(() => bodies(q, "/api/new").length === 1);
+		assert.deepEqual(bodies(q, "/api/new"), [{ folder: "f_DDDDDDDDDDDDDDDDDDDDDD" }]);
+	});
+	it("opens with Entrée in the search the first row of the answer to the text typed, never one of the listing drawn before it", async () => {
+		const found = { groups: [{ folder: "private", sessions: [contract.sessions.groups[2].sessions[0]], more: 0, unread: 0, ignored: 0, unlooked: 0, unsure: 0 }], skipped: [], searched: { query: "jq", titles: 4, notSearched: 0, folderNames: false } };
+		for (const delay of [0, 300]) {
+			const { p } = await panelPage({ answer: (url, body) => {
+				if (url === "/api/sessions" && body.query === "jq") return waited(100).then(() => ({ status: 200, body: found })) as unknown as Answer;
+				if (url === "/api/open") return { status: 200, body: { ...contract.answers.made, id: "t9" } };
+				return undefined;
+			} });
+			const search = p.element("search");
+			search.value = "jq";
+			search.oninput!();
+			await waited(delay);
+			search.onkeydown!({ key: "Enter", isComposing: false, preventDefault() {} });
+			await until(() => bodies(p, "/api/events").length > 0);
+			// The answer to « jq » holds its live thread first, then its saved session: never the pinned session of iterion.
+			assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events").map((body) => body.thread)], [[], ["t2"]], String(delay));
+		}
+		// The text changed while the answer was awaited: Entrée opens nothing.
+		const { p } = await panelPage({ answer: (url, body) => (url === "/api/sessions" && body.query === "jq" ? waited(100).then(() => ({ status: 200, body: found })) as unknown as Answer : undefined) });
+		const search = p.element("search");
+		search.value = "jq";
+		search.onkeydown!({ key: "Enter", isComposing: false, preventDefault() {} });
+		await until(() => bodies(p, "/api/sessions").some((body) => body.query === "jq"));
+		search.value = "jq et yq";
+		await waited(250);
+		assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events")], [[], []]);
+	});
+	it("lets a deletion's confirmation go once its saved row is no longer drawn, and measures again a deletion asked again", async () => {
+		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/sessions/measure" ? { status: 200, body: contract.answers.measured } : undefined) });
+		const itemOf = () => classed(groupOf(p, "Sans dossier"), "srowi").find((item) => text(classed(item, "sname")[0]) === "Une question sur jq");
+		const ask = async () => {
+			buttonNamed(itemOf()!, "Actions de la session")!.onclick!();
+			await settled();
+			buttonNamed(itemOf()!, "Supprimer…")!.onclick!();
+			await until(() => classed(p.element("groups"), "confirm").length === 1 && tagged(classed(p.element("groups"), "confirm")[0], "button").length === 2);
+		};
+		await ask();
+		// Another page opens the session: a thread holds it, and the agent writes in its folder.
+		feed.push({ type: "thread", thread: { id: "t20", name: "Fil 20", folder: "private", session: "h4", title: "Une question sur jq", lastActivity: Date.now(), input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null } });
+		await settled();
+		assert.equal(classed(p.element("groups"), "confirm").length, 0);
+		feed.push({ type: "gone", id: "t20" });
+		await waited(60);
+		assert.equal(classed(p.element("groups"), "confirm").length, 0, "the confirmation of before does not come back");
+		await ask();
+		assert.deepEqual(bodies(p, "/api/sessions/measure"), [{ handle: "h4" }, { handle: "h4" }]);
+		assert.deepEqual(bodies(p, "/api/sessions/delete"), []);
+	});
+	it("keeps a folder's name being written across the drawings of the panel, the focus where the user put it", async () => {
+		const { p, feed } = await panelPage({ answer: (url, body) => (url === "/api/folders/change" ? { status: 200, body: { folder: { ...contract.folders.folders[2], name: body.name, label: body.name } } } : undefined) });
+		key(p, { key: "F2", target: headOf(p, "Notes") });
+		await settled();
+		const field = () => tagged(groupOf(p, "Notes"), "input")[0];
+		assert.ok(p.focusedElements.at(-1) === field(), "the renaming starts with the focus in its field");
+		field().value = "Notes perso de travail";
+		// As a browser does once the user typed.
+		field().oninput?.();
+		field().setSelectionRange(5, 5);
+		// A record of the stream draws the panel again: the text, the focus and the caret stay.
+		feed.push({ type: "folder_activity", id: "f_AAAAAAAAAAAAAAAAAAAAAA", lastActivity: Date.now() });
+		await settled();
+		assert.deepEqual([field().value, p.focusedElements.at(-1) === field(), field().selectionStart, field().selectionEnd], ["Notes perso de travail", true, 5, 5]);
+		// The user goes to the composer: the next record leaves the focus there.
+		p.element("message").focus();
+		feed.push({ type: "folder_activity", id: "f_AAAAAAAAAAAAAAAAAAAAAA", lastActivity: Date.now() + 1000 });
+		await settled();
+		assert.ok(p.focusedElements.at(-1) === p.element("message"), "the focus stays in the composer");
+		assert.equal(field().value, "Notes perso de travail");
+		field().onkeydown!({ key: "Enter", preventDefault() {}, stopPropagation() {} });
+		await until(() => bodies(p, "/api/folders/change").length === 1);
+		assert.deepEqual(bodies(p, "/api/folders/change"), [{ id: "f_CCCCCCCCCCCCCCCCCCCCCC", name: "Notes perso de travail" }]);
+	});
+	it("leaves to the page a character Alt or Option makes with N or O, and takes Alt+N and Alt+O where the key makes none", async () => {
+		const { p } = await panelPage();
+		p.element("new").onclick!();
+		await settled();
+		p.element("folder-control").onclick!();
+		await settled();
+		const field = tagged(p.element("folder-popover"), "input")[0];
+		// Option+N on a French Mac is a dead key for « ~ »; Option+O writes « œ ».
+		assert.equal(key(p, { key: "Dead", code: "KeyN", altKey: true, target: field }).stopped, false);
+		assert.equal(key(p, { key: "~", code: "KeyN", altKey: true, target: field }).stopped, false);
+		assert.equal(key(p, { key: "œ", code: "KeyO", altKey: true, target: field }).stopped, false);
+		await settled();
+		assert.equal(p.element("folder-popover").hidden, false);
+		// The letter itself, or a key that makes no character, is the panel's.
+		assert.equal(key(p, { key: "o", code: "KeyO", altKey: true, target: field }).stopped, true);
+		await settled();
+		assert.equal(p.element("folder-popover").hidden, true);
+		assert.equal(key(p, { key: "Unidentified", code: "KeyO", altKey: true }).stopped, true);
+		await settled();
+		assert.equal(p.element("folder-popover").hidden, false);
+		const routesBefore = bodies(p, "/api/new").length;
+		assert.equal(key(p, { key: "Unidentified", code: "KeyN", altKey: true }).stopped, true);
+		assert.equal(bodies(p, "/api/new").length, routesBefore);
+	});
+	it("asks before the home folder wherever it comes from — a proposal, the old folders found, the starting folder — and sends it confirmed on « Oui »", async () => {
+		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";
+		const folders = { ...contract.folders, start: { path: "/home/jo", label: "jo" } };
+		const { p } = await panelPage({ folders, answer: (url, body) => {
+			if ((url === "/api/folders/proposal" || url === "/api/folders/migration") && body.confirmed !== true) return { status: 428, body: { error: home } };
+			if (url === "/api/folders/migration") return { status: 200, body: { ...folders, migration: null } };
+			if (url === "/api/new" && body.confirmed !== true) return { status: 428, body: { error: home } };
+			return undefined;
+		} });
+		buttonNamed(p.element("proposals"), "Ajouter")!.onclick!();
+		await until(() => text(tagged(classed(p.element("proposals"), "confirm")[0] ?? p.element("proposals"), "p").at(-1)) === home);
+		buttonNamed(p.element("proposals"), "Oui, ajouter")!.onclick!();
+		await until(() => bodies(p, "/api/folders/proposal").length === 2);
+		assert.deepEqual(bodies(p, "/api/folders/proposal"), [{ id: "p_DDDDDDDDDDDDDDDDDDDDDD", accept: true }, { id: "p_DDDDDDDDDDDDDDDDDDDDDD", accept: true, confirmed: true }]);
+		buttonNamed(p.element("migration"), "Tout ajouter")!.onclick!();
+		await until(() => classed(p.element("migration"), "confirm").length === 1);
+		// « Non » lets the question go, and nothing is added.
+		buttonNamed(p.element("migration"), "Non")!.onclick!();
+		await settled();
+		assert.equal(classed(p.element("migration"), "confirm").length, 0);
+		buttonNamed(p.element("migration"), "Tout ajouter")!.onclick!();
+		await until(() => classed(p.element("migration"), "confirm").length === 1);
+		buttonNamed(p.element("migration"), "Oui, ajouter")!.onclick!();
+		await until(() => p.element("migration").hidden);
+		assert.deepEqual(bodies(p, "/api/folders/migration"), [{ all: true }, { all: true }, { all: true, confirmed: true }]);
+		// The starting folder is the home folder: the first send is asked about in the folder's popover, then sent confirmed.
+		p.element("new").onclick!();
+		await settled();
+		assert.equal(p.element("folder-chosen").textContent, "jo");
+		p.element("message").value = "go";
+		enter(p);
+		await until(() => !p.element("folder-popover").hidden);
+		assert.equal(text(tagged(classed(p.element("folder-popover"), "fp-confirm")[0], "p")[0]), `${home} Confirmez, puis envoyez de nouveau.`);
+		buttonNamed(p.element("folder-popover"), "Oui, commencer ici")!.onclick!();
+		await settled();
+		enter(p);
+		await until(() => bodies(p, "/api/new").length === 2);
+		assert.deepEqual(bodies(p, "/api/new"), [{ path: "/home/jo" }, { path: "/home/jo", confirmed: true }]);
+	});
+	it("lets the question about the home folder go with the proposal it was asked about", async () => {
+		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";
+		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/folders/proposal" ? { status: 428, body: { error: home } } : undefined) });
+		buttonNamed(p.element("proposals"), "Ajouter")!.onclick!();
+		await until(() => classed(p.element("proposals"), "confirm").length === 1);
+		// Another page answered the proposal: it goes, and its question with it, for good.
+		feed.push({ type: "folders", folders: { ...contract.folders, proposals: [] } });
+		await settled();
+		feed.push({ type: "folders", folders: contract.folders });
+		await settled();
+		assert.equal(p.element("proposals").hidden, false);
+		assert.equal(classed(p.element("proposals"), "confirm").length, 0);
 	});
 });

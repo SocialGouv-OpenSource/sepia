@@ -30,7 +30,7 @@ const KINDS = FILTERS.map(([kind]) => kind);
 /** What a group with no session says. */
 export const EMPTY_GROUP = "Aucune session dans ce dossier.";
 /** What a group past the server's reading budget says. */
-export const SKIPPED_GROUP = "Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. « Actualiser » le relit.";
+export const SKIPPED_GROUP = "Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. La liste se relit d’elle-même : à la fin d’un fil, au changement d’un dossier, à une recherche.";
 const MONTHS = Object.freeze(["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]);
 const WEEKDAYS = Object.freeze(["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."]);
 
@@ -311,10 +311,14 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 	};
 }
 
+/** What the bar says of a draft's folder the page has no record of yet: the server checks it at the first send. */
+export const UNKNOWN_DRAFT = "Travaillera dans un dossier que la page ne connaît pas encore : le serveur le vérifie à l’envoi.";
+
 /**
  * The folder a new session's draft starts in, as `/api/new` takes it: the folder given (the
- * current one, or the one whose « + » was pressed), else the folder the server started in while it
- * is no group yet, else the folder used last, else « Sans dossier ». With what the bar says of it.
+ * current one, or the one whose « + » was pressed), kept even when the page has no record of it
+ * yet; with none given, the folder the server started in while it is no group yet, else the folder
+ * used last, else « Sans dossier ». With what the bar says of it.
  */
 export function draftOf(folders, folder) {
 	const groups = groupsOf(folders);
@@ -323,6 +327,8 @@ export function draftOf(folders, folder) {
 	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), works: `Travaillera dans ${whereOf(group.path, home)}` });
 	const chosen = groups.find((group) => group.id === folder);
 	if (chosen !== undefined) return chosen.private === true ? privately : added(chosen);
+	if (folder === "private") return privately;
+	if (typeof folder === "string" && folder !== "") return { choice: { folder }, label: UNKNOWN_FOLDER, where: null, works: UNKNOWN_DRAFT };
 	const start = folders?.start;
 	if (start !== null && typeof start === "object" && typeof start.path === "string") return { choice: { path: start.path }, label: start.label, where: whereOf(start.path, home), works: `Travaillera dans ${whereOf(start.path, home)}` };
 	const recent = groups.filter((group) => group.private !== true && finite(group.lastUsed) !== null).sort((a, b) => b.lastUsed - a.lastUsed || compareGroups(a, b))[0];

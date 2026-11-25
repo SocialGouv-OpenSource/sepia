@@ -33,7 +33,11 @@ export const DRAFT_ROW = "Nouvelle session — brouillon, pas encore envoyée";
 /** What a proposal says of the folder it brings: a program of the user's account, which the page cannot tell apart. */
 export const PROPOSED = "Un programme de votre compte (le raccourci, ou un autre) propose le dossier";
 /** The confirmation of a deletion of a session « Sans dossier », with what goes. */
-export const DELETE_ASKED = (measured) => `Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits (${filesText(measured)}) partent avec. Cette action ne s’annule pas.`;
+export const DELETE_ASKED = (measured) => (measured?.kept === true ? DELETE_KEPT : `Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits (${filesText(measured)}) partent avec. Cette action ne s’annule pas.`);
+/** The confirmation of a deletion whose private folder stays: a thread or another session works in it, and the session alone goes. */
+export const DELETE_KEPT = "Supprimer cette session ? Son dossier privé reste : un fil ou une autre session y travaille. Cette action ne s’annule pas.";
+/** What the panel says once a session « Sans dossier » is deleted: what went with it, or that its private folder stayed. */
+export const DELETED_SAID = (deleted) => (deleted?.kept === true ? "Session supprimée. Son dossier privé reste : un fil ou une autre session y travaille." : `Session supprimée, avec son dossier privé (${filesText(deleted)}).`);
 /** What « Sans dossier » says under its head. */
 export const PRIVATE_NOTE = "un dossier privé par session";
 /** A folder whose path no longer leads to it. */
@@ -58,11 +62,24 @@ const shown = {};
 let current = null;
 /** The listing asked last: an answer to one asked before it is not drawn. */
 let asked = 0;
+/** The query the listing drawn answers ("" for the overview). */
+let listedFor = "";
 let searching;
 /** The menu open: a group's (`g:<id>`) or a session's (its row's key). */
 let menu = null;
 /** The group whose name is being written. */
 let renaming = null;
+/** The name being written, kept across the drawings of the panel: each draws its field anew. */
+let renameText = "";
+/** Whether the field of the name takes the focus at the next drawing: once, when the renaming starts. */
+let renameStarts = false;
+/** The field of the name drawn last, and whether it has the focus: a drawing gives it back, with its caret. */
+let renameInput = null;
+let renameFocused = false;
+/** A question of the server (the home folder) on a proposal or the old folders: where it is drawn, what it asks, what « Oui » sends. */
+let asked428 = null;
+/** Whether the drawing under way drew that question: one whose proposal or card is gone goes with it. */
+let askedDrawn = false;
 /** The deletion being confirmed: the row's key, its handle, what it takes away, what the server said. */
 let deleting = null;
 /** The item of the tree that holds its tab stop, by its key. */
@@ -137,13 +154,29 @@ export async function refreshSessions() {
 	const mine = ++asked;
 	const query = $("search").value.trim();
 	const answer = await (await api("sessions", query ? { query } : {})).json();
-	if (mine === asked) { listing = answer; draw(); }
+	if (mine === asked) { listing = answer; listedFor = query; draw(); }
+}
+
+/**
+ * Entrée in the search: the first row of what the server answered the text typed, the listing asked
+ * again first when the one drawn answered another text or the typing has not paused yet; nothing
+ * when the text changed meanwhile. Never a row of an answer to another text.
+ */
+async function openFirstFound() {
+	const query = $("search").value.trim();
+	const waiting = searching !== undefined;
+	clearTimeout(searching);
+	searching = undefined;
+	if (waiting || listedFor !== query || listing === null) await refreshSessions();
+	if ($("search").value.trim() !== query || listedFor !== query) return undefined;
+	const first = model?.view === "chrono" ? model.days[0]?.rows[0] : model?.pinned[0] ?? withDraft(model?.groups ?? []).find((group) => group.rows.length > 0)?.rows[0];
+	return first === undefined ? undefined : openRow(first);
 }
 
 /** The search, once the typing pauses. */
 export function searchSessions() {
 	clearTimeout(searching);
-	searching = setTimeout(() => { void refreshSessions().catch(error); }, SEARCH_DELAY);
+	searching = setTimeout(() => { searching = undefined; void refreshSessions().catch(error); }, SEARCH_DELAY);
 }
 
 /** Whether the panel is put away at this width (the rail, or one column): the search is then in the sheet. */
@@ -160,14 +193,15 @@ export function clearSearch() {
 	if ($("search").value === "") return false;
 	$("search").value = "";
 	clearTimeout(searching);
+	searching = undefined;
 	void refreshSessions().catch(error);
 	return true;
 }
 
 /** Closes what the panel holds open (a menu, a name being written, a confirmation): whether there was one. */
 export function closeOpen() {
-	if (menu === null && renaming === null && deleting === null) return false;
-	menu = null; renaming = null; deleting = null;
+	if (menu === null && renaming === null && deleting === null && asked428 === null && deletedSaid === null) return false;
+	menu = null; renaming = null; deleting = null; asked428 = null; deletedSaid = null;
 	draw();
 	return true;
 }
@@ -210,7 +244,7 @@ function filesText(measured) {
 
 /** « Supprimer… » of a session « Sans dossier »: what it takes away asked first, then the confirmation drawn. */
 async function askDelete(row) {
-	menu = null;
+	menu = null; deletedSaid = null;
 	deleting = { key: row.key, handle: row.session, measured: null, said: "" };
 	draw();
 	try {
@@ -223,14 +257,19 @@ async function askDelete(row) {
 }
 /** The « Garder » of the confirmation drawn last. */
 let keeping = null;
+/** What the panel says of the last deletion, until another is asked or Échap closes it. */
+let deletedSaid = null;
+/** Whether the drawing under way drew the confirmation of a deletion: one whose saved row is not drawn goes. */
+let deletionDrawn = false;
 
 /** The deletion confirmed: the server removes the session and its private folder, or says why not. */
 async function confirmDelete() {
 	const asking = deleting;
 	if (asking === null || asking.measured === null) return;
 	try {
-		await api("sessions/delete", { handle: asking.handle });
+		const deleted = await (await api("sessions/delete", { handle: asking.handle })).json();
 		if (deleting === asking) deleting = null;
+		deletedSaid = DELETED_SAID(deleted);
 		await refreshSessions();
 	} catch (cause) {
 		if (deleting === asking) deleting = { ...asking, said: cause.message ?? String(cause) };
@@ -245,18 +284,54 @@ async function pinSession(row, pinned) {
 	await refreshSessions();
 }
 
-/** A proposal of a folder: added on the user's click, or let go. */
-async function answerProposal(id, accept) {
-	await api("folders/proposal", { id, accept });
-	await refreshSessions();
+/**
+ * What the server asked about instead of answering (428: the home folder), drawn where it was
+ * asked, `again` sending the same request `confirmed` on « Oui »; any other refusal thrown.
+ */
+async function askedFirst(where, request, again) {
+	try { await request(); } catch (cause) {
+		if (cause?.status !== 428) throw cause;
+		asked428 = { where, question: cause.message, again };
+		draw();
+	}
 }
 
-/** The old folders found: one added, all, or none; the folders as the server keeps them then. */
+/** The question of the server drawn where it was asked, with « Oui, ajouter » and « Non ». */
+function confirmation(where) {
+	if (asked428?.where !== where) return [];
+	askedDrawn = true;
+	const { question, again } = asked428;
+	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": "Confirmer le dossier" });
+	const actions = make("div", { class: "actions" });
+	const yes = button("Oui, ajouter", async () => { asked428 = null; await again(); });
+	set(yes, "class", "primary");
+	actions.append(yes, button("Non", () => { asked428 = null; draw(); }));
+	box.append(make("p", {}, question), actions);
+	return [box];
+}
+
+/** A proposal of a folder: added on the user's click, or let go; the home folder once confirmed. */
+async function answerProposal(id, accept, confirmed = false) {
+	const sent = async () => {
+		await api("folders/proposal", confirmed ? { id, accept, confirmed } : { id, accept });
+		if (asked428?.where === `p:${id}`) asked428 = null;
+		await refreshSessions();
+	};
+	if (confirmed || !accept) return sent();
+	return askedFirst(`p:${id}`, sent, () => answerProposal(id, true, true));
+}
+
+/** The old folders found: one added, all, or none; the folders as the server keeps them then; the home folder once confirmed. */
 async function answerMigration(what) {
-	const folders = await (await api("folders/migration", what)).json();
-	followed = { ...followed, folders };
-	draw();
-	await refreshSessions();
+	const sent = async () => {
+		const folders = await (await api("folders/migration", what)).json();
+		followed = { ...followed, folders };
+		if (asked428?.where === "migration") asked428 = null;
+		draw();
+		await refreshSessions();
+	};
+	if (what.confirmed === true || what.ignore === true) return sent();
+	return askedFirst("migration", sent, () => answerMigration({ ...what, confirmed: true }));
 }
 
 /** Forgets a folder: nothing is deleted on disk, and the server refuses while one of its sessions is open. */
@@ -310,7 +385,7 @@ function rowItem(row, mixed, role, index) {
 		more.onclick = action(() => { menu = menu === row.key ? null : row.key; draw(); });
 		item.append(more);
 		if (menu === row.key) item.append(sessionMenu(row));
-		if (deleting?.key === row.key) item.append(deletion());
+		if (deleting?.key === row.key) { item.append(deletion()); deletionDrawn = true; }
 	}
 	return { item, node, index };
 }
@@ -355,18 +430,34 @@ async function renameRow(row) {
 function groupMenu(group) {
 	const box = make("div", { class: "menu", role: "menu", "aria-label": `Actions du dossier ${group.label}` });
 	const entry = (label, run) => { const node = button(label, run); set(node, "role", "menuitem"); set(node, "class", "mitem"); return node; };
-	if (!group.private) box.append(entry("Renommer…", () => { menu = null; renaming = group.id; draw(); }));
+	if (!group.private) box.append(entry("Renommer…", () => { menu = null; startRenaming(group); draw(); }));
 	box.append(entry(group.pinned ? "Désépingler" : "Épingler", () => change(group.id, { pinned: !group.pinned })));
 	box.append(entry(group.folded ? "Déplier" : "Replier", () => change(group.id, { folded: !group.folded })));
 	if (!group.private) box.append(entry("Retirer de la liste", () => forget(group.id)));
 	return box;
 }
 
-/** The field that renames a folder: Entrée renames, Échap leaves it; empty, the folder takes back the name of its path. */
+/** The renaming of a folder starts: its field holds its name, and takes the focus once. */
+function startRenaming(group) {
+	renaming = group.id;
+	renameText = group.label;
+	renameStarts = true;
+}
+
+/**
+ * The field that renames a folder: Entrée renames, Échap leaves it; empty, the folder takes back the
+ * name of its path. Every drawing of the panel makes it anew with the text written so far
+ * (`renameText`); the focus is the user's, given to it when the renaming starts and given back to
+ * it, with its caret, when it had the focus as the panel was drawn again.
+ */
 function renameField(group) {
 	const box = make("div", { class: "rename" });
 	const field = make("input", { "aria-label": `Nouveau nom du dossier ${group.label}`, placeholder: "Nom du dossier", class: "rfield", maxlength: "80" });
-	field.value = group.label;
+	field.value = renameText;
+	field.oninput = () => { renameText = field.value; };
+	field.onfocus = () => { renameFocused = true; };
+	field.onblur = () => { renameFocused = false; };
+	renameInput = field;
 	const run = () => change(group.id, { name: field.value.trim() === "" ? null : field.value.trim() });
 	field.onkeydown = (event) => {
 		if (event.key === "Enter") { event.preventDefault(); action(run)(); }
@@ -375,7 +466,6 @@ function renameField(group) {
 	const actions = make("div", { class: "actions" });
 	actions.append(button("Renommer", run), button("Annuler", () => { renaming = null; draw(); }));
 	box.append(field, actions);
-	setTimeout(() => field.focus(), 0);
 	return box;
 }
 
@@ -518,7 +608,7 @@ export function itemOf(element) { const item = items.get(element); return item?.
 
 /** F2 on an item of the tree: a folder's name, or a session's. */
 export function renameItem(item) {
-	if (item.kind === "head") { if (item.group.private || item.group.pending) return; renaming = item.group.id; menu = null; draw(); return; }
+	if (item.kind === "head") { if (item.group.private || item.group.pending) return; startRenaming(item.group); menu = null; draw(); return; }
 	if (item.row.draft) return;
 	action(() => renameRow(item.row))();
 }
@@ -572,7 +662,7 @@ function drawProposals(proposals) {
 		const add = button("Ajouter", () => answerProposal(proposal.id, true));
 		const ignore = button("Ignorer", () => answerProposal(proposal.id, false));
 		set(add, "class", "linkish"); set(ignore, "class", "linkish");
-		line.append(icon("folder"), text, add, ignore);
+		line.append(icon("folder"), text, add, ignore, ...confirmation(`p:${proposal.id}`));
 		return line;
 	}));
 }
@@ -594,7 +684,7 @@ function drawMigration(migration) {
 	actions.append(button("Tout ajouter", () => answerMigration({ all: true })), button("Ignorer", () => answerMigration({ ignore: true })));
 	box.replaceChildren(make("h2", {}, "Des sessions d’anciens dossiers ont été retrouvées"), list);
 	if (migration.more > 0) box.append(make("p", { class: "note" }, `Et ${grouped(migration.more)} autre(s), ajouté(s) avec « Tout ajouter ».`));
-	box.append(actions);
+	box.append(actions, ...confirmation("migration"));
 }
 
 /** The first run: what a session's folder is, « Sans dossier », « À traiter », and the keys. */
@@ -622,6 +712,10 @@ function drawRail(triage) {
 export function draw() {
 	model = panel({ folders: followed.folders, threads: followed.threads, sessions: listing, view, filter: [...filter], current, shown });
 	const refocus = inTree;
+	// Where the caret of the name being written was, as the field drawn last holds it; its text is kept as it is typed (`renameText`).
+	const caret = renaming !== null && !renameStarts && renameInput !== null && renameFocused ? [renameInput.selectionStart, renameInput.selectionEnd] : null;
+	renameInput = null; renameFocused = false;
+	deletionDrawn = false; askedDrawn = false;
 	items = new Map();
 	const first = model.firstRun && current !== DRAFT;
 	putText($("sheet-mark"), model.triage.rows.length === 0 ? "" : grouped(model.triage.rows.length));
@@ -630,8 +724,8 @@ export function draw() {
 	drawFilter(model.chips, model.filter);
 	drawSearch(model.search);
 	const notice = $("notice");
-	set(notice, "hidden", model.notice === null);
-	notice.replaceChildren(...(model.notice === null ? [] : [make("p", { class: "note" }, model.notice)]));
+	set(notice, "hidden", model.notice === null && deletedSaid === null);
+	notice.replaceChildren(...[model.notice, deletedSaid].filter((said) => said !== null).map((said) => make("p", { class: "note" }, said)));
 	drawProposals(model.proposals);
 	drawMigration(model.migration);
 	drawFirstRun(first);
@@ -676,7 +770,15 @@ export function draw() {
 	}
 	const kept = tree.find((each) => each.key === focusKey) ?? tree.find((each) => each.kind === "row" && each.row.current) ?? tree[0];
 	for (const each of tree) set(each.element, "tabindex", each === kept ? "0" : "-1");
-	if (refocus && kept !== undefined) kept.element.focus();
+	// A confirmation whose saved row is no longer drawn (its session opened in a thread, filtered or
+	// folded away) goes: drawn again later, it would say a measure of before.
+	if (deleting !== null && !deletionDrawn) deleting = null;
+	if (asked428 !== null && !askedDrawn) asked428 = null;
+	if (renameInput !== null && (renameStarts || caret !== null)) {
+		renameInput.focus();
+		if (caret !== null) renameInput.setSelectionRange(caret[0], caret[1]);
+	} else if (refocus && kept !== undefined) kept.element.focus();
+	renameStarts = false;
 }
 
 /** The panel's own controls: the view, the filter, the search. */
@@ -687,9 +789,7 @@ export function wirePanel() {
 		// Entrée opens the first result: the search is also the quick switcher.
 		if (event.key === "Enter" && !event.isComposing) {
 			event.preventDefault();
-			clearTimeout(searching);
-			const first = model?.view === "chrono" ? model.days[0]?.rows[0] : model?.pinned[0] ?? withDraft(model?.groups ?? []).find((group) => group.rows.length > 0)?.rows[0];
-			if (first !== undefined) action(() => openRow(first))();
+			action(openFirstFound)();
 		} else if (event.key === "ArrowDown") {
 			const target = [...items.values()].find((each) => each.kind !== "triage");
 			if (target !== undefined) { event.preventDefault(); target.element.focus(); }

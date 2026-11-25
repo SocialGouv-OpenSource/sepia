@@ -21,8 +21,8 @@ import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
 import { editableText, putText } from "/text.js";
-import { draftChoice } from "/folders.js";
-import { select, startThread } from "/threads.js";
+import { askConfirmation, draftChoice } from "/folders.js";
+import { DRAFT_LINE, select, startThread } from "/threads.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
 export const DRAFT = "draft";
@@ -37,10 +37,22 @@ export const SEND = Object.freeze({ idle: "Envoyer", running: "Orienter" });
 /** Why Escape interrupts nothing while a question waits. */
 export const QUESTION_WAITS = "Une question attend votre réponse : Échap n’interrompt pas l’exécution. Répondez-y, ou utilisez « Interrompre », qui l’annule.";
 
+/** Why a send is refused while the one before it to the same thread has not been taken: the same text would go twice. */
+export const SENDING = "Un envoi est en cours dans ce fil : attendez qu’il soit parti.";
+/** What the line under the bar says while a draft's first send makes its thread, and why a second send waits. */
+export const STARTING = "La session se crée : le message part dès qu’elle existe.";
+
 /** The draft of each thread: its text, the images it carries, and how many are being made. */
 const drafts = new Map();
 /** The last text sent to each thread, which Up gives back. */
 const sent = new Map();
+/**
+ * The threads (and the draft) whose send has not been taken yet: a second send to one waits, since
+ * its text, still in the composer until pi took it, would go twice, and a draft's would make a
+ * second thread. Every way of sending goes through `send()`: Enter, Alt+Enter, « Envoyer » and
+ * « Mettre en file ».
+ */
+const sending = new Set();
 let thread;
 let running = false;
 
@@ -175,10 +187,12 @@ export function send(behavior) {
 		if (images.length > 0) throw new Error("Écrivez un texte avec l’image : un message ne part pas sans texte.");
 		return;
 	}
+	if (sending.has(id)) throw new Error(id === DRAFT ? STARTING : SENDING);
 	if (id === DRAFT) { void firstSend(message, images).catch(error); return; }
 	const command = promptOf(message, images);
 	if (running) command.streamingBehavior = behavior;
 	set($("send"), "disabled", true);
+	sending.add(id);
 	void api("command", { thread: id, command }).then(() => {
 		sent.set(id, message);
 		const kept = draftOf(id);
@@ -188,7 +202,7 @@ export function send(behavior) {
 			keepDraft();
 			showImages();
 		} else if (kept.text === message) kept.text = "";
-	}).catch(error).finally(() => { if (thread === id) set($("send"), "disabled", false); });
+	}).catch(error).finally(() => { sending.delete(id); if (thread === id) set($("send"), "disabled", false); });
 }
 
 /**
@@ -199,12 +213,23 @@ async function firstSend(message, images) {
 	const chosen = draftChoice();
 	if (chosen === null) throw new Error("Choisissez d’abord le dossier de la session.");
 	set($("send"), "disabled", true);
+	sending.add(DRAFT);
+	putText($("connection"), STARTING);
 	let made;
-	try { made = await startThread(chosen.choice); } finally { if (thread === DRAFT) set($("send"), "disabled", false); }
-	drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
-	drafts.delete(DRAFT);
-	await select(made.id, made.name);
-	await api("command", { thread: made.id, command: promptOf(message, images) });
+	try { made = await startThread(chosen.choice); } catch (cause) {
+		if (thread === DRAFT) putText($("connection"), DRAFT_LINE);
+		// The home folder, or another the server asks about, waits for the user's word in the folder's popover.
+		if (cause?.status === 428 && typeof chosen.choice.path === "string") askConfirmation(chosen, cause.message);
+		throw cause;
+	} finally { sending.delete(DRAFT); if (thread === DRAFT) set($("send"), "disabled", false); }
+	// The thread made holds the draft's text until pi took it: a send to it meanwhile would send it again.
+	sending.add(made.id);
+	try {
+		drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
+		drafts.delete(DRAFT);
+		await select(made.id, made.name);
+		await api("command", { thread: made.id, command: promptOf(message, images) });
+	} finally { sending.delete(made.id); }
 	sent.set(made.id, message);
 	const kept = draftOf(made.id);
 	kept.images = kept.images.filter((image) => !images.includes(image));

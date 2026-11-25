@@ -29,11 +29,11 @@ export const mutations = [
 	{ name: "L9-A « voir » filters nothing", file: PANEL, find: "filter.clear(); filter.add(\"running\"); view = \"folders\"; draw();", replace: "filter.clear(); view = \"folders\"; draw();", expect: TRIAGE, tests: panelTests },
 	{ name: "L9-A a row of a mixed list does not name its folder", file: PANEL, find: "\tif (mixed) {\n", replace: "\tif (false) {\n", expect: TRIAGE, tests: panelTests },
 	// The tree: one roving tab stop, its keys, the focus given back after a drawing.
-	{ name: "L9-A every item of the tree is a tab stop", file: PANEL, find: "\tfor (const each of tree) set(each.element, \"tabindex\", each === kept ? \"0\" : \"-1\");\n\tif (refocus", replace: "\tfor (const each of tree) set(each.element, \"tabindex\", \"0\");\n\tif (refocus", expect: TREE, tests: panelTests },
+	{ name: "L9-A every item of the tree is a tab stop", file: PANEL, find: "\tfor (const each of tree) set(each.element, \"tabindex\", each === kept ? \"0\" : \"-1\");\n\t// A confirmation", replace: "\tfor (const each of tree) set(each.element, \"tabindex\", \"0\");\n\t// A confirmation", expect: TREE, tests: panelTests },
 	{ name: "L9-A ↓ in the tree moves nothing", file: PANEL, find: "if (event.key === \"ArrowDown\") to = Math.min(at + 1, tree.length - 1);", replace: "if (event.key === \"ArrowDown\") to = at;", expect: TREE, tests: panelTests },
 	{ name: "L9-A ← on a row stays there", file: PANEL, find: "else if (event.key === \"ArrowLeft\" && each.kind === \"row\" && each.group !== undefined) to = tree.findIndex(", replace: "else if (event.key === \"ArrowLeft\" && each.kind === \"row\" && each.group !== undefined) to = -1 + 0 * tree.findIndex(", expect: TREE, tests: panelTests },
 	{ name: "L9-A ← on a head folds nothing", file: PANEL, find: "else if (event.key === \"ArrowLeft\" && each.kind === \"head\" && !each.group.folded && !each.group.pending) { event.preventDefault(); action(() => change(each.group.id, { folded: true }))(); return; }", replace: "", expect: TREE, tests: panelTests },
-	{ name: "L9-A a drawing loses the focus of the tree", file: PANEL, find: "\tif (refocus && kept !== undefined) kept.element.focus();\n", replace: "", expect: TREE, tests: panelTests },
+	{ name: "L9-A a drawing loses the focus of the tree", file: PANEL, find: "\t} else if (refocus && kept !== undefined) kept.element.focus();\n", replace: "\t}\n", expect: TREE, tests: panelTests },
 	// The folders and their menu.
 	{ name: "L9-A « Sans dossier » is renamed", file: PANEL, find: "\tif (!group.private) box.append(entry(\"Renommer…\",", replace: "\tif (true) box.append(entry(\"Renommer…\",", expect: MENU, tests: panelTests },
 	{ name: "L9-A « Sans dossier » is forgotten", file: PANEL, find: "\tif (!group.private) box.append(entry(\"Retirer de la liste\", () => forget(group.id)));", replace: "\tbox.append(entry(\"Retirer de la liste\", () => forget(group.id)));", expect: MENU, tests: panelTests },
@@ -54,8 +54,8 @@ export const mutations = [
 	// The search, the proposals, the old folders, the first run.
 	{ name: "L9-A a search does not say what it searched", file: PANEL, find: "make(\"p\", { class: \"found\" }, `${search.text} · ${search.counted}`)", replace: "make(\"p\", { class: \"found\" }, search.text)", expect: SEARCH, tests: pageTests },
 	{ name: "L9-A a search hit is not marked", file: PANEL, find: "make(\"span\", { class: \"hit\" }, row.title.slice(row.match[0], row.match[1]))", replace: "make(\"span\", {}, row.title.slice(row.match[0], row.match[1]))", expect: SEARCH, tests: pageTests },
-	{ name: "L9-A Entrée in the search opens nothing", file: PANEL, find: "\t\t\tif (first !== undefined) action(() => openRow(first))();\n", replace: "", expect: SEARCH, tests: pageTests },
-	{ name: "L9-A the search asks the server at each key", file: PANEL, find: "\tsearching = setTimeout(() => { void refreshSessions().catch(error); }, SEARCH_DELAY);", replace: "\tvoid refreshSessions().catch(error);", expect: "searches the titles once the typing pauses, and says when no session holds the search, or that there is none", tests: pageTests },
+	{ name: "L9-A Entrée in the search opens nothing", file: PANEL, find: "\treturn first === undefined ? undefined : openRow(first);\n", replace: "\treturn undefined;\n", expect: SEARCH, tests: pageTests },
+	{ name: "L9-A the search asks the server at each key", file: PANEL, find: "\tsearching = setTimeout(() => { searching = undefined; void refreshSessions().catch(error); }, SEARCH_DELAY);", replace: "\tvoid refreshSessions().catch(error);", expect: "searches the titles once the typing pauses, and says when no session holds the search, or that there is none", tests: pageTests },
 	{ name: "L9-A a proposal is refused by « Ajouter »", file: PANEL, find: "const add = button(\"Ajouter\", () => answerProposal(proposal.id, true));", replace: "const add = button(\"Ajouter\", () => answerProposal(proposal.id, false));", expect: OFFERED, tests: panelTests },
 	{ name: "L9-A « Tout ajouter » ignores the old folders", file: PANEL, find: "button(\"Tout ajouter\", () => answerMigration({ all: true }))", replace: "button(\"Tout ajouter\", () => answerMigration({ ignore: true }))", expect: OFFERED, tests: panelTests },
 	{ name: "L9-A the first run says nothing", file: PANEL, find: "const first = model.firstRun && current !== DRAFT;", replace: "const first = false;", expect: OFFERED, tests: panelTests },
@@ -70,7 +70,7 @@ export const mutations = [
 	{ name: "L9-A the first run does not mark the folder control", file: FOLDER, find: "\tset(control, \"class\", `fbtn${first ? \" first\" : \"\"}`);", replace: "\tset(control, \"class\", \"fbtn\");", expect: OFFERED, tests: panelTests },
 	// The popover: a typed path checked, the home folder confirmed (F12), an answer that came late.
 	{ name: "L9-A the home folder is used unasked", file: FOLDER, find: "\t\tif (typeof checked.confirm === \"string\" && checked.confirm !== \"\") { confirming = checked; drawList(); return; }\n", replace: "", expect: POPOVER, tests: panelTests },
-	{ name: "L9-A the home folder confirmed is sent unconfirmed", file: FOLDER, find: "choice: confirmed ? { path: checked.path, confirmed: true } : { path: checked.path }", replace: "choice: { path: checked.path }", expect: POPOVER, tests: panelTests },
+	{ name: "L9-A the home folder confirmed is sent unconfirmed", file: FOLDER, find: ": confirmed ? { path: checked.path, confirmed: true } : { path: checked.path };", replace: ": { path: checked.path };", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A a refused path is not said", file: FOLDER, find: "\t\tsaid = cause.message ?? String(cause);\n", replace: "\t\tsaid = \"\";\n", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A a typed path's late answer is taken", file: FOLDER, find: "\t\tif (mine !== asking) return;\n\t\tif (typeof checked.confirm", replace: "\t\tif (typeof checked.confirm", expect: RACE, tests: panelTests },
 	// The keys (F15).
@@ -79,7 +79,7 @@ export const mutations = [
 	{ name: "L9-A Échap in the popover goes on to the composer", file: KEYSJS, find: "\t\tif (popoverOpen()) return closePopover;\n", replace: "", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A Échap in the composer closes the panel's menu", file: KEYSJS, find: "if (event.target !== $(\"message\") && closeOpen())", replace: "if (closeOpen())", expect: KEYS, tests: panelTests },
 	{ name: "L9-A Alt+Maj+↑ goes forward", file: KEYSJS, find: "nextOf(rows, selectedThread(), key === \"ArrowDown\" ? 1 : -1)", replace: "nextOf(rows, selectedThread(), 1)", expect: KEYS, tests: panelTests },
-	{ name: "L9-A Ctrl+O is taken without a draft", file: KEYSJS, find: "if (draftChoice() !== null && openKey", replace: "if (openKey", expect: KEYS, tests: panelTests },
+	{ name: "L9-A Ctrl+O is taken without a draft", file: KEYSJS, find: "if (draftChoice() !== null && !event.shiftKey && ((command", replace: "if (!event.shiftKey && ((command", expect: KEYS, tests: panelTests },
 	// A notification names a folder only by a label that shows as itself, 80 characters at most (§5.4).
 	{ name: "L9-A a notification names a folder by any label", file: "gui/page/attention.js", find: "label.length <= NOTIFIED_LABEL && showsAsItself(label)", replace: "label.length <= NOTIFIED_LABEL", expect: LABEL, tests: pageTests },
 	{ name: "L9-A a notification names a folder by a label of any length", file: "gui/page/attention.js", find: "label.length <= NOTIFIED_LABEL && showsAsItself(label)", replace: "showsAsItself(label)", expect: LABEL, tests: pageTests },

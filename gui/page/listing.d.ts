@@ -28,6 +28,7 @@ export const PER_GROUP: number;
 export const FILTERS: readonly (readonly [Kind, string])[];
 export const EMPTY_GROUP: string;
 export const SKIPPED_GROUP: string;
+export const UNKNOWN_DRAFT: string;
 export function dayOf(when: Date | undefined, now?: Date): string;
 export function whenText(when: number | null | undefined, now?: Date | number): string;
 export function whereOf(path: string, home: string | null | undefined): string;

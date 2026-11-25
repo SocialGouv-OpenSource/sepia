@@ -98,13 +98,16 @@ const state = {
 	session: { state: { model: { provider: "opencode-go", id: "glm-5.3" }, thinkingLevel: "high", sessionName: "Cartes par type d'outil (D2)" }, stats: { tokens: { input: 60000, output: 2441, total: 62441 }, cost: 0.42, contextUsage: { tokens: 62441, contextWindow: 200000, percent: 31.2 } } },
 	exit: null,
 };
+/** The name of a folder of 91 characters without a blank. */
+export const LONG_NAME = "projet-de-migration-des-cles-litellm-vers-le-nouveau-coffre-et-sa-documentation-complete-v2";
 /** Three folders and « Sans dossier », a folder a program proposes and an old folder found, as the server keeps them. */
 const ids = { sepia: "f_AAAAAAAAAAAAAAAAAAAAAA", iterion: "f_BBBBBBBBBBBBBBBBBBBBBB", notes: "f_CCCCCCCCCCCCCCCCCCCCCC" };
 export const folders = {
 	folders: [
 		{ id: ids.sepia, path: "/home/jo/lab/ai/pi-claw", name: "sepia", label: "sepia", pinned: true, order: 0, folded: false, exists: true, lastActivity: now - 2 * min, lastUsed: now - 2 * min, private: false },
 		{ id: ids.iterion, path: "/home/jo/lab/ai/iterion", name: null, label: "iterion", pinned: false, order: null, folded: true, exists: true, lastActivity: now - 9 * min, lastUsed: now - 60 * min, private: false },
-		{ id: ids.notes, path: "/home/jo/notes", name: "Notes", label: "Notes", pinned: false, order: null, folded: false, exists: true, lastActivity: now - 3 * 24 * 60 * min, lastUsed: null, private: false },
+		// A folder whose own name is long and holds no blank, used last: a draft opens in it, its name in the folder's control, the popover and the bar.
+		{ id: ids.notes, path: `/home/jo/lab/${LONG_NAME}`, name: null, label: LONG_NAME, pinned: false, order: null, folded: false, exists: true, lastActivity: now - 3 * 24 * 60 * min, lastUsed: now - min, private: false },
 	],
 	private: { id: "private", label: "Sans dossier", pinned: false, order: null, folded: false, lastActivity: now - min, lastUsed: now - min, private: true },
 	home: "/home/jo",
@@ -159,7 +162,7 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			else if (route === "/api/attention") send({ type: "snapshot", threads: empty ? [] : threads, folders: empty ? none : folders }, true);
 			else if (route === "/api/folders") send(empty ? none : folders);
 			else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : typeof asked.query === "string" && asked.query !== "" ? found : sessions);
-			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false });
+			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false, kept: false });
 			else if (route === "/api/events") send(empty
 				? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false, ...ofTheThread }
 				: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false, ...ofTheThread }, true);

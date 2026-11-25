@@ -236,10 +236,13 @@ export function openDraft(draft, firstRun = false) {
 	selected = DRAFT; forgetQuestion(); composeFor(DRAFT); settingsFor(undefined); set($("question"), "hidden", true);
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); clearTranscript();
 	enabledDraft(); set($("end"), "disabled", true);
-	putText($("connection"), "Nouvelle session : rien n’est créé avant le premier envoi.");
+	putText($("connection"), DRAFT_LINE);
 	draftIs(draft, firstRun); draftShown(draft); currentIs(DRAFT);
 	$("message").focus();
 }
+
+/** What the line under the bar says of a draft. */
+export const DRAFT_LINE = "Nouvelle session : rien n’est créé avant le premier envoi.";
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
 export async function startThread(choice) {

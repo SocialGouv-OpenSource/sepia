@@ -17,11 +17,20 @@ import { select, selectedThread } from "/threads.js";
 /** The key a window event says, the letters in lower case whatever Maj or Verr. Maj make of them. */
 const keyOf = (event) => (typeof event.key === "string" && event.key.length === 1 ? event.key.toLowerCase() : event.key);
 
+/**
+ * Whether Alt with the key at `code` is the letter `letter`: the key says it, or the key says no
+ * character at all. A character the key makes with Alt (Option on a Mac: « ~ » with N, « œ » with
+ * O, a dead key that composes the next one) is the user's text, and goes on to the page.
+ */
+const altLetter = (event, key, letter, code) => key === letter || (event.code === code && namesNoCharacter(event.key));
+/** Whether a key's value is the name of a key that makes no character (« Unidentified »), not a character, nor « Dead ». */
+const namesNoCharacter = (value) => typeof value === "string" && /^[A-Z][A-Za-z0-9]+$/.test(value) && value !== "Dead";
+
 /** What a key does, or nothing when it is no key of the panel's. */
 function actionOf(event) {
 	const key = keyOf(event);
 	const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-	if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (key === "n" || event.code === "KeyN")) return () => newSession();
+	if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && altLetter(event, key, "n", "KeyN")) return () => newSession();
 	if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (key === "k" || event.code === "KeyK")) return focusSearch;
 	if (key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) {
 		if (popoverOpen()) return closePopover;
@@ -40,8 +49,9 @@ function actionOf(event) {
 	const item = itemOf(event.target);
 	if (item !== undefined && plain && key === "F2") return () => renameItem(item);
 	if (item !== undefined && ((event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && key === "F10") || (plain && key === "ContextMenu"))) return () => menuOfItem(item);
-	const openKey = ((event.ctrlKey || event.metaKey) && !event.altKey) || (event.altKey && !event.ctrlKey && !event.metaKey);
-	if (draftChoice() !== null && openKey && !event.shiftKey && (key === "o" || event.code === "KeyO")) return togglePopover;
+	const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+	const alt = event.altKey && !event.ctrlKey && !event.metaKey;
+	if (draftChoice() !== null && !event.shiftKey && ((command && (key === "o" || event.code === "KeyO")) || (alt && altLetter(event, key, "o", "KeyO")))) return togglePopover;
 	return undefined;
 }
 

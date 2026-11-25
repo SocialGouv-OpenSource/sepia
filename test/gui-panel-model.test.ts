@@ -188,6 +188,8 @@ describe("the groups of the panel", () => {
 		const notes = model.groups.find((each) => each.id === C)!;
 		assert.equal(notes.skipped, true);
 		assert.equal(notes.skippedText, SKIPPED_GROUP);
+		// It names no control the page does not have.
+		assert.equal(SKIPPED_GROUP, "Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. La liste se relit d’elle-même : à la fin d’un fil, au changement d’un dossier, à une recherche.");
 		assert.equal(notes.empty, false);
 		assert.deepEqual(model.groups.find((each) => each.id === A)!.notes.length, 2);
 		const empty = panel({ folders, threads: [], sessions: { ...sessions, skipped: [] }, now: at }).groups.find((each) => each.id === C)!;
@@ -287,6 +289,9 @@ describe("the views, the filter and the search", () => {
 	it("starts a draft in the folder given, else the starting folder while it is no group, else the one used last, else « Sans dossier »", () => {
 		assert.deepEqual(draftOf(folders, B), { choice: { folder: B }, label: "iterion", where: "~/lab/ai/iterion", works: "Travaillera dans ~/lab/ai/iterion" });
 		assert.deepEqual(draftOf(folders, "private").choice, { private: true });
+		// A folder given that the page has no record of yet is kept: the server checks it at the first send.
+		assert.deepEqual(draftOf(folders, "f_ZZZZZZZZZZZZZZZZZZZZZZ"), { choice: { folder: "f_ZZZZZZZZZZZZZZZZZZZZZZ" }, label: "Dossier inconnu", where: null, works: "Travaillera dans un dossier que la page ne connaît pas encore : le serveur le vérifie à l’envoi." });
+		assert.deepEqual(draftOf(null, "private").choice, { private: true });
 		assert.deepEqual(draftOf({ ...folders, start: { path: "/home/jo/lab", label: "lab" } } as unknown as typeof folders, null), { choice: { path: "/home/jo/lab" }, label: "lab", where: "~/lab", works: "Travaillera dans ~/lab" });
 		assert.deepEqual(draftOf(folders, null).choice, { folder: A });
 		assert.deepEqual(draftOf({ ...folders, folders: [] } as unknown as typeof folders, null), { choice: { private: true }, label: "Sans dossier", where: null, works: "Travaillera dans un dossier privé, créé à l’envoi" });

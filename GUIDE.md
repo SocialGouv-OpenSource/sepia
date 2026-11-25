@@ -2212,25 +2212,32 @@ en tout, les plus récents d'abord — et dans les noms des dossiers : un dossie
 la recherche montre ses cinq premières sessions. Les résultats restent groupés par dossier, le
 passage trouvé souligné, et l'en-tête dit ce qui a été cherché : « 4 sessions dans 3 dossiers, sur
 les titres et les noms de dossiers · 2 000 cherchées, 340 non cherchées ». Entrée ouvre le premier
-résultat, ↓ descend dans la liste.
+résultat de ce qui est tapé, la réponse du serveur attendue d'abord si elle n'est pas encore là ; si le
+texte change pendant ce temps, Entrée n'ouvre rien. ↓ descend dans la liste.
 
 Le titre d'une session est le nom qu'on lui a donné, sinon son premier message, 200 caractères au plus.
 La vue d'ensemble lit au plus cinq sessions par dossier (et ses sessions épinglées), 400 débuts de
 fichiers en tout, 50 000 entrées des dossiers de sessions, et deux secondes : un groupe qu'elle n'a pas
-lu le dit (« Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. »),
+lu le dit (« Ce dossier n’a pas été lu cette fois : le serveur a lu ce que son temps permettait. La
+liste se relit d’elle-même : à la fin d’un fil, au changement d’un dossier, à une recherche. »),
 et « Afficher N de plus » lit un dossier seul, jusqu'à 200 sessions. La liste se relit d'elle-même
 (voir « Sessions enregistrées »).
 
 ### Une nouvelle session, et son dossier
 
 « Nouvelle session » (Alt+N) ouvre un brouillon dans le dossier de la session affichée, ou dans celui
-dont tu as pressé le « + » ; sans session affichée, dans le dossier où le serveur a démarré tant qu'il
+dont tu as pressé le « + », même quand la page ne le connaît pas encore (le groupe « Dossier inconnu » :
+la ligne sous le titre dit alors « Travaillera dans un dossier que la page ne connaît pas encore : le
+serveur le vérifie à l’envoi. ») ; sans session affichée, dans le dossier où le serveur a démarré tant qu'il
 n'est pas encore un groupe, sinon dans le dernier dossier utilisé, sinon dans « Sans dossier ». La
 ligne « Nouvelle session — brouillon, pas encore envoyée » se met en tête de son groupe, le titre de la
 barre dit « <dossier> › Nouvelle session », et la ligne en dessous « Travaillera dans ~/… » ou
 « Travaillera dans un dossier privé, créé à l’envoi ». Rien n'est créé sur le serveur avant le
 premier envoi : c'est lui qui crée le fil, dans le dossier choisi, puis envoie le message et ses
-images.
+images. Pendant que le fil se crée, la ligne sous la barre dit « La session se crée : le message part
+dès qu’elle existe. », et un autre envoi est refusé avec ce même texte : Entrée ou « Envoyer » de
+nouveau ne crée pas un second fil. Dans un fil aussi, un message n'est envoyé qu'une fois tant que pi
+ne l'a pas pris (« Un envoi est en cours dans ce fil : attendez qu’il soit parti. »).
 
 Le bouton « Dossier : … », au début de la rangée sous la zone de saisie, ouvre le choix du dossier
 (Ctrl+O, ou Alt+O si le navigateur garde Ctrl+O) : un champ « Filtrer, ou taper un chemin : ~/… »,
@@ -2260,9 +2267,11 @@ serveur ne liste jamais le contenu d'un dossier. Sont refusés, avec la raison :
 
 Ton dossier personnel ne sert qu'une fois confirmé : la page pose la question qui montre son chemin
 entier, « Ouvrir une session dans tout votre dossier personnel (/home/…) ? », avec « Oui, commencer
-ici » et « Non ». Elle ne la pose que pour un chemin tapé : quand le dossier personnel arrive autrement
-(le dossier de départ, une proposition, un ancien dossier), elle affiche la question du serveur comme
-une erreur ; tape `~` dans le champ pour la confirmer. Un chemin tapé devient un groupe du panneau
+ici » et « Non ». Elle la pose aussi quand le dossier personnel arrive autrement : pour une
+proposition et pour les anciens dossiers, dans leur bande ou leur carte, avec « Oui, ajouter » et
+« Non » ; pour le dossier où le serveur a démarré, au premier envoi du brouillon, dans le choix du
+dossier, qui s'ouvre sur la question — « Oui, commencer ici », puis envoie de nouveau. Un chemin tapé
+dont le serveur connaît déjà le dossier devient ce dossier, avec le nom que le serveur en donne. Un chemin tapé devient un groupe du panneau
 quand le fil de sa première session est accepté, une seule fois même si deux pages l'ajoutent
 ensemble. Le dossier ajouté est celui qui a été vérifié, par son chemin réel : si un lien a pris sa
 place entre-temps, il n'est pas ajouté (« Ce dossier n’existe plus là, ou son chemin mène maintenant
@@ -2293,7 +2302,14 @@ la session d'avant et celle qui en repart travaillent alors dans un seul dossier
 dossier ajouté, que l'interface ne supprime pas), demande d'abord au serveur ce que la suppression
 emporte, puis : « Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits
 (N fichiers, taille) partent avec. Cette action ne s’annule pas. », avec « Supprimer » et « Garder »,
-le focus sur « Garder ». Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
+le focus sur « Garder ». La confirmation s'en va dès que la ligne de la session enregistrée n'est plus
+affichée (la session ouverte dans un fil, filtrée, repliée) : « Supprimer… » de nouveau compte de
+nouveau. Quand le dossier privé reste, parce qu'un fil ou une autre session y travaille, la
+confirmation le dit : « Supprimer cette session ? Son dossier privé reste : un fil ou une autre session
+y travaille. Cette action ne s’annule pas. » Une fois la session supprimée, le panneau dit ce qui est
+parti : « Session supprimée, avec son dossier privé (N fichiers, taille). », ou « Session supprimée.
+Son dossier privé reste : un fil ou une autre session y travaille. » ; Échap hors de la zone de
+saisie, ou une autre suppression demandée, efface cette ligne. Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
 « au moins ». C'est refusé tant qu'un fil tient la session, ou qu'un fil repart d'un message (« Cette
 session est ouverte dans un fil : terminez-le avant de la supprimer. »), et tant qu'une autre
 interface la tient.
@@ -2355,6 +2371,11 @@ loin :
 
 Dans la zone de saisie, Échap interrompt l'exécution comme avant, quand ni le choix du dossier ni une
 question ne sont ouverts.
+
+Alt+N et Alt+O sont pris quand la touche donne la lettre n ou o, ou ne donne aucun caractère : un
+caractère qu'Alt (Option sur un Mac) écrit avec ces touches, comme « ~ » ou « œ », reste du texte. Sur
+une disposition qui ne donne pas ces lettres (cyrillique, par exemple), Alt+N et Alt+O ne sont pas
+pris : le bouton « Nouvelle session » et Ctrl+O restent.
 
 ### Ce que l'interface garde, et où
 

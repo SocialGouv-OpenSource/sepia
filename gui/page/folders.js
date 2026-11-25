@@ -127,12 +127,27 @@ function drawList() {
 	list.replaceChildren(...parts);
 }
 
-/** A draft for a path the server checked: the folder it already knows, or the path itself, confirmed when it asked. */
+/**
+ * A draft for a path the server checked, made from its answer alone: the folder it already knows by
+ * its id — which the page may not know yet, its record still to come — or the path itself,
+ * confirmed when it asked.
+ */
 function typedDraft(checked, confirmed) {
-	const folders = foldersNow();
-	if (typeof checked.known === "string") return draftOf(folders, checked.known);
-	const where = whereOf(checked.path, folders?.home);
-	return { choice: confirmed ? { path: checked.path, confirmed: true } : { path: checked.path }, label: checked.label, where, works: `Travaillera dans ${where}` };
+	const where = whereOf(checked.path, foldersNow()?.home);
+	const choice = typeof checked.known === "string" ? { folder: checked.known } : confirmed ? { path: checked.path, confirmed: true } : { path: checked.path };
+	return { choice, label: checked.label, where, works: `Travaillera dans ${where}` };
+}
+
+/**
+ * A draft's first send the server asked about (the home folder, as the starting folder): the
+ * popover opens on its question, and « Oui, commencer ici » makes the draft's folder the confirmed
+ * one; the message is then sent again.
+ */
+export function askConfirmation(chosen, question) {
+	if (draft === null || draft.choice.path !== chosen.choice.path) return;
+	open = true; typed = ""; said = ""; asking++;
+	confirming = { path: chosen.choice.path, label: chosen.label, known: null, confirm: `${question} Confirmez, puis envoyez de nouveau.` };
+	drawControl();
 }
 
 /** Entrée in the field: a typed path checked by the server, else the first folder the filter keeps. */
