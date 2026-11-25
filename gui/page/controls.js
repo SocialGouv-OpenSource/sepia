@@ -17,6 +17,11 @@ export function button(label, run) { const node = make("button", { type: "button
 
 export function enabled(value) { for (const id of OF_A_THREAD) set($(id), "disabled", !value); }
 
+/** The controls of a new session's draft: its text and its sending, nothing that acts on a thread not made yet. */
+export function enabledDraft() { for (const id of OF_A_THREAD) set($(id), "disabled", !OF_A_DRAFT.includes(id)); }
+/** The controls a draft takes input from. */
+const OF_A_DRAFT = ["message", "send"];
+
 /** Copies a text drawn on the page, as it is drawn: refused when the page spells out any of it but a tab and a line feed. */
 export async function copy(text) {
 	if (!copiedAsDrawn(text)) throw new Error(NOT_COPIED);

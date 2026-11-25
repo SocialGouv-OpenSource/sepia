@@ -116,7 +116,7 @@ export type ImageFile = { name: string; type: string; size: number; width: numbe
 export type Encode = (width: number, height: number, type: string, quality: number | undefined) => number;
 /** What a canvas was asked to encode, in order: its dimensions, the type and the quality. */
 export type Encoded = { width: number; height: number; type: string; quality: number | undefined };
-type Records = { made: string[]; sets: AttributeSet[]; focused: string[]; encode: Encode; encoded: Encoded[] };
+type Records = { made: string[]; sets: AttributeSet[]; focused: string[]; focusedElements: ElementDouble[]; encode: Encode; encoded: Encoded[] };
 /** The bytes each type of image starts with. */
 const MAGIC: Record<string, number[]> = { "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], "image/jpeg": [0xff, 0xd8, 0xff] };
 /** A PNG of one byte a pixel, a JPEG of a quarter of a byte a pixel at full quality. */
@@ -138,6 +138,8 @@ export class ElementDouble {
 	scrollIntoView(): void {}
 	onclick?: () => void;
 	oninput?: () => void;
+	onfocus?: () => void;
+	onblur?: () => void;
 	onsubmit?: (event: { preventDefault(): void }) => void;
 	onkeydown?: (event: unknown) => void;
 	onpaste?: (event: unknown) => void;
@@ -166,7 +168,13 @@ export class ElementDouble {
 	}
 	getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
 	hasAttribute(name: string): boolean { return this.attributes.has(name); }
-	focus(): void { this.records.focused.push(this.localName); }
+	/** The focus given, as a browser gives it: the element before loses it, this one has it. */
+	focus(): void {
+		const before = this.records.focusedElements.at(-1);
+		this.records.focused.push(this.localName);
+		this.records.focusedElements.push(this);
+		if (before !== this) { before?.onblur?.(); this.onfocus?.(); }
+	}
 	/** A canvas's drawing: what it was drawn, which the test does not look into. */
 	getContext(kind: string): { fillStyle: string; fillRect(): void; drawImage(): void } {
 		if (this.localName !== "canvas" || kind !== "2d") throw new Error(`no ${kind} context on a ${this.localName}`);
@@ -280,7 +288,7 @@ export const attentionOf = (threads: unknown[] = []): string => `${JSON.stringif
  */
 export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }, jar: Jar = cookieJar()) {
 	const instance = String(++pages);
-	const records: Records = { made: [], sets: [], focused: [], encode, encoded: [] };
+	const records: Records = { made: [], sets: [], focused: [], focusedElements: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
 	const seen: Seen[] = [];
 	const listeners = new Map<string, (event?: unknown) => void>();
@@ -319,6 +327,7 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	const threads = await import(moduleOf("threads.js", instance)) as { event(record: unknown): void };
 	const dom = await import(moduleOf("dom.js", instance)) as { TAGS: Record<string, readonly string[]>; THEMES: readonly string[]; make(tag: string, attributes?: Record<string, unknown>, text?: unknown): ElementDouble; set(element: ElementDouble, name: string, value: unknown): ElementDouble; link(raw: unknown): { anchor: ElementDouble; whole: ElementDouble } | undefined; applyTheme(theme: unknown): void; keepTheme(theme: unknown): boolean };
 	const review = await import(moduleOf("review.js", instance)) as { drawnHeld(): number; changeCount(): number };
+	const panel = await import(moduleOf("panel.js", instance)) as { threadIds(): string[]; rowOfThread(id: string): ElementDouble | undefined };
 	return {
 		seen, ...records, dom, jar, drawnHeld: () => review.drawnHeld(),
 		/** The page's root, the `<html>` element. */
@@ -334,6 +343,14 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 		/** The permission to notify, as the browser gives it now; none in a browser without notifications. */
 		permission: () => browser?.permission,
 		element: (id: string) => byId.get(id)!,
+		/** The panel's rows of the live threads, in the order the attention stream said them first. */
+		threadRows: (): ElementDouble[] => panel.threadIds().flatMap((id) => { const row = panel.rowOfThread(id); return row === undefined ? [] : [row]; }),
+		/** The panel's row of the thread the attention stream said `index`-th: a click on it selects the thread. */
+		threadRow: (index: number): ElementDouble => {
+			const row = panel.rowOfThread(panel.threadIds()[index]);
+			if (row === undefined) throw new Error(`the panel draws no row for thread ${index} (${panel.threadIds().join(", ")})`);
+			return row;
+		},
 		/** A module of this page's graph, the very one its other modules use. */
 		module: (name: string): Promise<unknown> => import(moduleOf(name, instance)),
 		snapshot(dialogs: unknown[] = [], events: unknown[] = [], state: unknown = NO_STATE) { threads.event({ type: "snapshot", dialogs, events, state, permissionCommand: "permissions", exited: false }); },

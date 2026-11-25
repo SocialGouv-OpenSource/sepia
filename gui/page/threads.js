@@ -1,14 +1,16 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record.
 import { api } from "/api.js";
-import { markOf, noticeOf, notify } from "/attention.js";
+import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
-import { button, enabled, error } from "/controls.js";
+import { enabled, enabledDraft, error } from "/controls.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
-import { composeFor, forget, putDraft, runningIs } from "/composer.js";
+import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
 import { changeCame, dialogs, forgetQuestion } from "/dialogs.js";
-import { $, icon, make, onScreen, set } from "/dom.js";
+import { $, make, onScreen, set } from "/dom.js";
+import { draftIs } from "/folders.js";
+import { attentionIs, currentIs, labelOf, whereIs } from "/panel.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { changeIs, changesFromRecent, isChange } from "/review.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
@@ -24,6 +26,8 @@ setInterval(() => { tick(); retell(); }, RETOLD)?.unref?.();
 const SLICE = 50;
 
 let selected;
+/** The name the selected thread was selected by: the bar says it until its snapshot gives a title. */
+let selectedName = "";
 let controller;
 let permissionCommand = "permissions";
 const editorRequests = new Set();
@@ -42,37 +46,19 @@ async function records(response, signal, each) {
 	}
 }
 
-/** The sign of each mark of a thread: a question, a run, a run that ended unseen, a process that ended. */
-const MARK_SIGNS = Object.freeze({ input: "question", working: "half", done: "dot", exited: "stopped" });
-
-/** Draws the thread list: each thread by its sign, its name, and in words what it asks of the user. */
-function drawList() {
-	$("threads").replaceChildren(...[...threads.values()].map((thread) => {
-		const mark = markOf(thread);
-		const node = set(button("", () => select(thread.id, thread.name)), "aria-current", String(thread.id === selected));
-		set(node, "class", "trow");
-		const sign = make("span", { class: `mk ${mark?.kind ?? "none"}` });
-		if (mark !== undefined) sign.append(icon(MARK_SIGNS[mark.kind]));
-		node.append(sign, make("span", { class: "tname" }, thread.name));
-		if (mark !== undefined) node.append(make("span", { class: "visually-hidden" }, " · "), make("span", { class: `mark ${mark.kind}` }, mark.text));
-		return node;
-	}));
-	putText($("thread-count"), threads.size === 0 ? "" : String(threads.size));
-	const hot = [...threads.values()].filter((thread) => thread.input === true && thread.id !== selected).length;
-	putText($("sheet-mark"), hot > 0 ? `${hot} ?` : "");
-}
-
 /** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen. */
 function noticed(before, thread) {
 	const notice = noticeOf(before, thread);
-	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice);
+	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));
 }
 
 /**
- * What the page does with a record of the attention stream: every thread of a snapshot, a thread
- * made or changed, a thread ended; the list drawn anew, and a notification for what changed.
+ * What the page does with a record of the attention stream: the panel follows every record (the
+ * threads, the folders), and a notification says what changed of a thread: a snapshot's threads,
+ * a thread made or changed, a thread ended.
  */
 function attended(record) {
+	attentionIs(record);
 	if (record.type === "snapshot") {
 		const before = threads;
 		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
@@ -82,8 +68,6 @@ function attended(record) {
 		threads.set(record.thread.id, record.thread);
 		noticed(before, record.thread);
 	} else if (record.type === "gone") threads.delete(record.id);
-	else return;
-	drawList();
 }
 
 /**
@@ -136,6 +120,7 @@ async function drawSnapshot(record) {
 	try {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
+		if (record.folder !== null && typeof record.folder === "object") { crumb(record.folder.label, typeof record.title === "string" && record.title !== "" ? record.title : selectedName); worksIn(record.folder); }
 		// The change published beside the question, before the question it is drawn in.
 		changeIs(record.state.change);
 		showQuestion(record.dialogs);
@@ -202,7 +187,7 @@ export async function select(id, name) {
 	clearPreview(); drawQueue(queueOf(undefined));
 	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
-	putText($("heading"), name); enabled(false); drawList();
+	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
 	void (async () => {
 		while (!signal.aborted) {
 			try {
@@ -218,29 +203,54 @@ export async function select(id, name) {
 	})();
 }
 
-/**
- * Where a new thread works until the panel of folders chooses: the server's starting folder while
- * it is no group yet, else the folder used last, else « Sans dossier ».
- */
-async function whereNew() {
-	const folders = await (await api("folders")).json();
-	if (typeof folders?.start?.path === "string") return { path: folders.start.path };
-	const used = (Array.isArray(folders?.folders) ? folders.folders : []).filter((folder) => typeof folder?.id === "string" && folder.exists !== false);
-	used.sort((a, b) => (b.lastUsed ?? -1) - (a.lastUsed ?? -1));
-	return used.length > 0 ? { folder: used[0].id } : { private: true };
+/** The thread on screen, or the draft. */
+export function selectedThread() { return selected; }
+
+/** The bar's title: the folder's label, then the session's title. */
+function crumb(label, title) {
+	$("heading").replaceChildren(make("span", { class: "crumb" }, label), make("span", { class: "crumbsep" }, " › "), make("span", { class: "ctitle" }, title));
 }
 
-export async function newThread() {
-	set($("new"), "disabled", true);
-	try { const thread = await (await api("new", await whereNew())).json(); await select(thread.id, thread.name); } finally { set($("new"), "disabled", false); }
+/** The line under the title: where the session works, its path left to right in a run of its own. */
+function worksIn(folder) {
+	const where = folder.private === true ? "un dossier privé" : whereIs(folder.path) ?? "";
+	$("where").replaceChildren(make("span", {}, "Travaille dans "), make("span", { class: "path literal" }, where));
+}
+
+/** What the bar says of a draft: its folder and « Nouvelle session », and where it will work. */
+export function draftShown(draft) {
+	crumb(draft.label, "Nouvelle session");
+	if (draft.where === null || draft.where === undefined) putText($("where"), draft.works);
+	else $("where").replaceChildren(make("span", {}, "Travaillera dans "), make("span", { class: "path literal" }, draft.where));
+}
+
+/**
+ * A new session's draft, in a folder: no thread is made on the server before its first send
+ * (`startThread`). The thread before stops being followed, the composer writes the draft, and its
+ * folder control is shown.
+ */
+export function openDraft(draft, firstRun = false) {
+	controller?.abort(); controller = undefined;
+	stopDrawing();
+	clearPreview(); drawQueue(queueOf(undefined));
+	selected = DRAFT; forgetQuestion(); composeFor(DRAFT); settingsFor(undefined); set($("question"), "hidden", true);
+	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); clearTranscript();
+	enabledDraft(); set($("end"), "disabled", true);
+	putText($("connection"), "Nouvelle session : rien n’est créé avant le premier envoi.");
+	draftIs(draft, firstRun); draftShown(draft); currentIs(DRAFT);
+	$("message").focus();
+}
+
+/** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
+export async function startThread(choice) {
+	return (await api("new", choice)).json();
 }
 
 export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
 	forget(id);
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), "Fil terminé."); }
-	drawList();
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), "Fil terminé."); currentIs(undefined); }
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

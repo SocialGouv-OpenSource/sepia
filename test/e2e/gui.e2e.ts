@@ -427,8 +427,8 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 					const answer = await f.api(url.slice("/api/".length), body);
 					return { status: answer.status, body: await answer.json() };
 				});
-				await until(() => live.element("threads").children.length === 1, "the thread is listed");
-				live.element("threads").children[0].onclick!();
+				await until(() => live.threadRows().length === 1, "the thread is in the panel");
+				live.threadRow(0).onclick!();
 				await until(() => live.element("heading").textContent === "Fil 1", "the thread is selected");
 				let fed = 0;
 				const feed = globalThis.setInterval(() => { while (fed < stream.records.length) live.event(stream.records[fed++]); }, 10);

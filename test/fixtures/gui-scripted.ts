@@ -98,18 +98,41 @@ const state = {
 	session: { state: { model: { provider: "opencode-go", id: "glm-5.3" }, thinkingLevel: "high", sessionName: "Cartes par type d'outil (D2)" }, stats: { tokens: { input: 60000, output: 2441, total: 62441 }, cost: 0.42, contextUsage: { tokens: 62441, contextWindow: 200000, percent: 31.2 } } },
 	exit: null,
 };
+/** Three folders and « Sans dossier », a folder a program proposes and an old folder found, as the server keeps them. */
+const ids = { sepia: "f_AAAAAAAAAAAAAAAAAAAAAA", iterion: "f_BBBBBBBBBBBBBBBBBBBBBB", notes: "f_CCCCCCCCCCCCCCCCCCCCCC" };
+export const folders = {
+	folders: [
+		{ id: ids.sepia, path: "/home/jo/lab/ai/pi-claw", name: "sepia", label: "sepia", pinned: true, order: 0, folded: false, exists: true, lastActivity: now - 2 * min, lastUsed: now - 2 * min, private: false },
+		{ id: ids.iterion, path: "/home/jo/lab/ai/iterion", name: null, label: "iterion", pinned: false, order: null, folded: true, exists: true, lastActivity: now - 9 * min, lastUsed: now - 60 * min, private: false },
+		{ id: ids.notes, path: "/home/jo/notes", name: "Notes", label: "Notes", pinned: false, order: null, folded: false, exists: true, lastActivity: now - 3 * 24 * 60 * min, lastUsed: null, private: false },
+	],
+	private: { id: "private", label: "Sans dossier", pinned: false, order: null, folded: false, lastActivity: now - min, lastUsed: now - min, private: true },
+	home: "/home/jo",
+	start: null,
+	proposals: [{ id: "p_DDDDDDDDDDDDDDDDDDDDDD", path: "/home/jo/lab/ai/docs", label: "docs" }],
+	migration: { folders: [{ id: "m_EEEEEEEEEEEEEEEEEEEEEE", path: "/home/jo/lab/old", label: "old", sessions: 4 }], more: 0 },
+	notice: null,
+};
+const thread = (id: string, name: string, folder: string, title: string, minutes: number, fields: Record<string, unknown>) => ({ id, name, folder, session: `${id}-session`, title, lastActivity: now - minutes * min, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
 const threads = [
-	{ id: "t1", name: "Fil 1", input: true, working: true, done: false, exited: false, code: null, signal: null },
-	{ id: "t2", name: "Fil 2", input: false, working: true, done: false, exited: false, code: null, signal: null },
-	{ id: "t3", name: "Fil 3", input: false, working: false, done: true, exited: false, code: null, signal: null },
-	{ id: "t4", name: "Fil 4", input: false, working: false, done: false, exited: true, code: 143, signal: null },
+	thread("t1", "Fil 1", ids.sepia, "Cartes par type d’outil", 2, { input: true, working: true }),
+	thread("t2", "Fil 2", "private", "Question rapide sur jq", 1, { input: true }),
+	thread("t3", "Fil 3", ids.iterion, "Migration des clés LiteLLM", 9, { exited: true, code: 143 }),
+	thread("t4", "Fil 4", ids.sepia, "Contraste des jetons du thème", 6, { done: true, endedAt: now - 6 * min }),
+	thread("t5", "Fil 5", ids.sepia, "Relecture de la vague L9", 14, { working: true }),
+	thread("t6", "Fil 6", ids.iterion, "Revue du moteur de workflows", 60, { working: true }),
 ];
-const sessions = { groups: [{ folder: "f_AAAAAAAAAAAAAAAAAAAAAA", sessions: [
-	{ handle: "a".repeat(43), title: "Palette et choix du thème (D1)", named: true, modified: now - 3 * 60 * min, created: null },
-	{ handle: "b".repeat(43), title: "Attention entre les fils (L6)", named: true, modified: now - 5 * 60 * min, created: null },
-	{ handle: "c".repeat(43), title: "État sous le compositeur (L3)", named: true, modified: now - 26 * 60 * min, created: null },
-	{ handle: "d".repeat(43), title: "Lecture du transcript (L1)", named: true, modified: now - 4 * 24 * 60 * min, created: null },
-].map((session) => ({ ...session, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", pinned: false })), more: 0, unread: 0, ignored: 0, unlooked: 0, unsure: 0 }], skipped: [], searched: null };
+const saved = (handle: string, title: string, minutes: number, folder: string, pinned = false) => ({ handle: handle.repeat(43), title, named: true, modified: now - minutes * min, created: null, folder, pinned });
+const group = (folder: string, sessions: unknown[], more = 0) => ({ folder, sessions, more, unread: more, ignored: 0, unlooked: 0, unsure: 0 });
+const sessions = { groups: [
+	group(ids.sepia, [saved("a", "Paquet Debian et lanceur", 26 * 60, ids.sepia), saved("b", "Passation du renommage", 4 * 24 * 60, ids.sepia)], 12),
+	group(ids.iterion, [saved("c", "Revue du moteur de workflows", 60, ids.iterion, true)]),
+	group(ids.notes, [saved("d", "Idées pour la démo de sepia", 5 * 24 * 60, ids.notes)]),
+	group("private", [saved("e", "Une question sur jq", 24 * 60, "private")]),
+], skipped: [], searched: null };
+/** What a search for « carte » finds: the titles that hold it, grouped by folder. */
+const found = { groups: [group(ids.sepia, [saved("a", "Cartes du paquet Debian", 26 * 60, ids.sepia)]), group(ids.notes, [saved("d", "Idées de cartes pour la démo", 5 * 24 * 60, ids.notes)])], skipped: [], searched: { query: "carte", titles: 2000, notSearched: 340, folderNames: true } };
+const ofTheThread = { folder: { id: ids.sepia, label: "sepia", path: "/home/jo/lab/ai/pi-claw", private: false }, session: "t1-session", title: "Cartes par type d’outil" };
 
 /** A server of the page and its scripted thread, or of a new thread with nothing in it. */
 export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
@@ -128,13 +151,20 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			response.writeHead(200, { "Content-Type": open ? "application/x-ndjson" : "application/json" });
 			if (open) response.write(`${JSON.stringify(body)}\n`); else response.end(JSON.stringify(body));
 		};
-		if (route === "/api/key") send({ key: "k" });
-		else if (route === "/api/attention") send({ type: "snapshot", threads: empty ? [{ ...threads[0], input: false, working: false }] : threads }, true);
-		else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : sessions);
-		else if (route === "/api/events") send(empty
-			? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false }
-			: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false }, true);
-		else send({});
+		const none = { ...folders, folders: [], proposals: [], migration: null, private: { ...folders.private, lastActivity: null, lastUsed: null } };
+		let asked: Record<string, unknown> = {};
+		request.on("data", (chunk: Buffer) => { try { asked = JSON.parse(chunk.toString("utf8")) as Record<string, unknown>; } catch { /* Not JSON: nothing asked. */ } });
+		request.on("end", () => {
+			if (route === "/api/key") send({ key: "k" });
+			else if (route === "/api/attention") send({ type: "snapshot", threads: empty ? [] : threads, folders: empty ? none : folders }, true);
+			else if (route === "/api/folders") send(empty ? none : folders);
+			else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : typeof asked.query === "string" && asked.query !== "" ? found : sessions);
+			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false });
+			else if (route === "/api/events") send(empty
+				? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false, ...ofTheThread }
+				: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false, ...ofTheThread }, true);
+			else send({});
+		});
 	});
 	return new Promise((resolve) => server.listen(0, "127.0.0.1", () => {
 		const address = server.address() as { port: number };

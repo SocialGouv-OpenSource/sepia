@@ -1,17 +1,24 @@
-// What each thread asks of the user, as the server's attention stream says it: the mark a thread
-// carries in the list, and a notification of the browser when a thread the page does not show
-// asks a question or ends a run. A notification says a fixed text and the thread's name as the
-// server makes it (`Fil N`), never what a model, a tool or an extension wrote. The browser is
-// asked for the permission to notify on a click of the user's alone, never as the page opens.
+// What each thread asks of the user, as the server's attention stream says it: the mark a live
+// session carries in the panel, and a notification of the browser when a thread the page does
+// not show asks a question or ends a run. The state of a thread is said once, in triage.js; a mark
+// is that state's sign and words. A notification says a fixed text, the thread's name as the
+// server makes it (`Fil N`) and its folder's label where that label shows as itself, never what a
+// model, a tool or an extension wrote. The browser is asked for the permission to notify on a
+// click of the user's alone, never as the page opens.
 import { $, icon, make, set } from "/dom.js";
+import { showsAsItself } from "/text.js";
+import { stateOf, wordsOf } from "/triage.js";
 
-/** The marks of a thread in the list, the first that holds: what the thread asks of the user, in words. */
-const MARKS = [
-	["exited", "arrêté"],
-	["input", "question en attente"],
-	["working", "en cours"],
-	["done", "fini, non vu"],
-];
+/** The class and the sign of each state of a live thread: a static shape beside its words, never colour alone. */
+const MARKS = Object.freeze({
+	stopped: Object.freeze({ kind: "exited", sign: "stopped" }),
+	question: Object.freeze({ kind: "input", sign: "question" }),
+	running: Object.freeze({ kind: "working", sign: "half" }),
+	done: Object.freeze({ kind: "done", sign: "dot" }),
+	open: Object.freeze({ kind: "open", sign: "ring" }),
+});
+/** The longest folder label a notification names. */
+export const NOTIFIED_LABEL = 80;
 /** What a notification says of a thread, by what it did. */
 const NOTICES = Object.freeze({
 	input: "Une question attend votre réponse.",
@@ -28,18 +35,10 @@ const PERMISSION = Object.freeze({
 });
 const UNAVAILABLE = "Notifications indisponibles dans ce navigateur";
 
-/** The mark of a thread in the list: its kind and its words, with how its process ended; none for a thread that asks nothing. */
+/** The mark of a live thread: the class of its state, its sign and its words, with how its process ended (triage.js). */
 export function markOf(entry) {
-	const found = MARKS.find(([kind]) => entry?.[kind] === true);
-	if (found === undefined) return undefined;
-	const [kind, words] = found;
-	return { kind, text: kind === "exited" ? `${words}${exitOf(entry)}` : words };
-}
-
-/** How a thread's process ended, beside its mark: its status, or the name of its signal; nothing else the server sends in their place. */
-function exitOf(entry) {
-	if (Number.isInteger(entry.code)) return ` (code ${entry.code})`;
-	return typeof entry.signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(entry.signal) ? ` (signal ${entry.signal})` : "";
+	const { kind, sign } = MARKS[stateOf(entry)];
+	return { kind, sign, text: wordsOf(entry) };
 }
 
 /**
@@ -53,12 +52,17 @@ export function noticeOf(before, entry) {
 	return undefined;
 }
 
-/** A notification of the browser, once the user let the page notify: the thread's name and a fixed text. */
-export function notify(entry, notice) {
+/** A folder's label as a notification says it: as it is where it shows as itself and is short, « un dossier » otherwise. */
+export function labelNotified(label) {
+	return typeof label === "string" && label !== "" && label.length <= NOTIFIED_LABEL && showsAsItself(label) ? label : "un dossier";
+}
+
+/** A notification of the browser, once the user let the page notify: the thread's name, its folder's label and a fixed text. */
+export function notify(entry, notice, label) {
 	if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
 	const name = SERVER_NAME.test(String(entry.name)) ? entry.name : "un fil";
 	// The tag puts it in the place of the thread's notification before, whichever page made it.
-	new Notification(`sepia · ${name}`, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
+	new Notification(`sepia · ${name} · ${labelNotified(label)}`, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
 }
 
 /** Says on its button whether the page may notify; the button asks the browser while it has not answered. */

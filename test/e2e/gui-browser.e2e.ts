@@ -215,7 +215,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			const seen = await browser.evaluate<{ outside: string[]; links: string[][]; title: string; tags: string[] }>(`(async () => {
 				const { TAGS } = await import("/dom.js");
 				const outside = []; const tags = new Set();
-				for (const id of ["threads", "messages", "active", "status", "question", "todo", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+				for (const id of ["groups", "messages", "active", "status", "question", "todo", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 					tags.add(element.localName);
 					if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 					for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
@@ -384,8 +384,9 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
 			await browser.evaluate(`document.getElementById("new").click()`);
 			await browser.until(`!document.getElementById("message").disabled`);
-			await browser.until(`document.getElementById("model").textContent === "Modèle : fake/main" && document.getElementById("permissions").textContent === "Mode : demander"`);
+			// A draft has no thread yet: the first send makes it, and the row under the composer then says its model and its mode.
 			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`document.getElementById("model").textContent === "Modèle : fake/main" && document.getElementById("permissions").textContent === "Mode : demander"`);
 			// The question about the write comes once the list is set: the atelier keeps the list while it waits, though the extension puts it away.
 			await browser.until(`!document.getElementById("question").hidden`);
 			await browser.until(`!document.getElementById("todo").hidden && document.getElementById("todo").textContent.includes("étape 39")`);
@@ -415,7 +416,10 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
 		/** A request of the API, as another page of the server would make it. */
 		const api = async (route: string, data: unknown) => (await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) })).json() as Promise<Record<string, unknown>>;
-		const listed = `[...document.querySelectorAll("#threads button")].map((button) => button.textContent)`;
+		/** The row of the panel that draws a thread, as the page reads it: its title, then its state in words. */
+		const rowOf = (id: string) => `(async () => { const row = (await import("/panel.js")).rowOfThread(${JSON.stringify(id)}); return row ? [row.querySelector(".sname").textContent, row.querySelector(".word")?.textContent ?? "", row.getAttribute("aria-current")] : null; })()`;
+		/** Whether a thread's row holds, `row` being [title, state, aria-current], and `also` too. */
+		const rowIs = (id: string, holds: string, also = "true") => `(async () => { const row = await ${rowOf(id)}; return row !== null && (${holds}) && (${also}); })()`;
 		type Made = { title: string; options: { body: string; tag: string } };
 		try {
 			// The page's notifications are a stub of its own, in place before any script of the page: none reaches the system.
@@ -431,31 +435,32 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.evaluate(`document.getElementById("notify").click(); true`);
 			await browser.until(`document.getElementById("notify").textContent === "Notifications activées" && document.getElementById("notify").disabled`);
 			assert.equal(await browser.evaluate(`window.sepiaNotifications.asked()`), 1);
-			// Two threads; the second, made last, is the one the page shows.
-			for (const count of [1, 2]) {
-				await browser.evaluate(`document.getElementById("new").click(); true`);
-				await browser.until(`${listed}.length === ${count} && document.querySelectorAll("#threads button")[${count - 1}].getAttribute("aria-current") === "true" && !document.getElementById("message").disabled`);
-			}
-			const [first] = ((await api("threads", {})).threads as { id: string }[]).map((thread) => thread.id);
+			// Two threads made by another page; the second is the one this page shows.
+			const first = String((await api("new", { path: sandbox.project })).id);
+			const second = String((await api("new", { path: sandbox.project })).id);
+			await browser.until(rowIs(second, "true"));
+			await browser.evaluate(`(async () => { (await import("/panel.js")).rowOfThread(${JSON.stringify(second)}).click(); })()`);
+			await browser.until(rowIs(second, `row[2] === "true"`, `!document.getElementById("message").disabled`));
 			// The first thread, which the page does not show, asks; another page's prompt started it.
 			await api("command", { thread: first, command: { type: "prompt", message: "go" } });
-			await browser.until(`${listed}[0] === "Fil 1 · question en attente" && window.sepiaNotifications.made.length === 1`);
+			await browser.until(rowIs(first, `row[1] === "question en attente"`, "window.sepiaNotifications.made.length === 1"));
+			// « À traiter » holds it, naming its folder.
+			assert.match(await browser.evaluate<string>(`document.querySelector("#triage .srow").textContent`), /question en attente.*project/);
 			// Interrupted, its run ends while the page does not show it.
 			await api("command", { thread: first, command: { type: "abort" } });
-			await browser.until(`${listed}[0] === "Fil 1 · fini, non vu" && window.sepiaNotifications.made.length === 2`);
+			await browser.until(rowIs(first, `row[1] === "fini, non vu"`, "window.sepiaNotifications.made.length === 2"));
 			// The thread on screen asks, and ends its run: the page shows it, and says nothing more.
 			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
-			await browser.until(`!document.getElementById("question").hidden && ${listed}[1] === "Fil 2 · question en attente"`);
+			await browser.until(rowIs(second, `row[1] === "question en attente"`, `!document.getElementById("question").hidden`));
 			await browser.evaluate(`[...document.querySelectorAll("#question button")].find((button) => button.textContent === "Refuser").click(); true`);
-			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini")) && ${listed}[1] === "Fil 2"`);
+			await browser.until(rowIs(second, `row[1] === "ouvert"`, `[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini"))`));
 			assert.deepEqual(await browser.evaluate<Made[]>(`window.sepiaNotifications.made`), [
-				{ title: "sepia · Fil 1", options: { body: "Une question attend votre réponse.", tag: `sepia-${first}` } },
-				{ title: "sepia · Fil 1", options: { body: "L’exécution est terminée.", tag: `sepia-${first}` } },
+				{ title: "sepia · Fil 1 · project", options: { body: "Une question attend votre réponse.", tag: `sepia-${first}` } },
+				{ title: "sepia · Fil 1 · project", options: { body: "L’exécution est terminée.", tag: `sepia-${first}` } },
 			]);
-			// The marks are words, beside the name, and selecting the thread clears the one of its run.
-			assert.equal(await browser.evaluate(`document.querySelector("#threads button .mark.done")?.textContent`), "fini, non vu");
-			await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
-			await browser.until(`${listed}[0] === "Fil 1" && document.querySelectorAll("#threads button")[0].getAttribute("aria-current") === "true"`);
+			// Selecting the thread clears the mark of its run.
+			await browser.evaluate(`(async () => { (await import("/panel.js")).rowOfThread(${JSON.stringify(first)}).click(); })()`);
+			await browser.until(rowIs(first, `row[1] === "ouvert" && row[2] === "true"`));
 			assert.equal(await browser.evaluate(`window.sepiaNotifications.made.length`), 2);
 		} finally { await browser.close(); await gui.close(); }
 		assert.equal(existsSync(path.join(sandbox.project, "made.txt")), false);
@@ -561,11 +566,11 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			// question: the list holds a thread shown and one that is not, each with its mark.
 			for (const count of [1, 2]) {
 				await browser.evaluate(`document.getElementById("new").click(); true`);
-				await browser.until(`document.querySelectorAll("#threads button").length === ${count} && document.querySelectorAll("#threads button")[${count - 1}].getAttribute("aria-current") === "true" && !document.getElementById("message").disabled`);
+				await browser.until(`document.getElementById("folder-control").hidden === false && !document.getElementById("message").disabled`);
 				await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
-				await browser.until(`!document.getElementById("question").hidden && document.querySelectorAll("#messages .card").length === 2 && document.querySelector("#threads button[aria-current='true'] .mark.input") !== null`);
+				await browser.until(`!document.getElementById("question").hidden && document.querySelectorAll("#messages .card").length === 2 && document.querySelectorAll("#groups .srow.live").length === ${count} && document.querySelector("#groups .srow[aria-current='true'] .word.input") !== null`);
 			}
-			await browser.until(`[...document.querySelectorAll("#threads button")].every((button) => button.querySelector(".mark.input") !== null)`);
+			await browser.until(`[...document.querySelectorAll("#groups .srow.live")].every((row) => row.querySelector(".word.input") !== null)`);
 			await browser.evaluate(`document.getElementById("details").click(); true`);
 			for (const [theme, system] of [["light", "dark"], ["dark", "light"]] as const) {
 				await browser.systemScheme(system);
@@ -688,6 +693,141 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 	});
 });
 
+/** A key dispatched to an element of the page as a browser does it: the window hears it first, in the capture phase. */
+const keyOn = (target: string, init: Record<string, unknown>) => `(() => { const target = ${target}; target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...${JSON.stringify(init)} })); return true; })()`;
+/** A text typed in the folder's popover, then Entrée. */
+const typedPath = (value: string) => `(() => { const field = document.querySelector("#folder-popover input"); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event("input")); field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()`;
+/** The group of the panel a label names, as an expression of the page. */
+const groupNamed = (label: string) => `[...document.querySelectorAll("#groups .fgroup")].find((group) => group.querySelector(".gname")?.textContent === ${JSON.stringify(label)})`;
+
+describe("the panel of sessions across folders in a real browser", { timeout: 300_000 }, () => {
+	it("opens a draft with Alt+N, checks a typed path (refused, then taken), asks before the home folder, starts the session at its first send in its folder's group, and adds a folder a program proposes on a click alone", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
+		const other = path.join(path.dirname(sandbox.project), "autre");
+		const proposed = path.join(path.dirname(sandbox.project), "propose");
+		mkdirSync(other); mkdirSync(proposed);
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		const api = async (route: string, data: unknown) => (await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) })).json() as Promise<Record<string, unknown>>;
+		try {
+			await browser.viewport(1440, 900);
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			// Alt+N: a draft in the folder the server started in, which is no group yet; nothing is made.
+			await browser.evaluate(keyOn("document.body", { key: "n", code: "KeyN", altKey: true }));
+			await browser.until(`!document.getElementById("folder-control").hidden && document.getElementById("folder-chosen").textContent === "project" && document.getElementById("where").textContent === "Travaillera dans ~/project"`);
+			assert.equal(await browser.evaluate(`document.querySelector("#groups .fgroup.pending .srow[aria-current='true'] .sname").textContent`), "Nouvelle session — brouillon, pas encore envoyée");
+			assert.deepEqual(((await api("threads", {})).threads as unknown[]).length, 0);
+			// Ctrl+O opens the popover; a path that is not there is refused as the server says it, then one that is is taken.
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "o", code: "KeyO", ctrlKey: true }));
+			await browser.until(`!document.getElementById("folder-popover").hidden && document.activeElement === document.querySelector("#folder-popover input")`);
+			await browser.evaluate(typedPath(path.join(other, "nulle")));
+			await browser.until(`document.querySelector("#folder-popover .fp-error")?.textContent === "Ce chemin n’existe pas."`);
+			await browser.evaluate(typedPath(other));
+			await browser.until(`document.getElementById("folder-chosen").textContent === "autre" && document.getElementById("folder-popover").hidden`);
+			await browser.evaluate(`document.getElementById("message").value = "go"; document.getElementById("composer").requestSubmit(); true`);
+			// The first send starts the thread in that folder: its row is live, current, in the folder's group.
+			await browser.until(`[...document.querySelectorAll("#messages article")].some((article) => article.textContent.includes("fini")) && ${groupNamed("autre")}?.querySelector(".srow.live[aria-current='true']") !== null && ${groupNamed("autre")} !== undefined`);
+			assert.equal(await browser.evaluate(`document.getElementById("folder-control").hidden`), true);
+			assert.match(await browser.evaluate<string>(`document.getElementById("heading").textContent`), /^autre › /);
+			assert.ok(((await api("folders", {})).folders as { path: string }[]).some((folder) => folder.path === other));
+			// The home folder is asked about before it is used: « Non » keeps the draft where it was.
+			await browser.evaluate(keyOn("document.body", { key: "n", code: "KeyN", altKey: true }));
+			await browser.until(`!document.getElementById("folder-control").hidden`);
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "o", code: "KeyO", ctrlKey: true }));
+			await browser.until(`!document.getElementById("folder-popover").hidden`);
+			await browser.evaluate(typedPath("~"));
+			await browser.until(`document.querySelector("#folder-popover .fp-confirm p")?.textContent.includes(${JSON.stringify(path.dirname(sandbox.project))})`);
+			await browser.evaluate(`[...document.querySelectorAll("#folder-popover button")].find((button) => button.textContent === "Non").click(); true`);
+			await browser.until(`document.querySelector("#folder-popover .fp-confirm") === null && document.getElementById("folder-chosen").textContent === "autre"`);
+			// Échap closes the popover, the composer hears nothing of it.
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Escape" }));
+			await browser.until(`document.getElementById("folder-popover").hidden`);
+			// A folder a program proposes is added on the click alone.
+			await gui.propose(proposed);
+			await browser.until(`!document.getElementById("proposals").hidden && document.getElementById("proposals").textContent.includes("~/propose")`);
+			assert.equal(((await api("folders", {})).folders as { path: string }[]).some((folder) => folder.path === proposed), false);
+			await browser.evaluate(`[...document.querySelectorAll("#proposals button")].find((button) => button.textContent === "Ajouter").click(); true`);
+			await browser.until(`${groupNamed("propose")} !== undefined && document.getElementById("proposals").hidden`);
+		} finally { await browser.close(); await gui.close(); }
+	});
+	it("keeps a folder's name, pin and fold across a reload and agreed with another page, opens « À traiter » with Alt+Maj+↓, the first result with Ctrl+K then Entrée, renames with F2, opens the « … » with Maj+F10, and deletes a session « Sans dossier » once confirmed", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		const api = async (route: string, data: unknown) => (await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) })).json() as Promise<Record<string, unknown>>;
+		const head = (label: string) => `${groupNamed(label)}?.querySelector(".gfold")`;
+		try {
+			await browser.viewport(1440, 900);
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			// Another page starts two sessions: one in the project, one « Sans dossier »; each run ends unseen.
+			const project = String((await api("new", { path: sandbox.project })).id);
+			await api("command", { thread: project, command: { type: "prompt", message: "Revue du lot" } });
+			await browser.until(`document.querySelectorAll("#triage .srow").length === 1`);
+			const own = String((await api("new", { private: true })).id);
+			await api("command", { thread: own, command: { type: "prompt", message: "Question jq" } });
+			await browser.until(`document.querySelectorAll("#triage .srow").length === 2`);
+			// Alt+Maj+↓ opens the first of « À traiter ».
+			await browser.evaluate(keyOn("document.body", { key: "ArrowDown", altKey: true, shiftKey: true }));
+			await browser.until(`document.getElementById("heading").textContent === "project › Revue du lot"`);
+			// The session « Sans dossier » ends: it is saved, and deleted once its confirmation said what goes.
+			await api("end", { thread: own });
+			await browser.until(`${groupNamed("Sans dossier")}?.querySelector(".srow.saved") != null`);
+			await browser.evaluate(`${groupNamed("Sans dossier")}.querySelector(".srowi .rmore").click(); true`);
+			await browser.until(`[...${groupNamed("Sans dossier")}.querySelectorAll(".menu button")].some((button) => button.textContent === "Supprimer…")`);
+			await browser.evaluate(`[...${groupNamed("Sans dossier")}.querySelectorAll(".menu button")].find((button) => button.textContent === "Supprimer…").click(); true`);
+			await browser.until(`/^Supprimer cette session et son dossier privé \\? Les fichiers que l’agent y a écrits \\(\\d+ fichiers?, .+\\) partent avec\\. Cette action ne s’annule pas\\.$/.test(document.querySelector(".confirm p")?.textContent ?? "")`);
+			await browser.evaluate(`[...document.querySelectorAll(".confirm button")].find((button) => button.textContent === "Supprimer").click(); true`);
+			await browser.until(`${groupNamed("Sans dossier")}?.querySelector(".srow.saved") == null && document.querySelector(".confirm") === null`);
+			// F2 on a group's head renames it; the server keeps the name.
+			await browser.evaluate(`${head("project")}.focus(); true`);
+			await browser.evaluate(keyOn(`${head("project")}`, { key: "F2" }));
+			await browser.until(`document.querySelector("#groups .rename input") !== null`);
+			await browser.evaluate(`(() => { const field = document.querySelector("#groups .rename input"); field.value = "Mon projet"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); return true; })()`);
+			await browser.until(`${groupNamed("Mon projet")} !== undefined`);
+			const id = ((await api("folders", {})).folders as { id: string; name: string | null }[]).find((folder) => folder.name === "Mon projet")!.id;
+			// Maj+F10 opens its « … »: pinned, then folded by its chevron.
+			await browser.evaluate(`${head("Mon projet")}.focus(); true`);
+			await browser.evaluate(keyOn(`${head("Mon projet")}`, { key: "F10", shiftKey: true }));
+			await browser.until(`[...document.querySelectorAll("#groups .menu button")].some((button) => button.textContent === "Épingler")`);
+			await browser.evaluate(`[...document.querySelectorAll("#groups .menu button")].find((button) => button.textContent === "Épingler").click(); true`);
+			await browser.until(`${head("Mon projet")}?.textContent.includes("épinglé")`);
+			await browser.evaluate(`${head("Mon projet")}.click(); true`);
+			await browser.until(`${head("Mon projet")}?.getAttribute("aria-expanded") === "false"`);
+			// Another page renames it: this one agrees.
+			await api("folders/change", { id, name: "Projet B" });
+			await browser.until(`${groupNamed("Projet B")} !== undefined`);
+			// A reload keeps the name, the pin and the fold: the page reloaded has no key, and opens at the next address.
+			await browser.reload();
+			await browser.until(`document.getElementById("connection").textContent.startsWith(${JSON.stringify(NO_KEY)})`);
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt") && ${groupNamed("Projet B")} !== undefined`);
+			assert.deepEqual(await browser.evaluate(`[${head("Projet B")}.getAttribute("aria-expanded"), ${head("Projet B")}.textContent.includes("épinglé")]`), ["false", true]);
+			// Ctrl+K, a query, Entrée: the first result opens.
+			await browser.evaluate(keyOn("document.body", { key: "k", code: "KeyK", ctrlKey: true }));
+			await browser.until(`document.activeElement === document.getElementById("search")`);
+			await browser.evaluate(`(() => { const search = document.getElementById("search"); search.value = "Revue"; search.dispatchEvent(new Event("input")); return true; })()`);
+			await browser.until(`!document.getElementById("search-head").hidden && document.querySelector("#groups .hit")?.textContent === "Revue"`);
+			await browser.evaluate(keyOn("document.getElementById('search')", { key: "Enter" }));
+			await browser.until(`document.getElementById("heading").textContent === "Projet B › Revue du lot"`);
+			// Échap in the search gives the list back.
+			await browser.evaluate(keyOn("document.getElementById('search')", { key: "Escape" }));
+			await browser.until(`document.getElementById("search").value === "" && document.getElementById("search-head").hidden`);
+			// Échap with the popover of a draft open closes it, and the composer, which would interrupt, hears nothing.
+			await browser.evaluate(`window.asked = []; const fetched = window.fetch; window.fetch = (url, init) => { window.asked.push(String(url)); return fetched(url, init); }; true`);
+			await browser.evaluate(keyOn("document.body", { key: "n", code: "KeyN", altKey: true }));
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "o", code: "KeyO", ctrlKey: true }));
+			await browser.until(`!document.getElementById("folder-popover").hidden`);
+			await browser.evaluate(keyOn("document.getElementById('message')", { key: "Escape" }));
+			await browser.until(`document.getElementById("folder-popover").hidden`);
+			assert.deepEqual(await browser.evaluate(`window.asked.filter((url) => url.includes("/api/command"))`), []);
+		} finally { await browser.close(); await gui.close(); }
+	});
+});
+
 describe("the design of the GUI in a real browser, on a scripted thread", { timeout: 300_000 }, () => {
 	it("draws every part of the page — the ledger, the turns, the atelier, the bar, the chips, the question, the queue, the dock — at AA in Clair and in Sombre, at 1440, 900 and 420 pixels, with no element outside the page's table and nothing wider than its column", async () => {
 		const site = await serve(false);
@@ -697,15 +837,15 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 				await browser.viewport(width, height);
 				// A page loaded anew at each width: an address that differs in its fragment alone would not load it again.
 				await browser.navigate(site.url.replace("/#", `/?width=${width}#`));
-				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#threads button").length > 0`);
-				await browser.evaluate(`document.querySelectorAll("#threads button")[0].click(); true`);
+				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#triage .srow").length > 0`);
+				await browser.evaluate(`document.querySelectorAll("#triage .srow")[0].click(); true`);
 				await browser.until(`!document.getElementById("message").disabled && document.querySelectorAll("#messages .card").length > 10 && document.querySelectorAll("#commands .cmdrow").length === 2`);
 				// Every fold open: the bodies of the cards, the queue's messages and the files of the changes are drawn too.
 				await browser.evaluate(`document.getElementById("details").click(); for (const details of document.querySelectorAll("#queue details, #changes details")) details.open = true; true`);
 				const shape = await browser.evaluate<{ outside: string[]; wide: string[]; sideways: boolean; parts: Record<string, unknown> }>(`(async () => {
 					const { TAGS } = await import("/dom.js");
 					const outside = [];
-					for (const id of ["threads", "saved", "messages", "status", "question", "queue", "todo", "changes", "agents", "commands", "chips", "rail-chips", "context-panel", "runline", "runline-end", "context", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+					for (const id of ["triage", "pinned", "groups", "rail-triage", "proposals", "migration", "messages", "status", "question", "queue", "todo", "changes", "agents", "commands", "chips", "rail-chips", "context-panel", "runline", "runline-end", "context", "picker"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
 						if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
 						for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
 					}
@@ -756,10 +896,72 @@ describe("the design of the GUI in a real browser, on a scripted thread", { time
 					await browser.until(`document.getElementById("permissions").getClientRects().length === 0`);
 					// The sheet of a narrow window: the threads, the sessions and the atelier, over the thread.
 					await browser.evaluate(`document.getElementById("sheet").click(); true`);
-					await browser.until(`document.getElementById("commands").getClientRects().length > 0 && document.getElementById("saved").getClientRects().length > 0`);
+					await browser.until(`document.getElementById("commands").getClientRects().length > 0 && document.getElementById("groups").getClientRects().length > 0`);
 					const sheet = await browser.evaluate<Measured>(`${MEASURE}(document.body)`);
 					assert.deepEqual(sheet.below, [], "the sheet");
 				}
+			}
+		} finally { await browser.close(); site.close(); }
+	});
+	it("draws the panel — « À traiter », a folded group, the filter line, a search hit, the folder's popover, the proposals, the old folders found, a deletion's confirmation — at AA in Clair and in Sombre, at 1440, at 900 as a rail and as a sheet, and at 420 open, nothing wider than its column", async () => {
+		const site = await serve(false);
+		const browser = await startBrowser(mkdtempSync(path.join(tmpdir(), "sepia-gui-panel-"))).catch((error: unknown) => { site.close(); throw error; });
+		/** The states of the panel each audit is made in, one after the other. */
+		const STATES: [string, string, string][] = [
+			["the overview", "true", "document.querySelectorAll('#triage .srow').length === 4 && document.querySelector('#groups .folded .fs') !== null && !document.getElementById('proposals').hidden && !document.getElementById('migration').hidden"],
+			["the filter line", "document.querySelector('#triage .runningline').click(), true", "!document.getElementById('filter-line').hidden"],
+			["a search hit", "document.querySelector('#filter-line button').click(), (() => { const search = document.getElementById('search'); search.value = 'carte'; search.dispatchEvent(new Event('input')); return true; })()", "!document.getElementById('search-head').hidden && document.querySelector('#groups .hit') !== null"],
+			["a deletion's confirmation", "(() => { const search = document.getElementById('search'); search.value = ''; search.dispatchEvent(new Event('input')); return true; })()", "document.getElementById('search-head').hidden"],
+			["", "document.querySelector('#groups .fgroup.private .srowi:has(.srow.saved) .rmore').click(), true", "document.querySelector('#groups .menu') !== null"],
+			["", "[...document.querySelectorAll('#groups .menu button')].find((button) => button.textContent === 'Supprimer…').click(), true", "document.querySelectorAll('.confirm button').length === 2"],
+			["the folder's popover", "document.getElementById('new').click(), true", "!document.getElementById('folder-control').hidden"],
+			["", "document.getElementById('folder-control').click(), true", "!document.getElementById('folder-popover').hidden"],
+		];
+		try {
+			for (const [width, sheet] of [[1440, false], [900, false], [900, true], [420, true]] as const) {
+				await browser.viewport(width, 900);
+				await browser.navigate(site.url.replace("/#", `/?width=${width}${sheet ? "sheet" : ""}#`));
+				await browser.until(`document.getElementById("connection").textContent.includes("prêt") && document.querySelectorAll("#triage .srow").length > 0`);
+				if (sheet) { await browser.evaluate(`document.getElementById("sheet").click(); true`); await browser.until(`document.getElementById("triage").getClientRects().length > 0`); }
+				const at = `${width}${sheet ? " sheet" : ""}`;
+				// The rail of a middle-sized window: one button for each session of « À traiter », the panel put away.
+				const rail = await browser.evaluate<{ rail: number; panel: boolean }>(`({ rail: [...document.querySelectorAll("#rail-triage button")].filter((button) => button.getClientRects().length > 0).length, panel: document.getElementById("triage").getClientRects().length > 0 })`);
+				assert.deepEqual(rail, width === 900 && !sheet ? { rail: 4, panel: false } : { rail: 0, panel: true }, at);
+				// The panel's column at a wide window, a rail at a middle-sized one, a sheet over the thread when opened, the window's width under 720.
+				const column = await browser.evaluate<number>(`Math.round(document.getElementById("fils").getBoundingClientRect().width)`);
+				// Under 720 the panel takes the window's width, the page's scroll bar aside.
+				const whole = await browser.evaluate<number>(`document.documentElement.clientWidth`);
+				assert.equal(column, width === 1440 ? 304 : width === 900 ? (sheet ? 320 : 64) : whole, at);
+				for (const [name, act, ready] of STATES) {
+					if (width === 900 && !sheet && name !== "the overview") continue;
+					await browser.evaluate(act);
+					await browser.until(ready);
+					if (name === "") continue;
+					const shape = await browser.evaluate<{ outside: string[]; wide: string[] }>(`(async () => {
+						const { TAGS } = await import("/dom.js");
+						const outside = [];
+						for (const id of ["triage", "pinned", "groups", "rail-triage", "proposals", "migration", "filter-chips", "filter-line", "search-head", "folder-popover", "firstrun", "notice"]) for (const element of document.getElementById(id).querySelectorAll("*")) {
+							if (!Object.hasOwn(TAGS, element.localName)) { outside.push(element.localName); continue; }
+							for (const { name } of element.attributes) if (!TAGS[element.localName].includes(name)) outside.push(element.localName + " " + name);
+						}
+						const wide = [...document.querySelectorAll("#fils *")].filter((element) => {
+							if (getComputedStyle(element).display === "inline" || element.closest("svg")) return false;
+							const box = element.getBoundingClientRect(); const column = document.getElementById("fils").getBoundingClientRect();
+							return box.width > 0 && box.right > column.right + 1;
+						}).map((element) => element.localName + "." + element.getAttribute("class"));
+						return { outside, wide };
+					})()`);
+					assert.deepEqual([shape.outside, shape.wide], [[], []], `${name} at ${at}`);
+					for (const [theme, system] of [["light", "dark"], ["dark", "light"]] as const) {
+						await browser.systemScheme(system);
+						await chooseTheme(browser, theme);
+						const texts = await browser.evaluate<Measured>(`${MEASURE}(document.body)`);
+						assert.deepEqual(texts.below, [], `${name}, ${theme} at ${at}`);
+					}
+				}
+				// A path is drawn left to right in a run of its own, whatever its letters.
+				const bidi = await browser.evaluate<string[]>(`[...document.querySelectorAll("#fils .path")].slice(0, 1).map((element) => getComputedStyle(element).unicodeBidi + " " + getComputedStyle(element).direction)`);
+				if (width !== 900 || sheet) assert.deepEqual(bidi, ["isolate ltr"], at);
 			}
 		} finally { await browser.close(); site.close(); }
 	});

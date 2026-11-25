@@ -9,22 +9,33 @@
 <script type="module" src="/app.js"></script>
 </head>
 <body>
-<aside id="fils" class="fils" aria-label="Fils et sessions">
+<aside id="fils" class="fils" aria-label="Sessions de tous les dossiers">
+ <div class="pfull">
  <h1 class="brand">sepia <span>local</span></h1>
- <button id="new" type="button" class="new"><span class="nlabel">Nouveau fil</span></button>
- <h2 class="shead"><span class="wide">Fils ouverts</span> <span id="thread-count" class="n"></span></h2>
- <nav id="threads" aria-label="Fils ouverts"></nav>
- <p class="empty side-note">Fils conservés pendant cette ouverture du serveur.</p>
- <section id="sessions" class="wide" aria-label="Sessions enregistrées"><h3 class="shead">Sessions enregistrées <span id="session-count" class="n"></span></h3><div class="search"><input id="search" aria-label="Chercher une session par son titre" placeholder="Rechercher une session…" maxlength="200"></div><button id="refresh" type="button" class="quiet" disabled>Actualiser</button><div id="saved"></div><p class="hint">Chaque fil est enregistré sur disque par pi, dans un dossier du serveur pour ce projet : une session enregistrée se rouvre dans un fil, même après un redémarrage du serveur.</p></section>
+ <button id="new" type="button" class="new"><span class="nlabel">Nouvelle session</span><span class="nkey">Alt+N</span></button>
+ <div class="psearch"><span id="search-icon" class="sico"></span><input id="search" aria-label="Chercher une session dans tous les dossiers" placeholder="Rechercher partout…" maxlength="200"><span class="skey">Ctrl+K</span></div>
+ <div class="viewrow"><div class="seg" role="group" aria-label="Vue"><button id="view-folders" type="button" aria-pressed="true">Par dossier</button><button id="view-chrono" type="button" aria-pressed="false">Chronologique</button></div><button id="panel-filter" type="button" class="filterbtn" aria-expanded="false"><span>Filtre</span><span id="filter-count" class="fcount"></span></button></div>
+ <section id="filter-chips" aria-label="Filtre" hidden></section>
+ <section id="filter-line" aria-label="Ce que le filtre cache" hidden></section>
+ <section id="search-head" aria-label="Ce que la recherche a trouvé" hidden></section>
+ <section id="notice" aria-label="Avis sur la liste des dossiers" hidden></section>
+ <section id="proposals" aria-label="Dossiers proposés" hidden></section>
+ <section id="migration" aria-label="Sessions d’anciens dossiers" hidden></section>
+ <section id="firstrun" aria-label="Premier lancement" hidden></section>
+ <section id="triage" aria-label="À traiter" hidden></section>
+ <section id="pinned" aria-label="Épinglées" hidden></section>
+ <section id="groups" aria-label="Dossiers"></section>
  <div class="foot">
   <div id="theme" class="theme3" role="group" aria-label="Thème"><button id="theme-system" type="button" aria-pressed="true">Système</button><button id="theme-light" type="button" aria-pressed="false">Clair</button><button id="theme-dark" type="button" aria-pressed="false">Sombre</button></div>
   <button id="notify" type="button" class="bell">Activer les notifications</button>
  </div>
+ </div>
+ <div class="prail"><button id="rail-new" type="button" class="rbtn rnew" title="Nouvelle session (Alt+N)"><span class="visually-hidden">Nouvelle session</span></button><button id="rail-search" type="button" class="rbtn" title="Rechercher partout (Ctrl+K)"><span class="visually-hidden">Rechercher partout</span></button><p class="rlabel">À traiter</p><section id="rail-triage" aria-label="À traiter, en bref"></section><button id="rail-all" type="button" class="rbtn rall" title="Tout le panneau des sessions"><span class="rword">Tout</span></button></div>
 </aside>
 <main id="main" class="maincol">
  <header class="bar">
-  <button id="sheet" type="button" class="barbtn sheet" aria-pressed="false" title="Fils, sessions et atelier"><span class="blabel">Fils</span><span id="sheet-mark" class="hot"></span></button>
-  <div class="titleblock"><h2 id="heading">Conversations</h2><p id="runline" class="run"></p></div>
+  <button id="sheet" type="button" class="barbtn sheet" aria-pressed="false" title="Sessions de tous les dossiers, et l’atelier"><span class="blabel">Sessions</span><span id="sheet-mark" class="hot"></span></button>
+  <div class="titleblock"><h2 id="heading">Conversations</h2><p id="where" class="run where"></p><p id="runline" class="run"></p></div>
   <button id="goto-question" type="button" class="pill" title="Aller à la question en attente" hidden><span class="plabel">Question</span></button>
   <button id="next-error" type="button" class="ghost triage" title="Aller à la prochaine erreur" hidden><span class="blabel">Erreur suivante</span></button>
   <button id="next-wait" type="button" class="ghost triage" title="Aller à la prochaine attente" hidden><span class="blabel">Attente suivante</span></button>
@@ -37,7 +48,7 @@
   <div id="scroll" class="scroll"><div class="wrap">
    <p id="connection" role="status">Connexion locale…</p>
    <p id="error" role="alert"></p>
-   <section id="messages" aria-label="Messages"><p class="empty big">Créez un fil pour commencer.</p></section>
+   <section id="messages" aria-label="Messages"><p class="empty big">Ouvrez une session, ou commencez-en une.</p></section>
    <section id="active" aria-label="Réponse en cours"></section>
    <div class="empty-thread"><p class="empty big">Dites ce qu’il faut faire.</p><p class="empty">Les images se collent dans le champ ; « @ » complète les chemins déjà vus.</p></div>
    <section id="status" aria-label="État des extensions"></section>
@@ -47,7 +58,7 @@
   <div class="dock"><div class="dock-inner">
    <section id="question" aria-label="Question en attente" hidden></section>
    <section id="queue" aria-label="File d’attente" hidden></section>
-   <form id="composer" class="composer"><label for="message" class="visually-hidden">Votre message</label><div class="ta"><textarea id="message" rows="2" placeholder="Écrivez votre demande…" disabled></textarea><div id="images" class="images" aria-label="Images du message"></div></div><section id="mentions" aria-label="Chemins déjà vus dans ce fil" hidden></section><div class="toolsrow"><p id="keys" class="keys">Entrée : envoyer · Maj+Entrée : nouvelle ligne</p><button id="queue-send" type="button" disabled>Mettre en file</button><button id="send" class="primary" disabled><span id="send-label">Envoyer</span></button><button id="abort" type="button" class="dang" disabled>Interrompre</button></div></form>
+   <form id="composer" class="composer"><label for="message" class="visually-hidden">Votre message</label><div class="ta"><textarea id="message" rows="2" placeholder="Écrivez votre demande…" disabled></textarea><div id="images" class="images" aria-label="Images du message"></div></div><section id="mentions" aria-label="Chemins déjà vus dans ce fil" hidden></section><div class="toolsrow"><button id="folder-control" type="button" class="fbtn" aria-expanded="false" title="Le dossier de la session (Ctrl+O)" hidden><span class="fl">Dossier :</span><span id="folder-chosen" class="fv"></span></button><section id="folder-popover" aria-label="Le dossier de la session" hidden></section><p id="keys" class="keys">Entrée : envoyer · Maj+Entrée : nouvelle ligne</p><button id="queue-send" type="button" disabled>Mettre en file</button><button id="send" class="primary" disabled><span id="send-label">Envoyer</span></button><button id="abort" type="button" class="dang" disabled>Interrompre</button></div></form>
    <section id="settings" class="staterow" aria-label="État du fil"><button id="more" type="button" class="sbtn more" aria-pressed="false" title="État du fil et session">…</button><button id="permissions" type="button" class="sbtn" disabled>Mode : inconnu</button><button id="model" type="button" class="sbtn" disabled>Modèle : inconnu</button><button id="level" type="button" class="sbtn" disabled>Réflexion : inconnue</button><span id="context" class="sbtn">Contexte : inconnu</span><span id="usage" class="usage"></span><span id="compacting" class="usage"></span><span id="session" class="usage">Session : sans nom</span><button id="rename" type="button" class="sbtn" disabled>Renommer…</button><button id="fork" type="button" class="sbtn" disabled>Repartir d’un message…</button><button id="compact" type="button" class="sbtn compact" disabled>Compacter…</button></section>
    <section id="picker" aria-label="Choix pour le fil" hidden></section>
   </div></div>

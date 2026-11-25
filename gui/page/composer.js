@@ -21,6 +21,11 @@ import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
 import { editableText, putText } from "/text.js";
+import { draftChoice } from "/folders.js";
+import { select, startThread } from "/threads.js";
+
+/** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
+export const DRAFT = "draft";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
 export const KEYS = Object.freeze({
@@ -147,6 +152,13 @@ export function putDraft(text) {
 	keepDraft();
 }
 
+/** The prompt pi is sent: the message and its images. */
+function promptOf(message, images) {
+	const command = { type: "prompt", message };
+	if (images.length > 0) command.images = images.map(({ mimeType, data }) => ({ type: "image", data, mimeType }));
+	return command;
+}
+
 /**
  * Sends the composer's message, its images with it, to the selected thread: during a run as
  * `behavior` says (`steer` or `followUp`), otherwise as a plain prompt. The text is taken out of
@@ -163,9 +175,9 @@ export function send(behavior) {
 		if (images.length > 0) throw new Error("Écrivez un texte avec l’image : un message ne part pas sans texte.");
 		return;
 	}
-	const command = { type: "prompt", message };
+	if (id === DRAFT) { void firstSend(message, images).catch(error); return; }
+	const command = promptOf(message, images);
 	if (running) command.streamingBehavior = behavior;
-	if (images.length > 0) command.images = images.map(({ mimeType, data }) => ({ type: "image", data, mimeType }));
 	set($("send"), "disabled", true);
 	void api("command", { thread: id, command }).then(() => {
 		sent.set(id, message);
@@ -179,6 +191,30 @@ export function send(behavior) {
 	}).catch(error).finally(() => { if (thread === id) set($("send"), "disabled", false); });
 }
 
+/**
+ * The first send of a draft: its thread made in the folder chosen, then selected, the draft's text
+ * and images its own, then the same prompt sent to it. Nothing is made on the server before.
+ */
+async function firstSend(message, images) {
+	const chosen = draftChoice();
+	if (chosen === null) throw new Error("Choisissez d’abord le dossier de la session.");
+	set($("send"), "disabled", true);
+	let made;
+	try { made = await startThread(chosen.choice); } finally { if (thread === DRAFT) set($("send"), "disabled", false); }
+	drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
+	drafts.delete(DRAFT);
+	await select(made.id, made.name);
+	await api("command", { thread: made.id, command: promptOf(message, images) });
+	sent.set(made.id, message);
+	const kept = draftOf(made.id);
+	kept.images = kept.images.filter((image) => !images.includes(image));
+	if (thread === made.id) {
+		if ($("message").value === message) $("message").value = "";
+		keepDraft();
+		showImages();
+	} else if (kept.text === message) kept.text = "";
+}
+
 /** The « Mettre en file » button: as Alt+Enter sends. */
 export function queued() { send("followUp"); }
 
@@ -188,7 +224,8 @@ export function submitted(submit) {
 	action(() => send("steer"))();
 }
 
-export function abortRun() { return api("command", { thread, command: { type: "abort" } }); }
+/** Interrupts the run of the selected thread; a draft has none. */
+export function abortRun() { return thread === DRAFT ? undefined : api("command", { thread, command: { type: "abort" } }); }
 
 /**
  * A key of the list of paths, while one is drawn; whether the key was the list's. A key acts on

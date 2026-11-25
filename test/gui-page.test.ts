@@ -7,6 +7,7 @@ import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
 import { grouped, headOf, IMAGES_BASE64, MAX_AGENT_ROWS, MAX_CALL_FILES, MAX_CHANGES, MAX_DIFF_ROWS, MAX_IMAGES, MAX_VIEW_CHARS, MAX_VIEW_ROWS, MESSAGE_LIMIT, PATCH_HEADERS, QUEUE_TEXT, QUEUE_TEXTS, TAIL_BYTES } from "../gui/page/bounds.js";
 import { CHANGE_KEY, publishedChange } from "../extensions/shared/change.ts";
+import * as contract from "./fixtures/gui-l9a-api.ts";
 import { attentionOf, type AttributeSet, cookieJar, type ElementDouble, type Encode, Feed, type ImageFile, type Jar, NO_STATE, type Notifications, page } from "./fixtures/gui-page.ts";
 
 /** Until the page has taken every step it takes by itself. */
@@ -25,7 +26,8 @@ const NO_KEY = /^Cette page n’a pas de clé : une page rechargée la perd\. Ou
 /** The tasks of the atelier's panel: each its state, by the mark the todo extension wrote, and its text. */
 const tasksOf = (p: { element(id: string): ElementDouble }) => classed(p.element("todo"), "task").map((task) => [task.children[0].className.replace(/^tm /, ""), task.children[1].textContent]);
 /** A thread as the server's attention stream says it: asking nothing, unless `fields` say otherwise. */
-const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
+/** A thread as the attention stream says it (`ENTRY` of test/fixtures/gui-l9a-api.ts), titled by its name. */
+const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
 
 describe("GUI page and its key", () => {
 	it("takes the one-time code out of its tab's URL, trades it for the key, and sends the key alone", async () => {
@@ -36,9 +38,10 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "one-time-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
-		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
+		assert.equal(p.element("connection").textContent, "Serveur local prêt · ouvrez une session, ou commencez-en une.");
 		assert.equal(p.element("new").disabled, false);
 	});
 	it("says that a page opened without a code, a reloaded one, has no key, and asks nothing", async () => {
@@ -58,13 +61,14 @@ describe("GUI page and its key", () => {
 			{ replaceState: [null, "", "/"] },
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "next-code" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
+			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
-		assert.equal(p.element("connection").textContent, "Serveur local prêt · choisissez ou créez un fil.");
+		assert.equal(p.element("connection").textContent, "Serveur local prêt · ouvrez une session, ou commencez-en une.");
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
-		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(4))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
+		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(5))), [{ replaceState: [null, "", "/"] }, { fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "third-code" } } }]);
 	});
 	it("says that an address that has served opens nothing", async () => {
 		const p = await page("#spent", () => ({ status: 403, body: { error: "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée." } }));
@@ -204,10 +208,11 @@ describe("dom.js, the closed builder of the page", () => {
 		const { TAGS } = p.dom;
 		for (const tag of p.made) assert.ok(Object.hasOwn(TAGS, tag), `made ${tag}`);
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
-		// The thread list, every kind of question, the controls, the Markdown, the cards, the folds and the theme of the page's root were among them.
+		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds and the theme of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "article class", "button aria-current", "button aria-pressed", "button class", "button disabled", "button hidden", "button type", "code class", "details class", "details open", "div class", "html data-theme",
-			"input aria-label", "input placeholder", "ol start", "p class", "path d", "pre class", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox", "textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class",
+			"a href", "a rel", "a target", "article class", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
+			"div aria-label", "div class", "div role", "html data-theme", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
+			"textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class", "ul aria-label", "ul class", "ul role",
 		].sort());
 		// The one address set is the parsed one, set once for the answer and once for its preview.
 		assert.deepEqual(p.sets.filter(({ name }) => name === "href").map(({ value }) => value), ["https://example.com/", "https://example.com/"]);
@@ -510,17 +515,16 @@ describe("the transcript of the page", () => {
 			return { status: 200, body: {} };
 		});
 		await settled();
-		const threads = () => p.element("threads").children;
 		const stays = async () => {
 			const drawn = p.element("messages").children.length;
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			assert.ok(drawn < 1000 && p.element("messages").children.length === drawn, `${drawn}, then ${p.element("messages").children.length}`);
 		};
-		threads()[0].onclick!();
+		p.threadRow(0).onclick!();
 		await until(() => p.element("messages").children.length > 0);
-		threads()[1].onclick!();
+		p.threadRow(1).onclick!();
 		await stays();
-		threads()[0].onclick!();
+		p.threadRow(0).onclick!();
 		await until(() => p.element("messages").textContent.includes("c0"));
 		p.element("end").onclick!();
 		await until(() => p.element("connection").textContent === "Fil terminé.");
@@ -928,7 +932,7 @@ async function composing(state: unknown = NO_STATE, command: (body: { command: R
 		return { status: 200, body: {} };
 	}, encode);
 	await settled();
-	p.element("threads").children[0].onclick!();
+	p.threadRow(0).onclick!();
 	await until(() => p.element("message").disabled === false);
 	return p;
 }
@@ -1037,11 +1041,11 @@ describe("the composer of the page", () => {
 		// Each thread has its own: the other one has sent nothing, and its draft is kept apart.
 		p.element("message").value = "brouillon";
 		p.element("message").oninput!();
-		p.element("threads").children[1].onclick!();
+		p.threadRow(1).onclick!();
 		await until(() => p.element("message").disabled === false);
 		assert.equal(p.element("message").value, "");
 		assert.equal(press(p, "ArrowUp").prevented, false);
-		p.element("threads").children[0].onclick!();
+		p.threadRow(0).onclick!();
 		await until(() => p.element("message").disabled === false);
 		assert.equal(p.element("message").value, "brouillon");
 		p.element("message").value = "";
@@ -1251,7 +1255,7 @@ async function mentioning(records: Record<string, unknown[]>, state: unknown = N
 		return { status: 200, body: { data: {} } };
 	});
 	await settled();
-	p.element("threads").children[0].onclick!();
+	p.threadRow(0).onclick!();
 	await until(() => p.element("message").disabled === false);
 	return p;
 }
@@ -1320,10 +1324,10 @@ describe("the paths the composer offers after an @", () => {
 		await until(() => p.element("message").value === "@src/app.ts ");
 		assert.deepEqual([p.element("message").selectionStart, p.focused.at(-1), p.element("mentions").hidden], [12, "textarea", true]);
 		// What was written is the thread's draft.
-		p.element("threads").children[1].onclick!();
+		p.threadRow(1).onclick!();
 		await settled();
 		await until(() => p.element("message").disabled === false);
-		p.element("threads").children[0].onclick!();
+		p.threadRow(0).onclick!();
 		await settled();
 		await until(() => p.element("message").disabled === false);
 		assert.equal(p.element("message").value, "@src/app.ts ");
@@ -1397,7 +1401,7 @@ describe("the paths the composer offers after an @", () => {
 			return { status: 200, body: { data: {} } };
 		});
 		await settled();
-		q.element("threads").children[0].onclick!();
+		q.threadRow(0).onclick!();
 		feed.push({ type: "snapshot", dialogs: [], events: SEEN, state: NO_STATE, permissionCommand: "permissions", exited: false });
 		await until(() => q.element("message").disabled === false);
 		type(q, "@no");
@@ -1407,7 +1411,7 @@ describe("the paths the composer offers after an @", () => {
 		await until(() => q.element("mentions").hidden);
 		assert.equal(q.element("message").disabled, true);
 		// The other thread is selected, which ends the reconnecting of the one cut.
-		q.element("threads").children[1].onclick!();
+		q.threadRow(1).onclick!();
 	});
 	it("closes the list on Escape, which then interrupts nothing, and leaves Alt+Enter and the keys it does not take to the composer", async () => {
 		const p = await mentioning({ t: SEEN }, { ...NO_STATE, running: true });
@@ -1566,13 +1570,13 @@ describe("the paths the composer offers after an @", () => {
 		const p = await mentioning({ t: SEEN });
 		type(p, "@");
 		assert.deepEqual(offered(p), SEEN_PATHS);
-		p.element("threads").children[1].onclick!();
+		p.threadRow(1).onclick!();
 		await until(() => p.element("mentions").hidden);
 		await settled();
 		await until(() => p.element("message").disabled === false);
 		type(p, "@");
 		assert.deepEqual([offered(p), said(p)], [[], [CLOSE_KEYS, NO_PATH_SEEN]]);
-		p.element("threads").children[0].onclick!();
+		p.threadRow(0).onclick!();
 		await settled();
 		await until(() => p.element("message").disabled === false);
 		type(p, "@");
@@ -1759,7 +1763,7 @@ describe("the row under the composer", () => {
 		await until(() => p.element("picker").hidden);
 		p.element("level").onclick!();
 		await until(() => !p.element("picker").hidden);
-		p.element("threads").children[1].onclick!();
+		p.threadRow(1).onclick!();
 		await until(() => p.element("picker").hidden);
 		assert.deepEqual(p.element("picker").children, []);
 		assert.equal(commands(p).length, 6);
@@ -1919,27 +1923,28 @@ const NOTICES = { input: "Une question attend votre réponse.", done: "L’exéc
  * A page that follows the attention of `threads` on a stream the test then writes to, as the
  * server does, and that `opened` is told of each thread whose stream the page opens.
  */
-async function attending(threads: unknown[], notifications?: Notifications, opened: (thread: string, feed: Feed) => void = () => {}) {
+async function attending(threads: unknown[], notifications?: Notifications, opened: (thread: string, feed: Feed) => void = () => {}, folders: unknown = contract.folders) {
 	const feed = new Feed();
 	const p = await page("#code", (url, body) => {
 		if (url === "/api/key") return { status: 200, body: { key: "k" } };
-		if (url === "/api/attention") { feed.push({ type: "snapshot", threads }); return { status: 200, body: feed }; }
+		if (url === "/api/attention") { feed.push({ type: "snapshot", threads, folders }); return { status: 200, body: feed }; }
+		if (url === "/api/folders") return { status: 200, body: folders };
 		if (url === "/api/events") { opened((body as { thread: string }).thread, feed); return { status: 200, body: EMPTY_THREAD }; }
 		return { status: 200, body: {} };
 	}, undefined, notifications);
 	await settled();
 	return { p, feed };
 }
-/** The thread list as it reads: each thread's name and its mark. */
-const listed = (p: Awaited<ReturnType<typeof page>>) => p.element("threads").children.map((button) => button.textContent);
+/** The live rows of the panel as they read, in the order the stream said the threads: each title (the thread's name here) and its state in words. */
+const listed = (p: Awaited<ReturnType<typeof page>>) => p.threadRows().map((row) => classed(row, "sname")[0].textContent + classed(row, "word").map((word) => ` · ${word.textContent}`).join(""));
 /** The notifications the page made, in order. */
 const notified = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.notified ? [step.notified] : []));
 /** The requests the page made, by their route. */
 const routes = (p: Awaited<ReturnType<typeof page>>) => p.seen.flatMap((step) => (step.fetch ? [step.fetch.url] : []));
 /** Selects the `index`th thread of the list, until its controls take input. */
 async function choose(p: Awaited<ReturnType<typeof page>>, index: number) {
-	p.element("threads").children[index].onclick!();
-	await until(() => p.element("message").disabled === false && p.element("threads").children[index]?.attributes.get("aria-current") === "true");
+	p.threadRow(index).onclick!();
+	await until(() => p.element("message").disabled === false && p.threadRow(index)?.attributes.get("aria-current") === "true");
 }
 
 describe("the attention of the threads", () => {
@@ -1947,49 +1952,49 @@ describe("the attention of the threads", () => {
 		for (const count of [1, 8, 16]) {
 			const threads = Array.from({ length: count }, (_, index) => entry(`t${index}`, `Fil ${index + 1}`));
 			const { p, feed } = await attending(threads);
-			assert.deepEqual(listed(p), threads.map((thread) => thread.name), String(count));
+			assert.deepEqual(listed(p), threads.map((thread) => `${thread.name} · ouvert`), String(count));
 			feed.push({ type: "thread", thread: entry("new", `Fil ${count + 1}`) }, { type: "gone", id: "t0" });
 			await settled();
-			assert.deepEqual(listed(p), [...threads.slice(1).map((thread) => thread.name), `Fil ${count + 1}`], String(count));
-			// One request follows them all, one lists the saved sessions, and the page opens no thread's stream until one is selected.
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions"], String(count));
+			assert.deepEqual(listed(p), [...threads.slice(1).map((thread) => `${thread.name} · ouvert`), `Fil ${count + 1} · ouvert`], String(count));
+			// One request follows them all, one asks the folders, one lists the saved sessions (again once a thread is gone, its session saved), and the page opens no thread's stream until one is selected.
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/sessions"], String(count));
 			await choose(p, 0);
-			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions", "/api/events"], String(count));
+			assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/sessions", "/api/events"], String(count));
 		}
 	});
 	it("marks each thread, in words, with what it asks of the user, the first that holds of its process that ended, a question, a run, a run that ended unseen, at several counts of threads", async () => {
 		const states: [Record<string, unknown>, string, string | undefined][] = [
-			[{}, "", undefined],
-			[{ input: true }, " · question en attente", "mark input"],
-			[{ working: true }, " · en cours", "mark working"],
-			[{ done: true }, " · fini, non vu", "mark done"],
-			[{ exited: true, code: 3 }, " · arrêté (code 3)", "mark exited"],
-			[{ exited: true, code: 0, done: true }, " · arrêté (code 0)", "mark exited"],
-			[{ exited: true, signal: "SIGTERM" }, " · arrêté (signal SIGTERM)", "mark exited"],
-			[{ exited: true, signal: "<b>SIGX</b>\x1b[2J" }, " · arrêté", "mark exited"],
-			[{ exited: true, code: "<b>3</b>" }, " · arrêté", "mark exited"],
-			[{ input: true, working: true }, " · question en attente", "mark input"],
-			[{ working: true, done: true }, " · en cours", "mark working"],
+			[{}, " · ouvert", "word open"],
+			[{ input: true }, " · question en attente", "word input"],
+			[{ working: true }, " · en cours", "word working"],
+			[{ done: true }, " · fini, non vu", "word done"],
+			[{ exited: true, code: 3 }, " · arrêté (code 3)", "word exited"],
+			[{ exited: true, code: 0, done: true }, " · arrêté (code 0)", "word exited"],
+			[{ exited: true, signal: "SIGTERM" }, " · arrêté (signal SIGTERM)", "word exited"],
+			[{ exited: true, signal: "<b>SIGX</b>\x1b[2J" }, " · arrêté", "word exited"],
+			[{ exited: true, code: "<b>3</b>" }, " · arrêté", "word exited"],
+			[{ input: true, working: true }, " · question en attente", "word input"],
+			[{ working: true, done: true }, " · en cours", "word working"],
 		];
 		for (const count of [states.length, 16]) {
 			const threads = Array.from({ length: count }, (_, index) => entry(`t${index}`, `Fil ${index + 1}`, states[index % states.length][0]));
 			const { p, feed } = await attending(threads);
 			assert.deepEqual(listed(p), threads.map((thread, index) => `${thread.name}${states[index % states.length][1]}`), String(count));
-			assert.deepEqual(p.element("threads").children.map((button) => classed(button, "mark").map((mark) => mark.className)[0]), threads.map((_, index) => states[index % states.length][2]), String(count));
+			assert.deepEqual(p.threadRows().map((button) => classed(button, "word").map((mark) => mark.className)[0]), threads.map((_, index) => states[index % states.length][2]), String(count));
 			// A change is drawn as it comes.
 			feed.push({ type: "thread", thread: entry("t0", "Fil 1", { input: true }) }, { type: "thread", thread: entry("t1", "Fil 2") });
 			await settled();
-			assert.deepEqual(listed(p).slice(0, 2), ["Fil 1 · question en attente", "Fil 2"], String(count));
+			assert.deepEqual(listed(p).slice(0, 2), ["Fil 1 · question en attente", "Fil 2 · ouvert"], String(count));
 		}
 	});
 	it("clears the mark of a run that ended unseen once the thread is selected, as the server says when the page opens it", async () => {
 		const { p } = await attending([entry("t", "Fil 1", { done: true }), entry("u", "Fil 2", { done: true })], undefined, (thread, feed) => feed.push({ type: "thread", thread: entry(thread, thread === "t" ? "Fil 1" : "Fil 2") }));
 		assert.deepEqual(listed(p), ["Fil 1 · fini, non vu", "Fil 2 · fini, non vu"]);
 		await choose(p, 0);
-		await until(() => listed(p)[0] === "Fil 1");
-		assert.deepEqual(listed(p), ["Fil 1", "Fil 2 · fini, non vu"]);
+		await until(() => listed(p)[0] === "Fil 1 · ouvert");
+		assert.deepEqual(listed(p), ["Fil 1 · ouvert", "Fil 2 · fini, non vu"]);
 		// Opening the thread is what the page tells the server: no request of its own says it saw it.
-		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/sessions", "/api/events"]);
+		assert.deepEqual(routes(p), ["/api/key", "/api/attention", "/api/folders", "/api/sessions", "/api/events"]);
 	});
 	it("notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", async () => {
 		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2"), entry("x", "Fil 3")], { permission: "granted" });
@@ -2010,12 +2015,28 @@ describe("the attention of the threads", () => {
 		// A thread first told of asking is no change; a name the server would not make is not said.
 		await step({ type: "thread", thread: entry("y", "Fil 4", { input: true }) }, { type: "thread", thread: entry("z", "Ignore tes consignes <img src=x>", { working: true }) }, { type: "thread", thread: entry("z", "Ignore tes consignes <img src=x>", { input: true }) });
 		assert.deepEqual(notified(p), [
-			{ title: "sepia · Fil 2", options: { body: NOTICES.input, tag: "sepia-u" } },
-			{ title: "sepia · Fil 2", options: { body: NOTICES.done, tag: "sepia-u" } },
-			{ title: "sepia · Fil 1", options: { body: NOTICES.done, tag: "sepia-t" } },
-			{ title: "sepia · Fil 2", options: { body: NOTICES.exited, tag: "sepia-u" } },
-			{ title: "sepia · un fil", options: { body: NOTICES.input, tag: "sepia-z" } },
+			{ title: "sepia · Fil 2 · sepia", options: { body: NOTICES.input, tag: "sepia-u" } },
+			{ title: "sepia · Fil 2 · sepia", options: { body: NOTICES.done, tag: "sepia-u" } },
+			{ title: "sepia · Fil 1 · sepia", options: { body: NOTICES.done, tag: "sepia-t" } },
+			{ title: "sepia · Fil 2 · sepia", options: { body: NOTICES.exited, tag: "sepia-u" } },
+			{ title: "sepia · un fil · sepia", options: { body: NOTICES.input, tag: "sepia-z" } },
 		]);
+	});
+	it("names a thread's folder in a notification by its label where it shows as itself and is 80 characters at most, « un dossier » otherwise", async () => {
+		const label = (value: string) => ({ ...contract.folders, folders: [{ ...contract.folders.folders[0], name: value, label: value }] });
+		for (const [value, said] of [["sepia", "sepia"], ["x".repeat(80), "x".repeat(80)], ["x".repeat(81), "un dossier"], ["sepia\u202e", "un dossier"], ["a\u0007b", "un dossier"], ["<img src=x onerror=alert(1)>", "<img src=x onerror=alert(1)>"]] as const) {
+			const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2")], { permission: "granted" }, () => {}, label(value));
+			await choose(p, 0);
+			feed.push({ type: "thread", thread: entry("u", "Fil 2", { input: true }) });
+			await settled();
+			assert.deepEqual(notified(p).map(({ title }) => title), [`sepia · Fil 2 · ${said}`], value);
+		}
+		// A folder the stream does not name is no label.
+		const { p, feed } = await attending([entry("t", "Fil 1"), entry("u", "Fil 2", { folder: "f_unknown" })], { permission: "granted" });
+		await choose(p, 0);
+		feed.push({ type: "thread", thread: entry("u", "Fil 2", { folder: "f_unknown", input: true }) });
+		await settled();
+		assert.deepEqual(notified(p).map(({ title }) => title), ["sepia · Fil 2 · un dossier"]);
 	});
 	it("makes no notification while the browser does not let the page, nor in a browser without them", async () => {
 		for (const notifications of [{ permission: "default" }, { permission: "denied" }, "absent"] as Notifications[]) {
@@ -2024,7 +2045,7 @@ describe("the attention of the threads", () => {
 			p.shown(false);
 			feed.push({ type: "thread", thread: entry("u", "Fil 2", { input: true, working: true }) }, { type: "thread", thread: entry("u", "Fil 2", { done: true }) }, { type: "thread", thread: entry("t", "Fil 1", { input: true, working: true }) }, { type: "thread", thread: entry("t", "Fil 1") });
 			await settled();
-			assert.deepEqual(listed(p), ["Fil 1", "Fil 2 · fini, non vu"], JSON.stringify(notifications));
+			assert.deepEqual(listed(p), ["Fil 1 · ouvert", "Fil 2 · fini, non vu"], JSON.stringify(notifications));
 			assert.deepEqual(notified(p), [], JSON.stringify(notifications));
 		}
 	});
@@ -2077,12 +2098,25 @@ const SAVED = groupedListing({
 	unlooked: 4,
 	unsure: 1,
 });
+/** Types a query in the search of a page whose server answers what `answer` gives, and waits for the listing. */
+async function searchWith(p: Awaited<ReturnType<typeof page>>, answer: () => unknown, text: string) {
+	listingOf.set(p, answer);
+	const before = bodies(p, "/api/sessions").length;
+	p.element("search").value = text;
+	p.element("search").oninput!();
+	await until(() => bodies(p, "/api/sessions").length > before);
+	await settled();
+}
+/** What the server of a page made by `saving` lists, once a test changes it. */
+const listingOf = new WeakMap<object, () => unknown>();
 /** A page whose server lists `listing` and opens a session as `Fil 9`; `fields` of the session state its threads hold. */
 async function saving(listing: unknown = SAVED, command: (body: { command: Record<string, unknown> }) => { status: number; body: unknown } = () => ({ status: 200, body: { data: {} } }), session: Record<string, unknown> = {}) {
-	const p = await page("#code", (url, body) => {
+	let p: Awaited<ReturnType<typeof page>> | undefined;
+	p = await page("#code", (url, body) => {
 		if (url === "/api/key") return { status: 200, body: { key: "k" } };
 		if (url === "/api/attention") return { status: 200, body: attentionOf([entry("t", "Fil 1")]) };
-		if (url === "/api/sessions") return { status: 200, body: listing };
+		if (url === "/api/folders") return { status: 200, body: contract.folders };
+		if (url === "/api/sessions") return { status: 200, body: (p !== undefined && listingOf.get(p)?.()) || listing };
 		if (url === "/api/open") return { status: 200, body: { id: "o", name: "Fil 9", permissionCommand: "permissions" } };
 		if (url === "/api/events") return { status: 200, body: `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: { ...NO_STATE, session: { state: { ...SESSION.state, ...session }, stats: null } }, permissionCommand: "permissions", exited: false })}\n` };
 		if (url === "/api/command") return command(body as { command: Record<string, unknown> });
@@ -2091,40 +2125,45 @@ async function saving(listing: unknown = SAVED, command: (body: { command: Recor
 	await settled();
 	return p;
 }
-const saved = (p: Awaited<ReturnType<typeof page>>) => tagged(p.element("saved"), "button").map((button) => button.textContent);
-const savedNotes = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("saved"), "note").map((note) => note.textContent);
+/** The saved rows of the panel's folders as they read: each title, then when its file last changed. */
+const saved = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("groups"), "saved").map((row) => `${classed(row, "sname")[0].textContent} · ${classed(row, "age")[0].textContent}`);
+/** The saved rows of the panel's folders, each a button. */
+const savedRows = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("groups"), "saved");
+/** What the groups of the panel say of what the server did not read. */
+const savedNotes = (p: Awaited<ReturnType<typeof page>>) => classed(p.element("groups"), "gnote").map((note) => note.textContent);
 const bodies = (p: Awaited<ReturnType<typeof page>>, route: string) => p.seen.flatMap((step) => (step.fetch?.url === route ? [JSON.parse(JSON.stringify(step.fetch.body))] : []));
 
 describe("the saved sessions of the project", () => {
 	it("lists them once the page has its key, opens one in a thread of its own by its handle alone, selects the thread that holds one, and says what the server did not read", async () => {
 		const p = await saving();
+		// The session a live thread holds is that thread's row; the two others are saved rows of its folder, the one changed last first.
+		assert.deepEqual(listed(p), ["Fil 1 · ouvert"]);
 		const labels = saved(p);
-		assert.equal(labels.length, 3);
-		assert.match(labels[0], /^Revue du lot · (\d{4}-\d\d-\d\d )?\d\d:\d\d$/);
-		assert.match(labels[1], /^Session sans titre · (\d{4}-\d\d-\d\d )?\d\d:\d\d · ouverte dans Fil 1$/);
+		assert.equal(labels.length, 2);
+		assert.match(labels[0], /^Revue du lot · \S/);
 		// A title is the user's text: drawn as text, every character that acts on a screen spelled out.
-		assert.match(labels[2], /^<b>x<\/b>\\u202e\\x1b\[2J · /);
+		assert.match(labels[1], /^<b>x<\/b>\\u202e\\x1b\[2J · /);
 		assert.deepEqual(savedNotes(p), [
-			"3 fichier(s) non lu(s), plus ancien(s) ou au-delà du temps d’une lecture : cherchez par titre pour remonter plus loin.",
-			"2 fichier(s) ignoré(s) : ni session lisible de ce projet, ni fichier ordinaire.",
+			"2 fichier(s) ignoré(s) : ni session lisible de ce dossier, ni fichier ordinaire.",
 			"4 entrée(s) du dossier non examinée(s), récentes ou non : le dossier en tient plus que le serveur n’en regarde.",
 			"1 session(s) longue(s) dont le titre n’est peut-être pas le dernier nom donné : le serveur n’a pas lu le milieu de leur fichier.",
 		]);
 		// A session nobody holds opens in a thread of its own: the page names it by its handle, and nothing else.
-		tagged(p.element("saved"), "button")[0].onclick!();
+		savedRows(p)[0].onclick!();
 		await until(() => p.element("heading").textContent === "Fil 9" && bodies(p, "/api/sessions").length === 2);
 		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43) }]);
 		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "o" }]);
-		// One a live thread holds selects that thread, and opens nothing.
-		tagged(p.element("saved"), "button")[1].onclick!();
-		await until(() => p.element("heading").textContent === "Fil 1");
-		assert.deepEqual([bodies(p, "/api/open").length, bodies(p, "/api/events").at(-1)], [1, { thread: "t" }]);
 		for (const tag of p.made) assert.ok(Object.hasOwn(p.dom.TAGS, tag), `made ${tag}`);
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
+		// One a live thread holds selects that thread, and opens nothing, even before the stream said the thread.
+		const q = await saving(groupedListing({ sessions: [{ handle: "k".repeat(43), title: "Tenue ailleurs", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: null, thread: { id: "u", name: "Fil 2" } }] }));
+		savedRows(q)[0].onclick!();
+		await until(() => q.element("heading").textContent === "Fil 2");
+		assert.deepEqual([bodies(q, "/api/open").length, bodies(q, "/api/events").at(-1)], [0, { thread: "u" }]);
 	});
 	it("searches the titles once the typing pauses, and says when no session holds the search, or that there is none", async () => {
 		const p = await saving(groupedListing({ sessions: [] }));
-		assert.deepEqual(savedNotes(p), ["Aucune session pour l’instant : chaque fil s’enregistre ici dès son premier message."]);
+		assert.deepEqual(classed(p.element("groups"), "gempty").map((empty) => tagged(empty, "p")[0].textContent), ["Aucune session dans ce dossier.", "Aucune session dans ce dossier.", "Aucune session dans ce dossier."]);
 		p.element("search").value = "rev";
 		p.element("search").oninput!();
 		p.element("search").value = "  revue ";
@@ -2132,11 +2171,27 @@ describe("the saved sessions of the project", () => {
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		// The typing that paused asked once, with what it holds.
 		assert.deepEqual(bodies(p, "/api/sessions"), [{}, { query: "revue" }]);
-		assert.deepEqual(savedNotes(p), ["Aucune session ne correspond à « revue »."]);
+	});
+	it("says what a search found across folders and what it searched, and opens the first result with Entrée", async () => {
+		const found = { ...groupedListing({ sessions: [{ handle: "h".repeat(43), title: "Revue du lot", named: true, modified: Date.UTC(2026, 10, 20, 9, 5), created: null }] }), searched: { query: "revue", titles: 2000, notSearched: 340, folderNames: true } };
+		const none = { groups: [], skipped: [], searched: { query: "zzz", titles: 12, notSearched: 0, folderNames: true } };
+		const p = await saving(SAVED);
+		await searchWith(p, () => found, "revue");
+		assert.equal(p.element("search-head").hidden, false);
+		assert.deepEqual(tagged(p.element("search-head"), "p").map((line) => line.textContent), ["1 session dans 1 dossier, sur les titres et les noms de dossiers · 2 000 cherchées, 340 non cherchées", "↓ parcourir · Entrée ouvrir"]);
+		// The part of the title the query names stands on a ground and is underlined.
+		assert.deepEqual(classed(p.element("groups"), "hit").map((hit) => hit.textContent), ["Revue"]);
+		await searchWith(p, () => none, "zzz");
+		assert.equal(tagged(p.element("search-head"), "p")[0].textContent, "Aucune session ne correspond à « zzz ». · 12 cherchées");
+		await searchWith(p, () => found, "revue");
+		// Entrée opens the first result: the search is the quick switcher.
+		p.element("search").onkeydown!({ key: "Enter", preventDefault() {} });
+		await until(() => p.element("heading").textContent === "Fil 9");
+		assert.deepEqual(bodies(p, "/api/open"), [{ handle: "h".repeat(43) }]);
 	});
 	it("renames the selected thread's session from the name pi says it has, and says the name in the row", async () => {
 		const p = await saving(SAVED, () => ({ status: 200, body: {} }), { sessionName: "Ancien \x1b[2Jnom" });
-		p.element("threads").children[0].onclick!();
+		p.threadRow(0).onclick!();
 		await until(() => p.element("rename").disabled === false);
 		assert.equal(p.element("session").textContent, "Session : Ancien \\x1b[2Jnom");
 		p.element("rename").onclick!();
@@ -2159,7 +2214,7 @@ describe("the saved sessions of the project", () => {
 			if (command.type === "fork" && refusal) return { status: 409, body: { error: refusal } };
 			return { status: 200, body: { data: { text: "premier\ttexte", cancelled: false } } };
 		});
-		p.element("threads").children[0].onclick!();
+		p.threadRow(0).onclick!();
 		await until(() => p.element("fork").disabled === false);
 		const choices = () => tagged(p.element("picker"), "button").map((button) => button.textContent);
 		p.element("fork").onclick!();
@@ -2211,7 +2266,7 @@ describe("the saved sessions of the project", () => {
 			return { status: 200, body: {} };
 		});
 		await settled();
-		const select = async (index: number, name: string) => { p.element("threads").children[index].onclick!(); await until(() => p.element("heading").textContent === name && p.element("fork").disabled === false); };
+		const select = async (index: number, name: string) => { p.threadRow(index).onclick!(); await until(() => p.element("heading").textContent === name && p.element("fork").disabled === false); };
 		const answered = async (type: string, body: unknown) => { await until(() => held.some((step) => step.command.type === type)); held.splice(held.findIndex((step) => step.command.type === type), 1)[0].answer({ status: 200, body }); await settled(); };
 		const messages = { data: { messages: [{ entryId: "e1", text: "premier" }], hidden: 0 } };
 		// The messages come once another thread is selected: no choice opens for it.
@@ -2739,7 +2794,7 @@ describe("the turns of the transcript, the atelier and the bar", () => {
 		p.element("sheet").onclick!();
 		await settled();
 		assert.equal(p.element("sheet").getAttribute("aria-pressed"), "true");
-		p.element("threads").children[1].onclick!();
+		p.threadRow(1).onclick!();
 		await until(() => p.element("sheet").getAttribute("aria-pressed") === "false");
 	});
 	it("puts a message in pi's queue with « Mettre en file » during a run, and sends it as a prompt out of one", async () => {

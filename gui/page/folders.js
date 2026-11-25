@@ -1,0 +1,185 @@
+// The folder of a new session, chosen beside the composer before its first send: « Dossier :
+// sepia ▾ » at the head of the composer's row, and its popover — a field that filters the folders
+// known or takes a typed path, the folders used last, « Choisir un dossier… » (in a browser it
+// gives the field the focus: no dialog of the system reaches a page), « Sans dossier », and the
+// rule that a session stays in the folder it starts in. A typed path is sent to the server on
+// Entrée (`/api/folders/check`), which answers its real path and label, or why it is refused; the
+// home folder is used only once the user confirmed it. Nothing is made on the server before the
+// first send (threads.js `startThread`); once the thread exists, the control is gone.
+import { api } from "/api.js";
+import { action, button } from "/controls.js";
+import { $, icon, make, set } from "/dom.js";
+import { draftOf, whereOf } from "/listing.js";
+import { draw, foldersNow } from "/panel.js";
+import { putText } from "/text.js";
+import { draftShown } from "/threads.js";
+import { compareGroups, groupsOf } from "/triage.js";
+
+/** What the popover says once: where a session works. */
+export const RULE = "Une session reste dans le dossier où elle commence : pi la reprend toujours là.";
+/** The choice of « Sans dossier » in the popover. */
+export const PRIVATE_CHOICE = "Sans dossier — un dossier privé, créé pour cette session";
+/** What the field says before anything is typed. */
+export const FIELD = "Filtrer, ou taper un chemin : ~/…";
+/** The longest path the field takes, in characters (the server bounds it in bytes). */
+export const MAX_TYPED = 4096;
+
+/** The draft's folder: the choice `/api/new` takes, its label, where it is, and what the bar says of it. */
+let draft = null;
+let open = false;
+/** The text of the field, what the server answered of a typed path, why it refused one, and the confirmation it asks. */
+let typed = "";
+let said = "";
+let confirming = null;
+/** The check asked last: an answer to one asked before it is not taken. */
+let asking = 0;
+let list = null;
+let field = null;
+/** The first folder the filter keeps, which Entrée chooses. */
+let firstKept = null;
+let first = false;
+
+/** The draft's folder, or nothing while no draft is open. */
+export function draftChoice() { return draft; }
+/** Whether the popover is open. */
+export function popoverOpen() { return open; }
+
+/** Whether a text is a path the user types, not a filter of the folders known. */
+const isPath = (text) => text.startsWith("/") || text.startsWith("~");
+
+/** The draft's folder is now `next` (nothing: no draft); the first run marks the control, so that it is seen before the first send. */
+export function draftIs(next, firstRun = false) {
+	draft = next ?? null;
+	first = firstRun;
+	open = false; typed = ""; said = ""; confirming = null; asking++;
+	drawControl();
+}
+
+/** The control and, open, its popover. */
+function drawControl() {
+	const control = $("folder-control");
+	set(control, "hidden", draft === null);
+	set(control, "aria-expanded", String(open));
+	set(control, "class", `fbtn${first ? " first" : ""}`);
+	putText($("folder-chosen"), draft?.label ?? "");
+	const popover = $("folder-popover");
+	set(popover, "hidden", !open);
+	if (!open) { popover.replaceChildren(); list = null; field = null; return; }
+	field = make("input", { "aria-label": "Filtrer les dossiers, ou taper un chemin", placeholder: FIELD, class: "fpfield", maxlength: String(MAX_TYPED) });
+	field.value = typed;
+	field.oninput = () => { typed = field.value; said = ""; confirming = null; asking++; drawList(); };
+	field.onkeydown = (event) => {
+		if (event.key !== "Enter" || event.isComposing) return;
+		event.preventDefault();
+		action(enter)();
+	};
+	list = make("div", { class: "fp-body" });
+	popover.replaceChildren(make("p", { class: "fp-head" }, "Dossier de la session"), field, list);
+	drawList();
+}
+
+/** The part of the popover that follows the field: a typed path, the folders known filtered, the other choices, the rule. */
+function drawList() {
+	if (list === null) return;
+	const parts = [];
+	const text = typed.trim();
+	if (isPath(text)) parts.push(make("p", { class: "fp-typed" }, "Entrée : vérifier ce chemin, puis commencer la session là."));
+	if (said !== "") parts.push(make("p", { class: "fp-error" }, said));
+	if (confirming !== null) {
+		const box = make("div", { class: "fp-confirm" });
+		box.append(make("p", {}, confirming.confirm));
+		const yes = button("Oui, commencer ici", () => choose(typedDraft(confirming, true)));
+		set(yes, "class", "primary");
+		box.append(yes, button("Non", () => { confirming = null; drawList(); }));
+		parts.push(box);
+	}
+	const folders = foldersNow();
+	const home = folders?.home;
+	const known = groupsOf(folders).filter((group) => group.private !== true);
+	const wanted = isPath(text) ? "" : text.toLowerCase();
+	const recent = known
+		.filter((group) => wanted === "" || String(group.label).toLowerCase().includes(wanted) || String(whereOf(group.path, home) ?? "").toLowerCase().includes(wanted))
+		.sort((a, b) => (b.lastUsed ?? -Infinity) - (a.lastUsed ?? -Infinity) || compareGroups(a, b));
+	firstKept = recent[0] ?? null;
+	parts.push(make("p", { class: "fp-sect" }, "Récents"));
+	const rows = make("ul", { class: "fp-list" });
+	for (const group of recent) {
+		const chosen = draft?.choice?.folder === group.id;
+		const node = make("button", { type: "button", class: "fp-row", title: whereOf(group.path, home) ?? group.label });
+		if (chosen) set(node, "aria-current", "true");
+		node.append(chosen ? icon("tick") : make("span", {}), icon("folder"), make("span", { class: "fp-name" }, group.label), make("span", { class: "fp-path path literal" }, whereOf(group.path, home) ?? ""));
+		node.onclick = action(() => choose(draftOf(folders, group.id)));
+		const item = make("li", {});
+		item.append(node);
+		rows.append(item);
+	}
+	if (recent.length === 0) parts.push(make("p", { class: "fp-note" }, wanted === "" ? "Aucun dossier pour l’instant : tapez un chemin." : "Aucun dossier connu ne porte ce nom : tapez un chemin qui commence par / ou ~."));
+	else parts.push(rows);
+	const pick = make("button", { type: "button", class: "fp-row fp-act" });
+	pick.append(make("span", {}), icon("folder"), make("span", { class: "fp-name" }, "Choisir un dossier…"), make("span", { class: "fp-note" }, "tapez son chemin ci-dessus"));
+	pick.onclick = action(() => field?.focus());
+	const own = draft?.choice?.private === true;
+	const alone = make("button", { type: "button", class: "fp-row" });
+	if (own) set(alone, "aria-current", "true");
+	alone.append(own ? icon("tick") : make("span", {}), icon("lock"), make("span", { class: "fp-name" }, PRIVATE_CHOICE));
+	alone.onclick = action(() => choose(draftOf(folders, folders?.private?.id ?? "private")));
+	parts.push(make("p", { class: "fp-sep" }), pick, alone, make("p", { class: "fp-foot" }, RULE));
+	list.replaceChildren(...parts);
+}
+
+/** A draft for a path the server checked: the folder it already knows, or the path itself, confirmed when it asked. */
+function typedDraft(checked, confirmed) {
+	const folders = foldersNow();
+	if (typeof checked.known === "string") return draftOf(folders, checked.known);
+	const where = whereOf(checked.path, folders?.home);
+	return { choice: confirmed ? { path: checked.path, confirmed: true } : { path: checked.path }, label: checked.label, where, works: `Travaillera dans ${where}` };
+}
+
+/** Entrée in the field: a typed path checked by the server, else the first folder the filter keeps. */
+async function enter() {
+	const text = typed.trim();
+	if (!isPath(text)) {
+		if (firstKept !== null) choose(draftOf(foldersNow(), firstKept.id));
+		return;
+	}
+	const mine = ++asking;
+	said = ""; confirming = null;
+	drawList();
+	try {
+		const checked = await (await api("folders/check", { path: text })).json();
+		if (mine !== asking) return;
+		if (typeof checked.confirm === "string" && checked.confirm !== "") { confirming = checked; drawList(); return; }
+		choose(typedDraft(checked, false));
+	} catch (cause) {
+		if (mine !== asking) return;
+		said = cause.message ?? String(cause);
+		drawList();
+	}
+}
+
+/** The draft's folder chosen: the popover closes, the bar and the panel say it. */
+function choose(next) {
+	draft = next;
+	open = false; typed = ""; said = ""; confirming = null; asking++;
+	drawControl();
+	draftShown(next);
+	draw();
+	$("folder-control").focus();
+}
+
+/** Ctrl+O, or a click on the control: the popover opens, the field given the focus, or closes. */
+export function togglePopover() {
+	if (draft === null) return;
+	open = !open;
+	drawControl();
+	if (open) field?.focus();
+}
+
+/** Échap: the popover closes, the focus back on its control; whether it was open. */
+export function closePopover() {
+	if (!open) return false;
+	open = false; confirming = null;
+	drawControl();
+	$("folder-control").focus();
+	return true;
+}
