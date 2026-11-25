@@ -51,8 +51,8 @@ export const mutations = [
 	{
 		"name": "a journal readable by others is written anyway",
 		"file": "carrier/launch.go",
-		"find": "\tif info.Mode().Perm()&0o077 != 0 {\n\t\tfile.Close()",
-		"replace": "\tif false {\n\t\tfile.Close()",
+		"find": "\tcase info.Mode().Perm()&0o077 != 0:\n",
+		"replace": "\tcase false:\n",
 		"expect": "TestLaunchRefusesWhatAnotherUserCouldRead",
 		"runner": "go"
 	},
@@ -83,16 +83,16 @@ export const mutations = [
 	{
 		"name": "a fifo at the place of the last project is written into",
 		"file": "carrier/launch.go",
-		"find": "\tif info, err := written.Stat(); err != nil || !info.Mode().IsRegular() {",
-		"replace": "\tif _, err := written.Stat(); err != nil {",
+		"find": "\tcase !info.Mode().IsRegular():\n",
+		"replace": "\tcase false:\n",
 		"expect": "TestALastProjectThatIsNoRegularFileIsRefused",
 		"runner": "go"
 	},
 	{
 		"name": "the last project is written through a link put in its place",
 		"file": "carrier/launch.go",
-		"find": "os.OpenFile(file, os.O_WRONLY|os.O_CREATE|noFollow|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)",
-		"replace": "os.OpenFile(file, os.O_WRONLY|os.O_CREATE|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)",
+		"find": "\tfile, err := os.OpenFile(path, flags|noFollow|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)\n",
+		"replace": "\tfile, err := os.OpenFile(path, flags|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)\n",
 		"expect": "TestLaunchRefusesALastProjectThatIsALink",
 		"runner": "go"
 	},
@@ -376,14 +376,6 @@ export const mutations = [
 		"find": "\tif err := privateFolder(data); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
 		"replace": "\tif err := error(nil); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
 		"expect": "TestALastProjectInALooseFolderIsNotRead",
-		"runner": "go"
-	},
-	{
-		"name": "a loose last project is left loose",
-		"file": "carrier/launch.go",
-		"find": "\tif err := written.Chmod(0o600); err != nil {",
-		"replace": "\tif err := error(nil); err != nil {",
-		"expect": "TestTheLastProjectIsKeptPrivateAndWhole",
 		"runner": "go"
 	},
 	{

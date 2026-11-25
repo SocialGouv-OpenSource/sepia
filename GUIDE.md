@@ -1779,8 +1779,8 @@ en contient un.
 | `--pi=system-untested` | le même, quelle que soit sa version, en disant ce qui n'est pas tenu |
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
 | `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
-| `self gui [--port N]` | l'interface locale, une seule par utilisateur, sur le port donné ou un port libre ; le dossier où elle démarre est celui que propose une nouvelle session (voir « L'interface web ») |
-| `self launch` | le raccourci de bureau : il demande un dossier au bureau, puis lance l'interface, ou propose ce dossier à celle qui tourne déjà (voir « Le paquet Debian ») |
+| `self gui [--port N]` | l'interface locale, une seule par dossier d'agent (donc par utilisateur, tant que `PI_CODING_AGENT_DIR` n'en nomme pas un autre), sur le port donné ou un port libre ; le dossier où elle démarre est celui que propose une nouvelle session (voir « L'interface web ») |
+| `self launch` | le raccourci de bureau : il demande un dossier au bureau, puis lance l'interface, ou transmet ce dossier à celle qui tourne déjà, dont la page le propose s'il peut servir (voir « Le paquet Debian ») |
 | `self quit` | l'action « Quitter sepia » : elle termine l'interface de l'utilisateur, lancée par le raccourci ou dans un terminal, et rien d'autre |
 
 `SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
@@ -1841,7 +1841,7 @@ le dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arr�
 plutôt que de prendre le dossier maison sans demander.
 
 Le raccourci demande un dossier au bureau (zenity, puis kdialog), prérempli avec le dernier
-ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par utilisateur : sous
+ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par dossier d'agent : sous
 `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
 `<data root>/run/`), un verrou (flock) dit qu'un serveur vit, et le journal (0600) garde ce que dit
 le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) : ce code est la clé
@@ -1849,11 +1849,22 @@ qui répond aux dialogues de l'interface, et un agent peut lire le journal. Le p
 lance l'interface dans le dossier choisi, qui devient le dossier que propose une nouvelle session.
 L'adresse courante ne vit que dans la mémoire du raccourci qui veille sur le serveur : un deuxième
 raccourci le lui demande, avec le dossier que tu viens de choisir, et c'est lui qui rouvre l'adresse
-dans le navigateur, sans la dire à personne, et qui passe le dossier au serveur ; la page le
-propose alors (« Un programme de votre compte (le raccourci, ou un autre) propose le dossier … »,
-voir « Dossiers proposés ») et ne l'ajoute qu'à ton clic. Le dossier n'est écrit ni dans la réponse
-au deuxième raccourci, ni dans le journal, ni sur ses sorties : le raccourci y dit seulement
-« dossier transmis à l’interface ». Un sélecteur annulé alors qu'une interface tourne rouvre sa page
+dans le navigateur, sans la dire à personne, et qui passe le dossier au serveur. Un dossier dont le
+chemin n'est pas de l'UTF-8 ou porte un caractère de contrôle n'est pas transmis, et la page n'est
+pas rouverte : le deuxième raccourci dit « une interface sepia tourne déjà, et son adresse n'a pas été
+rouverte : dossier refusé ». Un dossier transmis est vérifié par
+le serveur comme un chemin tapé : s'il peut servir, la page le propose (« Un programme de votre
+compte (le raccourci, ou un autre) propose le dossier … », voir « Dossiers proposés ») et ne l'ajoute
+qu'à ton clic — un dossier déjà ajouté, ou le dossier de départ, n'est pas proposé ; s'il ne peut pas
+servir, le journal du serveur dit « dossier proposé par le lanceur refusé », sans le nommer. Le deuxième raccourci dit « sepia
+tourne déjà ; le dossier choisi est transmis à l'interface, dont la page le propose s'il peut servir,
+et j'ouvre la dernière adresse à usage unique. » Le dossier
+n'est écrit ni dans la réponse au deuxième raccourci, ni dans le journal, ni sur ses sorties : le
+raccourci qui veille y dit seulement « dossier transmis à l’interface ». Le serveur lit les dossiers
+un à un et ne lit plus rien tant qu'un dossier est en cours : ce qui écrit sur son entrée attend ;
+d'un morceau déjà lu, huit lignes attendent au plus et les autres sont laissées (« lignes du lanceur
+laissées : trop de dossiers en attente »). Chacun de ces messages est dit une fois, puis au plus une
+fois toutes les dix secondes avec le nombre de lignes qu'il compte (« … (N de plus) »). Un sélecteur annulé alors qu'une interface tourne rouvre sa page
 sans rien proposer ; sans interface, il ne lance rien (« annulé. »). Si le raccourci qui veille a été
 tué, le deuxième le dit, et il faut quitter l'interface puis la relancer ; si l'interface a été
 lancée dans un terminal (`sepia self gui`), aucun raccourci ne garde son adresse, et le deuxième le
@@ -1869,7 +1880,12 @@ tient tant qu'il vit, même si le raccourci est tué. L'action « Quitter sepia 
 ton utilisateur, qu'elle ait été lancée par le raccourci ou dans un terminal, et celles qu'une
 version précédente lançait par dossier (SIGTERM, qui ferme les fils puis le serveur) ; elle ne
 touche à rien que les verrous ne nomment pas ainsi : un verrou qui nommerait autre chose est dit, et
-laissé.
+laissé, et un verrou que personne ne tient (un serveur tué, ou un démarrage qui a échoué) est dit
+« déjà terminé » sans que rien ne soit signalé. Le verrou, le journal et `last-project` ne sont
+écrits que s'ils sont des fichiers ordinaires à toi seul, sous un seul nom : un lien symbolique, un
+fichier ouvert aux autres ou portant un deuxième nom (un lien dur, qui ferait écrire un autre fichier)
+est refusé, dit, et laissé tel quel — `last-project` n'est alors pas retenu, et pour le verrou ou le
+journal rien n'est lancé.
 
 Limites connues : l'adresse entière figure dans la ligne de commande de xdg-open, et dans celle
 d'un navigateur qu'il démarre ; un autre utilisateur de la machine peut la lire dans `/proc` là où
@@ -2135,8 +2151,8 @@ qu'un autre utilisateur ne peut pas deviner et qu'aucun agent n'écrit. Un deuxi
 même dossier d'agent, par quelque chemin qu'il le nomme, ne démarre pas (statut 1) : « Une interface
 sepia tourne déjà pour ce dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis
 sa page (« Dossier » → tapez <dossier>), ou quittez-la d’abord. » Avec le binaire, un deuxième
-`sepia self gui` est refusé plus tôt encore, avant de toucher au store (voir « Avec le binaire
-autonome »). L'interface tient seize fils au plus, tous dossiers confondus : « Terminez un fil avant
+`sepia self gui` lancé avec le même `XDG_RUNTIME_DIR` est refusé plus tôt encore, avant de toucher au
+store (voir « Avec le binaire autonome »). L'interface tient seize fils au plus, tous dossiers confondus : « Terminez un fil avant
 d’en créer un autre (limite : 16). »
 
 Le dossier où démarre le serveur est celui que propose une nouvelle session ; il ne devient un groupe
@@ -2453,7 +2469,7 @@ sepia self gui              # ou : sepia self gui --port 8080
 ```
 
 lancé depuis n'importe quel dossier (celui que proposera une nouvelle session), démarre la même
-interface depuis le store du binaire, une seule par utilisateur. Le
+interface depuis le store du binaire, une seule par dossier d'agent. Le
 binaire vérifie le store, le garde (`self gc` ne le retire pas tant que le serveur tourne), puis
 exécute le Node du store sur le serveur de l'interface. Chaque fil repasse par le binaire, par son
 chemin absolu : il vérifie et garde le store à son tour, et reçoit l'environnement que le binaire
@@ -2464,13 +2480,17 @@ du terminal. `--pi=system` et `--pi=system-untested` sont refusés avec le statu
 hors de 0 à 65535 ou toute autre option ; sans `--port`, le système choisit un port libre. Le
 dépôt ou la racine des données atteints par un lien symbolique conviennent.
 
-- Une interface qui tourne déjà pour ce dossier d'agent : un deuxième `sepia self gui` sort avec le
-  statut 1 avant de toucher au store, et dit « sepia: une interface tourne déjà pour cet utilisateur
-  (pid N) — une seule à la fois. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez
-  <dossier>. Ou quittez-la (Ctrl+C dans son terminal, ou « Quitter sepia »). » Le verrou est sous
+- Une interface qui tourne déjà pour ce dossier d'agent : un deuxième `sepia self gui` lancé avec le
+  même `XDG_RUNTIME_DIR` sort avec le statut 1 avant de toucher au store, et dit « sepia: une
+  interface tourne déjà pour le dossier d'agent <dossier d'agent> (pid N) — une seule par dossier
+  d'agent. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez <dossier>. Ou quittez-la
+  (Ctrl+C dans son terminal, ou « Quitter sepia »). » Le verrou est sous
   `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
   `<data root>/run/`) ; il est pris avant le store, gardé par le serveur tant qu'il vit, et
-  `sepia self quit` termine aussi une interface lancée ainsi dans un terminal.
+  `sepia self quit` termine aussi une interface lancée ainsi dans un terminal. Lancé avec un autre
+  `XDG_RUNTIME_DIR` (ou sans), le deuxième prend un verrou à lui, vérifie et garde le store, puis son
+  serveur s'arrête avec le statut 1 sur la garde du serveur (« Une interface sepia tourne déjà pour ce
+  dossier d’agent… », voir « Une interface pour tous les dossiers »).
 - Un store changé avant le démarrage : `sepia self gui` sort avec le statut 65 et dit que
   l'interface locale ne démarre pas. Un nouveau fil qui trouve le store changé (un fichier
   modifié, retiré ou ajouté) ne démarre pas : la page dit que pi s'est arrêté avant d'avoir

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
 import { PassThrough } from "node:stream";
-import { LAUNCHED, LAUNCHER_FOLDER_REFUSED, LAUNCHER_LINE_IGNORED, launchOptions, MAX_LAUNCHER_LINE, readLauncherLines } from "../gui/launch.ts";
+import { LAUNCHED, LAUNCHER_FOLDER_REFUSED, LAUNCHER_LINE_IGNORED, LAUNCHER_LINES_DROPPED, launchOptions, MAX_LAUNCHER_LINE, MAX_WAITING_LINES, readLauncherLines } from "../gui/launch.ts";
 import { THREAD_ARGS } from "../gui/child.ts";
 
 function fixture() {
@@ -83,7 +84,8 @@ it("says and drops what is no line of the launcher, the path never said", async 
 	const long = `dossier\t/${"x".repeat(MAX_LAUNCHER_LINE)}\n`;
 	const { proposed, said } = await fed(["autre\t/a\n", "dossier /a\n", "dossier\trelatif\n", "dossier\t\n", "DOSSIER\t/a\n", long, "dossier\t/a\tb\r\n", Buffer.from([0x64, 0x6f, 0x73, 0x73, 0x69, 0x65, 0x72, 0x09, 0x2f, 0xff, 0x0a]), "dossier\t/ok\n", "dossier\t/sans-fin"]);
 	assert.deepEqual(proposed, ["/a\tb\r", "/ok"]);
-	assert.deepEqual(said, Array(8).fill(LAUNCHER_LINE_IGNORED));
+	// Said once at once, then counted: the reader's stop says the count left.
+	assert.deepEqual(said, [LAUNCHER_LINE_IGNORED, `${LAUNCHER_LINE_IGNORED} (7 de plus)`]);
 	assert.ok(said.every((text) => !text.includes("/")));
 });
 
@@ -108,3 +110,152 @@ it("stops reading when it is told to", async () => {
 	assert.equal(input.destroyed, true);
 	assert.deepEqual(proposed, []);
 });
+
+/** A proposal that waits until it is let go, and the proposals made, in their order. */
+function held() {
+	const proposed: string[] = [];
+	const gates: (() => void)[] = [];
+	const propose = (path: string) => { proposed.push(path); return new Promise<void>((resolve) => gates.push(resolve)); };
+	return { proposed, gates, propose };
+}
+const turns = async (count = 5) => { for (let i = 0; i < count; i++) await new Promise((resolve) => setImmediate(resolve)); };
+
+it("reads nothing more of its input while a proposal is made, and keeps MAX_WAITING_LINES of a piece read", async () => {
+	const input = new PassThrough();
+	const { proposed, gates, propose } = held();
+	const said: string[] = [];
+	const stop = readLauncherLines(input, propose, (text) => said.push(text));
+	// One piece of 100 lines, then another the reader must leave in the pipe while it proposes.
+	input.write(Array.from({ length: 100 }, (_, i) => `dossier\t/f${i}\n`).join(""));
+	input.write("dossier\t/later\n");
+	await turns();
+	assert.deepEqual(proposed, ["/f0"]);
+	assert.equal(input.readableLength > 0, true, "the next piece is read while a proposal is made");
+	assert.deepEqual(said, [LAUNCHER_LINES_DROPPED]);
+	for (let i = 0; i < 40 && proposed.length < MAX_WAITING_LINES + 1; i++) { gates.shift()?.(); await turns(); }
+	assert.deepEqual(proposed, [...Array.from({ length: MAX_WAITING_LINES }, (_, i) => `/f${i}`), "/later"]);
+	stop();
+	assert.deepEqual(said, [LAUNCHER_LINES_DROPPED, `${LAUNCHER_LINES_DROPPED} (${100 - MAX_WAITING_LINES - 1} de plus)`]);
+});
+
+it("makes one proposal at a time, even of a piece fed while its input is paused", async () => {
+	const input = new PassThrough();
+	const { proposed, gates, propose } = held();
+	const stop = readLauncherLines(input, propose, () => {});
+	input.write("dossier\t/a\n");
+	await turns();
+	// A source that does not heed the pause: its piece waits behind the proposal made.
+	input.emit("data", Buffer.from("dossier\t/b\n"));
+	await turns();
+	assert.deepEqual(proposed, ["/a"]);
+	gates.shift()?.();
+	await turns();
+	assert.deepEqual(proposed, ["/a", "/b"]);
+	stop();
+});
+
+it("starts no proposal once it is told to stop, whatever waits", async () => {
+	const input = new PassThrough();
+	const { proposed, gates, propose } = held();
+	const stop = readLauncherLines(input, propose, () => {});
+	input.write("dossier\t/a\ndossier\t/b\ndossier\t/c\n");
+	await turns();
+	assert.deepEqual(proposed, ["/a"]);
+	stop();
+	gates.shift()?.();
+	await turns(10);
+	assert.deepEqual(proposed, ["/a"]);
+});
+
+it("says each notice at most once per interval, with the count of what it stands for", async () => {
+	const input = new PassThrough();
+	const said: string[] = [];
+	const stop = readLauncherLines(input, async () => { throw new Error("refusé"); }, (text) => said.push(text), 300);
+	input.write("x\n".repeat(1000));
+	input.write("dossier\t/a\ndossier\t/b\n");
+	await turns(10);
+	assert.deepEqual(said, [LAUNCHER_LINE_IGNORED, LAUNCHER_FOLDER_REFUSED]);
+	// The interval ended once: what it stood for is counted, and the next interval begins.
+	await new Promise((resolve) => setTimeout(resolve, 400));
+	assert.deepEqual(said, [LAUNCHER_LINE_IGNORED, LAUNCHER_FOLDER_REFUSED, `${LAUNCHER_LINE_IGNORED} (999 de plus)`, `${LAUNCHER_FOLDER_REFUSED} (1 de plus)`]);
+	input.write("x\n");
+	await turns();
+	assert.equal(said.length, 4, "a notice is said again before its interval ended");
+	// The next interval ends too: what it stood for is said, and a notice with nothing left is not.
+	await new Promise((resolve) => setTimeout(resolve, 350));
+	assert.deepEqual(said.slice(4), [`${LAUNCHER_LINE_IGNORED} (1 de plus)`]);
+	stop();
+	assert.equal(said.length, 5);
+});
+
+it("makes each proposal in a turn of the event loop of its own, whatever it answers", async () => {
+	const input = new PassThrough();
+	const proposed: string[] = [];
+	const stop = readLauncherLines(input, (path) => { proposed.push(path); return Promise.reject(new Error("refusé")); }, () => {});
+	input.write("dossier\t/a\ndossier\t/b\ndossier\t/c\n");
+	// A callback of the loop's next turns sees the proposals one at a time.
+	const seen: number[] = [];
+	for (let i = 0; i < 4; i++) { await new Promise((resolve) => setImmediate(resolve)); seen.push(proposed.length); }
+	stop();
+	assert.deepEqual(seen.slice(0, 3), [1, 2, 3]);
+});
+
+/** VmRSS or VmHWM of a process, in MiB. */
+function memoryOf(pid: number, field: "VmRSS" | "VmHWM"): number {
+	const found = new RegExp(`${field}:\\s+(\\d+)`).exec(readFileSync(`/proc/${pid}/status`, "utf8"));
+	return found === null ? Number.NaN : Number(found[1]) / 1024;
+}
+
+/**
+ * The server started by the launcher, flooded on its input by a process of the user's with
+ * `lines` copies of `line` written as fast as the pipe takes them for a second and a half, then
+ * asked to end: what its memory grew by, what it said, and how long it took to end.
+ */
+async function flooded(line: string, lines: number) {
+	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "gui-flood-")));
+	for (const folder of ["home", "agent", "project", "q"]) mkdirSync(path.join(where, folder));
+	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" };
+	const server = spawn(process.execPath, [path.resolve("gui/server.ts"), "--port", "0", LAUNCHED], { cwd: path.join(where, "project"), env, stdio: ["pipe", "pipe", "pipe"] });
+	let out = "";
+	let err = "";
+	server.stdout.on("data", (chunk) => { out += chunk; });
+	server.stderr.on("data", (chunk) => { err += chunk; });
+	const exited = new Promise<number | null>((resolve) => server.on("exit", (code) => resolve(code)));
+	for (let i = 0; i < 300 && !out.includes("Ouvrez cette adresse"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+	assert.match(out, /Ouvrez cette adresse/, err);
+	const before = memoryOf(server.pid as number, "VmRSS");
+	const quiet = err.length;
+	server.stdin.on("error", () => {});
+	const piece = line.replaceAll("%Q", path.join(where, "q")).repeat(4096);
+	const until = Date.now() + 1500;
+	for (let written = 0; written < lines && Date.now() < until; written += 4096) {
+		if (!server.stdin.write(piece)) {
+			let drained!: () => void;
+			await new Promise<void>((resolve) => { drained = resolve; server.stdin.once("drain", drained); setTimeout(resolve, 50); });
+			server.stdin.removeListener("drain", drained);
+		}
+	}
+	await new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now())));
+	const grown = memoryOf(server.pid as number, "VmHWM") - before;
+	const asked = Date.now();
+	server.kill("SIGTERM");
+	const code = await Promise.race([exited, new Promise<"late">((resolve) => setTimeout(resolve, 20_000, "late"))]);
+	const took = Date.now() - asked;
+	if (code === "late") server.kill("SIGKILL");
+	server.stdin.destroy();
+	return { grown, said: err.slice(quiet), took, code };
+}
+
+for (const lines of [10_000, 200_000, 2_000_000]) {
+	it(`keeps its memory and its end whatever floods its input (${lines} lines)`, { timeout: 60_000 }, async (t) => {
+		const valid = await flooded("dossier\t%Q\n", lines);
+		t.diagnostic(`valid lines: grew ${valid.grown.toFixed(0)} MiB, ended ${valid.took} ms after SIGTERM (${valid.code})`);
+		assert.ok(valid.grown < 64, `the server grew by ${valid.grown.toFixed(0)} MiB under ${lines} lines`);
+		assert.ok(valid.took < 5000 && valid.code === 143, `the server ended with ${valid.code} ${valid.took} ms after SIGTERM, under ${lines} lines`);
+		const junk = await flooded("x\n", lines);
+		t.diagnostic(`ignored lines: grew ${junk.grown.toFixed(0)} MiB, ended ${junk.took} ms after SIGTERM (${junk.code}), said ${Buffer.byteLength(junk.said)} bytes`);
+		assert.ok(junk.grown < 64, `the server grew by ${junk.grown.toFixed(0)} MiB under ${lines} ignored lines`);
+		assert.ok(junk.took < 5000 && junk.code === 143, `the server ended with ${junk.code} ${junk.took} ms after SIGTERM, under ${lines} ignored lines`);
+		assert.ok(Buffer.byteLength(junk.said) < 4096, `the server said ${Buffer.byteLength(junk.said)} bytes of ${lines} ignored lines`);
+	});
+}

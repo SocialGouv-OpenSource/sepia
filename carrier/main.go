@@ -53,7 +53,8 @@ func main() {
 		if _, err := guiPort(chosen); err != nil {
 			stop(2, err.Error())
 		}
-		// One interface per user: a second start is refused before the store is touched.
+		// One interface per agent directory: a second start under the same folder of locks is
+		// refused before the store is touched (gui.go).
 		data, err := dataRoot()
 		if err != nil {
 			stop(78, err.Error())

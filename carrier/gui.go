@@ -1,14 +1,17 @@
 package main
 
-// `self gui`: the local interface, one per user.
+// `self gui`: the local interface, one per agent directory.
 //
 // A start takes a lock (flock) on `<XDG_RUNTIME_DIR>/sepia/gui-<digest>/lock`, the digest the
-// sha256 of the agent directory's real path — the key the server's own hold is made from
-// (gui/server.ts, `serverId`), so that one agent directory has one interface whoever starts it.
-// Without XDG_RUNTIME_DIR the folder is `<data root>/run/gui-<digest>/`. The lock is taken
-// before the store is touched, and its descriptor is kept across the exec into the store's
-// node, as the store's hold is: the lock is held as long as the server lives, whatever ends it.
-// A second start finds it held and is refused with 1, naming the pid that holds it.
+// sha256 of the agent directory's real path, read as the server reads it (`agentAsWritten`) —
+// the directory the server's own hold is kept in (`<agent>/sepia/gui-server.id`, gui/folders.ts
+// `serverId`), so that one agent directory has one interface whoever starts it. Without
+// XDG_RUNTIME_DIR the folder is `<data root>/run/gui-<digest>/`. The lock is taken before the
+// store is touched, and its descriptor is kept across the exec into the store's node, as the
+// store's hold is: the lock is held as long as the server lives, whatever ends it. A second
+// start in the same folder of locks finds it held and is refused with 1, naming the pid that
+// holds it; one under another XDG_RUNTIME_DIR or data root takes a lock of its own, and its
+// server is the one refused, by the server's hold, once the store is verified and held.
 //
 // The launcher (`self launch`) takes the same lock first, and hands its open file description
 // to the `self gui` it starts as descriptor 3, with SEPIA_GUI_LOCK_FD=3: that start checks that
@@ -25,10 +28,12 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 )
 
 const (
@@ -113,17 +118,32 @@ func runGui(chosen Selection, data, store string, hold *storeHold, gui *guiHold)
 	return syscall.Exec(program, argv, environment(data, store, os.Environ()))
 }
 
-// realAgent is the agent directory the server takes, by its real path: the one the carrier
-// hands pi (environment.go), `~` and `~/` read from the home, a file URL read as its path, a
-// relative one read from `base` — the folder the server starts in, made real — as the server
-// reads it (gui/sessions.ts, `agentDirectoryOf`). A part that is not there yet is kept as
-// written behind the deepest folder that is, made real: the server makes the folder before it
-// takes its real path, and the two agree.
+// realAgent is the agent directory the server takes, by its real path (`agentAsWritten`). A
+// part that is not there yet is kept as written behind the deepest folder that is, made real:
+// the server makes the folder before it takes its real path, and the two agree.
 func realAgent(data string, env []string, base string) (string, error) {
+	agent, err := agentAsWritten(data, env, base)
+	if err != nil {
+		return "", err
+	}
+	return realBeside(agent)
+}
+
+// agentAsWritten is the agent directory the server takes, as it reads it before it makes it
+// (gui/sessions.ts, `agentDirectoryOf`): the one the carrier hands pi (environment.go), `~` and
+// `~/` read from HOME — the user's home of the account database where HOME is unset or empty,
+// as node's `userInfo()` gives it —, a file URL read as node's `fileURLToPath` reads it on
+// Linux (`fileURLPath`), a relative one read from `base`, the folder the server starts in made
+// real. gui_test.go holds it against the server's own function, run by node.
+func agentAsWritten(data string, env []string, base string) (string, error) {
 	agent, _ := ownAgentDirectory(data, env)
 	home := firstPairs(env)["HOME"]
-	if home == "" {
-		home, _ = os.UserHomeDir()
+	if home == "" && (agent == "~" || strings.HasPrefix(agent, "~/")) {
+		account, err := user.Current()
+		if err != nil {
+			return "", fmt.Errorf("le dossier d'agent %s nomme le dossier personnel, que ni HOME ni la base des comptes ne donnent : %v", agent, err)
+		}
+		home = account.HomeDir
 	}
 	switch {
 	case agent == "~":
@@ -131,16 +151,49 @@ func realAgent(data string, env []string, base string) (string, error) {
 	case strings.HasPrefix(agent, "~/"):
 		agent = filepath.Join(home, agent[2:])
 	case strings.HasPrefix(agent, "file://"):
-		parsed, err := url.Parse(agent)
+		path, err := fileURLPath(agent)
 		if err != nil {
 			return "", fmt.Errorf("le dossier d'agent %s n'est pas lisible : %v", agent, err)
 		}
-		agent = parsed.Path
+		agent = path
 	}
 	if !filepath.IsAbs(agent) {
 		agent = filepath.Join(base, agent)
 	}
-	return realBeside(filepath.Clean(agent))
+	return filepath.Clean(agent), nil
+}
+
+// fileURLPath reads a file URL as node's `fileURLToPath` reads it on Linux, through the WHATWG
+// parser: a tab or a line end anywhere and blanks or control characters at the end are taken
+// out, a backslash is a slash, the host is empty or `localhost`, an encoded slash is refused, and
+// the path decoded must be UTF-8.
+func fileURLPath(named string) (string, error) {
+	cleaned := strings.Map(func(char rune) rune {
+		if char == '\t' || char == '\n' || char == '\r' {
+			return -1
+		}
+		return char
+	}, named)
+	cleaned = strings.TrimRightFunc(cleaned, func(char rune) bool { return char <= ' ' })
+	cleaned = strings.ReplaceAll(cleaned, "\\", "/")
+	parsed, err := url.Parse(cleaned)
+	if err != nil {
+		return "", err
+	}
+	if host := strings.ToLower(parsed.Host); host != "" && host != "localhost" {
+		return "", fmt.Errorf("l'hôte %q d'une URL de fichier n'est pas celui de cette machine", parsed.Host)
+	}
+	if strings.Contains(strings.ToLower(parsed.EscapedPath()), "%2f") {
+		return "", errors.New("une URL de fichier ne porte pas de barre oblique encodée")
+	}
+	if !utf8.ValidString(parsed.Path) {
+		return "", errors.New("le chemin d'une URL de fichier n'est pas de l'UTF-8")
+	}
+	if parsed.Path == "" {
+		// `file://` alone is the root.
+		return "/", nil
+	}
+	return parsed.Path, nil
 }
 
 // realBeside is the real path of a place that may not be there yet: its deepest folder that
@@ -256,7 +309,7 @@ func holdGui(data string) (*guiHold, error) {
 		case syscall.EWOULDBLOCK:
 			pid := holderOf(lock)
 			lock.Close()
-			return nil, failed(1, anotherInterface(pid, start))
+			return nil, failed(1, anotherInterface(pid, agent, start))
 		default:
 			lock.Close()
 			return nil, failed(78, fmt.Sprintf("le verrou %s ne peut pas être pris : %v", lockPath, err))
@@ -319,14 +372,14 @@ func holderOf(lock *os.File) int {
 	return pid
 }
 
-// anotherInterface is what a second `self gui` says: the interface that runs, and how to add
-// the folder it was started in to it.
-func anotherInterface(pid int, start string) string {
+// anotherInterface is what a second `self gui` says: the interface that runs for the agent
+// directory, and how to add the folder it was started in to it.
+func anotherInterface(pid int, agent, start string) string {
 	who := "pid inconnu"
 	if pid > 0 {
 		who = "pid " + strconv.Itoa(pid)
 	}
-	return fmt.Sprintf("une interface tourne déjà pour cet utilisateur (%s) — une seule à la fois. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez %s. Ou quittez-la (Ctrl+C dans son terminal, ou « Quitter sepia »).", who, start)
+	return fmt.Sprintf("une interface tourne déjà pour le dossier d'agent %s (%s) — une seule par dossier d'agent. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez %s. Ou quittez-la (Ctrl+C dans son terminal, ou « Quitter sepia »).", agent, who, start)
 }
 
 // keepAcrossExec lets the descriptor of the lock go on into the server the carrier becomes.

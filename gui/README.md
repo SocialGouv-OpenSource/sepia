@@ -808,18 +808,30 @@ thread of the server.
 **The launchers** (`gui/launch.ts`, `carrier/gui.go`, `carrier/launch.go`). `launchOptions` takes the
 lone internal word `--launched`, with which the launcher starts the server; the server then reads its
 standard input (`readLauncherLines`): lines `dossier\t<absolute path>\n` of `MAX_LAUNCHER_LINE` (4110)
-bytes at most, strict UTF-8, each a `propose()` made in order, anything else said by a fixed text
-(« ligne du lanceur ignorée », « dossier proposé par le lanceur refusé »), never the line. `sepia
-self gui` takes a flock on `<XDG_RUNTIME_DIR>/sepia/gui-<sha256 of the agent directory's real
-path>/lock` (`<data root>/run/gui-…` without `XDG_RUNTIME_DIR`) before it touches the store, keeps it
-across its exec into the server, and is its one writer (`pid\nagent\n` at offset 0); a second start
-ends with 1. `self launch` takes the same lock first and hands it to the `self gui --launched` it
+bytes at most, strict UTF-8, each a `propose()` made in order, one per turn of the event loop, anything
+else said by a fixed text (« ligne du lanceur ignorée », « dossier proposé par le lanceur refusé »,
+« lignes du lanceur laissées : trop de dossiers en attente »), never the line. While a proposal is made
+the input is not read, so a writer waits on the pipe; of a piece already read, `MAX_WAITING_LINES` (8)
+lines wait and the rest are dropped. Each notice is said at once, then at most once per
+`LAUNCHER_NOTICE_MS` (10 s) with a count (« … (N de plus) »); the reader's stop drops what waits,
+starts no proposal, and says the counts left. `sepia self gui` takes a flock on
+`<XDG_RUNTIME_DIR>/sepia/gui-<sha256 of the agent directory's real path>/lock` (`<data
+root>/run/gui-…` without `XDG_RUNTIME_DIR`) before it touches the store, keeps it across its exec into
+the server, and is its one writer (`pid\nagent\n` at offset 0); a second start in the same folder of
+locks ends with 1. One started under another `XDG_RUNTIME_DIR` (or data root) for the same agent
+directory takes a lock of its own, verifies and holds the store, and starts the server, which then ends
+with 1 on the server's own hold. The agent directory is read as the server reads it (`agentAsWritten`,
+held against `agentDirectoryOf` run by node in `carrier/gui_test.go`). The lock, the journal and
+`last-project` are refused, and left as they are, when they are not a regular file of the user's alone
+under one name (a hard link, a mode open to others). `self quit` signals only what a held lock names:
+a lock nobody holds is said « déjà terminé ». `self launch` takes the same lock first and hands it to the `self gui --launched` it
 starts as descriptor 3 (`SEPIA_GUI_LOCK_FD=3`, checked by device and inode, dropped before the exec),
 with a pipe on its input; a second shortcut writes `open\t<folder>\n` (or `open\n`, its picker
 cancelled) to the instance's reopen socket, which takes the user's own connection alone
 (`SO_PEERCRED`), reads 4110 bytes at most within 1 s, answers « demande inconnue » or « dossier
-refusé » for anything but its grammar and an absolute path made real, and writes the real path as a
-line to the server's input; the folder is said nowhere else. The comments at the head of
+refusé » for anything but its grammar and an absolute path made real of the shape the server takes
+(UTF-8, no control character), and writes the real path as a line to the server's input; the folder
+is said nowhere else. The comments at the head of
 `carrier/gui.go` and `carrier/launch.go` say the rest.
 
 **Tests.** `test/gui-folders.test.ts` (the file of folders at its bounds, forged files, a typed path,

@@ -60,6 +60,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // The files of an instance folder, and the file of the data root that keeps the last folder
@@ -334,8 +335,9 @@ func readLastProject(data string) string {
 var beforeTheLastProjectIsWritten = func(file string) {}
 
 // keepLastProject remembers the folder opened: a comfort, whose loss is said and changes
-// nothing else. What is not a private regular file at the place of the file is refused, said,
-// and left as it is, and the write itself does not follow a link put there since the look.
+// nothing else. What is not a private regular file of one name at the place of the file is
+// refused, said, and left as it is — its mode included —, and the write itself does not follow
+// a link put there since the look.
 func keepLastProject(data, real string) {
 	if err := privateFolder(data); err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
@@ -352,21 +354,18 @@ func keepLastProject(data, real string) {
 	file := filepath.Join(data, lastProject)
 	beforeTheLastProjectIsWritten(file)
 	// Opened without following a link and without waiting on a fifo, then judged by the
-	// descriptor: its modes and its length are set through it, never by the name.
-	written, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|noFollow|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)
+	// descriptor; its length is set through it, never by the name.
+	written, err := openOwn(file, os.O_WRONLY|os.O_CREATE)
+	var refused *notOwn
+	if errors.As(err, &refused) {
+		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %s, et il est laissé tel quel%s\n", refused.what, refused.remedy)
+		return
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
 		return
 	}
 	defer written.Close()
-	if info, err := written.Stat(); err != nil || !info.Mode().IsRegular() {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %s n'est pas un fichier ordinaire, et il est laissé tel quel\n", file)
-		return
-	}
-	if err := written.Chmod(0o600); err != nil {
-		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
-		return
-	}
 	if err := written.Truncate(0); err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
 		return
@@ -414,10 +413,27 @@ func privateKind(path string, info fs.FileInfo, folder bool) error {
 }
 
 // openPrivate opens a file the launcher keeps for the user, and judges it by the descriptor it
-// opened: a link at its place is not followed, a fifo or a device does not block the open, and
-// what is not a regular file of this user's alone is refused and left as it is. The modes are
-// set through the descriptor, never by the name.
+// opened (`openOwn`); what it refuses is left as it is, and nothing is started.
 func openPrivate(path string, flags int) (*os.File, error) {
+	file, err := openOwn(path, flags)
+	var refused *notOwn
+	if errors.As(err, &refused) {
+		return nil, fmt.Errorf("%s : rien n'est lancé, et il est laissé tel quel%s", refused.what, refused.remedy)
+	}
+	return file, err
+}
+
+// notOwn is a file openOwn refuses: what it is, and what gives it back to the user.
+type notOwn struct{ what, remedy string }
+
+func (refused *notOwn) Error() string { return refused.what + refused.remedy }
+
+// openOwn opens a file the launcher keeps for the user, and judges it by the descriptor it
+// opened: a link at its place is not followed, a fifo or a device does not block the open, and
+// what is not a regular file of this user's alone, under this one name, is refused (*notOwn). A
+// second name (a hard link) makes another file the one written: a key of ~/.ssh, a .bashrc.
+// Nothing is changed by the name: a mode or a length is set through the descriptor.
+func openOwn(path string, flags int) (*os.File, error) {
 	file, err := os.OpenFile(path, flags|noFollow|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, err
@@ -427,13 +443,22 @@ func openPrivate(path string, flags int) (*os.File, error) {
 		file.Close()
 		return nil, err
 	}
-	if !info.Mode().IsRegular() {
-		file.Close()
-		return nil, fmt.Errorf("%s n'est pas un fichier ordinaire : rien n'est lancé, et il est laissé tel quel", path)
+	var refused *notOwn
+	switch held, _ := info.Sys().(*syscall.Stat_t); {
+	case !info.Mode().IsRegular():
+		refused = &notOwn{what: fmt.Sprintf("%s n'est pas un fichier ordinaire", path)}
+	case info.Mode().Perm()&0o077 != 0:
+		refused = &notOwn{what: fmt.Sprintf("%s est accessible au-delà de son propriétaire (mode %04o)", path, info.Mode().Perm()), remedy: fmt.Sprintf(". `chmod 600 %s` lui rend ses droits privés", path)}
+	case held == nil || held.Nlink != 1:
+		links := uint64(0)
+		if held != nil {
+			links = uint64(held.Nlink)
+		}
+		refused = &notOwn{what: fmt.Sprintf("%s porte %d noms (un lien dur) : l'écrire écrirait aussi un autre fichier", path, links), remedy: fmt.Sprintf(". Retirez ce nom (`rm %s`) : il sera refait", path)}
 	}
-	if info.Mode().Perm()&0o077 != 0 {
+	if refused != nil {
 		file.Close()
-		return nil, fmt.Errorf("%s est accessible au-delà de son propriétaire (mode %04o) : rien n'est lancé, et rien n'y est touché. `chmod 600 %s` lui rend ses droits privés", path, info.Mode().Perm(), path)
+		return nil, refused
 	}
 	return file, nil
 }
@@ -511,7 +536,7 @@ func reopen(dir, real string) int {
 		return say(fmt.Sprintf("une interface sepia tourne déjà, et son adresse n'a pas été rouverte : %s", truncate(said, 200)))
 	}
 	if real != "" {
-		fmt.Println("sepia tourne déjà ; le dossier choisi est proposé sur sa page, et j'ouvre la dernière adresse à usage unique.")
+		fmt.Println("sepia tourne déjà ; le dossier choisi est transmis à l'interface, dont la page le propose s'il peut servir, et j'ouvre la dernière adresse à usage unique.")
 	} else {
 		fmt.Println("sepia tourne déjà ; j'ouvre la dernière adresse à usage unique.")
 	}
@@ -885,16 +910,24 @@ func readRequest(conn *net.UnixConn) (folder string, ok bool) {
 }
 
 // askedFolder checks the folder a second shortcut names: an absolute path, then the folder the
-// kernel reaches, which the server's line can hold.
+// kernel reaches, of the shape the server's line takes (gui/launch.ts) and its check keeps
+// (gui/folders.ts, `check`): UTF-8, no control character, maxFolder bytes at most. Whether the
+// folder may serve (one of sepia's, one too wide) is the server's word alone.
 func askedFolder(path string) (string, bool) {
 	if !filepath.IsAbs(path) {
 		return "", false
 	}
 	real, err := realFolder(path)
-	if err != nil || len(real) > maxFolder || strings.ContainsAny(real, "\x00\n") {
+	if err != nil || len(real) > maxFolder || !utf8.ValidString(real) || strings.IndexFunc(real, isControl) >= 0 {
 		return "", false
 	}
 	return real, true
+}
+
+// isControl is a control character as the server's check refuses one: U+0000 to U+001F and
+// U+007F to U+009F.
+func isControl(char rune) bool {
+	return char < 0x20 || char >= 0x7f && char <= 0x9f
 }
 
 // answerReopen opens the address the launcher holds, for a second shortcut, and hands the
@@ -1147,10 +1180,18 @@ func endOfOne(dir string) int {
 		return 1
 	}
 	body, err := readBounded(held, 8192)
-	held.Close()
 	if err != nil {
+		held.Close()
 		fmt.Fprintf(os.Stderr, "sepia: le verrou %s ne peut pas être lu : %v\n", lockPath, err)
 		return 1
+	}
+	// A lock nobody holds names a server that ended — killed, out of memory, a start that failed
+	// after it wrote its pid —: the pid it says may be another process's by now, and nothing is sent.
+	free := flock(int(held.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil
+	held.Close()
+	if free {
+		fmt.Printf("déjà terminé : %s (le verrou n'est plus tenu)\n", lockPath)
+		return 0
 	}
 	lines := strings.Split(strings.TrimRight(string(body), "\n"), "\n")
 	pid, err := strconv.Atoi(strings.TrimSpace(lines[0]))

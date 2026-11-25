@@ -2,6 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { runsFromAStore } from "../extensions/shared/carrier.ts";
 import type { Launch } from "./child.ts";
+import { MAX_PROPOSALS } from "./folders.ts";
 import { GuiError } from "./protocol.ts";
 
 /** The word the carrier's launcher starts the server with: the server then reads the folders of later shortcuts on its standard input. */
@@ -55,27 +56,74 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 
 const LAUNCHER_LINE = /^dossier\t(\/[^\0\n]*)\n$/;
 
+/** What the server says of lines of the launcher it leaves while MAX_WAITING_LINES wait for their proposal: never the lines. */
+export const LAUNCHER_LINES_DROPPED = "lignes du lanceur laissées : trop de dossiers en attente";
+/**
+ * The lines of the launcher that wait for their proposal at most: the proposals kept at most,
+ * since a line past them would push an older proposal out. While a line waits, the input is not
+ * read; a line past the bound in a piece already read is dropped and counted.
+ */
+export const MAX_WAITING_LINES = MAX_PROPOSALS;
+/** The time within which each notice of the reader is said at most once more, the lines it stands for counted. */
+export const LAUNCHER_NOTICE_MS = 10_000;
+
 /**
  * Reads the folders the launcher hands the server on its standard input, one line each,
  * `dossier\t<absolute path>\n` of MAX_LAUNCHER_LINE bytes at most: each path is a proposal
  * (`propose`), which the page's click alone adds; anything else is said by a fixed text and
  * dropped. Nothing of a line is said: a folder is the user's, and the server's outputs go to a
- * journal. The proposals are made one at a time, in the order of the lines. The answer stops
- * the reading.
+ * journal. The proposals are made one at a time, in the order of the lines, each in a turn of
+ * the event loop of its own; while one is made or waits, the input is not read, so that whatever
+ * writes there waits on the pipe instead of filling the server's memory. Each notice is said at
+ * once, then at most once per LAUNCHER_NOTICE_MS with the count of what it stands for. The answer
+ * stops the reading: no proposal starts after it, and the notices left are said.
  */
-export function readLauncherLines(input: NodeJS.ReadableStream & { destroy?: () => void }, propose: (path: string) => Promise<unknown>, say: (text: string) => void): () => void {
+export function readLauncherLines(input: NodeJS.ReadableStream & { destroy?: () => void }, propose: (path: string) => Promise<unknown>, say: (text: string) => void, noticeMs = LAUNCHER_NOTICE_MS): () => void {
 	const decoder = new TextDecoder("utf-8", { fatal: true });
 	let held: Buffer[] = [];
 	let size = 0;
 	let skipping = false;
-	let order: Promise<unknown> = Promise.resolve();
+	let stopped = false;
+	let proposing = false;
+	const waiting: string[] = [];
+	const notices = new Map<string, { more: number; timer: NodeJS.Timeout | undefined }>();
+	// Called for a notice that is there: its timer, or the reader's stop.
+	const flush = (text: string) => {
+		const notice = notices.get(text) as { more: number; timer: NodeJS.Timeout | undefined };
+		if (notice.more === 0) { notices.delete(text); return; }
+		say(`${text} (${notice.more} de plus)`);
+		notice.more = 0;
+		if (!stopped) notice.timer = setTimeout(flush, noticeMs, text).unref();
+	};
+	const notice = (text: string) => {
+		const known = notices.get(text);
+		if (known !== undefined) { known.more += 1; return; }
+		say(text);
+		notices.set(text, { more: 0, timer: setTimeout(flush, noticeMs, text).unref() });
+	};
+	const next = async () => {
+		// One loop at a time, whatever feeds a piece while the input is paused.
+		if (proposing) return;
+		proposing = true;
+		try {
+			while (waiting.length > 0) {
+				// A turn of the loop between two proposals: a signal, a request and the reader's stop are not held behind the lines.
+				await new Promise((resolve) => setImmediate(resolve));
+				const path = waiting.shift();
+				// The reader was stopped meanwhile: it emptied the lines that waited.
+				if (path === undefined) break;
+				try { await propose(path); } catch { notice(LAUNCHER_FOLDER_REFUSED); }
+			}
+		} finally { proposing = false; }
+		input.resume();
+	};
 	const line = (bytes: Buffer) => {
 		let text: string;
-		try { text = decoder.decode(bytes); } catch { say(LAUNCHER_LINE_IGNORED); return; }
+		try { text = decoder.decode(bytes); } catch { notice(LAUNCHER_LINE_IGNORED); return; }
 		const matched = LAUNCHER_LINE.exec(text);
-		if (matched === null) { say(LAUNCHER_LINE_IGNORED); return; }
-		const path = matched[1];
-		order = order.then(() => propose(path)).catch(() => say(LAUNCHER_FOLDER_REFUSED));
+		if (matched === null) { notice(LAUNCHER_LINE_IGNORED); return; }
+		if (waiting.length >= MAX_WAITING_LINES) { notice(LAUNCHER_LINES_DROPPED); return; }
+		waiting.push(matched[1]);
 	};
 	const data = (chunk: Buffer | string) => {
 		const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
@@ -86,30 +134,40 @@ export function readLauncherLines(input: NodeJS.ReadableStream & { destroy?: () 
 			if (!skipping) {
 				size += piece.length;
 				if (size > MAX_LAUNCHER_LINE) {
-					// Too long to be a line of the launcher: said once, and dropped to its end.
+					// Too long to be a line of the launcher: said, and dropped to its end.
 					skipping = true;
 					held = [];
-					say(LAUNCHER_LINE_IGNORED);
+					notice(LAUNCHER_LINE_IGNORED);
 				} else held.push(piece);
 			}
-			if (end < 0) return;
+			if (end < 0) break;
 			if (!skipping) line(Buffer.concat(held));
 			held = [];
 			size = 0;
 			skipping = false;
 			from = end + 1;
 		}
+		if (waiting.length > 0) {
+			input.pause();
+			void next();
+		}
 	};
 	const ended = () => {
-		if (size > 0) say(LAUNCHER_LINE_IGNORED);
+		if (size > 0) notice(LAUNCHER_LINE_IGNORED);
 		held = [];
 		size = 0;
 	};
 	input.on("data", data);
 	input.on("end", ended);
 	return () => {
+		stopped = true;
+		waiting.length = 0;
 		input.removeListener("data", data);
 		input.removeListener("end", ended);
 		input.destroy?.();
+		for (const [text, each] of [...notices]) {
+			clearTimeout(each.timer);
+			flush(text);
+		}
 	};
 }

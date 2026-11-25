@@ -532,8 +532,14 @@ func TestLaunchAnotherFolderGoesToTheRunningInstance(t *testing.T) {
 	}
 
 	t.Setenv("FAKE_FOLDER", filepath.Join(root, "other-link"))
-	if code := launchWithin(t, 15*time.Second); code != 0 {
+	code := 0
+	said, _ := captureOutput(t, func() { code = launchWithin(t, 15*time.Second) })
+	if code != 0 {
 		t.Fatalf("a launch for another folder answered %d, where the user's interface lives", code)
+	}
+	// The folder is handed on, and the server's check alone says whether the page proposes it.
+	if !strings.Contains(said, "le dossier choisi est transmis") || strings.Contains(said, "proposé") {
+		t.Fatalf("the second shortcut says %q", said)
 	}
 	openedAddresses(t, 2)
 	waitFor(t, "the folder on the server's input", func() bool {
@@ -902,12 +908,11 @@ func TestALastProjectThatIsNoRegularFileIsRefused(t *testing.T) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// A mode the launcher would make private were it its file: what is no regular file is
-	// left as it is, its mode included.
+	// A private mode: what is no regular file is refused for that alone.
 	if err := syscall.Mkfifo(filepath.Join(data, lastProject), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(filepath.Join(data, lastProject), 0o640); err != nil {
+	if err := os.Chmod(filepath.Join(data, lastProject), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -924,13 +929,15 @@ func TestALastProjectThatIsNoRegularFileIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer syscall.Close(holder)
-	captureOutput(t, func() { keepLastProject(data, proj) })
+	_, reasons := captureOutput(t, func() { keepLastProject(data, proj) })
 	if got, _ := syscall.Read(holder, make([]byte, 64)); got > 0 {
 		t.Fatalf("keepLastProject wrote %d bytes into a fifo", got)
 	}
-	if got := permOf(t, filepath.Join(data, lastProject)); got != 0o640 {
-		t.Fatalf("the mode of a fifo at the place of the last project was changed: %04o", got)
+	// Refused for what it is, before anything is tried on it.
+	if !strings.Contains(reasons, "n'est pas un fichier ordinaire") {
+		t.Fatalf("a fifo at the place of the last project is not said: %q", reasons)
 	}
+
 }
 
 // TestLaunchRefusesAJournalThatIsALink: a link at the place of the journal is not written
@@ -1094,6 +1101,7 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(foreign, lockName), []byte(fmt.Sprintf("%d\n/stranger\n", stranger.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	strangersLock := holdLock(t, filepath.Join(foreign, lockName))
 	ended := exec.Command("/bin/sh", "-c", "exit 0")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
@@ -1130,6 +1138,7 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	if !alive(stranger.Process.Pid) {
 		t.Fatalf("the stranger the lock names was ended")
 	}
+	strangersLock.Close()
 	if err := os.RemoveAll(foreign); err != nil {
 		t.Fatal(err)
 	}
@@ -1493,15 +1502,183 @@ func TestTheLastProjectIsKeptPrivateAndWhole(t *testing.T) {
 	if err := os.WriteFile(file, []byte(strings.Repeat("ancien contenu bien plus long que le dossier\n", 20)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(file, 0o644); err != nil {
-		t.Fatal(err)
-	}
 	keepLastProject(data, proj)
 	if got := permOf(t, file); got != 0o600 {
 		t.Fatalf("the last project is left with mode %04o", got)
 	}
 	if body, err := os.ReadFile(file); err != nil || string(body) != proj+"\n" {
 		t.Fatalf("the last project holds %q, %v", body, err)
+	}
+
+	// A file open to others at its place is refused and left as it is, its mode included: the
+	// launcher does not make another's file its own.
+	if err := os.Chmod(file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, reasons := captureOutput(t, func() { keepLastProject(data, "/ailleurs") })
+	if got := permOf(t, file); got != 0o644 {
+		t.Fatalf("the mode of a file open to others at the place of the last project was changed: %04o", got)
+	}
+	if body, err := os.ReadFile(file); err != nil || string(body) != proj+"\n" {
+		t.Fatalf("a file open to others at the place of the last project was written: %q, %v", body, err)
+	}
+	if !strings.Contains(reasons, "accessible au-delà de son propriétaire") {
+		t.Fatalf("the refusal is not said: %q", reasons)
+	}
+}
+
+// TestNoFileOfTwoNamesIsWritten: a second name (a hard link) at the place of the lock, of the
+// journal or of the last-project file makes another file the one written — a key of ~/.ssh, a
+// .bashrc —: the launcher, `self gui` and keepLastProject refuse it, say it, and write nothing.
+func TestNoFileOfTwoNamesIsWritten(t *testing.T) {
+	const kept = "ce qui est dedans reste\n"
+	planted := func(t *testing.T, root, at string) string {
+		t.Helper()
+		target := filepath.Join(root, "precious")
+		if err := os.WriteFile(target, []byte(kept), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(target, at); err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+	untouched := func(t *testing.T, target string) {
+		t.Helper()
+		if body, err := os.ReadFile(target); err != nil || string(body) != kept {
+			t.Fatalf("the file of the other name was written: %q, %v", body, err)
+		}
+		if got := permOf(t, target); got != 0o600 {
+			t.Fatalf("the mode of the file of the other name was changed: %04o", got)
+		}
+	}
+	refused := func(t *testing.T, what string) {
+		t.Helper()
+		done := make(chan int, 1)
+		go func() { done <- launch() }()
+		select {
+		case code := <-done:
+			if code == 0 {
+				t.Fatalf("launch answered 0 where the %s has two names", what)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("launch does not answer where the %s has two names: it started a server", what)
+		}
+		if started, err := os.ReadFile(os.Getenv("FAKE_STARTED")); err == nil {
+			t.Fatalf("a server was started where the %s has two names: %q", what, started)
+		}
+	}
+	for _, name := range []string{lockName, journalName} {
+		t.Run(name, func(t *testing.T) {
+			root, proj := launchPlace(t)
+			t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
+			t.Setenv("FAKE_STARTED", filepath.Join(root, "started"))
+			withFakeServer(t, root)
+			dir := instanceFolder(t, filepath.Join(root, "run", "sepia"), proj)
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			target := planted(t, root, filepath.Join(dir, name))
+			refused(t, name)
+			untouched(t, target)
+		})
+	}
+	t.Run("self gui", func(t *testing.T) {
+		root, proj := launchPlace(t)
+		dir := instanceFolder(t, filepath.Join(root, "run", "sepia"), proj)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		target := planted(t, root, filepath.Join(dir, lockName))
+		t.Chdir(proj)
+		data, err := dataRoot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gui, err := holdGui(data); err == nil || !strings.Contains(err.Error(), "lien dur") {
+			if gui != nil {
+				gui.release()
+			}
+			t.Fatalf("self gui took a lock of two names: %v", err)
+		}
+		untouched(t, target)
+	})
+	t.Run(lastProject, func(t *testing.T) {
+		root, proj := launchPlace(t)
+		data := filepath.Join(root, "data", "sepia")
+		if err := os.MkdirAll(data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		target := planted(t, root, filepath.Join(data, lastProject))
+		_, reasons := captureOutput(t, func() { keepLastProject(data, proj) })
+		untouched(t, target)
+		if !strings.Contains(reasons, "lien dur") {
+			t.Fatalf("the refusal is not said: %q", reasons)
+		}
+	})
+}
+
+// holdLock holds a lock as a live interface does: until the file answered is closed.
+func holdLock(t *testing.T, path string) *os.File {
+	t.Helper()
+	file, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { file.Close() })
+	return file
+}
+
+// TestQuitSendsNothingUnderALockNobodyHolds: a lock nobody holds names a server that ended; the
+// pid it says may be another process's by now, even one that looks like an interface: quit says
+// it over and signals nothing. Held, the same lock is quit.
+func TestQuitSendsNothingUnderALockNobodyHolds(t *testing.T) {
+	root, _ := launchPlace(t)
+	decoy := filepath.Join(root, "decoy")
+	if err := os.MkdirAll(filepath.Join(decoy, "gui"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/bin/sh", filepath.Join(decoy, "node")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(decoy, "gui", "server.ts"), []byte("trap 'kill $!; exit 0' TERM\n/bin/sleep 30 &\nwait\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	process := exec.Command(filepath.Join(decoy, "node"), filepath.Join(decoy, "gui", "server.ts"))
+	if err := process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Reaped as it ends: a zombie would still answer the kernel's probe.
+	reaped := make(chan struct{})
+	go func() { process.Wait(); close(reaped) }()
+	t.Cleanup(func() { process.Process.Kill(); <-reaped })
+	waitFor(t, "the decoy runs as an interface", func() bool {
+		cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", process.Process.Pid))
+		return err == nil && looksLikeSepiaServer(strings.Split(string(cmdline), "\x00"))
+	})
+	dir := filepath.Join(root, "run", "sepia", guiFolderPrefix+strings.Repeat("ab", 32))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, lockName), []byte(fmt.Sprintf("%d\n/ancien\n", process.Process.Pid)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := 0
+	said, reasons := captureOutput(t, func() { code = quit() })
+	if code != 0 || !strings.Contains(said, "déjà terminé") || strings.Contains(said, "sepia quitte") {
+		t.Fatalf("quit answered %d with %q %q under a lock nobody holds", code, said, reasons)
+	}
+	if !alive(process.Process.Pid) {
+		t.Fatalf("quit signalled the pid a lock nobody holds names")
+	}
+	held := holdLock(t, filepath.Join(dir, lockName))
+	said, _ = captureOutput(t, func() { code = quit() })
+	held.Close()
+	if !strings.Contains(said, "sepia quitte") {
+		t.Fatalf("quit left the interface a held lock names: %q", said)
 	}
 }
 
@@ -1516,6 +1693,7 @@ func TestQuitUnderHidepid(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, lockName), []byte("999999999\n/ailleurs\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	defer holdLock(t, filepath.Join(dir, lockName)).Close()
 	previousProbe, previousUid := signalProbe, processUid
 	signalProbe = func(int) error { return syscall.EPERM }
 	processUid = func(int) (int, bool) { return 0, false }
@@ -1643,6 +1821,35 @@ func TestReopenRefusesAnUnknownRequest(t *testing.T) {
 	other := filepath.Join(root, "other")
 	if err := os.MkdirAll(other, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	// Folders that stand, of a shape the server's line or its check refuses: no UTF-8, a
+	// control character. Each is refused here, as the server would, and not handed on.
+	shapes := map[string]string{}
+	for _, name := range []string{"\xff\xfe", "tab\there", "esc\x1b[31m", "del\x7f", "c1\u0085", "c1\u009b"} {
+		folder := filepath.Join(root, name)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		shapes["open\t"+folder+"\n"] = refusedFolder
+	}
+	// At the edges of what the server's check takes: kept.
+	for _, name := range []string{"nbsp\u00a0ok", "é", "space ok", "\u202e"} {
+		folder := filepath.Join(root, name)
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		want, err := filepath.EvalSymlinks(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if real, ok := askedFolder(folder); !ok || real != want {
+			t.Fatalf("%q is refused, where the server takes it", folder)
+		}
+	}
+	for request, answer := range shapes {
+		if reply, _ := knock(t, dir, []byte(request), true); reply != answer {
+			t.Fatalf("%q is answered %q, where %q is", request, reply, answer)
+		}
 	}
 	for request, answer := range map[string]string{
 		"hello\n":                       unknownRequest,
