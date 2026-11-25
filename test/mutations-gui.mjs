@@ -6,6 +6,7 @@ import { mutations as lotL5 } from "./mutations-gui-l5.mjs";
 import { mutations as lotL7 } from "./mutations-gui-l7.mjs";
 import { mutations as lotL8 } from "./mutations-gui-l8.mjs";
 import { mutations as lotL9aServer } from "./mutations-gui-l9a-server.mjs";
+import { mutations as lotL9aPage } from "./mutations-gui-l9a-page.mjs";
 export const guiMutations = [
 	...lotL8,
 	{
@@ -1680,4 +1681,4 @@ export const guiMutations = [
 	{"name": "the button stays enabled once the browser answered", "file": "gui/page/attention.js", "find": "set(control, \"disabled\", state !== \"default\");", "replace": "set(control, \"disabled\", false);", "expect": "asks the browser whether it may notify on a click of the user's alone, never as the page opens, and says on its button what the browser answered", "tests": ["test/gui-page.test.ts"]},
 	{"name": "the page notifies of the thread it shows, in the browser", "file": "gui/page/threads.js", "find": "if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice);", "replace": "if (notice !== undefined) notify(thread, notice);", "expect": "notifies of a thread the page does not show that asks a question or ends a run, and of none it shows, under the page's own stub of the notifications, asked for on a click alone; and marks the list", "tests": ["test/e2e/gui-browser.e2e.ts"]},
 ];
-guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer);
+guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer, ...lotL9aPage);

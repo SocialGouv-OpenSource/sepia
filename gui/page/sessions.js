@@ -12,6 +12,7 @@ import { grouped } from "/bounds.js";
 import { putDraft } from "/composer.js";
 import { button, error } from "/controls.js";
 import { $, make, set } from "/dom.js";
+import { DAYS, dayOf } from "/listing.js";
 import { putText } from "/text.js";
 import { closePicker, openPicker, rowThread, sessionName } from "/settings.js";
 import { select } from "/threads.js";
@@ -30,21 +31,9 @@ let searching;
 const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 const two = (value) => String(value).padStart(2, "0");
 
-/** The days the list groups the sessions by, the one changed last first: today, yesterday, the six days before, then earlier. */
-const DAYS = Object.freeze(["Aujourd’hui", "Hier", "Cette semaine", "Plus tôt"]);
-const DAY = 24 * 60 * 60 * 1000;
 
 /** When a session's file last changed, or nothing when the server does not say. */
 const whenOf = (session) => (typeof session.modified === "number" && Number.isFinite(session.modified) ? new Date(session.modified) : undefined);
-
-/** The group of a date: how many days before today it is, by the page's clock. */
-function dayOf(when) {
-	if (when === undefined) return DAYS[3];
-	const today = new Date();
-	today.setHours(0, 0, 0, 0);
-	const days = Math.floor((today.getTime() - new Date(when.getFullYear(), when.getMonth(), when.getDate()).getTime()) / DAY);
-	return days <= 0 ? DAYS[0] : days === 1 ? DAYS[1] : days < 7 ? DAYS[2] : DAYS[3];
-}
 
 /** A session as the list names it: its title, or that it has none, then, dim, when its file last changed: the time of a day of this week, the date of an earlier one. */
 function labelOf(session, node) {

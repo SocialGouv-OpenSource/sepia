@@ -44,6 +44,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/fold.js", { file: new URL("./page/fold.js", import.meta.url), type: SCRIPT }],
 	["/images.js", { file: new URL("./page/images.js", import.meta.url), type: SCRIPT }],
 	["/kinds.js", { file: new URL("./page/kinds.js", import.meta.url), type: SCRIPT }],
+	["/listing.js", { file: new URL("./page/listing.js", import.meta.url), type: SCRIPT }],
 	["/markdown.js", { file: new URL("./page/markdown.js", import.meta.url), type: SCRIPT }],
 	["/mentions.js", { file: new URL("./page/mentions.js", import.meta.url), type: SCRIPT }],
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
@@ -54,6 +55,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
 	["/text.js", { file: new URL("./page/text.js", import.meta.url), type: SCRIPT }],
 	["/theme.js", { file: new URL("./page/theme.js", import.meta.url), type: SCRIPT }],
+	["/triage.js", { file: new URL("./page/triage.js", import.meta.url), type: SCRIPT }],
 	["/style.css", { file: new URL("./page/style.css", import.meta.url), type: "text/css; charset=utf-8" }],
 	// The package's definition of what acts on a screen, which text.js imports: the very file,
 	// at the URL its specifier resolves to from /text.js, so that the page and the dialogs of the
