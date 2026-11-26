@@ -4,6 +4,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { mutations as desktopMutations } from "./mutations-desktop.mjs";
 import { guiMutations } from "./mutations-gui.mjs";
 import { reviewMutations } from "./mutations-review.mjs";
 
@@ -35,6 +36,7 @@ const agentSessions = ["test/e2e/subagents.e2e.ts"];
 
 export const mutations = [
 	...guiMutations,
+	...desktopMutations,
 	{
 		name: "RPC reader decodes each stdout chunk separately",
 		file: "extensions/shared/record-reader.ts",

@@ -42,6 +42,27 @@ const CARRIER = {
 };
 /** The mutant of the Go guard: zero is positive. */
 const GO_ZERO_IS_POSITIVE = { file: "carrier/guard.go", find: "x > 0", replace: "x >= 0", runner: "go" };
+/** The desktop's core of a copy: a Go module of its own, whose test is red where cgo is on, as `task desktop:test` runs it without. */
+const DESKTOP = {
+	"go.mod": "module probe\n\ngo 1.22\n",
+	"guard.go": GO_GUARD,
+	"guard_test.go": [
+		"package probe",
+		"",
+		'import (\n\t"os"\n\t"testing"\n)',
+		"",
+		"func TestDesktopRefusesZero(t *testing.T) {",
+		'\tif os.Getenv("CGO_ENABLED") != "0" {',
+		'\t\tt.Fatal("the desktop\'s core is tested without cgo")',
+		"\t}",
+		"\tif Positive(0) {",
+		'\t\tt.Fatal("zero is positive")',
+		"\t}",
+		"}",
+		"",
+	].join("\n"),
+};
+const DESKTOP_ZERO_IS_POSITIVE = { file: "desktop/guard.go", find: "x > 0", replace: "x >= 0", runner: "go" };
 
 interface Mutation {
 	name: string;
@@ -56,11 +77,12 @@ interface Mutation {
 /** A copy of the runner with the tests and the mutations of a case; `standIn` is put in the place of the script that runs the tests. */
 function copyWith(tests: Record<string, string>, mutations: Mutation[], standIn?: string): string {
 	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-mutation-runner-"));
-	for (const folder of ["scripts", "test", "probe", "carrier"]) mkdirSync(path.join(root, folder));
+	for (const folder of ["scripts", "test", "probe", "carrier", "desktop"]) mkdirSync(path.join(root, folder));
 	for (const name of readdirSync(SCRIPTS).filter((name) => name.endsWith(".mjs"))) copyFileSync(path.join(SCRIPTS, name), path.join(root, "scripts", name));
 	if (standIn !== undefined) writeFileSync(path.join(root, "scripts", "scratch.mjs"), standIn);
 	writeFileSync(path.join(root, "probe", "guard.ts"), GUARD);
 	for (const [name, body] of Object.entries(CARRIER)) writeFileSync(path.join(root, "carrier", name), body);
+	for (const [name, body] of Object.entries(DESKTOP)) writeFileSync(path.join(root, "desktop", name), body);
 	for (const [name, body] of Object.entries(tests)) writeFileSync(path.join(root, "test", name), `${IMPORTS}${body}\n`);
 	writeFileSync(path.join(root, "test", "mutations.mjs"), `export const mutations = ${JSON.stringify(mutations)};\n`);
 	return root;
@@ -200,6 +222,31 @@ describe("the mutation runner, on a copy made of its scripts and of a guard, tes
 		assert.equal(run.stderr, `Not green before mutating ("TestAlreadyRed" of the carrier's Go tests):\nTestAlreadyRed\n`);
 		assert.equal(run.stdout, "", "nothing was mutated");
 		assert.equal(goGuard(root), GO_GUARD);
+	});
+
+	it("kills a mutant of the desktop's Go by its test, run in the desktop's module without cgo, and restores the file", () => {
+		const root = copyWith({}, [{ name: "zero is positive in the desktop", ...DESKTOP_ZERO_IS_POSITIVE, expect: "TestDesktopRefusesZero" }]);
+		const run = runner(root);
+		assert.equal(run.status, 0, said(run));
+		assert.match(run.stdout, /^✔ zero is positive in the desktop: killed by "TestDesktopRefusesZero"$/m);
+		assert.equal(readFileSync(path.join(root, "desktop", "guard.go"), "utf8"), GO_GUARD);
+		assert.equal(goGuard(root), GO_GUARD, "the carrier's guard is not the desktop's");
+	});
+
+	it("refuses, before it mutates anything, a mutation of the desktop's Go whose test is in the carrier's module alone", () => {
+		const root = copyWith({}, [{ name: "zero is positive in the desktop", ...DESKTOP_ZERO_IS_POSITIVE, expect: "TestRefusesZero" }]);
+		const run = runner(root);
+		assert.equal(run.status, 2, said(run));
+		assert.equal(run.stderr, `Not green before mutating ("TestRefusesZero" of the desktop's Go tests):\nno test of that name ran\n`);
+		assert.equal(run.stdout, "", "nothing was mutated");
+	});
+
+	it("refuses a mutation of Go in a folder that is no module it knows", () => {
+		const root = copyWith({}, [{ name: "zero is positive elsewhere", ...GO_ZERO_IS_POSITIVE, file: "probe/guard.go", expect: "TestRefusesZero" }]);
+		const run = runner(root);
+		assert.equal(run.status, 2, said(run));
+		assert.match(run.stderr, /^zero is positive elsewhere: probe\/guard\.go is in no Go module the runner knows \(carrier, desktop\)$/m);
+		assert.equal(run.stdout, "", "nothing was mutated");
 	});
 
 	it("refuses, before it mutates anything, a mutation of the carrier's Go whose test no Go test is named", () => {

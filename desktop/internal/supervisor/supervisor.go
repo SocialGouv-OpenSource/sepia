@@ -1,0 +1,412 @@
+// Package supervisor is the desktop as the supervisor of the one interface of an agent
+// directory, the twin of `sepia self launch`: it takes the interface's lock (carrier/instance),
+// answers the socket of reopening of its folder, starts the server with the lock as descriptor 3,
+// restarts it when the user asks, and quits. A second desktop hands its folders to the first and
+// opens no window; a desktop that finds a browser's or a terminal's interface asks the user before
+// it ends that one (D1). Closing the window asks first when a session works or waits for an
+// answer (D2). Every native question goes through one ask(), one at a time.
+//
+// Nothing of it imports Wails: the window and its dialogs are interfaces the desktop's main
+// package gives it.
+package supervisor
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"sepia/carrier/instance"
+	"sepia/desktop/internal/bridge"
+	"sepia/desktop/internal/children"
+	"sepia/desktop/internal/proxy"
+)
+
+// Window is what the supervisor asks of the window.
+type Window interface {
+	// Raise shows the window and brings it out of its icon.
+	Raise()
+	// Reload loads the main frame again at `wails://wails/`, where the proxy draws its state.
+	Reload()
+}
+
+// Dialog asks the user natively. Its texts are spelled out, every `%` written twice.
+type Dialog interface {
+	Question(title, message string) bool
+	Message(title, message string)
+}
+
+// Options say what the supervisor supervises, and with what.
+type Options struct {
+	// Carrier is the absolute path of the `sepia` beside the desktop.
+	Carrier string
+	// Environment is the desktop's as it started, handed to the server and to `self quit`.
+	Environment []string
+	// Base is the folder the server starts in, made real: the base the lock's folder is computed
+	// from, and the one the server reads a relative agent directory from.
+	Base string
+	// Folders are the folders the desktop's command line names: proposals of the server.
+	Folders []string
+	Proxy   *proxy.Proxy
+	Spawner *children.Spawner
+	Window  Window
+	Dialog  Dialog
+	// Log is the desktop's own error output.
+	Log io.Writer
+	// Exit ends the process: os.Exit, once the supervisor has let everything go.
+	Exit func(code int)
+	// Save writes the desktop's state file before an exit.
+	Save func()
+	// AddressWaits, TradeWaits and StopWaits bound the server's start, its trade and its end.
+	AddressWaits, TradeWaits, StopWaits time.Duration
+	// TakeOverWaits bounds the wait for an interface told to end by `self quit` (D1).
+	TakeOverWaits time.Duration
+	// CloseWaits bounds the read of the attention snapshot before the window closes (D2).
+	CloseWaits time.Duration
+}
+
+// Defaults are the bounds of a desktop the user runs.
+var Defaults = Options{AddressWaits: 2 * time.Minute, TradeWaits: 10 * time.Second, StopWaits: 10 * time.Second, TakeOverWaits: 12 * time.Second, CloseWaits: 2 * time.Second}
+
+// Supervisor supervises the interface of the agent directory the desktop starts for.
+type Supervisor struct {
+	options Options
+	dir     string
+
+	mu       sync.Mutex
+	lock     *os.File
+	listener *net.UnixListener
+	input    *os.File
+	lines    *instance.LauncherLines
+	journal  *os.File
+	latest   *instance.CurrentAddress
+	// child is the server started last, nil before; server is its origin and key once ready.
+	child  *children.Child
+	server [2]string
+	// takeOver says that the lock was held by another interface when the desktop started.
+	takeOver bool
+
+	quitting atomic.Bool
+	closing  atomic.Bool
+	askMu    sync.Mutex
+	letGo    sync.Once
+}
+
+// New computes the folder of the interface: the data root, the agent directory as the server
+// reads it from Base, made real, and its folder, made private.
+func New(options Options) (*Supervisor, error) {
+	if !filepath.IsAbs(options.Carrier) {
+		return nil, fmt.Errorf("le programme sepia n'est pas nommé par un chemin absolu : %q", options.Carrier)
+	}
+	data, err := instance.DataRoot()
+	if err != nil {
+		return nil, err
+	}
+	agent, err := instance.RealAgent(data, options.Environment, options.Base)
+	if err != nil {
+		return nil, fmt.Errorf("le dossier d'agent ne peut pas être lu : %v", err)
+	}
+	dir, err := instance.GuiFolder(data, agent, true)
+	if err != nil {
+		return nil, err
+	}
+	return &Supervisor{options: options, dir: dir, latest: &instance.CurrentAddress{}}, nil
+}
+
+// Dir is the folder of the interface.
+func (s *Supervisor) Dir() string { return s.dir }
+
+// Quitting says whether the desktop has decided to quit.
+func (s *Supervisor) Quitting() bool { return s.quitting.Load() }
+
+// Begin is the look before any window. It takes the lock, or hands the folders to the desktop
+// that holds it and answers false: that desktop raised its window, and this one opens none.
+// Where another interface holds the lock, the window opens and Run asks the user (D1).
+func (s *Supervisor) Begin() (bool, error) {
+	lock, held, err := instance.TakeLock(s.dir, true)
+	if err != nil {
+		return false, err
+	}
+	if !held {
+		return true, s.hold(lock)
+	}
+	if s.dial("window") == "ok" {
+		return false, nil
+	}
+	s.takeOver = true
+	return true, nil
+}
+
+// hold makes the lock this desktop's: the one input pipe of every server, the journal, and the
+// socket of reopening, bound before any server starts, with the folders of the command line
+// waiting on the pipe for the first server.
+func (s *Supervisor) hold(lock *os.File) error {
+	journal, err := instance.OpenPrivate(filepath.Join(s.dir, instance.JournalName), os.O_RDWR|os.O_APPEND|os.O_CREATE)
+	if err != nil {
+		lock.Close()
+		return err
+	}
+	input, write, err := os.Pipe()
+	if err != nil {
+		lock.Close()
+		journal.Close()
+		return err
+	}
+	s.mu.Lock()
+	s.lock, s.journal, s.input = lock, journal, input
+	s.lines = &instance.LauncherLines{Pipe: write}
+	s.listener = instance.ListenForReopens(s.dir)
+	s.mu.Unlock()
+	if s.listener != nil {
+		go instance.ServeReopens(s.listener, &instance.Supervisor{Lines: s.lines, Open: instance.OpenLatest(s.latest, s.openerFailed), Window: s.raise, Quit: s.quitAsked})
+	}
+	for _, folder := range s.options.Folders {
+		if real, ok := instance.AskedFolder(folder); ok {
+			if err := s.lines.Send(real); err != nil {
+				fmt.Fprintf(s.options.Log, "sepia-desktop: un dossier de la ligne de commande n'a pas été transmis : %v\n", err)
+			}
+		} else {
+			fmt.Fprintf(s.options.Log, "sepia-desktop: %s n'est pas un dossier : il n'est pas proposé\n", bridge.Printable(folder))
+		}
+	}
+	return nil
+}
+
+// Run supervises, once the window is there: it asks D1 first where another interface held the
+// lock, then starts the server, and starts it again each time the user asks. It returns once the
+// desktop quits.
+func (s *Supervisor) Run() {
+	if s.takeOver && !s.takeLockOver() {
+		return
+	}
+	for !s.quitting.Load() {
+		child, err := children.Start(s.options.Spawner, children.Options{
+			Carrier: s.options.Carrier, Dir: s.options.Base, Environment: s.options.Environment,
+			Lock: s.lock, Input: s.input, Journal: s.journal, Latest: s.latest,
+			AddressWaits: s.options.AddressWaits, TradeWaits: s.options.TradeWaits, StopWaits: s.options.StopWaits,
+			Started: s.started,
+		})
+		if s.quitting.Load() {
+			return
+		}
+		var why string
+		if err == nil {
+			if err := s.ready(child); err != nil {
+				child.Stop()
+				why = err.Error()
+			} else {
+				<-child.Exited()
+				if s.quitting.Load() {
+					return
+				}
+				s.ended()
+				if status := child.Status(); status == 143 || status == 130 {
+					// `self quit` or the end of the session: the desktop quits without asking.
+					s.quit(0, nil)
+					return
+				}
+				why = endOf(child.Status())
+			}
+		} else {
+			s.ended()
+			var ended *children.Ended
+			if errors.As(err, &ended) {
+				why = "avant de donner son adresse, " + endOf(ended.Status)
+			} else {
+				why = err.Error()
+			}
+		}
+		question := fmt.Sprintf("L’interface s’est arrêtée (%s).", why)
+		if tail := children.Tail(s.journal); tail != "" {
+			question += "\n\nDernières lignes de son journal, sans ses codes :\n" + tail
+		}
+		yes, asked := s.ask(s.staying, question+"\n\nLa relancer ?")
+		if !asked {
+			return
+		}
+		if !yes {
+			s.quit(0, nil)
+			return
+		}
+		s.options.Proxy.Starting()
+		s.options.Window.Reload()
+	}
+}
+
+// endOf says how a server ended.
+func endOf(status int) string {
+	if status < 0 {
+		return "arrêtée par un signal"
+	}
+	return fmt.Sprintf("statut %d", status)
+}
+
+// started is told each server as soon as it starts: a desktop that quits meanwhile stops it.
+func (s *Supervisor) started(child *children.Child) {
+	s.mu.Lock()
+	s.child, s.server = child, [2]string{}
+	s.mu.Unlock()
+	if s.quitting.Load() {
+		go child.Stop()
+	}
+}
+
+// ready installs the server's origin and key in the proxy, the step every start goes through,
+// and draws the page.
+func (s *Supervisor) ready(child *children.Child) error {
+	if err := s.options.Proxy.Ready(child.Origin(), child.Key()); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.server = [2]string{child.Origin(), child.Key()}
+	s.mu.Unlock()
+	s.options.Window.Reload()
+	return nil
+}
+
+// ended drops the server: the proxy's origin, key and page token, and the page drawn again on the
+// ended view. The latest address was cleared when the server was reaped.
+func (s *Supervisor) ended() {
+	s.mu.Lock()
+	s.server = [2]string{}
+	s.mu.Unlock()
+	s.options.Proxy.End()
+	s.options.Window.Reload()
+}
+
+// staying is the premise of every question but D2's: the desktop has not decided to quit.
+func (s *Supervisor) staying() bool { return !s.quitting.Load() }
+
+// ask asks one question at a time: the mutex is held over the whole dialog, so that two callers
+// never wait on the one channel the window's dialogs answer on. Its premise is read again when its
+// turn comes and once it is answered: a question whose premise is gone is not asked, and an answer
+// whose premise is gone is dropped (asked false).
+func (s *Supervisor) ask(premise func() bool, question string) (yes, asked bool) {
+	s.askMu.Lock()
+	defer s.askMu.Unlock()
+	if !premise() {
+		return false, false
+	}
+	yes = s.options.Dialog.Question("sepia", bridge.DialogText(question))
+	if !premise() {
+		return false, false
+	}
+	return yes, true
+}
+
+// tell says something, one dialog at a time as ask does.
+func (s *Supervisor) tell(premise func() bool, message string) {
+	s.askMu.Lock()
+	defer s.askMu.Unlock()
+	if premise() {
+		s.options.Dialog.Message("sepia", bridge.DialogText(message))
+	}
+}
+
+// raise answers `window`: the folder the request named is already on the server's input.
+func (s *Supervisor) raise(answer func(string)) {
+	s.options.Window.Raise()
+	answer("ok")
+}
+
+// quitAsked answers `quit`, in any state: the desktop lets everything go, answers, and exits.
+func (s *Supervisor) quitAsked(answer func(string)) {
+	s.quit(0, func() { answer("ok") })
+}
+
+// openerFailed says on the desktop's error output that the browser could not be started.
+func (s *Supervisor) openerFailed(why string) {
+	fmt.Fprintf(s.options.Log, "sepia-desktop: le navigateur n'a pas pu ouvrir l'adresse de l'interface (%s)\n", bridge.Printable(why))
+}
+
+// OpenInBrowser opens the latest address of the server in the desktop's browser: a page on the
+// same server, beside the window. Nothing is opened while no server is ready.
+func (s *Supervisor) OpenInBrowser() {
+	if address := s.latest.Held(); address != "" {
+		if err := instance.OpenAddress(address, s.openerFailed); err != nil {
+			s.openerFailed(err.Error())
+		}
+	}
+}
+
+// Shutdown lets everything go, once: the state file written, the server stopped (SIGTERM, then
+// its group killed past StopWaits), the socket closed and its name taken away, the lock freed.
+func (s *Supervisor) Shutdown() {
+	s.letGo.Do(func() {
+		s.quitting.Store(true)
+		if s.options.Save != nil {
+			s.options.Save()
+		}
+		s.mu.Lock()
+		child, listener, lock := s.child, s.listener, s.lock
+		s.mu.Unlock()
+		if child != nil {
+			child.Stop()
+		}
+		if listener != nil {
+			listener.Close()
+			// The name is this desktop's while it holds the lock: no other supervisor binds it
+			// before it has taken the lock.
+			_ = os.Remove(filepath.Join(s.dir, instance.ReopenName))
+		}
+		if lock != nil {
+			lock.Close()
+		}
+	})
+}
+
+// quit is a quit decided outside the window (`quit` on the socket, the server's 143 or 130, a
+// « Non »): it does not wait for a question that may be open, lets everything go, then exits.
+func (s *Supervisor) quit(code int, answered func()) {
+	s.quitting.Store(true)
+	s.Shutdown()
+	if answered != nil {
+		answered()
+	}
+	s.options.Exit(code)
+}
+
+// dial asks the supervisor of the folder: one request for each folder of the command line, or one
+// bare. It answers the first answer that is not « ok », else « ok »; "" when nothing answers.
+func (s *Supervisor) dial(kind string) string {
+	requests := []string{kind + "\n"}
+	if len(s.options.Folders) > 0 {
+		requests = nil
+		for _, folder := range s.options.Folders {
+			requests = append(requests, kind+"\t"+folder+"\n")
+		}
+	}
+	for _, request := range requests {
+		if answer := Ask(s.dir, request); answer != "ok" {
+			return answer
+		}
+	}
+	return "ok"
+}
+
+// Ask sends one request to the socket of reopening of an instance folder and answers its answer,
+// "" when no socket answers.
+func Ask(dir, request string) string {
+	short, done, err := instance.ShortSocketPath(dir)
+	if err != nil {
+		return ""
+	}
+	defer done()
+	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: short, Net: "unix"})
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(instance.ReopenWaits + 2*time.Second))
+	if _, err := conn.Write([]byte(request)); err != nil {
+		return ""
+	}
+	answer, _ := io.ReadAll(io.LimitReader(conn, 4096))
+	return strings.TrimSpace(string(answer))
+}

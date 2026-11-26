@@ -1,0 +1,9 @@
+/* The views the desktop draws while its interface starts, has ended or answered what it cannot serve. */
+:root { color-scheme: light dark; --ground: light-dark(#f6f1e7, #1c1a17); --ink: light-dark(#2b2620, #ece4d6); --muted: light-dark(#6b6156, #b3a898); }
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; place-items: center; background: var(--ground); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 32rem; padding: 2rem; text-align: center; }
+h1 { margin: 0 0 0.5rem; font-size: 1.5rem; font-weight: 600; letter-spacing: 0.02em; }
+p { margin: 0; color: var(--muted); }

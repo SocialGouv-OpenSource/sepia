@@ -34,9 +34,10 @@ tasks:
       - task --list
 
   setup:
-    desc: Install the development dependencies (pi itself, pinned - what bin/pi runs - and TypeScript)
+    desc: Install the development dependencies (pi itself, pinned - what bin/pi runs - and TypeScript; the Go modules of the desktop, which its tests read without network)
     cmds:
       - npm ci --ignore-scripts --no-fund --no-audit
+      - go mod download -C desktop
 
   apply:
     desc: Merge the defaults of config/ into the pi agent directory (adds what is missing, keeps your values)
@@ -49,10 +50,11 @@ tasks:
       - node scripts/apply.ts --dry-run
 
   check:
-    desc: Everything CI would run - types, the carrier's own tests, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
+    desc: Everything CI would run - types, the carrier's own tests, the desktop's core tests, unit tests, guarantee tests (sampled, then in full), end-to-end sessions
     cmds:
       - task: typecheck
       - task: carrier:test
+      - task: desktop:test
       - task: test
       - task: test:guarantee
       - task: guarantee
@@ -136,6 +138,11 @@ tasks:
     desc: The tests of the carrier, in Go - the grammar of its words, the environment it hands pi, the store it extracts and verifies
     cmds:
       - go test -C carrier ./...
+
+  desktop:test:
+    desc: The tests of the desktop's core, in Go without cgo or a window - the proxy in front of the server, the server it starts, restarts and ends, the lock and the socket it supervises, the questions it asks, its state file, its notifications, what the bindings take; without network (the Go modules come from the module cache, task setup)
+    cmds:
+      - env CGO_ENABLED=0 GOPROXY=off go test -C desktop ./...
 
   payload:
     desc: Build what the standalone binary carries - the official Node, the closure pi needs, this package, ripgrep and fd - with the manifest a start verifies
