@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { setImmediate } from "node:timers/promises";
@@ -175,8 +175,9 @@ it("runs one server for an agent directory, whatever path names it, until it clo
 			}, agentDir);
 		}
 		beside = await startGui({ cwd: where, env: env(agent), launch, secondServer: true });
-		// The name it holds is made of a secret of the agent directory's, the user's alone.
-		assert.equal(statSync(path.join(agent, "sepia", "gui-server.id")).mode & 0o777, 0o600);
+		// The name it holds is a socket of the agent directory's folder of holds, the user's alone.
+		assert.equal(statSync(path.join(agent, "sepia", "holds")).mode & 0o777, 0o700);
+		assert.ok(lstatSync(path.join(agent, "sepia", "holds", "server")).isSocket());
 	} finally { await beside?.close(); await first.close(); }
 	await (await startGui({ cwd: where, env: env(path.join(where, "through")), launch })).close();
 });

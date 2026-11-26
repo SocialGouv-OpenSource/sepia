@@ -46,7 +46,7 @@ function project() {
 	const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: root, TMPDIR: root, LANG: "C.UTF-8", PI_CODING_AGENT_DIR: path.join(root, "agent") };
 	const { folder, project: real, agent } = sessionFolderOf(cwd, env);
 	makeSessionFolder(agent, folder);
-	return { root, cwd, env, folder, project: real, sessions: folderOf(folder, real), file: (name: string) => path.join(folder, name) };
+	return { root, cwd, env, agent, folder, project: real, sessions: folderOf(folder, real), file: (name: string) => path.join(folder, name) };
 }
 /** The sessions of an added folder whose real path is `real`, with handles of a server of their own. */
 const folderOf = (folder: string, real: string) => new SessionFolder(folder, "f_AAAAAAAAAAAAAAAAAAAAAA", (cwd) => cwd === real, new Handles(randomBytes(32)));
@@ -732,7 +732,7 @@ describe("the threads of the GUI and their sessions", () => {
 			for (const deadline = Date.now() + 5000; ((await second.post("open", { handle: fresh.handle })).status !== 201);) { if (Date.now() > deadline) assert.fail("the file stays held"); await new Promise((resolve) => setTimeout(resolve, 50)); }
 		} finally { await first.gui.close(); await second.gui.close(); }
 		// A server that ended holds nothing.
-		const lock = await holdSession(p.file("saved.jsonl"));
+		const lock = await holdSession(p.agent, p.file("saved.jsonl"));
 		assert.ok(lock);
 		lock.release();
 	});
@@ -809,7 +809,7 @@ describe("the threads of the GUI and their sessions", () => {
 			const sessions = (await s.listed()).sessions;
 			assert.deepEqual(sessions.map((session) => [session.title, session.thread?.id]).sort(), [["avant le fork", id], ["message 0", undefined]]);
 			// The file before is let go for the other servers too.
-			const before = await holdSession(s.args()[0].at(-1)!);
+			const before = await holdSession(s.agent, s.args()[0].at(-1)!);
 			assert.ok(before, "the file before the fork stays held");
 			before.release();
 			await page.close();
@@ -823,7 +823,7 @@ describe("the threads of the GUI and their sessions", () => {
 			["the new file, which another server holds", {}, undefined, true],
 		] as const) {
 			const s = await served(says);
-			const other = heldElsewhere ? await holdSession(s.file("forked.jsonl")) : undefined;
+			const other = heldElsewhere ? await holdSession(s.agent, s.file("forked.jsonl")) : undefined;
 			try {
 				const { body: thread } = await s.post("new", { path: s.cwd });
 				write(s.args()[0].at(-1)!, cwdBefore ?? s.project, chain(2), "new");
@@ -1151,7 +1151,7 @@ describe("the threads of the GUI across folders", () => {
 			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
 			// Another server of the user's holds it.
-			const other = await holdSession(file);
+			const other = await holdSession(s.agent, file);
 			assert.ok(other);
 			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } }); } finally { other.release(); }
 			// An added folder's session is not deleted here.

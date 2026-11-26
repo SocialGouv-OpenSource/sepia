@@ -13,7 +13,7 @@ import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions, readLauncherLines } from "./launch.ts";
-import { ERRORS, Folders, PRIVATE, serverId } from "./folders.ts";
+import { ERRORS, Folders, PRIVATE } from "./folders.ts";
 import { budget, Handles, historyOf, holdServer, holdSession, listAcross, makeSessionFolder, MAX_LISTED, MAX_QUERY, MAX_SEARCHED, MAX_TOTAL_SEARCHED, NOT_FOUND, type Opened, SessionFolder, sessionFolderOf, textOf, titled } from "./sessions.ts";
 import { untilShutdown } from "./shutdown.ts";
 import { ThreadState } from "./thread-state.ts";
@@ -24,7 +24,7 @@ const STOPPING = "Le serveur s’arrête.";
 /** Why a session is not opened while a thread forks: pi writes the fork's file before the server knows it. */
 export const OPEN_DURING_A_FORK = "Un fil repart d’un message en ce moment : rouvrez la session dans un instant.";
 /** Why a session is not opened while another server of the user's holds it. */
-export const HELD_BY_ANOTHER_SERVER = "Une autre interface sepia (un autre dossier d’agent, ou un serveur lancé ailleurs) tient cette session : une session ne s’ouvre que dans un fil à la fois.";
+export const HELD_BY_ANOTHER_SERVER = "Un autre programme tient cette session (une autre interface sepia de ce dossier d’agent) : une session ne s’ouvre que dans un fil à la fois.";
 /** Why a session « Sans dossier » is not deleted while a thread holds it. */
 export const DELETE_WHILE_OPEN = "Cette session est ouverte dans un fil : terminez-le avant de la supprimer.";
 /** The title of a thread whose session has neither a name nor a message of the user's yet. */
@@ -312,7 +312,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const located = sessionFolderOf(cwd, env);
 	makeSessionFolder(located.agent, join(located.agent, "sepia", "gui-sessions"));
 	const agent = realpathSync.native(located.agent);
-	const hold = options.secondServer ? undefined : await holdServer(serverId(agent));
+	const hold = options.secondServer ? undefined : await holdServer(agent);
 	if (!options.secondServer && hold === undefined) throw new Error(`Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${located.project}), ou quittez-la d’abord.`);
 	let folders: Folders;
 	try {
@@ -445,7 +445,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			await thread.child.stop();
 			throw new GuiError(502, "Pi ne tient pas une session de ce dossier dans le dossier du serveur après avoir repris d’un message : le fil est arrêté.");
 		}
-		const lock = await holdSession(held.file);
+		const lock = await holdSession(agent, held.file);
 		if (lock === undefined) {
 			await thread.child.stop();
 			throw new GuiError(502, `${HELD_BY_ANOTHER_SERVER} Le fil est arrêté.`);
@@ -620,7 +620,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (holder(file) !== undefined || forking.size > 0) throw new GuiError(409, DELETE_WHILE_OPEN);
 				// The deletion holds the session for the other servers of the user's, and for this one (a
 				// thread that opens it meanwhile is refused its hold), to its end.
-				const lock = await holdSession(file);
+				const lock = await holdSession(agent, file);
 				if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
 				try {
 					// The header is read under the hold: the folder taken is the one it names then.
@@ -688,7 +688,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
-				thread.lock = await holdSession(file).then((lock) => {
+				thread.lock = await holdSession(agent, file).then((lock) => {
 					if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
 					if (ending) { lock.release(); throw new GuiError(503, STOPPING); }
 					return lock;

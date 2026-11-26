@@ -2145,9 +2145,9 @@ en cours d'écriture se distingue par une bordure en pointillés, sans être pâ
 Une seule interface sert tous tes dossiers : chaque fil travaille dans le dossier de sa session,
 avec son propre processus pi, démarré dans ce dossier et qui sait pour quel dossier le serveur l'a
 lancé. Une interface tourne par dossier d'agent, donc une par utilisateur tant que
-`PI_CODING_AGENT_DIR` ne nomme pas un autre dossier : le serveur tient, tant qu'il vit, un nom que le
-noyau libère à son arrêt, fait d'un secret gardé dans `<dossier d'agent>/sepia/gui-server.id` (0600)
-qu'un autre utilisateur ne peut pas deviner et qu'aucun agent n'écrit. Un deuxième serveur pour le
+`PI_CODING_AGENT_DIR` ne nomme pas un autre dossier : le serveur tient, tant qu'il vit, un socket
+`server` dans `<dossier d'agent>/sepia/holds/`, un dossier à toi seul (0700) où un autre utilisateur
+ne peut rien créer ; celui qu'un serveur tué a laissé est repris au démarrage suivant. Un deuxième serveur pour le
 même dossier d'agent, par quelque chemin qu'il le nomme, ne démarre pas (statut 1) : « Une interface
 sepia tourne déjà pour ce dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis
 sa page (« Dossier » → tapez <dossier>), ou quittez-la d’abord. » Avec le binaire, un deuxième
@@ -2388,9 +2388,10 @@ pris : le bouton « Nouvelle session » et Ctrl+O restent.
   (un lien, un tube, plus de 3 Mio, tenu par un autre programme) est laissé tel quel, et rien n'y est
   écrit tant que l'interface tourne ; un fichier d'une version plus récente de sepia est lu, jamais
   écrit. Chaque fois, la page le dit en tête du panneau.
-- `<dossier d'agent>/sepia/gui-server.id` (0600) : le secret dont est fait le nom que tient
-  l'interface de ce dossier d'agent. Un fichier qui n'en est pas un, ou ouvert à d'autres que toi,
-  empêche le démarrage : retire-le, l'interface en refait un.
+- `<dossier d'agent>/sepia/holds/` (0700) : les sockets que tiennent l'interface de ce dossier
+  d'agent (`server`) et chaque fil (`session-…`), le temps qu'ils vivent. Un dossier ouvert à
+  d'autres que toi, un lien à sa place ou un fichier à la place d'un socket empêche le démarrage ou
+  l'ouverture : retire-le, l'interface le refait.
 - `<dossier d'agent>/sepia/gui-sessions/` : les sessions de chaque dossier, et celles de « Sans
   dossier » sous `private/` ; `${XDG_DATA_HOME:-~/.local/share}/sepia/gui-private/` : les dossiers
   privés.
@@ -2435,11 +2436,11 @@ anciens dossiers répondues.
 Un clic ouvre la session dans un fil à elle, dans le dossier de la session, ou sélectionne le fil qui
 la tient : une session ne s'ouvre que dans un fil vivant à la fois, deux pages qui l'ouvrent ensemble
 comprises (« Cette session est déjà ouverte dans un fil de cette interface : une session ne s’ouvre
-que dans un fil à la fois. »), et une autre interface aussi (celle d'un autre dossier d'agent, ou un
-serveur lancé ailleurs) : le fil d'un serveur tient le fichier pour les autres jusqu'à la fin de son
-processus pi, au moyen d'un nom que le noyau libère
-quand le serveur s'arrête, de quelque façon qu'il s'arrête ; une interface lancée dans un autre espace
-réseau (`unshare -n`, un conteneur) ne le voit pas. La page désigne la session par un identifiant que
+que dans un fil à la fois. »), et un autre programme aussi (« Un autre programme tient cette session
+(une autre interface sepia de ce dossier d’agent) : une session ne s’ouvre que dans un fil à la
+fois. ») : le fil tient le fichier jusqu'à la fin de
+son processus pi, au moyen d'un socket de `<dossier d'agent>/sepia/holds/`, à toi seul ; celui
+qu'un serveur tué a laissé est repris par le suivant. La page désigne la session par un identifiant que
 le serveur lui a donné, jamais par un chemin. Le serveur refuse une session enregistrée pour un autre
 dossier que celui de son groupe (pi la ferait tourner dans ce dossier), la session d'un dossier qui
 n'est plus à son chemin, un fichier qui n'est pas une session, une

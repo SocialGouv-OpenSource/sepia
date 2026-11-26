@@ -15,13 +15,13 @@
  * folder it serves (`accepts`): an added folder's real path, or a private folder by its shape.
  */
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync, type Stats } from "node:fs";
-import { createServer } from "node:net";
+import { closeSync, fstatSync, lstatSync, mkdirSync, realpathSync, type Stats, unlinkSync } from "node:fs";
+import { connect, createServer, type Server } from "node:net";
 import { userInfo } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
-import { readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
+import { holdFolder, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
 import { sameSecret } from "./security.ts";
 import type { RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
@@ -185,40 +185,144 @@ export function makeSessionFolder(agent: string, folder: string): void {
 	}
 }
 
+/** What a hold gives back: `release` lets the name go, for this server and the others of the user's. */
+export type Hold = { release(): void };
+
+/** The folder of the holds under an agent directory, the user's alone. */
+export const HOLDS = join("sepia", "holds");
+
 /**
- * A session file held by a thread of this server, for the other servers of the user's: a socket
- * of Linux's abstract namespace named after the file, which no other process may name too and
- * which the kernel lets go when the server's process ends, whatever ends it. Node takes no lock
- * on a file (`flock`); a file of its own beside the session would outlive a server that was
- * killed. It takes no connection. Undefined when another process holds the name: a server of the
- * same network namespace (`unshare -n` gives a process another one).
+ * A session file held by a thread of this server, for the other servers of the user's: a unix
+ * socket named after the file's path under the agent directory (`holdIn`). Undefined when a live
+ * process holds it already: another server of the user's, or this one.
  */
-export async function holdSession(file: string): Promise<{ release(): void } | undefined> {
-	return holdName(`\0sepia-gui-session-${createHash("sha256").update(file).digest("hex")}`, "La session ne peut pas être réservée pour ce fil");
+export async function holdSession(agent: string, file: string): Promise<Hold | undefined> {
+	const under = relative(agent, file);
+	if (under === "" || under.startsWith("..") || resolve(agent, under) !== resolve(file)) throw new GuiError(500, "La session ne peut pas être réservée : son fichier n’est pas sous le dossier d’agent.");
+	return holdIn(agent, `session-${createHash("sha256").update(under).digest("hex")}`, "La session ne peut pas être réservée pour ce fil");
 }
 
 /**
- * The one server of an agent directory, held as a session is: an abstract socket named after the
- * server's secret id (`serverId` of folders.ts, kept in the agent directory's `sepia/gui-server.id`,
- * which every path to the directory reaches), which another user cannot guess and take first.
- * Undefined when another server of the user's holds it.
+ * The one server of an agent directory, held as a session is, under the name `server` of the
+ * agent directory's folder of holds, which every path to the directory reaches. Undefined when a
+ * live server of the user's holds it.
  */
-export async function holdServer(id: Buffer): Promise<{ release(): void } | undefined> {
-	return holdName(`\0sepia-gui-server-${createHash("sha256").update(id).digest("hex")}`, "L’interface ne peut pas être réservée pour ce dossier d’agent");
+export async function holdServer(agent: string): Promise<Hold | undefined> {
+	return holdIn(agent, "server", "L’interface ne peut pas être réservée pour ce dossier d’agent");
 }
 
-async function holdName(name: string, what: string): Promise<{ release(): void } | undefined> {
+/** How long a `name.clean` that takes no connection stands before it is taken for one a killed process left (a live one stands for one connect). */
+export const STALE_CLEANING_MS = 2000;
+/** How long a hold goes on asking for a name that changes hands before it says so. */
+const HOLD_MS = 10_000;
+
+/**
+ * Holds `name` in `<agent>/sepia/holds`: a unix socket bound there, which no other process can
+ * bind while it stands, and which this process removes when it lets the name go. The folder is
+ * made 0700 by `makeSessionFolder`, opened without following a link and checked on its
+ * descriptor (the user's, open to nobody else), and every bind, connect and removal goes through
+ * that descriptor (`/proc/self/fd/N/name`), which also keeps the address under the 108 bytes a
+ * unix address holds. The descriptor stays open as long as the hold: Node removes the socket by
+ * the path it was bound at when it closes it.
+ *
+ * A name that stands is asked only under a second socket, `name.clean`, which one process binds
+ * at a time: a connection taken says a live process holds the name; one refused (ECONNREFUSED),
+ * a socket a killed process left, which is removed and bound again before `name.clean` is let go.
+ * No process replaces the name between that connection and the removal, since replacing it takes
+ * `name.clean`: no inode is compared, a file system may give the next socket the inode of the one
+ * just removed, its times to the same tick. A `name.clean` that takes no connection is removed
+ * once it has stood STALE_CLEANING_MS unchanged; the one a live process binds takes connections,
+ * and stands for one.
+ */
+async function holdIn(agent: string, name: string, what: string): Promise<Hold | undefined> {
+	const folder = join(agent, HOLDS);
+	try { makeSessionFolder(agent, folder); } catch (error) { throw new GuiError(500, `${what} : ${error instanceof Error ? error.message : String(error)}`); }
+	let descriptor: number;
+	try { descriptor = holdFolder(folder); } catch (error) { throw new GuiError(500, `${what} : ${folder} ne s’ouvre pas comme un dossier (${(error as NodeJS.ErrnoException).code ?? String(error)}).`); }
+	try {
+		const stats = fstatSync(descriptor);
+		if (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0) throw new GuiError(500, `${what} : ${folder} n’est pas un dossier à vous seul (mode ${(stats.mode & 0o777).toString(8)}) ; retirez-le, l’interface le refait.`);
+		const at = (entry: string) => `/proc/self/fd/${descriptor}/${entry}`;
+		const cleaning = at(`${name}.clean`);
+		const kept = (socket: Server): Hold => {
+			const held = descriptor;
+			descriptor = -1;
+			let released = false;
+			return { release: () => { if (released) return; released = true; socket.close(); closeSync(held); } };
+		};
+		for (const deadline = Date.now() + HOLD_MS; Date.now() < deadline;) {
+			const held = bound(at(name));
+			if (!(held instanceof Promise)) return kept(held);
+			taken(await held, what);
+			const cleaner = bound(cleaning);
+			if (cleaner instanceof Promise) {
+				taken(await cleaner, what);
+				const stood = changedAt(cleaning);
+				if (stood !== undefined && Date.now() - stood > STALE_CLEANING_MS && (await knocked(cleaning)) === "refused" && changedAt(cleaning) === stood) removed(cleaning);
+				else await new Promise((done) => setTimeout(done, 10));
+				continue;
+			}
+			let replaced: ReturnType<typeof bound> | undefined;
+			try {
+				// A file in the place of the name is said, never removed (`changedAt`).
+				const answer = changedAt(at(name)) === undefined ? "gone" : await knocked(at(name));
+				if (answer === "live") return undefined;
+				if (answer === "refused") removed(at(name));
+				replaced = bound(at(name));
+			} finally { cleaner.close(); }
+			if (!(replaced instanceof Promise)) return kept(replaced);
+			taken(await replaced, what);
+		}
+		throw new GuiError(500, `${what} : le nom ${name} de ${folder} change sans cesse de mains.`);
+	} finally { if (descriptor !== -1) closeSync(descriptor); }
+}
+
+/**
+ * A socket bound and listening at `path` now, in this turn; when it could not be, the error said
+ * on the next turn. It takes no connection and keeps no process alive.
+ */
+function bound(path: string): Server | Promise<NodeJS.ErrnoException> {
 	const socket = createServer((connection) => connection.destroy());
 	socket.maxConnections = 0;
-	return new Promise((resolve, reject) => {
-		socket.once("error", (error: NodeJS.ErrnoException) => {
-			if (error.code === "EADDRINUSE") resolve(undefined);
-			else reject(new GuiError(500, `${what} (${error.code ?? error.message}).`));
-		});
-		socket.listen({ path: name, exclusive: true }, () => {
-			socket.unref();
-			socket.on("error", (error) => console.error(`Une réservation de l’interface s’est interrompue : ${error.message}`));
-			resolve({ release: () => { socket.close(); } });
+	const failed = new Promise<NodeJS.ErrnoException>((done) => socket.once("error", done));
+	// Node binds a unix address within `listen`, and says only on the next turn why it could not.
+	socket.listen({ path, exclusive: true });
+	if (!socket.listening) return failed;
+	socket.unref();
+	socket.on("error", (error) => console.error(`Une réservation de l’interface s’est interrompue : ${error.message}`));
+	return socket;
+}
+
+/** Goes on when the address was taken; any other reason a bind failed is said. */
+function taken(error: NodeJS.ErrnoException, what: string): void {
+	if (error.code !== "EADDRINUSE") throw new GuiError(500, `${what} (${error.code ?? error.message}).`);
+}
+
+/** Removes the socket at `path`; one its holder let go meanwhile is gone already. */
+function removed(path: string): void {
+	try { unlinkSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+}
+
+/** When the socket at `path` was last changed, in milliseconds, or undefined when nothing stands there. */
+function changedAt(path: string): number | undefined {
+	const stats = lstatSync(path, { throwIfNoEntry: false });
+	if (stats === undefined) return undefined;
+	if (!stats.isSocket()) throw new GuiError(500, `Une réservation de l’interface n’est pas un socket (${path}) : retirez-la.`);
+	return stats.mtimeMs;
+}
+
+/** Whether a live process listens at `path` (`live`), nobody does on a socket left there (`refused`), or nothing stands there any more (`gone`). */
+function knocked(path: string): Promise<"live" | "refused" | "gone"> {
+	return new Promise((done, failed) => {
+		const connection = connect(path);
+		connection.once("connect", () => { connection.destroy(); done("live"); });
+		connection.once("error", (error: NodeJS.ErrnoException) => {
+			connection.destroy();
+			if (error.code === "ECONNREFUSED") done("refused");
+			else if (error.code === "ENOENT") done("gone");
+			// A listener whose queue is full is a live one.
+			else if (error.code === "EAGAIN") done("live");
+			else failed(new GuiError(500, `Une réservation de l’interface ne répond pas (${error.code ?? error.message}).`));
 		});
 	});
 }

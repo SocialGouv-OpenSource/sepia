@@ -547,11 +547,21 @@ answers), and while another program holds the file under a lease; refuses a file
 header (422), and one whose header names another folder than its group's (409: pi would run the
 session there); the folder of an added group is looked at first (409 when it no longer stands at its
 path), and a private folder that is gone is made again, empty, under the same name. A session file a thread holds is held for the other servers of the user's too
-(`holdSession`): a socket of Linux's abstract namespace named after the file, taken before the child
-starts and let go when the child ends, which the kernel lets go with the server's process however it
-ends; another server's open of it is refused (409, `HELD_BY_ANOTHER_SERVER`). Node takes no lock on a
-file, and a lock file of its own would outlive a server that was killed. A server in another network
-namespace does not see it. A thread counts against the 16 from its making until it is accepted or
+(`holdSession`): a unix socket in `<agent directory>/sepia/holds`, named `session-<sha256 of the
+file's path under the agent directory>`, taken before the child starts and let go when the child ends;
+another server's open of it is refused (409, `HELD_BY_ANOTHER_SERVER`). The holds are not names of
+the abstract namespace, which `/proc/net/unix` lists to every user and which any user may bind first.
+The folder is made 0700, opened with no link followed and checked on its descriptor (the user's, open to
+nobody else), and every bind, connect and removal goes through `/proc/self/fd/N/<name>`, which also
+keeps the address under the 108 bytes a unix address holds. A bind is exclusive. A name that stands
+is asked only under a second socket, `<name>.clean`, that one process binds at a time: a connection
+taken means a live process holds it, and it is left; one refused (ECONNREFUSED) is a socket a killed
+process left, removed and bound again before `<name>.clean` is let go. No inode is compared: ext4 gives
+the next socket of the folder the inode of the one just removed, with the same times
+(`test/gui-holds.test.ts`, eight holds in one process and six processes asking for one stale name at
+once). A `<name>.clean` that refuses connections is removed once it has stood `STALE_CLEANING_MS` (2 s)
+unchanged. Node takes no lock on a file (`flock`), and a lock file
+would outlive a server that was killed. A thread counts against the 16 from its making until it is accepted or
 refused, and the server stops the children of the ones not yet accepted when it stops. The thread
 starts with the file, and once its child is proven asks pi for its state (`get_state`, on the server's
 side alone): a child that says another session id than the header's, or another file, or does not
@@ -691,12 +701,11 @@ page's map),
 every member to its branch, and the methods of `folders` the server calls to a list: none lists a
 directory (`readdir`, `opendir`, `folderEntries` are absent from the source).
 
-**One server per agent directory** (`holdServer` of `sessions.ts`, `serverId` of `folders.ts`). The
-server holds a socket of Linux's abstract namespace, `sepia-gui-server-<sha256 of a secret>`, beside
-the one each session holds (`holdSession`); the secret is 32 random bytes kept in `<agent
-directory>/sepia/gui-server.id` (made once, `wx`, 0600, read through the one reader: a file that is
-no id, not the user's or open to others refuses the start), so that another user cannot take the
-name first. The agent directory is taken by its real path: a link to it names the same server
+**One server per agent directory** (`holdServer` of `sessions.ts`). The server holds the socket
+`server` of `<agent directory>/sepia/holds`, as each session holds its own (`holdSession`, above): a
+folder of the user's alone, which another user cannot enter to take the name first, and which every
+path to the agent directory reaches. A folder of holds open to others, a link in its place or a file
+in the place of a name refuses the start. The agent directory is taken by its real path: a link to it names the same server
 (`test/gui-lifecycle.test.ts`). A second server throws « Une interface sepia tourne déjà pour ce
 dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » →
 tapez …), ou quittez-la d’abord. », which `server.ts` ends with 1. The carrier takes a lock of its
