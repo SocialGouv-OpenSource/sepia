@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkS
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { leastThreadTimeOf, threadTime, threadTimeOf } from "./fixtures/thread-time.ts";
 import { LONGEST_RULE, loadConfig, parseUserConfig } from "../extensions/permissions/config.ts";
 import { changeOf, type Decision, decide, type EngineEnv, type Mode, MODES, type ToolMeta } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet, type ToolCall } from "../extensions/permissions/rules.ts";
@@ -752,17 +753,11 @@ describe("a rule that names a folder by its name alone, wherever it lies", () =>
 			mkdirSync(path.join(workspace, chain), { recursive: true });
 			return `${chain}/${Array.from({ length: tail }, () => ".env").join("/")}/x`;
 		};
-		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		const cost = (target: string): number => {
 			assert.equal(action("bypass", readFile(target), env, rules), "allow");
-			const started = used();
+			const started = threadTime();
 			for (let round = 0; round < 3; round++) action("bypass", bash(`cat ${target}`), env, rules);
-			return (used() - started) / 3;
+			return (threadTime() - started) / 3;
 		};
 		const small = cost(deep(150, 100));
 		const large = cost(deep(600, 400));
@@ -821,16 +816,8 @@ describe("the rules of a project that is not trusted, each as long as a rule may
 	const { env } = fixture();
 	const root = mkdtempSync(path.join(os.tmpdir(), "sepia-rule-cost-"));
 	type Reporter = { diagnostic(message: string): void };
-	/** The time of the fastest of three runs, in milliseconds: what the work costs, not what else the machine does. */
-	const fastest = (run: () => unknown): number => {
-		let best = Number.POSITIVE_INFINITY;
-		for (let times = 0; times < 3; times++) {
-			const started = performance.now();
-			run();
-			best = Math.min(best, performance.now() - started);
-		}
-		return best;
-	};
+	/** The least processor time of three runs, in milliseconds: what the work costs, not what else the machine does. */
+	const fastest = (run: () => unknown): number => leastThreadTimeOf(run);
 	/** A rule of the longest length: `unit` as many times as fit between a head and a tail. */
 	const long = (head: string, unit: string, tail: string): string => `${head}${unit.repeat(Math.floor((LONGEST_RULE - head.length - tail.length) / unit.length))}${tail}`;
 	/** A file of `count` rules made by `shape`, each of the longest length, loaded as the session loads it. */
@@ -939,9 +926,7 @@ describe("the rules of a project that is not trusted, each as long as a rule may
 		const times = [100, 500, 1900].map((depth) => {
 			mkdirSync(path.join(workspace, "t/".repeat(depth)), { recursive: true });
 			const rules = ruleSet({ deny: Array.from({ length: 16 }, (_, index) => `read(${"t/".repeat(depth)}*.secret${index})`) });
-			const started = performance.now();
-			assert.equal(action("bypass", readFile("src/app.ts"), here, rules), "allow");
-			const ms = performance.now() - started;
+			const ms = threadTimeOf(() => assert.equal(action("bypass", readFile("src/app.ts"), here, rules), "allow"));
 			assert.ok(ms < limit(16), `16 rules over ${depth} directories that exist, decided in ${ms.toFixed(1)} ms, over ${limit(16)} ms`);
 			return `${depth} directories ${ms.toFixed(1)} ms`;
 		});
@@ -3105,13 +3090,6 @@ describe("the programs a session starts by name", () => {
 });
 
 describe("the time a link, a copy or a move is judged in", () => {
-	/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
-	const used = (): number => {
-		if (typeof process.threadCpuUsage !== "function") return performance.now();
-		const time = process.threadCpuUsage();
-		return (time.user + time.system) / 1000;
-	};
-
 	it("grows as the line does: a run of slashes in an operand, operands by the hundred whose roles are not told, each a folder or none, folders by the hundred the line makes and goes to", () => {
 		const { env, workspace } = fixture();
 		// Folders an operand may name: a link may be made in a folder, under the name of each other operand.
@@ -3153,9 +3131,9 @@ describe("the time a link, a copy or a move is judged in", () => {
 				// Judged again, twice at most, while it takes more than what is allowed: the least time counts.
 				let spent = Number.POSITIVE_INFINITY;
 				for (let attempt = 0; attempt < 3 && spent > allowed; attempt++) {
-					const before = used();
+					const before = threadTime();
 					decide("auto", bash(line), {}, NO_RULES, name === inAProjectOfFewNames ? few : env);
-					spent = Math.min(spent, used() - before);
+					spent = Math.min(spent, threadTime() - before);
 				}
 				assert.ok(spent <= allowed, `${name}: ${line.length} characters took ${spent.toFixed(0)} ms, and ${previous.toFixed(0)} ms at a quarter of that size: it grows faster than the line`);
 				previous = spent;

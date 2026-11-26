@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { leastThreadTimeOf } from "./fixtures/thread-time.ts";
 import { fileURLToPath } from "node:url";
 import { PAGE } from "../gui/server.ts";
 import * as text from "../gui/page/text.js";
@@ -1676,16 +1677,7 @@ describe("the paths the composer offers after an @", () => {
 	it("reads a message for its mentions, and the composer for the mention at its caret, in time linear in their length, at several sizes", async () => {
 		const p = await page();
 		const mentions = await p.module("mentions.js") as { seenIn(message: unknown): void; mentionAt(text: string, caret: number): unknown; pathsFor(query: string): { seen: number }; forgetPaths(): void };
-		const cpu = (run: () => void) => {
-			let best = Infinity;
-			for (let round = 0; round < 3; round++) {
-				const start = process.threadCpuUsage();
-				run();
-				const used = process.threadCpuUsage(start);
-				best = Math.min(best, used.user + used.system);
-			}
-			return best;
-		};
+		const cpu = (run: () => void) => leastThreadTimeOf(run);
 		const SHAPES: [string, (count: number) => string][] = [
 			["mentions", (count) => " @a".repeat(count)], ["distinct mentions", (count) => Array.from({ length: count }, (_, index) => ` @n${index}`).join("")],
 			["empty mentions", (count) => " @".repeat(count)], ["openers of quotes", (count) => " @\"".repeat(count)], ["quotes left open", (count) => ` @"${"a ".repeat(count)}`],
@@ -1696,13 +1688,13 @@ describe("the paths the composer offers after an @", () => {
 			const small = make(4_000);
 			const large = make(32_000);
 			const read = (value: string) => () => { mentions.forgetPaths(); mentions.seenIn({ role: "user", content: value }); };
-			const ratio = (cpu(read(large)) + 1) / (cpu(read(small)) + 1);
+			const ratio = (cpu(read(large)) + 0.001) / (cpu(read(small)) + 0.001);
 			// Linear work is eight times as much for eight times the text, quadratic sixty-four.
-			assert.ok(ratio < 24 || cpu(read(large)) < 30_000, `${name}: ${ratio.toFixed(1)} times the time for 8 times the text`);
+			assert.ok(ratio < 24 || cpu(read(large)) < 30, `${name}: ${ratio.toFixed(1)} times the time for 8 times the text`);
 			assert.ok(mentions.pathsFor("").seen <= MAX_PATHS, name);
 			const at = (value: string) => () => { mentions.mentionAt(value, value.length); mentions.mentionAt(value, value.length >> 1); };
-			const typed = (cpu(at(large)) + 1) / (cpu(at(small)) + 1);
-			assert.ok(typed < 24 || cpu(at(large)) < 30_000, `${name}, at the caret: ${typed.toFixed(1)} times the time for 8 times the text`);
+			const typed = (cpu(at(large)) + 0.001) / (cpu(at(small)) + 0.001);
+			assert.ok(typed < 24 || cpu(at(large)) < 30, `${name}, at the caret: ${typed.toFixed(1)} times the time for 8 times the text`);
 		}
 	});
 });

@@ -12,6 +12,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { leastThreadTimeOf } from "./fixtures/thread-time.ts";
 import { analyzeBash, BUILTINS_GIVEN_A_COMMAND_LINE, commandLinesGivenToBuiltins, namesWhatAProgramRuns, scriptsHandedToAShell } from "../extensions/permissions/bash-analysis.ts";
 import { type Decision, decide, type Mode } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
@@ -781,16 +782,8 @@ describe("a text bash may evaluate after it has read the line", () => {
 	});
 
 	it("is read in a time that grows as the line does", (t) => {
-		/** The processor time of one answer in bypass, the least of three. */
-		const spent = (command: string): number => {
-			const once = (): number => {
-				const before = process.cpuUsage();
-				assert.equal(action("bypass", command), "allow");
-				const { user, system } = process.cpuUsage(before);
-				return user + system;
-			};
-			return Math.min(once(), once(), once());
-		};
+		/** The processor time of one answer in bypass, the least of three, in milliseconds. */
+		const spent = (command: string): number => leastThreadTimeOf(() => assert.equal(action("bypass", command), "allow"));
 		const shapes: [name: string, line: (size: number) => string, sizes: [number, number]][] = [
 			// Many texts, each with a substitution.
 			["texts", (size) => `x=(${Array.from({ length: size }, (_, index) => `'a[$(cat data${index}.txt)]'`).join(" ")}); echo $((x[0]))`, [200, 800]],
@@ -802,8 +795,9 @@ describe("a text bash may evaluate after it has read the line", () => {
 		for (const [name, line, [small, large]] of shapes) {
 			spent(line(small));
 			const [less, more] = [spent(line(small)), spent(line(large))];
-			t.diagnostic(`${name}: ${small}: ${less} µs, ${large}: ${more} µs`);
-			assert.ok(more < 12 * less + 50_000, `${name}: ${small}: ${less} µs, ${large}: ${more} µs`);
+			const said = `${name}: ${small}: ${less.toFixed(1)} ms, ${large}: ${more.toFixed(1)} ms`;
+			t.diagnostic(said);
+			assert.ok(more < 12 * less + 50, said);
 		}
 	});
 });

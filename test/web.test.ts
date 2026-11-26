@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "../extensions/web/html.ts";
 import * as web from "../extensions/web/index.ts";
 import { htmlToTextAsPatterns, searchResultsAsPatterns } from "./fixtures/html-as-patterns.ts";
+import { threadTime } from "./fixtures/thread-time.ts";
 
 const WEB = path.join(import.meta.dirname, "..", "extensions", "web");
 
@@ -32,27 +33,13 @@ const NOISE = 100;
 /** The most time, in milliseconds, a page of the largest size may take. */
 const LONGEST = 3000;
 
-/**
- * The processor time this thread has used, in milliseconds. The time of the whole process
- * also counts the other threads of the collector, which on four times the text do up to
- * twelve times the work while the thread that reads the page does four to six. Where node
- * does not tell the time of a thread (before 23.9), the wall tells.
- */
-const used: () => number =
-	typeof process.threadCpuUsage === "function"
-		? () => {
-				const time = process.threadCpuUsage();
-				return (time.user + time.system) / 1000;
-			}
-		: () => performance.now();
-
 /** The time of a call, in milliseconds. It is run again, twice at most, while it takes more than what is allowed: the least time counts. */
 function cost(run: () => void, allowed: number): number {
 	let least = Number.POSITIVE_INFINITY;
 	for (let attempt = 0; attempt < 3 && least > allowed; attempt++) {
-		const before = used();
+		const before = threadTime();
 		run();
-		least = Math.min(least, used() - before);
+		least = Math.min(least, threadTime() - before);
 	}
 	return least;
 }

@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { leastThreadTimeOf } from "./fixtures/thread-time.ts";
 import { type Block, MAX_COLUMNS, MAX_DEPTH, MAX_ROWS, parse, type Span } from "../gui/page/markdown.js";
 
 /** The spans one inside the other at most: `***`, `___`, `**`, `__`, `*`, `_` (the first two each a strong and an emphasis), a link, and its text. */
@@ -131,16 +132,7 @@ describe("the Markdown tree of the page", () => {
 		assert.deepEqual(parse("| a \\| b |\n|---|"), [{ type: "table", align: [null], head: [[text("a | b")]], rows: [] }]);
 	});
 	it("reads any text in time linear in its length, at several sizes", () => {
-		const cpu = (run: () => void) => {
-			let best = Infinity;
-			for (let round = 0; round < 3; round++) {
-				const start = process.threadCpuUsage();
-				run();
-				const used = process.threadCpuUsage(start);
-				best = Math.min(best, used.user + used.system);
-			}
-			return best;
-		};
+		const cpu = (run: () => void) => leastThreadTimeOf(run);
 		let seed = 7;
 		const random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 		const ALPHABET = "*_[]()!`\\#>-|:~1. a\t\n";
@@ -165,9 +157,9 @@ describe("the Markdown tree of the page", () => {
 		for (const [name, make] of SHAPES) {
 			const small = make(4_000);
 			const large = make(32_000);
-			const ratio = (cpu(() => parse(large)) + 1) / (cpu(() => parse(small)) + 1);
+			const ratio = (cpu(() => parse(large)) + 0.001) / (cpu(() => parse(small)) + 0.001);
 			// Linear work is eight times as much for eight times the text, quadratic sixty-four.
-			assert.ok(ratio < 24 || cpu(() => parse(large)) < 30_000, `${name}: ${ratio.toFixed(1)} times the time for 8 times the text`);
+			assert.ok(ratio < 24 || cpu(() => parse(large)) < 30, `${name}: ${ratio.toFixed(1)} times the time for 8 times the text`);
 			const { containers, spans } = shape(parse(large));
 			assert.ok(containers <= MAX_DEPTH && spans <= DEEPEST_SPANS, `${name}: ${containers} containers, ${spans} spans deep`);
 		}

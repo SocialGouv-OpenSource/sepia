@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTimeOf } from "./fixtures/thread-time.ts";
 import { analyzeBash } from "../extensions/permissions/bash-analysis.ts";
 import { decide } from "../extensions/permissions/engine.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
@@ -175,9 +176,8 @@ describe("a run of line continuations", () => {
 		const line = (count: number) => `true ${"\\\n".repeat(count)}| cat`;
 		// One size, a bound far above the linear cost (a few milliseconds) and far below the square
 		// one (the second of the run at 80 000 characters).
-		const started = performance.now();
-		analyzeBash(line(40_000));
-		assert.ok(performance.now() - started < 500, "a run of 40 000 continuations is read in the square of its length");
+		const spent = threadTimeOf(() => analyzeBash(line(40_000)));
+		assert.ok(spent < 500, `a run of 40 000 continuations is read in the square of its length: ${Math.round(spent)} ms`);
 	});
 });
 
@@ -188,9 +188,7 @@ describe("a here-document of many substitutions", () => {
 		const line = (count: number) => `cat > notes.md <<EOF\n${Array.from({ length: count }, (_, index) => `line ${index} src/x${index}.ts \`date\``).join("\n")}\nEOF`;
 		const time = (count: number): number => {
 			const text = line(count);
-			const started = performance.now();
-			analyzeBash(text);
-			return performance.now() - started;
+			return threadTimeOf(() => analyzeBash(text));
 		};
 		time(2000);
 		const small = Math.max(time(4000), 5);

@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTime } from "./fixtures/thread-time.ts";
 import { changeOf, type Decision, decide, type EngineEnv, type Mode, MODES } from "../extensions/permissions/engine.ts";
 import { INERT, workedFrom } from "../extensions/permissions/git-repository.ts";
 import type { RuleSet, ToolCall } from "../extensions/permissions/rules.ts";
@@ -1846,12 +1847,6 @@ describe("the configuration git reads besides the repository's", () => {
 	});
 
 	it("is read in a time that grows as it does: lines of blanks, a value of quotes, a value of backslashes, words by the thousand", () => {
-		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		const shapes: [string, (size: number) => string][] = [
 			["blanks between two words of a value", (size) => `[core]\n\tpager = a${" \t".repeat(size / 2)}b\n`],
 			["blanks behind a header, in front of a key and behind a value", (size) => `[core]${" ".repeat(size)}pager = a\n${"\t".repeat(size)}fsmonitor = b${" ".repeat(size)}\\\n${" ".repeat(size)}c\n`],
@@ -1865,9 +1860,9 @@ describe("the configuration git reads besides the repository's", () => {
 		for (const [shape, content] of shapes) {
 			const cost = (size: number): number => {
 				text(path.join(home, ".gitconfig"), content(size));
-				const started = used();
+				const started = threadTime();
 				assert.ok("named" in namedForGit({ GIT_CONFIG_NOSYSTEM: "1" }, home, undefined, home), shape);
-				return used() - started;
+				return threadTime() - started;
 			};
 			const small = cost(50_000);
 			const large = cost(200_000);

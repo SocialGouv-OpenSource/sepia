@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTime } from "./fixtures/thread-time.ts";
 import {
 	analyzeBash,
 	behindOneOf,
@@ -935,17 +936,11 @@ describe("the operands of a copy, a move and a link, as the program reads them",
 	});
 
 	it("finds the folder a link stands in in a time that grows as its name does: a run of slashes is read once", () => {
-		/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		const cost = (line: string): number => {
 			const link = read(line);
-			const started = used();
+			const started = threadTime();
 			for (let round = 0; round < 3; round++) linkTargets(link);
-			return (used() - started) / 3;
+			return (threadTime() - started) / 3;
 		};
 		for (const operand of [(size: number) => `${"/".repeat(size)}x`, (size: number) => `x${"/".repeat(size)}`, (size: number) => "/".repeat(size), (size: number) => `${"d/".repeat(size / 2)}x`]) {
 			const small = cost(`ln -s a ${operand(20_000)}`);
@@ -1161,19 +1156,13 @@ describe("the tokenizer splits where bash splits, and nowhere else", () => {
 	}
 
 	it("scans a long run of braces in linear time", () => {
-		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
-		const started = used();
+		const started = threadTime();
 		analyzeBash(`echo ${"{".repeat(200_000)}`);
 		analyzeBash(`echo ${"{a".repeat(100_000)}`);
 		// Many words, each as long as one is looked into, and each the worst there is for finding which brace closes which.
 		analyzeBash(Array.from({ length: 2000 }, () => `${"{".repeat(250)}${"}".repeat(250)}`).join(" "));
 		analyzeBash(Array.from({ length: 2000 }, () => `${"{1..".repeat(120)}`).join(" "));
-		const spent = used() - started;
+		const spent = threadTime() - started;
 		assert.ok(spent < 1000, `${Math.round(spent)} ms`);
 	});
 });
@@ -1377,9 +1366,10 @@ describe("what a line may run, behind whatever is put in front of it", () => {
 
 	it("keeps a form short, however long the line", () => {
 		const long = `git ${"x ".repeat(5000)}`;
-		const started = performance.now();
+		const started = threadTime();
 		const forms = possibleCommands(words(long));
 		assert.ok(forms.every((form) => form.length <= 17));
-		assert.ok(performance.now() - started < 1000);
+		const spent = threadTime() - started;
+		assert.ok(spent < 1000, `${Math.round(spent)} ms`);
 	});
 });

@@ -21,6 +21,7 @@ import * as path from "node:path";
 import { decide, type EngineEnv } from "../../extensions/permissions/engine.ts";
 import { workedFrom } from "../../extensions/permissions/git-repository.ts";
 import type { RuleSet } from "../../extensions/permissions/rules.ts";
+import { leastThreadTimeOf } from "./thread-time.ts";
 
 const [what, folder, sized] = process.argv.slice(2);
 const count = Number(sized);
@@ -73,13 +74,7 @@ function cost(call: () => void, file = ""): { looks: number; readings: number; t
 	call();
 	const { looks, readings } = counted;
 	counted = undefined;
-	let time = Number.POSITIVE_INFINITY;
-	for (let run = 0; run < 5; run++) {
-		const before = process.cpuUsage();
-		call();
-		const used = process.cpuUsage(before);
-		time = Math.min(time, (used.user + used.system) / 1000);
-	}
+	const time = leastThreadTimeOf(call, 5);
 	return { looks, readings: readings.get(file) ?? 0, time };
 }
 

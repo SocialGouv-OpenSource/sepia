@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFi
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTimeOf } from "./fixtures/thread-time.ts";
 import { Text, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { LONGEST_RULE, loadConfig, normalizedHost, saveAllowRule, TOOLS_WITHOUT_AN_ADDRESS } from "../extensions/permissions/config.ts";
 import { describeCall } from "../extensions/permissions/index.ts";
@@ -1132,9 +1133,7 @@ describe("a rule that is accepted", () => {
 		// The longest rule a file holds, parted at every place it can be: read in a time that does not grow with the places.
 		for (const length of [1024, 2048, 4096]) {
 			const rule = `mcp__${"a__".repeat((length - 6) / 3)}a`;
-			const started = performance.now();
-			for (let times = 0; times < 20; times++) parseRule(rule);
-			const each = (performance.now() - started) / 20;
+			const each = threadTimeOf(() => { for (let times = 0; times < 20; times++) parseRule(rule); }) / 20;
 			assert.ok(each < 5, `a rule of ${rule.length} characters is read in ${each.toFixed(1)} ms`);
 		}
 	});

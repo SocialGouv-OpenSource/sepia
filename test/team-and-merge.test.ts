@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTime } from "./fixtures/thread-time.ts";
 import { loadConfig, userConfigPath } from "../extensions/permissions/config.ts";
 import { MODE_FILE, publishMode } from "../extensions/shared/state.ts";
 import { htmlToText, pageTitle, parseDuckDuckGoResults } from "../extensions/web/html.ts";
@@ -611,10 +612,11 @@ describe("web text extraction", () => {
 		for (const html of ["<html><body><p>text</p></body></html>", "<title>  </title>", "<title>never closed <p>text"]) assert.equal(pageTitle(html), undefined, html);
 		assert.equal(pageTitle(`<title>${"x".repeat(5000)}</title>`)?.length, 200);
 		// The first one is the document's; the search does not start again from each of a million others.
-		const started = Date.now();
+		const started = threadTime();
 		assert.equal(pageTitle(`<title>first</title>${"<title".repeat(1_000_000)}`), "first");
 		assert.equal(pageTitle("<title".repeat(1_000_000)), undefined);
-		assert.ok(Date.now() - started < 2000);
+		const spent = threadTime() - started;
+		assert.ok(spent < 2000, `${Math.round(spent)} ms`);
 	});
 
 	it("turns a page into readable text and drops scripts and styles", () => {

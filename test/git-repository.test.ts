@@ -10,6 +10,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTime } from "./fixtures/thread-time.ts";
 import { decide, isReadOnlyCommand } from "../extensions/permissions/engine.ts";
 import { discover, gitlinksIn, gitRunsOnlyItself, isInertConfig, reached, whatAWritingGitLineReads, whatGitMayRun } from "../extensions/permissions/git-repository.ts";
 import { parseRules } from "../extensions/permissions/rules.ts";
@@ -185,18 +186,12 @@ describe("a repository whose own configuration makes git run a program", () => {
 	});
 
 	it("reads a line of blanks in a time that grows as the line does: a configuration is a megabyte at most, and a line of it may be all of that", () => {
-		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		const cost = (blanks: number): number => {
 			// Blanks between two words of a value, in front of a key, and behind a header: none is at an end of its line.
 			const text = `[core]${" ".repeat(blanks)}; a comment\n\tbare = a${" \t".repeat(blanks / 2)}b\n[user]\n\tname = x${"\t".repeat(blanks)}y\n`;
-			const started = used();
+			const started = threadTime();
 			assert.equal(isInertConfig(text), true);
-			return used() - started;
+			return threadTime() - started;
 		};
 		const small = cost(20_000);
 		const large = cost(80_000);
@@ -205,11 +200,6 @@ describe("a repository whose own configuration makes git run a program", () => {
 	});
 
 	it("reads the line ends that close a path a repository names in a time that grows as they do: a file named .git, the directory a work tree shares, the work tree a git directory names", () => {
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		// A work tree git added: its `.git` is a file that points to a folder of the repository, which names the directory it shares and the work tree.
 		const dir = project();
 		const tree = path.join(dir, "..", "tree");
@@ -221,9 +211,9 @@ describe("a repository whose own configuration makes git run a program", () => {
 			const cost = (ends: number): number => {
 				// Line ends by the thousand, and a word behind them: none of them closes the file.
 				writeFileSync(file, `${text}${"\n".repeat(ends)}x\n`);
-				const started = used();
+				const started = threadTime();
 				assert.notEqual(whatGitMayRun(tree), undefined, file);
-				return used() - started;
+				return threadTime() - started;
 			};
 			const small = cost(20_000);
 			const large = cost(80_000);

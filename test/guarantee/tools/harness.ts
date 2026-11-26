@@ -20,6 +20,7 @@ import {
 	createReadToolDefinition,
 	createWriteToolDefinition,
 } from "../../fixtures/pi-package.ts";
+import { threadTime } from "../../fixtures/thread-time.ts";
 import { createSandbox, DENY_RULES, type Sandbox } from "../sandbox.ts";
 import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 
@@ -207,7 +208,7 @@ export interface Looked {
 	returned?: string;
 	/** What pi keeps beside the result once the handler has looked at it: the details of the result, as text. */
 	kept?: string;
-	/** The time the handler held pi over the result: it runs in pi's own loop. */
+	/** The processor time of the handler over the result, in milliseconds: it runs in pi's own loop, and holds pi as long. */
 	ms: number;
 }
 
@@ -217,7 +218,7 @@ export interface Ran {
 	/** What reached the model in the default mode. */
 	returned: string;
 	filtered: boolean;
-	/** The longest any mode's handler held pi over the result. */
+	/** The longest processor time any mode's handler took over the result, in milliseconds. */
 	ms: number;
 	/** The same result as the extension of each mode looked at it. */
 	byMode: Record<Mode, Looked>;
@@ -255,11 +256,11 @@ export async function execute(world: World, tool: ToolName, args: Record<string,
 	let kept = "";
 	for (const mode of MODES) {
 		const instance = world.instances[mode];
-		const started = performance.now();
+		const started = threadTime();
 		const hook = (await (instance.handlers.get("tool_result") as Handler)({ toolName: tool, toolCallId, input: args, content, details, isError }, instance.ctx())) as
 			| { content?: { type: string; text?: string }[]; details?: unknown }
 			| undefined;
-		const ms = performance.now() - started;
+		const ms = threadTime() - started;
 		const looked = { returned: asText(hook?.content ?? content), kept: JSON.stringify(hook !== undefined && "details" in hook ? hook.details : details) ?? "" };
 		if (mode === "default") {
 			filtered = hook?.content !== undefined;

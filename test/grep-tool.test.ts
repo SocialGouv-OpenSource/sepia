@@ -13,6 +13,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSyn
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { threadTime } from "./fixtures/thread-time.ts";
 import { createFindToolDefinition, createGrepToolDefinition, createLsToolDefinition, searchProgram } from "./fixtures/pi-package.ts";
 import { grepErrorWithoutContent, LIMITS, type Limits, MOST_BREAKS, MOST_NAMES_OF_A_LINE, namesAsPrinted, type Rules, type Standing, saysACut, stepsOfRules, withoutDeniedLines, withoutDeniedNames } from "../extensions/permissions/grep-filter.ts";
 import { files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
@@ -55,9 +56,9 @@ async function search(name: keyof typeof TOOLS, loaded: Loaded, project: string,
 		content = [{ type: "text", text: error instanceof Error ? error.message : String(error) }];
 	}
 	between?.();
-	const started = performance.now();
+	const started = threadTime();
 	const after = (await (loaded.handlers.get("tool_result") as Handler)({ toolName: name, toolCallId: `${name}-1`, input, content, details, isError }, loaded.ctx())) as { content?: Block[]; details?: unknown } | undefined;
-	return { returned: text(after?.content ?? content), raw: text(content), isError, ms: performance.now() - started, details: after?.details ?? details };
+	return { returned: text(after?.content ?? content), raw: text(content), isError, ms: threadTime() - started, details: after?.details ?? details };
 }
 
 /** pi's grep in the project, then the extension's look at its result: what the model gets. */

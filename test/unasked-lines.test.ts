@@ -9,6 +9,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
+import { leastThreadTimeOf, threadTime } from "./fixtures/thread-time.ts";
 import {
 	analyzeBash,
 	braceExpansions,
@@ -801,12 +802,6 @@ describe("a launcher of this package started from the shell", () => {
 		writeFileSync(path.join(lists, "large0"), "abcdef\0".repeat(150_000));
 		writeFileSync(path.join(lists, "heavy0"), "heavy\0".repeat(1000));
 		const fromLists = { ...sandbox.env, cwd: lists, ruleBase: lists, workspaceRoots: [lists] };
-		// The processor time of this thread: what the other tests of the run take of the machine is no part of the measure.
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		for (const line of [
 			"find -files0-from list0 -exec node {} \\;",
 			"find -maxdepth 0 -files0-from list0 -exec nohup node {} ';'",
@@ -823,9 +818,9 @@ describe("a launcher of this package started from the shell", () => {
 			"cd project/test && find -files0-from ../../list0 -exec node {} \\;",
 			"env -C project find -files0-from ../notes0 -exec node {} \\;",
 		]) {
-			const started = used();
+			const started = threadTime();
 			startsInEachMode(line, lists, fromLists);
-			const spent = (used() - started) / 5;
+			const spent = (threadTime() - started) / 5;
 			assert.ok(spent < 500, `${Math.round(spent)} ms a decision: ${line}`);
 		}
 		// In a checkout of another package, with no list there.
@@ -1696,10 +1691,11 @@ describe("what the eighth review round proved about a shell line", () => {
 	});
 
 	it("does not list a range it cannot count as bash counts it, and takes no time over it", () => {
-		const started = performance.now();
+		const started = threadTime();
 		for (const word of ["{9007199254740993..9007199254740993}", "{02147483648..02147483649}", "{1..99999999999999999999}", "{a..Z}", "{Z..a}"]) assert.equal(braceExpansions(word), undefined, word);
 		assert.notEqual(action("bypass", "echo {9007199254740993..9007199254740993}"), undefined);
-		assert.ok(performance.now() - started < 500, `${Math.round(performance.now() - started)} ms`);
+		const spent = threadTime() - started;
+		assert.ok(spent < 500, `${Math.round(spent)} ms`);
 		assert.deepEqual(braceExpansions("{a..c}"), ["a", "b", "c"]);
 		assert.deepEqual(braceExpansions("{2147483646..2147483647}"), ["2147483646", "2147483647"]);
 	});
@@ -1964,15 +1960,7 @@ describe("a pattern of a rule, which a project that is not trusted may write", (
 	it("is matched in a time that does not follow its length times the text's, at the longest a rule may be", (t) => {
 		const LONGEST = 4096;
 		const long = (head: string, unit: string, tail: string): string => `${head}${unit.repeat(Math.floor((LONGEST - head.length - tail.length) / unit.length))}${tail}`;
-		const fastest = (run: () => unknown): number => {
-			let best = Number.POSITIVE_INFINITY;
-			for (let times = 0; times < 3; times++) {
-				const started = performance.now();
-				run();
-				best = Math.min(best, performance.now() - started);
-			}
-			return best;
-		};
+		const fastest = (run: () => unknown): number => leastThreadTimeOf(run);
 		/** Each size of text under the limit, and the times written in the report of the run. */
 		const held = (name: string, limit: number, sizes: readonly number[], run: (size: number) => unknown): void => {
 			const times = sizes.map((size) => {
@@ -2005,7 +1993,7 @@ describe("a pattern of a rule, which a project that is not trusted may write", (
 	});
 
 	it("is matched in a time its length bounds, however many stars it holds", () => {
-		const started = Date.now();
+		const started = threadTime();
 		const line = "git log --oneline -n 20 -- src/";
 		assert.equal(matchesTextGlob(`${"*".repeat(40)}Z`, line), false);
 		assert.equal(matchesTextGlob(`${"* ".repeat(40)}*Z`, `echo ${"word ".repeat(42)}`), false);
@@ -2015,7 +2003,8 @@ describe("a pattern of a rule, which a project that is not trusted may write", (
 		// A rule on a shell command, through the engine: the line is answered.
 		const rules = rulesWith({ deny: [`bash(${"* ".repeat(14)}*Z)`] });
 		assert.equal(action("bypass", `echo ${"word ".repeat(42)}`, rules), "allow");
-		assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+		const spent = threadTime() - started;
+		assert.ok(spent < 2000, `${Math.round(spent)} ms`);
 	});
 });
 
@@ -2967,12 +2956,6 @@ describe("what the tenth review round proved about a shell line", () => {
 		const mostGrowth = 6;
 		const noise = 300;
 		const longest = 6000;
-		/** The processor time this thread has used, in milliseconds; the wall where node does not tell it. */
-		const used = (): number => {
-			if (typeof process.threadCpuUsage !== "function") return performance.now();
-			const time = process.threadCpuUsage();
-			return (time.user + time.system) / 1000;
-		};
 		const repeated = (piece: string) => (size: number) => piece.repeat(Math.ceil(size / piece.length));
 		const nested = (open: string, middle: string, close: string) => (size: number) => {
 			const times = Math.ceil(size / (open.length + close.length));
@@ -2999,9 +2982,9 @@ describe("what the tenth review round proved about a shell line", () => {
 				// Judged again, twice at most, while it takes more than what is allowed: the least time counts.
 				let spent = Number.POSITIVE_INFINITY;
 				for (let attempt = 0; attempt < 3 && spent > allowed; attempt++) {
-					const before = used();
+					const before = threadTime();
 					judge("bypass", line, withCommandRule);
-					spent = Math.min(spent, used() - before);
+					spent = Math.min(spent, threadTime() - before);
 				}
 				assert.ok(spent <= allowed, `${name}: ${size} characters took ${spent.toFixed(0)} ms, and ${previous.toFixed(0)} ms at a quarter of that size: it grows faster than the line`);
 				previous = spent;
