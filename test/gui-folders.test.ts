@@ -12,7 +12,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { COALESCE_MS, ERRORS, FOLDERS_BYTES, Folders, homeQuestion, MAX_FOLDERS, MAX_MIGRATION, MAX_PATH, MAX_PINNED_SESSIONS, MAX_PROPOSALS, MAX_SHARING_LOOK, serverId } from "../gui/folders.ts";
+import { COALESCE_MS, ERRORS, FOLDERS_BYTES, Folders, homeQuestion, MAX_FOLDERS, MAX_MIGRATION, MAX_PATH, MAX_PINNED_SESSIONS, MAX_PROPOSALS, MAX_SHARING_LOOK } from "../gui/folders.ts";
 import { ENTRIES_PER_YIELD, MAX_MEASURED, measurePrivate, removePrivate } from "../gui/private-removal.ts";
 import { GuiError } from "../gui/protocol.ts";
 import { makeSessionFolder } from "../gui/sessions.ts";
@@ -960,32 +960,5 @@ describe("the deletion of a session « Sans dossier »", () => {
 		assert.equal(result.status, 409, JSON.stringify(result));
 		assert.match(result.stopped ?? "", /^La suppression s’est arrêtée \(un point de montage\) : « later » et ce qui n’a pas encore été supprimé restent dans /);
 		assert.ok(existsSync(path.join(p.made, "later", "kept.txt")));
-	});
-});
-
-describe("the server's secret id", () => {
-	it("is made once, 0600, and read back the same", () => {
-		const w = world();
-		const first = serverId(w.agent);
-		assert.equal(first.length, 32);
-		const file = path.join(w.agent, "sepia", "gui-server.id");
-		assert.equal(statSync(file).mode & 0o777, 0o600);
-		assert.deepEqual(serverId(w.agent), first);
-	});
-
-	it("refuses the start when it is no id, open to others, or a link", () => {
-		for (const spoil of ["text", "mode", "link"] as const) {
-			const w = world();
-			serverId(w.agent);
-			const file = path.join(w.agent, "sepia", "gui-server.id");
-			if (spoil === "text") writeFileSync(file, "guessable\n");
-			else if (spoil === "mode") chmodSync(file, 0o644);
-			else {
-				renameSync(file, `${file}.away`);
-				symlinkSync(`${file}.away`, file);
-			}
-			const said = { text: /n’en est pas un/, mode: /est ouvert à d’autres que vous/, link: /ne peut pas être lu \(not a regular file\)/ }[spoil];
-			assert.throws(() => serverId(w.agent), said, spoil);
-		}
 	});
 });

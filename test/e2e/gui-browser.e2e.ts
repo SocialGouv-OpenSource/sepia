@@ -100,9 +100,19 @@ async function hovered(browser: Awaited<ReturnType<typeof startBrowser>>, skippe
 	const buttons = await browser.evaluate<number[]>(`[...document.querySelectorAll("button")].flatMap((button, at) => (button.disabled || button.getClientRects().length === 0 || (${JSON.stringify(skipped)} !== "" && button.matches(${JSON.stringify(skipped)})) ? [] : [at]))`);
 	const all: Measured & { hovered: number } = { count: 0, below: [], fields: [], hovered: 0 };
 	for (const at of buttons) {
-		const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => { const button = document.querySelectorAll("button")[${at}]; button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-		await browser.hover(x, y);
-		const measured = await browser.evaluate<Measured & { name: string; hover: boolean }>(`(() => { const button = document.querySelectorAll("button")[${at}]; return { ...${MEASURE}(button), name: button.id || button.textContent, hover: button.matches(":hover") }; })()`);
+		const measure = async () => {
+			const { x, y } = await browser.evaluate<{ x: number; y: number }>(`(() => { const button = document.querySelectorAll("button")[${at}]; button.scrollIntoView({ block: "center" }); const box = button.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+			await browser.hover(x, y);
+			return browser.evaluate<Measured & { name: string; hover: boolean }>(`(() => { const button = document.querySelectorAll("button")[${at}]; return { ...${MEASURE}(button), name: button.id || button.textContent, hover: button.matches(":hover") }; })()`);
+		};
+		// A redraw of the page (a record of a stream) may put another button in the place of the one
+		// just hovered, which the browser takes as hovered at its next look: the mouse is moved
+		// over the button where it stands again until it is, for a second at most.
+		let measured = await measure();
+		for (const until = Date.now() + 1000; !measured.hover && Date.now() < until;) {
+			await new Promise((done) => setTimeout(done, 50));
+			measured = await measure();
+		}
 		if (measured.hover) all.hovered++; else all.below.push(`${measured.name}: not hovered`);
 		all.count += measured.count;
 		all.below.push(...measured.below.map((line) => `hovered ${measured.name}: ${line}`));

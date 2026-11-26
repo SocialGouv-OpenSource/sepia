@@ -170,7 +170,7 @@ it("runs one server for an agent directory, whatever path names it, until it clo
 	try {
 		for (const agentDir of [agent, path.join(where, "through")]) {
 			await assert.rejects(startGui({ cwd: where, env: env(agentDir), launch }), (error: Error) => {
-				assert.equal(error.message, `Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${where}), ou quittez-la d’abord.`);
+				assert.equal(error.message, `Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${where}), ou quittez-la d’abord.`);
 				return true;
 			}, agentDir);
 		}

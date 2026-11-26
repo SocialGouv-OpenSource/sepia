@@ -707,7 +707,7 @@ folder of the user's alone, which another user cannot enter to take the name fir
 path to the agent directory reaches. A folder of holds open to others, a link in its place or a file
 in the place of a name refuses the start. The agent directory is taken by its real path: a link to it names the same server
 (`test/gui-lifecycle.test.ts`). A second server throws « Une interface sepia tourne déjà pour ce
-dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » →
+dossier d’agent (…) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » →
 tapez …), ou quittez-la d’abord. », which `server.ts` ends with 1. The carrier takes a lock of its
 own before (`carrier/gui.go`, below).
 
@@ -857,7 +857,7 @@ model of `listing.js` and `triage.js` on the contract's examples); `test/gui-pan
 drawn: triage, groups, menus, the tree's tab stop, keys, the draft, the popover, the deletion, the
 proposals, the search); `test/gui-launch.test.ts` (`--launched` and the launcher's lines);
 `test/shipped-defaults.test.ts` (no line or tool of the agent's writes `gui-folders.json`, its drafts
-or `gui-server.id`, in the five modes, from a checkout and from a store); `test/e2e/gui.e2e.ts` (two
+or into `sepia/holds/`, in the five modes, from a checkout and from a store); `test/e2e/gui.e2e.ts` (two
 folders and « Sans dossier » writing unasked in acceptEdits, a session of a folder resumed there after
 a restart, a fork that stays in its folder); `test/e2e/gui-browser.e2e.ts` (the panel in Chromium at
 1440, 900 and 420 in both schemes, a draft's first send, a typed path refused then taken, a proposal,

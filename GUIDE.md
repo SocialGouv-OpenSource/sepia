@@ -2149,7 +2149,7 @@ lancé. Une interface tourne par dossier d'agent, donc une par utilisateur tant 
 `server` dans `<dossier d'agent>/sepia/holds/`, un dossier à toi seul (0700) où un autre utilisateur
 ne peut rien créer ; celui qu'un serveur tué a laissé est repris au démarrage suivant. Un deuxième serveur pour le
 même dossier d'agent, par quelque chemin qu'il le nomme, ne démarre pas (statut 1) : « Une interface
-sepia tourne déjà pour ce dossier d’agent (…) : une seule par utilisateur. Ajoutez-y ce dossier depuis
+sepia tourne déjà pour ce dossier d’agent (…) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis
 sa page (« Dossier » → tapez <dossier>), ou quittez-la d’abord. » Avec le binaire, un deuxième
 `sepia self gui` lancé avec le même `XDG_RUNTIME_DIR` est refusé plus tôt encore, avant de toucher au
 store (voir « Avec le binaire autonome »). L'interface tient seize fils au plus, tous dossiers confondus : « Terminez un fil avant
@@ -2398,10 +2398,12 @@ pris : le bouton « Nouvelle session » et Ctrl+O restent.
 - En mémoire seulement : le dossier de départ tant qu'il n'est pas un groupe, et les propositions.
 
 Aucune ligne de shell ni aucun outil d'un agent n'écrit `gui-folders.json`, ses brouillons
-(`gui-folders.json.*`) ni `gui-server.id`, dans aucun mode, `bypass` compris : des règles intégrées
+(`gui-folders.json.*`) ni dans `holds/`, dans aucun mode, `bypass` compris : des règles intégrées
 le refusent pour le dossier d'agent de la session, par son chemin, et pour tout autre dossier d'agent,
-par le nom (`/**/sepia/gui-folders.json`). Un agent peut les lire. Seule la page, par tes clics,
-change la liste des dossiers.
+par le nom (`/**/sepia/gui-folders.json`, `/**/sepia/holds/**`). Un agent peut les lire. Seule la
+page, par tes clics, change la liste des dossiers. Ces règles jugent ce qu'une ligne nomme : un
+programme que l'agent lance et qui crée lui-même un socket dans `holds/` n'y est pas vu, et il
+empêche l'interface ou une session de démarrer tant qu'il le tient, comme tout programme à ton nom.
 
 ### Sessions enregistrées
 

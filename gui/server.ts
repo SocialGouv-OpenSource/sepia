@@ -313,7 +313,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	makeSessionFolder(located.agent, join(located.agent, "sepia", "gui-sessions"));
 	const agent = realpathSync.native(located.agent);
 	const hold = options.secondServer ? undefined : await holdServer(agent);
-	if (!options.secondServer && hold === undefined) throw new Error(`Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par utilisateur. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${located.project}), ou quittez-la d’abord.`);
+	if (!options.secondServer && hold === undefined) throw new Error(`Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${located.project}), ou quittez-la d’abord.`);
 	let folders: Folders;
 	try {
 		folders = await Folders.open({ agent, env, start: located.project });

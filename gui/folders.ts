@@ -68,8 +68,6 @@ export const COALESCE_MS = 5000;
 export const LOOK_MS = 2000;
 /** The name of the file, in `<agent directory>/sepia`. */
 export const FOLDERS_FILE = "gui-folders.json";
-/** The file of the server's secret id, in `<agent directory>/sepia`. */
-export const SERVER_ID_FILE = "gui-server.id";
 /** The private group's id, the same in every answer. */
 export const PRIVATE = "private";
 
@@ -189,35 +187,6 @@ export async function stillThere(path: string): Promise<boolean | undefined> {
 		}
 	})();
 	return within(look, LOOK_MS);
-}
-
-/**
- * The server's secret id, `<agent directory>/sepia/gui-server.id`: 32 random bytes, made once,
- * written 0600 and read back through the one reader. Another user cannot guess what is derived
- * from it. A file that is no id, not the user's or open to others refuses the start.
- */
-export function serverId(agent: string): Buffer {
-	const folder = join(agent, "sepia");
-	makeSessionFolder(agent, folder);
-	const file = join(folder, SERVER_ID_FILE);
-	for (let attempt = 0; attempt < 2; attempt++) {
-		const read = withNoLeaseWait(() => readRegularBytes(file, 128, { follow: false }));
-		if ("missing" in read) {
-			try {
-				writeFileSync(file, `${randomBytes(32).toString("hex")}\n`, { flag: "wx", mode: 0o600, flush: true });
-			} catch (error) {
-				if (code(error) !== "EEXIST") throw new Error(`L’identifiant du serveur (${file}) n’a pas pu être écrit (${code(error) ?? String(error)}).`);
-			}
-			continue;
-		}
-		if (!("bytes" in read)) throw new Error(`L’identifiant du serveur (${file}) ne peut pas être lu (${read.detail}).`);
-		const text = read.bytes.toString("latin1").trim();
-		const stats = lstatSync(file);
-		if (!/^[0-9a-f]{64}$/.test(text)) throw new Error(`L’identifiant du serveur (${file}) n’en est pas un : retirez ce fichier, l’interface en refera un.`);
-		if (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0) throw new Error(`L’identifiant du serveur (${file}) est ouvert à d’autres que vous : retirez ce fichier, l’interface en refera un.`);
-		return Buffer.from(text, "hex");
-	}
-	throw new Error(`L’identifiant du serveur (${file}) n’a pas pu être fait.`);
 }
 
 /** What the file says, checked: the state, the entries dropped, and whether it is of a newer version. */

@@ -839,10 +839,11 @@ export default function (pi: ExtensionAPI) {
 			`edit(${agentDir}/sepia/gui-folders.json.*)`,
 			"edit(/**/sepia/gui-folders.json)",
 			"edit(/**/sepia/gui-folders.json.*)",
-			// The GUI's server holds the one interface of an agent directory by a name made of a
-			// secret kept beside the folders: an agent that knows or changes it could take that name first.
-			`edit(${agentDir}/sepia/gui-server.id)`,
-			"edit(/**/sepia/gui-server.id)",
+			// The GUI holds the one interface of an agent directory, and each session's one live thread,
+			// by a socket of this folder: a file an agent put at one of its names would keep the
+			// interface or the session from starting. This agent directory's folder, and any other's by name.
+			`edit(${agentDir}/sepia/holds/**)`,
+			"edit(/**/sepia/holds/**)",
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),

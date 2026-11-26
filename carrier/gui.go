@@ -4,8 +4,8 @@ package main
 //
 // A start takes a lock (flock) on `<XDG_RUNTIME_DIR>/sepia/gui-<digest>/lock`, the digest the
 // sha256 of the agent directory's real path, read as the server reads it (`agentAsWritten`) —
-// the directory the server's own hold is kept in (`<agent>/sepia/gui-server.id`, gui/folders.ts
-// `serverId`), so that one agent directory has one interface whoever starts it. Without
+// the directory the server's own hold is kept in (`<agent>/sepia/holds/server`, gui/sessions.ts
+// `holdServer`), so that one agent directory has one interface whoever starts it. Without
 // XDG_RUNTIME_DIR the folder is `<data root>/run/gui-<digest>/`. The lock is taken before the
 // store is touched, and its descriptor is kept across the exec into the store's node, as the
 // store's hold is: the lock is held as long as the server lives, whatever ends it. A second
