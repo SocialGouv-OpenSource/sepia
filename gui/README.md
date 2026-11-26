@@ -698,8 +698,10 @@ thread's `folder` (`{ id, label, path, private }`), its `session` handle and its
 404 before its body is read. `test/gui-server.test.ts` holds every word `route` of the source to a
 form it knows (`route === "…"` of a member of `ROUTES`, the one `startsWith("/api/")`, the gate, the
 page's map),
-every member to its branch, and the methods of `folders` the server calls to a list: none lists a
-directory (`readdir`, `opendir`, `folderEntries` are absent from the source).
+every member to its branch, and the methods of `folders` the server calls to a list, none of which
+hands the page what a directory holds: the server's source lists nothing (`readdir`, `opendir`,
+`folderEntries` are absent from it), and the measure and the deletion, which read the private folder
+and `gui-sessions/private`, give back counts and `kept` alone.
 
 **One server per agent directory** (`holdServer` of `sessions.ts`). The server holds the socket
 `server` of `<agent directory>/sepia/holds`, as each session holds its own (`holdSession`, above): a
@@ -768,7 +770,12 @@ handle of « Sans dossier » alone (400 « Seule une session sans dossier se sup
 `gui-sessions/private`, its header naming a private folder by its shape). The deletion is refused
 while a thread of this server holds the session or any thread forks (409 `DELETE_WHILE_OPEN`), and
 takes the session's `holdSession` first and keeps it to its end (409 `HELD_BY_ANOTHER_SERVER` when
-another server holds it); the header is read under that hold. The private folder is kept (`kept`, in the measure and the deletion, the
+another server holds it); the header is read under that hold. It is sent `{ handle, kept }`, `kept`
+what the page's confirmation said of the private folder: when the decision under the hold is the
+other one (another session that named the folder went, a thread that worked there ended), nothing
+is removed (409 `ERRORS.deletionChanged`, `drawn` of `deletePrivate`), and the page measures again
+and draws the confirmation anew. A file the server deletes is in `deleting` to the end: an open, a
+measure or a deletion of it meanwhile is 409 `BEING_DELETED`. The private folder is kept (`kept`, in the measure and the deletion, the
 session file alone unlinked) while a thread whose child has not ended, pending or accepted, works in
 it, or while another file of `gui-sessions/private` names it in its header (a fork works in the
 folder of the session it forked from), one whose header cannot be read included

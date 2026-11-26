@@ -2665,6 +2665,27 @@ skipped, 1044 GUI mutations (S1's and S2's in a bwrap confinement on a copy of t
 through the rebuilt binary (11 sessions of `gui-standalone`, 22 of `gui.e2e`). Not run on this tree:
 `task check:standalone`, `task egress`, an adversarial review of the wave.
 
+Then the wave was attacked (`.scratch/rva-l9a/`): four reviewers, confined, on the page, the server,
+the deletion and the launchers. 2 high, 11 medium and 12 low findings, none refuted. Both highs were
+on the product and no test of the wave saw them: a second Enter during a slow `/api/new` made a second
+thread with the same prompt, and deleting a session « Sans dossier » removed the private folder its
+fork still worked in. Four lots written apart fixed them (R-server `0d0096d`, R-launch `eb97659`,
+R-page `63254a6`, R-hold `6ad1a3f`), then a cleanup (`58fa733`: the server id gone, the built-in deny
+moved to `sepia/holds/`). A bounded round on those fixes, one reviewer, found nothing high: 1 medium
+and 5 lows, each against a fix of round 1, fixed by the lot R2. What it taught:
+
+- A guard's test runs on the file system it guards. R-hold's first version told a stale socket from a
+  new one by its inode: green under bwrap's tmpfs, red 20 times of 20 on ext4, which gives the next
+  socket the inode of the one just removed.
+- An abstract unix name is a public name: `/proc/net/unix` lists it to every user, who can take it
+  first. A hold lives in a folder of the user's own (`sepia/holds/`, 0700).
+- A confirmation is a promise. The page drew « Son dossier privé reste », another tab deleted the other
+  session that named the folder, and « Supprimer » took the folder with what the agent wrote there: the
+  server decided right, the page had said otherwise. The deletion now carries what its confirmation
+  said of the folder (`kept`) and is refused when the decision under the hold is the other one.
+- A sentence a fix adds to the docs is reviewed as the fix is: « `bypass` compris » was false for a
+  line that writes there without naming the path.
+
 Known and still open:
 - A private folder kept by a deletion (a thread or another session works in it) stays on disk once no
   session names it: a fork's whose file pi never wrote, or two sessions of one folder deleted at the
@@ -2679,6 +2700,12 @@ Known and still open:
   reaches through `/proc/<pid>/fd/1`, is read as it comes, each record bounded by `MAX_RECORD` and
   none paused, and the launcher copies every line of the server's two outputs into its journal, a line
   cut at `maxLine`, with no bound on the journal's size.
+- In `bypass`, a line that writes into `sepia/holds/` or over `gui-folders.json` without naming them
+  passes (`find <agent>/sepia -name server -delete`, `tar -C <agent>/sepia -x`): what find's `-delete`
+  and an archive's entries write is not read, the engine's older class; `acceptEdits` asks about them.
+- A deletion is held to what its confirmation said of the private folder (kept, or gone with the
+  session), not to its counts: what another program writes in the folder between the measure and the
+  deletion goes with it, uncounted.
 - A program of the user's that binds a socket under a name of `<agent directory>/sepia/holds/` keeps
   the interface, or the session of that name, from starting as long as it holds it, one an agent
   starts by a shell line included: the built-in deny on that folder judges what a line or a tool
@@ -2949,6 +2976,7 @@ Known and still open:
 - The uid and gid handed to `unshare --map-user` are taken on the host, before `unshare -rn`: inside it `id -u` is 0, and `--map-user=0` keeps the capabilities that make a folder of mode 600 one a test enters (7 tests of what cannot be entered fail).
 - A temporary directory inside a repository puts the tests' folders in it: 110 tests changed their answer, and `git commit` of `test/late-texts.test.ts`, run where the test made no repository, committed what the work tree had staged. `scripts/scratch.mjs` sets `GIT_CEILING_DIRECTORIES` to the folder of the runs; a gate is still run with the temporary directory of the machine.
 - `devbox run -- bash -c '…'` hands its words to a shell once more: a script of several lines is cut. A gate started with more than one command goes through a script file, named as one word.
+- A test that builds a path to a length in parts depends on the length of the folder it starts from: `TestReopenBoundsWhatItReads` made its last part of `longest - len - 1` characters, which was -1 for a start of 75 characters, the folder of a Go test under `scripts/scratch.mjs` in the confinement; it passed everywhere else.
 - ext4 gives a socket bound right after another was removed in the same folder the removed one's inode, with the same ctime, mtime and birth time (20 of 20, `/tmp` of this machine); tmpfs, the `/tmp` of a bwrap confinement, never does: an inode, or an inode and its times, is no identity across a removal, and a test of it run only under bwrap passes on what fails on the machine.
 
 ## Working on it

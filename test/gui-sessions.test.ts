@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url";
 import { FORK_DURING_A_COMPACTION, FORK_DURING_A_QUESTION, FORK_DURING_A_RUN } from "../gui/child.ts";
 import { ERRORS, Folders } from "../gui/folders.ts";
 import { readLauncherLines } from "../gui/launch.ts";
-import { DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
+import { BEING_DELETED, DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
 import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
 import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
@@ -1148,23 +1148,23 @@ describe("the threads of the GUI across folders", () => {
 			assert.equal(measured.status, 200, JSON.stringify(measured.body));
 			assert.deepEqual(check(MEASURED, measured.body), []);
 			assert.deepEqual([measured.body.files, measured.body.bounded, measured.body.kept], [2, false, false]);
-			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
 			// Another server of the user's holds it.
 			const other = await holdSession(s.agent, file);
 			assert.ok(other);
-			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } }); } finally { other.release(); }
+			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } }); } finally { other.release(); }
 			// An added folder's session is not deleted here.
 			write(s.file("added.jsonl"), s.project, chain(1));
 			const [ofA] = (await s.listed()).sessions;
-			assert.deepEqual(await s.post("sessions/delete", { handle: ofA.handle }), { status: 400, body: { error: "Seule une session sans dossier se supprime ici." } });
-			for (const data of [{}, { handle: listed.handle, more: 1 }, { handle: "x" }]) assert.equal((await s.post("sessions/delete", data)).status, 400, JSON.stringify(data));
+			assert.deepEqual(await s.post("sessions/delete", { handle: ofA.handle, kept: false }), { status: 400, body: { error: "Seule une session sans dossier se supprime ici." } });
+			for (const data of [{}, { handle: listed.handle }, { handle: listed.handle, kept: "no" }, { handle: listed.handle, kept: false, more: 1 }, { handle: "x", kept: false }]) assert.equal((await s.post("sessions/delete", data)).status, 400, JSON.stringify(data));
 			// A header rewritten for an added folder: nothing removed.
 			write(file, s.project, chain(2), "new");
-			assert.equal((await s.post("sessions/delete", { handle: listed.handle })).status, 409);
+			assert.equal((await s.post("sessions/delete", { handle: listed.handle, kept: false })).status, 409);
 			assert.deepEqual([existsSync(file), existsSync(own)], [true, true]);
 			write(file, own, chain(2), "new");
-			const deleted = await s.post("sessions/delete", { handle: listed.handle });
+			const deleted = await s.post("sessions/delete", { handle: listed.handle, kept: false });
 			assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
 			assert.deepEqual(check(DELETED, deleted.body), []);
 			assert.deepEqual([existsSync(file), existsSync(own), readFileSync(path.join(outside, "kept.txt"), "utf8")], [false, false, "kept"]);
@@ -1191,7 +1191,7 @@ describe("the threads of the GUI across folders", () => {
 			assert.equal((await s.post("folders")).status, 200);
 			const page = await pageOf(s);
 			await page.recordOf("snapshot");
-			const deleted = await s.post("sessions/delete", { handle: before.handle });
+			const deleted = await s.post("sessions/delete", { handle: before.handle, kept: true });
 			assert.deepEqual(deleted, { status: 200, body: { files: 0, bytes: 0, kept: true } });
 			// The other pages read their listing again.
 			await page.recordOf("folders");
@@ -1203,7 +1203,58 @@ describe("the threads of the GUI across folders", () => {
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
 			write(path.join(privateSessions(s), "last.jsonl"), own, chain(1));
 			const [last] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
-			assert.deepEqual(await s.post("sessions/delete", { handle: last.handle }), { status: 200, body: { files: 1, bytes: 17, kept: false } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: last.handle, kept: false }), { status: 200, body: { files: 1, bytes: 17, kept: false } });
+			assert.equal(existsSync(own), false);
+		} finally { await s.gui.close(); }
+	});
+
+	it("deletes nothing its confirmation did not say: a private folder measured as kept by another session goes only once measured again, after that session went", async () => {
+		const s = await served();
+		try {
+			const made = await s.post("new", { private: true });
+			const own = s.places()[0][0];
+			write(s.args()[0].at(-1)!, own, chain(2), "new");
+			writeFileSync(path.join(own, "work.txt"), "le travail");
+			assert.equal((await s.post("command", { thread: made.body.id, command: { type: "fork", entryId: "u1" } })).status, 200);
+			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
+			const [first, second] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			assert.ok(first && second, "two sessions name the private folder");
+			// A page's confirmation says the folder stays: the other session names it.
+			assert.deepEqual(await s.post("sessions/measure", { handle: first.handle }), { status: 200, body: { files: 0, bytes: 0, bounded: false, kept: true } });
+			// Meanwhile, from another page, that other session is deleted.
+			assert.deepEqual(await s.post("sessions/delete", { handle: second.handle, kept: true }), { status: 200, body: { files: 0, bytes: 0, kept: true } });
+			// The confirmed deletion now would take the folder: refused, nothing removed.
+			assert.deepEqual(await s.post("sessions/delete", { handle: first.handle, kept: true }), { status: 409, body: { error: ERRORS.deletionChanged } });
+			assert.equal(readFileSync(path.join(own, "work.txt"), "utf8"), "le travail");
+			assert.deepEqual((await groups(s)).groups.find((group) => group.folder === "private")!.sessions.map((session) => session.title), [first.title]);
+			// Measured again, it says the folder goes, and a deletion that says so takes it.
+			const again = await s.post("sessions/measure", { handle: first.handle });
+			assert.deepEqual([again.status, again.body.kept, again.body.files], [200, false, 1]);
+			assert.deepEqual(await s.post("sessions/delete", { handle: first.handle, kept: false }), { status: 200, body: { files: 1, bytes: 10, kept: false } });
+			assert.equal(existsSync(own), false);
+		} finally { await s.gui.close(); }
+	});
+
+	it("says of a session it deletes that it is being deleted, to an open, a measure and a deletion asked meanwhile", async () => {
+		const s = await served();
+		try {
+			const made = await s.post("new", { private: true });
+			const own = s.places()[0][0];
+			write(s.args()[0].at(-1)!, own, chain(2), "new");
+			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
+			// Enough files that the walk, which lets the server answer between its slices, takes a while.
+			for (let d = 0; d < 40; d++) {
+				const dir = path.join(own, `d${d}`);
+				mkdirSync(dir);
+				for (let f = 0; f < 500; f++) writeFileSync(path.join(dir, `f${f}`), "x");
+			}
+			const [listed] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
+			const deleting = s.post("sessions/delete", { handle: listed.handle, kept: false });
+			// The walk took its first folder: the deletion is under way.
+			while (readdirSync(own).length === 40) await new Promise((resolve) => setTimeout(resolve, 1));
+			const during = await Promise.all([s.post("open", { handle: listed.handle }), s.post("sessions/measure", { handle: listed.handle }), s.post("sessions/delete", { handle: listed.handle, kept: false })]);
+			assert.deepEqual(during, [0, 1, 2].map(() => ({ status: 409, body: { error: BEING_DELETED } })));
+			assert.equal((await deleting).status, 200);
 			assert.equal(existsSync(own), false);
 		} finally { await s.gui.close(); }
 	});
@@ -1219,7 +1270,7 @@ describe("the threads of the GUI across folders", () => {
 			for (const deadline = Date.now() + 5000; !existsSync(fork);) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			const written = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions.find((session) => session.title === "avant le fork")!;
 			assert.equal(written.thread, undefined);
-			assert.deepEqual(await s.post("sessions/delete", { handle: written.handle }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: written.handle, kept: true }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
 			assert.equal((await forking).status, 200);
 			assert.ok(existsSync(fork));
 		} finally { await s.gui.close(); }

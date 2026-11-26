@@ -50,7 +50,7 @@ export const mutations = [
 	// Deleting a session « Sans dossier » (Jo's decision on §7.5).
 	{ name: "L9-A a session of an added folder is offered to delete", file: PANEL, find: "\tif (row.folder.private && !row.live && typeof row.session === \"string\") box.append(entry(\"Supprimer…\"", replace: "\tif (!row.live && typeof row.session === \"string\") box.append(entry(\"Supprimer…\"", expect: DELETE, tests: panelTests },
 	{ name: "L9-A a deletion does not say what goes", file: PANEL, find: "\tif (deleting.measured !== null) box.append(make(\"p\", {}, DELETE_ASKED(deleting.measured)));\n", replace: "", expect: DELETE, tests: panelTests },
-	{ name: "L9-A a deletion refused is not said", file: PANEL, find: "if (deleting === asking) deleting = { ...asking, said: cause.message ?? String(cause) };", replace: "if (deleting === asking) deleting = null;", expect: DELETE, tests: panelTests },
+	{ name: "L9-A a deletion refused is not said", file: PANEL, find: "\t\tdeleting = { ...asking, measured: null, said: cause.message ?? String(cause) };\n", replace: "\t\tdeleting = null;\n", expect: DELETE, tests: panelTests },
 	// The search, the proposals, the old folders, the first run.
 	{ name: "L9-A a search does not say what it searched", file: PANEL, find: "make(\"p\", { class: \"found\" }, `${search.text} · ${search.counted}`)", replace: "make(\"p\", { class: \"found\" }, search.text)", expect: SEARCH, tests: pageTests },
 	{ name: "L9-A a search hit is not marked", file: PANEL, find: "make(\"span\", { class: \"hit\" }, row.title.slice(row.match[0], row.match[1]))", replace: "make(\"span\", {}, row.title.slice(row.match[0], row.match[1]))", expect: SEARCH, tests: pageTests },

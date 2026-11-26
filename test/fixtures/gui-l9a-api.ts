@@ -93,7 +93,10 @@ export const SESSIONS: Shape = { object: { groups: { array: GROUP }, skipped: { 
  * in it: a fork works in the folder of the session it forked from), its files and bytes then 0.
  */
 export const MEASURED: Shape = { object: { files: "number", bytes: "number", bounded: "boolean", kept: "boolean" } };
-/** `/api/sessions/delete` `{ handle }` (a session « Sans dossier »): what went; `kept` when the private folder stayed, the session file alone gone. */
+/**
+ * `/api/sessions/delete` `{ handle, kept }` (a session « Sans dossier », `kept` what its confirmation said of its
+ * private folder, 409 when it is no longer so): what went; `kept` when the private folder stayed, the session file alone gone.
+ */
 export const DELETED: Shape = { object: { files: "number", bytes: "number", kept: "boolean" } };
 
 /** `/api/new` `{ folder }` | `{ private: true }` | `{ path, confirmed? }` and `/api/open` `{ handle }` (201). */

@@ -401,15 +401,41 @@ describe("the panel of sessions across folders", () => {
 		await until(() => tagged(classed(p.element("groups"), "confirm")[0] ?? p.element("groups"), "button").some((button) => text(button) === "Supprimer"));
 		buttonNamed(classed(p.element("groups"), "confirm")[0], "Supprimer")!.onclick!();
 		await until(() => text(classed(p.element("groups"), "said")[0]) === refusal);
+		// What it takes away is measured again under the refusal, before « Supprimer » sends anything.
+		await until(() => bodies(p, "/api/sessions/measure").length === 3 && tagged(classed(p.element("groups"), "confirm")[0], "p").length === 2);
 		refusal = undefined;
 		const listed = bodies(p, "/api/sessions").length;
 		buttonNamed(classed(p.element("groups"), "confirm")[0], "Supprimer")!.onclick!();
 		await until(() => bodies(p, "/api/sessions").length > listed);
-		assert.deepEqual(bodies(p, "/api/sessions/delete"), [{ handle: "h4" }, { handle: "h4" }]);
+		assert.deepEqual(bodies(p, "/api/sessions/delete"), [{ handle: "h4", kept: false }, { handle: "h4", kept: false }]);
 		assert.equal(classed(p.element("groups"), "confirm").length, 0);
 		// What went is said once it went.
 		await until(() => text(p.element("notice")) === "Session supprimée, avec son dossier privé (3 fichiers, 18 Kio).");
 		assert.equal(p.element("notice").hidden, false);
+	});
+	it("deletes nothing its confirmation did not say: a private folder said kept that would go is refused, measured again, and the new confirmation drawn under the refusal", async () => {
+		const changed = "Ce que cette suppression emporte a changé depuis sa confirmation (son dossier privé reste, ou part avec elle) : rien n’a été supprimé.";
+		let measures = 0;
+		const { p } = await panelPage({ answer: (url, body) => {
+			// The first measure says the folder stays; meanwhile the other session that named it is deleted.
+			if (url === "/api/sessions/measure") return { status: 200, body: measures++ === 0 ? contract.answers.measuredKept : contract.answers.measured };
+			if (url === "/api/sessions/delete") return (body as { kept: boolean }).kept ? { status: 409, body: { error: changed } } : { status: 200, body: contract.answers.deleted };
+			return undefined;
+		} });
+		const itemOf = () => classed(groupOf(p, "Sans dossier"), "srowi").find((item) => text(classed(item, "sname")[0]) === "Une question sur jq")!;
+		buttonNamed(itemOf(), "Actions de la session")!.onclick!();
+		await settled();
+		buttonNamed(itemOf(), "Supprimer…")!.onclick!();
+		await until(() => tagged(classed(p.element("groups"), "confirm")[0] ?? p.element("groups"), "button").length === 2);
+		assert.equal(text(tagged(classed(p.element("groups"), "confirm")[0], "p")[0]), "Supprimer cette session ? Son dossier privé reste : un fil ou une autre session y travaille. Cette action ne s’annule pas.");
+		buttonNamed(classed(p.element("groups"), "confirm")[0], "Supprimer")!.onclick!();
+		await until(() => bodies(p, "/api/sessions/measure").length === 2 && tagged(classed(p.element("groups"), "confirm")[0], "p").length === 2);
+		const confirm = classed(p.element("groups"), "confirm")[0];
+		assert.deepEqual(tagged(confirm, "p").map(text), ["Supprimer cette session et son dossier privé ? Les fichiers que l’agent y a écrits (3 fichiers, 18 Kio) partent avec. Cette action ne s’annule pas.", changed]);
+		assert.doesNotMatch(text(p.element("notice")), /Session supprimée/, "nothing is said deleted");
+		buttonNamed(confirm, "Supprimer")!.onclick!();
+		await until(() => text(p.element("notice")) === "Session supprimée, avec son dossier privé (3 fichiers, 18 Kio).");
+		assert.deepEqual(bodies(p, "/api/sessions/delete"), [{ handle: "h4", kept: true }, { handle: "h4", kept: false }]);
 	});
 	it("says, when a session's private folder stays because a thread or another session works in it, that the session alone goes", async () => {
 		const { p } = await panelPage({ answer: (url) => {

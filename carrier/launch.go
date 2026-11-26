@@ -447,14 +447,15 @@ func openOwn(path string, flags int) (*os.File, error) {
 	switch held, _ := info.Sys().(*syscall.Stat_t); {
 	case !info.Mode().IsRegular():
 		refused = &notOwn{what: fmt.Sprintf("%s n'est pas un fichier ordinaire", path)}
-	case info.Mode().Perm()&0o077 != 0:
-		refused = &notOwn{what: fmt.Sprintf("%s est accessible au-delà de son propriétaire (mode %04o)", path, info.Mode().Perm()), remedy: fmt.Sprintf(". `chmod 600 %s` lui rend ses droits privés", path)}
+	// A second name is said before a mode: `chmod` on this name would change the other name's file.
 	case held == nil || held.Nlink != 1:
 		links := uint64(0)
 		if held != nil {
 			links = uint64(held.Nlink)
 		}
 		refused = &notOwn{what: fmt.Sprintf("%s porte %d noms (un lien dur) : l'écrire écrirait aussi un autre fichier", path, links), remedy: fmt.Sprintf(". Retirez ce nom (`rm %s`) : il sera refait", path)}
+	case info.Mode().Perm()&0o077 != 0:
+		refused = &notOwn{what: fmt.Sprintf("%s est accessible au-delà de son propriétaire (mode %04o)", path, info.Mode().Perm()), remedy: fmt.Sprintf(". `chmod 600 %s` lui rend ses droits privés", path)}
 	}
 	if refused != nil {
 		file.Close()

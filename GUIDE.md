@@ -2312,7 +2312,12 @@ Son dossier privé reste : un fil ou une autre session y travaille. » ; Échap 
 saisie, ou une autre suppression demandée, efface cette ligne. Le compte s'arrête à 10 000 entrées et 64 niveaux de dossiers, et dit alors
 « au moins ». C'est refusé tant qu'un fil tient la session, ou qu'un fil repart d'un message (« Cette
 session est ouverte dans un fil : terminez-le avant de la supprimer. »), et tant qu'une autre
-interface la tient.
+interface la tient. Si ce que la confirmation annonçait n'est plus vrai au moment de supprimer (une
+autre session qui nommait le dossier privé a été supprimée entre-temps, depuis un autre onglet, ou le
+fil qui y travaillait s'est terminé), rien n'est supprimé : la confirmation le dit (« Ce que cette
+suppression emporte a changé depuis sa confirmation (son dossier privé reste, ou part avec elle) :
+rien n’a été supprimé. »), compte de nouveau et se redessine. Pendant qu'une session est supprimée,
+l'ouvrir, la compter ou la supprimer de nouveau répond « Cette session est en cours de suppression. »
 
 Le dossier privé part avec la dernière session qui y travaille : tant qu'un fil travaille dedans, ou
 qu'une autre session enregistrée le nomme (celle qui repart d'un message travaille dans le dossier de
@@ -2397,13 +2402,15 @@ pris : le bouton « Nouvelle session » et Ctrl+O restent.
   privés.
 - En mémoire seulement : le dossier de départ tant qu'il n'est pas un groupe, et les propositions.
 
-Aucune ligne de shell ni aucun outil d'un agent n'écrit `gui-folders.json`, ses brouillons
-(`gui-folders.json.*`) ni dans `holds/`, dans aucun mode, `bypass` compris : des règles intégrées
-le refusent pour le dossier d'agent de la session, par son chemin, et pour tout autre dossier d'agent,
-par le nom (`/**/sepia/gui-folders.json`, `/**/sepia/holds/**`). Un agent peut les lire. Seule la
-page, par tes clics, change la liste des dossiers. Ces règles jugent ce qu'une ligne nomme : un
-programme que l'agent lance et qui crée lui-même un socket dans `holds/` n'y est pas vu, et il
-empêche l'interface ou une session de démarrer tant qu'il le tient, comme tout programme à ton nom.
+Aucune ligne de shell ni aucun outil d'un agent qui nomme `gui-folders.json`, ses brouillons
+(`gui-folders.json.*`) ou ce que tient `holds/` ne l'écrit, dans aucun mode, `bypass` compris : des
+règles intégrées le refusent pour le dossier d'agent de la session, par son chemin, et pour tout autre
+dossier d'agent, par le nom (`/**/sepia/gui-folders.json`, `/**/sepia/holds/**`). Un agent peut les
+lire. Seule la page, par tes clics, change la liste des dossiers. Ces règles jugent ce qu'une ligne
+nomme : en `bypass`, un programme qui y écrit sans nommer ces chemins passe (`find <dossier
+d'agent>/sepia -name server -delete`, `tar -C <dossier d'agent>/sepia -xf …`), et un programme que
+l'agent lance et qui crée lui-même un socket dans `holds/` n'y est vu dans aucun mode : il empêche
+l'interface ou une session de démarrer tant qu'il le tient, comme tout programme à ton nom.
 
 ### Sessions enregistrées
 

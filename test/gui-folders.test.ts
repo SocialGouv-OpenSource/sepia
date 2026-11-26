@@ -318,6 +318,16 @@ describe("a typed path", () => {
 		assert.equal((await byDefault.check(path.join(local.home, ".local", "state"))).confirm, null, "a folder beside them is no folder of sepia's");
 		// The home folder holds them, and is asked about.
 		assert.equal((await folders.check("~")).confirm, homeQuestion(w.home));
+		// The launcher's files under XDG_RUNTIME_DIR, and the folders that hold them.
+		const run = world();
+		const runtime = path.join(run.root, "run-user");
+		const withRuntime = await Folders.open({ agent: run.agent, env: { ...run.env, XDG_RUNTIME_DIR: runtime }, start: run.start, log: () => {} });
+		for (const at of [path.join(runtime, "sepia", "gui-0000"), path.join(runtime, "sepia"), runtime]) {
+			mkdirSync(at, { recursive: true });
+			assert.deepEqual(await refused(() => withRuntime.check(at)), { status: 422, message: ERRORS.internal }, at);
+		}
+		mkdirSync(path.join(runtime, "other"), { recursive: true });
+		assert.equal((await withRuntime.check(path.join(runtime, "other"))).confirm, null, "a folder beside it is no folder of sepia's");
 	});
 
 	it("is refused when it is too wide for a session: / and the system's folders, and a folder that holds the home folder", async () => {

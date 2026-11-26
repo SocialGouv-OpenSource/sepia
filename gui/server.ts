@@ -27,6 +27,8 @@ export const OPEN_DURING_A_FORK = "Un fil repart d’un message en ce moment : r
 export const HELD_BY_ANOTHER_SERVER = "Un autre programme tient cette session (une autre interface sepia de ce dossier d’agent) : une session ne s’ouvre que dans un fil à la fois.";
 /** Why a session « Sans dossier » is not deleted while a thread holds it. */
 export const DELETE_WHILE_OPEN = "Cette session est ouverte dans un fil : terminez-le avant de la supprimer.";
+/** Why a session is not opened, measured or deleted while this server deletes it. */
+export const BEING_DELETED = "Cette session est en cours de suppression.";
 /** The title of a thread whose session has neither a name nor a message of the user's yet. */
 export const NEW_SESSION = "Nouvelle session";
 /**
@@ -392,6 +394,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const pending = new Set<Thread>();
 	/** The threads whose child was sent a fork, until the server knows the file pi then holds. */
 	const forking = new Set<Thread>();
+	/** The session files this server deletes now (`/api/sessions/delete`). */
+	const deleting = new Set<string>();
 	/** The threads whose folder is being chosen, which count as threads already. */
 	let choosing = 0;
 	/** Whether a thread, accepted or not, whose child has not ended works in a private folder, holding another session file than `file`. */
@@ -607,30 +611,41 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				return;
 			}
 			if (route === "/api/sessions/measure" || route === "/api/sessions/delete") {
-				exactly(data, "handle");
+				// A deletion says what its confirmation drew of the private folder (`kept`), which it must still be.
+				if (route === "/api/sessions/measure") exactly(data, "handle");
+				else {
+					exactly(data, "handle", "kept");
+					if (typeof data.kept !== "boolean") throw new GuiError(400, ERRORS.badRequest);
+				}
 				// Only a session « Sans dossier » is measured or deleted: its file in the folder of their
 				// sessions, its header naming a private folder by its shape (`measurePrivate`, `deletePrivate`).
 				const { sessions, name } = handled(data.handle);
 				const file = join(sessions.folder, name.toString("utf8"));
+				if (deleting.has(file)) throw new GuiError(409, BEING_DELETED);
 				// The private folder goes with the last session that names it, and never while a thread works in it.
 				if (route === "/api/sessions/measure") {
 					const cwd = sessions.located(name).opened.cwd;
 					json(response, 200, await folders.measurePrivate(cwd, file, { inUse: () => workedIn(cwd, file) })); return;
 				}
 				if (holder(file) !== undefined || forking.size > 0) throw new GuiError(409, DELETE_WHILE_OPEN);
-				// The deletion holds the session for the other servers of the user's, and for this one (a
-				// thread that opens it meanwhile is refused its hold), to its end.
-				const lock = await holdSession(agent, file);
-				if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
+				// The file is being deleted from here to the end: this server opens, measures and deletes
+				// it no more meanwhile, and says why.
+				deleting.add(file);
 				try {
-					// The header is read under the hold: the folder taken is the one it names then.
-					const cwd = sessions.located(name).opened.cwd;
-					const removed = await folders.deletePrivate(cwd, file, { inUse: () => workedIn(cwd, file), ending: () => ending });
-					handles.forgetFile(sessions.folder, name);
-					// The other pages read their listing again, and see what a failed write of the pin said.
-					foldersChanged();
-					json(response, 200, removed); return;
-				} finally { lock.release(); }
+					// The deletion holds the session for the other servers of the user's, and for this one (a
+					// thread that opens it meanwhile is refused its hold), to its end.
+					const lock = await holdSession(agent, file);
+					if (lock === undefined) throw new GuiError(409, HELD_BY_ANOTHER_SERVER);
+					try {
+						// The header is read under the hold: the folder taken is the one it names then.
+						const cwd = sessions.located(name).opened.cwd;
+						const removed = await folders.deletePrivate(cwd, file, { inUse: () => workedIn(cwd, file), ending: () => ending, drawn: data.kept as boolean });
+						handles.forgetFile(sessions.folder, name);
+						// The other pages read their listing again, and see what a failed write of the pin said.
+						foldersChanged();
+						json(response, 200, removed); return;
+					} finally { lock.release(); }
+				} finally { deleting.delete(file); }
 			}
 			if (route === "/api/new" || route === "/api/open") {
 				// A thread counts from its making until it is accepted or refused, its session's check included.
@@ -652,6 +667,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					if (route === "/api/open") {
 						exactly(data, "handle");
 						const found = handled(data.handle);
+						if (deleting.has(join(found.sessions.folder, found.name.toString("utf8")))) throw new GuiError(409, BEING_DELETED);
 						// The folder is looked at first: from the session's check on, nothing waits until the thread counts.
 						const usable = found.sessions.group === PRIVATE ? undefined : await folders.usable(found.sessions.group);
 						opened = found.sessions.toOpen(found.name, holder);

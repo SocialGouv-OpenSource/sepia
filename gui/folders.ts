@@ -91,6 +91,7 @@ export const ERRORS = {
 	badSession: "Session invalide.",
 	gone: "Ce dossier n’existe plus là, ou son chemin mène maintenant ailleurs (un lien) : retirez-le de la liste et ajoutez-le à nouveau.",
 	notPrivate: "Seule une session sans dossier se supprime ici.",
+	deletionChanged: "Ce que cette suppression emporte a changé depuis sa confirmation (son dossier privé reste, ou part avec elle) : rien n’a été supprimé.",
 } as const;
 
 /** The question put before the home folder serves a session. */
@@ -268,8 +269,10 @@ export class Folders {
 		this.privateSessions = join(agent, "sepia", "gui-sessions", PRIVATE);
 		// sepia's own folders, as written and as the kernel reaches them: no session works there, nor in
 		// a folder that holds one. The data root holds the stores, the private folders, the binary's agent
-		// directory and the launcher's files.
-		this.refusedRoots = [...new Set([agent, realBeside(agent), this.dataRoot, data])];
+		// directory and, without XDG_RUNTIME_DIR, the launcher's files (`run/`); with it, they are in
+		// `<XDG_RUNTIME_DIR>/sepia` (its lock, its journal, its socket of reopening).
+		const runtime = env.XDG_RUNTIME_DIR && isAbsolute(env.XDG_RUNTIME_DIR) ? join(env.XDG_RUNTIME_DIR, "sepia") : undefined;
+		this.refusedRoots = [...new Set([agent, realBeside(agent), this.dataRoot, data, ...(runtime === undefined ? [] : [runtime, realBeside(runtime)])])];
 		this.now = now;
 		this.log = log;
 	}
@@ -817,11 +820,13 @@ export class Folders {
 	 * Deletes a session « Sans dossier » (`DELETED`): its private folder by descriptors, then its
 	 * file, or its file alone when the folder is kept (`keepsFolder`); then its pin, whose write may
 	 * fail once the rest is gone, which is said (`notice`) and not undone. The caller holds the
-	 * session (`holdSession`) throughout.
+	 * session (`holdSession`) throughout. `drawn` is what the confirmation said of the folder (kept,
+	 * or gone with the session): when it is no longer so, nothing is removed (409).
 	 */
-	async deletePrivate(cwd: string, file: string, { inUse = () => false, ...walk }: { inUse?: () => boolean } & Walk = {}): Promise<{ files: number; bytes: number; kept: boolean }> {
+	async deletePrivate(cwd: string, file: string, { inUse = () => false, drawn, ...walk }: { inUse?: () => boolean; drawn?: boolean } & Walk = {}): Promise<{ files: number; bytes: number; kept: boolean }> {
 		const { place, name } = this.placeOf(cwd, file);
 		const kept = await this.keepsFolder(cwd, name, inUse);
+		if (drawn !== undefined && kept !== drawn) throw new GuiError(409, ERRORS.deletionChanged);
 		let removed = { files: 0, bytes: 0 };
 		if (kept) removeSessionFile(this.privateSessions, name);
 		else removed = await deletePrivateSession(place, this.privateSessions, name, walk);

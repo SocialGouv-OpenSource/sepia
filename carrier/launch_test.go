@@ -1616,6 +1616,26 @@ func TestNoFileOfTwoNamesIsWritten(t *testing.T) {
 			t.Fatalf("the refusal is not said: %q", reasons)
 		}
 	})
+	// A second name of a file open to others is said as a second name: the advice for a mode
+	// (`chmod 600` on this name) would change the other name's file.
+	t.Run(lastProject+" open to others", func(t *testing.T) {
+		root, proj := launchPlace(t)
+		data := filepath.Join(root, "data", "sepia")
+		if err := os.MkdirAll(data, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		target := planted(t, root, filepath.Join(data, lastProject))
+		if err := os.Chmod(target, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, reasons := captureOutput(t, func() { keepLastProject(data, proj) })
+		if body, err := os.ReadFile(target); err != nil || string(body) != kept || permOf(t, target) != 0o644 {
+			t.Fatalf("the file of the other name was changed: %q, %v, %04o", body, err, permOf(t, target))
+		}
+		if !strings.Contains(reasons, "porte 2 noms") || strings.Contains(reasons, "chmod") {
+			t.Fatalf("a second name of a file open to others is not said as one: %q", reasons)
+		}
+	})
 }
 
 // holdLock holds a lock as a live interface does: until the file answered is closed.
@@ -1900,10 +1920,10 @@ func TestReopenBoundsWhatItReads(t *testing.T) {
 		t.Fatalf("a request that never ends is answered %q after %s", reply, took)
 	}
 	// A folder of the longest path the kernel takes (PATH_MAX, its NUL included), made in
-	// parts of 200.
+	// parts of 200, the last of 1 to 201 characters whatever the length of the test's folder.
 	longest := maxFolder - 1
 	deep := root
-	for len(deep)+201 <= longest {
+	for len(deep)+203 <= longest {
 		deep = filepath.Join(deep, strings.Repeat("d", 200))
 	}
 	deep = filepath.Join(deep, strings.Repeat("e", longest-len(deep)-1))

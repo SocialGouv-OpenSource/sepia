@@ -247,13 +247,18 @@ async function askDelete(row) {
 	menu = null; deletedSaid = null;
 	deleting = { key: row.key, handle: row.session, measured: null, said: "" };
 	draw();
-	try {
-		const measured = await (await api("sessions/measure", { handle: row.session })).json();
-		if (deleting?.key === row.key) deleting = { ...deleting, measured };
-	} catch (cause) { if (deleting?.key === row.key) deleting = { ...deleting, said: cause.message ?? String(cause) }; }
-	draw();
+	await measureDeletion(row.key, row.session);
 	// The confirmation takes the focus on « Garder », which brings it into view and keeps what goes.
 	if (deleting?.key === row.key) keeping?.focus();
+}
+
+/** What deleting the session of `key` takes away, asked of the server and drawn in its confirmation. */
+async function measureDeletion(key, handle) {
+	try {
+		const measured = await (await api("sessions/measure", { handle })).json();
+		if (deleting?.key === key) deleting = { ...deleting, measured };
+	} catch (cause) { if (deleting?.key === key) deleting = { ...deleting, said: cause.message ?? String(cause) }; }
+	draw();
 }
 /** The « Garder » of the confirmation drawn last. */
 let keeping = null;
@@ -262,18 +267,24 @@ let deletedSaid = null;
 /** Whether the drawing under way drew the confirmation of a deletion: one whose saved row is not drawn goes. */
 let deletionDrawn = false;
 
-/** The deletion confirmed: the server removes the session and its private folder, or says why not. */
+/**
+ * The deletion confirmed: the server removes the session and its private folder, or says why not.
+ * It is sent with what its confirmation said of the folder (`kept`), which the server holds it to;
+ * refused, what it takes away is measured again and the confirmation drawn anew under the refusal.
+ */
 async function confirmDelete() {
 	const asking = deleting;
 	if (asking === null || asking.measured === null) return;
 	try {
-		const deleted = await (await api("sessions/delete", { handle: asking.handle })).json();
+		const deleted = await (await api("sessions/delete", { handle: asking.handle, kept: asking.measured.kept === true })).json();
 		if (deleting === asking) deleting = null;
 		deletedSaid = DELETED_SAID(deleted);
 		await refreshSessions();
 	} catch (cause) {
-		if (deleting === asking) deleting = { ...asking, said: cause.message ?? String(cause) };
+		if (deleting !== asking) return;
+		deleting = { ...asking, measured: null, said: cause.message ?? String(cause) };
 		draw();
+		await measureDeletion(asking.key, asking.handle);
 	}
 }
 
