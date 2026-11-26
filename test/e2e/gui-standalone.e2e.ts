@@ -107,7 +107,7 @@ describe("the carried GUI server and its independently verified children", { ski
 			assert.equal(readFileSync(lock, "utf8"), `${gui.child.pid}\n${agent}\n`);
 			const second = f.control(["self", "gui"]);
 			assert.equal(second.status, 1, second.stderr);
-			assert.ok(second.stderr.includes(`une interface tourne déjà pour le dossier d'agent ${agent} (pid ${gui.child.pid}) — une seule par dossier d'agent.`), second.stderr);
+			assert.ok(second.stderr.includes(`une interface tourne déjà pour le dossier d'agent ${agent} (pid ${gui.child.pid}), dans le navigateur, un terminal ou l’application de bureau — une seule par dossier d'agent.`), second.stderr);
 			assert.ok(second.stderr.includes(`« Dossier » puis tapez ${project}.`), second.stderr);
 			// The starting folder is offered, not added, until its first session.
 			const listed = await (await gui.api("folders")).json() as { folders: { path: string }[]; start: { path: string } | null };

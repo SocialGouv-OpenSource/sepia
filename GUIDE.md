@@ -2530,9 +2530,10 @@ dépôt ou la racine des données atteints par un lien symbolique conviennent.
 
 - Une interface qui tourne déjà pour ce dossier d'agent : un deuxième `sepia self gui` lancé avec le
   même `XDG_RUNTIME_DIR` sort avec le statut 1 avant de toucher au store, et dit « sepia: une
-  interface tourne déjà pour le dossier d'agent <dossier d'agent> (pid N) — une seule par dossier
-  d'agent. Ajoutez ce dossier depuis sa page : « Dossier » puis tapez <dossier>. Ou quittez-la
-  (Ctrl+C dans son terminal, ou « Quitter sepia »). » Le verrou est sous
+  interface tourne déjà pour le dossier d'agent <dossier d'agent> (pid N), dans le navigateur, un
+  terminal ou l’application de bureau — une seule par dossier d'agent. Ajoutez ce dossier depuis sa
+  page : « Dossier » puis tapez <dossier>. Ou quittez-la : Ctrl+C dans son terminal, « Quitter
+  sepia », ou fermez la fenêtre de l’application de bureau. » Le verrou est sous
   `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
   `<data root>/run/`) ; il est pris avant le store, gardé par le serveur tant qu'il vit, et
   `sepia self quit` termine aussi une interface lancée ainsi dans un terminal. Lancé avec un autre
