@@ -2686,6 +2686,15 @@ and 5 lows, each against a fix of round 1, fixed by the lot R2. What it taught:
 - A sentence a fix adds to the docs is reviewed as the fix is: « `bypass` compris » was false for a
   line that writes there without naming the path.
 
+Verified on `fa76ea6`, the wave and its review whole: `task check:standalone` green in about 4 h under
+`env -i`, at a load of 30 to 44 from outside the run, the payload and the binary built again first
+(store `14ddbf91…`, 18 622 entries; 102 transforms asked by pi, 38 in the table): types, 2468 unit
+tests, the 48 tests of the guarantee suite, the 14 families in full, none broken (150 lines of
+`options`, 30 of `pairs` and 26 of git timed out; the 12 of `started` that never end), 301 sessions
+through the binary, 292 passed and 9 skipped; the decoy's journal empty. After it, `task egress`
+through that binary: no connection attempt at either start. Not run on this tree: `task test:real`,
+`task egress -- --online`, the comparers.
+
 Known and still open:
 - A private folder kept by a deletion (a thread or another session works in it) stays on disk once no
   session names it: a fork's whose file pi never wrote, or two sessions of one folder deleted at the
