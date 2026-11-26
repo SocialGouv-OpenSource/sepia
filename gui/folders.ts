@@ -31,6 +31,7 @@ import { access, constants, lstatSync, mkdirSync, realpath, realpathSync, rename
 import { userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
+import { dataRootOf, runtimeFolderOf } from "../extensions/shared/data-root.ts";
 import { folderEntries } from "../extensions/shared/folder-entries.ts";
 import { folderReader, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
 import { deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
@@ -168,16 +169,6 @@ function realBeside(target: string): string {
 	}
 }
 
-/** The data root of sepia in an environment: `${XDG_DATA_HOME:-$HOME/.local/share}/sepia`, as the carrier reads it (`carrier/environment.go`). */
-export function dataRootOf(env: NodeJS.ProcessEnv): string {
-	const named = env.XDG_DATA_HOME;
-	if (named) {
-		if (!isAbsolute(named)) throw new Error(`XDG_DATA_HOME vaut ${named}, qui n’est pas un chemin absolu : le dossier des données de sepia n’est pas pris.`);
-		return join(named, "sepia");
-	}
-	return join(env.HOME || userInfo().homedir, ".local", "share", "sepia");
-}
-
 /** Whether a folder still stands at its real path, a folder: undefined when the look did not end within LOOK_MS. */
 export async function stillThere(path: string): Promise<boolean | undefined> {
 	const look = (async () => {
@@ -271,7 +262,7 @@ export class Folders {
 		// a folder that holds one. The data root holds the stores, the private folders, the binary's agent
 		// directory and, without XDG_RUNTIME_DIR, the launcher's files (`run/`); with it, they are in
 		// `<XDG_RUNTIME_DIR>/sepia` (its lock, its journal, its socket of reopening).
-		const runtime = env.XDG_RUNTIME_DIR && isAbsolute(env.XDG_RUNTIME_DIR) ? join(env.XDG_RUNTIME_DIR, "sepia") : undefined;
+		const runtime = runtimeFolderOf(env);
 		this.refusedRoots = [...new Set([agent, realBeside(agent), this.dataRoot, data, ...(runtime === undefined ? [] : [runtime, realBeside(runtime)])])];
 		this.now = now;
 		this.log = log;

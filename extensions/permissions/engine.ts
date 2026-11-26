@@ -294,6 +294,11 @@ interface BashFacts {
 	linkedAt: Location[];
 }
 
+/** The desktop application of sepia, by the name its package installs it under. */
+const DESKTOP_PROGRAM = "sepia-desktop";
+/** Agent programs not known to answer `--version` or `--help` without starting anything: a line that hands them one is a start like another. */
+const ANSWERS_NO_VERSION = new Set([DESKTOP_PROGRAM]);
+
 /**
  * Other agent harnesses, by the names their programs and packages go by. Starting one from
  * the shell hands it work outside this session's checks.
@@ -303,6 +308,8 @@ const AGENT_PROGRAMS = new Map([
 	["pi-coding-agent", "pi"],
 	// The carrier starts pi: a line that starts it starts another agent, as a line of pi does.
 	[CARRIER_PROGRAM, "pi"],
+	// The desktop application starts the carrier's interface, which starts a pi for each thread.
+	[DESKTOP_PROGRAM, "pi"],
 	["claude", "claude"],
 	["claude-code", "claude"],
 	["codex", "codex"],
@@ -1749,10 +1756,10 @@ function namesALauncherFolder(word: string, at: Launching, pattern: boolean): bo
 	return reached(word, at, pattern).some(holdsALauncher);
 }
 
-/** The agent a command form starts, if its program is one. Asking for its version or help starts nothing. The forms asked of a segment are the ones it starts a program by (`commandForms`, `started`). */
+/** The agent a command form starts, if its program is one. Asking for its version or help starts nothing, but of a program not known to answer them (`ANSWERS_NO_VERSION`). The forms asked of a segment are the ones it starts a program by (`commandForms`, `started`). */
 function agentOf(form: readonly string[]): string | undefined {
 	const agent = AGENT_PROGRAMS.get(form[0]);
-	return agent !== undefined && !(form.length === 2 && (form[1] === "--version" || form[1] === "--help")) ? agent : undefined;
+	return agent !== undefined && !(form.length === 2 && (form[1] === "--version" || form[1] === "--help") && !ANSWERS_NO_VERSION.has(form[0])) ? agent : undefined;
 }
 
 /**

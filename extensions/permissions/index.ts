@@ -35,6 +35,7 @@ import { Markdown } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { existsSync, globSync, readdirSync, statSync } from "node:fs";
 import { CARRIER_OWN_COMMAND, CARRIER_PROGRAM, runsFromAStore } from "../shared/carrier.ts";
+import { dataRootOf, runtimeFolderOf } from "../shared/data-root.ts";
 import { holdToTheVerifiedStore } from "../shared/verified-store.ts";
 import { ENV_PERMISSION_MODE, ENV_PROJECT_ROOT, ENV_SESSION_ALLOW, ENV_TEAM_DIR, guiProject, isPiTerminal, isSubagent, screenFacts } from "../shared/env.ts";
 import { startingMode, stricterMode } from "../shared/modes.ts";
@@ -224,6 +225,35 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** A directory as the kernel names it, so that containment compares like with like. */
 function realOrSelf(target: string): string {
 	return physicalPath(path.resolve(target)) ?? path.resolve(target);
+}
+
+/**
+ * The built-in rules on the folders the carrier and the desktop keep for the user's interface,
+ * read from an environment as the carrier reads it (`extensions/shared/data-root.ts`), each as the
+ * kernel reaches it: the runtime folder (`<XDG_RUNTIME_DIR>/sepia`, the lock, the journal and the
+ * socket of reopening of each interface), and the data root's `run/` (the same without a runtime
+ * directory) and `desktop/` (the desktop's state). A file an agent put there would keep the
+ * interface from starting, answer for it, or set what the window shows. They are written from the
+ * environment, never by name: a project's own `sepia/run` or `sepia-desktop` folder is the
+ * project's. `unread` says why the data root could not be read, where it could not: its two rules
+ * are then not written, since no carrier started with that environment keeps anything there.
+ */
+export function interfaceRules(env: NodeJS.ProcessEnv): { rules: string[]; unread?: string } {
+	const runtime = runtimeFolderOf(env);
+	const runtimeFolder = runtime === undefined ? undefined : realOrSelf(runtime);
+	let dataRoot: string | undefined;
+	let unread: string | undefined;
+	try {
+		dataRoot = realOrSelf(dataRootOf(env));
+	} catch (error) {
+		unread = error instanceof Error ? error.message : String(error);
+	}
+	const rules = [
+		...(runtimeFolder === undefined ? [] : [`edit(${runtimeFolder}/**)`]),
+		...(dataRoot === undefined ? [] : [`edit(${path.join(dataRoot, "run")}/**)`]),
+		...(dataRoot === undefined ? [] : [`edit(${path.join(dataRoot, "desktop")}/**)`]),
+	];
+	return unread === undefined ? { rules } : { rules, unread };
 }
 
 /**
@@ -797,6 +827,9 @@ export default function (pi: ExtensionAPI) {
 		if (lockdown) {
 			report("Permissions : fichier de règles invalide. Tant qu'il n'est pas corrigé, chaque action demande ton accord ; ses règles deny et ask lisibles restent appliquées.");
 		}
+		// The folders of the user's interface, from the environment of pi's process: where it names no data root, the session says so.
+		const ownFolders = interfaceRules(process.env);
+		if (ownFolders.unread !== undefined) report(`Permissions : ${printable(ownFolders.unread)} Ses dossiers run/ et desktop/ ne sont donc pas protégés dans cette session.`);
 		const agentDir = realOrSelf(getAgentDir());
 		const projectDir = path.join(root, CONFIG_DIR_NAME);
 		const projectResources = [
@@ -844,6 +877,9 @@ export default function (pi: ExtensionAPI) {
 			// interface or the session from starting. This agent directory's folder, and any other's by name.
 			`edit(${agentDir}/sepia/holds/**)`,
 			"edit(/**/sepia/holds/**)",
+			// The lock, the journal and the socket of the user's interface, and the desktop's state:
+			// written by the carrier and the desktop alone, from where this environment puts them.
+			...ownFolders.rules,
 		];
 		configuredRules = {
 			allow: parseRules(config.allow),

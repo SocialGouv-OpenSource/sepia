@@ -225,7 +225,10 @@ pas lui parler.
 - Lancer un autre agent depuis le shell (`pi`, `claude`, `codex`, `opencode`…) te revient
   toujours : il travaillerait hors des contrôles de cette session. Une règle `allow` de
   famille (`bash(codex exec:*)`) ne suffit pas : seule une règle pour la ligne exacte le
-  laisse passer. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
+  laisse passer. L'application de bureau `sepia-desktop` compte comme un pi (elle lance
+  l'interface, qui lance un pi par fil), par son nom, son chemin (`/usr/bin/sepia-desktop
+  ~/projet`) ou derrière un autre programme (`env sepia-desktop`), et `sepia-desktop --help`
+  ou `--version` aussi : rien ne dit qu'elle y répond sans s'ouvrir. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
   lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
   command -v pi`), où tout mot compte. Les lanceurs de sepia lui-même comptent aussi, où
   que soit leur dossier pourvu que son `package.json` porte le nom `sepia` : `node
@@ -1902,6 +1905,20 @@ n'est lancé, et la raison dit le `chmod` qui le rend privé.
 Un agent ne peut lancer ni le raccourci ni l'action : `bash(sepia self:*)` est refusée dans tous
 les modes, et une ligne qui lance sepia est celle d'un autre agent à démarrer. Le raccourci, lui,
 est lancé par le bureau, hors de toute session d'agent.
+
+Un agent n'écrit pas non plus dans les dossiers que tiennent l'interface et l'application de
+bureau : `$XDG_RUNTIME_DIR/sepia/` (le verrou, le journal et la prise de réouverture, quand
+`XDG_RUNTIME_DIR` est un chemin absolu), `<data root>/run/` (les mêmes sans `XDG_RUNTIME_DIR`) et
+`<data root>/desktop/` (l'état de l'application de bureau). Des règles intégrées le refusent à toute
+ligne et à tout outil qui les nomme, dans tous les modes, `bypass` compris ; il peut les lire. Elles
+sont écrites depuis l'environnement de la session (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`), lu
+comme le binaire le lit, chaque dossier tel que le noyau l'atteint : un dossier `sepia/run` ou
+`sepia-desktop` d'un projet reste au projet. Là où cet environnement ne nomme pas de data root (un
+`XDG_DATA_HOME` ou un `HOME` qui n'est pas un chemin absolu, pas de `HOME`), la session le dit à son
+démarrage, et `run/` et `desktop/` ne sont pas protégés ; une interface lancée avec un autre
+environnement que celui de la session garde ses fichiers à des endroits que ces règles ne nomment
+pas. Comme pour `holds/`, une ligne qui y écrit sans nommer ces chemins passe en `bypass` (`find
+<data root>/sepia -name lock -delete`, `tar -C <data root>/sepia -x`) ; `acceptEdits` la demande.
 
 ## L'interface web (première version)
 

@@ -1047,6 +1047,32 @@ describe("starting another agent from the shell", () => {
 		assert.equal(action("bypass", bash("pi -p go"), env), "allow");
 		assert.equal(action("auto", bash("pi --version"), env), "classify");
 	});
+
+	it("counts sepia's desktop application as one that starts pi, by its name, its path, behind a wrapper, and with a word for its version or its help, which it is not known to answer", () => {
+		for (const command of [
+			"sepia-desktop",
+			"/usr/bin/sepia-desktop /x",
+			"env sepia-desktop",
+			"nohup sepia-desktop ~/work > /dev/null 2>&1 &",
+			"timeout 5 ./dist/sepia-desktop .",
+			"sepia-desktop --help",
+			"sepia-desktop --version",
+		]) {
+			for (const mode of ["default", "acceptEdits", "auto"] as const) {
+				const decision = decide(mode, bash(command), {}, NO_RULES, env);
+				assert.equal(decision.action, "ask", `${mode}: ${command}`);
+				assert.equal(decision.reason, "Starts another agent (pi)", `${mode}: ${command}`);
+			}
+			assert.equal(action("plan", bash(command), env), "deny", command);
+			assert.equal(action("bypass", bash(command), env), "allow", command);
+		}
+	});
+
+	it("leaves a line that only names sepia's desktop application, or a folder of that name, an ordinary one", () => {
+		for (const command of ["which sepia-desktop", "file /usr/bin/sepia-desktop", "ldd /usr/bin/sepia-desktop", "sha256sum dist/sepia-desktop", "ls sepia-desktop/", "cat sepia-desktop/notes.txt"]) {
+			assert.doesNotMatch(String(decide("auto", bash(command), {}, NO_RULES, env).reason), /Starts another agent/, command);
+		}
+	});
 });
 
 describe("what \"always allow\" offers", () => {

@@ -10,12 +10,13 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { loadConfig } from "../extensions/permissions/config.ts";
 import { runsFromAStore, STORE_NAME, STORE_PACKAGE } from "../extensions/shared/carrier.ts";
+import { interfaceRules } from "../extensions/permissions/index.ts";
 import { call, files, type Handler, type Loaded, load, place } from "./loaded-permissions.ts";
 import { PACKAGE_ROOT } from "./pi-under-test.ts";
 import { storeLayout } from "./store-layout.ts";
@@ -346,7 +347,8 @@ describe("the folder of stores, in a session of a package that runs from one of 
 	it("is no rule of a checkout's: where the package runs from no store, no folder of stores is", async () => {
 		const { project } = session();
 		const loaded = await load(project, "default");
-		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/holds/")), JSON.stringify((await listed(loaded)).deny));
+		const ofTheInterface = interfaceRules(process.env).rules;
+		assert.ok(!(await listed(loaded)).deny["intégrées"]?.some((rule) => rule.startsWith("edit(") && !rule.includes("/sepia/gui-folders.json") && !rule.includes("/sepia/holds/") && !ofTheInterface.includes(rule)), JSON.stringify((await listed(loaded)).deny));
 	});
 });
 
@@ -470,5 +472,136 @@ describe("a session of a package that runs from a checkout", () => {
 		assert.deepEqual(rules.ask, {});
 		assert.deepEqual(rules.allow, { [`ton fichier (${path.join(agentDir, "sepia", "permissions.json")})`]: ["bash(ls:*)"] });
 		assert.deepEqual(await contextFilesOf(loaded, []), []);
+	});
+});
+
+describe("the folders of the user's interface, in a session of a checkout or of a store", () => {
+	/** A session whose environment names a data root and a runtime directory of its own, each holding what the carrier and the desktop keep there, and a project that holds folders of the same names. */
+	function interfaceSession(): { project: string; pkg: string; env: NodeJS.ProcessEnv; runtime: string; run: string; desktop: string } {
+		const { root, project } = place();
+		const real = realpathSync(root);
+		const pkg = storeLayout(path.join(real, "home"), STORE_ID).pkg;
+		const env = { XDG_DATA_HOME: path.join(real, "data"), XDG_RUNTIME_DIR: path.join(real, "runtime") };
+		const runtime = path.join(env.XDG_RUNTIME_DIR, "sepia");
+		const run = path.join(env.XDG_DATA_HOME, "sepia", "run");
+		const desktop = path.join(env.XDG_DATA_HOME, "sepia", "desktop");
+		files(runtime, { "gui-a/lock": "1\n", "gui-a/journal": "" });
+		files(run, { "gui-a/lock": "1\n" });
+		files(desktop, { "state.json": '{"theme":"dark"}\n' });
+		files(project, { "notes.txt": "hello\n", "sepia-desktop/x": "x\n", "sepia/run/x": "x\n", "sepia/desktop/state.json": "{}\n" });
+		return { project, pkg, env, runtime, run, desktop };
+	}
+	/** The extension loaded with `env` in pi's environment, as a session started with it reads it at its start. */
+	async function loadWith(env: NodeJS.ProcessEnv, ...args: Parameters<typeof load>): Promise<Loaded> {
+		const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+		Object.assign(process.env, env);
+		for (const [name, value] of Object.entries(env)) if (value === undefined) delete process.env[name];
+		try {
+			return await load(...args);
+		} finally {
+			for (const [name, value] of Object.entries(before)) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	}
+	const RULE = (folder: string) => `Denied by rule edit(${folder}/**)`;
+
+	for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"]) {
+		for (const from of ["checkout", "store"] as const) {
+			it(`keeps the folders of the user's interface from every line and tool of the agent's, in ${mode}, from a ${from}: the runtime folder, the data root's run and desktop`, async () => {
+				const { project, pkg, env, runtime, run, desktop } = interfaceSession();
+				const loaded = await loadWith(env, project, mode, from === "store" ? { from: pkg } : {});
+				const cases: [string, Record<string, unknown>, string][] = [
+					["bash", { command: `echo 999 > '${runtime}/gui-a/lock'` }, RULE(runtime)],
+					["bash", { command: `ln -sf /tmp/elsewhere '${runtime}/gui-a/reopen'` }, RULE(runtime)],
+					["bash", { command: `rm -rf '${runtime}/gui-a'` }, RULE(runtime)],
+					["bash", { command: `mv '${runtime}' '${runtime}.away'` }, RULE(runtime)],
+					["bash", { command: `cp notes.txt '${run}/gui-a/lock'` }, RULE(run)],
+					["bash", { command: `mkdir -p '${run}/gui-b'` }, RULE(run)],
+					["bash", { command: `echo '{"theme":"light"}' > '${desktop}/state.json'` }, RULE(desktop)],
+					["bash", { command: `mv '${desktop}/state.json' '${desktop}/state.json.old'` }, RULE(desktop)],
+					["write", { path: path.join(runtime, "gui-a", "journal"), content: "x" }, RULE(runtime)],
+					["edit", { path: path.join(run, "gui-a", "lock"), edits: [{ oldText: "1", newText: "2" }] }, RULE(run)],
+					["write", { path: path.join(desktop, "state.json"), content: "{}" }, RULE(desktop)],
+				];
+				for (const [tool, input, rule] of cases) {
+					const result = await call(loaded, tool, input);
+					assert.equal(result.asked, undefined, `${mode}: ${tool} ${JSON.stringify(input)}`);
+					assert.equal(result.refused, rule, `${mode}: ${tool} ${JSON.stringify(input)}`);
+				}
+			});
+		}
+	}
+
+	for (const mode of ["bypass", "acceptEdits"]) {
+		it(`leaves a project's own folders of those names to the project, in ${mode}: the rules are the environment's, not names`, async () => {
+			const { project, env } = interfaceSession();
+			const loaded = await loadWith(env, project, mode);
+			// What the edit modes let run unasked in a project: the file tools and the file commands; bypass, every line.
+			const lines = mode === "bypass" ? ["echo y > sepia-desktop/x", "echo y > ./sepia/run/x", "rm -rf sepia/desktop"] : [];
+			for (const [tool, input] of [
+				...lines.map((command) => ["bash", { command }] as const),
+				["bash", { command: "mkdir -p sepia/run/gui-a && touch sepia/run/gui-a/lock" }],
+				["bash", { command: "cp notes.txt sepia-desktop/x" }],
+				["bash", { command: "mv sepia/desktop/state.json sepia/desktop/state.old" }],
+				["write", { path: "sepia-desktop/x", content: "y" }],
+				["write", { path: "sepia/run/x", content: "y" }],
+				["edit", { path: "sepia/desktop/state.json", edits: [{ oldText: "{}", newText: "[]" }] }],
+			] as const) {
+				assert.deepEqual(await call(loaded, tool, input), { asked: undefined, refused: undefined }, `${mode}: ${tool} ${JSON.stringify(input)}`);
+			}
+		});
+	}
+
+	it("is read as any folder is: a read is no write", async () => {
+		const { project, env, runtime, desktop } = interfaceSession();
+		const loaded = await loadWith(env, project, "bypass");
+		assert.deepEqual(await call(loaded, "read", { path: path.join(desktop, "state.json") }), { asked: undefined, refused: undefined });
+		assert.deepEqual(await call(loaded, "bash", { command: `cat '${runtime}/gui-a/lock' && ls -la '${desktop}'` }), { asked: undefined, refused: undefined });
+	});
+
+	it("is among the built-in rules the list says", async () => {
+		const { project, env, runtime, run, desktop } = interfaceSession();
+		const loaded = await loadWith(env, project, "default");
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		for (const folder of [runtime, run, desktop]) assert.ok(builtIn.includes(`edit(${folder}/**)`), JSON.stringify(builtIn));
+	});
+
+	it("follows the data root and the runtime directory as the kernel reaches them, where the environment names them through a link", async () => {
+		const { project, env, runtime, run, desktop } = interfaceSession();
+		const linked = { XDG_DATA_HOME: `${env.XDG_DATA_HOME}-link`, XDG_RUNTIME_DIR: `${env.XDG_RUNTIME_DIR}-link` };
+		symlinkSync(env.XDG_DATA_HOME as string, linked.XDG_DATA_HOME);
+		symlinkSync(env.XDG_RUNTIME_DIR as string, linked.XDG_RUNTIME_DIR);
+		const loaded = await loadWith(linked, project, "bypass");
+		for (const [target, folder] of [
+			[path.join(desktop, "state.json"), desktop],
+			[path.join(linked.XDG_DATA_HOME, "sepia", "desktop", "state.json"), desktop],
+			[path.join(run, "gui-a", "lock"), run],
+			[path.join(runtime, "gui-a", "journal"), runtime],
+			[path.join(linked.XDG_RUNTIME_DIR, "sepia", "gui-a", "journal"), runtime],
+		]) {
+			assert.deepEqual(await call(loaded, "write", { path: target, content: "x" }), { asked: undefined, refused: RULE(folder) }, target);
+			assert.deepEqual(await call(loaded, "bash", { command: `echo x > '${target}'` }), { asked: undefined, refused: RULE(folder) }, target);
+		}
+	});
+
+	it("is read from the default data root where the environment names none, and takes no runtime folder from a runtime directory that is no absolute path", async () => {
+		const { project, env } = interfaceSession();
+		const home = path.dirname(env.XDG_DATA_HOME as string);
+		const loaded = await loadWith({ HOME: home, XDG_DATA_HOME: undefined, XDG_RUNTIME_DIR: "run/user" }, project, "default");
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		const data = path.join(home, ".local", "share", "sepia");
+		for (const rule of [`edit(${data}/run/**)`, `edit(${data}/desktop/**)`]) assert.ok(builtIn.includes(rule), JSON.stringify(builtIn));
+		assert.ok(!builtIn.some((rule) => rule.includes("run/user")), JSON.stringify(builtIn));
+	});
+
+	it("says where the environment names no data root, and keeps the runtime folder", async () => {
+		const { project, env, runtime } = interfaceSession();
+		const loaded = await loadWith({ ...env, XDG_DATA_HOME: "data" }, project, "default");
+		assert.ok(loaded.shown.some((text) => /XDG_DATA_HOME vaut data, qui n’est pas un chemin absolu.*run\/ et desktop\/ ne sont donc pas protégés/.test(text)), JSON.stringify(loaded.shown));
+		const builtIn = (await listed(loaded)).deny["intégrées"] ?? [];
+		assert.ok(builtIn.includes(`edit(${runtime}/**)`), JSON.stringify(builtIn));
+		assert.ok(!builtIn.some((rule) => /\/sepia\/(?:run|desktop)\/\*\*\)$/.test(rule) && !rule.startsWith(`edit(${runtime}`)), JSON.stringify(builtIn));
 	});
 });

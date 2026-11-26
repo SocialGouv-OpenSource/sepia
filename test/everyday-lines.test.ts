@@ -11,15 +11,16 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkS
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { decide, type EngineEnv } from "../extensions/permissions/engine.ts";
+import { decide, type EngineEnv, type Mode } from "../extensions/permissions/engine.ts";
+import { interfaceRules } from "../extensions/permissions/index.ts";
 import { parseRules, type RuleSet } from "../extensions/permissions/rules.ts";
 import { searchPathOf } from "../extensions/permissions/search-path.ts";
 import { EVERYDAY_LINES, LINES_AROUND_PROGRAMS } from "./fixtures/everyday-lines.ts";
 
-/** The rules of `config/permissions.json`, with the deny on pi's own credentials that every session has. */
-function installedRules(): RuleSet {
+/** The rules of `config/permissions.json`, with the deny on pi's own credentials and the ones on the folders of the user's interface that every session has, these from `env` (this process's unless told). */
+function installedRules(env: NodeJS.ProcessEnv = process.env): RuleSet {
 	const config = JSON.parse(readFileSync(path.join(import.meta.dirname, "../config/permissions.json"), "utf8")) as { allow: string[]; ask: string[]; deny: string[] };
-	return { allow: parseRules(config.allow), ask: parseRules(config.ask), deny: parseRules([...config.deny, "bash(pi auth:*)"]) };
+	return { allow: parseRules(config.allow), ask: parseRules(config.ask), deny: parseRules([...config.deny, "bash(pi auth:*)", ...interfaceRules(env).rules]) };
 }
 
 function ordinaryProject(): EngineEnv {
@@ -141,6 +142,47 @@ describe("the lines people and agents write every day", () => {
 		for (const line of excused) {
 			assert.ok(EVERYDAY_LINES.includes(line), `not in the corpus: ${line}`);
 			assert.notEqual(judged("bypass", line).action, "allow", `no longer held back: ${line}`);
+		}
+	});
+});
+
+describe("a project's folders named as sepia's own", () => {
+	const env = ordinaryProject();
+	// The session's environment puts sepia's data root and runtime folder in its home and beside it.
+	const runtimeDirectory = path.join(path.dirname(env.home), "runtime");
+	const rules = installedRules({ HOME: env.home, XDG_RUNTIME_DIR: runtimeDirectory });
+	// The same rules where the environment names no folder of sepia's: what the session has without them.
+	const without = installedRules({ HOME: "relative", XDG_RUNTIME_DIR: "relative" });
+	const judged = (mode: Mode, line: string, given = rules) => decide(mode, { toolName: "bash", input: { command: line } }, {}, given, env);
+
+	it("stay the project's to write: unasked in bypass, and judged in every other mode as without the rules on sepia's folders, which are written from the environment, never by name", () => {
+		assert.equal(without.deny.length, rules.deny.length - 3, "the rules without the environment's are the same but three");
+		for (const line of [
+			"mkdir -p sepia-desktop && echo x > ./sepia-desktop/x",
+			"echo x > sepia-desktop/x",
+			"mkdir -p sepia/run && echo x > ./sepia/run/x",
+			"cp a.txt sepia/desktop/state.json",
+			"rm -rf sepia/run sepia-desktop",
+			"mkdir -p run/sepia && touch run/sepia/lock",
+			"mkdir -p .local/share/sepia/run && touch .local/share/sepia/run/lock",
+		]) {
+			assert.equal(judged("bypass", line).action, "allow", `bypass: ${line}`);
+			for (const mode of ["acceptEdits", "auto", "default", "plan"] as const) assert.deepEqual(judged(mode, line), judged(mode, line, without), `${mode}: ${line}`);
+		}
+	});
+
+	it("are refused where the environment puts sepia's own, in every mode, bypass included", () => {
+		const data = path.join(env.home, ".local", "share", "sepia");
+		for (const [line, folder] of [
+			["echo x > ~/.local/share/sepia/run/x", path.join(data, "run")],
+			[`echo '{}' > ${data}/desktop/state.json`, path.join(data, "desktop")],
+			[`touch ${runtimeDirectory}/sepia/gui-a/reopen`, path.join(runtimeDirectory, "sepia")],
+		]) {
+			for (const mode of ["bypass", "acceptEdits", "auto", "default", "plan"] as const) {
+				const decision = judged(mode, line);
+				assert.equal(decision.action, "deny", `${mode}: ${line}`);
+				assert.equal(decision.reason, `Denied by rule edit(${folder}/**)`, `${mode}: ${line}`);
+			}
 		}
 	});
 });
