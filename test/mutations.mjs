@@ -1356,6 +1356,14 @@ export const mutations = [
 		runner: "go",
 	},
 	{
+		name: "L9-B the carrier execs into node from whichever thread runs its main goroutine",
+		file: "carrier/main.go",
+		find: "func init() { runtime.LockOSThread() }",
+		replace: "func init() { _ = runtime.LockOSThread }",
+		expect: "TestAServerEndsWithTheStarterThatAskedForIt",
+		runner: "go",
+	},
+	{
 		name: "self gui is said to start pi",
 		file: "carrier/main.go",
 		find: "\t\treturn \"the local interface\"",
@@ -1510,8 +1518,8 @@ export const mutations = [
 	},
 	{
 		name: "the agent directory of the binary is wherever",
-		file: "carrier/environment.go",
-		find: `	return defaultAgentDir(data), true`,
+		file: "carrier/instance/environment.go",
+		find: `	return DefaultAgentDir(data), true`,
 		replace: `	return "/somewhere", true`,
 		expect: "TestTheAgentDirectoryOfTheBinaryIsItsOwn",
 		runner: "go",
@@ -1724,7 +1732,7 @@ export const mutations = [
 	},
 	{
 		name: "the last pair of a name is taken for the one node reads",
-		file: "carrier/environment.go",
+		file: "carrier/instance/environment.go",
 		find: `		if _, twice := seen[name]; !twice {`,
 		replace: `		if true {`,
 		expect: "TestTheProgramsOfTheStoreAreFirstOnThePath",
@@ -1732,7 +1740,7 @@ export const mutations = [
 	},
 	{
 		name: "an agent directory the caller named is taken for the binary's own",
-		file: "carrier/environment.go",
+		file: "carrier/instance/environment.go",
 		find: `		return named, false`,
 		replace: `		return named, true`,
 		expect: "TestNothingIsWrittenInAnAgentDirectoryTheCallerNames",
@@ -1750,7 +1758,7 @@ export const mutations = [
 	{
 		name: "a start takes no lock on its store",
 		file: "carrier/hold.go",
-		find: `	err := flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
+		find: `	err := instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 	if err == syscall.EWOULDBLOCK {`,
 		replace: `	err := error(nil)
 	if err == syscall.EWOULDBLOCK {`,
@@ -1822,7 +1830,7 @@ export const mutations = [
 		name: "a store that cannot be opened to be locked is a store that does not hold",
 		file: "carrier/hold.go",
 		find: `			return nil, failed(78, "the store "+store+" cannot be opened to be locked: "+wayOut(store, err))`,
-		replace: `			return nil, refusal(store, nil)`,
+		replace: `			return nil, refusal(store, nil, starts)`,
 		expect: "TestAStoreThatCannotBeLockedIsNamedWithTheWayOut",
 		runner: "go",
 	},
@@ -1862,8 +1870,8 @@ export const mutations = [
 	{
 		name: "an extraction is not locked while it is filled",
 		file: "carrier/extract.go",
-		find: `		if err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB); err != nil {`,
-		replace: `		if err = error(nil); err != nil {`,
+		find: `		if err = instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB); err != nil {`,
+		replace: `		if err = instance.Flock(fd, syscall.LOCK_UN); err != nil {`,
 		expect: "TestGcKeepsAnExtractionInProgress",
 		runner: "go",
 	},
@@ -1890,8 +1898,8 @@ export const mutations = [
 	{
 		name: "gc removes a store whose lock is held",
 		file: "carrier/gc.go",
-		find: `	if err := flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {`,
-		replace: `	if err := error(nil); err != nil {`,
+		find: `	if err := instance.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {`,
+		replace: `	if err := instance.Flock(fd, syscall.LOCK_UN); err != nil {`,
 		expect: "TestGcKeepsAStoreAPiRunsFrom",
 		runner: "go",
 	},

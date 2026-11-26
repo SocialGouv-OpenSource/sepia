@@ -28,6 +28,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 var errLostRace = errors.New("another start put the store there first")
@@ -45,7 +47,7 @@ func extract(m *Manifest, raw []byte, archive io.Reader, stores *os.Root) (*stor
 	}
 	fd, err := openFolder(stores, incoming)
 	if err == nil {
-		if err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+		if err = instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
 			syscall.Close(fd)
 		}
 	}

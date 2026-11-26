@@ -56,7 +56,7 @@ func TestWhatWouldLoadCodeBeforePiLeavesTheEnvironment(t *testing.T) {
 	}
 	kept := map[string]string{
 		"HOME":              "/home/someone",
-		"SEPIA_ONLINE":    "",
+		"SEPIA_ONLINE":      "",
 		"ANTHROPIC_API_KEY": "not-printed",
 		"SOME_OTHER_THING":  "stays",
 		// What loads no code and a user behind a proxy of their company needs.
@@ -116,7 +116,9 @@ func TestTheSwitchesTheCarrierDecides(t *testing.T) {
 	}
 }
 
-func TestTheAgentDirectoryOfTheBinaryIsItsOwn(t *testing.T) {
+// TestPiIsHandedTheAgentDirectoryOfTheBinary: the agent directory pi is handed is the one the
+// carrier takes (carrier/instance, TestTheAgentDirectoryOfTheBinaryIsItsOwn), said once.
+func TestPiIsHandedTheAgentDirectoryOfTheBinary(t *testing.T) {
 	env := environmentOf(t, "HOME=/home/someone")
 	if got, seen := valueOf(env, "PI_CODING_AGENT_DIR"); seen != 1 || got != "/data/agent" {
 		t.Fatalf("the agent directory is %q, seen %d times", got, seen)
@@ -125,17 +127,13 @@ func TestTheAgentDirectoryOfTheBinaryIsItsOwn(t *testing.T) {
 		name string
 		from []string
 		dir  string
-		own  bool
 	}{
-		{"none named", []string{"HOME=/home/someone"}, "/data/agent", true},
-		{"one named empty", []string{"PI_CODING_AGENT_DIR="}, "/data/agent", true},
-		{"one named", []string{"PI_CODING_AGENT_DIR=/somebody/elses"}, "/somebody/elses", false},
-		{"two named: the first is the one read", []string{"PI_CODING_AGENT_DIR=/first", "PI_CODING_AGENT_DIR=/second"}, "/first", false},
+		{"none named", []string{"HOME=/home/someone"}, "/data/agent"},
+		{"one named empty", []string{"PI_CODING_AGENT_DIR="}, "/data/agent"},
+		{"one named", []string{"PI_CODING_AGENT_DIR=/somebody/elses"}, "/somebody/elses"},
+		{"two named: the first is the one read", []string{"PI_CODING_AGENT_DIR=/first", "PI_CODING_AGENT_DIR=/second"}, "/first"},
 	}
 	for _, one := range cases {
-		if dir, own := ownAgentDirectory("/data", one.from); dir != one.dir || own != one.own {
-			t.Errorf("%s: the agent directory is %q, its own %v; want %q, %v", one.name, dir, own, one.dir, one.own)
-		}
 		if got, _ := valueOf(environmentOf(t, one.from...), "PI_CODING_AGENT_DIR"); got != one.dir {
 			t.Errorf("%s: pi is handed %q, where the carrier takes %q", one.name, got, one.dir)
 		}
@@ -172,16 +170,5 @@ func TestTheOnlineSwitchLeavesPiAsTheCallerSetIt(t *testing.T) {
 	env = environmentOf(t, "SEPIA_ONLINE=1", "PI_OFFLINE=0")
 	if got, seen := valueOf(env, "PI_OFFLINE"); seen != 1 || got != "0" {
 		t.Fatalf("PI_OFFLINE is %q, seen %d times", got, seen)
-	}
-}
-
-func TestAStoreIsKeptUnderAnAbsolutePath(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "relative/place")
-	if _, err := dataRoot(); err == nil || !strings.Contains(err.Error(), "not an absolute path") {
-		t.Fatalf("a relative XDG_DATA_HOME answered %v", err)
-	}
-	t.Setenv("XDG_DATA_HOME", "/absolute/place")
-	if data, err := dataRoot(); err != nil || data != "/absolute/place/sepia" {
-		t.Fatalf("the data root is %q, %v", data, err)
 	}
 }

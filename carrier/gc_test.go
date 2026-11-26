@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 func storeOf(t *testing.T, stores, name string) string {
@@ -391,7 +393,7 @@ func TestAStartThatWaitedOnGcHoldsTheLockOfTheNextStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := flock(int(gcHolds.Fd()), syscall.LOCK_EX); err != nil {
+	if err := instance.Flock(int(gcHolds.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
 	blocked := make(chan bool, 1)

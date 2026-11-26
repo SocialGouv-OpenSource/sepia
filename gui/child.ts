@@ -40,7 +40,7 @@ export function forkWithAgents(names: readonly string[]): string {
 
 export class ThreadChild {
 	private child: ChildProcessWithoutNullStreams;
-	private pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+	private pending = new Map<string, { type: string; resolve: (value: unknown) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
 	private sequence = 0;
 	private ready = false;
 	private stopping?: Promise<void>;
@@ -191,7 +191,7 @@ export class ThreadChild {
 				reject(new GuiError(504, "Pi ne répond plus ; le fil est arrêté."));
 				void this.stop();
 			};
-			this.pending.set(id, { resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
+			this.pending.set(id, { type: String(command.type), resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
 			if (command.type === "fork") this.forksSent++;
 		});
 	}
@@ -259,6 +259,15 @@ export class ThreadChild {
 	/** Records of the thread's history, which the server read from its session file: handed on as pi's own are. */
 	replay(records: readonly RecordData[]): void {
 		for (const record of records) this.emit(record);
+	}
+
+	/**
+	 * Whether a prompt a page sent waits for pi's answer: pi answers a prompt once it has taken it,
+	 * which may wait on its preflight (a compaction) or on a question it put, before any run starts.
+	 */
+	get promptUnanswered(): boolean {
+		for (const waiter of this.pending.values()) if (waiter.type === "prompt") return true;
+		return false;
 	}
 
 	/** Whether the thread is ending or has ended: no command of it is answered from now on. */

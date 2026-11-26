@@ -27,6 +27,8 @@ import (
 	"os"
 	"syscall"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 // exitError is a failure of a start, with the status the carrier ends with.
@@ -135,15 +137,6 @@ func gone(fd int) bool {
 	return syscall.Fstat(fd, &held) == nil && held.Nlink == 0
 }
 
-func flock(fd, how int) error {
-	for {
-		err := syscall.Flock(fd, how)
-		if err != syscall.EINTR {
-			return err
-		}
-	}
-}
-
 // timesTheStoreIsLocked bounds how often a start looks for its store again because the folder
 // it locked was removed or replaced meanwhile: once per removal by `self gc`.
 const timesTheStoreIsLocked = 100
@@ -218,12 +211,12 @@ func extractStore(m *Manifest, raw []byte, payload func() (io.Reader, error), st
 // lockShared takes the shared lock of the folder of a store. While another process holds it
 // exclusively, the start says that it waits, and waits `lockWaits` at most.
 func lockShared(fd int, store string, starts string) error {
-	err := flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
+	err := instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 	if err == syscall.EWOULDBLOCK {
 		waiting(store)
 		for deadline := time.Now().Add(lockWaits); err == syscall.EWOULDBLOCK && time.Now().Before(deadline); {
 			time.Sleep(lockPolls)
-			err = flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
+			err = instance.Flock(fd, syscall.LOCK_SH|syscall.LOCK_NB)
 		}
 		if err == syscall.EWOULDBLOCK {
 			return failed(75, fmt.Sprintf("the store %s stayed locked for %s: another process holds it locked exclusively. `sepia self gc` holds that lock only while it removes the store, and `lslocks` names the process that holds it; %s is not started", store, lockWaits, starts))

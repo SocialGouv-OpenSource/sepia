@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 func TestGuiExecProcess(t *testing.T) {
@@ -26,8 +28,11 @@ func TestGuiExecProcess(t *testing.T) {
 	}
 	data := os.Getenv("XDG_DATA_HOME")
 	words := []string{"gui", "--port", "4321"}
-	if os.Getenv("GUI_EXEC_LAUNCHED") == "1" {
+	switch os.Getenv("GUI_EXEC_STARTER") {
+	case "launcher":
 		words = []string{"gui", launchedWord}
+	case "desktop":
+		words = []string{"gui", desktopWord}
 	}
 	gui, err := holdGui(data)
 	if err != nil {
@@ -43,15 +48,17 @@ func TestGuiExecProcess(t *testing.T) {
 
 // TestGuiExecAndDirectoryHold: `self gui` becomes the store's node, holding the store and the
 // user's lock across the exec — started in a terminal, it takes the lock itself; started by the
-// launcher, it takes the one handed as descriptor 3 — and writes its pid and the agent
-// directory into the lock, the variable that named the descriptor dropped.
+// launcher or the desktop, it takes the one handed as descriptor 3 — and writes its pid and the
+// agent directory into the lock, the variable that named the descriptor dropped. The server is
+// told its starter's word: `--launched` for the launcher, `--desktop` for the desktop.
 func TestGuiExecAndDirectoryHold(t *testing.T) {
-	for _, launched := range []bool{false, true} {
-		t.Run(fmt.Sprintf("launched=%v", launched), func(t *testing.T) { guiExecAndHolds(t, launched) })
+	for _, starter := range []string{"terminal", "launcher", "desktop"} {
+		t.Run(starter, func(t *testing.T) { guiExecAndHolds(t, starter) })
 	}
 }
 
-func guiExecAndHolds(t *testing.T, launched bool) {
+func guiExecAndHolds(t *testing.T, starter string) {
+	launched := starter != "terminal"
 	root := t.TempDir()
 	data := filepath.Join(root, "data with spaces")
 	observe := filepath.Join(root, "observed")
@@ -65,15 +72,15 @@ func guiExecAndHolds(t *testing.T, launched bool) {
 	command.Dir = root
 	command.Env = []string{"GUI_EXEC_PROBE=1", "OBSERVE=" + observe, "PATH=/usr/bin:/bin", "HOME=" + root, "TMPDIR=" + root, "LANG=C.UTF-8", "PI_OFFLINE=1", "XDG_DATA_HOME=" + data, "XDG_RUNTIME_DIR=" + runtime, "NODE_OPTIONS=--invalid-probe", "BASH_ENV=$(false)"}
 	command.Stderr = os.Stderr
-	agent, err := realAgent(data, command.Env, root)
+	agent, err := instance.RealAgent(data, command.Env, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := guiFolder(data, agent, true)
+	dir, err := instance.GuiFolder(data, agent, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lockPath := filepath.Join(dir, lockName)
+	lockPath := filepath.Join(dir, instance.LockName)
 	if launched {
 		handed, err := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o600)
 		if err != nil {
@@ -83,7 +90,7 @@ func guiExecAndHolds(t *testing.T, launched bool) {
 			t.Fatal(err)
 		}
 		command.ExtraFiles = []*os.File{handed}
-		command.Env = append(command.Env, "GUI_EXEC_LAUNCHED=1", "SEPIA_GUI_LOCK_FD=3")
+		command.Env = append(command.Env, "GUI_EXEC_STARTER="+starter, "SEPIA_GUI_LOCK_FD=3")
 		// The launcher's description goes on in the server alone once the launcher lets go.
 		t.Cleanup(func() { handed.Close() })
 	}
@@ -111,7 +118,11 @@ func guiExecAndHolds(t *testing.T, launched bool) {
 	self, _ = filepath.EvalSymlinks(self)
 	want := []string{storeNode(store), filepath.Join(storePackage(store), "gui/server.ts"), "--launcher", self, "--package-root", storePackage(store), "--port", "4321", root, filepath.Join(data, "agent"), "0", "unset", "unset", storeBin(store) + ":/usr/bin:/bin", "unset"}
 	if launched {
-		want = []string{storeNode(store), filepath.Join(storePackage(store), "gui/server.ts"), "--launcher", self, "--package-root", storePackage(store), "--port", "0", launchedWord, root, filepath.Join(data, "agent"), "0", "unset", "unset", storeBin(store) + ":/usr/bin:/bin", "unset"}
+		word := launchedWord
+		if starter == "desktop" {
+			word = desktopWord
+		}
+		want = []string{storeNode(store), filepath.Join(storePackage(store), "gui/server.ts"), "--launcher", self, "--package-root", storePackage(store), "--port", "0", word, root, filepath.Join(data, "agent"), "0", "unset", "unset", storeBin(store) + ":/usr/bin:/bin", "unset"}
 	}
 	if !sameWords(lines, want) {
 		t.Fatalf("GUI exec: got %q, want %q", lines, want)
@@ -170,8 +181,8 @@ func TestGuiMainProcess(t *testing.T) {
 }
 
 func TestGuiArgumentsBeforeStartup(t *testing.T) {
-	valid := [][]string{{"self", "gui"}, {"--pi=embedded", "self", "gui"}, {"self", "gui", "--port", "0"}, {"self", "gui", "--port", "65535"}, {"self", "gui", "--port", "00080"}}
-	invalid := [][]string{{"--pi=system", "self", "gui"}, {"--pi=system-untested", "self", "gui"}, {"self", "gui", "--port"}, {"self", "gui", "--port", "65536"}, {"self", "gui", "--port", "9999999999999999999999999"}, {"self", "gui", "--port", "-1"}, {"self", "gui", "--port", "+1"}, {"self", "gui", "--port", "1.0"}, {"self", "gui", "--port", ""}, {"self", "gui", "--port", " 1"}, {"self", "gui", "--port", "١"}, {"self", "gui", "--port=1"}, {"self", "gui", "--port", "1", "--port", "2"}, {"self", "gui", "extra"}, {"self", "gui", "--"}, {"self", "--", "gui"}}
+	valid := [][]string{{"self", "gui"}, {"--pi=embedded", "self", "gui"}, {"self", "gui", "--port", "0"}, {"self", "gui", "--port", "65535"}, {"self", "gui", "--port", "00080"}, {"self", "gui", "--desktop"}}
+	invalid := [][]string{{"--pi=system", "self", "gui"}, {"--pi=system-untested", "self", "gui"}, {"self", "gui", "--port"}, {"self", "gui", "--port", "65536"}, {"self", "gui", "--port", "9999999999999999999999999"}, {"self", "gui", "--port", "-1"}, {"self", "gui", "--port", "+1"}, {"self", "gui", "--port", "1.0"}, {"self", "gui", "--port", ""}, {"self", "gui", "--port", " 1"}, {"self", "gui", "--port", "١"}, {"self", "gui", "--port=1"}, {"self", "gui", "--port", "1", "--port", "2"}, {"self", "gui", "extra"}, {"self", "gui", "--"}, {"self", "--", "gui"}, {"self", "gui", "--desktop", "--port", "0"}, {"self", "gui", "--port", "0", "--desktop"}, {"self", "gui", "--desktop", "--launched"}, {"self", "gui", "--launched", "--desktop"}, {"self", "gui", "--desktop", "--desktop"}, {"self", "gui", "--desktop=1"}, {"--pi=system", "self", "gui", "--desktop"}}
 	for _, group := range []struct {
 		lines  [][]string
 		status int
@@ -245,15 +256,15 @@ func guiPlace(t *testing.T) (root, proj string, env []string) {
 func userLock(t *testing.T, root string) string {
 	t.Helper()
 	data := filepath.Join(root, "sepia")
-	agent, err := realAgent(data, os.Environ(), root)
+	agent, err := instance.RealAgent(data, os.Environ(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := guiFolder(data, agent, true)
+	dir, err := instance.GuiFolder(data, agent, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return filepath.Join(dir, lockName)
+	return filepath.Join(dir, instance.LockName)
 }
 
 // TestASecondGuiIsRefusedBeforeTheStore: while an interface holds the user's lock, a second
@@ -269,7 +280,7 @@ func TestASecondGuiIsRefusedBeforeTheStore(t *testing.T) {
 	if code != 1 {
 		t.Fatalf("a second self gui answered %d (%s), where an interface runs", code, said)
 	}
-	for _, words := range []string{"une interface tourne déjà pour le dossier d'agent " + agentOf(t, proj) + " ", fmt.Sprintf("(pid %d)", os.Getpid()), "une seule par dossier d'agent", "tapez " + proj + ".", "Quitter sepia"} {
+	for _, words := range []string{"une interface tourne déjà pour le dossier d'agent " + agentOf(t, proj) + " ", fmt.Sprintf("(pid %d)", os.Getpid()), "dans le navigateur, un terminal ou l’application de bureau", "une seule par dossier d'agent", "tapez " + proj + ".", "Quitter sepia", "fermez la fenêtre de l’application de bureau"} {
 		if !strings.Contains(said, words) {
 			t.Fatalf("a second self gui does not say %q: %q", words, said)
 		}
@@ -352,143 +363,6 @@ func TestOneWriterOfTheLock(t *testing.T) {
 	}
 }
 
-// TestTheAgentDirectoryIsReadAsTheServerReadsIt: the key of the user's lock is the agent
-// directory the server takes — `~`, `~/x`, a file URL, a relative one from the starting
-// folder, through links, not there yet — by its real path.
-func TestTheAgentDirectoryIsReadAsTheServerReadsIt(t *testing.T) {
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "real", "agents"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
-	}
-	data := filepath.Join(root, "data")
-	for named, want := range map[string]string{
-		"":                                     filepath.Join(data, "agent"),
-		"~":                                    root,
-		"~/link/agents":                        filepath.Join(root, "real", "agents"),
-		"file://" + root + "/link/agents/x":    filepath.Join(root, "real", "agents", "x"),
-		"link/agents/new/deeper":               filepath.Join(root, "real", "agents", "new", "deeper"),
-		filepath.Join(root, "link", "missing"): filepath.Join(root, "real", "missing"),
-	} {
-		env := []string{"HOME=" + root}
-		if named != "" {
-			env = append(env, "PI_CODING_AGENT_DIR="+named)
-		}
-		if got, err := realAgent(data, env, root); err != nil || got != want {
-			t.Fatalf("PI_CODING_AGENT_DIR=%q is read as %q (%v), where the server reads %q", named, got, err, want)
-		}
-	}
-}
-
-// TestTheAgentDirectoryIsHeldAgainstTheServer: the agent directory the carrier keys the user's
-// lock by is the one the server's own function reads (gui/sessions.ts, `agentDirectoryOf`, run by
-// node) from the environment the carrier hands it — HOME unset or empty under `~`, file URLs
-// node's parser reads otherwise than Go's —; what one refuses, the other refuses too.
-func TestTheAgentDirectoryIsHeldAgainstTheServer(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatalf("node is needed to hold the carrier against the server: %v", err)
-	}
-	sessions, err := filepath.Abs(filepath.Join("..", "gui", "sessions.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := filepath.Join(root, "data")
-	type reading struct {
-		Env   map[string]string `json:"env"`
-		Unset []string          `json:"unset"`
-		Base  string            `json:"base"`
-	}
-	named := []string{
-		"", "~", "~/", "~/x/y", "~x", "relative/x", "./x", "../x", root + "/abs/x/../y",
-		"file://" + root + "/a", "file://" + root + "/a\\b", "file:///a b", "file:///a%20b", "file://localhost/a",
-		"file://LOCALHOST/a", "file://host/a", "file:///a%2Fb", "file:///a%2fb", "file:///a/%2e%2e/b", "file:///a/%2E%2E/b",
-		"file:///a/../b", "file:///a/./b", "file:///a//b", "file:///a?q#f", "file:///a\tb", "file:///a\nb", "file:///a\rb",
-		"file:///a ", "file:///a\x01", "file:///%ff", "file:///%zz", "file:///é", "file:///%C3%A9", "file:///a%00b",
-		"file:/a", "file:///", "file://", "file:////a", "file://\\a", "file:///a\\..\\b", "file:///a;b", "file:///a%3Fb",
-	}
-	homes := []struct {
-		set   bool
-		value string
-	}{{true, root}, {false, ""}, {true, ""}}
-	var cases []reading
-	var expected []string
-	// The carrier reads the environment it runs with: its own HOME is the one each case gives.
-	previous, had := os.LookupEnv("HOME")
-	t.Cleanup(func() {
-		if had {
-			os.Setenv("HOME", previous)
-		} else {
-			os.Unsetenv("HOME")
-		}
-	})
-	for _, each := range named {
-		for _, home := range homes {
-			env := []string{}
-			if home.set {
-				env = append(env, "HOME="+home.value)
-				os.Setenv("HOME", home.value)
-			} else {
-				os.Unsetenv("HOME")
-			}
-			if each != "" {
-				env = append(env, "PI_CODING_AGENT_DIR="+each)
-			}
-			handed, _ := ownAgentDirectory(data, env)
-			reading := reading{Env: map[string]string{"PI_CODING_AGENT_DIR": handed}, Base: root}
-			if home.set {
-				reading.Env["HOME"] = home.value
-			} else {
-				reading.Unset = append(reading.Unset, "HOME")
-			}
-			cases = append(cases, reading)
-			got, err := agentAsWritten(data, env, root)
-			if err != nil {
-				got = "refused"
-			}
-			expected = append(expected, got)
-		}
-	}
-	script := `const { agentDirectoryOf } = await import(process.argv[1]);
-let input = ""; for await (const chunk of process.stdin) input += chunk;
-const answers = JSON.parse(input).map(({ env, unset, base }) => {
-	const environment = { ...process.env, ...env }; for (const name of unset ?? []) delete environment[name];
-	try { return agentDirectoryOf(environment, base); } catch { return "refused"; }
-});
-process.stdout.write(JSON.stringify(answers));`
-	command := exec.Command(node, "--input-type=module", "-e", script, "file://"+sessions)
-	body, err := json.Marshal(cases)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command.Stdin = strings.NewReader(string(body))
-	out, err := command.Output()
-	if err != nil {
-		t.Fatalf("node did not read the cases: %v", err)
-	}
-	var answers []string
-	if err := json.Unmarshal(out, &answers); err != nil || len(answers) != len(cases) {
-		t.Fatalf("node answered %q (%v)", out, err)
-	}
-	for i, answer := range answers {
-		if answer != "refused" {
-			answer = filepath.Clean(answer)
-		}
-		if answer != expected[i] {
-			t.Errorf("PI_CODING_AGENT_DIR=%q, HOME %v: the carrier reads %q, the server %q", cases[i].Env["PI_CODING_AGENT_DIR"], cases[i].Env["HOME"], expected[i], answer)
-		}
-	}
-}
-
 // TestFakeGuiProcess is the server the launcher's tests start: it takes the user's lock as
 // `self gui` does — the launcher's, handed as descriptor 3 —, then becomes the script of the
 // test, holding the lock across the exec.
@@ -503,7 +377,7 @@ func TestFakeGuiProcess(t *testing.T) {
 			file.Close()
 		}
 	}
-	data, err := dataRoot()
+	data, err := instance.DataRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,4 +395,27 @@ func TestFakeGuiProcess(t *testing.T) {
 	}
 	script := os.Getenv("FAKE_GUI_SCRIPT")
 	t.Fatal(syscall.Exec("/bin/bash", []string{"/bin/bash", script}, os.Environ()))
+}
+
+// TestTheDesktopWordStandsAlone: `self gui --desktop` takes a free port; beside --port, beside
+// the launcher's word, given twice or under a pi of the system, it is refused.
+func TestTheDesktopWordStandsAlone(t *testing.T) {
+	if port, err := guiPort(Selection{Mode: "embedded", Own: true, Rest: []string{"gui", desktopWord}}); err != nil || port != "0" {
+		t.Fatalf("self gui %s answers %q, %v", desktopWord, port, err)
+	}
+	for _, refused := range []Selection{
+		{Mode: "embedded", Own: true, Rest: []string{"gui", desktopWord, "--port", "0"}},
+		{Mode: "embedded", Own: true, Rest: []string{"gui", "--port", "0", desktopWord}},
+		{Mode: "embedded", Own: true, Rest: []string{"gui", desktopWord, launchedWord}},
+		{Mode: "embedded", Own: true, Rest: []string{"gui", launchedWord, desktopWord}},
+		{Mode: "embedded", Own: true, Rest: []string{"gui", desktopWord, desktopWord}},
+		{Mode: "system", Own: true, Rest: []string{"gui", desktopWord}},
+	} {
+		if port, err := guiPort(refused); err == nil {
+			t.Fatalf("self %q answers %q", refused.Rest, port)
+		}
+	}
+	if guiLaunched(Selection{Own: true, Rest: []string{"gui", desktopWord}}) || guiDesktop(Selection{Own: true, Rest: []string{"gui", launchedWord}}) {
+		t.Fatalf("one internal word is taken for the other")
+	}
 }

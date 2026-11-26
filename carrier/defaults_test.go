@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"sepia/carrier/instance"
 )
 
 const (
@@ -44,7 +46,7 @@ func permOf(t *testing.T, path string) os.FileMode {
 func TestTheComfortFilesAreWrittenWhereTheAgentDirectoryHasNone(t *testing.T) {
 	store := storeWithConfig(t)
 	data := t.TempDir()
-	agent := defaultAgentDir(data)
+	agent := instance.DefaultAgentDir(data)
 
 	if warnings := startDefaults(data, []string{"HOME=/home/someone"}, store); len(warnings) != 0 {
 		t.Fatalf("warnings: %v", warnings)
@@ -68,7 +70,7 @@ func TestTheComfortFilesAreWrittenWhereTheAgentDirectoryHasNone(t *testing.T) {
 func TestWhatStandsUnderTheNameOfAComfortFileIsLeftAsItIs(t *testing.T) {
 	store := storeWithConfig(t)
 	data := t.TempDir()
-	agent := defaultAgentDir(data)
+	agent := instance.DefaultAgentDir(data)
 	if err := os.MkdirAll(agent, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +108,7 @@ func TestNothingIsWrittenInAnAgentDirectoryTheCallerNames(t *testing.T) {
 	if warnings := startDefaults(data, []string{"PI_CODING_AGENT_DIR=" + named}, store); len(warnings) != 0 {
 		t.Fatalf("warnings: %v", warnings)
 	}
-	for _, folder := range []string{named, defaultAgentDir(data)} {
+	for _, folder := range []string{named, instance.DefaultAgentDir(data)} {
 		entries, _ := os.ReadDir(folder)
 		if len(entries) != 0 {
 			t.Fatalf("%s holds %v", folder, entries)
@@ -121,7 +123,7 @@ func TestAComfortFileThatCannotBeWrittenIsSaid(t *testing.T) {
 	}
 	store := storeWithConfig(t)
 	data := t.TempDir()
-	agent := defaultAgentDir(data)
+	agent := instance.DefaultAgentDir(data)
 	if err := os.Mkdir(agent, 0o500); err != nil {
 		t.Fatal(err)
 	}

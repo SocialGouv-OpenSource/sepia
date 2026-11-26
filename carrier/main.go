@@ -18,9 +18,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"time"
+
+	"sepia/carrier/instance"
 )
+
+// init keeps the main goroutine on the main thread, so that the exec into node leaves from the
+// thread the process started on. The kernel gives every new thread a parent-death signal of 0,
+// and an exec from another thread makes that thread the leader with it: a starter that asked
+// for a signal at its own death (the desktop does) would lose it, and the server and its pi
+// would outlive it. A caller that set no such signal sees nothing change.
+func init() { runtime.LockOSThread() }
 
 // carrierVersion is the version of this program; a build may set it with -ldflags.
 var carrierVersion = "dev"
@@ -55,7 +65,7 @@ func main() {
 		}
 		// One interface per agent directory: a second start under the same folder of locks is
 		// refused before the store is touched (gui.go).
-		data, err := dataRoot()
+		data, err := instance.DataRoot()
 		if err != nil {
 			stop(78, err.Error())
 		}
@@ -72,7 +82,7 @@ func main() {
 	if err != nil {
 		stop(70, "this binary's own manifest is not valid: "+err.Error())
 	}
-	data, err := dataRoot()
+	data, err := instance.DataRoot()
 	if err != nil {
 		stop(78, err.Error())
 	}
@@ -195,7 +205,7 @@ func self(words []string) int {
 		fmt.Printf("%s holds (%d entries)\n", store, len(manifest.Entries))
 		return 0
 	case "gc":
-		data, err := dataRoot()
+		data, err := instance.DataRoot()
 		if err != nil {
 			return say(err.Error())
 		}
@@ -238,7 +248,7 @@ func payloadAndData() (*Manifest, string, bool) {
 		say("the manifest of this binary is not valid: " + err.Error())
 		return nil, "", false
 	}
-	data, err := dataRoot()
+	data, err := instance.DataRoot()
 	if err != nil {
 		say(err.Error())
 		return nil, "", false

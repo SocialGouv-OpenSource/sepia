@@ -7,6 +7,8 @@ import { GuiError } from "./protocol.ts";
 
 /** The word the carrier's launcher starts the server with: the server then reads the folders of later shortcuts on its standard input. */
 export const LAUNCHED = "--launched";
+/** The word the desktop application starts the server with: as LAUNCHED, and no starting folder — the draft takes the folder used last, the desktop being started from no project. */
+export const DESKTOP = "--desktop";
 /** What a line of the launcher holds at most, its line end included: `dossier\t`, a path of 4096 bytes, and room. */
 export const MAX_LAUNCHER_LINE = 4110;
 /** What the server says of a line of the launcher it does not take: never the line itself. */
@@ -14,15 +16,20 @@ export const LAUNCHER_LINE_IGNORED = "ligne du lanceur ignorée";
 /** What the server says of a folder the launcher proposes that the check refuses: never the folder. */
 export const LAUNCHER_FOLDER_REFUSED = "dossier proposé par le lanceur refusé";
 
-/** Internal CLI configuration is captured once by the host, never by a request. */
-export function launchOptions(args: readonly string[], packageRoot: string, checkout: Launch): { port: number; packageRoot: string; launch: Launch; launched: boolean } {
+/**
+ * Internal CLI configuration is captured once by the host, never by a request. `start: false`
+ * says the server takes no starting folder (DESKTOP).
+ */
+export function launchOptions(args: readonly string[], packageRoot: string, checkout: Launch): { port: number; packageRoot: string; launch: Launch; launched: boolean; start?: false } {
 	const values = new Map<string, string>();
 	let launched = false;
+	let desktop = false;
 	for (let i = 0; i < args.length; i += 2) {
 		const name = args[i];
-		if (name === LAUNCHED && !launched) {
-			// The one word that stands alone.
+		if ((name === LAUNCHED || name === DESKTOP) && !launched) {
+			// The words that stand alone: one of them, once.
 			launched = true;
+			desktop = name === DESKTOP;
 			i -= 1;
 			continue;
 		}
@@ -36,7 +43,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 	if ((launcher === undefined) !== (pkg === undefined)) throw new Error("Le lanceur et le paquet doivent être fournis ensemble.");
 	if (launcher === undefined || pkg === undefined) {
 		if (runsFromAStore(resolve(packageRoot))) throw new Error("Démarrez cette interface avec sepia self gui.");
-		return { port: Number(port), packageRoot, launch: checkout, launched };
+		return { port: Number(port), packageRoot, launch: checkout, launched, ...(desktop ? { start: false as const } : {}) };
 	}
 	if (!isAbsolute(launcher) || !isAbsolute(pkg)) throw new Error("Le lanceur et le paquet exigent des chemins absolus.");
 	if (realpathSync(pkg) !== realpathSync(packageRoot)) throw new Error("Le paquet ne contient pas ce serveur GUI.");
@@ -51,7 +58,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 		} catch { throw new GuiError(502, "Le lanceur a changé ou a été déplacé. Redémarrez l’interface avec sepia self gui."); }
 		return { program: launcher, args: ["--pi=embedded", "--", ...threadArgs] };
 	};
-	return { port: Number(port), packageRoot: pkg, launch, launched };
+	return { port: Number(port), packageRoot: pkg, launch, launched, ...(desktop ? { start: false as const } : {}) };
 }
 
 const LAUNCHER_LINE = /^dossier\t(\/[^\0\n]*)\n$/;

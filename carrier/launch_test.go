@@ -18,9 +18,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 // fakeProgram writes a program of the test's own, first on the PATH of the test.
@@ -142,7 +145,7 @@ func openedAddresses(t *testing.T, howMany int) string {
 // readLock reads the pid and the folder a lock names.
 func readLock(t *testing.T, dir string) (int, string) {
 	t.Helper()
-	body, err := os.ReadFile(filepath.Join(dir, lockName))
+	body, err := os.ReadFile(filepath.Join(dir, instance.LockName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,17 +166,17 @@ func readLock(t *testing.T, dir string) (int, string) {
 func instanceFolder(t *testing.T, apps, proj string) string {
 	t.Helper()
 	sum := sha256.Sum256([]byte(agentOf(t, proj)))
-	return filepath.Join(apps, guiFolderPrefix+hex.EncodeToString(sum[:]))
+	return filepath.Join(apps, instance.GuiFolderPrefix+hex.EncodeToString(sum[:]))
 }
 
 // agentOf is the real path of the agent directory a server started in a folder takes.
 func agentOf(t *testing.T, proj string) string {
 	t.Helper()
-	data, err := dataRoot()
+	data, err := instance.DataRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	agent, err := realAgent(data, os.Environ(), proj)
+	agent, err := instance.RealAgent(data, os.Environ(), proj)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +260,7 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 	if err := os.MkdirAll(instanceFolder(t, apps, proj), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(instanceFolder(t, apps, proj), journalName), []byte(strings.Repeat("LIGNE-D-AVANT\n", 50)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(instanceFolder(t, apps, proj), instance.JournalName), []byte(strings.Repeat("LIGNE-D-AVANT\n", 50)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan int, 1)
@@ -277,10 +280,10 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 	if permOf(t, apps) != 0o700 || permOf(t, dir) != 0o700 {
 		t.Fatalf("the instance folders are not private: %04o %04o", permOf(t, apps), permOf(t, dir))
 	}
-	if got := permOf(t, filepath.Join(dir, reopenName)); got != 0o600 {
+	if got := permOf(t, filepath.Join(dir, instance.ReopenName)); got != 0o600 {
 		t.Fatalf("the socket a second shortcut knocks at is not private: %04o", got)
 	}
-	journal := filepath.Join(dir, journalName)
+	journal := filepath.Join(dir, instance.JournalName)
 	if permOf(t, journal) != 0o600 {
 		t.Fatalf("the journal %s is not private: %04o", journal, permOf(t, journal))
 	}
@@ -293,7 +296,7 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 		t.Fatalf("the journal holds the address whole: %q", body)
 	} else if strings.Contains(string(body), "LIGNE-D-AVANT") {
 		t.Fatalf("the journal holds what a run before wrote: %q", body)
-	} else if !strings.Contains(string(body), redacted(address)) {
+	} else if !strings.Contains(string(body), instance.Redacted(address)) {
 		t.Fatalf("the journal does not hold the shape of the address, code cut: %q", body)
 	}
 	pid, where := readLock(t, dir)
@@ -306,7 +309,7 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 	if body, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err != nil || !looksLikeSepiaServer(strings.Split(string(body), "\x00")) {
 		t.Fatalf("the lock names %d, whose command line is not the interface's: %v", pid, err)
 	}
-	if link, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/3", pid)); err != nil || !strings.HasSuffix(link, lockName) {
+	if link, err := os.Readlink(fmt.Sprintf("/proc/%d/fd/3", pid)); err != nil || !strings.HasSuffix(link, instance.LockName) {
 		t.Fatalf("the lock is not handed to the server: %q, %v", link, err)
 	}
 	// What the launcher runs afterwards holds no lock: the close-on-exec flag of its own
@@ -316,7 +319,7 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 		fds, _ = os.ReadFile(filepath.Join(root, "opener-fds"))
 		return strings.Contains(string(fds), " -> ")
 	})
-	if strings.Contains(string(fds), lockName) {
+	if strings.Contains(string(fds), instance.LockName) {
 		t.Fatalf("what opens the address holds the lock: %q", fds)
 	}
 	if last := readLastProject(filepath.Join(root, "data", "sepia")); last != proj {
@@ -364,7 +367,7 @@ func TestLaunchReopensTheLastAddress(t *testing.T) {
 	// trade of a code: the line goes through the pipe the launcher reads.
 	apps := filepath.Join(root, "run", "sepia")
 	entries, _ := os.ReadDir(apps)
-	journal := filepath.Join(apps, entries[0].Name(), journalName)
+	journal := filepath.Join(apps, entries[0].Name(), instance.JournalName)
 	printed := filepath.Join(root, "pkg", "gui", "server.ts")
 	file, err := os.OpenFile(printed, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -376,7 +379,7 @@ func TestLaunchReopensTheLastAddress(t *testing.T) {
 	file.Close()
 	waitFor(t, "the fresh address through the pipe", func() bool {
 		body, err := os.ReadFile(journal)
-		return err == nil && strings.Contains(string(body), redacted(fresh))
+		return err == nil && strings.Contains(string(body), instance.Redacted(fresh))
 	})
 
 	if code := launchWithin(t, 15*time.Second); code != 0 {
@@ -409,7 +412,7 @@ func TestLaunchSaysWhereTheLauncherThatHoldsIsGone(t *testing.T) {
 	}
 	// A lock another description of this process holds: the flock of an open file description
 	// of its own, as the server a launcher handed it to would hold.
-	held, err := os.OpenFile(filepath.Join(dir, lockName), os.O_RDWR|os.O_CREATE, 0o600)
+	held, err := os.OpenFile(filepath.Join(dir, instance.LockName), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +421,7 @@ func TestLaunchSaysWhereTheLauncherThatHoldsIsGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The socket of a launcher killed outright stays, and nothing listens on it.
-	if listener := listenForReopens(dir); listener == nil {
+	if listener := instance.ListenForReopens(dir); listener == nil {
 		t.Fatal("no socket of a launcher")
 	} else {
 		listener.Close()
@@ -426,7 +429,7 @@ func TestLaunchSaysWhereTheLauncherThatHoldsIsGone(t *testing.T) {
 	t.Cleanup(func() {
 		entries, _ := os.ReadDir(apps)
 		for _, entry := range entries {
-			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), lockName)); err == nil {
+			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), instance.LockName)); err == nil {
 				if pid, err := strconv.Atoi(strings.SplitN(string(body), "\n", 2)[0]); err == nil && pid > 0 {
 					_ = syscall.Kill(pid, syscall.SIGTERM)
 				}
@@ -468,7 +471,7 @@ printf 'voila une ligne qui dit tout, et qui n est pas une adresse\n'`)
 	}
 	apps := filepath.Join(root, "run", "sepia")
 	entries, _ := os.ReadDir(apps)
-	journal := filepath.Join(apps, entries[0].Name(), journalName)
+	journal := filepath.Join(apps, entries[0].Name(), instance.JournalName)
 	waitFor(t, "the last line of the server in the journal", func() bool {
 		body, err := os.ReadFile(journal)
 		return err == nil && strings.Contains(string(body), "pas une adresse")
@@ -571,7 +574,7 @@ func TestLaunchTakesAStaleLock(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, lockName), []byte("999999\n/stale\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, instance.LockName), []byte("999999\n/stale\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan int, 1)
@@ -638,7 +641,7 @@ func TestLaunchRefusesWhatAnotherUserCouldRead(t *testing.T) {
 	t.Cleanup(func() {
 		entries, _ := os.ReadDir(apps)
 		for _, entry := range entries {
-			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), lockName)); err == nil {
+			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), instance.LockName)); err == nil {
 				if pid, err := strconv.Atoi(strings.SplitN(string(body), "\n", 2)[0]); err == nil && pid > 0 {
 					_ = syscall.Kill(pid, syscall.SIGTERM)
 				}
@@ -659,7 +662,7 @@ func TestLaunchRefusesWhatAnotherUserCouldRead(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, journalName), []byte("http://127.0.0.1:1/#x\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, instance.JournalName), []byte("http://127.0.0.1:1/#x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	refused(fmt.Sprintf("the journal of %s is readable by others", dir))
@@ -667,24 +670,24 @@ func TestLaunchRefusesWhatAnotherUserCouldRead(t *testing.T) {
 	// Made loose between the making of the instance folder and the look at it again. The
 	// journal of the phase before is taken away: what the phase observes is the look the hook
 	// steps between, not what that journal says of itself.
-	if err := os.Remove(filepath.Join(dir, journalName)); err != nil {
+	if err := os.Remove(filepath.Join(dir, instance.JournalName)); err != nil {
 		t.Fatal(err)
 	}
-	previousHook := betweenTheLooks
+	previousHook := instance.BetweenTheLooks
 	loosened := false
-	betweenTheLooks = func(made string) {
+	instance.BetweenTheLooks = func(made string) {
 		if made == dir && !loosened {
 			loosened = true
 			_ = os.Chmod(dir, 0o755)
 		}
 	}
-	t.Cleanup(func() { betweenTheLooks = previousHook })
+	t.Cleanup(func() { instance.BetweenTheLooks = previousHook })
 	refused("the instance folder was made loose since it was looked at")
-	betweenTheLooks = previousHook
+	instance.BetweenTheLooks = previousHook
 	// The folder is private again, and with it the journal of the phase before: what the next
 	// phase observes is the look the hook stepped between, nothing else.
 	_ = os.Chmod(dir, 0o700)
-	_ = os.Chmod(filepath.Join(dir, journalName), 0o600)
+	_ = os.Chmod(filepath.Join(dir, instance.JournalName), 0o600)
 
 	// A link at the place of the folder of instances.
 	if err := os.RemoveAll(apps); err != nil {
@@ -818,7 +821,7 @@ func TestLaunchRefusesALastProjectThatIsALink(t *testing.T) {
 	t.Cleanup(func() {
 		entries, _ := os.ReadDir(apps)
 		for _, entry := range entries {
-			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), lockName)); err == nil {
+			if body, err := os.ReadFile(filepath.Join(apps, entry.Name(), instance.LockName)); err == nil {
 				if pid, err := strconv.Atoi(strings.SplitN(string(body), "\n", 2)[0]); err == nil && pid > 0 {
 					_ = syscall.Kill(pid, syscall.SIGTERM)
 				}
@@ -955,11 +958,11 @@ func TestLaunchRefusesAJournalThatIsALink(t *testing.T) {
 	if err := os.WriteFile(target, []byte("ce qui est dedans reste\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, filepath.Join(dir, journalName)); err != nil {
+	if err := os.Symlink(target, filepath.Join(dir, instance.JournalName)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if body, err := os.ReadFile(filepath.Join(dir, lockName)); err == nil {
+		if body, err := os.ReadFile(filepath.Join(dir, instance.LockName)); err == nil {
 			if pid, err := strconv.Atoi(strings.SplitN(string(body), "\n", 2)[0]); err == nil && pid > 0 {
 				_ = syscall.Kill(pid, syscall.SIGTERM)
 			}
@@ -1098,10 +1101,10 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	if err := os.MkdirAll(foreign, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(foreign, lockName), []byte(fmt.Sprintf("%d\n/stranger\n", stranger.Process.Pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(foreign, instance.LockName), []byte(fmt.Sprintf("%d\n/stranger\n", stranger.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	strangersLock := holdLock(t, filepath.Join(foreign, lockName))
+	strangersLock := holdLock(t, filepath.Join(foreign, instance.LockName))
 	ended := exec.Command("/bin/sh", "-c", "exit 0")
 	if err := ended.Run(); err != nil {
 		t.Fatal(err)
@@ -1110,7 +1113,7 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	if err := os.MkdirAll(stale, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(stale, lockName), []byte(fmt.Sprintf("%d\n/stale\n", ended.Process.Pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(stale, instance.LockName), []byte(fmt.Sprintf("%d\n/stale\n", ended.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1180,53 +1183,6 @@ func TestLooksLikeSepiaServer(t *testing.T) {
 	} {
 		if looksLikeSepiaServer(other) {
 			t.Fatalf("%q is taken for the interface", other)
-		}
-	}
-}
-
-// TestTheAddressOfTheServerIsTheOneTheLauncherOpens: the shape of an address is the one the
-// server prints — its origin and its fragment are held against the source of the server —
-// and nothing else of what it writes is taken for one.
-func TestTheAddressOfTheServerIsTheOneTheLauncherOpens(t *testing.T) {
-	source, err := os.ReadFile(filepath.Join("..", "gui", "server.ts"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, written := range []string{
-		"origin = `http://127.0.0.1:${address.port}`",
-		"`${origin}/#${code}`",
-	} {
-		if !strings.Contains(string(source), written) {
-			t.Fatalf("the server does not write %q any more: the launcher would not read its addresses", written)
-		}
-	}
-	// The code of an address is what secret() makes of it: the encoding it names must stay
-	// inside what the regex of the launcher reads, or no address would ever be known and the
-	// launcher would end a perfectly healthy server after its minute.
-	made := ""
-	for _, line := range strings.Split(string(source), "\n") {
-		if strings.Contains(line, "function secret()") {
-			made = line
-		}
-	}
-	if made == "" {
-		t.Fatalf("the server does not make its secrets with a function secret() any more: the launcher would not know what an address is made of")
-	}
-	if !strings.Contains(made, "base64url") {
-		t.Fatalf("the secret of the server is not made of base64url any more (%q): the regex of the launcher does not read it", strings.TrimSpace(made))
-	}
-	address := "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01"
-	if !sepiaAddress.MatchString(address) {
-		t.Fatalf("%q is not an address of the launcher", address)
-	}
-	for _, other := range []string{
-		"Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :",
-		"Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu'une fois :",
-		"http://127.0.0.1:41111/",
-		"http://other.host:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01",
-	} {
-		if sepiaAddress.MatchString(other) {
-			t.Fatalf("%q is taken for an address", other)
 		}
 	}
 }
@@ -1305,23 +1261,6 @@ func TestLaunchEndsWhatPrintsNothing(t *testing.T) {
 // aCode is a code as secret() of gui/server.ts makes it: 32 bytes in base64url, 43 characters.
 const aCode = "Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01Uv2"
 
-// TestRedactedCutsEveryCode: a code is cut wherever it stands in a line, not only behind `/#`.
-func TestRedactedCutsEveryCode(t *testing.T) {
-	for _, line := range []string{
-		"http://127.0.0.1:41111/#" + aCode,
-		"xdg-open: no method available for opening 'http://127.0.0.1:41111/#" + aCode + "'",
-		"une page a demandé #" + aCode + " ici",
-		"code=127.0.0.1:41111#" + aCode + "-tail",
-	} {
-		if got := redacted(line); strings.Contains(got, aCode[:20]) {
-			t.Fatalf("the code stays in %q", got)
-		}
-	}
-	if got := redacted("une ligne sans adresse"); got != "une ligne sans adresse" {
-		t.Fatalf("a line without a code is changed: %q", got)
-	}
-}
-
 // TestTheCodeIsSaidNowhere: neither what the launcher prints, nor the reply to a second
 // shortcut, nor the journal holds the code — not even when the opener fails and quotes the
 // address in its own words, as xdg-open does. The failure is told in a fixed text, with the
@@ -1353,7 +1292,7 @@ exit 4`)
 		syscall.Kill(pid, syscall.SIGTERM)
 		<-done
 	})
-	journal, err := os.ReadFile(filepath.Join(instanceFolder(t, apps, proj), journalName))
+	journal, err := os.ReadFile(filepath.Join(instanceFolder(t, apps, proj), instance.JournalName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1395,7 +1334,7 @@ if [ "$n" -eq 1 ]; then exec /usr/bin/sleep 20; fi`)
 	apps := filepath.Join(root, "run", "sepia")
 	dir := instanceFolder(t, apps, proj)
 	waitFor(t, "the marker in the journal while the opener runs", func() bool {
-		body, err := os.ReadFile(filepath.Join(dir, journalName))
+		body, err := os.ReadFile(filepath.Join(dir, instance.JournalName))
 		return err == nil && strings.Contains(string(body), "MARKER-AFTER-TEN")
 	})
 	if code := launchWithin(t, 5*time.Second); code != 0 {
@@ -1568,7 +1507,7 @@ func TestNoFileOfTwoNamesIsWritten(t *testing.T) {
 			t.Fatalf("a server was started where the %s has two names: %q", what, started)
 		}
 	}
-	for _, name := range []string{lockName, journalName} {
+	for _, name := range []string{instance.LockName, instance.JournalName} {
 		t.Run(name, func(t *testing.T) {
 			root, proj := launchPlace(t)
 			t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
@@ -1589,9 +1528,9 @@ func TestNoFileOfTwoNamesIsWritten(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		target := planted(t, root, filepath.Join(dir, lockName))
+		target := planted(t, root, filepath.Join(dir, instance.LockName))
 		t.Chdir(proj)
-		data, err := dataRoot()
+		data, err := instance.DataRoot()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1679,11 +1618,11 @@ func TestQuitSendsNothingUnderALockNobodyHolds(t *testing.T) {
 		cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", process.Process.Pid))
 		return err == nil && looksLikeSepiaServer(strings.Split(string(cmdline), "\x00"))
 	})
-	dir := filepath.Join(root, "run", "sepia", guiFolderPrefix+strings.Repeat("ab", 32))
+	dir := filepath.Join(root, "run", "sepia", instance.GuiFolderPrefix+strings.Repeat("ab", 32))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, lockName), []byte(fmt.Sprintf("%d\n/ancien\n", process.Process.Pid)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, instance.LockName), []byte(fmt.Sprintf("%d\n/ancien\n", process.Process.Pid)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code := 0
@@ -1694,7 +1633,7 @@ func TestQuitSendsNothingUnderALockNobodyHolds(t *testing.T) {
 	if !alive(process.Process.Pid) {
 		t.Fatalf("quit signalled the pid a lock nobody holds names")
 	}
-	held := holdLock(t, filepath.Join(dir, lockName))
+	held := holdLock(t, filepath.Join(dir, instance.LockName))
 	said, _ = captureOutput(t, func() { code = quit() })
 	held.Close()
 	if !strings.Contains(said, "sepia quitte") {
@@ -1710,10 +1649,10 @@ func TestQuitUnderHidepid(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, lockName), []byte("999999999\n/ailleurs\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, instance.LockName), []byte("999999999\n/ailleurs\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	defer holdLock(t, filepath.Join(dir, lockName)).Close()
+	defer holdLock(t, filepath.Join(dir, instance.LockName)).Close()
 	previousProbe, previousUid := signalProbe, processUid
 	signalProbe = func(int) error { return syscall.EPERM }
 	processUid = func(int) (int, bool) { return 0, false }
@@ -1733,7 +1672,7 @@ func TestQuitDoesNotWaitOnAFifoLock(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fifo := filepath.Join(dir, lockName)
+	fifo := filepath.Join(dir, instance.LockName)
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1782,7 +1721,7 @@ func supervised(t *testing.T) (root, proj, dir string, input func() string) {
 // answers it with the time it took.
 func knock(t *testing.T, dir string, request []byte, closeAfter bool) (string, time.Duration) {
 	t.Helper()
-	short, done, err := shortSocketPath(dir)
+	short, done, err := instance.ShortSocketPath(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1814,10 +1753,10 @@ func TestReopenAnswersOnlyItsUser(t *testing.T) {
 	if err := os.MkdirAll(other, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	previous := connectingUser
-	connectingUser = func(*net.UnixConn) (int, bool) { return os.Getuid() + 1, true }
+	previous := instance.ConnectingUser
+	instance.ConnectingUser = func(*net.UnixConn) (int, bool) { return os.Getuid() + 1, true }
 	reply, _ := knock(t, dir, []byte("open\t"+other+"\n"), false)
-	connectingUser = previous
+	instance.ConnectingUser = previous
 	if reply != "" || input() != "" {
 		t.Fatalf("another user is answered %q, and the server got %q", reply, input())
 	}
@@ -1850,7 +1789,7 @@ func TestReopenRefusesAnUnknownRequest(t *testing.T) {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		shapes["open\t"+folder+"\n"] = refusedFolder
+		shapes["open\t"+folder+"\n"] = instance.RefusedFolder
 	}
 	// At the edges of what the server's check takes: kept.
 	for _, name := range []string{"nbsp\u00a0ok", "é", "space ok", "\u202e"} {
@@ -1862,7 +1801,7 @@ func TestReopenRefusesAnUnknownRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if real, ok := askedFolder(folder); !ok || real != want {
+		if real, ok := instance.AskedFolder(folder); !ok || real != want {
 			t.Fatalf("%q is refused, where the server takes it", folder)
 		}
 	}
@@ -1872,20 +1811,20 @@ func TestReopenRefusesAnUnknownRequest(t *testing.T) {
 		}
 	}
 	for request, answer := range map[string]string{
-		"hello\n":                       unknownRequest,
-		"OPEN\n":                        unknownRequest,
-		"open":                          unknownRequest,
-		"open\t\n":                      unknownRequest,
-		"open\n\n":                      unknownRequest,
-		"open\t" + other:                unknownRequest,
-		"open\t" + other + "\nmore\n":   unknownRequest,
-		"open\t" + other + "\x00x\n":    unknownRequest,
-		"open " + other + "\n":          unknownRequest,
-		"open\tproj\n":                  refusedFolder,
-		"open\t.\n":                     refusedFolder,
-		"open\t~/proj\n":                refusedFolder,
-		"open\t" + file + "\n":          refusedFolder,
-		"open\t" + root + "/missing\n":  refusedFolder,
+		"hello\n":                      instance.UnknownRequest,
+		"OPEN\n":                       instance.UnknownRequest,
+		"open":                         instance.UnknownRequest,
+		"open\t\n":                     instance.UnknownRequest,
+		"open\n\n":                     instance.UnknownRequest,
+		"open\t" + other:               instance.UnknownRequest,
+		"open\t" + other + "\nmore\n":  instance.UnknownRequest,
+		"open\t" + other + "\x00x\n":   instance.UnknownRequest,
+		"open " + other + "\n":         instance.UnknownRequest,
+		"open\tproj\n":                 instance.RefusedFolder,
+		"open\t.\n":                    instance.RefusedFolder,
+		"open\t~/proj\n":               instance.RefusedFolder,
+		"open\t" + file + "\n":         instance.RefusedFolder,
+		"open\t" + root + "/missing\n": instance.RefusedFolder,
 	} {
 		if reply, _ := knock(t, dir, []byte(request), true); reply != answer {
 			t.Fatalf("%q is answered %q, where %q is", request, reply, answer)
@@ -1913,15 +1852,15 @@ func TestReopenBoundsWhatItReads(t *testing.T) {
 	root, _, dir, input := supervised(t)
 	// A request that goes on past the bound is refused at the bound, well before the second a
 	// request is given: what follows it is not read.
-	if reply, took := knock(t, dir, []byte("open\t/"+strings.Repeat("a", 1<<20)), false); reply != unknownRequest || took > 800*time.Millisecond {
+	if reply, took := knock(t, dir, []byte("open\t/"+strings.Repeat("a", 1<<20)), false); reply != instance.UnknownRequest || took > 800*time.Millisecond {
 		t.Fatalf("a request of a megabyte is answered %q after %s", reply, took)
 	}
-	if reply, took := knock(t, dir, []byte("open\t/x"), false); reply != unknownRequest || took > 3*time.Second {
+	if reply, took := knock(t, dir, []byte("open\t/x"), false); reply != instance.UnknownRequest || took > 3*time.Second {
 		t.Fatalf("a request that never ends is answered %q after %s", reply, took)
 	}
 	// A folder of the longest path the kernel takes (PATH_MAX, its NUL included), made in
 	// parts of 200, the last of 1 to 201 characters whatever the length of the test's folder.
-	longest := maxFolder - 1
+	longest := instance.MaxFolder - 1
 	deep := root
 	for len(deep)+203 <= longest {
 		deep = filepath.Join(deep, strings.Repeat("d", 200))
@@ -1963,7 +1902,7 @@ func TestTheFolderIsSaidNowhere(t *testing.T) {
 		waitFor(t, "the folder on the server's input", func() bool { return input() == "dossier\t"+secret+"\n" })
 	})
 	_ = proj
-	journal, err := os.ReadFile(filepath.Join(dir, journalName))
+	journal, err := os.ReadFile(filepath.Join(dir, instance.JournalName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1990,7 +1929,7 @@ func TestATerminalInstanceIsSaid(t *testing.T) {
 	tellTheDesktop = func(text string) { told = append(told, text) }
 	t.Cleanup(func() { tellTheDesktop = previous })
 	// The terminal's server: the lock taken as `self gui` takes it, in this process.
-	data, err := dataRoot()
+	data, err := instance.DataRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2035,5 +1974,217 @@ func TestTheLauncherStartsTheServerLaunched(t *testing.T) {
 	}
 	if port, err := guiPort(Selection{Mode: "embedded", Own: true, Rest: []string{"gui", launchedWord}}); err != nil || port != "0" {
 		t.Fatalf("self gui %s answers %q, %v", launchedWord, port, err)
+	}
+}
+
+// TestReopenWindowIsRefusedByTheBrowserLauncher: the browser launcher has no window to raise: it
+// answers `window` with its fixed text, hands the server no folder, and opens no page — a second
+// desktop then knows a browser interface holds the lock.
+func TestReopenWindowIsRefusedByTheBrowserLauncher(t *testing.T) {
+	root, _, dir, input := supervised(t)
+	other := filepath.Join(root, "other")
+	if err := os.MkdirAll(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, request := range []string{"window\n", "window\t" + other + "\n"} {
+		if reply, _ := knock(t, dir, []byte(request), true); reply != instance.NoWindow {
+			t.Fatalf("%q is answered %q, where %q is", request, reply, instance.NoWindow)
+		}
+	}
+	if got := input(); got != "" {
+		t.Fatalf("`window` handed the browser launcher's server a folder: %q", got)
+	}
+	if body, _ := os.ReadFile(os.Getenv("FAKE_OPENER")); len(strings.Split(strings.TrimSpace(string(body)), "\n")) != 1 {
+		t.Fatalf("`window` opened a page: %q", body)
+	}
+}
+
+// TestReopenQuitIsRefusedByTheBrowserLauncher: the browser launcher never holds its lock
+// without a live server, and `quit` is no word of its: it answers the unknown request's text,
+// and the server and its lock live on.
+func TestReopenQuitIsRefusedByTheBrowserLauncher(t *testing.T) {
+	root, _, dir, input := supervised(t)
+	for _, request := range []string{"quit\n", "quit\t" + root + "\n"} {
+		if reply, _ := knock(t, dir, []byte(request), true); reply != instance.UnknownRequest {
+			t.Fatalf("%q is answered %q, where %q is", request, reply, instance.UnknownRequest)
+		}
+	}
+	pid, _ := readLock(t, dir)
+	if !alive(pid) || !lockHeld(t, filepath.Join(dir, instance.LockName)) {
+		t.Fatalf("`quit` ended the browser launcher's server or let go of its lock")
+	}
+	if got := input(); got != "" {
+		t.Fatalf("`quit` handed the server a folder: %q", got)
+	}
+	if reply, _ := knock(t, dir, []byte("open\n"), false); reply != "ok" {
+		t.Fatalf("the launcher no longer answers `open` after a `quit`: %q", reply)
+	}
+}
+
+// TestTheReopenSocketIsThereBeforeTheServer: the launcher makes the socket of reopening before
+// it makes the command of the server, which comes before the server starts: a shortcut that
+// comes while the server starts finds the launcher that supervises it.
+func TestTheReopenSocketIsThereBeforeTheServer(t *testing.T) {
+	root, proj := launchPlace(t)
+	t.Setenv("FAKE_ADDRESS", "http://127.0.0.1:41111/#Ab12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St01")
+	t.Setenv("FAKE_STARTED", filepath.Join(root, "started"))
+	withFakeServer(t, root)
+	dir := instanceFolder(t, filepath.Join(root, "run", "sepia"), proj)
+	var there atomic.Bool
+	fake := startGuiCommand
+	startGuiCommand = func(self string) *exec.Cmd {
+		info, err := os.Lstat(filepath.Join(dir, instance.ReopenName))
+		there.Store(err == nil && info.Mode()&os.ModeSocket != 0)
+		return fake(self)
+	}
+	done := make(chan int, 1)
+	go func() { done <- launch() }()
+	openedAddresses(t, 1)
+	pid, _ := readLock(t, dir)
+	syscall.Kill(pid, syscall.SIGTERM)
+	<-done
+	if !there.Load() {
+		t.Fatalf("the socket of reopening was not there when the server's command was made")
+	}
+}
+
+// fakeDesktop listens on the socket of an instance folder as a desktop does between two servers:
+// it answers `quit` "ok" and counts it; nothing else is asked of it here.
+func fakeDesktop(t *testing.T, dir string) *atomic.Int32 {
+	t.Helper()
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { read.Close(); write.Close() })
+	listener := instance.ListenForReopens(dir)
+	if listener == nil {
+		t.Fatal("the socket of the fake desktop is not made")
+	}
+	t.Cleanup(func() { listener.Close() })
+	quits := &atomic.Int32{}
+	go instance.ServeReopens(listener, &instance.Supervisor{Lines: &instance.LauncherLines{Pipe: write}, Quit: func(answer func(string)) {
+		quits.Add(1)
+		answer("ok")
+	}})
+	return quits
+}
+
+// heldInstance makes an instance folder whose lock says `body`, held by the test.
+func heldInstance(t *testing.T, root, name, body string) string {
+	t.Helper()
+	dir := filepath.Join(root, "run", "sepia", instance.GuiFolderPrefix+strings.Repeat(name, 32))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, instance.LockName), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	holdLock(t, filepath.Join(dir, instance.LockName))
+	return dir
+}
+
+// TestQuitAsksTheSupervisorWhereNoServerLives: a held lock that names no pid, a pid that ended,
+// or a pid that is no interface is a supervisor between two servers: quit sends `quit` on the
+// folder's socket, and its "ok" is the instance ended.
+func TestQuitAsksTheSupervisorWhereNoServerLives(t *testing.T) {
+	stranger := exec.Command("/usr/bin/tail", "-f", "/dev/null")
+	if err := stranger.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stranger.Process.Kill(); stranger.Wait() })
+	ended := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, held := range []struct{ name, body string }{
+		{"starting, no pid written yet", ""},
+		{"a lock that says no pid", "rien\n/ailleurs\n"},
+		{"a server that ended", fmt.Sprintf("%d\n/fini\n", ended.Process.Pid)},
+		{"a pid that is no interface", fmt.Sprintf("%d\n/autre\n", stranger.Process.Pid)},
+	} {
+		t.Run(held.name, func(t *testing.T) {
+			root, _ := launchPlace(t)
+			dir := heldInstance(t, root, "ab", held.body)
+			quits := fakeDesktop(t, dir)
+			code := 0
+			said, reasons := captureOutput(t, func() { code = quit() })
+			if code != 0 || quits.Load() != 1 || !strings.Contains(said, "son superviseur a quitté") {
+				t.Fatalf("quit answered %d with %q %q, and sent %d quit, where a desktop holds the lock between two servers", code, said, reasons, quits.Load())
+			}
+			if !alive(stranger.Process.Pid) {
+				t.Fatalf("the process the lock names was ended")
+			}
+		})
+	}
+}
+
+// TestQuitSendsNoQuitWhereAServerLives: a held lock that names a live server of this user's has
+// it ended by SIGTERM, its supervisor ending with it: no `quit` is sent, even where one would be
+// answered.
+func TestQuitSendsNoQuitWhereAServerLives(t *testing.T) {
+	root, _ := launchPlace(t)
+	server := filepath.Join(root, "pkg", "gui", "server.ts")
+	if err := os.MkdirAll(filepath.Dir(server), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(server, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	process := exec.Command("/bin/bash", "-c", "exec -a node /usr/bin/tail \""+server+"\" -f")
+	if err := process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reaped := make(chan struct{})
+	go func() { process.Wait(); close(reaped) }()
+	t.Cleanup(func() { process.Process.Kill(); <-reaped })
+	waitFor(t, "the server runs as an interface", func() bool {
+		cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", process.Process.Pid))
+		return err == nil && looksLikeSepiaServer(strings.Split(string(cmdline), "\x00"))
+	})
+	dir := heldInstance(t, root, "cd", fmt.Sprintf("%d\n/vivant\n", process.Process.Pid))
+	quits := fakeDesktop(t, dir)
+	code := 0
+	said, reasons := captureOutput(t, func() { code = quit() })
+	if code != 0 || !strings.Contains(said, "sepia quitte") || quits.Load() != 0 {
+		t.Fatalf("quit answered %d with %q %q and sent %d quit, where a live server is named", code, said, reasons, quits.Load())
+	}
+	select {
+	case <-reaped:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the server the lock names was not ended")
+	}
+}
+
+// TestQuitKeepsItsAnswersWhereQuitIsRefused: where no supervisor answers `quit` "ok" — no
+// socket, or the browser launcher's refusal —, quit says what it said before.
+func TestQuitKeepsItsAnswersWhereQuitIsRefused(t *testing.T) {
+	ended := exec.Command("/bin/sh", "-c", "exit 0")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, refusing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("socket=%v", refusing), func(t *testing.T) {
+			root, _ := launchPlace(t)
+			gone := heldInstance(t, root, "ab", fmt.Sprintf("%d\n/fini\n", ended.Process.Pid))
+			nameless := heldInstance(t, root, "cd", "rien\n")
+			if refusing {
+				for _, dir := range []string{gone, nameless} {
+					read, write, err := os.Pipe()
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { read.Close(); write.Close() })
+					listener := instance.ListenForReopens(dir)
+					t.Cleanup(func() { listener.Close() })
+					go instance.ServeReopens(listener, &instance.Supervisor{Lines: &instance.LauncherLines{Pipe: write}, Open: func(answer func(string)) { answer("ok") }})
+				}
+			}
+			code := 0
+			said, reasons := captureOutput(t, func() { code = quit() })
+			if code != 1 || !strings.Contains(said, fmt.Sprintf("déjà terminé : /fini (pid %d)", ended.Process.Pid)) || !strings.Contains(reasons, "ne dit pas de pid") || strings.Contains(said, "son superviseur a quitté") {
+				t.Fatalf("quit answered %d with %q %q, where no supervisor quits", code, said, reasons)
+			}
+		})
 	}
 }

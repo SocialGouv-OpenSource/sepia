@@ -836,8 +836,8 @@ root>/run/gui-…` without `XDG_RUNTIME_DIR`) before it touches the store, keeps
 the server, and is its one writer (`pid\nagent\n` at offset 0); a second start in the same folder of
 locks ends with 1. One started under another `XDG_RUNTIME_DIR` (or data root) for the same agent
 directory takes a lock of its own, verifies and holds the store, and starts the server, which then ends
-with 1 on the server's own hold. The agent directory is read as the server reads it (`agentAsWritten`,
-held against `agentDirectoryOf` run by node in `carrier/gui_test.go`). The lock, the journal and
+with 1 on the server's own hold. The agent directory is read as the server reads it (`agentAsWritten`
+of `carrier/instance`, held against `agentDirectoryOf` run by node in `carrier/instance/agent_test.go`). The lock, the journal and
 `last-project` are refused, and left as they are, when they are not a regular file of the user's alone
 under one name (a hard link, a mode open to others). `self quit` signals only what a held lock names:
 a lock nobody holds is said « déjà terminé ». `self launch` takes the same lock first and hands it to the `self gui --launched` it
@@ -876,3 +876,79 @@ mutation of code that removes (`private-removal.ts`, `holdFolder`, the private f
 `folders.ts`) is run only in a confinement — bwrap, the file system read-only but a copy of the tree,
 an empty home, a private `/tmp`, no network, a process namespace of its own —, on that copy; a battery
 on the merged tree leaves those mutations out.
+
+## The desktop (wave L9-B)
+
+`sepia-desktop` shows this page in a window of its own (Wails v2, the page in the main frame at
+`wails://wails/`, behind a proxy of the desktop's). The plan is `/home/jo/.claude/plans/sepia-l9b.md`;
+this section says what the server, the carrier and the page share with it, and grows with the wave.
+
+**The shared instance code** (`carrier/instance`, imported by the carrier and the desktop, moved out
+of the carrier's `package main`, never copied). It holds the data root and the agent directory
+(`DataRoot`, `OwnAgentDirectory`, `RealAgent`), the folder of the user's interface and its lock
+(`GuiFolder`, `TakeLock`, `OpenPrivate`, `GuiLockVariable` and `GuiLockDescriptor`: the lock is handed to
+`self gui` as descriptor 3 with `SEPIA_GUI_LOCK_FD=3`), the reading of the server's output
+(`ServerOutput`: the journal with every code cut by `Redacted`, the latest one-time address in memory
+alone, `CurrentAddress.Clear` once its server ended), the socket of reopening (`ListenForReopens`,
+`ServeReopens`, `AnswerReopen`, `AskedFolder`, `LauncherLines`) and `OpenAddress`. The desktop is a
+supervisor as `self launch` is: it takes the lock, hands it to the server it starts, answers the
+socket, and keeps the lock while it starts a server and once one ended.
+
+**The socket of reopening** (`<instance folder>/reopen`, 0600, bound before the server starts). It
+answers the user's own processes alone (`SO_PEERCRED`), reads 4110 bytes at most within 1 s, and
+answers a fixed text, never the folder nor the address. A request is one of:
+
+| Request | The browser launcher (`self launch`) | The desktop |
+|---|---|---|
+| `open\n`, `open\t<abs>\n` | the folder to the server's input, then the latest address opened in the browser, `ok` | the same (`instance.OpenLatest`): a browser page on the desktop's server |
+| `window\n`, `window\t<abs>\n` | « pas de fenêtre » (`instance.NoWindow`), before the folder is looked at | the folder to the server's input, the window raised, `ok` |
+| `quit\n` | « demande inconnue »: its lock is never held without a live server | in any state: stops its server if it has one, lets go of the lock, answers `ok`, then ends with 0 |
+
+A supervisor is an `instance.Supervisor` (`Lines`, and a handler per word: `Open`, `Window`,
+`Quit`); a word without its handler is refused before its folder is looked at. A folder is checked by
+`AskedFolder` (absolute, made real, UTF-8, no control character, 4096 bytes at most) and handed to the
+server as a line `dossier\t<real path>\n`, a proposal the page's click alone adds. `sepia self quit`
+sends `quit` where a lock is held and names no live server of the user's — no pid yet, a pid that ended,
+one that is no interface or another user's: the desktop between two servers —; a live server is still
+ended by SIGTERM, and the desktop sees its 143 and ends.
+
+**`sepia self gui --desktop`.** The internal word the desktop starts the server with: as
+`--launched`, a free port and the launcher's lines read on the standard input; and no starting folder
+(`launchOptions` answers `start: false`, `startGui({ start: false })`, `Folders.open` without `start`),
+so the draft takes the folder used last, else « Sans dossier ». The working directory then decides the
+agent directory alone, when `PI_CODING_AGENT_DIR` is relative. The carrier takes the word alone after
+`gui` (`guiDesktop`), and refuses it beside `--port`, beside `--launched` or twice; so does
+`launchOptions` beside `--launched` or twice. A second `self gui` while the desktop holds the lock is
+refused with 1, and says the interface may be in the browser, a terminal or the desktop application.
+
+**`atWork`.** The snapshot of `/api/attention` carries `atWork`, a non-negative integer the server
+counts from its own state (`atWorkOf` of `server.ts`): the threads being opened (`pending`), and each
+live thread that runs, compacts, has agents that may be at work in the background, has a question
+waiting, or has a prompt pi has not answered (`ThreadChild.promptUnanswered`). The desktop reads it
+before its window closes and asks when it is above 0, or when it cannot be read; the page ignores it.
+It is in the contract (`ATTENTION_RECORD` of `test/fixtures/gui-l9a-api.ts`).
+
+**The bindings** the page calls in the window, on `window.go.main.Desktop`. Each is reached from
+`gui/page/desktop.js` alone, its arguments checked by the page first and by the desktop in Go:
+
+| Binding | What it does | Bounds |
+|---|---|---|
+| `Code()` | a fresh one-time code of the desktop's proxy, traded at `/api/key` for the page's token; `""` while no server is ready | one outstanding at a time |
+| `PickFolder()` | the system's folder dialog; the path is then checked as a typed path (`/api/folders/check`) | one at a time; `""` when cancelled |
+| `Notify(tag, title, body)` | a notification of the desktop's own (`sepia-<id>` tags, a second notice of a thread replacing the first) | tag ≤ 80, title ≤ 120, body ≤ 300 characters; spelled out, markup escaped |
+| `OpenExternal(url)` | a link opened in the browser | http(s), a host, no user name, printable, ≤ 2048 characters |
+| `SetTheme(t)` | the theme kept in the desktop's state file, written into the next document as `data-theme` | `system`, `light` or `dark` |
+| `OpenInBrowser()` | the latest one-time address opened in the browser | returns nothing to the page |
+
+The page is in desktop mode when `location.protocol` is `wails:` and the six bindings are there;
+`wails:` without them is said, never taken for a browser. Quit goes through `window.runtime.Quit()`.
+
+**Tests.** `carrier/instance/reopen_test.go` (the grammar on a supervisor of the test's own: `window`,
+`quit`, a word without its handler, an answer that leaves before its handler goes on, `open` after
+`Clear`); `carrier/launch_test.go` (`window` and `quit` refused by the browser launcher, the socket there
+before the server, `self quit` sending `quit` where no server lives and not where one does, and keeping
+its answers where `quit` is refused); `carrier/gui_test.go` (`--desktop` alone, the server's argv, the
+widened refusal of a second `self gui`); `test/gui-launch.test.ts` (`--desktop`, and a server started
+with it taking no starting folder and reading its lines); `test/gui-folders.test.ts` (`Folders.open`
+without a start); `test/gui-attention.test.ts` (each term of `atWork`); `test/gui-l9a-api.test.ts` (the
+snapshot refused without `atWork`).

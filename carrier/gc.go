@@ -17,6 +17,8 @@ import (
 	"sort"
 	"syscall"
 	"time"
+
+	"sepia/carrier/instance"
 )
 
 // staleIncoming is how long an extraction folder is left unchanged before a start gives up on
@@ -142,7 +144,7 @@ func removeFolder(stores *os.Root, name, full string) (bool, string) {
 		return false, "it cannot be locked: " + wayOut(full, err)
 	}
 	defer syscall.Close(fd)
-	if err := flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := instance.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		if err != syscall.EWOULDBLOCK {
 			return false, "it cannot be locked: " + wayOut(full, err)
 		}

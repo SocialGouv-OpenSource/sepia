@@ -104,10 +104,13 @@ export const MADE: Shape = { object: { id: "string", name: "string", permissionC
 
 /** A thread as the attention stream says it: no path in it (F5 of the plan's security table). */
 export const ENTRY: Shape = { object: { id: "string", name: "string", folder: GROUP_ID, session: maybe("string"), title: "string", lastActivity: maybe("number"), input: "boolean", working: "boolean", done: "boolean", endedAt: maybe("number"), exited: "boolean", exitSeen: "boolean", code: maybe("number"), signal: maybe("string") } };
-/** The records of `/api/attention`, one JSON object a line. `folders` comes on a change of structure alone, `folder_activity` at most once a second a folder (F7). */
+/**
+ * The records of `/api/attention`, one JSON object a line. `folders` comes on a change of structure alone, `folder_activity` at most once a second a folder (F7).
+ * The snapshot's `atWork` (wave L9-B) is how many threads work or wait for an answer, as the server counts them: the desktop reads it before its window closes, and the page ignores it.
+ */
 export const ATTENTION_RECORD: Shape = {
 	oneOf: [
-		{ object: { type: { literal: "snapshot" }, threads: { array: ENTRY }, folders: FOLDERS } },
+		{ object: { type: { literal: "snapshot" }, threads: { array: ENTRY }, folders: FOLDERS, atWork: "number" } },
 		{ object: { type: { literal: "thread" }, thread: ENTRY } },
 		{ object: { type: { literal: "gone" }, id: "string" } },
 		{ object: { type: { literal: "folders" }, folders: FOLDERS } },
@@ -166,7 +169,7 @@ export const threads = [
 
 /** The records of the attention stream, in the order a page may see them. */
 export const attention = [
-	{ type: "snapshot", threads, folders },
+	{ type: "snapshot", threads, folders, atWork: 5 },
 	{ type: "thread", thread: { ...threads[3], done: false } },
 	{ type: "folder_activity", id: "f_AAAAAAAAAAAAAAAAAAAAAA", lastActivity: at },
 	{ type: "folders", folders: { ...folders, proposals: [] } },

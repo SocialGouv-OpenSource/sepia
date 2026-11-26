@@ -14,6 +14,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { COALESCE_MS, ERRORS, FOLDERS_BYTES, Folders, homeQuestion, MAX_FOLDERS, MAX_MIGRATION, MAX_PATH, MAX_PINNED_SESSIONS, MAX_PROPOSALS, MAX_SHARING_LOOK } from "../gui/folders.ts";
 import { ENTRIES_PER_YIELD, MAX_MEASURED, measurePrivate, removePrivate } from "../gui/private-removal.ts";
+import { draftOf } from "../gui/page/listing.js";
 import { GuiError } from "../gui/protocol.ts";
 import { makeSessionFolder } from "../gui/sessions.ts";
 import { CHANGED, CHECKED, check, DELETED, FOLDERS, MEASURED, MIGRATED, NOTHING, PROPOSAL, PROPOSAL_ANSWERED, type Shape } from "./fixtures/gui-l9a-api.ts";
@@ -515,6 +516,28 @@ describe("the folders proposed", () => {
 		const added = await folders.add(w.folder("taken"));
 		assert.equal(await folders.propose(added.path), undefined);
 		assert.equal((await refused(() => folders.propose("/etc"))).status, 422);
+	});
+
+	it("have no starting folder for a server the desktop starts: nothing checked nor said, and the draft takes the folder used last, else « Sans dossier »", async () => {
+		const w = world();
+		const folders = await Folders.open({ agent: w.agent, env: w.env, log: (text) => w.said.push(text) });
+		const view = folders.view();
+		shaped(FOLDERS, view);
+		assert.equal(view.start, null);
+		assert.equal(view.notice, null);
+		assert.deepEqual(w.said, []);
+		assert.deepEqual(draftOf(view, null).choice, { private: true });
+		// The folder the server would have started in is a proposal like any other.
+		assert.equal((await folders.propose(w.start))?.path, w.start);
+		const older = await folders.add(w.folder("older"));
+		const last = await folders.add(w.folder("last"));
+		folders.used(older.id, 1000);
+		folders.used(last.id, 2000);
+		assert.deepEqual(draftOf(folders.view(), null).choice, { folder: last.id });
+		// A start that cannot serve is said where one is given; none is said where none is.
+		const refused = world();
+		await Folders.open({ agent: refused.agent, env: refused.env, start: refused.data, log: (text) => refused.said.push(text) });
+		assert.equal(refused.said.length, 1, refused.said.join(" "));
 	});
 
 	it("never offer the folder the server started in, which is the draft's default already", async () => {

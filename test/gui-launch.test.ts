@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
 import { PassThrough } from "node:stream";
-import { LAUNCHED, LAUNCHER_FOLDER_REFUSED, LAUNCHER_LINE_IGNORED, LAUNCHER_LINES_DROPPED, launchOptions, MAX_LAUNCHER_LINE, MAX_WAITING_LINES, readLauncherLines } from "../gui/launch.ts";
+import { DESKTOP, LAUNCHED, LAUNCHER_FOLDER_REFUSED, LAUNCHER_LINE_IGNORED, LAUNCHER_LINES_DROPPED, launchOptions, MAX_LAUNCHER_LINE, MAX_WAITING_LINES, readLauncherLines } from "../gui/launch.ts";
 import { THREAD_ARGS } from "../gui/child.ts";
 
 function fixture() {
@@ -56,6 +56,20 @@ it("takes the launcher's lone word, once, beside the pairs, and nothing else alo
 	}
 	assert.equal(launchOptions([LAUNCHED], f.root, f.checkout).launched, true);
 	for (const args of [[...f.args, LAUNCHED, LAUNCHED], [...f.args, "--launched=1"], [...f.args, "--port", LAUNCHED], [...f.args, "--other"]]) {
+		assert.throws(() => launchOptions(args, f.pkg, f.checkout), /gui|port/i, JSON.stringify(args));
+	}
+});
+
+it("takes the desktop's lone word, once, beside the pairs, as a start that reads its lines and has no starting folder", () => {
+	const f = fixture();
+	assert.equal("start" in launchOptions(f.args, f.pkg, f.checkout), false);
+	assert.equal("start" in launchOptions([...f.args, LAUNCHED], f.pkg, f.checkout), false);
+	for (const args of [[...f.args, DESKTOP], [DESKTOP, ...f.args], ["--launcher", f.launcher, DESKTOP, "--package-root", f.pkg, "--port", "0"]]) {
+		const configured = launchOptions(args, f.pkg, f.checkout);
+		assert.deepEqual([configured.launched, configured.start, configured.port, configured.packageRoot], [true, false, 0, f.pkg], JSON.stringify(args));
+	}
+	assert.deepEqual(launchOptions([DESKTOP], f.root, f.checkout).start, false);
+	for (const args of [[...f.args, DESKTOP, DESKTOP], [...f.args, DESKTOP, LAUNCHED], [...f.args, LAUNCHED, DESKTOP], [...f.args, "--desktop=1"], [...f.args, "--port", DESKTOP]]) {
 		assert.throws(() => launchOptions(args, f.pkg, f.checkout), /gui|port/i, JSON.stringify(args));
 	}
 });
@@ -259,3 +273,43 @@ for (const lines of [10_000, 200_000, 2_000_000]) {
 		assert.ok(Buffer.byteLength(junk.said) < 4096, `the server said ${Buffer.byteLength(junk.said)} bytes of ${lines} ignored lines`);
 	});
 }
+
+/**
+ * The server started from a checkout with `word`, in a project folder of its own: its page's
+ * folders once its one-time code is traded, and how to hand it a line and end it.
+ */
+async function startedWith(word: string) {
+	const where = realpathSync(mkdtempSync(path.join(os.tmpdir(), "gui-desktop-")));
+	for (const folder of ["home", "agent", "project", "q"]) mkdirSync(path.join(where, folder));
+	const env = { PATH: process.env.PATH, HOME: path.join(where, "home"), PI_CODING_AGENT_DIR: path.join(where, "agent"), TMPDIR: where, LANG: "C.UTF-8" };
+	const server = spawn(process.execPath, [path.resolve("gui/server.ts"), "--port", "0", word], { cwd: path.join(where, "project"), env, stdio: ["pipe", "pipe", "pipe"] });
+	let out = "";
+	let err = "";
+	server.stdout.on("data", (chunk) => { out += chunk; });
+	server.stderr.on("data", (chunk) => { err += chunk; });
+	const exited = new Promise<void>((resolve) => server.on("exit", () => resolve()));
+	for (let i = 0; i < 300 && !/http:\/\/127\.0\.0\.1:\d+\/#\S+/.test(out); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+	const address = /http:\/\/127\.0\.0\.1:\d+\/#\S+/.exec(out)?.[0];
+	assert.ok(address, err);
+	const origin = new URL(address).origin;
+	const traded = await fetch(`${origin}/api/key`, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ code: new URL(address).hash.slice(1) }) });
+	assert.equal(traded.status, 200);
+	const { key } = (await traded.json()) as { key: string };
+	const folders = async () => (await (await fetch(`${origin}/api/folders`, { method: "POST", headers: { Origin: origin, "X-Sepia-Key": key, "Content-Type": "application/json" }, body: "{}" })).json()) as { start: { path: string } | null; proposals: { path: string }[] };
+	const end = async () => { server.kill("SIGTERM"); await exited; };
+	return { where, folders, line: (text: string) => server.stdin.write(text), end };
+}
+
+it("starts the desktop's server with no starting folder, reading the folders the desktop hands it", { timeout: 60_000 }, async () => {
+	const launched = await startedWith(LAUNCHED);
+	try {
+		assert.equal((await launched.folders()).start?.path, path.join(launched.where, "project"));
+	} finally { await launched.end(); }
+	const desktop = await startedWith(DESKTOP);
+	try {
+		assert.equal((await desktop.folders()).start, null);
+		desktop.line(`dossier\t${path.join(desktop.where, "q")}\n`);
+		for (let i = 0; i < 100 && (await desktop.folders()).proposals.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 50));
+		assert.deepEqual((await desktop.folders()).proposals.map((proposal) => proposal.path), [path.join(desktop.where, "q")]);
+	} finally { await desktop.end(); }
+});

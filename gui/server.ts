@@ -280,6 +280,22 @@ function attentionOf(thread: Thread): RecordData {
 	return { id: thread.id, name: thread.name, folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
 }
 
+/**
+ * How many threads work or wait for an answer, from the server's own state of them: each thread
+ * being opened (`pending`, until its handshake ends), and each live one that runs, compacts, has
+ * agents that may be at work in the background, has a question waiting, or has a prompt pi has
+ * not answered yet. A child's exit clears all of these (`fail` of child.ts, `child_exit` of the
+ * thread's state): an ended thread counts for nothing. The desktop asks before its window closes
+ * when it is above 0: closing ends every thread.
+ */
+function atWorkOf(threads: Iterable<Thread>, pending: ReadonlySet<Thread>): number {
+	let count = pending.size;
+	for (const thread of threads) {
+		if (thread.state.runs() || thread.state.compacts() || thread.state.agentsAtWork().length > 0 || thread.child.dialogs.waiting > 0 || thread.child.promptUnanswered) count += 1;
+	}
+	return count;
+}
+
 /** The records after which a thread has something new to look at: its `lastActivity`. */
 const ACTIVE = new Set(["message_end", "agent_start", "agent_settled", "child_exit", "dialogs"]);
 /** The milliseconds between two `folder_activity` records of one folder at least. */
@@ -290,11 +306,12 @@ export const MAX_THREADS = 16;
 /**
  * `announce` is told each new one-time address, once the one before has opened a page: the
  * address a page that lost its key (a reload) is opened at again. `cwd` is the starting folder,
- * the draft's default until its first session makes it a group. `secondServer` starts a server
+ * the draft's default until its first session makes it a group; with `start: false` (the
+ * desktop's server) it decides the agent directory alone, and there is no starting folder. `secondServer` starts a server
  * beside the one an agent directory has, for the tests that prove a session open in one live
  * thread of two servers; nothing else sets it.
  */
-export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; requestMs?: number; announce?: (url: string) => void; secondServer?: true } = {}) {
+export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; requestMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false } = {}) {
 	// The key never leaves the server but in the answer that trades a one-time code for it: the
 	// browser writes the address it opens, fragment included, to its history and its sessions,
 	// and a code written there has opened its page already.
@@ -318,7 +335,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	if (!options.secondServer && hold === undefined) throw new Error(`Une interface sepia tourne déjà pour ce dossier d’agent (${agent}) : une seule par dossier d’agent. Ajoutez-y ce dossier depuis sa page (« Dossier » → tapez ${located.project}), ou quittez-la d’abord.`);
 	let folders: Folders;
 	try {
-		folders = await Folders.open({ agent, env, start: located.project });
+		folders = await Folders.open({ agent, env, ...(options.start === false ? {} : { start: located.project }) });
 	} catch (error) { hold?.release(); throw error; }
 	const handles = new Handles(randomBytes(32));
 	/** The folders of sessions made, by their folder: one SessionFolder each, made at its first use. */
@@ -792,7 +809,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				if (attention.size >= MAX_PAGES) throw new GuiError(429, "Trop de pages ouvertes : fermez-en une.");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				attention.add(response);
-				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folders.view() });
+				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folders.view(), atWork: atWorkOf(threads.values(), pending) });
 				lookAtFolders();
 				const heartbeat = setInterval(() => stream(response, { type: "heartbeat" }), 15_000);
 				response.on("close", () => { clearInterval(heartbeat); attention.delete(response); });
@@ -901,8 +918,8 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
 		process.exitCode = await untilShutdown(async () => {
 			const gui = await startGui({ ...configuration, announce: (url) => console.log(`Cette adresse a servi. Pour une autre page, ou une page rechargée, qui perd sa clé :\n${url}`) });
 			console.log(`Ouvrez cette adresse privée dans votre navigateur ; elle ne sert qu’une fois :\n${gui.url}`);
-			// Started by the launcher, the server reads the folders of later shortcuts on its input:
-			// each a proposal the page shows, added at the user's click alone.
+			// Started by the launcher or the desktop, the server reads the folders of later starts on
+			// its input: each a proposal the page shows, added at the user's click alone.
 			if (launched) stopReading = readLauncherLines(process.stdin, (path) => gui.propose(path), (text) => console.error(text));
 			return gui;
 		});

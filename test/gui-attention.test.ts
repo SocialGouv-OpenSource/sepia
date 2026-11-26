@@ -29,16 +29,20 @@ const PAD = "x".repeat(300);
  * A child that proves this package and answers every command; the word of a prompt makes it
  * ask a question (`ask`), start a run (`run`), start and settle one (`settle`), end with 3
  * (`exit`), write a run of 500 updates (`stream`), or start and settle FLOOD runs and then ask
- * a question (`flood`).
+ * a question (`flood`); start a compaction and no run (`compact`), settle a run that left an
+ * agent at work in the background (`agents`), or leave the prompt unanswered (`hold`).
  */
 const child = () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
 createInterface({ input: process.stdin }).on('line', (line) => {
 	const request = JSON.parse(line);
 	if (request.type === 'get_commands') { send({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${JSON.stringify(permissions)} } }] } }); return; }
+	if (request.type === 'prompt' && request.message === 'hold') return;
 	send({ type: 'response', id: request.id, success: true, data: {} });
 	if (request.type !== 'prompt') return;
 	const word = request.message;
+	if (word === 'compact') send({ type: 'compaction_start', reason: 'manual' });
+	if (word === 'agents') { send({ type: 'agent_start' }); send({ type: 'tool_execution_end', toolCallId: 'c1', toolName: 'agent', isError: false, result: { content: [], details: { runs: [{ name: 'scout', agent: 'explore', status: 'running', background: true }] } } }); send({ type: 'agent_settled' }); }
 	if (word === 'ask') send({ type: 'extension_ui_request', id: 'question-' + request.id, method: 'confirm', title: 'Autoriser ?', message: 'm' });
 	if (word === 'run') send({ type: 'agent_start' });
 	if (word === 'settle') { send({ type: 'agent_start' }); send({ type: 'agent_settled' }); }
@@ -473,5 +477,106 @@ describe("the attention stream across folders", () => {
 			assert.equal((snapshot.folders as { folders: unknown[] }).folders.length, MAX_FOLDERS);
 			assert.ok(line.length < 16_000_000 / 8, `${line.length} bytes`);
 		} finally { await g.close(); }
+	});
+});
+
+/** A child that proves this package once `release` stands, and answers every other command. */
+const slowTrust = (release: string) => () => ({ program: process.execPath, args: ["--input-type=module", "-e", `import { createInterface } from 'node:readline';
+import { existsSync } from 'node:fs';
+const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
+createInterface({ input: process.stdin }).on('line', (line) => {
+	const request = JSON.parse(line);
+	if (request.type !== 'get_commands') { send({ type: 'response', id: request.id, success: true, data: {} }); return; }
+	const answer = () => existsSync(${JSON.stringify(release)}) ? send({ type: 'response', id: request.id, success: true, data: { commands: [{ name: 'permissions', sourceInfo: { path: ${JSON.stringify(permissions)} } }] } }) : setTimeout(answer, 20);
+	answer();
+});`] });
+
+/** What a page's snapshot says is at work now: the first record of a new attention stream, which is then let go. */
+async function atWork(g: Gui): Promise<unknown> {
+	const page = await attention(g);
+	const snapshot = await page.until((record) => record.type === "snapshot", 0, true);
+	await page.cancel();
+	return snapshot.atWork;
+}
+
+/** Waits until the snapshot says `count` are at work, and fails with what it said last. */
+async function atWorkBecomes(g: Gui, count: number): Promise<void> {
+	let said: unknown;
+	for (const deadline = Date.now() + 20_000; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 50))) {
+		said = await atWork(g);
+		if (said === count) return;
+	}
+	assert.fail(`atWork stayed ${JSON.stringify(said)}, where ${count} was awaited`);
+}
+
+describe("what the snapshot of the attention stream counts at work (atWork)", () => {
+	it("is 0 for idle threads, a run settled and a thread ended, and a non-negative integer", async () => {
+		const g = await gui();
+		try {
+			assert.equal(await atWork(g), 0);
+			const idle = await g.made();
+			const settled = await g.made();
+			const ended = await g.made();
+			await g.prompt(settled, "settle");
+			await g.prompt(ended, "ask");
+			await atWorkBecomes(g, 1);
+			await g.prompt(ended, "exit");
+			await atWorkBecomes(g, 0);
+			const said = await atWork(g);
+			assert.ok(Number.isInteger(said) && (said as number) >= 0, String(said));
+			void idle;
+		} finally { await g.close(); }
+	});
+
+	it("counts a thread whose run goes, whose question waits, or whose prompt pi has not answered", async () => {
+		const g = await gui();
+		try {
+			const running = await g.made();
+			const asking = await g.made();
+			const holding = await g.made();
+			await g.prompt(running, "run");
+			await atWorkBecomes(g, 1);
+			await g.prompt(asking, "ask");
+			await atWorkBecomes(g, 2);
+			// A prompt pi does not answer: the page's request waits, and the thread is at work meanwhile.
+			const held = new AbortController();
+			const waiting = g.post("command", { thread: holding, command: { type: "prompt", message: "hold" } }, held.signal).catch(() => undefined);
+			await atWorkBecomes(g, 3);
+			held.abort();
+			await waiting;
+		} finally { await g.close(); }
+	});
+
+	it("counts a compaction without a run, and a run settled with an agent left at work in the background", async () => {
+		const g = await gui();
+		try {
+			const compacting = await g.made();
+			const agents = await g.made();
+			await g.prompt(compacting, "compact");
+			await atWorkBecomes(g, 1);
+			await g.prompt(agents, "agents");
+			await atWorkBecomes(g, 2);
+		} finally { await g.close(); }
+	});
+
+	it("counts a thread being opened until its child proves itself, and the server's close stops it", async () => {
+		const where = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-attention-"));
+		// Each child proves itself once its own file stands: the first is let go, the second never.
+		const release = (n: number) => path.join(where, `release-${n}`);
+		let launched = 0;
+		const g = withApi(where, await startGui({ cwd: where, env: { PATH: process.env.PATH, ...homeBeside(where), TMPDIR: where, LANG: "C.UTF-8" }, packageRoot: REPO_ROOT, launch: () => slowTrust(release(++launched))() }));
+		let closed = false;
+		try {
+			const opening = g.post("new", { path: where });
+			await atWorkBecomes(g, 1);
+			writeFileSync(release(1), "");
+			assert.equal((await opening).status, 201);
+			await atWorkBecomes(g, 0);
+			const again = g.post("new", { path: where }).then((answer) => answer.status, () => "cut");
+			await atWorkBecomes(g, 1);
+			await g.close();
+			closed = true;
+			assert.notEqual(await again, 201);
+		} finally { if (!closed) await g.close(); }
 	});
 });

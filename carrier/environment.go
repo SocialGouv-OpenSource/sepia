@@ -61,11 +61,12 @@ package main
 // holds them, and the first of the PATH otherwise.
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"sepia/carrier/instance"
 )
 
 // decidedByTheCarrier are the names the carrier writes itself: a pair the caller set is
@@ -126,7 +127,7 @@ const pathWhenUnset = "/bin:/usr/bin"
 // caller named one.
 func environment(data, store string, from []string) []string {
 	env := make([]string, 0, len(from)+5)
-	seen := firstPairs(from)
+	seen := instance.FirstPairs(from)
 	for _, pair := range from {
 		name, value, _ := strings.Cut(pair, "=")
 		if dropped(name, value) {
@@ -141,7 +142,7 @@ func environment(data, store string, from []string) []string {
 	} else if value, set := seen["PI_OFFLINE"]; set {
 		env = append(env, "PI_OFFLINE="+value)
 	}
-	agent, _ := agentDirectory(data, seen)
+	agent, _ := instance.AgentDirectory(data, seen)
 	return append(env, "PI_CODING_AGENT_DIR="+agent)
 }
 
@@ -163,58 +164,9 @@ func searchPath(store string, seen map[string]string) string {
 	return strings.Join(entries, string(os.PathListSeparator))
 }
 
-// agentDirectory is the agent directory pi is handed, and whether it is the binary's own: the
-// caller's, when it named one, is the caller's to set up.
-func agentDirectory(data string, seen map[string]string) (string, bool) {
-	if named := seen["PI_CODING_AGENT_DIR"]; named != "" {
-		return named, false
-	}
-	return defaultAgentDir(data), true
-}
-
-// ownAgentDirectory is agentDirectory for an environment as the process has it.
-func ownAgentDirectory(data string, from []string) (string, bool) {
-	return agentDirectory(data, firstPairs(from))
-}
-
-// firstPairs is the value of each name of an environment: the first of its pairs, which is the
-// one node and pi read.
-func firstPairs(from []string) map[string]string {
-	seen := make(map[string]string, len(from))
-	for _, pair := range from {
-		name, value, _ := strings.Cut(pair, "=")
-		if _, twice := seen[name]; !twice {
-			seen[name] = value
-		}
-	}
-	return seen
-}
-
-// dataRoot is where the binary keeps its stores and its agent directory:
-// `${XDG_DATA_HOME:-$HOME/.local/share}/sepia`. A data root is an absolute path: a store is
-// a place a session runs code from, and a relative one would be a place of the caller's
-// choosing.
-func dataRoot() (string, error) {
-	if named := os.Getenv("XDG_DATA_HOME"); named != "" {
-		if !filepath.IsAbs(named) {
-			return "", errors.New("XDG_DATA_HOME is " + named + ", which is not an absolute path")
-		}
-		return filepath.Join(named, "sepia"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", errors.New("there is no home directory to keep a store in: " + err.Error())
-	}
-	if !filepath.IsAbs(home) {
-		return "", errors.New("the home directory is " + home + ", which is not an absolute path")
-	}
-	return filepath.Join(home, ".local", "share", "sepia"), nil
-}
-
-func storesDir(data string) string       { return filepath.Join(data, "store") }
-func storeDir(data, id string) string    { return filepath.Join(data, "store", id) }
-func defaultAgentDir(data string) string { return filepath.Join(data, "agent") }
-func storeNode(store string) string      { return filepath.Join(store, "node") }
-func storePackage(store string) string   { return filepath.Join(store, "pkg") }
-func storeBin(store string) string       { return filepath.Join(store, "bin") }
-func storeLauncher(store string) string  { return filepath.Join(store, "pkg", "bin", "pi-store") }
+func storesDir(data string) string      { return filepath.Join(data, "store") }
+func storeDir(data, id string) string   { return filepath.Join(data, "store", id) }
+func storeNode(store string) string     { return filepath.Join(store, "node") }
+func storePackage(store string) string  { return filepath.Join(store, "pkg") }
+func storeBin(store string) string      { return filepath.Join(store, "bin") }
+func storeLauncher(store string) string { return filepath.Join(store, "pkg", "bin", "pi-store") }

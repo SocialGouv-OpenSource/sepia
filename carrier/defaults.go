@@ -16,6 +16,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"sepia/carrier/instance"
 )
 
 // comfortFiles are the files written, by their name in the agent directory and in the
@@ -25,7 +27,7 @@ var comfortFiles = []string{"settings.json", "keybindings.json"}
 // startDefaults writes the comfort files a start owes the agent directory it hands pi, when it
 // is the binary's own, and answers what could not be done.
 func startDefaults(data string, from []string, store string) []string {
-	agent, own := ownAgentDirectory(data, from)
+	agent, own := instance.OwnAgentDirectory(data, from)
 	if !own {
 		return nil
 	}

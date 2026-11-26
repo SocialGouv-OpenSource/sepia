@@ -35,6 +35,11 @@ describe("the contract of the GUI across folders", () => {
 		assert.deepEqual(check(ENTRY, { ...entry, lastActivity: Number.NaN }), ["$.lastActivity: NaN matches none of its shapes"]);
 		assert.deepEqual(check(FOLDERS, { ...folders, private: { ...folders.private, label: "Privé" } }), ['$.private.label: "Privé" where "Sans dossier" is expected']);
 		assert.deepEqual(check(ATTENTION_RECORD, { type: "folders" }), ['$: {"type":"folders"} matches none of its shapes']);
+		// The snapshot carries how many threads work or wait (wave L9-B): one without it, or with it as no number, is no snapshot.
+		const { atWork: _atWork, ...unweighed } = attention[0];
+		assert.deepEqual(check(ATTENTION_RECORD, unweighed), [`$: ${JSON.stringify(unweighed)} matches none of its shapes`]);
+		assert.deepEqual(check(ATTENTION_RECORD, { ...attention[0], atWork: "2" }).length, 1);
+		assert.deepEqual(check(ATTENTION_RECORD, { ...attention[0], atWork: 2 }), []);
 		assert.deepEqual(check(SESSIONS, { ...sessions, groups: {} }), ["$.groups: not an array"]);
 		assert.deepEqual(check(MADE, null), ["$: not an object"]);
 	});

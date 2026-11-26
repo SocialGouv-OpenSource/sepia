@@ -280,12 +280,15 @@ export class Folders {
 	/**
 	 * The folders of an agent directory (absolute), for a server started in `start` with the
 	 * environment `env` (its HOME, its XDG_DATA_HOME): the file read, the old folders scanned
-	 * once, the starting folder checked. Nothing is written but a file set aside.
+	 * once, the starting folder checked. Nothing is written but a file set aside. Without `start`
+	 * (a server the desktop starts) there is no starting folder: nothing is checked nor said of
+	 * one, and the draft takes the folder used last, else « Sans dossier ».
 	 */
-	static async open({ agent, env, start, now = Date.now, log = (text: string) => console.error(text) }: { agent: string; env: NodeJS.ProcessEnv; start: string; now?: () => number; log?: (text: string) => void }): Promise<Folders> {
+	static async open({ agent, env, start, now = Date.now, log = (text: string) => console.error(text) }: { agent: string; env: NodeJS.ProcessEnv; start?: string; now?: () => number; log?: (text: string) => void }): Promise<Folders> {
 		const folders = new Folders(agent, env, now, log);
 		folders.read();
 		if (!folders.state.migrated) await folders.scan();
+		if (start === undefined) return folders;
 		try {
 			const checked = await folders.check(start);
 			if (checked.known === null) folders.start = { path: checked.path, label: checked.label };
