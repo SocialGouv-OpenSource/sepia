@@ -1,5 +1,6 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
-// of records and what the page does with each record.
+// of records and what the page does with each record. In the desktop application's window, a
+// notification clicked selects its thread.
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
@@ -8,7 +9,8 @@ import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
 import { changeCame, dialogs, forgetQuestion } from "/dialogs.js";
-import { $, make, onScreen, set } from "/dom.js";
+import { onNotificationClicked, onScreen } from "/desktop.js";
+import { $, make, set } from "/dom.js";
 import { draftIs } from "/folders.js";
 import { attentionIs, currentIs, labelOf, whereIs } from "/panel.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
@@ -46,7 +48,7 @@ async function records(response, signal, each) {
 	}
 }
 
-/** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen. */
+/** A notification for what a thread now asks of the user, unless the page shows it: it is selected and its tab is on screen, its window focused in the application. */
 function noticed(before, thread) {
 	const notice = noticeOf(before, thread);
 	if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));
@@ -69,6 +71,9 @@ function attended(record) {
 		noticed(before, record.thread);
 	} else if (record.type === "gone") threads.delete(record.id);
 }
+
+// A notification the user clicked in the application brings its thread forward, while the server still lists it.
+onNotificationClicked((id) => { const thread = threads.get(id); if (thread !== undefined) select(id, thread.name).catch(error); });
 
 /**
  * Follows the attention of every thread on one stream for as long as the page is open,

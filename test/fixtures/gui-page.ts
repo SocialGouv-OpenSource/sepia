@@ -33,6 +33,14 @@
  * `createImageBitmap` decodes it to those dimensions, or refuses one marked `unreadable`. A
  * canvas encodes what it holds as a blob of its type that starts with that type's bytes, of the
  * size `encode` gives for its dimensions, its type and its quality.
+ *
+ * Where the page is drawn is a double too (`Where`): the scheme of its address (`http:` unless
+ * told, `wails:` in the desktop application's window), what its `window` holds besides (`go`, the
+ * application's bindings, and `runtime`, Wails' runtime, which `desktopWindow()` makes: each call
+ * recorded, each answer the test's), and whether its window has the focus. The window's listeners
+ * are lists, each event heard by every one; a click (`click`) is given an element of the page and
+ * tells whether the page prevented what it would do. An element knows the element it was put in,
+ * and finds the link it stands in (`closest("a[href]")`), as a click on it does.
  */
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -74,12 +82,53 @@ registerHooks({
 		if (page === null || !address.href.startsWith(FOLDER.href)) return loaded;
 		const source = typeof loaded.source === "string" ? loaded.source : Buffer.from(loaded.source as Uint8Array).toString("utf8");
 		// On the module's first line, before its own text: the lines keep their numbers.
-		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap, Notification } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
+		const globals = `const { document, location, history, fetch, addEventListener, navigator, createImageBitmap, Notification, window } = globalThis[Symbol.for("sepia.gui.page")].get(${JSON.stringify(page)}); `;
 		return { ...loaded, source: globals + source, shortCircuit: true };
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
+
+/**
+ * Where the page is drawn: the scheme of its address (`http:` unless told), what its window holds
+ * besides (`go` and `runtime`, as the desktop application's window gives them), whether that
+ * window has the focus (it has unless told), and the theme the document's root is served with
+ * (`data-theme` on `<html>`, as the application writes it; none unless told).
+ */
+export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string };
+/** A call the page made of a binding of the application or of Wails' runtime: its name and its arguments. */
+export type BindingCall = { name: string; args: unknown[] };
+/** The bindings of the desktop application, by name. */
+export const BINDING_NAMES = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser"] as const;
+/** What a binding answers a call: its value, or a promise of it, or it throws. */
+export type BindingAnswers = Partial<Record<(typeof BINDING_NAMES)[number], (...args: unknown[]) => unknown>>;
+
+/**
+ * The window of the desktop application as a page meets it: `go.main.Desktop` with each binding
+ * (but the ones `without` names), each call recorded and answered as `answers` says (a code
+ * `window-code`, a cancelled dialog, nothing else by default), and Wails' runtime, whose
+ * `EventsOn` keeps each handler for `emit` and whose `Quit` is recorded.
+ */
+export function desktopWindow(answers: BindingAnswers = {}, without: readonly string[] = []) {
+	const calls: BindingCall[] = [];
+	const handlers = new Map<string, ((...data: unknown[]) => void)[]>();
+	const defaults: BindingAnswers = { Code: () => "window-code", PickFolder: () => "" };
+	const Desktop: Record<string, unknown> = {};
+	for (const name of BINDING_NAMES) {
+		if (without.includes(name)) continue;
+		Desktop[name] = async (...args: unknown[]) => { calls.push({ name, args }); return (answers[name] ?? defaults[name])?.(...args) ?? null; };
+	}
+	const runtime: Record<string, unknown> = {
+		EventsOn(event: string, handler: (...data: unknown[]) => void) { calls.push({ name: "EventsOn", args: [event] }); handlers.set(event, [...(handlers.get(event) ?? []), handler]); return () => {}; },
+		Quit() { calls.push({ name: "Quit", args: [] }); },
+	};
+	for (const name of without) delete runtime[name];
+	return {
+		go: { main: { Desktop } }, runtime, calls,
+		/** An event the application emits, with its data, as Wails hands it to each handler. */
+		emit(event: string, ...data: unknown[]) { for (const handler of handlers.get(event) ?? []) handler(...data); },
+	};
+}
 
 /**
  * The browser's notifications as a page meets them: the permission it gives the page, and what
@@ -126,6 +175,8 @@ export const ENCODE: Encode = (width, height, type, quality) => (type === "image
 export class ElementDouble {
 	readonly localName: string;
 	children: ElementDouble[] = [];
+	/** The element this one was put in, if any. */
+	parentElement: ElementDouble | null = null;
 	private text = "";
 	private written = "";
 	/** The caret, or the selection, of a field: a value set puts the caret at its end, as a browser does. */
@@ -155,9 +206,16 @@ export class ElementDouble {
 	set outerHTML(_value: string) { throw new Error("HTML sink: outerHTML"); }
 	insertAdjacentHTML(): never { throw new Error("HTML sink: insertAdjacentHTML"); }
 	setHTMLUnsafe(): never { throw new Error("HTML sink: setHTMLUnsafe"); }
-	append(...children: ElementDouble[]): void { this.children.push(...children); }
-	prepend(...children: ElementDouble[]): void { this.children.unshift(...children); }
-	replaceChildren(...children: ElementDouble[]): void { this.text = ""; this.children = children; }
+	append(...children: ElementDouble[]): void { this.adopt(children); this.children.push(...children); }
+	prepend(...children: ElementDouble[]): void { this.adopt(children); this.children.unshift(...children); }
+	replaceChildren(...children: ElementDouble[]): void { this.adopt(children); this.text = ""; this.children = children; }
+	private adopt(children: ElementDouble[]): void { for (const child of children) if (child instanceof ElementDouble) child.parentElement = this; }
+	/** The link this element stands in, itself included: the one selector the page asks for. */
+	closest(selector: string): ElementDouble | null {
+		if (selector !== "a[href]") throw new Error(`The double finds no element by ${selector}`);
+		for (let node: ElementDouble | null = this; node !== null; node = node.parentElement) if (node.localName === "a" && node.hasAttribute("href")) return node;
+		return null;
+	}
 	setAttribute(name: string, value: unknown): void { this.records.sets.push({ tag: this.localName, name, value: String(value) }); this.attributes.set(name, String(value)); }
 	removeAttribute(name: string): void { this.records.sets.push({ tag: this.localName, name, value: false }); this.attributes.delete(name); }
 	toggleAttribute(name: string, force?: boolean): boolean {
@@ -241,6 +299,9 @@ class DocumentDouble {
 	}
 	/** Whether the tab of the page is on screen: a test hides it. */
 	visibilityState: "visible" | "hidden" = "visible";
+	/** Whether the page's window has the focus: a test takes it away. */
+	focused = true;
+	hasFocus(): boolean { return this.focused; }
 	createElement(tag: string): ElementDouble { this.records.made.push(tag); return new ElementDouble(this.records, tag); }
 	/** An element of an icon, made in the namespace of SVG, as the page makes the elements of its icons. */
 	createElementNS(namespace: string, tag: string): ElementDouble {
@@ -286,14 +347,22 @@ export const attentionOf = (threads: unknown[] = []): string => `${JSON.stringif
  * thread does, and a `Feed` is a stream the test writes to. `encode` gives the bytes a canvas
  * encodes to; `notifications` are the browser's, and `jar` the cookies it keeps for the page's host.
  */
-export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }, jar: Jar = cookieJar()) {
+export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, notifications: Notifications = { permission: "default" }, jar: Jar = cookieJar(), where: Where = {}) {
 	const instance = String(++pages);
 	const records: Records = { made: [], sets: [], focused: [], focusedElements: [], encode, encoded: [] };
 	const byId = elementsOfTheHtml(records);
 	const seen: Seen[] = [];
-	const listeners = new Map<string, (event?: unknown) => void>();
-	const location = { hash, pathname: "/" };
+	const listeners = new Map<string, ((event?: unknown) => void)[]>();
+	const heard = (name: string, event?: unknown) => { for (const listener of listeners.get(name) ?? []) listener(event); };
+	const location = { hash, pathname: "/", protocol: where.protocol ?? "http:" };
 	const document = new DocumentDouble(records, byId, jar);
+	document.focused = where.focused ?? true;
+	if (where.theme !== undefined) document.documentElement.attributes.set("data-theme", where.theme);
+	/** Each use the page made of the browser's notifications: what it read of them, asked, or made. */
+	const touched: string[] = [];
+	const window: Record<string, unknown> = {};
+	if (where.go !== undefined) window.go = where.go;
+	if (where.runtime !== undefined) window.runtime = where.runtime;
 	const browser = notifications === "absent" ? undefined : { ...notifications };
 	environments.set(instance, {
 		document,
@@ -307,20 +376,22 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 			const stream = body instanceof Feed ? body.stream : typeof body === "string" ? new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new TextEncoder().encode(body)); } }) : undefined;
 			return { ok: status === 200, status, json: async () => body, body: stream };
 		},
-		addEventListener(name, listener) { listeners.set(name, listener); },
+		addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) ?? []), listener]); },
 		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } } },
 		async createImageBitmap(file) {
 			if (file.unreadable) throw new Error("The source image could not be decoded.");
 			return { width: file.width, height: file.height, close() {} };
 		},
+		window,
 		Notification: browser === undefined ? undefined : class {
-			static get permission() { return browser.permission; }
+			static get permission() { touched.push("permission"); return browser.permission; }
 			static async requestPermission() {
+				touched.push("requestPermission");
 				seen.push({ asked: "notifications" });
 				browser.permission = browser.answer ?? "granted";
 				return browser.permission;
 			}
-			constructor(title: string, options: unknown) { seen.push({ notified: { title, options: JSON.parse(JSON.stringify(options)) } }); }
+			constructor(title: string, options: unknown) { touched.push("new"); seen.push({ notified: { title, options: JSON.parse(JSON.stringify(options)) } }); }
 		},
 	});
 	await import(moduleOf("app.js", instance));
@@ -330,14 +401,26 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 	const panel = await import(moduleOf("panel.js", instance)) as { threadIds(): string[]; rowOfThread(id: string): ElementDouble | undefined };
 	return {
 		seen, ...records, dom, jar, drawnHeld: () => review.drawnHeld(),
+		/** Each use the page made of the browser's notifications, in order. */
+		touched,
 		/** The page's root, the `<html>` element. */
 		root: document.documentElement,
 		/** What node resolved for the modules of this page, as they were linked. */
 		resolutions: resolutions.filter((resolution) => resolution.page === instance),
 		/** The address of the tab gets another fragment, as when an address is opened in it. */
-		open(fragment: string) { location.hash = fragment; listeners.get("hashchange")?.(); },
-		/** An event of the window, as the page listens to it. */
-		window(name: string, event: unknown) { listeners.get(name)?.(event); },
+		open(fragment: string) { location.hash = fragment; heard("hashchange"); },
+		/** An event of the window, as each listener of the page hears it. */
+		window(name: string, event: unknown) { heard(name, event); },
+		/** The events of the window the page listens to, by name, with how many listeners each. */
+		listened: () => new Map([...listeners].map(([name, list]) => [name, list.length])),
+		/** A click of a button of the mouse (the main one unless told) on an element, as the window's listeners hear it first: whether the page prevented what it would do. */
+		click(target: unknown, type: "click" | "auxclick" = "click", button = 0): boolean {
+			let prevented = false;
+			heard(type, { type, button, target, preventDefault() { prevented = true; } });
+			return prevented;
+		},
+		/** The page's window gets the focus, or loses it. */
+		focus(focused: boolean) { document.focused = focused; },
 		/** The tab of the page is put on screen, or hidden, and the document says so to its listeners. */
 		shown(visible: boolean) { document.visibilityState = visible ? "visible" : "hidden"; for (const listener of document.listeners.get("visibilitychange") ?? []) listener(); },
 		/** The permission to notify, as the browser gives it now; none in a browser without notifications. */

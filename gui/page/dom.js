@@ -110,6 +110,9 @@ export const $ = (id) => document.getElementById(id);
 /** Whether the page is on screen: its tab is not hidden, nor its window minimized. */
 export function onScreen() { return document.visibilityState === "visible"; }
 
+/** Whether the page's window has the focus: one behind others is still visible. */
+export function windowFocused() { return document.hasFocus(); }
+
 /** The themes the page is drawn in: Système follows the scheme the system asks for, Clair and Sombre hold one whatever it asks. */
 export const THEMES = Object.freeze(["system", "light", "dark"]);
 /**
@@ -130,6 +133,12 @@ function aTheme(theme) {
 
 /** Draws the page in a theme: its root holds it, and the style picks the scheme from there. */
 export function applyTheme(theme) { document.documentElement.setAttribute("data-theme", aTheme(theme)); }
+
+/** The theme the page's root was served with, when it is one of THEMES; Système otherwise. */
+export function rootTheme() {
+	const theme = document.documentElement.getAttribute("data-theme");
+	return THEMES.includes(theme) ? theme : "system";
+}
 
 /**
  * The theme the browser keeps for the page: the value of its cookie, when every cookie of that

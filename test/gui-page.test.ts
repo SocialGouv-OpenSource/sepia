@@ -124,6 +124,19 @@ describe("the page's modules", () => {
 			if (route !== "/text.js") assert.doesNotMatch(source, /\btextContent\b/, `${route} writes text outside putText()`);
 		}
 	});
+	it("reach the desktop application's bindings, Wails' runtime and WebKit's own in desktop.js alone, by its window alone", () => {
+		const modules = [...ROUTES].filter(([route]) => route.endsWith(".js"));
+		const desktop = code(ROUTES.get("/desktop.js")!);
+		assert.match(desktop, /\bwindow\.go\?\.main\?\.Desktop\b/);
+		assert.match(desktop, /\bwindow\.runtime\b/);
+		for (const [route, file] of modules.filter(([route]) => route !== "/desktop.js")) {
+			const source = code(file);
+			// The window by any of its names, whatever it is asked for.
+			assert.doesNotMatch(source, /\b(window|globalThis|self|frames)\b/, `${route} names the window`);
+			// What the application puts on it, as a global or as a property of anything.
+			assert.doesNotMatch(source, /\b(go|runtime)\s*(\?\.|\.|\[)|(\.|\?\.)\s*(go|runtime|webkit)\b|\bwebkit\b|\bwails\b|\bWails\w*/, `${route} reaches what the application gives the window`);
+		}
+	});
 });
 
 /** Whether an attribute the page set is one dom.js's table gives its tag, or the theme of the page's root, which applyTheme() alone gives it. */

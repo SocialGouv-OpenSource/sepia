@@ -5,9 +5,11 @@
 // or the search, and then interrupts nothing; Alt+Maj+↓ and Alt+Maj+↑ open the next and the
 // previous session of « À traiter »; F2 renames, and Maj+F10 or the menu key opens the « … » of the
 // item of the panel's tree that has the focus, and only then; Ctrl+O (Alt+O, which no browser
-// keeps) opens the folder's popover of a new session. A key that is not one of these goes on to
-// the page as it came.
+// keeps) opens the folder's popover of a new session. In the desktop application's window, which
+// no browser shares, Ctrl+N is a new session too and Ctrl+Q quits the application (desktop.js). A
+// key that is not one of these goes on to the page as it came.
 import { action } from "/controls.js";
+import { DESKTOP, quit } from "/desktop.js";
 import { $ } from "/dom.js";
 import { closePopover, draftChoice, popoverOpen, togglePopover } from "/folders.js";
 import { clearSearch, closeOpen, focusSearch, itemOf, menuOfItem, newSession, renameItem, triageRows } from "/panel.js";
@@ -30,6 +32,10 @@ const namesNoCharacter = (value) => typeof value === "string" && /^[A-Z][A-Za-z0
 function actionOf(event) {
 	const key = keyOf(event);
 	const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+	if (DESKTOP && event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+		if (key === "n" || event.code === "KeyN") return () => newSession();
+		if (key === "q" || event.code === "KeyQ") return quit;
+	}
 	if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && altLetter(event, key, "n", "KeyN")) return () => newSession();
 	if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (key === "k" || event.code === "KeyK")) return focusSearch;
 	if (key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey) {

@@ -1,6 +1,8 @@
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
-// the page opens.
+// the page opens: with the code of its address in a browser, with a code the window gives in the
+// desktop application (desktop.js).
 import { codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
+import { code as codeOfTheWindow, DESKTOP, IN_THE_WINDOW, UNBOUND } from "/desktop.js";
 import { askPermission, showPermission } from "/attention.js";
 import { nextFailed, nextWaiting, toggleRail, toggleSheet } from "/atelier.js";
 import { action, enabled, error } from "/controls.js";
@@ -75,9 +77,23 @@ function begin(code) {
 		putText($("connection"), "Serveur local prêt · ouvrez une session, ou commencez-en une.");
 	}).catch((cause) => { if (!hasKey()) putText($("connection"), NO_KEY); error(cause); });
 }
-// An address opened in the tab that holds the page changes its fragment alone: the page is not
-// loaded again, and takes the code from there.
-addEventListener("hashchange", () => { const code = codeOfTheAddress(); if (code) begin(code); });
+/** What the page says while it waits for the window's code. */
+export const CONNECTING = "Connexion à l’interface locale…";
+/** The window's code, traded for the key; a page of the window without its bindings says so, and asks nothing. */
+async function openedByTheWindow() {
+	if (!DESKTOP) { putText($("connection"), UNBOUND); return; }
+	putText($("connection"), CONNECTING);
+	let given;
+	try { given = await codeOfTheWindow(); }
+	catch (cause) { putText($("connection"), NO_KEY); error(cause); return; }
+	if (given === "") putText($("connection"), NO_KEY); else begin(given);
+}
 enabled(false); set($("new"), "disabled", true); showPermission();
-const opening = codeOfTheAddress();
-if (opening) begin(opening); else putText($("connection"), NO_KEY);
+if (IN_THE_WINDOW) void openedByTheWindow();
+else {
+	// An address opened in the tab that holds the page changes its fragment alone: the page is not
+	// loaded again, and takes the code from there.
+	addEventListener("hashchange", () => { const code = codeOfTheAddress(); if (code) begin(code); });
+	const opening = codeOfTheAddress();
+	if (opening) begin(opening); else putText($("connection"), NO_KEY);
+}

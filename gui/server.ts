@@ -46,6 +46,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/cards.js", { file: new URL("./page/cards.js", import.meta.url), type: SCRIPT }],
 	["/composer.js", { file: new URL("./page/composer.js", import.meta.url), type: SCRIPT }],
 	["/controls.js", { file: new URL("./page/controls.js", import.meta.url), type: SCRIPT }],
+	["/desktop.js", { file: new URL("./page/desktop.js", import.meta.url), type: SCRIPT }],
 	["/dialogs.js", { file: new URL("./page/dialogs.js", import.meta.url), type: SCRIPT }],
 	["/dom.js", { file: new URL("./page/dom.js", import.meta.url), type: SCRIPT }],
 	["/fold.js", { file: new URL("./page/fold.js", import.meta.url), type: SCRIPT }],

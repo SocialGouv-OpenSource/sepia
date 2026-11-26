@@ -1,9 +1,15 @@
 // The address the server prints carries a one-time code in its fragment, which never reaches
 // HTTP. The browser writes that address to its history: the page takes the code out of the
 // tab's URL at once, trades it for the key, and keeps the key in this module's memory alone. A
-// reloaded page has no key, and is opened again at the next address the server prints.
+// reloaded page has no key, and is opened again at the next address the server prints. In the
+// desktop application's window the page asks the window for a code instead (desktop.js), at each
+// load: no code is ever in an address there.
+import { IN_THE_WINDOW } from "/desktop.js";
+
 let key = "";
-export const NO_KEY = "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
+export const NO_KEY = IN_THE_WINDOW
+	? "La fenêtre n’a pas reçu sa clé : fermez sepia et rouvrez-le."
+	: "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
 
 /** A request of the API, with the key; a refusal throws the server's reason, its status beside it (428: a question the user answers first). */
 export async function api(route, data = {}, signal) {

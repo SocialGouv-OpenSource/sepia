@@ -1,13 +1,15 @@
 // The folder of a new session, chosen beside the composer before its first send: « Dossier :
 // sepia ▾ » at the head of the composer's row, and its popover — a field that filters the folders
 // known or takes a typed path, the folders used last, « Choisir un dossier… » (in a browser it
-// gives the field the focus: no dialog of the system reaches a page), « Sans dossier », and the
-// rule that a session stays in the folder it starts in. A typed path is sent to the server on
-// Entrée (`/api/folders/check`), which answers its real path and label, or why it is refused; the
-// home folder is used only once the user confirmed it. Nothing is made on the server before the
+// gives the field the focus: no dialog of the system reaches a page; in the desktop application's
+// window it opens the system's dialog, and the folder chosen is checked as a typed path), « Sans
+// dossier », and the rule that a session stays in the folder it starts in. A typed path is sent to
+// the server on Entrée (`/api/folders/check`), which answers its real path and label, or why it is
+// refused; the home folder is used only once the user confirmed it. Nothing is made on the server before the
 // first send (threads.js `startThread`); once the thread exists, the control is gone.
 import { api } from "/api.js";
 import { action, button } from "/controls.js";
+import { DESKTOP, pickFolder } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
 import { draftOf, whereOf } from "/listing.js";
 import { draw, foldersNow } from "/panel.js";
@@ -116,8 +118,8 @@ function drawList() {
 	if (recent.length === 0) parts.push(make("p", { class: "fp-note" }, wanted === "" ? "Aucun dossier pour l’instant : tapez un chemin." : "Aucun dossier connu ne porte ce nom : tapez un chemin qui commence par / ou ~."));
 	else parts.push(rows);
 	const pick = make("button", { type: "button", class: "fp-row fp-act" });
-	pick.append(make("span", {}), icon("folder"), make("span", { class: "fp-name" }, "Choisir un dossier…"), make("span", { class: "fp-note" }, "tapez son chemin ci-dessus"));
-	pick.onclick = action(() => field?.focus());
+	pick.append(make("span", {}), icon("folder"), make("span", { class: "fp-name" }, "Choisir un dossier…"), make("span", { class: "fp-note" }, DESKTOP ? "la fenêtre du système" : "tapez son chemin ci-dessus"));
+	pick.onclick = action(DESKTOP ? picked : () => field?.focus());
 	const own = draft?.choice?.private === true;
 	const alone = make("button", { type: "button", class: "fp-row" });
 	if (own) set(alone, "aria-current", "true");
@@ -157,6 +159,23 @@ async function enter() {
 		if (firstKept !== null) choose(draftOf(foldersNow(), firstKept.id));
 		return;
 	}
+	await check(text);
+}
+
+/**
+ * A folder chosen in the system's dialog of the desktop application: written in the field as it
+ * is, then checked by the server as a typed path; a cancelled dialog changes nothing.
+ */
+async function picked() {
+	const path = await pickFolder();
+	if (path === "" || draft === null) return;
+	typed = path; said = ""; confirming = null;
+	if (field !== null) field.value = path;
+	await check(path);
+}
+
+/** A path checked by the server: the draft's folder, its question for the home folder, or why it is refused. */
+async function check(text) {
 	const mine = ++asking;
 	said = ""; confirming = null;
 	drawList();

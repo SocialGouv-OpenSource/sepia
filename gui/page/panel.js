@@ -23,6 +23,7 @@ import { closeSheet, toggleSheet } from "/atelier.js";
 import { openSession, renameSession } from "/sessions.js";
 import { openDraft, select } from "/threads.js";
 import { DRAFT } from "/composer.js";
+import { NEW_KEY } from "/desktop.js";
 
 /** The milliseconds the search waits for the typing to pause before it asks the server. */
 export const SEARCH_DELAY = 250;
@@ -48,7 +49,8 @@ export const FIRST_RUN = Object.freeze([
 	"« Sans dossier » crée un dossier privé pour la session, à son premier envoi.",
 	"« À traiter » rassemble, en haut, ce qui attend votre réponse, dans tous les dossiers.",
 ]);
-export const FIRST_RUN_KEYS = "Alt+N : nouvelle session · Ctrl+K : chercher partout · Alt+Maj+↓ : la session suivante à traiter";
+/** The keys the first run says: Ctrl+N for a new session in the desktop application's window, Alt+N in a browser. */
+export const FIRST_RUN_KEYS = `${NEW_KEY} : nouvelle session · Ctrl+K : chercher partout · Alt+Maj+↓ : la session suivante à traiter`;
 
 let followed = { threads: new Map(), folders: null };
 /** The `/api/sessions` answer drawn: the overview, or what the search found. */

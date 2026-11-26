@@ -952,3 +952,62 @@ widened refusal of a second `self gui`); `test/gui-launch.test.ts` (`--desktop`,
 with it taking no starting folder and reading its lines); `test/gui-folders.test.ts` (`Folders.open`
 without a start); `test/gui-attention.test.ts` (each term of `atWork`); `test/gui-l9a-api.test.ts` (the
 snapshot refused without `atWork`).
+
+## The page in the desktop application (wave L9-B, lot L9B-2)
+
+The page is the main frame of `sepia-desktop` (`wails://wails/`), served there by the desktop's
+proxy. The plan is `/home/jo/.claude/plans/sepia-l9b.md` (§4.5, §7); the bindings' contract on the
+application's side is under « The desktop (wave L9-B) ».
+
+**One module.** `gui/page/desktop.js`, a route of `PAGE`, is the only module that names `window`,
+`window.go`, `window.runtime` or `window.webkit` (`test/gui-page.test.ts` reads every other module
+for the window under any of its names and for `go`, `runtime`, `webkit` or `wails`). It decides the
+mode once, at load: `IN_THE_WINDOW` is `location.protocol === "wails:"`; `DESKTOP` is that and every
+binding of `window.go.main.Desktop` (`Code`, `PickFolder`, `Notify`, `OpenExternal`, `SetTheme`,
+`OpenInBrowser`) and of `window.runtime` the page uses (`EventsOn`, `Quit`) being a function. A page
+served over http is never in desktop mode, whatever `window.go` holds. A page of the window without
+them says « La fenêtre n’a pas ses liaisons : réinstallez sepia. », asks nothing and stays inert.
+Every other module asks `desktop.js`: `code()`, `pickFolder()`, `notifyApp(tag, title, body)`,
+`openExternal(url)`, `setTheme(theme)`, `quit()`, `onNotificationClicked(handler)`, `onScreen()`.
+
+**What a binding is handed and gives back** is checked in the page first (the application checks it
+again): a text is a string within its bound whose every character shows as itself (`showsAsItself`
+of `text.js`). `Code()` gives `""` (not ready) or 1 to 512 characters of base64url; `PickFolder()`
+gives `""` (cancelled) or an absolute path of 4096 characters at most; `Notify` takes a tag of 80, a
+title of 120 and a body of 300 characters at most; `OpenExternal` takes an http or https address of
+2048 characters at most, written as `URL.parse` writes it back (as `link()` writes every href), with
+no user nor password; `SetTheme` takes one of `THEMES`. A refusal throws a French text, said on the
+error line.
+
+**The hooks.**
+- The key (`app.js`, `api.js`): in the window the page asks `Code()` at each load and trades it at
+  `/api/key`; no fragment, no history entry, no `hashchange`. It says « Connexion à l’interface
+  locale… » meanwhile, and `NO_KEY` there is « La fenêtre n’a pas reçu sa clé : fermez sepia et
+  rouvrez-le. ».
+- The theme (`theme.js`, `rootTheme()` of `dom.js`): the theme is the root's `data-theme` as the
+  application served it, Système for any other value; no cookie is read or written, nothing is read
+  again on a change of visibility. A choice is drawn, then handed to `SetTheme`; a failure is said
+  « Le thème s’applique à cette fenêtre, mais l’application ne le garde pas pour la prochaine : … ».
+- Notifications (`attention.js`): `Notify("sepia-<id>", "sepia · <Fil N> · <label>", <fixed text>)`,
+  the tag `sepia` for an id the server would not make; the browser's `Notification` is never touched.
+  The button says « Notifications par l’application », disabled. A thread on screen is one selected
+  whose window has the focus too (`onScreen()` of `desktop.js`, `windowFocused()` of `dom.js`): a
+  window behind others still counts as visible. The event `sepia:fil`, with a thread's id, selects
+  that thread when the server lists it (`threads.js`).
+- Links: a capture-phase listener of `click` and `auxclick` on the window prevents what a click in a
+  link would do and hands its href to `OpenExternal` (the main and the middle button; another button
+  opens nothing). `style.css` gives `a[href]` `--default-contextmenu: hide`, the property Wails reads
+  to hide the engine's « Open Link » items; a browser ignores it.
+- « Choisir un dossier… » (`folders.js`) calls `PickFolder()`; `""` changes nothing, a path is written
+  in the field as it is and checked by `/api/folders/check` as a typed path (the home folder asks its
+  question first). Its note says « la fenêtre du système ».
+- Keys (`keys.js`): Ctrl+N is a new session and Ctrl+Q `window.runtime.Quit()` in the window alone,
+  Alt+N kept. `desktop.js` writes Ctrl+N in `#new-key` and the rail's title, and `FIRST_RUN_KEYS` of
+  `panel.js` says it.
+
+**Tests.** `test/gui-desktop.test.ts`, on the page fixture (`test/fixtures/gui-page.ts`: the scheme of
+the address, `desktopWindow()` — a double of the bindings and of the runtime that records each call
+and answers as the test says —, the window's focus, the root's `data-theme`, the window's listeners as
+lists, `click()`); the mutations are `test/mutations-gui-l9b-page.mjs`, imported by
+`test/mutations-gui.mjs`. The Chromium end-to-end tests are the witness that the browser's page is
+unchanged.

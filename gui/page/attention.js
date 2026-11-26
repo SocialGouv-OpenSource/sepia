@@ -4,7 +4,11 @@
 // is that state's sign and words. A notification says a fixed text, the thread's name as the
 // server makes it (`Fil N`) and its folder's label where that label shows as itself, never what a
 // model, a tool or an extension wrote. The browser is asked for the permission to notify on a
-// click of the user's alone, never as the page opens.
+// click of the user's alone, never as the page opens. In the desktop application's window
+// (desktop.js) the browser's notifications are not touched: the application is handed each one,
+// and notifies.
+import { error } from "/controls.js";
+import { DESKTOP, notifyApp } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
 import { showsAsItself } from "/text.js";
 import { stateOf, wordsOf } from "/triage.js";
@@ -34,6 +38,10 @@ const PERMISSION = Object.freeze({
 	denied: "Notifications refusées par le navigateur",
 });
 const UNAVAILABLE = "Notifications indisponibles dans ce navigateur";
+/** What the button says in the desktop application's window, which notifies in the page's place. */
+export const BY_THE_APPLICATION = "Notifications par l’application";
+/** A thread's id as the server makes it, which a notification's tag carries: the tag of any other is the page's alone. */
+const SERVER_ID = /^[0-9A-Za-z-]{1,64}$/;
 
 /** The mark of a live thread: the class of its state, its sign and its words, with how its process ended (triage.js). */
 export function markOf(entry) {
@@ -57,17 +65,27 @@ export function labelNotified(label) {
 	return typeof label === "string" && label !== "" && label.length <= NOTIFIED_LABEL && showsAsItself(label) ? label : "un dossier";
 }
 
-/** A notification of the browser, once the user let the page notify: the thread's name, its folder's label and a fixed text. */
+/**
+ * A notification of the browser, once the user let the page notify, or of the desktop
+ * application: the thread's name, its folder's label and a fixed text.
+ */
 export function notify(entry, notice, label) {
-	if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
 	const name = SERVER_NAME.test(String(entry.name)) ? entry.name : "un fil";
+	const title = `sepia · ${name} · ${labelNotified(label)}`;
 	// The tag puts it in the place of the thread's notification before, whichever page made it.
-	new Notification(`sepia · ${name} · ${labelNotified(label)}`, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
+	if (DESKTOP) { notifyApp(SERVER_ID.test(String(entry.id)) ? `sepia-${entry.id}` : "sepia", title, NOTICES[notice]).catch(error); return; }
+	if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+	new Notification(title, { body: NOTICES[notice], tag: `sepia-${entry.id}` });
 }
 
 /** Says on its button whether the page may notify; the button asks the browser while it has not answered. */
 export function showPermission() {
 	const control = $("notify");
+	if (DESKTOP) {
+		control.replaceChildren(icon("bell"), make("span", {}, BY_THE_APPLICATION));
+		set(control, "disabled", true);
+		return;
+	}
 	const state = typeof Notification === "undefined" ? undefined : Notification.permission;
 	control.replaceChildren(icon("bell"), make("span", {}, typeof state === "string" && Object.hasOwn(PERMISSION, state) ? PERMISSION[state] : UNAVAILABLE));
 	set(control, "disabled", state !== "default");
@@ -75,6 +93,7 @@ export function showPermission() {
 
 /** Asks the browser for the permission to notify: what a click of the user's runs, and nothing else. */
 export async function askPermission() {
+	if (DESKTOP) return;
 	if (typeof Notification === "undefined" || Notification.permission !== "default") return;
 	await Notification.requestPermission();
 	showPermission();
