@@ -348,12 +348,18 @@ export function onDrop(event) {
 	void add([...event.dataTransfer.files]).catch(error);
 }
 
-/** A file dragged anywhere else may not be dropped. */
+/**
+ * Whether a drag brings what the page would be left for once it is dropped: files, or addresses —
+ * a link, and a file of the system's file manager, which WebKitGTK gives by its address alone.
+ */
+const bringsAPlace = (event) => { const types = [...(event.dataTransfer?.types ?? [])]; return types.includes("Files") || types.includes("text/uri-list"); };
+
+/** A file or an address dragged anywhere else may not be dropped. */
 export function refuseDrag(event) {
-	if (!hasFiles(event)) return;
+	if (!bringsAPlace(event)) return;
 	event.preventDefault();
 	event.dataTransfer.dropEffect = "none";
 }
 
-/** A file dropped anywhere else is not opened. */
-export function refuseDrop(event) { if (hasFiles(event)) event.preventDefault(); }
+/** A file or an address dropped anywhere else is not opened. */
+export function refuseDrop(event) { if (bringsAPlace(event)) event.preventDefault(); }

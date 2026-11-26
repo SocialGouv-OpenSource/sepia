@@ -1,0 +1,582 @@
+#!/bin/bash
+# The scenarios of the desktop's smoke (plan sepia-l9b §10, L9B-4), sourced by inner.sh: s<n> is
+# scenario (n). Each checks its facts with `fact`; a fact that is only a picture is a screenshot
+# beside a fact that is checked.
+
+# The policy of the page as the server sends it (gui/security.ts).
+page_csp() { sed -n 's/^export const CSP = "\(.*\)";$/\1/p' "$SMOKE_CHECKOUT/gui/security.ts"; }
+READY_LINE="Serveur local prêt · ouvrez une session, ou commencez-en une."
+SIX='["Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetTheme"]'
+
+# quit_by_keys <name>: Ctrl+Q in the window, which asks nothing while no session works (D2).
+quit_by_keys() {
+	local w; w=$(main_window)
+	xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.3
+	xdotool key ctrl+q
+	log "ctrl+q in $w"
+}
+
+# json <json> <jq filter>: the filter's answer, compact.
+json() { jq -c "$2" <<< "$1" 2>/dev/null; }
+
+# webkit_has <pair>: a web process of WebKit the desktop started carries the pair in its environment.
+webkit_has() {
+	local p
+	for p in $(processes WebKitWebProcess); do tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -qx -- "$1" && return 0; done
+	return 1
+}
+# ready_page <ms>: the probe of the page reports the server ready.
+ready_page() { within "$1" ready_now; }
+ready_now() { local r; r=$(probe '{"do":"report"}' 3000) && [ "$(json "$r" .connection)" = "\"$READY_LINE\"" ]; }
+
+s1() {
+	# (1) The cold start: the window at once on the starting view, then the page of the interface,
+	# in both schemes, with Wails' runtime injected under the page's own policy.
+	local theme w r
+	for theme in light dark; do
+		kept_theme "$theme"
+		rm -f "$R/release" "$R/proxy.log" "$R/commands"
+		SMOKE_HOLD=1 SMOKE_PLANT=1 start_desktop "$theme" wrap
+		fact "($theme) the window opens while the server is held" within 20000 has_windows 1
+		w=$(main_window)
+		sleep 1.5
+		eval "$(settled "$w")"
+		shot "starting-$theme"
+		fact "($theme) the starting view is drawn on the ground of its scheme" is_ground "$(pixel "starting-$theme" $((X + 12)) $((Y + 12)))" "$theme"
+		fact "($theme) the starting view draws its text" more "$(colours "starting-$theme" "360x100+$((X + WIDTH / 2 - 180))+$((Y + HEIGHT / 2 - 50))")" 2
+		fact "($theme) no server runs while its start is held" none_of gui/server.ts
+		if [ "$theme" = light ]; then
+			local held; held=$(cat "$R/held.pid" 2>/dev/null)
+			fact "the server is handed SEPIA_GUI_LOCK_FD once, as 3" equal "$(tr '\0' '\n' < "/proc/$held/environ" | grep -c '^SEPIA_GUI_LOCK_FD=3$') $(tr '\0' '\n' < "/proc/$held/environ" | grep -c '^SEPIA_GUI_LOCK_FD=')" "1 1"
+			fact "the server's descriptor 3 is the interface's lock" equal "$(readlink "/proc/$held/fd/3")" "$(instance_dir)/lock"
+			fact "the server is not handed the window's WebKit and GTK variables" bash -c '! tr "\0" "\n" < "/proc/$1/environ" | grep -qE "^(WEBKIT_DISABLE_DMABUF_RENDERER|GTK_THEME)="' _ "$held"
+			fact "the window's WebKit runs with its DMA-BUF renderer off" webkit_has WEBKIT_DISABLE_DMABUF_RENDERER=1
+			fact "the window's class is the program's name" has <(xprop -id "$w" WM_CLASS) '"sepia-desktop"'
+			fact "the window carries the icon" has <(xprop -id "$w" _NET_WM_ICON) "Icon"
+			fact "the window is no narrower than 720 pixels" has <(xprop -id "$w" WM_NORMAL_HINTS) "minimum size: 720 by"
+			fact "the window is titled sepia" has <(xprop -id "$w" WM_NAME) '"sepia"'
+		fi
+		touch "$R/release"
+		fact "($theme) the page loads in the window" within 40000 loaded 1
+		r=$(last_load)
+		log "load: $r"
+		fact "($theme) the page stands at wails://wails/" equal "$(json "$r" .href)" '"wails://wails/"'
+		fact "($theme) the document carries the theme kept" equal "$(json "$r" .theme)" "\"$theme\""
+		fact "($theme) the page has the six bindings, and no other" equal "$(json "$r" .bindings)" "$SIX"
+		fact "($theme) Wails' runtime is in the page" equal "$(json "$r" .runtime)" '"object"'
+		fact "($theme) the inline script planted in the document did not run" equal "$(json "$r" .inline)" false
+		fact "($theme) the page trades its code and says the server ready" ready_page 30000
+		r=$(probe '{"do":"csp"}')
+		fact "($theme) the document keeps the server's policy" equal "$(json "$r" .csp)" "$(jq -cn --arg c "$(page_csp)" '$c')"
+		fact "($theme) the page's attention stream reaches the server" has "$R/proxy.log" '"ev":"answer","method":"POST","route":"/api/attention","status":200'
+		r=$(probe '{"do":"report"}')
+		if [ "$theme" = light ]; then fact "(light) the page is drawn light" luminous "$(srgb "$(json "$r" .bg)")"
+		else fact "(dark) the page is drawn dark" dim "$(srgb "$(json "$r" .bg)")"; fi
+		sleep 1
+		shot "page-$theme"
+		quit_by_keys
+		fact "($theme) Ctrl+Q with no session at work quits at once, with 0" ends_with "$theme" 20000 0
+		fact "($theme) the server ends with the window" within 5000 none_of gui/server.ts
+		mv "$R/proxy.log" "$R/proxy-$theme.log"; mv "$R/commands" "$R/commands-$theme"
+	done
+	fact "no folder of the desktop's is made under the configuration folder (Wails' notifications are never set up)" test ! -e "$XDG_CONFIG_HOME/sepia-desktop"
+	fact "the desktop says nothing in clear of the inline script" lacks "$R/desktop-light.log" "inline-ran"
+}
+
+# ready_wrapped <name> [arguments…]: a desktop whose server goes through the test proxy, its page
+# ready in the window.
+ready_wrapped() {
+	local name=$1; shift
+	SMOKE_PLANT=1 start_desktop "$name" wrap "$@"
+	within 60000 loaded 1 && ready_page 30000
+}
+# typed <text>: keys typed in the window, as the user types them, then Entrée.
+typed() {
+	local w; w=$(main_window)
+	xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.2
+	xdotool type --delay 40 "$1"; sleep 0.2
+	xdotool key Return
+	log "typed $1"
+}
+messages_hold() { local r; r=$(probe '{"do":"text","sel":"#messages"}' 3000) && grep -qF -- "$1" <<< "$(json "$r" .text)"; }
+
+s2() {
+	# (2) A thread of the scripted model, in the window: the page makes it from what is typed, and
+	# what the model answers reaches the page through the streams.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	new_session
+	fact "the composer takes the focus" within 20000 composer_ready
+	typed "Bonjour de la fumée"
+	fact "the page makes a thread on the server" within 20000 has "$R/proxy.log" '"ev":"answer","method":"POST","route":"/api/new","status":201'
+	fact "the page sends the prompt" within 20000 has "$R/proxy.log" '"ev":"answer","method":"POST","route":"/api/command","status":200'
+	fact "the thread's pi runs" within 30000 pi_up
+	fact "the page holds the thread's events stream" within 20000 has "$R/proxy.log" '"ev":"answer","method":"POST","route":"/api/events","status":200'
+	fact "what the model answers is drawn in the window" within 30000 messages_hold "Réponse : Bonjour de la fumée"
+	shot thread
+}
+
+s3() {
+	# (3) Ten reloads in 15 s with the streams moving: one trade each and no 429; 5 s after the last,
+	# the desktop's pipes are back to their number, and one stream of each kind lives.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local desktop before after i r
+	desktop=$(pid_of one)
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	typed "Une session pour les flux"
+	within 30000 messages_hold "Réponse : Une session pour les flux" || fail "the thread answers before the reloads"
+	sleep 5
+	before=$(pipes "$desktop")
+	local streams_before=$(( $(open_streams /api/attention) + $(open_streams /api/events) )) streams_after
+	ss -tnp > "$R/sockets-before.txt" 2>&1; ls -la /proc/"$desktop"/fd > "$R/fd-before.txt" 2>&1
+	log "pipes before: $before; streams: attention $(open_streams /api/attention), events $(open_streams /api/events)"
+	local t0 ready=0; t0=$(now)
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		command_probe '{"do":"reload"}' > /dev/null
+		within 5000 loaded $((i + 1)) && within 4000 ready_now && ready=$((ready + 1))
+	done
+	fact "ten reloads take at most 15 s" test $(( $(now) - t0 )) -le 15000
+	fact "each of the ten pages traded its code and says the server ready" equal "$ready" 10
+	sleep 5
+	after=$(pipes "$desktop")
+	streams_after=$(( $(open_streams /api/attention) + $(open_streams /api/events) ))
+	log "pipes after: $after; streams: attention $(open_streams /api/attention), events $(open_streams /api/events)"
+	ss -tnp > "$R/sockets-after.txt" 2>&1; ls -la /proc/"$desktop"/fd > "$R/fd-after.txt" 2>&1
+	fact "no stream is answered 429" lacks "$R/proxy.log" '"status":429'
+	# Each live stream of the page holds one pipe of Wails' answer, both its ends in the desktop.
+	fact "the reloads leave no pipe in the desktop (its pipes, less two for each live stream, as before)" equal "$(( after - 2 * streams_after ))" "$(( before - 2 * streams_before ))"
+	fact "one attention stream lives, the current page's" equal "$(open_streams /api/attention)" 1
+	fact "at most one events stream lives" test "$(open_streams /api/events)" -le 1
+	r=$(probe '{"do":"report"}')
+	fact "the last page shows no error" equal "$(json "$r" .error)" '""'
+}
+
+s4() {
+	# (4) A notification of a thread the window does not show reaches the notification server; its
+	# click brings the window forward and selects the thread. A click said by another process of the
+	# bus is not taken.
+	echo '{"lead":[{"tool":"bash","args":{"command":"touch fait-par-le-fil.txt"}}]}' > "$R/script.json"
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	fact "the smoke has a key of the server" with_key
+	local thread id r w
+	thread=$(new_thread)
+	fact "a thread is made beside the window" test -n "$thread"
+	prompt "$thread" "Fais-le." > /dev/null
+	fact "the notification reaches the notification server" within 30000 has "$R/notify.log" '"method":"Notify"'
+	r=$(grep '"method":"Notify"' "$R/notify.log" | tail -1)
+	log "notified: $r"
+	fact "the notification is the application's (app, icon, desktop entry)" equal "$(jq -c '[.args.app,.args.icon,.args.entry]' <<< "$r")" '["sepia","sepia","sepia"]'
+	fact "it says the question that waits" equal "$(jq -r .args.body <<< "$r")" "Une question attend votre réponse."
+	fact "its title names the thread as the server does" grep -qE '^sepia · Fil [0-9]+ · ' <<< "$(jq -r .args.summary <<< "$r")"
+	fact "it has its default action" equal "$(jq -c .args.actions <<< "$r")" '["default","Ouvrir"]'
+	id=$(jq -r .args.id <<< "$r")
+	r=$(probe '{"do":"report"}')
+	fact "the window shows no thread before the click" equal "$(json "$r" .heading)" '"Conversations"'
+	gdbus emit --session --object-path /org/freedesktop/Notifications --signal org.freedesktop.Notifications.ActionInvoked "uint32 $id" "'default'" > "$R/forged.log" 2>&1 || fail "the forged click is said on the bus"
+	sleep 2
+	r=$(probe '{"do":"report"}')
+	fact "a click said by another process of the bus is not taken" equal "$(json "$r" .heading)" '"Conversations"'
+	metacity --display="$DISPLAY" --replace > "$R/metacity.log" 2>&1 &
+	sleep 2
+	w=$(main_window)
+	xdotool windowminimize --sync "$w" 2>/dev/null
+	fact "the window is minimised before the click" within 5000 is_iconic "$w"
+	gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.sepia.Smoke.Click "$id" > /dev/null
+	fact "the click brings the window back" within 5000 is_viewable "$w"
+	fact "the click selects the thread" within 10000 heading_is_not "Conversations"
+	shot selected
+	# D2: a question waits in a session, so closing the window asks first.
+	quit_by_keys
+	fact "Ctrl+Q while a session waits for an answer asks first (D2)" within 10000 has_dialog "$w"
+	shot d2-question
+	answer "$(dialog_of "$w")" alt+n
+	sleep 1
+	fact "« Non » keeps the window" alive "$(pid_of one)"
+	quit_by_keys
+	within 10000 has_dialog "$w" || fail "Ctrl+Q asks again"
+	answer "$(dialog_of "$w")" alt+y
+	fact "« Oui » quits, with 0" ends_with one 20000 0
+	fact "the session's pi ends with the window" within 5000 none_of '^pi '
+}
+is_iconic() { xprop -id "$1" WM_STATE 2>/dev/null | grep -q 'Iconic'; }
+is_viewable() { xwininfo -id "$1" 2>/dev/null | grep -q 'IsViewable' && ! is_iconic "$1"; }
+heading_is_not() { local r; r=$(probe '{"do":"report"}' 3000) && [ "$(json "$r" .heading)" != "\"$1\"" ] && [ "$(json "$r" .heading)" != null ]; }
+
+s5() {
+	# (5) A link clicked in the window is opened by the system's opener, by the main button and by
+	# the middle one, and the page stays where it is.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r w x y loads_before
+	w=$(main_window)
+	r=$(probe '{"do":"link"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	loads_before=$(loads)
+	click_at "$x" "$y" 1
+	fact "the main button's click reaches the opener" within 5000 has "$R/xdg-open.log" "https://example.com/smoke?lien=1"
+	click_at "$x" "$y" 2
+	fact "the middle button's click reaches the opener" within 5000 equal_count "$R/xdg-open.log" "https://example.com/smoke?lien=1" 2
+	sleep 1
+	r=$(probe '{"do":"report"}')
+	fact "the page stays at wails://wails/" equal "$(json "$r" .href)" '"wails://wails/"'
+	fact "the page is not loaded again" equal "$(loads)" "$loads_before"
+}
+equal_count() { [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" = "$3" ]; }
+
+s6() {
+	# (6) A second sepia-desktop hands its start to the first, opens no window and ends with 0.
+	start_ready one real || { fail "the first desktop is ready"; return; }
+	local server; server=$(server_pid)
+	start_desktop two real
+	fact "the second desktop ends with 0" ends_with two 15000 0
+	sleep 2
+	fact "one window stands" equal "$(window_count)" 1
+	fact "the first desktop runs on" alive "$(pid_of one)"
+	fact "its server is the same" equal "$(server_pid)" "$server"
+}
+
+s7() {
+	# (7) A folder named on the command line is a proposal of the window: a card, nothing added.
+	mkdir -p "$R/propose"
+	ready_wrapped one "$R/propose" || { fail "the page is ready in the window"; return; }
+	fact "the smoke has a key of the server" with_key
+	local folders r
+	fact "the folder is proposed" within 10000 proposed "$R/propose"
+	folders=$(api /api/folders)
+	fact "the folder is not added" equal "$(jq -r --arg p "$R/propose" '[.folders[].path] | index($p) == null' <<< "$folders")" true
+	r=$(probe '{"do":"text","sel":"#proposals"}')
+	fact "the page draws the proposal's card" equal "$(json "$r" .hidden)" false
+	fact "the card names the folder" grep -qF propose <<< "$(json "$r" .text)"
+	shot card
+}
+
+s8() {
+	# (8) `sepia self launch` with a folder picked hands it to the desktop as a proposal; under D5a
+	# the opener is given the full one-time address and trades it once.
+	mkdir -p "$R/lance"
+	start_ready one real || { fail "the desktop is ready"; return; }
+	SMOKE_PICK=$R/lance "$SMOKE_REAL_CARRIER" self launch > "$R/launch.log" 2>&1
+	fact "self launch ends with 0" equal "$?" 0
+	fact "the opener trades the address it is given once, answered 200" within 10000 has "$R/xdg-open.log" "trade=200"
+	fact "the opener's capture holds the address with its code cut" grep -qE '^[0-9]+ http://127\.0\.0\.1:[0-9]+/#… trade=200$' "$R/xdg-open.log"
+	fact "the smoke has a key of the server" with_key
+	fact "the folder is proposed" within 10000 proposed "$R/lance"
+}
+
+s9() {
+	# (9) `sepia self quit` ends the server; the desktop quits without asking, with 0.
+	start_ready one real || { fail "the desktop is ready"; return; }
+	local main; main=$(main_window)
+	"$SMOKE_REAL_CARRIER" self quit > "$R/quit.log" 2>&1
+	fact "self quit ends with 0" equal "$?" 0
+	fact "the desktop ends with 0" ends_with one 20000 0
+	fact "no server is left" within 3000 none_of gui/server.ts
+	fact "the lock is free" lock_free
+}
+
+s10() {
+	# (10) The desktop killed while a thread's pi runs: within 1 s nothing of its tree is left, no
+	# server and no pi.
+	echo '{"lead":[{"tool":"bash","args":{"command":"touch tenu-par-le-fil.txt"}}]}' > "$R/script.json"
+	start_ready one real || { fail "the desktop is ready"; return; }
+	fact "the smoke has a key of the server" with_key
+	local thread tree p left=""
+	thread=$(new_thread)
+	prompt "$thread" "Tiens-toi prêt." > /dev/null
+	fact "the thread's pi runs" within 30000 pi_up
+	tree=$(descendants "$(pid_of one)")
+	log "tree: $(echo $tree)"
+	for p in $tree; do log "  $p $(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-140)"; done
+	kill -9 "$(pid_of one)"
+	sleep 1
+	for p in $tree; do alive "$p" && left="$left $p"; done
+	fact "nothing of the desktop's tree is alive 1 s after its kill" test -z "$left"
+	fact "no server is alive" none_of gui/server.ts
+	fact "no pi is alive" none_of '^pi '
+	[ -z "$left" ] || for p in $left; do log "left: $p $(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | cut -c1-140)"; done
+}
+
+s11() {
+	# (11) A browser's interface holds the lock: the window asks (D1). « Non » brings the browser's
+	# page and quits; « Oui » ends that interface and opens the window's own.
+	mkdir -p "$R/projet"
+	SMOKE_PICK=$R/projet "$SMOKE_REAL_CARRIER" self launch > "$R/launcher.log" 2>&1 &
+	local launcher=$! main dialog before browser
+	fact "the browser's interface starts" within 60000 server_up
+	fact "the browser is opened on it" within 10000 has "$R/xdg-open.log" "trade=200"
+	browser=$(server_pid)
+	start_desktop non real
+	fact "the window opens" within 20000 has_windows 1
+	main=$(main_window)
+	fact "the window asks whether to end the browser's interface (D1)" within 15000 has_dialog "$main"
+	shot d1-question
+	before=$(opened)
+	answer "$(dialog_of "$main")" alt+n
+	fact "« Non » ends the desktop with 0" ends_with non 15000 0
+	fact "« Non » brings the browser's page forward" within 10000 opened_more "$before"
+	fact "the browser's interface runs on" alive "$browser"
+	start_desktop oui real
+	fact "a second window opens" within 20000 has_windows 1
+	main=$(main_window)
+	fact "it asks again (D1)" within 15000 has_dialog "$main"
+	answer "$(dialog_of "$main")" alt+y
+	fact "« Oui » ends the browser's interface" within 20000 gone "$browser"
+	fact "the browser's launcher ends" within 15000 gone "$launcher"
+	fact "the window's own server starts" within 60000 server_up
+	fact "the desktop runs on, with its window" bash -c "kill -0 $(pid_of oui) && xdotool search --onlyvisible --classname sepia-desktop > /dev/null"
+	fact "its server is not the browser's" test "$(server_pid)" != "$browser"
+	shot d1-yes
+}
+
+s12() {
+	# (12) The theme chosen in the page is kept across a restart and drawn at the first frame.
+	kept_theme none
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r w X Y WIDTH HEIGHT WINDOW SCREEN
+	r=$(probe '{"do":"click","sel":"#theme-dark"}')
+	fact "the page's « Sombre » is clicked" equal "$(json "$r" .clicked)" true
+	fact "the state file keeps the theme" within 5000 state_theme_is dark
+	fact "the state file is the user's alone (0600 in 0700)" equal "$(stat -c %a "$STATE") $(stat -c %a "$(dirname "$STATE")")" "600 700"
+	quit_by_keys
+	fact "the desktop quits" ends_with one 20000 0
+	fact "the state file keeps the window's place" equal "$(jq -r '.window.width > 0 and .window.height > 0' "$STATE")" true
+	mv "$R/proxy.log" "$R/proxy-first.log"; mv "$R/commands" "$R/commands-first"
+	rm -f "$R/release"
+	SMOKE_HOLD=1 SMOKE_PLANT=1 start_desktop two wrap
+	fact "the window opens again" within 20000 has_windows 1
+	w=$(main_window)
+	sleep 1
+	eval "$(settled "$w")"
+	shot first-frame
+	fact "the first frame is drawn on the dark ground" is_ground "$(pixel first-frame $((X + 12)) $((Y + 12)))" dark
+	fact "the first frame draws its text" more "$(colours first-frame "360x100+$((X + WIDTH / 2 - 180))+$((Y + HEIGHT / 2 - 50))")" 2
+	touch "$R/release"
+	fact "the page loads" within 40000 loaded 1
+	fact "the page is given the theme kept" equal "$(json "$(last_load)" .theme)" '"dark"'
+}
+# new_session: Ctrl+N in the window, a new session of the desktop's keys.
+new_session() { local w; w=$(main_window); xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.2; xdotool key ctrl+n; log "ctrl+n"; }
+composer_ready() { local r; r=$(probe '{"do":"focus","sel":"#message"}' 3000) && [ "$(json "$r" .active)" = '"message"' ] && [ "$(json "$r" .disabled)" = false ]; }
+proposed() { local f; f=$(api /api/folders); log "folders: $(jq -c '{proposals, folders: [.folders[].path], notice}' <<< "$f" 2>/dev/null || head -c 300 <<< "$f")"; [ "$(jq -r --arg p "$1" '[.proposals[].path] | index($p) != null' <<< "$f")" = true ]; }
+state_theme_is() { [ "$(jq -r .theme "$STATE" 2>/dev/null)" = "$1" ]; }
+
+s13() {
+	# (13) Under the page's policy, an inline script and a `javascript:` address do not run.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r
+	r=$(last_load)
+	fact "the inline script planted in the document did not run" equal "$(json "$r" .inline)" false
+	fact "the desktop's output holds no line of the inline script" lacks "$R/desktop-one.log" "inline-ran"
+	r=$(probe '{"do":"jsurl"}')
+	log "jsurl: $r"
+	fact "a javascript: address does not run" equal "$(json "$r" .ran)" false
+	fact "the policy refused it" grep -q 'script-src' <<< "$(json "$r" .violations)"
+	r=$(probe '{"do":"report"}')
+	fact "the page stays at wails://wails/" equal "$(json "$r" .href)" '"wails://wails/"'
+}
+
+# drag_onto <x> <y>: a file dragged from the smoke's source window and dropped at x,y.
+DROPPED="$R/depose.txt"
+drag_onto() {
+	echo "Contenu déposé par la fumée." > "$DROPPED"
+	"$SMOKE_TOOLS/dragsource" "file://$DROPPED" 0 380 > "$R/dragsource.log" 2>&1 &
+	local source=$! s
+	within 5000 source_up || { log "no drag source"; kill "$source" 2>/dev/null; return 1; }
+	s=$(xdotool search --onlyvisible --name '^source$' | head -1)
+	local X Y WIDTH HEIGHT WINDOW SCREEN
+	eval "$(settled "$s")"
+	# A first drag of the source, onto the screen's empty ground, where no window takes it: the
+	# first drag of a session is not always offered to the window it ends on.
+	if [ ! -e "$R/warmed" ]; then drag_from "$X" "$Y" 1430 890; touch "$R/warmed"; fi
+	drag_from "$X" "$Y" "$1" "$2"
+	log "dragged $DROPPED onto $1,$2"
+	sleep 2
+	kill "$source" 2>/dev/null
+}
+# drag_from <x> <y> <to-x> <to-y>: the pointer pressed on the source at x,y, moved in steps, let go.
+drag_from() {
+	xdotool mousemove --sync $(($1 + 30)) $(($2 + 30)); sleep 0.3
+	xdotool mousedown 1; sleep 0.3
+	local step
+	for step in 1 2 3 4 5 6 7 8; do
+		xdotool mousemove --sync $(( $1 + 30 + ($3 - $1 - 30) * step / 8 )) $(( $2 + 30 + ($4 - $2 - 30) * step / 8 )); sleep 0.15
+	done
+	sleep 0.5
+	xdotool mouseup 1
+	sleep 0.5
+}
+source_up() { xdotool search --onlyvisible --name '^source$' > /dev/null 2>&1; }
+# view_drawn <shot> <window> <scheme>: the desktop's view of a state is drawn in the window.
+view_drawn() {
+	local X Y WIDTH HEIGHT WINDOW SCREEN
+	eval "$(geometry "$2")"
+	is_ground "$(pixel "$1" $((X + 12)) $((Y + 12)))" "$3" && more "$(colours "$1" "360x100+$((X + WIDTH / 2 - 180))+$((Y + HEIGHT / 2 - 50))")" 2
+}
+
+s14() {
+	# (14) A file dropped on the window: the ready page does not leave; the starting view and the
+	# 502 view, which have no script, are brought back to wails://wails/ by the frame guard.
+	kept_theme light
+	local w r loads_before X Y WIDTH HEIGHT WINDOW SCREEN
+	rm -f "$R/release"
+	SMOKE_HOLD=1 SMOKE_PLANT=1 start_desktop one wrap
+	fact "the window opens on the starting view" within 20000 has_windows 1
+	w=$(main_window)
+	sleep 1
+	eval "$(settled "$w")"
+	drag_onto $((X + 300)) $((Y + 300)) || fail "the file is dragged onto the starting view"
+	sleep 1
+	shot dropped-starting
+	fact "the starting view is drawn again after the drop" view_drawn dropped-starting "$w" light
+	touch "$R/broken" "$R/release"
+	fact "the server starts" within 60000 server_up
+	sleep 3
+	shot broken-view
+	fact "a document without its anchor is the 502 view" view_drawn broken-view "$w" light
+	drag_onto $((X + 300)) $((Y + 300)) || fail "the file is dragged onto the 502 view"
+	sleep 1
+	shot dropped-broken
+	fact "the 502 view is drawn again after the drop" view_drawn dropped-broken "$w" light
+	rm -f "$R/broken"
+	# The 502 view has no script to load the page again: a drop sends the frame away, and the guard
+	# brings it home, where the document now has its anchor.
+	drag_reload "$w"
+	fact "the page loads once its document has its anchor" within 30000 loaded 1
+	loads_before=$(loads)
+	drag_onto $((X + 150)) $((Y + 400)) || fail "the file is dragged onto the ready page"
+	sleep 1
+	r=$(probe '{"do":"drags"}')
+	log "drags: $r"
+	r=$(probe '{"do":"report"}')
+	fact "the ready page stays at wails://wails/ after the drop" equal "$(json "$r" .href)" '"wails://wails/"'
+	fact "the ready page is not left for the file" equal "$(loads)" "$loads_before"
+	shot dropped-ready
+}
+# drag_reload <window>: the frame is sent away from its home by a drop, which the guard brings back
+# to the page (the 502 view has no script to reload it).
+drag_reload() {
+	local X Y WIDTH HEIGHT WINDOW SCREEN
+	eval "$(geometry "$1")"
+	drag_onto $((X + 300)) $((Y + 300)) > /dev/null 2>&1
+}
+
+s15() {
+	# (15) No menu of WebKit on a link (« Open Link »); the composer keeps its menu of edition.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r w x y before
+	w=$(main_window)
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	xdotool type --delay 30 "texte du champ"
+	r=$(probe '{"do":"rect","sel":"#message"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	before=$(window_count)
+	click_at "$x" "$y" 3
+	fact "a right click in the composer opens a menu (the smoke sees one)" within 3000 has_windows $((before + 1))
+	shot menu-composer
+	xdotool key Escape; sleep 0.5
+	within 3000 has_only "$before"
+	r=$(probe '{"do":"link"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	# Wails shows WebKit's menu, « Open Link » among its items, where text is selected: the link's
+	# own text is.
+	r=$(probe '{"do":"select","sel":"#smoke-link"}')
+	fact "the link's text is selected" grep -q 'Lien de la fumée' <<< "$(json "$r" .selected)"
+	click_at "$x" "$y" 3
+	sleep 1.5
+	shot menu-link
+	fact "a right click on a link whose text is selected opens no menu" equal "$(window_count)" "$before"
+	xdotool key Escape
+}
+has_only() { [ "$(window_count)" -eq "$1" ]; }
+
+s16() {
+	# (16) A prompt of about 3 MiB with an image passes Wails' handler of the scheme and reaches the
+	# server whole.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r size=3145000
+	r=$(probe "{\"do\":\"big\",\"size\":$size}" 60000)
+	log "big: $r"
+	fact "the page's own trade and thread answer 200 and 201" equal "$(json "$r" '[.traded,.made]')" '[200,201]'
+	fact "the prompt with its image is answered 200" equal "$(json "$r" .sent)" 200
+	fact "the server is handed the whole body" big_reached "$size"
+}
+big_reached() { grep '"ev":"request"' "$R/proxy.log" | jq -e --argjson n "$1" 'select(.route == "/api/command" and .status == 200 and .in > $n)' > /dev/null; }
+
+s17() {
+	# (17) The system's folder dialog, driven by the keys (Ctrl+L, a path, Entrée): the page is
+	# given the folder typed; Échap gives nothing.
+	mkdir -p "$R/choisi"
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local id main dialog r
+	main=$(main_window)
+	id=$(command_probe '{"do":"pick"}')
+	fact "the folder dialog opens" within 10000 has_dialog "$main"
+	dialog=$(dialog_of "$main")
+	shot chooser
+	xdotool windowfocus --sync "$dialog" 2>/dev/null; sleep 0.4
+	xdotool key ctrl+l; sleep 0.3
+	xdotool type --delay 20 "$R/choisi/"; sleep 0.4
+	xdotool key Return; sleep 0.8
+	has_dialog "$main" && { xdotool key Return; sleep 0.8; }
+	r=$(result_of "$id" 15000)
+	log "picked: $r"
+	fact "the page is given the folder typed" equal "$(json "$r" .picked)" "\"$R/choisi\""
+	id=$(command_probe '{"do":"pick"}')
+	within 10000 has_dialog "$main"
+	answer "$(dialog_of "$main")" Escape
+	r=$(result_of "$id" 15000)
+	fact "a dialog closed by Échap gives nothing" equal "$(json "$r" .picked)" '""'
+}
+
+s18() {
+	# (18) `self quit` where the desktop holds the lock with no live server: after the server was
+	# killed (the restart question open) and while its start is held (no pid yet). The desktop ends
+	# with 0, and a later desktop takes the lock.
+	start_ready ended real || { fail "the desktop is ready"; return; }
+	local main
+	main=$(main_window)
+	kill -9 "$(server_pid)"
+	fact "the desktop asks to start the interface again" within 15000 has_dialog "$main"
+	shot restart-question
+	"$SMOKE_REAL_CARRIER" self quit > "$R/quit-ended.log" 2>&1
+	log "self quit (ended): $? $(cat "$R/quit-ended.log")"
+	fact "the desktop in ended ends with 0, its question open" ends_with ended 15000 0
+	fact "the lock is free" lock_free
+	start_ready later real
+	fact "a later desktop takes the lock and starts its server" within 60000 server_up
+	kept_theme none
+	kill -TERM "$(pid_of later)"
+	fact "a desktop sent SIGTERM lets everything go and ends with 143" ends_with later 20000 143
+	fact "it wrote its state on its way out" test -s "$STATE"
+	fact "its server ends with it" within 5000 none_of gui/server.ts
+	rm -f "$R/release"
+	SMOKE_HOLD=forever start_desktop starting wrap
+	fact "a desktop whose start is held opens its window" within 20000 has_windows 1
+	within 5000 test -s "$R/held.pid"
+	fact "no server runs while its start is held" none_of gui/server.ts
+	"$SMOKE_REAL_CARRIER" self quit > "$R/quit-starting.log" 2>&1
+	log "self quit (starting): $? $(cat "$R/quit-starting.log")"
+	fact "the desktop in starting ends with 0" ends_with starting 15000 0
+	fact "the lock is free again" lock_free
+	start_ready last real
+	fact "a later desktop takes the lock again" within 60000 server_up
+}
+
+s19() {
+	# (19) A page's script logs at level F: the desktop ends at once with 1, its line written out,
+	# and within 1 s no server nor pi of the run is left; the window asks nothing (limit (g)).
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	fact "the smoke has a key of the server" with_key
+	local thread
+	thread=$(new_thread)
+	prompt "$thread" "Reste là." > /dev/null
+	fact "the thread's pi runs" within 30000 pi_up
+	probe '{"do":"logerror","text":"ligne\u0007sonnée"}' > /dev/null
+	command_probe '{"do":"fatal"}' > /dev/null
+	fact "the desktop ends with 1" ends_with one 15000 1
+	sleep 1
+	fact "no server is left 1 s after" none_of gui/server.ts
+	fact "no pi is left 1 s after" none_of '^pi '
+	fact "the fatal line is written by the desktop's logger" has "$R/desktop-one.log" "sepia-desktop: fatal: x"
+	fact "a page's log line is spelled out" has "$R/desktop-one.log" 'ligne\x07sonnée'
+}

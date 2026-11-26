@@ -1,0 +1,16 @@
+#!/bin/bash
+# The carrier of a run of the smoke, as the desktop finds it beside itself: the real carrier, but
+# that `self gui --desktop` may wait until the smoke releases it (SMOKE_HOLD: no address, no pid in
+# the lock meanwhile; SMOKE_HOLD=forever, never) and may have its output go through the smoke's
+# test proxy (SMOKE_PLANT, desktop/smoke/smokeproxy). Each step ends in an exec: the server keeps
+# this process, its group and the signal it is sent at the desktop's death.
+if [ "$*" = "self gui --desktop" ]; then
+	if [ -n "${SMOKE_HOLD:-}" ]; then
+		echo "$$" > "$SMOKE_RUN/held.pid"
+		while [ ! -e "$SMOKE_RUN/release" ] || [ "$SMOKE_HOLD" = forever ]; do sleep 0.1; done
+	fi
+	if [ -n "${SMOKE_PLANT:-}" ]; then
+		exec > >(exec "$SMOKE_TOOLS/smokeproxy" "$SMOKE_RUN/proxy.log" "$SMOKE_PROBE" "$SMOKE_RUN/commands")
+	fi
+fi
+exec "$SMOKE_REAL_CARRIER" "$@"

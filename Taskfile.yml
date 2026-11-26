@@ -23,6 +23,13 @@ vars:
   FD_PROGRAM: '{{shellQuote (printf "%s/.devbox/nix/profile/default/bin/fd" .ROOT_DIR)}}'
   STANDALONE_DIR: '{{shellQuote (printf "%s/.scratch/standalone" .ROOT_DIR)}}'
   CARRIER: '{{shellQuote (printf "%s/.scratch/standalone/sepia" .ROOT_DIR)}}'
+  # The desktop application, built beside the carrier it starts (sepia-desktop finds `sepia` in its
+  # own folder), the scratch folder of its build, and the folder of its smoke.
+  DESKTOP: '{{shellQuote (printf "%s/.scratch/standalone/sepia-desktop" .ROOT_DIR)}}'
+  DESKTOP_TMP: '{{shellQuote (printf "%s/.scratch/desktop-build" .ROOT_DIR)}}'
+  DESKTOP_SMOKE: '{{shellQuote (printf "%s/.scratch/desktop-smoke" .ROOT_DIR)}}'
+  # The tags of the shipped desktop: the window, WebKitGTK 4.1, no inspector.
+  DESKTOP_TAGS: desktop,webkit2_41,production
   # Where the binary keeps its store and its agent directory under the gate: never the user's own.
   STANDALONE_DATA: '{{shellQuote (printf "%s/.scratch/standalone/gate-data" .ROOT_DIR)}}'
 
@@ -143,6 +150,44 @@ tasks:
     desc: The tests of the desktop's core, in Go without cgo or a window - the proxy in front of the server, the server it starts, restarts and ends, the lock and the socket it supervises, the questions it asks, its state file, its notifications, what the bindings take; without network (the Go modules come from the module cache, task setup)
     cmds:
       - env CGO_ENABLED=0 GOPROXY=off go test -C desktop ./...
+
+  desktop:
+    desc: Build sepia-desktop on the host, outside devbox, against the system's WebKitGTK 4.1 (tags desktop,webkit2_41,production), beside the standalone carrier, then check it (desktop:check); the Go modules come from the module cache (task setup), never the network; two builds on one machine give one file
+    cmds:
+      # nix's WebKit draws a black window on a host that is not NixOS: the shipped binary is built
+      # with the host's Go, compiler and pkg-config, nothing of devbox's environment. Without
+      # webkit2_41, cgo asks for WebKitGTK 4.0, whose development files a host may not have.
+      - |
+        env -i PATH=/usr/bin:/bin PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig /usr/bin/pkg-config --exists webkit2gtk-4.1 gtk+-3.0 && [ -x /usr/local/go/bin/go ] || {
+          echo "sepia-desktop needs the system's development packages of WebKitGTK 4.1 and GTK 3 (Debian, Ubuntu: libwebkit2gtk-4.1-dev libgtk-3-dev), a C compiler at /usr/bin/gcc and Go at /usr/local/go" >&2; exit 1; }
+      - mkdir -p {{.STANDALONE_DIR}} {{.DESKTOP_TMP}}
+      - env -i HOME="$HOME" PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=1 CC=/usr/bin/gcc CXX=/usr/bin/g++ PKG_CONFIG=/usr/bin/pkg-config PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig GOPROXY=off GOTMPDIR={{.DESKTOP_TMP}} /usr/local/go/bin/go build -C desktop -trimpath -buildvcs=false -tags {{.DESKTOP_TAGS}} -o {{.DESKTOP}} .
+      - task: desktop:check
+
+  desktop:check:
+    desc: Check a built sepia-desktop - its build tags exactly desktop,webkit2_41,production (no debug, no devtools), WebKitGTK 4.1 linked and not 4.0, no library of /nix/store
+    cmds:
+      - |
+        set -e
+        # The host's loader answers: devbox's ldd would resolve every library in /nix/store.
+        libraries="$(env -i PATH=/usr/bin:/bin /usr/bin/ldd {{.DESKTOP}})"
+        if grep -q /nix/store <<< "$libraries"; then echo "sepia-desktop links a library of /nix/store: it would draw a black window here" >&2; exit 1; fi
+        grep -q 'libwebkit2gtk-4\.1\.so' <<< "$libraries" || { echo "sepia-desktop does not link WebKitGTK 4.1" >&2; exit 1; }
+        if grep -q 'libwebkit2gtk-4\.0\.so' <<< "$libraries"; then echo "sepia-desktop links WebKitGTK 4.0" >&2; exit 1; fi
+        built="$(env -i PATH=/usr/local/go/bin:/usr/bin:/bin /usr/local/go/bin/go version -m {{.DESKTOP}})"
+        tags="$(sed -n 's/^[[:space:]]*build[[:space:]]*-tags=//p' <<< "$built")"
+        [ "$tags" = {{.DESKTOP_TAGS}} ] || { echo "sepia-desktop is built with the tags «$tags», where exactly {{.DESKTOP_TAGS}} are" >&2; exit 1; }
+        if grep -qE 'debug|devtools' <<< "$(grep -E '^[[:space:]]*build[[:space:]]' <<< "$built")"; then echo "sepia-desktop is built with an inspector" >&2; exit 1; fi
+        echo "sepia-desktop: WebKitGTK 4.1, no /nix/store, tags $tags, sha256 $(sha256sum {{.DESKTOP}} | cut -c1-64)"
+
+  desktop:smoke:
+    desc: Run the built sepia-desktop (task standalone, task desktop) in a confinement per scenario - no network, a process namespace, a private session bus, a virtual screen, a fake notification server, opener and folder picker, every XDG folder and the home under .scratch - and check each fact of scenarios (1)-(19) of the plan; red when one does not hold; scenarios by number after -- (all by default)
+    cmds:
+      - mkdir -p {{.DESKTOP_SMOKE}}/tools {{.DESKTOP_TMP}}
+      - env -i HOME="$HOME" PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOPROXY=off GOTMPDIR={{.DESKTOP_TMP}} /usr/local/go/bin/go build -C desktop -tags smoke -trimpath -o {{.DESKTOP_SMOKE}}/tools/fakenotify ./smoke/fakenotify
+      - env -i HOME="$HOME" PATH=/usr/local/go/bin:/usr/bin:/bin CGO_ENABLED=0 GOPROXY=off GOTMPDIR={{.DESKTOP_TMP}} /usr/local/go/bin/go build -C desktop -tags smoke -trimpath -o {{.DESKTOP_SMOKE}}/tools/smokeproxy ./smoke/smokeproxy
+      - env -i PATH=/usr/bin:/bin PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig sh -c '/usr/bin/gcc -O2 -o "$0" "$1" $(pkg-config --cflags --libs gtk+-3.0)' {{.DESKTOP_SMOKE}}/tools/dragsource scripts/desktop-smoke/dragsource.c
+      - scripts/desktop-smoke/confine.sh {{.DESKTOP_SMOKE}} {{.DESKTOP}} {{.CARRIER}} {{.DESKTOP_SMOKE}}/tools {{.CLI_ARGS}}
 
   payload:
     desc: Build what the standalone binary carries - the official Node, the closure pi needs, this package, ripgrep and fd - with the manifest a start verifies

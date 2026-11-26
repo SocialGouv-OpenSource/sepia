@@ -1,0 +1,95 @@
+package window
+
+// The six bindings the page calls on `window.go.main.Desktop` (gui/page/desktop.js), as
+// desktop/app.go hands them to Wails. Any script of the main frame reaches them: each argument is
+// held by the bridge before anything is done with it, whatever the page checked first.
+
+import (
+	"errors"
+
+	"sepia/desktop/internal/bridge"
+)
+
+// Codes gives the one-time codes the page trades for its token: the proxy's.
+type Codes interface{ Code() string }
+
+// Themes keeps the theme the next document is given: the proxy's.
+type Themes interface{ SetTheme(string) error }
+
+// Notifier sends a notification the bridge held: the desktop's notifier.
+type Notifier interface{ Notify(bridge.Note) error }
+
+// Bindings are what the page may ask of the desktop.
+type Bindings struct {
+	Codes  Codes
+	Picker *bridge.Picker
+	// Notifier is nil where the session has no bus.
+	Notifier Notifier
+	// Open opens an address apart from the window, with the system's opener.
+	Open   func(address string) error
+	Themes Themes
+	Kept   *Kept
+	// Browser opens the latest address of the server in the browser (D5a).
+	Browser func()
+}
+
+// ErrNoNotifier says that the session has no notification server the desktop reaches.
+var ErrNoNotifier = errors.New("les notifications n'ont pas de serveur dans cette session")
+
+// Code is a one-time code for the page's token: "" while the interface is not ready, and "" for
+// a code of another shape than the page reads.
+func (b *Bindings) Code() string {
+	code := b.Codes.Code()
+	if !bridge.Code(code) {
+		return ""
+	}
+	return code
+}
+
+// PickFolder opens the system's folder dialog, one at a time: the folder chosen, "" when the
+// dialog was cancelled.
+func (b *Bindings) PickFolder() (string, error) {
+	return b.Picker.Pick()
+}
+
+// Notify sends a notification of the page's: a tag of the page's shape, a title and a body within
+// their bounds, spelled out and the body's markup escaped.
+func (b *Bindings) Notify(tag, title, body string) error {
+	note, err := bridge.Notification(tag, title, body)
+	if err != nil {
+		return err
+	}
+	if b.Notifier == nil {
+		return ErrNoNotifier
+	}
+	return b.Notifier.Notify(note)
+}
+
+// OpenExternal opens an address of a link of the page apart from the window: http or https, a
+// host, no user name, nothing that does not show as itself.
+func (b *Bindings) OpenExternal(address string) error {
+	held, err := bridge.ExternalURL(address)
+	if err != nil {
+		return err
+	}
+	return b.Open(held)
+}
+
+// SetTheme keeps the theme the page chose: for the next document, and in the state file for the
+// next start.
+func (b *Bindings) SetTheme(theme string) error {
+	held, err := bridge.Theme(theme)
+	if err != nil {
+		return err
+	}
+	if err := b.Themes.SetTheme(held); err != nil {
+		return err
+	}
+	return b.Kept.Theme(held)
+}
+
+// OpenInBrowser opens the latest address of the server in the browser: a page of the same server
+// beside the window. Nothing is given back to the page.
+func (b *Bindings) OpenInBrowser() {
+	b.Browser()
+}

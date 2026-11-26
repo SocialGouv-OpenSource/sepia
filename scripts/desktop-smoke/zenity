@@ -1,0 +1,8 @@
+#!/bin/bash
+# The smoke's folder picker for `sepia self launch`: SMOKE_PICK is the folder it answers, or
+# `cancel` (status 1, nothing said), as a user who closes the dialog.
+echo "$(date +%s%3N) zenity $*" >> "$SMOKE_RUN/zenity.log"
+case "${SMOKE_PICK:-cancel}" in
+cancel) exit 1 ;;
+*) printf '%s\n' "$SMOKE_PICK" ;;
+esac

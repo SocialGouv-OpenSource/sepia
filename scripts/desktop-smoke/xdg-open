@@ -1,0 +1,21 @@
+#!/bin/bash
+# The smoke's opener: it opens nothing. It records what it was asked to open, every code cut. An
+# address of the interface (`http://127.0.0.1:<port>/#<code>`) is traded once at /api/key, as a
+# browser's page trades it, and the trade's status recorded; the key it gives is kept in the run's
+# secret folder for the smoke's own questions to the server, never in the results.
+now=$(date +%s%3N)
+case "${1:-}" in
+http://127.0.0.1:*/#*)
+	origin=${1%%/#*}; code=${1#*/#}
+	printf '%s\n' "$code" >> "$SMOKE_SECRET/seen"
+	status=$(printf '{"code":"%s"}' "$code" | curl -s -o "$SMOKE_SECRET/trade.json" -w '%{http_code}' --max-time 10 \
+		-H "Origin: $origin" -H 'Content-Type: application/json' --data @- "$origin/api/key")
+	echo "$now $origin/#… trade=$status" >> "$SMOKE_RUN/xdg-open.log"
+	if [ "$status" = 200 ]; then
+		jq -r .key "$SMOKE_SECRET/trade.json" > "$SMOKE_SECRET/key.new" && mv "$SMOKE_SECRET/key.new" "$SMOKE_SECRET/key"
+		printf '%s\n' "$origin" > "$SMOKE_SECRET/origin"
+	fi
+	rm -f "$SMOKE_SECRET/trade.json" ;;
+*)
+	echo "$now ${1:-}" >> "$SMOKE_RUN/xdg-open.log" ;;
+esac
