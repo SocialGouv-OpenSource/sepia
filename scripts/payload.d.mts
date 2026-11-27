@@ -25,7 +25,9 @@ export function entriesOf(tree: string, options?: { pieceSize?: number }): Paylo
 /** The bytes of `MANIFEST.json` for a tree. */
 export function manifestOf(tree: string, options?: { carries?: Record<string, string>; pieceSize?: number; mtime?: number }): string;
 /** The id of a store: the sha256 of the bytes of its manifest. */
-export function idOf(manifest: string): string;
+export function idOf(manifest: string | Buffer): string;
+/** The sha256 of each piece of a body, the last piece short; a file of no byte has one piece, of nothing. */
+export function piecesOf(body: Buffer, pieceSize: number): string[];
 /** The bytes of a tar of a tree holding the entries of a manifest, and nothing else: each file held to the pieces its entry lists. */
 export function tarOf(tree: string, entries: PayloadEntry[], options?: { mtime?: number; pieceSize?: number }): Buffer;
 /** Writes the manifest and the archive of a tree into a folder, and answers the id, the count and the size. */

@@ -95,7 +95,7 @@ Two binaries are built from this repository, and one Debian package carries both
 | Command | What it builds | Where it runs |
 |---|---|---|
 | `task standalone` | `sepia` under `.scratch/standalone/`: the carrier, static (`CGO_ENABLED=0`), with what `task payload` puts in it | devbox |
-| `task desktop` | `sepia-desktop` beside it, linked against the system's WebKitGTK 4.1 and GTK 3 with the tags `desktop,webkit2_41,production`, then checked by `task desktop:check` (the tags exactly, WebKitGTK 4.1 and not 4.0, nothing of `/nix/store`) | the host's tools alone (`env -i`): `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, gcc, Go at `/usr/local/go`; the Go modules come from the module cache `task setup` fills, never the network |
+| `task desktop` | `sepia-desktop` beside it, linked against the system's WebKitGTK 4.1 and GTK 3 with the tags `desktop,webkit2_41,production`, then checked by `task desktop:check` (the tags exactly, cgo, `-trimpath` and no version-control stamp, WebKitGTK 4.1 and not 4.0, nothing of `/nix/store`) | the host's tools alone (`env -i`): `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, gcc, Go at `/usr/local/go`; the Go modules come from the module cache `task setup` fills, never the network |
 | `task deb` | the package of both under `.scratch/deb/`, after the two above; `Depends` from `dpkg-shlibdeps` on `sepia-desktop` | devbox, with the host's `dpkg-deb` and `dpkg-shlibdeps` |
 
 `sepia-desktop` finds `sepia` in its own folder, which is why the package installs both in
@@ -169,10 +169,17 @@ Every run of the tests gets a temporary directory of its own, removed when it en
 (`scripts/scratch.mjs`). Run the tests through `task`, never `node --test` by itself.
 
 The desktop's core tests need `dbus-daemon` on the host. `task desktop:smoke` runs the built
-binaries (`task standalone`, `task desktop`) and needs on the host xvfb-run, dbus-run-session,
-xdotool, xprop, xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, gcc with GTK 3's
-development files and Go at `/usr/local/go`; it never touches the user's display or session.
-`task test:deb` needs both binaries built, `dpkg-shlibdeps` (dpkg-dev) and `desktop-file-validate`.
+binaries (`task standalone`, `task desktop`) and needs on the host xvfb-run with xauth,
+dbus-run-session, unshare (util-linux) and user namespaces, ip and ss (iproute2), xdotool, xprop,
+xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, gcc with GTK 3's development files and Go at
+`/usr/local/go`; it never touches the user's display or session. Its virtual screen draws in
+software: where the machine has mesa's EGL vendor (`/usr/share/glvnd/egl_vendor.d/50_mesa.json`) the
+smoke names it alone (`__EGL_VENDOR_LIBRARY_FILENAMES`); without it, a machine whose GL vendor needs
+the device nodes of a graphics card (nvidia's) runs the smoke only where those nodes are, and in a
+confinement without them Xvfb fails at its start and every scenario is red.
+`task test:deb` needs both binaries built, the payload they were built from (`task payload`: its tree,
+its manifest and the Node distribution it took its program from), Go at `/usr/local/go` and the Go
+module cache, `dpkg-shlibdeps` and `dpkg-architecture` (dpkg-dev) and `desktop-file-validate`.
 
 ## How it was reviewed
 

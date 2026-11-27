@@ -4,7 +4,7 @@ Section: devel
 Priority: optional
 Architecture: @ARCH@
 Depends: @DEPENDS@
-Recommends: zenity | kdialog, xdg-utils
+Recommends: zenity | kdialog, xdg-utils, librsvg2-common
 Installed-Size: @INSTALLED_SIZE@
 Maintainer: devthejo <devthejo@protonmail.com>
 Description: l'agent pi, autonome sur le poste, et son application de bureau

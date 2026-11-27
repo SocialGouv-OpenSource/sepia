@@ -16,6 +16,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
 import { dependsOf, renderedIcon, stage, versionOfPackage } from "../../scripts/deb.mjs";
+import { carriedManifest, copyrightOf, goParagraphs, licenceOfText, moduleSum, payloadIdOf, RUST_PROGRAMS, storeParagraphs } from "../../scripts/copyright.mjs";
+import { idOf, manifestOf } from "../../scripts/payload.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const BINARY = path.join(ROOT, ".scratch", "standalone", "sepia");
@@ -23,6 +25,8 @@ const DESKTOP = path.join(ROOT, ".scratch", "standalone", "sepia-desktop");
 const DEBIAN = path.join(ROOT, "debian");
 const BUILD = path.join(ROOT, "scripts", "deb.mjs");
 const SIZES = ["16x16", "32x32", "48x48"];
+/** What the standalone binary carries, where `task payload` builds it. */
+const MANIFEST = path.join(ROOT, "carrier", "payload", "MANIFEST.json");
 /** The machine's own tools answer of the libraries: devbox's ldd and readelf would read nix's. */
 const HOST = { PATH: "/usr/bin:/bin" };
 
@@ -145,6 +149,13 @@ function installedClosure(roots: string[]): Set<string> {
   return closure;
 }
 
+/** The folders of a tree that hold nothing, by their place under it. */
+function emptyFolders(tree: string, under = ""): string[] {
+  const entries = fs.readdirSync(path.join(tree, under), { withFileTypes: true });
+  if (entries.length === 0 && under !== "") return [under];
+  return entries.filter((entry) => entry.isDirectory()).flatMap((entry) => emptyFolders(tree, path.posix.join(under, entry.name)));
+}
+
 const aRenderer = (): string | undefined => {
   for (const program of ["rsvg-convert", "inkscape"]) {
     try {
@@ -181,18 +192,99 @@ describe("the Debian package", () => {
       "the icon is the one of debian/",
     );
     assert.equal(gunzipSync(fs.readFileSync(path.join(unpacked, "usr", "share", "doc", "sepia", "changelog.gz"))).toString("utf8"), fs.readFileSync(path.join(DEBIAN, "changelog"), "utf8"), "the changelog is the one of debian/");
-    assert.equal(fs.readFileSync(path.join(unpacked, "usr", "share", "doc", "sepia", "copyright"), "utf8"), fs.readFileSync(path.join(DEBIAN, "copyright"), "utf8"), "the copyright is the one of debian/");
     for (const under of ["usr", "usr/share", "usr/share/applications", "usr/share/doc", "usr/share/doc/sepia", "usr/share/icons", "usr/share/icons/hicolor", "usr/share/icons/hicolor/scalable", "usr/share/icons/hicolor/scalable/apps"]) {
       assert.equal(walked(under).mode & 0o777, 0o755, `${under} is a folder everyone goes through`);
     }
-    if (aRenderer() !== undefined) {
-      for (const size of SIZES) {
-        const png = path.join(unpacked, "usr", "share", "icons", "hicolor", size, "apps", "sepia.png");
-        assert.equal(fs.existsSync(png), true, `the icon at ${size} is rendered`);
-        assert.equal(fs.statSync(png).mode & 0o777, 0o644, `the icon at ${size} is read by everyone`);
+    assert.ok(!fs.existsSync(path.join(unpacked, "DEBIAN")), "the control folder is not installed with the payload");
+    assert.deepEqual(emptyFolders(unpacked), [], "the package lists no folder it leaves empty");
+  });
+
+  it("renders the icon at 16, 32 and 48 pixels", { skip: aRenderer() === undefined ? "no renderer of the icon on this machine (rsvg-convert, inkscape)" : false }, () => {
+    for (const size of SIZES) {
+      const png = path.join(unpacked, "usr", "share", "icons", "hicolor", size, "apps", "sepia.png");
+      assert.equal(fs.existsSync(png), true, `the icon at ${size} is rendered`);
+      assert.equal(fs.statSync(png).mode & 0o777, 0o644, `the icon at ${size} is read by everyone`);
+    }
+  });
+
+  it("declares each work it carries, with its holders and its licence", () => {
+    const text = fs.readFileSync(path.join(unpacked, "usr", "share", "doc", "sepia", "copyright"), "utf8");
+    const paragraphs = text.replace(/\n+$/, "").split(/\n\n+/);
+    const template = fs.readFileSync(path.join(DEBIAN, "copyright"), "utf8").replace(/\n+$/, "").split(/\n\n+/);
+    const ownFiles = template.filter((paragraph) => !paragraph.startsWith("License:"));
+    const ownLicences = template.filter((paragraph) => paragraph.startsWith("License:"));
+    assert.deepEqual(paragraphs.slice(0, ownFiles.length), ownFiles, "the copyright starts with the header and the paragraphs of debian/copyright");
+    assert.deepEqual(paragraphs.slice(-ownLicences.length), ownLicences, "the copyright ends with the stand-alone licences of debian/copyright");
+    // Every field of a paragraph is a name at the start of a line, its value going on in lines that start with a space.
+    const fieldsOf = (paragraph: string) => {
+      const fields = new Map<string, string>();
+      let name = "";
+      for (const line of paragraph.split("\n")) {
+        if (line.startsWith(" ")) {
+          assert.ok(name !== "", `a line goes on a field: ${JSON.stringify(line)}`);
+          fields.set(name, `${fields.get(name)}\n${line}`);
+          continue;
+        }
+        const field = /^([A-Za-z-]+): ?(.*)$/.exec(line);
+        assert.ok(field, `${JSON.stringify(line)} is a field of the paragraph:\n${paragraph.slice(0, 300)}`);
+        assert.ok(!fields.has(field[1]), `${field[1]} is stated once in its paragraph`);
+        name = field[1];
+        fields.set(name, field[2]);
+      }
+      return fields;
+    };
+    const files = new Map<string, Map<string, string>>();
+    const standAlone = new Set<string>();
+    for (const paragraph of paragraphs.slice(1)) {
+      const fields = fieldsOf(paragraph);
+      if (fields.has("Files")) {
+        assert.ok((fields.get("Copyright") ?? "").trim() !== "", `${fields.get("Files")} names who holds its copyright`);
+        assert.ok((fields.get("License") ?? "").trim() !== "", `${fields.get("Files")} names its licence`);
+        files.set(fields.get("Files")!, fields);
+      } else {
+        assert.ok(fields.has("License"), `a paragraph that names no files is a licence:\n${paragraph.slice(0, 200)}`);
+        standAlone.add(fields.get("License")!.split("\n")[0].trim());
       }
     }
-    assert.ok(!fs.existsSync(path.join(unpacked, "DEBIAN")), "the control folder is not installed with the payload");
+    // Every short name a paragraph states without its text is given by a stand-alone paragraph.
+    for (const [name, fields] of files) {
+      const licence = fields.get("License")!;
+      if (licence.includes("\n")) continue;
+      for (const short of licence.replace(/[()]/g, " ").split(/\s+(?:or|and)\s+/)) {
+        assert.ok(standAlone.has(short.trim()), `${short} of ${name} has its text in a stand-alone paragraph`);
+      }
+    }
+    // What the payload carries, read from its manifest: every npm package by its folder and its manifest's licence, Node, ripgrep and fd.
+    const manifest = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
+    const packages = manifest.entries.map((entry: { path: string }) => entry.path).filter((name: string) => /^pkg\/(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)+package\.json$/.test(name));
+    assert.ok(packages.length > 100, `the payload carries pi's closure (${packages.length} packages)`);
+    for (const name of packages) {
+      const folder = name.slice(0, -"/package.json".length);
+      const stated = JSON.parse(fs.readFileSync(path.join(ROOT, ".scratch", "payload", "tree", name), "utf8")).license;
+      const fields = files.get(`${folder}/*`);
+      assert.ok(fields !== undefined, `${folder}, which the payload carries, is declared`);
+      const said = fields.get("License")!.split("\n")[0].trim();
+      assert.equal(said, String(stated).replace(/^\((.*)\)$/, "$1").replace(/ OR /g, " or ").replace(/ AND /g, " and "), `${folder} is declared under the licence its manifest states`);
+    }
+    // The last paragraph whose pattern matches a file states it: a package npm nested in another is declared after it.
+    const order = [...files.keys()];
+    for (const name of packages) {
+      const folder = name.slice(0, -"/package.json".length);
+      const parent = /^(.*)\/node_modules\/(?:@[^/]+\/)?[^/]+$/.exec(folder)?.[1];
+      if (parent === undefined || parent === "pkg") continue;
+      assert.ok(order.indexOf(`${folder}/*`) > order.indexOf(`${parent}/*`), `${folder} is declared after ${parent}, which holds it`);
+    }
+    for (const carried of ["node", "bin/rg", "bin/fd"]) assert.ok(files.has(carried), `${carried}, which the payload carries, is declared`);
+    assert.ok(files.get("node")!.get("License")!.split("\n").length > 100, "Node's own LICENSE is given whole");
+    // What the two Go programs link, as `go version -m` says it: Go itself, and each module.
+    assert.ok(files.has("go/*"), "the runtime of Go both programs link is declared");
+    for (const program of [BINARY, DESKTOP]) {
+      for (const line of execFileSync("go", ["version", "-m", program], { encoding: "utf8" }).split("\n")) {
+        const [, kind, module, version] = line.split("\t");
+        if (kind !== "dep" || module === "sepia/carrier") continue;
+        assert.ok(files.has(`${module}@${version}/*`), `${module}@${version}, which ${path.basename(program)} links, is declared`);
+      }
+    }
   });
 
   it("is staged at one time, the one the changelog says", () => {
@@ -297,6 +389,23 @@ describe("the Debian package", () => {
     assert.equal(execFileSync("/usr/bin/readelf", ["-d", path.join(unpacked, "usr", "bin", "sepia")], { env: HOST, encoding: "utf8" }).includes("(NEEDED)"), false, "the carrier needs no library: it is static");
   });
 
+  it("recommends the package of the module that reads the window's icon", () => {
+    // The window's icon is the SVG the desktop application embeds; gdk-pixbuf reads it at run time
+    // with the module its cache names for SVG, which no library of the program's needs.
+    const icon = fs.readFileSync(path.join(ROOT, "desktop", "internal", "window", "sepia.svg"), "utf8");
+    assert.match(icon, /<svg[\s>]/, "the window's icon is an SVG");
+    const multiarch = execFileSync("dpkg-architecture", ["-qDEB_HOST_MULTIARCH"], { env: HOST, encoding: "utf8" }).trim();
+    const cache = fs.readFileSync(`/usr/lib/${multiarch}/gdk-pixbuf-2.0/2.10.0/loaders.cache`, "utf8");
+    const svg = cache.split(/\n\s*\n/).map((block) => block.split("\n").filter((line) => line !== "" && !line.startsWith("#"))).find((lines) => (lines[2] ?? "").includes('"image/svg+xml"'));
+    assert.ok(svg, `gdk-pixbuf names a module for SVG on this machine:\n${cache.slice(0, 400)}`);
+    const module = /^"([^"]+)"$/.exec(svg[0])?.[1];
+    assert.ok(module, `the module is named by its path: ${svg[0]}`);
+    const owner = ownersOf([module]).get(module)!;
+    const field = (name: string) => execFileSync("dpkg-deb", ["--field", deb, name], { encoding: "utf8" }).trim();
+    const brought = installedClosure([...namesOf(field("Depends")), ...namesOf(field("Recommends"))]);
+    assert.ok(brought.has(owner), `${module}, which reads the window's icon, is of ${owner}, which the package neither depends on nor recommends`);
+  });
+
   it("carries a desktop application built for production, without an inspector", () => {
     const built = execFileSync("go", ["version", "-m", path.join(unpacked, "usr", "bin", "sepia-desktop")], { encoding: "utf8" });
     assert.match(built, /^\s*build\s+-tags=desktop,webkit2_41,production$/m, `the desktop application is built with the tags of task desktop:\n${built}`);
@@ -348,7 +457,7 @@ describe("the build's reading of debian/", () => {
     fs.mkdirSync(tree, { mode: 0o700 });
     const before = process.umask(0o077);
     try {
-      stage(tree, { version: "0.1.0-1", epoch: 0, binary: BINARY, desktop: DESKTOP, arch: "amd64" });
+      stage(tree, { version: "0.1.0-1", epoch: 0, binary: BINARY, desktop: DESKTOP, arch: "amd64", copyright: "Format: x\n" });
     } finally {
       process.umask(before);
     }
@@ -361,6 +470,22 @@ describe("the build's reading of debian/", () => {
     assert.equal(modeOf("DEBIAN"), 0o755, "the control folder is one dpkg-deb takes");
     assert.equal(modeOf("DEBIAN/control"), 0o644, "the control file is read by everyone");
     assert.equal(modeOf("usr/share/icons/hicolor/scalable/apps"), 0o755, "the folders of the icon are gone through by everyone");
+  });
+
+  it("stages no folder of the icon's sizes where no renderer draws them", () => {
+    const tree = path.join(scratch("no-renderer"), "tree");
+    fs.mkdirSync(tree);
+    const before = process.env.PATH;
+    // A PATH that holds neither rsvg-convert nor inkscape: the build machine draws no size of the icon.
+    process.env.PATH = scratch("no-renderer-path");
+    try {
+      stage(tree, { version: "0.1.0-1", epoch: 0, binary: BINARY, desktop: DESKTOP, arch: "amd64", copyright: "Format: x\n" });
+    } finally {
+      process.env.PATH = before;
+    }
+    assert.ok(fs.statSync(path.join(tree, "usr", "share", "icons", "hicolor", "scalable", "apps", "sepia.svg")).isFile(), "the scalable icon is staged");
+    assert.equal(fs.existsSync(path.join(tree, "usr", "share", "icons", "hicolor", "16x16")), false, "no folder of a size is staged");
+    assert.deepEqual(emptyFolders(tree), [], "the tree holds no folder it leaves empty");
   });
 
   it("names the packages of the desktop's libraries from a scratch folder it makes, and leaves nothing in it", () => {
@@ -377,14 +502,122 @@ describe("the build's reading of debian/", () => {
     assert.deepEqual(fs.readdirSync(path.join(base, ".scratch")), [], "the scratch folder of dpkg-shlibdeps is removed after a refusal too");
   });
 
-  it("makes the scratch folder of the icons where it does not exist", () => {
-    const program = aRenderer();
-    if (program === undefined) {
-      return; // no renderer on the machine: the scalable icon alone, and nothing rendered
-    }
+  it("makes the scratch folder of the icons where it does not exist", { skip: aRenderer() === undefined ? "no renderer of the icon on this machine (rsvg-convert, inkscape)" : false }, () => {
+    const program = aRenderer()!;
     const base = scratch("icon-root");
     const bytes = renderedIcon(program, path.join(DEBIAN, "sepia.svg"), 48, base);
     assert.ok(bytes.length > 8, `the icon is rendered (${bytes.length} bytes)`);
     assert.equal(bytes[0], 0x89, "what is rendered is a PNG");
+  });
+});
+
+/** An MIT text, as a work ships it with its holder. */
+const MIT = (holder: string) =>
+  `Copyright (c) ${holder}\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software, to deal in the Software without restriction.\n`;
+
+/** A payload of the copyright's own: a tree with Node, ripgrep, fd and one npm package, its manifest, and the Node distribution its program comes from. */
+function forgedPayload(name: string, { licence = "MIT" as string | null, rg = RUST_PROGRAMS[0].version } = {}) {
+  const base = scratch(name);
+  const tree = path.join(base, "tree");
+  const nodeHome = path.join(base, "node");
+  fs.mkdirSync(path.join(tree, "bin"), { recursive: true });
+  fs.mkdirSync(path.join(tree, "pkg", "node_modules", "a"), { recursive: true });
+  fs.mkdirSync(path.join(nodeHome, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(tree, "node"), "the program of node");
+  fs.writeFileSync(path.join(nodeHome, "bin", "node"), "the program of node");
+  fs.writeFileSync(path.join(nodeHome, "LICENSE"), MIT("Node.js contributors"));
+  fs.writeFileSync(path.join(tree, "bin", "rg"), "rg");
+  fs.writeFileSync(path.join(tree, "bin", "fd"), "fd");
+  fs.writeFileSync(path.join(tree, "pkg", "node_modules", "a", "package.json"), JSON.stringify({ name: "a", version: "1.0.0", ...(licence === null ? {} : { license: licence }) }));
+  fs.writeFileSync(path.join(tree, "pkg", "node_modules", "a", "LICENSE"), MIT("2020 The authors of a"));
+  const manifest = JSON.parse(manifestOf(tree, { carries: { node: "24.0.0", rg, fd: RUST_PROGRAMS[1].version } }));
+  return { tree, nodeHome, manifest };
+}
+
+describe("the copyright's reading of what the programs carry", () => {
+  it("declares a package of the payload by its manifest's licence and the holder its licence file names", () => {
+    const paragraphs = storeParagraphs(forgedPayload("store"));
+    const declared = paragraphs.find((paragraph: string) => paragraph.startsWith("Files: pkg/node_modules/a/*\n"));
+    assert.ok(declared, `the package is declared:\n${paragraphs.join("\n\n")}`);
+    assert.match(declared, /^Copyright: 2020 The authors of a$/m, "its holder is the one of its licence file");
+    assert.match(declared, /^License: MIT\n Copyright \(c\) 2020 The authors of a$/m, "its licence is stated with the text it ships");
+  });
+
+  it("refuses a licence file that is not the one the payload carries", () => {
+    const payload = forgedPayload("store-changed");
+    fs.writeFileSync(path.join(payload.tree, "pkg", "node_modules", "a", "LICENSE"), MIT("2020 Someone else"));
+    assert.throws(() => storeParagraphs(payload), /is not the "pkg\/node_modules\/a\/LICENSE" the payload carries/);
+  });
+
+  it("refuses the licence of a Node whose program is not the payload's", () => {
+    const payload = forgedPayload("store-node");
+    fs.writeFileSync(path.join(payload.nodeHome, "bin", "node"), "another program");
+    assert.throws(() => storeParagraphs(payload), /is not the "node" the payload carries/);
+  });
+
+  it("refuses a package that states no licence", () => {
+    assert.throws(() => storeParagraphs(forgedPayload("store-nolicence", { licence: null })), /pkg\/node_modules\/a states no licence/);
+  });
+
+  it("refuses a ripgrep of another version than the one it states", () => {
+    assert.throws(() => storeParagraphs(forgedPayload("store-rg", { rg: "0.0.1" })), /update RUST_PROGRAMS/);
+  });
+
+  it("reads the manifest of the payload the binary carries, and no other", () => {
+    const id = payloadIdOf(BINARY);
+    assert.equal(id, idOf(fs.readFileSync(MANIFEST)), "the binary carries the payload of carrier/payload (task standalone builds both)");
+    assert.doesNotThrow(() => carriedManifest(MANIFEST, id));
+    const other = path.join(scratch("manifest"), "MANIFEST.json");
+    fs.writeFileSync(other, `${fs.readFileSync(MANIFEST, "utf8")} `);
+    assert.throws(() => carriedManifest(other, id), /builds both from one tree/);
+  });
+
+  it("refuses a licence stated with no text where debian/copyright gives none", () => {
+    const template = "Format: x\n\nFiles: *\nCopyright: me\nLicense: MIT\n\nLicense: MIT\n The text.\n";
+    assert.match(copyrightOf(template, ["Files: a/*\nCopyright: them\nLicense: MIT"]), /^Files: a\/\*$/m, "a short name of debian/copyright is given");
+    assert.throws(() => copyrightOf(template, ["Files: a/*\nCopyright: them\nLicense: GPL-9"]), /the licence GPL-9 is stated without its text/);
+    assert.doesNotThrow(() => copyrightOf(template, ["Files: a/*\nCopyright: them\nLicense: GPL-9\n Its text."]), "a short name stated with its text needs no stand-alone paragraph");
+  });
+
+  it("names a licence text by the words every copy of it holds, and refuses one it does not read", () => {
+    assert.equal(licenceOfText(MIT("2020 x"), "x"), "MIT");
+    assert.equal(licenceOfText(fs.readFileSync("/usr/share/common-licenses/Apache-2.0", "utf8"), "x"), "Apache-2.0");
+    assert.throws(() => licenceOfText("All rights reserved, and nothing granted.", "a work"), /the licence of a work is none this build reads/);
+  });
+
+  it("sums a folder of the module cache as Go does", () => {
+    const cache = execFileSync("go", ["env", "GOMODCACHE"], { encoding: "utf8" }).trim();
+    const linked = execFileSync("go", ["version", "-m", DESKTOP], { encoding: "utf8" }).split("\n").map((line) => line.split("\t")).find((words) => words[1] === "dep" && words[2] === "github.com/godbus/dbus/v5");
+    assert.ok(linked, "the desktop application links godbus");
+    assert.equal(moduleSum(path.join(cache, `github.com/godbus/dbus/v5@${linked[3]}`), `github.com/godbus/dbus/v5@${linked[3]}`), linked[4], "the sum is the one the program was linked with");
+  });
+
+  it("holds each Go module to the sum the program was linked with, and refuses one that ships no licence", () => {
+    const base = scratch("go");
+    const program = path.join(base, "program");
+    fs.writeFileSync(program, "");
+    const goRoot = path.join(base, "goroot");
+    fs.mkdirSync(goRoot);
+    fs.writeFileSync(path.join(goRoot, "LICENSE"), MIT("2009 The Go Authors"));
+    const cache = path.join(base, "cache");
+    const module = path.join(cache, "example.com", "m@v1.0.0");
+    fs.mkdirSync(module, { recursive: true });
+    fs.writeFileSync(path.join(module, "LICENSE"), MIT("2021 The authors of m"));
+    fs.writeFileSync(path.join(module, "m.go"), "package m\n");
+    // The same module in a cache of its own, without its licence file.
+    const bare = path.join(base, "bare");
+    fs.mkdirSync(path.join(bare, "example.com", "m@v1.0.0"), { recursive: true });
+    fs.writeFileSync(path.join(bare, "example.com", "m@v1.0.0", "m.go"), "package m\n");
+    const linkedWith = (sum: string, moduleCache = cache) => {
+      const go = path.join(base, `go-${createHash("sha256").update(sum).digest("hex").slice(0, 8)}`);
+      fs.writeFileSync(go, `#!/bin/sh\nprintf '%s: go1.26.0\\n\\tpath\\tx\\n\\tdep\\texample.com/m\\tv1.0.0\\t%s\\n' "$3" '${sum}'\n`, { mode: 0o755 });
+      return goParagraphs({ programs: [program], goRoot, moduleCache, go });
+    };
+    const right = moduleSum(module, "example.com/m@v1.0.0");
+    const paragraphs = linkedWith(right);
+    assert.ok(paragraphs.some((paragraph: string) => paragraph.startsWith("Files: example.com/m@v1.0.0/*\nCopyright: 2021 The authors of m\nLicense: MIT\n")), `the module is declared:\n${paragraphs.join("\n\n")}`);
+    assert.ok(paragraphs.some((paragraph: string) => paragraph.startsWith("Files: go/*\nCopyright: 2009 The Go Authors\nLicense: MIT\n")), "Go is declared by the licence of its distribution");
+    assert.throws(() => linkedWith(`h1:${Buffer.alloc(32).toString("base64")}`), /is not example.com\/m@v1.0.0 as it was linked/);
+    assert.throws(() => linkedWith(moduleSum(path.join(bare, "example.com", "m@v1.0.0"), "example.com/m@v1.0.0"), bare), /example.com\/m@v1.0.0 ships no licence file/);
   });
 });

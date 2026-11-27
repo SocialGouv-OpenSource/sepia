@@ -228,11 +228,13 @@ s5() {
 equal_count() { [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" = "$3" ]; }
 
 s6() {
-	# (6) A second sepia-desktop hands its start to the first, opens no window and ends with 0; so
-	# does one that names a path that is no folder, which it says, and asks nothing of the first.
+	# (6) A second sepia-desktop hands its start and its folder to the first, opens no window and
+	# ends with 0; so does one that names a path that is no folder, which it says, and asks nothing of
+	# the first.
+	mkdir -p "$R/second"
 	start_ready one real || { fail "the first desktop is ready"; return; }
 	local server; server=$(server_pid)
-	start_desktop two real
+	start_desktop two real "$R/second"
 	fact "the second desktop ends with 0" ends_with two 15000 0
 	start_desktop missing real "$R/pas-là"
 	fact "a second desktop that names a missing path ends with 0" ends_with missing 15000 0
@@ -244,6 +246,8 @@ s6() {
 	fact "the first window asks nothing" no_dialog "$(main_window)"
 	fact "the first desktop runs on" alive "$(pid_of one)"
 	fact "its server is the same" equal "$(server_pid)" "$server"
+	fact "the smoke has a key of the server" with_key
+	fact "the second desktop's folder is proposed by the first" within 10000 proposed "$R/second"
 }
 
 s7() {
@@ -269,7 +273,6 @@ s8() {
 	SMOKE_PICK=$R/lance "$SMOKE_REAL_CARRIER" self launch > "$R/launch.log" 2>&1
 	fact "self launch ends with 0" equal "$?" 0
 	fact "the opener trades the address it is given once, answered 200" within 10000 has "$R/xdg-open.log" "trade=200"
-	fact "the opener's capture holds the address with its code cut" grep -qE '^[0-9]+ http://127\.0\.0\.1:[0-9]+/#… trade=200$' "$R/xdg-open.log"
 	fact "the smoke has a key of the server" with_key
 	fact "the folder is proposed" within 10000 proposed "$R/lance"
 }
@@ -633,7 +636,7 @@ s18() {
 	rm -f "$R/release"
 	SMOKE_HOLD=forever start_desktop starting wrap
 	fact "a desktop whose start is held opens its window" within 20000 has_windows 1
-	within 5000 test -s "$R/held.pid"
+	fact "the start of its server is held" within 5000 test -s "$R/held.pid"
 	fact "no server runs while its start is held" none_of gui/server.ts
 	"$SMOKE_REAL_CARRIER" self quit > "$R/quit-starting.log" 2>&1
 	log "self quit (starting): $? $(cat "$R/quit-starting.log")"

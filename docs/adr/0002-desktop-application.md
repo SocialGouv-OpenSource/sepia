@@ -32,8 +32,8 @@ instance, the confirmation of a folder that arrives otherwise than by the native
 
 What shapes the options:
 
-- The carrier is Go, standard library only, built static (`CGO_ENABLED=0`, `Taskfile.yml:216`), and
-  `task standalone` refuses a carrier that names a program interpreter (`Taskfile.yml:217`,
+- The carrier is Go, standard library only, built static (`CGO_ENABLED=0`, `Taskfile.yml:205`), and
+  `task standalone` refuses a carrier that names a program interpreter (`Taskfile.yml:206`,
   `scripts/elf.mjs`). A window needs cgo and a system web engine: it cannot be that binary.
 - The server's page is held to a CSP of `script-src 'self'` with `frame-ancestors 'none'`
   (`gui/security.ts:5`), exact Host and Origin (`gui/security.ts:20-30`), and a one-time code in the
@@ -307,9 +307,10 @@ What shapes the options:
   sent nowhere, and what the desktop answers of a folder it did not take is said there too: neither
   is read as « no desktop » (`proposals`, `:177-190`). Otherwise the window opens, looks at the lock
   once more (a desktop that took the lock and had not bound its socket at the first look answers by
-  then), and asks « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le fermer et ouvrir sepia ici ? Ses sessions en cours seront
-  arrêtées ; leurs transcriptions restent. » (`desktop/internal/supervisor/decisions.go:29`). « Non »
-  sends `open` where a launcher answers, bringing its page forward, and quits. « Oui » looks at the
+  then), and asks « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le fermer et
+  ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent. »
+  (`desktop/internal/supervisor/decisions.go:29`). « Non » sends `open` where a launcher answers,
+  bringing its page forward, and quits. « Oui » looks at the
   lock again (a freed lock is taken, a desktop that now answers `window` is handed the folders), runs
   the carrier's own `self quit` with its output on the desktop's error output, redacted and spelled
   out, then polls the lock for 12 s from the start of `self quit`; a pid in the lock that changes
@@ -359,14 +360,16 @@ What shapes the options:
 - **The build (F1).** `task desktop` runs on the host outside devbox, with `/usr/local/go`, the
   system's pkg-config, the tags `desktop,webkit2_41,production` and `-trimpath -buildvcs=false`;
   `task desktop:check` refuses a binary linked against `/nix/store`, one that links no
-  `libwebkit2gtk-4.1` or links `libwebkit2gtk-4.0`, and one whose tags are not exactly those three or
-  name `debug` or `devtools` (`Taskfile.yml:154-165`, `:167-181`). Without `webkit2_41` cgo asks for
-  WebKitGTK 4.0, whose development files this host lacks, and the build fails; a build without
-  `production`, or with `debug`, links no frontend at all (no WebKitGTK in `ldd`); `debug` or
-  `devtools` would turn the inspector on (`sepia-desktop.md:122-124`). Two builds, and two with cold
-  Go caches, give one file (sha256 `4c8abaf9…`, 14 669 000 bytes, the lot's report; a third build here
-  gave the same). `task setup` downloads the desktop's modules (`Taskfile.yml:47`) so that
-  `desktop:test` runs without network.
+  `libwebkit2gtk-4.1` or links `libwebkit2gtk-4.0`, one whose tags are not exactly those three or
+  name `debug` or `devtools`, one built without cgo, and one built without `-trimpath` or with a
+  version-control stamp, on which two builds of one tree giving one file rests (`Taskfile.yml:154-165`,
+  `:167-170`, `scripts/desktop-check.sh`; each refusal held alone in `test/desktop-check.test.ts`).
+  Without `webkit2_41` cgo asks for WebKitGTK 4.0, whose development files this host lacks, and the
+  build fails; a build without `production`, or with `debug`, links no frontend at all (no WebKitGTK in
+  `ldd`); `debug` or `devtools` would turn the inspector on (`sepia-desktop.md:122-124`). Two builds,
+  and two with cold Go caches, give one file (sha256 `4c8abaf9…`, 14 669 000 bytes, the lot's report; a
+  third build here gave the same). `task setup` downloads the desktop's modules (`Taskfile.yml:47`) so
+  that `desktop:test` runs without network.
 - **The engine** (L9B-5, `37b202b`). `sepia-desktop` is an agent program that starts pi
   (`AGENT_PROGRAMS`, `extensions/permissions/engine.ts:298-325`), and asking it for `--help` or
   `--version` counts as starting it (`ANSWERS_NO_VERSION`, `:300`, `:1759-1763`): `--version` is no
@@ -398,7 +401,7 @@ What shapes the options:
   the window by a WebKit smoke under Xvfb in a confinement (`env -i`, `unshare`, `dbus-run-session`,
   `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 21 scenarios each
   assert their facts and end the run non-zero when one is false, each seen red on a defect of its own
-  planted in a copy (`scripts/desktop-smoke/`, `task desktop:smoke`, `Taskfile.yml:183-190`). It
+  planted in a copy (`scripts/desktop-smoke/`, `task desktop:smoke`, `Taskfile.yml:172-179`). It
   found a defect no Chromium test could: WebKitGTK gives a file dragged from a GTK program the types
   `text/uri-list` and `text/html`, never `Files`, and the page left for the file. The review of the
   wave found the next one: a drop is answered by the event of its last step, `dragenter` as well as
@@ -537,10 +540,10 @@ Seen in WebKit by the smoke, under Xvfb: the L9-A page in the window in both sch
 streams and a thread of the scripted model (1), (2); ten reloads with one trade each and no 429, the
 desktop's pipes back to their number (3); a notification, its click raising the window from its icon
 and selecting the thread, a click said by another process of the bus refused, D2 asked and answered
-(4); links by both buttons (5); a second desktop, one naming a missing path and one a file among
-them (6); folders of the command line and of `self launch` as proposals (7), (8); `self quit` (9),
-(18); the restart question with the widest tail inside the screen, a data root that is a symbolic link
-(18); a `kill -9` of the desktop leaving no server nor
+(4); links by both buttons (5); a second desktop handing its folder to the first, one naming a
+missing path and one a file among them (6); folders of the command line and of `self launch` as
+proposals (7), (8); `self quit` (9), (18); the restart question with the widest tail inside the
+screen, a data root that is a symbolic link (18); a `kill -9` of the desktop leaving no server nor
 pi within 1 s (10); D1 both ways (11); the theme kept and drawn at the first frame (12); an inline
 script and a `javascript:` address refused under the page's policy (13); a file and a link dropped
 on the views and the page, never followed, the navigation policy refusing the views' and the page

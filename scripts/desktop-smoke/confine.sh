@@ -22,7 +22,7 @@ scenarios=("$@"); [ ${#scenarios[@]} -gt 0 ] || scenarios=("${ALL[@]}")
 for program in "$desktop" "$carrier" "$tools/fakenotify" "$tools/smokeproxy" "$tools/dragsource"; do
 	[ -x "$program" ] || { echo "the smoke needs $program" >&2; exit 2; }
 done
-for program in unshare ip dbus-run-session xvfb-run xdotool xprop xwininfo import convert curl jq gdbus flock metacity python3 setxkbmap; do
+for program in unshare ip ss dbus-run-session xvfb-run xauth xdotool xprop xwininfo import convert curl jq gdbus flock metacity python3 setxkbmap; do
 	command -v "$program" > /dev/null || { echo "the smoke needs $program on the host" >&2; exit 2; }
 done
 checkout=$(cd "$here/../.." && pwd)
@@ -43,10 +43,14 @@ cp "$tools/fakenotify" "$tools/smokeproxy" "$tools/dragsource" "$here/probe.js" 
 ln -s "$(readlink -f "$carrier")" "$session/tools/sepia"
 
 uid=$(id -u); gid=$(id -g)
+# The virtual screen draws in software: mesa's EGL vendor alone, where the machine has it, so that
+# neither Xvfb nor WebKit loads a vendor that needs the device nodes of a graphics card.
+mesa=/usr/share/glvnd/egl_vendor.d/50_mesa.json
+[ -r "$mesa" ] || mesa=
 confined() {
 	# $1 the log, then the command, run with the namespaces of a scenario.
 	local out=$1; shift
-	env -i PATH=/usr/bin:/bin LANG=C.UTF-8 USER="$USER" LOGNAME="$LOGNAME" SHELL=/bin/bash HOME="$session/home" ${SMOKE_FROM_CHECKOUT:+SMOKE_FROM_CHECKOUT="$SMOKE_FROM_CHECKOUT"} ${SMOKE_DEFECT:+SMOKE_DEFECT="$SMOKE_DEFECT"} \
+	env -i PATH=/usr/bin:/bin LANG=C.UTF-8 USER="$USER" LOGNAME="$LOGNAME" SHELL=/bin/bash HOME="$session/home" ${mesa:+__EGL_VENDOR_LIBRARY_FILENAMES="$mesa"} ${SMOKE_FROM_CHECKOUT:+SMOKE_FROM_CHECKOUT="$SMOKE_FROM_CHECKOUT"} ${SMOKE_DEFECT:+SMOKE_DEFECT="$SMOKE_DEFECT"} \
 		unshare -rnmpf --mount-proc bash -c 'ip link set lo up && unshare --map-user="$0" --map-group="$1" "${@:2}"; exit $?' "$uid" "$gid" "$@" > "$out" 2>&1
 }
 

@@ -229,7 +229,11 @@ pas lui parler.
   l'interface, qui lance un pi par fil), par son nom, son chemin (`/usr/bin/sepia-desktop
   ~/projet`) ou derrière un autre programme (`env sepia-desktop`), et `sepia-desktop --help`
   ou `--version` aussi : `--version` n'est pas une de ses options et ouvre la fenêtre, et la règle
-  ne fait pas d'exception pour `--help`, qui répond sans rien ouvrir. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
+  ne fait pas d'exception pour `--help`, qui répond sans rien ouvrir. Un programme qui lance le
+  raccourci que le paquet installe (`gtk-launch sepia`, `gio launch
+  /usr/share/applications/sepia.desktop`, `dex`, `exo-open`, `kioclient5 exec`) n'est pas lu :
+  la ligne est une commande ordinaire, demandée en `default` et `acceptEdits`, refusée en `plan`,
+  mais qu'en `auto` le classifieur juge sans savoir qu'elle lance l'application. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
   lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
   command -v pi`), où tout mot compte. Les lanceurs de sepia lui-même comptent aussi, où
   que soit leur dossier pourvu que son `package.json` porte le nom `sepia` : `node
@@ -1845,14 +1849,17 @@ Ce que le paquet installe :
   self launch`) ;
 - `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, et les tailles 16, 32 et 48 en PNG quand un
   moteur de rendu (rsvg-convert ou inkscape) est sur la machine — l'icône ;
-- `/usr/share/doc/sepia/` — le copyright et le journal des versions.
+- `/usr/share/doc/sepia/` — le copyright et le journal des versions. Le copyright nomme, avec ses
+  titulaires et sa licence, chaque œuvre que les deux programmes embarquent : le Node officiel,
+  ripgrep, fd et chaque module npm du magasin, le Go et chaque module Go liés dans les programmes.
 
 Le binaire autonome est statique et ne demande rien ; l'application de bureau est liée au WebKitGTK
 4.1 et au GTK 3 du système : le paquet dépend des paquets de leurs bibliothèques, tels que
 `dpkg-shlibdeps` les nomme sur la machine qui construit (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
 `libjavascriptcoregtk-4.1-0`, `libsoup-3.0-0`, `libglib2.0-0t64`, `libgdk-pixbuf-2.0-0` et `libc6`
 sur la machine où il a été construit), et `apt` les installe avec lui. Il recommande `zenity | kdialog` (le sélecteur de
-dossiers) et `xdg-utils` (l'ouverture du navigateur) ; sans sélecteur, le lanceur du navigateur le
+dossiers), `xdg-utils` (l'ouverture du navigateur) et `librsvg2-common` (le module qui lit l'icône
+de la fenêtre, une image SVG : sans lui la fenêtre n'a pas d'icône) ; sans sélecteur, le lanceur du navigateur le
 dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
 plutôt que de prendre le dossier maison sans demander.
 
@@ -1938,7 +1945,9 @@ comme le binaire le lit, chaque dossier tel que le noyau l'atteint : un dossier 
 démarrage, et `run/` et `desktop/` ne sont pas protégés ; une interface lancée avec un autre
 environnement que celui de la session garde ses fichiers à des endroits que ces règles ne nomment
 pas. Comme pour `holds/`, une ligne qui y écrit sans nommer ces chemins passe en `bypass` (`find
-<data root>/sepia -name lock -delete`, `tar -C <data root>/sepia -x`) ; `acceptEdits` la demande.
+<data root>/sepia -name lock -delete`, `tar -C <data root>/sepia -x`), comme celle qui les nomme par
+une variable de l'environnement (`echo x > "$XDG_RUNTIME_DIR/sepia/…"`, `"$HOME/.local/share/sepia/…"`)
+ou que fait écrire un interprète (`python3 -c 'open(…, "w")'`) ; `acceptEdits` la demande.
 
 ## L'interface web (première version)
 
@@ -2857,7 +2866,9 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
   ses dossiers et se ferme ; mais un `self quit` parti après le démarrage du premier serveur l'arrête
   aussi.
 - **Statut 143.** `self quit`, la fin de session et tout autre SIGTERM reçu par le serveur se
-  ressemblent : la fenêtre se ferme sans question, et seul le journal dit qui l'a demandé.
+  ressemblent : la fenêtre se ferme sans question, et seul le journal dit qui l'a demandé. Un SIGTERM
+  ou un SIGINT reçu par l'application elle-même, la fin de session comprise, fait écrire à Wails
+  « Ctrl+C detected. Shutting down... » sur sa sortie d'erreur, que garde le journal de la session.
 - **La prise de réouverture répond à tout programme de ton utilisateur** : il peut proposer un dossier
   (que seul ton clic ajoute) ou faire quitter l'application, ce qu'il pourrait aussi par un signal.
 - **Une question ouverte ne se retire pas.** Si l'application quitte pendant qu'une de ses questions

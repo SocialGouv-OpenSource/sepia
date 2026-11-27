@@ -165,20 +165,9 @@ tasks:
       - task: desktop:check
 
   desktop:check:
-    desc: Check a built sepia-desktop - its build tags exactly desktop,webkit2_41,production (no debug, no devtools), WebKitGTK 4.1 linked and not 4.0, no library of /nix/store
+    desc: Check a built sepia-desktop (scripts/desktop-check.sh) - its build tags exactly desktop,webkit2_41,production (no debug, no devtools), cgo, -trimpath and no version-control stamp, WebKitGTK 4.1 linked and not 4.0, no library of /nix/store
     cmds:
-      - |
-        set -e
-        # The host's loader answers: devbox's ldd would resolve every library in /nix/store.
-        libraries="$(env -i PATH=/usr/bin:/bin /usr/bin/ldd {{.DESKTOP}})"
-        if grep -q /nix/store <<< "$libraries"; then echo "sepia-desktop links a library of /nix/store: it would draw a black window here" >&2; exit 1; fi
-        grep -q 'libwebkit2gtk-4\.1\.so' <<< "$libraries" || { echo "sepia-desktop does not link WebKitGTK 4.1" >&2; exit 1; }
-        if grep -q 'libwebkit2gtk-4\.0\.so' <<< "$libraries"; then echo "sepia-desktop links WebKitGTK 4.0" >&2; exit 1; fi
-        built="$(env -i PATH=/usr/local/go/bin:/usr/bin:/bin /usr/local/go/bin/go version -m {{.DESKTOP}})"
-        tags="$(sed -n 's/^[[:space:]]*build[[:space:]]*-tags=//p' <<< "$built")"
-        [ "$tags" = {{.DESKTOP_TAGS}} ] || { echo "sepia-desktop is built with the tags «$tags», where exactly {{.DESKTOP_TAGS}} are" >&2; exit 1; }
-        if grep -qE 'debug|devtools' <<< "$(grep -E '^[[:space:]]*build[[:space:]]' <<< "$built")"; then echo "sepia-desktop is built with an inspector" >&2; exit 1; fi
-        echo "sepia-desktop: WebKitGTK 4.1, no /nix/store, tags $tags, sha256 $(sha256sum {{.DESKTOP}} | cut -c1-64)"
+      - bash scripts/desktop-check.sh {{.DESKTOP}} {{.DESKTOP_TAGS}}
 
   desktop:smoke:
     desc: Run the built sepia-desktop (task standalone, task desktop) in a confinement per scenario - no network, a process namespace, a private session bus, a virtual screen, a fake notification server, opener and folder picker, every XDG folder and the home under .scratch - and check each fact of scenarios (1)-(21); red when one does not hold; scenarios by number after -- (all by default)
@@ -234,6 +223,6 @@ tasks:
       - node scripts/deb.mjs build
 
   test:deb:
-    desc: The tests of the Debian package - the tree it stages (contents, modes, control fields, sums), its Depends held to every library ldd names, a reproducible build on this machine, the shortcut it installs, and both binaries of the package answering from where it is unpacked; the two binaries must be built (task deb builds them first)
+    desc: The tests of the Debian package - the tree it stages (contents, modes, control fields, sums, no empty folder), its copyright held to every work the payload and the Go programs carry, its Depends held to every library ldd names and its Recommends to the reader of the window's icon, a reproducible build on this machine, the shortcut it installs, and both binaries of the package answering from where it is unpacked; the two binaries must be built (task deb builds them first)
     cmds:
       - node scripts/scratch.mjs node --test "test/package/*.test.ts"

@@ -271,7 +271,7 @@ export const mutations = [
 		"file": "scripts/deb.mjs",
 		"find": "  const program = renderer();",
 		"replace": "  const program = undefined;",
-		"expect": "carries the binary, the shortcut, the icon and the docs, with their modes",
+		"expect": "renders the icon at 16, 32 and 48 pixels",
 		"tests": [
 			"test/package/deb.test.ts"
 		]
@@ -436,5 +436,5 @@ export const mutations = [
 	},
 	// scripts/deb.mjs is a program that asks whether node runs it: reached through a link it runs, and alone it says its usage.
 	{ name: "L8 the package's build runs only by its own path", file: "scripts/deb.mjs", find: "if (process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {", replace: "if (process.argv[1] !== undefined && process.argv[1] === fileURLToPath(import.meta.url)) {", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
-	{ name: "L8 the package's build says no usage", file: "scripts/deb.mjs", find: "    console.error(\"usage: node scripts/deb.mjs build [--output DIR] [--binary PATH] [--desktop PATH]\");\n    process.exit(2);\n", replace: "    process.exit(0);\n", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
+	{ name: "L8 the package's build says no usage", file: "scripts/deb.mjs", find: "    console.error(\"usage: node scripts/deb.mjs build [--output DIR] [--binary PATH] [--desktop PATH] [--payload-tree DIR] [--manifest FILE] [--node-home DIR]\");\n    process.exit(2);\n", replace: "    process.exit(0);\n", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
 ];

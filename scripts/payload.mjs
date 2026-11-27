@@ -96,7 +96,7 @@ function shownNumber(value) {
 }
 
 /** The sha256 of each piece of a body, the last piece short; a file of no byte has one piece, of nothing. */
-function piecesOf(body, pieceSize) {
+export function piecesOf(body, pieceSize) {
 	checkedPieceSize(pieceSize);
 	const pieces = [];
 	for (let at = 0; at < body.length; at += pieceSize) {
