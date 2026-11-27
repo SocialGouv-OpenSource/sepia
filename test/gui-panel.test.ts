@@ -28,7 +28,7 @@ function eventsOf(id: string): string {
  * folders of the contract, the threads of each kind, and their saved sessions; `answer` answers
  * every other route, after it was seen. The test writes to the attention stream (`feed`).
  */
-async function panelPage({ folders = contract.folders as unknown, threads = contract.threads as unknown, sessions = contract.sessions as unknown, answer = (): Answer | undefined => undefined }: { folders?: unknown; threads?: unknown; sessions?: unknown; answer?: (url: string, body: Record<string, unknown>) => Answer | undefined } = {}) {
+async function panelPage({ folders = contract.folders as unknown, threads = contract.threads as unknown, sessions = contract.sessions as unknown, answer = (): Answer | Promise<Answer> | undefined => undefined }: { folders?: unknown; threads?: unknown; sessions?: unknown; answer?: (url: string, body: Record<string, unknown>) => Answer | Promise<Answer> | undefined } = {}) {
 	const feed = new Feed();
 	const p = await page("#code", (url, body) => {
 		const given = answer(url, body as Record<string, unknown>);
@@ -252,6 +252,43 @@ describe("the panel of sessions across folders", () => {
 		key(p, { key: "n", altKey: true });
 		await settled();
 		assert.equal(p.element("folder-control").hidden, false);
+	});
+	it("is ready once it knows the folders, from their route or from the attention stream: until then it is not « prêt », « Nouvelle session » stays off and Alt+N opens no draft, then a draft starts in the folder used last", async () => {
+		const READY = "Serveur local prêt · ouvrez une session, ou commencez-en une.";
+		const notReady = async (p: Page) => {
+			assert.notEqual(p.element("connection").textContent, READY);
+			assert.equal(p.element("new").disabled, true);
+			// Alt+N, and the rail's « + », open no draft in a folder the page cannot know yet.
+			assert.equal(key(p, { key: "n", altKey: true }).stopped, true);
+			p.element("rail-new").onclick!();
+			await settled();
+			assert.deepEqual([p.element("folder-control").hidden, p.element("folder-chosen").textContent], [true, ""]);
+			assert.ok(!classed(p.element("groups"), "sname").map(text).includes("Nouvelle session — brouillon, pas encore envoyée"), "no draft's row");
+		};
+		const ready = async (p: Page) => {
+			await until(() => p.element("connection").textContent === READY);
+			assert.equal(p.element("new").disabled, false);
+			key(p, { key: "n", altKey: true });
+			await settled();
+			assert.deepEqual([p.element("folder-control").hidden, p.element("folder-chosen").textContent, p.element("where").textContent], [false, "sepia", "Travaillera dans ~/lab/ai/pi-claw"]);
+		};
+		// The folders' route answers first; the attention stream says nothing yet.
+		{
+			let route!: () => void;
+			const answered = new Promise<void>((resolve) => { route = resolve; });
+			const { p } = await panelPage({ answer: (url) => (url === "/api/folders" ? answered.then(() => ({ status: 200, body: contract.folders })) : url === "/api/attention" ? { status: 200, body: new Feed() } : undefined) });
+			await notReady(p);
+			route();
+			await ready(p);
+		}
+		// The attention stream's snapshot brings them first; the folders' route never answers.
+		{
+			const stream = new Feed();
+			const { p } = await panelPage({ answer: (url) => (url === "/api/folders" ? new Promise<never>(() => {}) : url === "/api/attention" ? { status: 200, body: stream } : undefined) });
+			await notReady(p);
+			stream.push({ type: "snapshot", threads: [], folders: contract.folders });
+			await ready(p);
+		}
 	});
 	it("opens a draft in the folder of the session on screen, makes nothing before its first send, then starts its thread there and sends the prompt", async () => {
 		const { p } = await panelPage();

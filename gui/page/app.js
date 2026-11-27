@@ -14,7 +14,7 @@ import { abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refus
 import { askCompact, chooseLevel, chooseModel, toggleRow } from "/settings.js";
 import { togglePopover } from "/folders.js";
 import { listenKeys } from "/keys.js";
-import { begin as beginPanel, newSession, refreshSessions, wirePanel } from "/panel.js";
+import { begin as beginPanel, foldersKnown, newSession, refreshSessions, wirePanel } from "/panel.js";
 import { forkFrom, renameSession } from "/sessions.js";
 import { askMode, endThread, followAttention } from "/threads.js";
 import { chooseTheme, themeButtons } from "/theme.js";
@@ -67,13 +67,16 @@ addEventListener("drop", refuseDrop);
 // The keys of the panel are heard before any element's.
 listenKeys();
 wirePanel();
-/** Trades a code; a page that had no key yet then follows the attention of the threads, which lists them. */
+/** Trades a code; a page that had no key yet then follows the attention of the threads, which lists them, and is ready once it knows the folders. */
 function begin(code) {
 	const first = !hasKey();
-	void open(code).then(() => {
+	void open(code).then(async () => {
 		if (!first) return;
-		set($("new"), "disabled", false); followAttention();
+		followAttention();
 		void beginPanel().catch(error);
+		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
+		await foldersKnown();
+		set($("new"), "disabled", false);
 		putText($("connection"), "Serveur local prêt · ouvrez une session, ou commencez-en une.");
 	}).catch((cause) => { if (!hasKey()) putText($("connection"), NO_KEY); error(cause); });
 }

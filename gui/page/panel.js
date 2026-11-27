@@ -96,6 +96,12 @@ let model = null;
 
 /** The folders the server keeps, as the page knows them. */
 export function foldersNow() { return followed.folders; }
+/** Whether the page knows the folders the server keeps, by `/api/folders` or by the attention stream. */
+const knowsFolders = () => followed.folders !== null && followed.folders !== undefined;
+let foldersCame;
+const foldersCome = new Promise((resolve) => { foldersCame = resolve; });
+/** Settles the first time the page knows the folders, whichever of their route and the attention stream answers first. */
+export function foldersKnown() { return foldersCome; }
 /** The rows of « À traiter », in the card's order. */
 export function triageRows() { return model?.triage.rows ?? []; }
 /** The threads the attention stream said, in the order it said them first. */
@@ -113,6 +119,7 @@ export function labelOf(id) {
 export function attentionIs(record) {
 	// A snapshot that says no folders keeps the ones the page asked for.
 	followed = follow(followed, record?.type === "snapshot" && record.folders === undefined ? { ...record, folders: followed.folders } : record);
+	if (knowsFolders()) foldersCame();
 	// A thread gone leaves its session saved, folders changed list other groups, and a snapshot after
 	// a cut of the stream may say threads the page missed: the listing is asked again.
 	const again = record?.type === "snapshot" && snapshots++ > 0;
@@ -136,7 +143,9 @@ function currentFolder() {
 
 /** Opens a new session's draft, in the folder given (its « + »), else in the folder of the session on screen. */
 export function newSession(folder) {
-	if (!hasKey()) return;
+	// A draft starts in one of the folders the server keeps: one opened before the page knows them
+	// would start « Sans dossier », and stay there once they come.
+	if (!hasKey() || !knowsFolders()) return;
 	// On the first run the folder control is marked, so that it is seen before the first send.
 	openDraft(draftOf(followed.folders, folder ?? currentFolder()), model?.firstRun === true);
 }
@@ -144,7 +153,8 @@ export function newSession(folder) {
 /** The page's first look, once it has its key: the folders, then the sessions. */
 export async function begin() {
 	const folders = await (await api("folders")).json();
-	if (followed.folders === null || followed.folders === undefined) followed = { ...followed, folders };
+	if (!knowsFolders()) followed = { ...followed, folders };
+	if (knowsFolders()) foldersCame();
 	set($("search"), "disabled", false);
 	draw();
 	await refreshSessions();
