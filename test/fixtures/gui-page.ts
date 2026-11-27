@@ -194,6 +194,7 @@ export class ElementDouble {
 	onsubmit?: (event: { preventDefault(): void }) => void;
 	onkeydown?: (event: unknown) => void;
 	onpaste?: (event: unknown) => void;
+	ondragenter?: (event: unknown) => void;
 	ondragover?: (event: unknown) => void;
 	ondrop?: (event: unknown) => void;
 	readonly attributes = new Map<string, string>();

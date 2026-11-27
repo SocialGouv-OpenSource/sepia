@@ -8,6 +8,7 @@ package window
 import (
 	"context"
 	_ "embed"
+	"net/url"
 	"strings"
 	"time"
 
@@ -96,10 +97,30 @@ var Icon []byte
 // Home is the page's address in the main frame, the one place the frame may stand.
 const Home = "wails://wails/"
 
-// FrameGuard is run in the main frame at each load: a frame that stands anywhere but at Home — a
-// file dropped on a view without script, a navigation the page did not stop — is brought back,
-// and the proxy draws the state's view there. It depends on no timing: a frame at Home is left as
-// it is.
+// MayNavigate says whether the window's webview may go to an address: Home, and nothing else. The
+// desktop asks it of every navigation WebKit is about to start (desktop/navigation.go), in every
+// state of the proxy and whatever started it — a link or a file dropped on the page or on a view
+// without script, a navigation of a script —, before any request leaves; a new window is never
+// opened.
+func MayNavigate(address string) bool { return address == Home }
+
+// NavigationTarget is what the desktop says of an address its window did not go to: its scheme and
+// its host, nothing of its path, its query or a user's name, which a link may carry.
+func NavigationTarget(address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Scheme == "" {
+		return "une adresse illisible"
+	}
+	if parsed.Host == "" {
+		return parsed.Scheme + ":"
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+// FrameGuard is run in the main frame at each load that has finished, behind MayNavigate: a frame
+// that stands anywhere but at Home is brought back, and the proxy draws the state's view there. A
+// document that keeps loading stays until its load finishes, which is why the navigation is refused
+// before it starts. It depends on no timing: a frame at Home is left as it is.
 const FrameGuard = `(function(){var l=window.location;if(l.protocol!=="wails:"||l.host!=="wails"||l.pathname!=="/"){l.replace("` + Home + `");}})();`
 
 // Reload loads the main frame again at Home, whatever stands there.

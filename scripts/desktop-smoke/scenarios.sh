@@ -383,7 +383,12 @@ s13() {
 DROPPED="$R/depose.txt"
 drag_onto() {
 	echo "Contenu déposé par la fumée." > "$DROPPED"
-	"$SMOKE_TOOLS/dragsource" "file://$DROPPED" 0 380 > "$R/dragsource.log" 2>&1 &
+	drag_uri "file://$DROPPED" "$1" "$2"
+}
+# drag_uri <address> <x> <y>: an address dragged from the smoke's source window (text/uri-list, as a
+# file manager gives a file and a browser a link) and dropped at x,y.
+drag_uri() {
+	"$SMOKE_TOOLS/dragsource" "$1" 0 380 > "$R/dragsource.log" 2>&1 &
 	local source=$! s
 	within 5000 source_up || { log "no drag source"; kill "$source" 2>/dev/null; return 1; }
 	s=$(xdotool search --onlyvisible --name '^source$' | head -1)
@@ -392,8 +397,8 @@ drag_onto() {
 	# A first drag of the source, onto the screen's empty ground, where no window takes it: the
 	# first drag of a session is not always offered to the window it ends on.
 	if [ ! -e "$R/warmed" ]; then drag_from "$X" "$Y" 1430 890; touch "$R/warmed"; fi
-	drag_from "$X" "$Y" "$1" "$2"
-	log "dragged $DROPPED onto $1,$2"
+	drag_from "$X" "$Y" "$2" "$3"
+	log "dragged $1 onto $2,$3"
 	sleep 2
 	kill "$source" 2>/dev/null
 }
@@ -416,12 +421,31 @@ view_drawn() {
 	eval "$(geometry "$2")"
 	is_ground "$(pixel "$1" $((X + 12)) $((Y + 12)))" "$3" && more "$(colours "$1" "360x100+$((X + WIDTH / 2 - 180))+$((Y + HEIGHT / 2 - 50))")" 2
 }
+# A page of another origin, on a server of the scenario's own on the loopback: the address a link
+# dropped on the window names. Its script asks /ran, so that the server's log says whether it ran.
+ELSEWHERE=http://127.0.0.1:8765/ailleurs.html
+elsewhere_up() {
+	mkdir -p "$R/elsewhere"
+	printf '%s\n' '<!doctype html><html><head><meta charset="utf-8"><title>ailleurs</title></head><body><h1>Une page d’ailleurs</h1><script>fetch("/ran")</script></body></html>' > "$R/elsewhere/ailleurs.html"
+	( cd "$R/elsewhere" && exec python3 -m http.server 8765 --bind 127.0.0.1 ) > "$R/elsewhere.log" 2>&1 &
+	within 5000 curl -s -o /dev/null http://127.0.0.1:8765/ || log "the server of the page of another origin did not start: $(tail -2 "$R/elsewhere.log")"
+}
+# never_asked: the window never asked for the page of another origin, nor ran its script.
+never_asked() { ! grep -qE 'GET /(ailleurs\.html|ran)' "$R/elsewhere.log"; }
+# refused_navigations: how many navigations the window's policy refused (desktop/navigation.go).
+refused_navigations() { grep -c 'la fenêtre ne quitte pas sa page pour' "$R/desktop-one.log" 2>/dev/null; }
+# refused_more <n>: the window's policy has refused more than n navigations, one of them to the page
+# of another origin.
+refused_more() { more "$(refused_navigations)" "$1" && has "$R/desktop-one.log" "la fenêtre ne quitte pas sa page pour http://127.0.0.1:8765"; }
 
 s14() {
-	# (14) A file dropped on the window: the ready page does not leave; the starting view and the
-	# 502 view, which have no script, are brought back to wails://wails/ by the frame guard.
+	# (14) A file or a link dropped on the window. The starting view, the 502 view and the ended
+	# view, which have no script, stay: the window's navigation policy refuses the address before
+	# any request leaves (desktop/navigation.go). The ready page stays too, and refuses the drop
+	# itself, so that no navigation reaches the policy (gui/page/app.js).
 	kept_theme light
-	local w r loads_before X Y WIDTH HEIGHT WINDOW SCREEN
+	local w r x y loads_before refused X Y WIDTH HEIGHT WINDOW SCREEN
+	elsewhere_up
 	rm -f "$R/release"
 	SMOKE_HOLD=1 SMOKE_PLANT=1 start_desktop one wrap
 	fact "the window opens on the starting view" within 20000 has_windows 1
@@ -432,6 +456,12 @@ s14() {
 	sleep 1
 	shot dropped-starting
 	fact "the starting view is drawn again after the drop" view_drawn dropped-starting "$w" light
+	refused=$(refused_navigations)
+	drag_uri "$ELSEWHERE" $((X + 300)) $((Y + 300)) || fail "the link is dragged onto the starting view"
+	sleep 1
+	shot link-starting
+	fact "the starting view stays after a link is dropped on it" view_drawn link-starting "$w" light
+	fact "the window's policy refuses the link dropped on the starting view" within 5000 refused_more "$refused"
 	touch "$R/broken" "$R/release"
 	fact "the server starts" within 60000 server_up
 	sleep 3
@@ -441,27 +471,37 @@ s14() {
 	sleep 1
 	shot dropped-broken
 	fact "the 502 view is drawn again after the drop" view_drawn dropped-broken "$w" light
+	refused=$(refused_navigations)
+	drag_uri "$ELSEWHERE" $((X + 300)) $((Y + 300)) || fail "the link is dragged onto the 502 view"
+	sleep 1
+	shot link-broken
+	fact "the 502 view stays after a link is dropped on it" view_drawn link-broken "$w" light
+	fact "the window's policy refuses the link dropped on the 502 view" within 5000 refused_more "$refused"
 	rm -f "$R/broken"
-	# The 502 view has no script to load the page again: a drop sends the frame away, and the guard
-	# brings it home, where the document now has its anchor.
-	drag_reload "$w"
-	fact "the page loads once its document has its anchor" within 30000 loaded 1
+	# The 502 view has no script to load the page again: the server is started again, through the
+	# ended view and its question.
+	kill -9 "$(server_pid)"
+	fact "the desktop asks to start the interface again" within 15000 has_dialog "$w"
+	drag_uri "$ELSEWHERE" $((X + 150)) $((Y + 150)) || fail "the link is dragged onto the ended view"
+	answer "$(dialog_of "$w")" alt+y
+	fact "the page loads once the interface is started again" within 60000 loaded 1
+	fact "the page is ready" ready_page 30000
 	loads_before=$(loads)
+	refused=$(refused_navigations)
 	drag_onto $((X + 150)) $((Y + 400)) || fail "the file is dragged onto the ready page"
+	sleep 1
+	r=$(probe '{"do":"rect","sel":"#heading"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	drag_uri "$ELSEWHERE" "$x" "$y" || fail "the link is dragged onto the ready page's heading"
 	sleep 1
 	r=$(probe '{"do":"drags"}')
 	log "drags: $r"
 	r=$(probe '{"do":"report"}')
-	fact "the ready page stays at wails://wails/ after the drop" equal "$(json "$r" .href)" '"wails://wails/"'
-	fact "the ready page is not left for the file" equal "$(loads)" "$loads_before"
+	fact "the ready page stays at wails://wails/ after the drops" equal "$(json "$r" .href)" '"wails://wails/"'
+	fact "the ready page is not left for the file nor the link" equal "$(loads)" "$loads_before"
+	fact "the ready page refuses the file and the link itself: no navigation reaches the window's policy" equal "$(refused_navigations)" "$refused"
+	fact "the window never asks for the address of a link dropped on it, in any state" never_asked
 	shot dropped-ready
-}
-# drag_reload <window>: the frame is sent away from its home by a drop, which the guard brings back
-# to the page (the 502 view has no script to reload it).
-drag_reload() {
-	local X Y WIDTH HEIGHT WINDOW SCREEN
-	eval "$(geometry "$1")"
-	drag_onto $((X + 300)) $((Y + 300)) > /dev/null 2>&1
 }
 
 s15() {
@@ -584,4 +624,89 @@ s19() {
 	fact "no pi is left 1 s after" none_of '^pi '
 	fact "the fatal line is written by the desktop's logger" has "$R/desktop-one.log" "sepia-desktop: fatal: x"
 	fact "a page's log line is spelled out" has "$R/desktop-one.log" 'ligne\x07sonnée'
+}
+
+s20() {
+	# (20) What a link dropped on the ready page would cost: a thread on screen, a draft typed in its
+	# composer. The page is not loaded again, the thread and the draft stay, the address is never
+	# asked, and the page refuses the drop itself.
+	elsewhere_up
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local w r x y heading loads_before refused
+	w=$(main_window)
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	typed "Une session où un lien tombe"
+	fact "the thread answers" within 30000 messages_hold "Réponse : Une session où un lien tombe"
+	within 20000 composer_ready || fail "the composer takes the focus again"
+	xdotool type --delay 40 "Un brouillon à garder"
+	r=$(probe '{"do":"value","sel":"#message"}')
+	fact "the composer holds the draft" equal "$(json "$r" .value)" '"Un brouillon à garder"'
+	heading=$(json "$(probe '{"do":"text","sel":"#heading"}')" .text)
+	log "heading: $heading"
+	loads_before=$(loads)
+	refused=$(refused_navigations)
+	r=$(probe '{"do":"rect","sel":"#heading"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	shot before-link
+	drag_uri "$ELSEWHERE" "$x" "$y" || fail "the link is dragged onto the heading"
+	sleep 2
+	shot after-link
+	fact "the page is not loaded again" equal "$(loads)" "$loads_before"
+	fact "the address is never asked" never_asked
+	r=$(probe '{"do":"value","sel":"#message"}')
+	fact "the draft stays in the composer" equal "$(json "$r" .value)" '"Un brouillon à garder"'
+	fact "the thread stays on screen" equal "$(json "$(probe '{"do":"text","sel":"#heading"}')" .text)" "$heading"
+	fact "the page refuses the link itself: no navigation reaches the window's policy" equal "$(refused_navigations)" "$refused"
+	# An image of the file manager dropped on the composer: the window is given its address alone,
+	# which WebKitGTK hides from the page, and the composer says so.
+	convert -size 12x12 xc:red "$R/rouge.png"
+	r=$(probe '{"do":"rect","sel":"#message"}')
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	drag_uri "file://$R/rouge.png" "$x" "$y" || fail "the image file is dragged onto the composer"
+	sleep 1
+	r=$(probe '{"do":"text","sel":"#error"}')
+	log "error after the image's drop: $r; drags: $(probe '{"do":"drags"}')"
+	fact "the composer says that the window is given the file's address alone" equal "$(json "$r" .text)" "$(jq -cn --arg t "$(file_dropped)" '$t')"
+	fact "no image joins the message from the file manager" equal "$(json "$(probe '{"do":"count","sel":"#images .image"}')" .count)" 0
+	fact "the draft stays after the image's drop" equal "$(json "$(probe '{"do":"value","sel":"#message"}')" .value)" '"Un brouillon à garder"'
+}
+# file_dropped: what the composer says of a file of the file manager dropped on it (gui/page/composer.js).
+file_dropped() { sed -n 's/^\tfile: "\(.*\)",$/\1/p' "$SMOKE_CHECKOUT/gui/page/composer.js"; }
+
+# pressed <combo>: the combo pressed in the window as the user presses it, under the display's layout.
+pressed() {
+	local w; w=$(main_window)
+	xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.3
+	xdotool key --clearmodifiers "$1"
+	log "pressed $1 under $(setxkbmap -query 2>/dev/null | sed -n 's/^layout: *//p')"
+}
+
+s21() {
+	# (21) The keys of the window under the display's layout. A French keyboard (AZERTY): Ctrl with
+	# the key labelled A, at the place of QWERTY's Q, selects in the composer and quits nothing;
+	# Ctrl with the key labelled Q quits. A Russian keyboard (ЙЦУКЕН), whose keys give no character
+	# of ASCII: Ctrl with the key at the place of Q quits.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	fact "the display's keyboard is French (AZERTY)" setxkbmap -layout fr
+	xdotool type --delay 40 "azerty"
+	r=$(probe '{"do":"value","sel":"#message"}')
+	fact "(AZERTY) the keys labelled A Z E R T Y type azerty" equal "$(json "$r" .value)" '"azerty"'
+	pressed ctrl+a
+	sleep 2
+	fact "(AZERTY) Ctrl and the key labelled A quit nothing" alive "$(pid_of one)"
+	r=$(probe '{"do":"value","sel":"#message"}' 5000)
+	fact "(AZERTY) the draft stays after Ctrl and the key labelled A" equal "$(json "$r" .value)" '"azerty"'
+	pressed ctrl+q
+	fact "(AZERTY) Ctrl and the key labelled Q quit the application" ends_with one 20000 0
+	setxkbmap -layout us
+	mv "$R/proxy.log" "$R/proxy-first.log"; mv "$R/commands" "$R/commands-first"
+	ready_wrapped two || { fail "the page is ready in the window again"; return; }
+	fact "the display's keyboard is Russian (ЙЦУКЕН)" setxkbmap -layout ru
+	pressed ctrl+Cyrillic_shorti
+	fact "(ЙЦУКЕН) Ctrl and the key at the place of Q quit the application" ends_with two 20000 0
+	setxkbmap -layout us
 }

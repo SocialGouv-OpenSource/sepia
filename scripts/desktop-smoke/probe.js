@@ -10,7 +10,7 @@
 	// What WebKit gives the page of a drag, said at once on the runtime's log: a page that leaves
 	// for the file sends nothing more.
 	const dragged = (what) => { if (drags.length < 40) { drags.push(what); window.runtime?.LogError(`smoke drag ${JSON.stringify(what)}`); } };
-	for (const name of ["dragenter", "drop"]) addEventListener(name, (event) => dragged({ name, types: [...(event.dataTransfer?.types ?? [])], files: event.dataTransfer?.files?.length ?? null }), true);
+	for (const name of ["dragenter", "drop"]) addEventListener(name, (event) => dragged({ name, types: [...(event.dataTransfer?.types ?? [])], files: event.dataTransfer?.files?.length ?? null, ...(name === "drop" ? { uris: String(event.dataTransfer?.getData("text/uri-list") ?? "").slice(0, 80) } : {}) }), true);
 	addEventListener("drop", (event) => dragged({ name: "drop-after", prevented: event.defaultPrevented }), false);
 	addEventListener("beforeunload", () => dragged({ name: "beforeunload" }));
 	const fact = (value) => fetch(CHANNEL, { headers: { Accept: `${TYPE}; f=${encodeURIComponent(JSON.stringify(value))}` } }).catch(() => {});
@@ -64,6 +64,8 @@
 		reload: async () => { setTimeout(() => location.reload(), 50); return {}; },
 		select: async (command) => { const element = document.querySelector(command.sel); if (!element) return { missing: command.sel }; getSelection().selectAllChildren(element); return { selected: getSelection().toString() }; },
 		text: async (command) => { const element = document.querySelector(command.sel); return element ? { text: element.textContent.slice(0, 2000), hidden: element.hidden } : { missing: command.sel }; },
+		count: async (command) => ({ count: document.querySelectorAll(command.sel).length }),
+		value: async (command) => { const element = document.querySelector(command.sel); return element ? { value: element.value ?? null } : { missing: command.sel }; },
 		pick: async () => { try { return { picked: await window.go.main.Desktop.PickFolder() }; } catch (failure) { return { failed: String(failure).slice(0, 200) }; } },
 		bindings: async (command) => {
 			const results = {};

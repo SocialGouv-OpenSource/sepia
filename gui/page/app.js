@@ -59,9 +59,14 @@ $("scroll").onscroll = scrolled;
 for (const [button, theme] of themeButtons()) button.onclick = action(() => chooseTheme(theme));
 $("composer").onsubmit = submitted;
 $("composer").onpaste = onPaste;
+$("composer").ondragenter = onDragOver;
 $("composer").ondragover = onDragOver;
 $("composer").ondrop = onDrop;
-// A file dropped outside the composer would be opened in place of the page, which would lose its key.
+// A file or an address dropped outside the composer would be opened in place of the page, which
+// would lose its key. WebKit answers each step of a drag with the event that step fires — dragenter
+// where the pointer reaches another element, dragover where it stays on one — and follows the
+// address where that event was not refused: both are refused, as the drop is.
+addEventListener("dragenter", refuseDrag);
 addEventListener("dragover", refuseDrag);
 addEventListener("drop", refuseDrop);
 // The keys of the panel are heard before any element's.

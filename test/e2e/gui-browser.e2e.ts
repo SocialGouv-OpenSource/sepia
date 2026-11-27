@@ -272,13 +272,25 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			await browser.until(`document.querySelectorAll("#images canvas").length === 1 && !document.getElementById("images").textContent.includes("Préparation")`, 120_000);
 			const [width, height] = await browser.evaluate<number[]>(`(() => { const canvas = document.querySelector("#images canvas"); return [canvas.width, canvas.height]; })()`);
 			assert.ok(width <= 2000 && height <= 2000 && Math.abs(width / height - 1.5) < 0.01, `${width} × ${height}`);
-			// A file dragged or dropped anywhere but the composer is refused: the browser would open it in place of the page.
+			// A file or a link dragged or dropped anywhere but the composer is refused, at each step of the
+			// drag: the browser would open it in place of the page.
 			const outside = await browser.evaluate<boolean[]>(`(() => {
-				const transfer = new DataTransfer();
-				transfer.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
-				return ["dragover", "drop"].map((name) => { const event = new DragEvent(name, { dataTransfer: transfer, bubbles: true, cancelable: true }); document.getElementById("messages").dispatchEvent(event); return event.defaultPrevented; });
+				const file = new DataTransfer();
+				file.items.add(new File(["x"], "notes.txt", { type: "text/plain" }));
+				const link = new DataTransfer();
+				link.setData("text/uri-list", "https://example.com/");
+				return [file, link].flatMap((transfer) => ["dragenter", "dragover", "drop"].map((name) => { const event = new DragEvent(name, { dataTransfer: transfer, bubbles: true, cancelable: true }); document.getElementById("messages").dispatchEvent(event); return event.defaultPrevented; }));
 			})()`);
-			assert.deepEqual(outside, [true, true]);
+			assert.deepEqual(outside, [true, true, true, true, true, true]);
+			// A link dropped on the composer is refused, and said.
+			const onComposer = await browser.evaluate<[boolean, string]>(`(() => {
+				const link = new DataTransfer();
+				link.setData("text/uri-list", "https://example.com/");
+				const event = new DragEvent("drop", { dataTransfer: link, bubbles: true, cancelable: true });
+				document.getElementById("message").dispatchEvent(event);
+				return [event.defaultPrevented, document.getElementById("error").textContent];
+			})()`);
+			assert.deepEqual(onComposer, [true, "Un lien déposé ne s’ajoute pas au message : collez son adresse."]);
 			// Enter sends the text with its image; what the page sent is read on its way.
 			await browser.evaluate(`(() => {
 				const original = window.fetch;

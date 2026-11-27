@@ -146,7 +146,7 @@ runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end
 | Real model | seven sessions against a provider (not part of `check`; needs credentials in the environment and spends a little quota) | `task test:real` |
 | Egress | which hosts pi contacts on its own at startup: none at an interactive start; pi.dev, three times, at a bare RPC start, which pi decides before any package loads | `task egress` |
 | Desktop core | the proxy in front of the server, the server it starts, the supervisor of the interface's lock, the bindings' validators, the state file, the notifier: Go without cgo or Wails, part of `check` | `task desktop:test` |
-| Desktop window | the built `sepia-desktop` in WebKit under Xvfb, 19 scenarios each in a confinement of its own (no network but the loopback, a private session bus, fakes of the notification server, the opener and the folder picker), each fact asserted and the run red when one fails | `task desktop:smoke` |
+| Desktop window | the built `sepia-desktop` in WebKit under Xvfb, 21 scenarios each in a confinement of its own (no network but the loopback, a private session bus, fakes of the notification server, the opener and the folder picker), each fact asserted and the run red when one fails | `task desktop:smoke` |
 | Package | the `.deb` built twice and compared, its tree and fields, its `Depends` held to every library `ldd` names for `sepia-desktop`, the shortcut, both binaries answering from where it is unpacked | `task test:deb` |
 | Standalone gate | every suite with the binary as the pi under test, where the repository's pinned pi cannot start | `task check:standalone` |
 

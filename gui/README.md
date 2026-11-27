@@ -174,8 +174,13 @@ last message Up gives back, an extension's text) follows a list already open, or
 offered is drawn in the order of its text.
 
 Images (`images.js`) are pasted or dropped on the composer, 4 at most to a message (`MAX_IMAGES`);
-a file dragged or dropped anywhere else on the page is refused (the browser would open it in place
-of the page, which would lose its key), and a file that is no image is said and left out. Each is
+a file or an address dragged or dropped anywhere else on the page is refused, on `dragenter` and
+`dragover` alike and at the drop (the browser would open it in place of the page, which would lose
+its key; WebKit follows an address where the event of the drag's last step, either of the two, was
+not refused), and a file that is no image is said and left out. Addresses alone dropped on the
+composer are refused and said (`DROPPED_ADDRESS` of `composer.js`): a link, or a file given by its
+address alone, which the page cannot read (WebKitGTK gives a file of the file manager so, and hides
+its address from `getData`). Each is
 decoded by the browser (`createImageBitmap`, 50 MiB of file at most), drawn on a canvas at 2000
 pixels on its longer side at most (pi's own bound, past which it would resize it again), and
 encoded as PNG, or as JPEG at 0.9 then 0.75 on white when PNG takes more than an image's share of
@@ -1020,11 +1025,21 @@ error line.
   question first). Its note says « la fenêtre du système ».
 - Keys (`keys.js`): Ctrl+N is a new session and Ctrl+Q `window.runtime.Quit()` in the window alone,
   Alt+N kept. `desktop.js` writes Ctrl+N in `#new-key` and the rail's title, and `FIRST_RUN_KEYS` of
-  `panel.js` says it.
+  `panel.js` says it. Ctrl (or ⌘) with a letter, Ctrl+K and Ctrl+O as these two, is the character
+  `event.key` gives, and the key's place (`event.code`) only where `event.key` gives no character of
+  ASCII (`commandLetter`): Ctrl with the « a » a French keyboard puts at the place of Q selects and
+  quits nothing, Ctrl with Dvorak's « t » at the place of K is no search, and a Cyrillic layout keeps
+  every shortcut at its place (smoke (21)). Alt with a letter takes the place only where the key
+  names no character (`altLetter`), since what Alt writes may be the user's text.
+- A drop (`app.js`, `composer.js`): the window's navigation policy refuses whatever the page did not
+  (desktop/navigation.go); the page still refuses a drop outside its composer itself, so that none
+  reaches it (smoke (14), (20)).
 
 **Tests.** `test/gui-desktop.test.ts`, on the page fixture (`test/fixtures/gui-page.ts`: the scheme of
 the address, `desktopWindow()` — a double of the bindings and of the runtime that records each call
 and answers as the test says —, the window's focus, the root's `data-theme`, the window's listeners as
-lists, `click()`); the mutations are `test/mutations-gui-l9b-page.mjs`, imported by
+lists, `click()`); the mutations are `test/mutations-gui-l9b-page.mjs` and, for the review's fixes
+(drops, the keys of a layout, the logger at trace, the window's navigation),
+`test/mutations-gui-l9b-bindings.mjs`, imported by
 `test/mutations-gui.mjs`. The Chromium end-to-end tests are the witness that the browser's page is
 unchanged.

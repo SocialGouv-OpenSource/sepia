@@ -7,8 +7,10 @@
 // that a message sent as a run ends is not lost. Out of a run a message is a plain prompt.
 // Escape interrupts the run, unless a question waits: interrupting cancels every question, and no
 // key of the composer answers one. Up on an empty composer gives back the last text sent to the
-// thread. An image is pasted or dropped on the composer; a file dropped anywhere else is refused,
-// since the browser would open it in place of the page, which would lose its key. An `@` typed at
+// thread. An image is pasted or dropped on the composer; addresses dropped on it alone (a link, or a
+// file the desktop application's window is given by its address) are refused and said; a file or
+// an address dropped anywhere else is refused, since the browser would open it in place of the
+// page, which would lose its key. An `@` typed at
 // the start of a word offers the paths the thread has already shown (mentions.js): Up and Down
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
@@ -324,6 +326,23 @@ async function add(files) {
 }
 
 const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes("Files");
+/**
+ * Whether a drag brings addresses and no file: a link, or in the desktop application's window a file
+ * of the system's file manager, which WebKitGTK gives by its address alone.
+ */
+const addressesAlone = (event) => { const types = [...(event.dataTransfer?.types ?? [])]; return types.includes("text/uri-list") && !types.includes("Files"); };
+
+/**
+ * What the composer says of addresses dropped on it: links, or a file given by its address, which
+ * the page cannot read (WebKitGTK gives the window a file of the file manager so, and hides its
+ * address from the page).
+ */
+export const DROPPED_ADDRESS = Object.freeze({
+	file: "Un fichier déposé ici n’arrive que par son adresse, que la page ne peut pas lire : déposez l’image dans sepia ouvert dans le navigateur (« Ouvrir dans le navigateur » du raccourci).",
+	link: "Un lien déposé ne s’ajoute pas au message : collez son adresse.",
+});
+/** The addresses of a list of them (text/uri-list), its comments left out. */
+const addressesOf = (event) => String(event.dataTransfer?.getData?.("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line !== "" && !line.startsWith("#"));
 
 /** A paste on the composer: the images it holds join the message, and nothing else of it is pasted. */
 export function onPaste(event) {
@@ -333,19 +352,32 @@ export function onPaste(event) {
 	void add(files).catch(error);
 }
 
-/** A file dragged over the composer may be dropped there. */
+/**
+ * A file dragged into or over the composer may be dropped there; so may addresses alone, which the
+ * composer refuses once dropped, saying why.
+ */
 export function onDragOver(event) {
-	if (!hasFiles(event)) return;
+	if (!hasFiles(event) && !addressesAlone(event)) return;
 	event.preventDefault();
 	event.stopPropagation();
 	event.dataTransfer.dropEffect = "copy";
 }
 
-/** Files dropped on the composer: its images join the message. */
+/**
+ * Files dropped on the composer: its images join the message. Addresses alone are refused, and
+ * said: a file of the file manager given by its address, which the page cannot read, or a link.
+ */
 export function onDrop(event) {
-	if (!hasFiles(event)) return;
+	if (hasFiles(event)) {
+		event.preventDefault();
+		void add([...event.dataTransfer.files]).catch(error);
+		return;
+	}
+	if (!addressesAlone(event)) return;
 	event.preventDefault();
-	void add([...event.dataTransfer.files]).catch(error);
+	event.stopPropagation();
+	const addresses = addressesOf(event);
+	error(addresses.length > 0 && addresses.every((address) => !/^file:/i.test(address)) ? DROPPED_ADDRESS.link : DROPPED_ADDRESS.file);
 }
 
 /**

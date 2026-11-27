@@ -40,8 +40,13 @@ func (logger *Logger) write(level, message string) {
 	_, _ = io.WriteString(logger.out, LogLine(level, message))
 }
 
-func (logger *Logger) Print(message string)   { logger.write("print", message) }
-func (logger *Logger) Trace(message string)   { logger.write("trace", message) }
+func (logger *Logger) Print(message string) { logger.write("print", message) }
+
+// Trace writes nothing: Wails writes at that level the result of every binding the page calls (a
+// one-time code, a folder picked), and any script of the main frame may set the level to trace
+// (`LS1`, limit (g) of ADR 0002).
+func (logger *Logger) Trace(message string) {}
+
 func (logger *Logger) Debug(message string)   { logger.write("debug", message) }
 func (logger *Logger) Info(message string)    { logger.write("info", message) }
 func (logger *Logger) Warning(message string) { logger.write("warning", message) }

@@ -919,12 +919,12 @@ function press(p: Awaited<ReturnType<typeof page>>, name: string, modifiers: Par
 	p.element("message").onkeydown!(event);
 	return event;
 }
-type Transfer = { dataTransfer: { types: string[]; files: unknown[]; dropEffect: string }; prevented: boolean; stopped: boolean; preventDefault(): void; stopPropagation(): void };
-/** A drag event that carries `files`, or a text alone. */
-function dragged(files: unknown[] | "text" | "address"): Transfer {
+type Transfer = { dataTransfer: { types: string[]; files: unknown[]; dropEffect: string; getData(type: string): string }; prevented: boolean; stopped: boolean; preventDefault(): void; stopPropagation(): void };
+/** A drag event that carries `files`, or a text alone, or addresses alone (`uris`, the text of a text/uri-list). */
+function dragged(files: unknown[] | "text" | "address", uris = "https://example.com/\r\n"): Transfer {
 	// WebKitGTK gives a file of the system's file manager by its address alone, as a link is given.
 	const types = files === "text" ? ["text/plain"] : files === "address" ? ["text/uri-list", "text/html"] : ["Files"];
-	const event: Transfer = { dataTransfer: { types, files: typeof files === "string" ? [] : files, dropEffect: "" }, prevented: false, stopped: false, preventDefault() { event.prevented = true; }, stopPropagation() { event.stopped = true; } };
+	const event: Transfer = { dataTransfer: { types, files: typeof files === "string" ? [] : files, dropEffect: "", getData: (type) => (files === "address" && type === "text/uri-list" ? uris : "") }, prevented: false, stopped: false, preventDefault() { event.prevented = true; }, stopPropagation() { event.stopped = true; } };
 	return event;
 }
 /** A paste of `files` on the composer: whether the page took it from the browser. */
@@ -1188,7 +1188,9 @@ describe("the composer of the page", () => {
 	});
 	it("takes the files dropped on the composer, and refuses a file dragged or dropped anywhere else, which would open in place of the page", async () => {
 		const p = await composing();
-		for (const name of ["dragover", "drop"]) {
+		// WebKit answers each step of a drag with the event it fires there, dragenter where the
+		// pointer reaches another element and dragover where it stays: each is refused.
+		for (const name of ["dragenter", "dragover", "drop"]) {
 			const files = dragged([imageFile("ailleurs.png", 10, 10)]);
 			p.window(name, files);
 			assert.equal(files.prevented, true, name);
@@ -1197,26 +1199,57 @@ describe("the composer of the page", () => {
 			p.window(name, words);
 			assert.equal(words.prevented, false, name);
 		}
-		const over = dragged([imageFile("ailleurs.png", 10, 10)]);
-		p.window("dragover", over);
-		assert.equal(over.dataTransfer.dropEffect, "none");
+		for (const name of ["dragenter", "dragover"]) {
+			const over = dragged([imageFile("ailleurs.png", 10, 10)]);
+			p.window(name, over);
+			assert.equal(over.dataTransfer.dropEffect, "none", name);
+		}
 		// An address dragged anywhere else (a link, or a file of the file manager in the desktop
 		// application's window) is refused too: dropped, the frame would leave the page for it.
-		for (const name of ["dragover", "drop"]) {
+		for (const name of ["dragenter", "dragover", "drop"]) {
 			const address = dragged("address");
 			p.window(name, address);
-			assert.equal(address.prevented, true, `an address ${name === "drop" ? "dropped" : "dragged"} outside the composer is refused`);
+			assert.equal(address.prevented, true, `an address ${name === "drop" ? "dropped" : `dragged (${name})`} outside the composer is refused`);
 		}
-		const addressOver = dragged("address");
-		p.window("dragover", addressOver);
-		assert.equal(addressOver.dataTransfer.dropEffect, "none");
-		const onComposer = dragged([imageFile("ici.png", 10, 10)]);
-		p.element("composer").ondragover!(onComposer);
-		assert.deepEqual([onComposer.prevented, onComposer.stopped, onComposer.dataTransfer.dropEffect], [true, true, "copy"]);
+		for (const name of ["dragenter", "dragover"]) {
+			const addressOver = dragged("address");
+			p.window(name, addressOver);
+			assert.equal(addressOver.dataTransfer.dropEffect, "none", name);
+		}
+		// A file dragged into the composer, as over it, may be dropped there.
+		for (const name of ["ondragenter", "ondragover"] as const) {
+			const onComposer = dragged([imageFile("ici.png", 10, 10)]);
+			p.element("composer")[name]!(onComposer);
+			assert.deepEqual([onComposer.prevented, onComposer.stopped, onComposer.dataTransfer.dropEffect], [true, true, "copy"], name);
+		}
 		const words = dragged("text");
 		p.element("composer").ondragover!(words);
 		p.element("composer").ondrop!(words);
 		assert.equal(words.prevented, false);
+		// Addresses alone may be dropped on the composer, which refuses them and says why: a file the
+		// window is given by its address (a file of the file manager in WebKitGTK), or a link.
+		for (const name of ["ondragenter", "ondragover"] as const) {
+			const address = dragged("address");
+			p.element("composer")[name]!(address);
+			assert.deepEqual([address.prevented, address.stopped, address.dataTransfer.dropEffect], [true, true, "copy"], name);
+		}
+		const { DROPPED_ADDRESS } = await p.module("composer.js") as { DROPPED_ADDRESS: { file: string; link: string } };
+		// WebKitGTK hides the address of a file from the page: nothing readable is a file too.
+		for (const [uris, said] of [
+			["", DROPPED_ADDRESS.file],
+			["# rien d’autre", DROPPED_ADDRESS.file],
+			["file:///home/u/vue.png\r\n", DROPPED_ADDRESS.file],
+			["# un commentaire\r\nhttps://example.com/\r\nFILE:///home/u/autre.png", DROPPED_ADDRESS.file],
+			["https://example.com/vue.png", DROPPED_ADDRESS.link],
+			["# un commentaire\r\nhttps://example.com/a\r\nhttp://example.com/b\r\n", DROPPED_ADDRESS.link],
+		] as const) {
+			const address = dragged("address", uris);
+			p.element("error").textContent = "";
+			p.element("composer").ondrop!(address);
+			assert.deepEqual([address.prevented, address.stopped, p.element("error").textContent], [true, true, said], uris);
+		}
+		assert.deepEqual(canvases(p), []);
+		p.element("error").textContent = "";
 		const dropped = dragged([imageFile("ici.png", 10, 10)]);
 		p.element("composer").ondrop!(dropped);
 		assert.equal(dropped.prevented, true);

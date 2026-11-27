@@ -223,13 +223,33 @@ What shapes the options:
     page left (`assetserver_webview.go:109`, a request with no context), the server takes at most
     `MAX_PAGES` (8) streams of a kind (`gui/server.ts:198`), and the spike saw a 429 at the eighth
     reopening without it (`sepia-desktop.md:370-371`).
-  - At each `DomReady` the host brings the frame back to `wails://wails/` if it left it
-    (`desktop/main.go:190-191`; `FrameGuard`, `desktop/internal/window/window.go:99-103`: another
-    protocol, host or path is replaced by `wails://wails/`, where the proxy draws its state). Smoke
-    (14): a file dropped on the 502 view took the frame to the file, and the guard brought it back;
-    WebKitGTK did not leave the starting view for a dropped file even without the guard; the ready
-    page refuses a drop outside its composer, `Files` or `text/uri-list`, which is what WebKitGTK
-    gives a file dragged from a GTK program (`bringsAPlace`, `gui/page/composer.js`).
+  - **The navigation policy.** Every navigation WebKit is about to start in the webview, in the main
+    frame or another, and every new window, is asked of `MayNavigate` before any request leaves
+    (`desktop/navigation.go`, `desktop/internal/window/window.go`): `wails://wails/` alone passes, and
+    anything else is ignored and said on the desktop's error output by its scheme and host alone (« la
+    fenêtre ne quitte pas sa page pour http://… »). Wails v2 has no hook for it: the webview is found
+    among GTK's toplevel windows once the main loop runs (a look each 10 ms for 5 s, started at
+    `OnStartup`), and its `decide-policy` is connected there; a window with no webview found is said
+    once. It holds in every state of the proxy, the script-free views included: smoke (14) drops a file
+    and a link on the starting view and the 502 view, a link on the ended view (its restart question
+    open) and both on the ready page, and the address is never asked; seen red on the binary of
+    `e689f0f`, where the three views loaded it.
+    At each `DomReady`, behind it, the host brings the frame back to `wails://wails/` if it stands
+    elsewhere (`desktop/main.go`; `FrameGuard`: another protocol, host or path is replaced by
+    `wails://wails/`, where the proxy draws its state). `DomReady` is Wails' `WEBKIT_LOAD_FINISHED`
+    (`linux/window.c:472-478`): a document that keeps a subresource pending stays until its load has
+    finished, which is why the policy refuses the navigation before it starts.
+  - **The page's own refusal.** The ready page refuses a drop outside its composer, `Files` or
+    `text/uri-list` (`bringsAPlace`, `gui/page/composer.js`), on `dragenter` and `dragover` alike, and
+    the drop: WebKit answers each step of a drag with the event that step fires, `dragenter` where the
+    pointer reaches another element and `dragover` where it stays, and follows the address where that
+    event was not refused (with `dragover` alone, a link dropped on the heading, the panel, the
+    transcript or « Nouvelle session » loaded in the main frame on `e689f0f`). Smoke (14) and (20) hold
+    that no navigation of such a drop reaches the policy, each guard seen red without the other. The
+    composer takes a file (`Files`), and refuses addresses alone with a word: a link, or a file the
+    window is given by its address, which WebKitGTK gives a file of the file manager as and hides from
+    the page (`getData("text/uri-list")` answers "" at the drop, smoke (20)); the page cannot read
+    such a file, and an image of the file manager is not taken in the window.
 - **The bindings** (`sepia-l9b.md:496-509`, Jo's D4, D5): `Code`, `PickFolder`, `Notify`,
   `OpenExternal`, `SetTheme`, `OpenInBrowser` (`gui/page/desktop.js:15`; `desktop/app.go:18-38`, the
   struct Wails binds having these six methods and no other, each handing its arguments to
@@ -351,11 +371,13 @@ What shapes the options:
   `dbus-daemon` on the host (`desktop/internal/notify/notify_test.go:56-58`).
 - **WebKitGTK is a second engine to audit.** Browser mode stays held by the Chromium end-to-end tests;
   the window by a WebKit smoke under Xvfb in a confinement (`env -i`, `unshare`, `dbus-run-session`,
-  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 19 scenarios each
+  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 21 scenarios each
   assert their facts and end the run non-zero when one is false, each seen red on a defect of its own
   planted in a copy (`scripts/desktop-smoke/`, `task desktop:smoke`, `Taskfile.yml:183-190`). It
   found a defect no Chromium test could: WebKitGTK gives a file dragged from a GTK program the types
-  `text/uri-list` and `text/html`, never `Files`, and the page left for the file. In
+  `text/uri-list` and `text/html`, never `Files`, and the page left for the file. The review of the
+  wave found the next one: a drop is answered by the event of its last step, `dragenter` as well as
+  `dragover`, and a link dropped outside the composer took the main frame. In
   WebKitGTK at `wails://`: `document.cookie` stays empty, `Notification` answers `denied`,
   `target=_blank` does nothing, the clipboard works from a click (spike (c)–(f),
   `sepia-desktop.md:361-370`); Wails' theme setters are no-ops
@@ -385,14 +407,18 @@ What shapes the options:
   - `L`: the logs. In production Wails hands the logger only Error and Fatal
     (`pkg/options/options.go:153-154`, `internal/app/app_production.go:46`), and `LS<n>` sets the
     level from the page (`dispatcher/log.go:39-44`), after which every level reaches the desktop's
-    logger. A log at level `F` ends the application at once: `os.Exit(1)` once the logger's `Fatal`
-    returns (`runtime/desktop/log.js:91-93`,
+    logger, which writes every level but trace: Wails writes there the result of each binding call
+    (`dispatcher/calls.go:62`, `:84`, `securecalls.go:50`), a one-time code of `Code()` and a folder
+    of `PickFolder()` among them (`desktop/internal/bridge/logger.go`). A log at level `F` ends the
+    application at once: `os.Exit(1)` once the logger's `Fatal` returns (`runtime/desktop/log.js:91-93`,
     `dispatcher/log.go:37-38`, `internal/logger/custom_logger.go:92-94`,
     `internal/logger/default_logger.go:104-106`), with no `OnBeforeClose` (only `Frontend.Quit` runs
     it, `linux/frontend.go:420-429`), no `OnShutdown` and no Go defer. Its outcome is a kill's:
     `Pdeathsig` ends the server and its threads, D2 is not asked, and the state file is not written.
     The desktop's logger writes the line first, and the desktop ends with 1 (smoke (19));
-  - `E`: events;
+  - `E`: events (`EX<name>` removes the listeners the Go side registered for an event,
+    `dispatcher/events.go:28-30`, `runtime/events.go:63-65`: the desktop registers none; the page's
+    own listener of `sepia:fil` is the page's, which a script in it may change as anything of it);
   - `C` and `c`: the bindings, and the system calls named `:wails:…` (`dispatcher/calls.go:28-29`,
     `dispatcher/systemcalls.go:14`, `:28`): the window and screen reads (`WindowGet*`,
     `ScreenGetAll`, `Environment`, `:31-48`), the clipboard read and write (`:49-62`), and Wails'
@@ -412,7 +438,12 @@ What shapes the options:
     `utils/urlValidator.go:25-27`, `:45-55`);
   - `D`: `wails:file-drop` emitted with any paths (`dispatcher/draganddrop.go:9-32`); nothing of
     `desktop/` listens for it, and no listener may be added;
-  - `Q`, `S` and `H`: quit (through `OnBeforeClose`, so D2), show, hide.
+  - `Q`, `S` and `H`: quit (through `OnBeforeClose`, so D2), show, hide;
+  - and, before the dispatcher, the five messages Wails' frontend takes itself
+    (`linux/frontend.go:465-526`): `DomReady`, which runs the desktop's `OnDomReady` (the frame guard,
+    a no-op at `wails://wails/`; the window's place is set at the first one alone), `drag` and
+    `resize:<edge>`, a move or a resize of the window begun with no button pressed,
+    `wails:showInspector`, which opens nothing in the production build, and `runtime:ready`.
 
   The barrier is the page's CSP (`script-src 'self'`, no inline script, no eval), the closed DOM of
   `gui/page/dom.js` and the Markdown parsed into a closed tree. The page's own code calls only
@@ -484,9 +515,13 @@ and selecting the thread, a click said by another process of the bus refused, D2
 (4); links by both buttons (5); a second desktop (6); folders of the command line and of `self
 launch` as proposals (7), (8); `self quit` (9), (18); a `kill -9` of the desktop leaving no server nor
 pi within 1 s (10); D1 both ways (11); the theme kept and drawn at the first frame (12); an inline
-script and a `javascript:` address refused under the page's policy (13); drops (14); no menu of
-WebKit on a link (15); a prompt of about 3 MiB through the scheme handler (16); the system's folder
-dialog (17); a fatal log (19).
+script and a `javascript:` address refused under the page's policy (13); a file and a link dropped
+on the views and the page, never followed, the navigation policy refusing the views' and the page
+refusing its own (14); no menu of WebKit on a link (15); a prompt of about 3 MiB through the scheme
+handler (16); the system's folder dialog (17); a fatal log (19); a link dropped on a thread with a
+draft, which keeps both, and a file of the file manager dropped on the composer, said (20); Ctrl and
+the key labelled A of a French keyboard, which quits nothing, and Ctrl+Q under AZERTY and a Russian
+layout (21).
 
 Not verified:
 

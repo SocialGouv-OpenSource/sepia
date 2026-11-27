@@ -185,9 +185,12 @@ func run() int {
 		Logger:                   bridge.NewLogger(os.Stderr),
 		OnStartup: func(ctx context.Context) {
 			host.started(ctx)
+			// Every navigation of the webview is asked of window.MayNavigate (navigation.go).
+			guardNavigation()
 			go sup.Run()
 		},
 		OnDomReady: func(ctx context.Context) {
+			// Behind the navigation policy: a frame that stands elsewhere once its load has finished.
 			runtime.WindowExecJS(ctx, window.FrameGuard)
 			firstLoad.Do(func() {
 				if place.Positioned && !place.Maximised {

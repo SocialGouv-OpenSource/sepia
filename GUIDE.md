@@ -2128,16 +2128,17 @@ les autres comptés. Un agent laissé en arrière-plan le dit : son rapport arri
 message à part (« Rapport d'un agent en arrière-plan »), et un message d'équipe sous « Message d'un
 agent ». La page n'arrête aucun agent.
 
-Une image se colle ou se dépose sur la zone de saisie, quatre au plus par message ; un fichier
-déposé ailleurs sur la page est refusé (le navigateur l'ouvrirait à la place de la page, qui
-perdrait sa clé). La page lit l'image dans le navigateur, la dessine à 2000 pixels au plus sur son
-grand côté, et l'encode en PNG, ou en JPEG (sur fond blanc) quand le PNG dépasse sa part d'un
-message ; au besoin elle la réduit encore, et la refuse si elle reste trop lourde. L'aperçu est ce
-dessin même : la page ne charge aucune image. Un message ne part pas sans texte, ni pendant qu'une
-image se prépare. Le serveur vérifie chaque image (PNG ou JPEG, ses premiers octets, 3 Mio de
-base64 pour un message) avant de la transmettre à pi, et ne garde ni ne renvoie à la page les
-données d'aucune image : dans la conversation, une image est dite par sa taille (« Image de N Kio,
-non affichée »).
+Une image se colle ou se dépose sur la zone de saisie, quatre au plus par message ; un fichier ou
+un lien déposé ailleurs sur la page est refusé (le navigateur l'ouvrirait à la place de la page, qui
+perdrait sa clé). Un lien déposé sur la zone de saisie est refusé et la page le dit (« Un lien déposé
+ne s’ajoute pas au message : collez son adresse. »). La page lit l'image dans le navigateur, la
+dessine à 2000 pixels au plus sur son grand côté, et l'encode en PNG, ou en JPEG (sur fond blanc)
+quand le PNG dépasse sa part d'un message ; au besoin elle la réduit encore, et la refuse si elle
+reste trop lourde. L'aperçu est ce dessin même : la page ne charge aucune image. Un message ne part
+pas sans texte, ni pendant qu'une image se prépare. Le serveur vérifie chaque image (PNG ou JPEG,
+ses premiers octets, 3 Mio de base64 pour un message) avant de la transmettre à pi, et ne garde ni
+ne renvoie à la page les données d'aucune image : dans la conversation, une image est dite par sa
+taille (« Image de N Kio, non affichée »).
 
 Le panneau dit, en mots à côté du nom de chaque session vivante (celle qu'un fil tient), ce
 qu'elle attend de toi : « question en attente », « en cours », « fini, non vu » (une exécution s'est
@@ -2418,6 +2419,11 @@ Alt+N et Alt+O sont pris quand la touche donne la lettre n ou o, ou ne donne auc
 caractère qu'Alt (Option sur un Mac) écrit avec ces touches, comme « ~ » ou « œ », reste du texte. Sur
 une disposition qui ne donne pas ces lettres (cyrillique, par exemple), Alt+N et Alt+O ne sont pas
 pris : le bouton « Nouvelle session » et Ctrl+O restent.
+
+Ctrl+K et Ctrl+O sont pris par la lettre que donne la touche, ou par la place de la touche quand elle
+ne donne aucun caractère ASCII (une disposition cyrillique ou grecque) : une touche qui donne une autre
+lettre ou un signe ASCII reste cette lettre ou ce signe, où qu'elle soit (sur un clavier Dvorak, la
+touche à la place du K donne « t », et Ctrl avec elle n'est pas Ctrl+K).
 
 ### Ce que l'interface garde, et où
 
@@ -2727,7 +2733,10 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   n’a pas ses liaisons : réinstallez sepia. » et ne fait rien d'autre.
 - **Les touches.** Ctrl+N ouvre aussi une nouvelle session (Alt+N reste), et la page l'écrit à côté de
   « Nouvelle session » ; Ctrl+Q ferme l'application, avec la question de « Fermer la fenêtre ». Les deux
-  sont prises par la lettre ou par la place de la touche, sans Maj ni Alt.
+  sont prises sans Maj ni Alt, par la lettre que donne la touche, et par la place de la touche
+  seulement quand elle ne donne aucun caractère ASCII, comme Ctrl+K et Ctrl+O : sur un clavier
+  AZERTY, Ctrl avec la touche marquée A reste à la zone de saisie et ne ferme rien, Ctrl avec la
+  touche marquée Q ferme ; sur un clavier russe, Ctrl avec la touche à la place du Q ferme.
 - **Les notifications** viennent de l'application, pas du navigateur : le bouton dit « Notifications
   par l’application », grisé, et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
   Fil N · <dossier> », « Une question attend votre réponse. »…), sous le nom et l'icône de sepia. Un
@@ -2751,10 +2760,18 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   page dit « Le thème s’applique à cette fenêtre, mais l’application ne le garde pas pour la
   prochaine : … ». « Système » suit le réglage clair ou sombre que le système donne au démarrage de
   l'application : pour suivre un changement fait pendant qu'elle tourne, rouvre-la.
-- **Inchangé :** copier et coller, le dépôt d'images dans la zone de saisie ; un fichier ou un lien
-  déposé ailleurs, depuis le gestionnaire de fichiers aussi, reste refusé et la page ne le suit pas.
-  La fenêtre ne descend pas sous 720 × 480 px, la largeur sous laquelle la page passe à une seule
-  colonne.
+- **Déposer.** Un fichier ou un lien déposé sur la fenêtre ne lui fait jamais quitter sa page : ni la
+  page, ni les vues « sepia démarre… », « L’interface s’est arrêtée… » et « La page de l’interface n’a
+  pas la forme attendue… » ne suivent son adresse, qui n'est pas demandée. La page refuse elle-même ce
+  qu'on dépose hors de sa zone de saisie ; la fenêtre ne va nulle part ailleurs que sur sa page, et une
+  adresse qu'elle refuse ainsi est écrite sur sa sortie d'erreur (« sepia-desktop: la fenêtre ne quitte
+  pas sa page pour http://exemple.org », le schéma et l'hôte seuls). Le gestionnaire de fichiers ne
+  donne à la fenêtre qu'une adresse, que la page ne peut pas lire : une image qu'on en dépose sur la
+  zone de saisie ne s'ajoute pas, et la page le dit (« Un fichier déposé ici n’arrive que par son adresse, que
+  la page ne peut pas lire : déposez l’image dans sepia ouvert dans le navigateur (« Ouvrir dans le
+  navigateur » du raccourci). »). Un lien déposé là est refusé comme dans le navigateur.
+- **Inchangé :** copier et coller du texte. La fenêtre ne descend pas sous 720 × 480 px, la largeur
+  sous laquelle la page passe à une seule colonne.
 
 ### Ce que l'application garde, et où
 
@@ -2785,10 +2802,16 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
   et le moteur de Wails répond à tout script qui y tourne. La barrière est celle de la page : sa
   politique de contenu, sa page fermée (aucun HTML d'une réponse n'y devient du HTML) et le Markdown lu
   en arbre. Un script qui la passerait pourrait :
-  - écrire au journal de l'application, à tout niveau une fois qu'il a changé le niveau retenu ; un
-    message de niveau « fatal » la ferme sur-le-champ, comme si elle était tuée : aucune question de
-    « Fermer la fenêtre », l'état de la fenêtre n'est pas écrit, et le serveur s'arrête avec elle ;
+  - écrire au journal de l'application, à tout niveau une fois qu'il a changé le niveau retenu, sauf
+    « trace », que l'application n'écrit jamais (Wails y écrirait le résultat de chaque fonction
+    appelée, un code de clé compris) ; un message de niveau « fatal » la ferme sur-le-champ, comme si
+    elle était tuée : aucune question de « Fermer la fenêtre », l'état de la fenêtre n'est pas écrit, et
+    le serveur s'arrête avec elle ;
   - émettre et écouter les événements de Wails, dont celui d'une notification cliquée ;
+  - envoyer à Wails les messages qu'il traite avant tout le reste : « chargée » (l'application
+    revérifie que sa page est à sa place, et rien ne change), le début d'un déplacement ou d'un
+    redimensionnement de la fenêtre sans bouton pressé, l'inspecteur (absent de l'application : rien
+    ne s'ouvre) ;
   - appeler les six fonctions de l'application (un code de clé, la fenêtre de dossiers, une
     notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur), dont
     chaque argument est revérifié par l'application ;

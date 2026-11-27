@@ -485,3 +485,32 @@ func hex2(value uint8) string {
 	const digits = "0123456789abcdef"
 	return string([]byte{digits[value>>4], digits[value&15]})
 }
+
+func TestTheWindowGoesNowhereButHome(t *testing.T) {
+	if !MayNavigate(Home) {
+		t.Fatalf("the window may not go to its home %q", Home)
+	}
+	for _, away := range []string{
+		"http://127.0.0.1:8765/evil.html", "https://example.com/", "file:///tmp/evil.html", "about:blank",
+		"wails://wails/index.html", "wails://wails/#x", "wails://wails/?x", "wails://wails", "wails://other/",
+		"WAILS://wails/", "wails://wails//", "javascript:void 0", "data:text/html,x", "",
+	} {
+		if MayNavigate(away) {
+			t.Errorf("the window may go to %q", away)
+		}
+	}
+}
+
+func TestARefusedNavigationIsSaidByItsSchemeAndHostAlone(t *testing.T) {
+	for address, said := range map[string]string{
+		"http://user:secret@127.0.0.1:8765/evil.html?token=abc#frag": "http://127.0.0.1:8765",
+		"file:///home/jo/notes.txt":                                  "file:",
+		"about:blank":                                                "about:",
+		"%zz":                                                        "une adresse illisible",
+		"":                                                           "une adresse illisible",
+	} {
+		if got := NavigationTarget(address); got != said {
+			t.Errorf("NavigationTarget(%q) = %q, where %q", address, got, said)
+		}
+	}
+}

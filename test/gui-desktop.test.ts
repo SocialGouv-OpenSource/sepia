@@ -377,4 +377,41 @@ describe("the keys of the window", () => {
 		assert.deepEqual([browser.element("new-key").textContent, browser.element("rail-new").getAttribute("title")], ["", "Nouvelle session (Alt+N)"]);
 		assert.match(((await browser.module("panel.js")) as { FIRST_RUN_KEYS: string }).FIRST_RUN_KEYS, /^Alt\+N : nouvelle session · /);
 	});
+	it("takes the letter of Ctrl by the place of its key only where the key gives no character of ASCII: Ctrl+A of a French keyboard quits nothing", async () => {
+		const { p, app } = await inTheWindow();
+		const quits = () => app.calls.filter((call) => call.name === "Quit").length;
+		// A French keyboard puts « a » at the place of Q and « q » at the place of A; Dvorak puts « ' »
+		// at the place of Q, « b » at the place of N, « t » at the place of K and « r » at the place of O.
+		for (const other of [{ key: "a", code: "KeyQ" }, { key: "'", code: "KeyQ" }, { key: "b", code: "KeyN" }, { key: "t", code: "KeyK" }, { key: "Dead", code: "KeyQ" }, { key: "", code: "KeyQ" }, { key: undefined, code: "KeyQ" }]) {
+			assert.equal(key(p, { ...other, ctrlKey: true }).stopped, false, JSON.stringify(other));
+		}
+		await settled();
+		assert.deepEqual([quits(), p.element("folder-control").hidden], [0, true]);
+		assert.ok(p.focusedElements.at(-1) !== p.element("search"), "no Ctrl+K");
+		assert.equal(key(p, { key: "q", code: "KeyA", ctrlKey: true }).stopped, true);
+		// A Cyrillic layout gives no character of ASCII at the place of Q, nor does a key that names none.
+		assert.equal(key(p, { key: "й", code: "KeyQ", ctrlKey: true }).stopped, true);
+		assert.equal(key(p, { key: "Unidentified", code: "KeyQ", ctrlKey: true }).stopped, true);
+		await settled();
+		assert.equal(quits(), 3);
+		// Colemak puts « k » at the place of N: Ctrl with it is the search, not a new session.
+		assert.equal(key(p, { key: "k", code: "KeyN", ctrlKey: true }).stopped, true);
+		await settled();
+		assert.ok(p.focusedElements.at(-1) === p.element("search"), "Colemak's Ctrl+K is the search");
+		assert.equal(p.element("folder-control").hidden, true, "Colemak's Ctrl+K opens no draft");
+		assert.equal(key(p, { key: "т", code: "KeyN", ctrlKey: true }).stopped, true);
+		await settled();
+		assert.equal(p.element("folder-control").hidden, false, "Ctrl and the Cyrillic key at the place of N open a draft");
+		// With a draft, Ctrl+O opens its folder's popover, and Ctrl with Dvorak's « r » at the place of O does not.
+		assert.equal(key(p, { key: "r", code: "KeyO", ctrlKey: true }).stopped, false);
+		await settled();
+		assert.equal(p.element("folder-popover").hidden, true);
+		assert.equal(key(p, { key: "щ", code: "KeyO", ctrlKey: true }).stopped, true);
+		await settled();
+		assert.equal(p.element("folder-popover").hidden, false);
+		const { p: search } = await inTheWindow();
+		assert.equal(key(search, { key: "л", code: "KeyK", ctrlKey: true }).stopped, true);
+		await settled();
+		assert.ok(search.focusedElements.at(-1) === search.element("search"), "Ctrl and the Cyrillic key at the place of K are the search");
+	});
 });
