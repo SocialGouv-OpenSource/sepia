@@ -968,7 +968,15 @@ to `PAGE` or `ROUTES` that the page reaches joins `routes.json`. The document `/
 read whole within 1 MiB with `<html lang="fr">` given the kept theme as `data-theme` once (the anchor
 `index.html` must keep), or one of the proxy's views (« sepia démarre… » before the server is ready,
 the ended view, a 502 view for a document of another shape). A page's second `/api/events` or
-`/api/attention` ends the one before: Wails never cancels a request the page left.
+`/api/attention` ends the one before: Wails never cancels a request the page left. Every request of the
+desktop to the server (the proxy's, the trade of its code, D2's snapshot) goes through one client,
+`desktop/internal/loopback`, which takes no proxy of the environment and follows no redirect, since
+net/http would carry the key or the code to the address a redirect names. No route of the server
+redirects: the proxy answers a 3xx with a 502 of its own, never its `Location`. An answer without the
+server's `Content-Security-Policy`, which its handler sets first on every answer, is node's own parser's
+(431, 400, 408, with no header but `Connection: close`) or no server's: the proxy answers it with a
+refusal of its own, its headers and `{error}`, the status kept when it is an error and 502 otherwise;
+on `/` it is the 502 view.
 
 **Tests.** `carrier/instance/reopen_test.go` (the grammar on a supervisor of the test's own: `window`,
 `quit`, a word without its handler, an answer that leaves before its handler goes on, `open` after

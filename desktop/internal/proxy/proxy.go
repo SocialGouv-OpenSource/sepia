@@ -33,6 +33,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"sepia/desktop/internal/loopback"
 )
 
 //go:embed routes.json
@@ -55,14 +57,23 @@ type Routes struct {
 
 // routes is routes.json, read once.
 var routes = func() Routes {
-	var read Routes
-	decoder := json.NewDecoder(bytes.NewReader(routesFile))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&read); err != nil || len(read.Page) == 0 || len(read.API) == 0 || read.MostBody <= 0 {
-		panic(fmt.Sprintf("routes.json does not read: %v", err))
+	read, err := readRoutes(routesFile)
+	if err != nil {
+		panic(err.Error())
 	}
 	return read
 }()
+
+// readRoutes reads a file of routes: its three fields and no other, none empty.
+func readRoutes(raw []byte) (Routes, error) {
+	var read Routes
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&read); err != nil || len(read.Page) == 0 || len(read.API) == 0 || read.MostBody <= 0 {
+		return Routes{}, fmt.Errorf("routes.json does not read: %v", err)
+	}
+	return read, nil
+}
 
 // RoutesOf is routes.json as the proxy reads it.
 func RoutesOf() Routes { return routes }
@@ -144,9 +155,7 @@ func New(theme string) *Proxy {
 		theme = "system"
 	}
 	return &Proxy{
-		// No proxy of the environment: the server listens on the loopback, and a request to it
-		// goes nowhere else.
-		client: &http.Client{Transport: &http.Transport{Proxy: nil, DisableCompression: true}},
+		client: loopback.Client(),
 		theme:  theme,
 		live:   map[string]int{},
 	}
@@ -393,6 +402,10 @@ func (p *Proxy) document(w http.ResponseWriter) {
 		return
 	}
 	defer answer.Body.Close()
+	if !ofTheServersHandler(answer) {
+		p.view(w, http.StatusBadGateway, "broken.html")
+		return
+	}
 	read, err := io.ReadAll(io.LimitReader(answer.Body, MostDocument+1))
 	if answer.StatusCode != http.StatusOK || err != nil || len(read) > MostDocument {
 		p.view(w, http.StatusBadGateway, "broken.html")
@@ -412,6 +425,14 @@ func (p *Proxy) document(w http.ResponseWriter) {
 	}
 	w.WriteHeader(http.StatusOK)
 	w.Write(body)
+}
+
+// ofTheServersHandler says whether an answer is one a handler of gui/server.ts made: the handler
+// sets its policy on every answer before anything else. An answer without it is made by node's own
+// parser before any handler (431 for headers past its bound, 400, 408), with no header but
+// `Connection: close`, or by a process that is not the server.
+func ofTheServersHandler(answer *http.Response) bool {
+	return answer.Header.Get("Content-Security-Policy") != ""
 }
 
 // sameSecret compares a secret in constant time; an empty one is none.
@@ -445,7 +466,11 @@ func (p *Proxy) trade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, keyBody+1))
-	if err != nil || len(body) > keyBody {
+	if err != nil {
+		p.refuse(w, false, http.StatusBadRequest, "Requête illisible.")
+		return
+	}
+	if len(body) > keyBody {
 		p.refuse(w, false, http.StatusRequestEntityTooLarge, "Requête trop volumineuse.")
 		return
 	}
@@ -555,6 +580,22 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 		return
 	}
 	defer answer.Body.Close()
+	// None of the server's routes redirects: a redirect is not handed to the page, whose fetch
+	// follows one by default.
+	if answer.StatusCode >= 300 && answer.StatusCode < 400 {
+		p.refuse(w, false, http.StatusBadGateway, "Le serveur de l'interface a répondu par une redirection.")
+		return
+	}
+	// An answer no handler of the server made carries none of its headers and no `{error}`: the
+	// proxy answers in its place, with its status when it is an error.
+	if !ofTheServersHandler(answer) {
+		status := answer.StatusCode
+		if status < 400 || status > 599 {
+			status = http.StatusBadGateway
+		}
+		p.refuse(w, false, status, fmt.Sprintf("Le serveur de l'interface a refusé la requête (statut %d).", answer.StatusCode))
+		return
+	}
 	for name, values := range answer.Header {
 		if !contains(hopByHop, http.CanonicalHeaderKey(name)) {
 			w.Header()[name] = values

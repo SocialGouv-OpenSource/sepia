@@ -32,6 +32,7 @@ import (
 
 	"sepia/carrier/instance"
 	"sepia/desktop/internal/bridge"
+	"sepia/desktop/internal/loopback"
 )
 
 // address is a one-time address of the local interface, a whole line as gui/server.ts prints it:
@@ -272,9 +273,6 @@ func Start(spawner *Spawner, options Options) (*Child, error) {
 	return child, nil
 }
 
-// client reaches the server the desktop started, and nothing else: no proxy of the environment.
-var client = &http.Client{Transport: &http.Transport{Proxy: nil, DisableCompression: true}}
-
 // trade exchanges the one-time code for the key, with the server's exact Host and Origin.
 func trade(origin, code string, waits time.Duration) (string, error) {
 	body, _ := json.Marshal(map[string]string{"code": code})
@@ -284,7 +282,7 @@ func trade(origin, code string, waits time.Duration) (string, error) {
 	}
 	request.Header.Set("Origin", origin)
 	request.Header.Set("Content-Type", "application/json")
-	timed := *client
+	timed := loopback.Client()
 	timed.Timeout = waits
 	answer, err := timed.Do(request)
 	if err != nil {

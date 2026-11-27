@@ -23,6 +23,7 @@ import (
 
 	"sepia/carrier/instance"
 	"sepia/desktop/internal/bridge"
+	"sepia/desktop/internal/loopback"
 )
 
 // TakeOverQuestion is D1's question.
@@ -208,9 +209,6 @@ func (s *Supervisor) BeforeClose() bool {
 	return false
 }
 
-// snapshotClient reaches the server the desktop started, and nothing else.
-var snapshotClient = &http.Client{Transport: &http.Transport{Proxy: nil, DisableCompression: true}}
-
 // ReadAtWork reads the `atWork` of one attention snapshot straight from the server, with its key:
 // within one deadline over the dial, the headers and the first line, the first line alone and
 // within MostSnapshot, the answer closed in every outcome so that it holds none of the server's
@@ -225,7 +223,7 @@ func ReadAtWork(origin, key string, waits time.Duration) (int, error) {
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", origin)
 	request.Header.Set("X-Sepia-Key", key)
-	answer, err := snapshotClient.Do(request)
+	answer, err := loopback.Client().Do(request)
 	if err != nil {
 		return 0, err
 	}

@@ -29,9 +29,10 @@ type heard struct {
 	body string
 }
 
-// fakeServer stands in for gui/server.ts: it records each request, refuses one without its own
-// Host and Origin, serves a document, and answers the two streams, of which it takes at most 8 of
-// a kind at once, as the server does.
+// fakeServer stands in for gui/server.ts: it sets the server's six headers on every answer, records
+// each request, refuses one without its own Host and Origin, serves a document, and answers the two
+// streams, of which it takes at most 8 of a kind at once, as the server does. While hold is set, an
+// answer of /api/answer waits for hold to close.
 type fakeServer struct {
 	*httptest.Server
 	mu       sync.Mutex
@@ -40,7 +41,11 @@ type fakeServer struct {
 	status   int
 	streams  map[string]int
 	key      string
+	hold     chan struct{}
 }
+
+// serverPolicy is the policy the fake server sets on every answer, as gui/server.ts sets its own.
+const serverPolicy = "default-src 'none'; script-src 'self'"
 
 func newFakeServer(t *testing.T, key string) *fakeServer {
 	t.Helper()
@@ -55,8 +60,15 @@ func (fake *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	if !streamRoutes[r.URL.Path] {
 		body, _ = io.ReadAll(r.Body)
 	}
+	w.Header().Set("Content-Security-Policy", serverPolicy)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Frame-Options", "DENY")
 	fake.mu.Lock()
 	fake.requests = append(fake.requests, heard{r.Method, r.URL.Path, r.URL.RawQuery, r.URL.RawPath, r.Header.Clone(), r.Host, string(body)})
+	hold := fake.hold
 	fake.mu.Unlock()
 	if r.Host != strings.TrimPrefix(fake.URL, "http://") || len(r.Header.Values("Origin")) > 1 || r.Header.Get("Origin") != "" && r.Header.Get("Origin") != fake.URL {
 		http.Error(w, "refused", http.StatusForbidden)
@@ -68,7 +80,6 @@ func (fake *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/":
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(fake.status)
 		io.WriteString(w, fake.document)
@@ -96,6 +107,13 @@ func (fake *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
+		if hold != nil && r.URL.Path == "/api/answer" {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		w.Header().Set("Content-Type", "text/plain")
 		io.WriteString(w, "served "+r.URL.Path)
 	}
@@ -368,7 +386,7 @@ func TestTheDocumentOfEachStateIsAViewOrTheServersThemed(t *testing.T) {
 	if ready.Code != 200 || strings.Count(ready.Body.String(), `<html lang="fr" data-theme="dark">`) != 1 || strings.Count(ready.Body.String(), "<html") != 1 {
 		t.Errorf("ready: %d %s", ready.Code, ready.Body)
 	}
-	if ready.Header().Get("Content-Security-Policy") != "default-src 'none'; script-src 'self'" {
+	if ready.Header().Get("Content-Security-Policy") != serverPolicy {
 		t.Errorf("the server's policy became %q", ready.Header().Get("Content-Security-Policy"))
 	}
 	if ready.Header().Get("Content-Length") != "" {

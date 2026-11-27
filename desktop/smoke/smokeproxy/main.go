@@ -45,6 +45,17 @@ const (
 	Inline = `<script>window.__smokeInline=1;window.runtime&&window.runtime.LogError("smoke inline-ran")</script>`
 )
 
+// serversHeaders are the headers gui/server.ts sets on every answer (gui/security.ts), set here on
+// the channel's answers: the desktop's proxy hands the page no answer without the server's policy.
+func serversHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'none'; font-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+	w.Header().Set("X-Frame-Options", "DENY")
+}
+
 type logger struct {
 	mu   sync.Mutex
 	file *os.File
@@ -266,6 +277,7 @@ func handler(log *logger, probe []byte, queue *commands, own string, target *url
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		accept := r.Header.Get("Accept")
 		if r.Method == http.MethodGet && r.URL.Path == channelRoute && strings.HasPrefix(accept, channelType) {
+			serversHeaders(w)
 			if _, fact, ok := strings.Cut(accept, "; f="); ok {
 				decoded, err := url.QueryUnescape(fact)
 				var value any
