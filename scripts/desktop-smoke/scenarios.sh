@@ -52,6 +52,11 @@ s1() {
 			fact "the server is not handed the window's WebKit and GTK variables" bash -c '! tr "\0" "\n" < "/proc/$1/environ" | grep -qE "^(WEBKIT_DISABLE_DMABUF_RENDERER|GTK_THEME)="' _ "$held"
 			fact "the window's WebKit runs with its DMA-BUF renderer off" webkit_has WEBKIT_DISABLE_DMABUF_RENDERER=1
 			fact "the window's class is the program's name" has <(xprop -id "$w" WM_CLASS) '"sepia-desktop"'
+			# GNOME ties a window to the shortcut that started it by the instance of its class.
+			local class startup
+			class=$(xprop -id "$w" WM_CLASS); startup=$(sed -n 's/^StartupWMClass=//p' "$SMOKE_CHECKOUT/debian/sepia.desktop")
+			log "WM_CLASS: $class; StartupWMClass: $startup"
+			fact "the window's class is the StartupWMClass of the shortcut the package installs" equal "$(sed -n 's/^WM_CLASS(STRING) = "\([^"]*\)", "[^"]*"$/\1/p' <<< "$class")" "${startup:-<no StartupWMClass>}"
 			fact "the window carries the icon" has <(xprop -id "$w" _NET_WM_ICON) "Icon"
 			fact "the window is no narrower than 720 pixels" has <(xprop -id "$w" WM_NORMAL_HINTS) "minimum size: 720 by"
 			fact "the window is titled sepia" has <(xprop -id "$w" WM_NAME) '"sepia"'

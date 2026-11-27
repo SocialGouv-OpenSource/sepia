@@ -228,12 +228,12 @@ tasks:
       - node scripts/standalone-gate.mjs {{.STANDALONE_DIR}} -- env XDG_DATA_HOME={{.STANDALONE_DATA}} SEPIA_PI_UNDER_TEST={{.CARRIER}} SEPIA_LAUNCHER_CARRIES_PACKAGE=1 task check
 
   deb:
-    desc: Build the Debian package of the standalone binary - /usr/bin/sepia, the desktop shortcut with its action « Quitter sepia », and the icon; no root needed, and two builds of one tree give one file (task standalone builds the binary first)
-    deps: [standalone]
+    desc: Build the Debian package of the standalone binary and of the desktop application - /usr/bin/sepia, /usr/bin/sepia-desktop, the desktop shortcut with its actions « Quitter sepia » and « Ouvrir dans le navigateur », and the icon; Depends from dpkg-shlibdeps on sepia-desktop; no root needed, and two builds of one tree on one machine give one file (task standalone and task desktop build the binaries first)
+    deps: [standalone, desktop]
     cmds:
       - node scripts/deb.mjs build
 
   test:deb:
-    desc: The tests of the Debian package - the tree it stages (contents, modes, control fields, sums), a reproducible build, the shortcut it installs, and the binary of the package answering --version; the standalone binary must be built (task deb builds it first)
+    desc: The tests of the Debian package - the tree it stages (contents, modes, control fields, sums), its Depends held to every library ldd names, a reproducible build on this machine, the shortcut it installs, and both binaries of the package answering from where it is unpacked; the two binaries must be built (task deb builds them first)
     cmds:
       - node scripts/scratch.mjs node --test "test/package/*.test.ts"

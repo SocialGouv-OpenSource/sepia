@@ -57,8 +57,13 @@ get going. The user guide is `GUIDE.md` (French).
 | `test/scratch.test.ts` | the folder of a run held by a descriptor: what is removed, and what a process the run left behind cannot make it touch; the decoy of a run, made in the folder the run holds whatever stands under a name; the launcher a run says it tests; the tasks read for a run of the tests that does not go through the script |
 | `bin/pi-store`, `test/pi-store.test.ts` | the launcher a store of the standalone binary is started through: the transforms of this package's sources the store carries handed to the jiti pi's loader makes (its file cache off), a source the table does not hold ending the process (127), every resolution a module of the store asks for held to the store (node's resolve hook, in every worker too, and jiti's own resolver), then `bin/pi` in the same process; held on a package whose pi loads its extension as pi's bundle does, with the table made as the build makes it (`transformTable`, `writeTransforms` of `scripts/payload.mjs`) |
 | `carrier/`, `scripts/elf.mjs`, `test/static-carrier.test.ts` | the carrier of the standalone binary (Go, standard library, built static: `CGO_ENABLED=0`, and `task standalone` refuses a carrier that names a program interpreter); `hold.go` the folder of stores and the lock a start holds on its store, `defaults.go` the comfort files it creates when absent, `gui.go` `self gui` and its lock of the user's interface (below), `launch.go` the desktop launcher (`self launch`: a folder picked, one instance per user — the lock of `self gui`, handed to the server it starts as descriptor 3 —, the server's one-time address held in the launcher's memory alone — cut in its journal and on its output —, opened again for a second click through a socket of the instance's 0700 folder that takes the user's own connection alone, reads `open\n` or `open\t<folder>\n` within 4110 bytes and 1 s, hands the folder made real to the server's input as a line `dossier\t<path>\n`, says it nowhere else, and answers only « ok » or a fixed text; a cancelled picker opens the page of the instance that runs; `self quit` the action that ends the user's interface, one started in a terminal and the per-folder ones of older launchers included, walking `<XDG_RUNTIME_DIR>/sepia/` and `<data root>/run/`) |
-| `debian/`, `scripts/deb.mjs`, `Taskfile.yml` (`task deb`) | the Debian package of the standalone binary: `/usr/bin/sepia`, the desktop shortcut with its action « Quitter sepia », the icon in the sepia identity, the copyright and the changelog; built without root (`dpkg-deb --root-owner-group`), reproducible — the version and the epoch come from `debian/changelog`, which `debian/control`'s version is held against, and two builds of one tree give one file |
-| `test/package/deb.test.ts`, `Taskfile.yml` (`task test:deb`) | the package built twice and compared, its tree held to what `debian/` stages (contents, modes, control fields, md5sums), `desktop-file-validate` on the shortcut it installs, and the binary of the package answering `--version` from where it was unpacked |
+| `debian/`, `scripts/deb.mjs`, `Taskfile.yml` (`task deb`) | the Debian package of the standalone binary and of the desktop application: `/usr/bin/sepia` and `/usr/bin/sepia-desktop` beside it (both 0755), the desktop shortcut that opens the window (`StartupWMClass=sepia-desktop`) with its actions « Quitter sepia » (`sepia self quit`) and « Ouvrir dans le navigateur » (`sepia self launch`), the icon in the sepia identity, the copyright and the changelog; `Depends` from `dpkg-shlibdeps` on the staged `sepia-desktop` (`dependsOf`: a scratch folder of the build's own with a minimal source control and the program under `debian/sepia/`, the machine's tools alone on the PATH); built without root (`dpkg-deb --root-owner-group`), reproducible on one machine — the version and the epoch come from `debian/changelog`, which `debian/control`'s version is held against, and two builds of one tree on one machine give one file; another machine links other libraries |
+| `test/package/deb.test.ts`, `test/mutations-l9b-package.mjs`, `Taskfile.yml` (`task test:deb`) | the package built twice and compared, its tree held to what `debian/` stages (contents, modes, control fields, md5sums), its `Depends` to every library the machine's `ldd` names for `sepia-desktop` (what the program needs by name in `Depends`, the rest in the installed closure of those packages, nothing of `/nix/store`), `go version -m` holding the tags of `task desktop`, `desktop-file-validate` and the groups of the shortcut it installs, the binary of the package answering `--version` and `sepia-desktop --help` answering with no screen, from where it was unpacked |
+| `desktop/`, `desktop/internal/`, `test/desktop-routes.test.ts`, `test/mutations-desktop.mjs`, `Taskfile.yml` (`task desktop`, `desktop:check`, `desktop:test`) | wave L9-B, the desktop application (ADR 0002): a Go module of its own (`sepia/desktop`, Wails v2.14.0 and godbus, `sepia/carrier` replaced by `../carrier`); `main.go` and `app.go` (tag `desktop`) the window — the lock taken before `wails.Run`, the proxy as the only handler, no Wails single instance, the six bindings, the frame guard at each `DomReady`, SIGTERM and SIGINT ending with 128+n, `--help` before GTK starts —; the core, pure Go without cgo or Wails (`task desktop:test`, inside `task check`): `proxy` (the page at `wails://wails/` in front of the one server, states starting/ready/ended and their views, a page token for `Code()`, the closed routes of `routes.json` held by `test/desktop-routes.test.ts` against `PAGE` and `ROUTES`, the theme written on `<html lang="fr">`, one stream of each kind per page, the page's body read whole within `mostBody`), `children` (`<carrier> self gui --desktop`, the lock as descriptor 3, one input pipe, the journal, one SIGKILL to the group at the leader's end), `supervisor` (the lock and the reopen socket with `open`, `window` and `quit`, the restart, D1, D2, one native question at a time), `bridge` (the bindings' validators, the logger), `state` (`<data root>/desktop/state.json`), `notify` (godbus), `window` (what the window decides without Wails: its environment, the portal's dark preference, its place, the bindings), `fakecarrier`; built on the host outside devbox (`task desktop`: `/usr/local/go`, the system's gcc and pkg-config, tags `desktop,webkit2_41,production`), `task desktop:check` holding the tags exactly and refusing an inspector, WebKitGTK 4.0 and `/nix/store`; the page's side is `gui/page/desktop.js` (`test/gui-desktop.test.ts`) |
+| `carrier/instance/` | what the supervisors of the user's interface share, moved out of the carrier's `package main` (Jo's D3) and imported by the carrier and the desktop: the data root and the agent directory (`environment.go`, `agent.go`), the instance folder, its private files and its lock (`files.go`: `TakeLock`, `OpenPrivate`), the server's output and its redaction (`output.go`), the reopen socket, its grammar (`open`, `window`, `quit`) and the opener (`reopen.go`); built with `CGO_ENABLED=0` |
+| `extensions/shared/data-root.ts`, `test/data-root.test.ts` | the data root and the runtime folder of the user's interface as the carrier reads them (`dataRootOf`, `runtimeFolderOf`), read by the permissions (the built-in denies on `<XDG_RUNTIME_DIR>/sepia/**`, `<data root>/run/**`, `<data root>/desktop/**`) and the GUI alike, held against the carrier's own `DataRoot` built and run on 180 generated environments |
+| `test/fixtures/thread-time.ts` | the processor time of the calling thread (`process.threadCpuUsage`), what every cost bound or ratio of a test's own thread measures: the wall clock stays for what waits or runs elsewhere |
+| `scripts/desktop-smoke/`, `desktop/smoke/`, `Taskfile.yml` (`task desktop:smoke`) | the WebKit smoke of the built `sepia-desktop`, a gate: scenarios (1)–(19), each in a confinement of its own (`confine.sh`: `env -i`, `unshare -rnmpf` with the loopback, `dbus-run-session` on a private bus with no service folder, `xvfb-run` at 1440×900, every XDG folder and the home under the scratch), driven by `inner.sh`, `lib.sh` and `scenarios.sh` against the real carrier with the fake model of `test/fixtures/fake-provider.ts`; each fact a line of `verdicts`, the run red when one fails; fakes of the notification server (`desktop/smoke/fakenotify`), of `xdg-open`, of `zenity`, a test proxy that relays and plants (`desktop/smoke/smokeproxy`, `SMOKE_FROM_CHECKOUT`, `SMOKE_DEFECT`), a GTK drag source (`dragsource.c`); needs xvfb-run, dbus-run-session, xdotool, xprop, xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, gcc with GTK 3's development files and Go at `/usr/local/go` on the host |
 | `carrier/launch_test.go` | the launcher driven with fakes: a picker and an opener of the test's own first on a PATH the test controls, a server of the test's own (the test binary, `TestFakeGuiProcess` of `carrier/gui_test.go`, through the real `holdGui` and the descriptor 3 handed) under the command line the real one has, in a throwaway `XDG_RUNTIME_DIR` and data root; first start, reopen of the last address, another folder handed to the running instance as a line of its input, a stale lock, what another user could read refused, no picker, a cancelled picker opening the page, the reopen socket answering its user alone, refusing an unknown request and bounding what it reads, the folder said nowhere, an interface started in a terminal said, `self quit` walking the data root's folder too, the action ending only what the locks name |
 | `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
 | `extensions/shared/verified-store.ts`, `test/verified-store.test.ts`, `test/fixtures/hold-a-store.ts`, `test/e2e/store-reload.e2e.ts` | the guarantee that a reload never runs on a store that changed: the package's entries kept at its first load, looked at again before a reload, `/new`, `/resume`, `/fork`, a later start and a subagent's start, a change ending the process (127); the built-in deny on writing into the folder of stores |
@@ -2720,6 +2725,93 @@ Known and still open:
   starts by a shell line included: the built-in deny on that folder judges what a line or a tool
   names, not what a program binds.
 
+## The desktop application, wave L9-B (2026-11-26)
+
+From the plan of `/home/jo/.claude/plans/sepia-l9b.md` (reviewed cross-family before any code,
+`opencode-go/kimi-k3.1-pro`: 16 findings, 9 of them high, none refuted, each adopted or adjusted in the
+plan) and Jo's decisions D1 to D6 written there, each lot written by an agent in a work tree of its
+own, then applied one by one onto `selfcontained`, its battery run on the merged tree before its signed
+commit: L9B-0 the carrier's pin and L9B-1 the instance code shared with the desktop, `self gui
+--desktop`, `window` and `quit` on the reopen socket and `atWork` in the attention snapshot
+(`85ea228`, its follow-up `9eec1d3`), L9B-2 the page's desktop mode (`9db2657`), L9B-5 the engine
+(`37b202b`), the cost bounds of the unit tests (`1e010ab`), L9B-3 the desktop's core in pure Go
+(`1a5f2d4`), L9B-4 the window, its build on the host and the WebKit smoke as a gate (`60b27d9`),
+L9B-6 the package of both binaries, these docs and ADR 0002. The decision is
+`docs/adr/0002-desktop-application.md`: Wails v2.14.0, the page in the window's main frame behind a
+proxy to the one server, the desktop as the supervisor of L9-A's lock (who yields when another
+interface holds it is Jo's D1, a question), the key through a `Code()` binding, built on the host.
+What it taught:
+
+- The kernel sends a child's `Pdeathsig` when the thread that forked it ends, not the process: the
+  carrier's exec into node from another thread let a server and its pi outlive a `kill -9` of their
+  host by 30 s. The carrier pins its main goroutine to the main thread (`runtime.LockOSThread` in
+  `init`), and the desktop forks its servers from one goroutine locked to its thread for the life of
+  the process.
+- Moving code is not rewriting it, and its mutations move with it: 65 finds went stale (the plan
+  counted about 43); 43 moved with the code, 29 of them the same text and 14 with the exported names,
+  17 stayed with their call sites prefixed, 5 were written again, every `expect` unchanged. Of the
+  185 Go mutations then run, four did not compile, one of them broken since before the move.
+- A proxy that hands the page's request body to the outgoing client loses the answer it streams:
+  net/http's transport reads the body past its length to see its end while the answer comes back,
+  and net/http's server closes a handler's body at the answer's first write; the transport then
+  closed the stream's connection, which the page took for a clean end. Found by stress (19 failures
+  in 900 runs), held by a test that forces the order (20 of 20 red on the old code); the body is read
+  whole first, 0 failures in 2400.
+- A smoke that logs its facts and always ends with 0 proves nothing (the plan review's F7): every
+  scenario asserts its facts, the run's status follows them, and each was seen red on a defect of
+  its own planted in a copy before it counted.
+- WebKitGTK is a second engine, and it found what no Chromium test could: a file dragged from a GTK
+  program arrives as `text/uri-list` and `text/html`, never `Files`, and the page left for the file.
+- What is written of Wails is read in Wails at the pinned tag. « Logs at every level » was wrong:
+  production hands the logger Error and Fatal alone until a script sets the level with `LS<n>`. And
+  `/wails/runtime`, said answered by Wails before the proxy, reaches the proxy: `UseRuntimeHandler`
+  has no caller in v2.14.0; `/wails/runtime.js` and `/wails/ipc.js` are Wails' own, whatever the Host.
+- A cost bound timed by the wall clock fails under the load of the machine: two bounds of
+  `test/permission-engine.test.ts` failed at a load of 30 to 56 and passed alone. Every cost bound of
+  a test's own thread measures that thread's processor time (`test/fixtures/thread-time.ts`), fixed
+  at once across thirteen files.
+- `dpkg-shlibdeps` runs outside a source package when it is given a scratch folder with a minimal
+  source control and the program under `debian/<package>/`, beside a `DEBIAN` folder by which it
+  tells the package (without the control it ends with 25; without the `DEBIAN` it warns). The package's
+  `Depends` comes from the built program, and a test holds it to every library the machine's `ldd`
+  names (127 on this machine, all in the installed closure of the 7 packages it names).
+- A mutation that survives is a hole in its test: the package's description was read line by line,
+  and words a mutant wrapped across two lines escaped it.
+
+Known and still open:
+- A server that ends with 143 before it printed its first address — a `self quit` in that window
+  included — is asked about with the restart question instead of quitting in silence: the branch
+  of `supervisor.Run` for an end before the address takes every such end for a failure
+  (`desktop/internal/supervisor/supervisor.go:216-224`).
+- The built-in denies on the interface's folders follow the session's environment only: a desktop
+  started with another `XDG_RUNTIME_DIR` or `XDG_DATA_HOME` keeps its files where they do not look,
+  and a line that writes there without naming the paths passes in bypass.
+- Limit (g), as ADR 0002 enumerates it: a script that runs in the page reaches Wails' dispatcher —
+  the logs (one of level `F` ends the desktop at once, as a kill would), the events, the bindings and
+  Wails' system calls (the clipboard, the window and screen reads, Wails' notifications, which create
+  `~/.config/sepia-desktop` at 0755, and `notification-categories.json` at 0644 there or in
+  `~/.config` itself before they are set up), the window's operations, `BO:` to xdg-open,
+  `wails:file-drop` with any paths, quit, show and hide — and Wails serves `/wails/runtime.js` and
+  `/wails/ipc.js` before the proxy whatever the Host. The barrier is the page's CSP, its closed DOM
+  and the Markdown parsed into a closed tree; no built-in rule names Wails' folders under
+  `~/.config`.
+- `StartupWMClass=sepia-desktop` is the instance of the window's class as GTK sets it from the
+  program's name (`"sepia-desktop", "Sepia-desktop"`, read under Xvfb by smoke (1)), which GNOME tries
+  first; not seen on a real GNOME, under X11 or Wayland.
+- A wedged server, whose loop no longer answers SIGTERM, survives a `kill -9` of the desktop with
+  its threads (the death signal the desktop sets is SIGTERM); `self quit` does not end it either, and
+  the next desktop's D1 says so after 12 s. No watchdog.
+- `sepia-desktop --version` is no option and opens the window; the engine asks about `--help` as about
+  `--version` (`ANSWERS_NO_VERSION`), though `--help` answers before any window (`desktop/main.go:60-65`).
+- `dbus.ConnectSessionBus()` takes no context in `desktop/main.go:89`: a session bus that accepts the
+  connection and never answers holds the desktop before its window (read, not run).
+- Two builds give one `.deb` on one machine only: another machine's WebKitGTK and its packages give
+  another `sepia-desktop` and another `Depends`.
+- Not run: rendering on a real GPU, the labels of GTK's buttons and of WebKit's menu under `fr_FR`,
+  `hasFocus` in a window behind others, notification servers other than the fake one (GNOME and KDE
+  treat the default action apart), the theme « Système » following a change of the system while the
+  desktop runs (GTK_THEME is set once, at its start).
+
 ## Pitfalls paid for
 
 - `pi -p` reads stdin to EOF before starting. Spawned without a terminal it hangs: pass `< /dev/null` or `stdio: ["ignore", …]`.
@@ -2988,6 +3080,56 @@ Known and still open:
 - A test that builds a path to a length in parts depends on the length of the folder it starts from: `TestReopenBoundsWhatItReads` made its last part of `longest - len - 1` characters, which was -1 for a start of 75 characters, the folder of a Go test under `scripts/scratch.mjs` in the confinement; it passed everywhere else.
 - ext4 gives a socket bound right after another was removed in the same folder the removed one's inode, with the same ctime, mtime and birth time (20 of 20, `/tmp` of this machine); tmpfs, the `/tmp` of a bwrap confinement, never does: an inode, or an inode and its times, is no identity across a removal, and a test of it run only under bwrap passes on what fails on the machine.
 
+- WebKitGTK gives a file dragged from a GTK program (a file manager) the types `text/uri-list` and
+  `text/html`, never `Files`: a page that refuses a dropped file by `Files` alone follows it
+  (`bringsAPlace` of `gui/page/composer.js`).
+- Wails installs a SIGTERM and SIGINT handler of its own, which quits the window with 0: a status of
+  the signal needs a handler of the program's own whose status wins whichever path ends the process
+  (`desktop/main.go`).
+- A Wails build without the tag `production` (or with `debug`) links no frontend: `ldd` names no
+  WebKitGTK at all.
+- Wails' default policy of the context menu shows none on a link where no text is selected: a test of
+  `--default-contextmenu: hide` on links selects the link's text first.
+- GTK centres a window after it is shown: its geometry read at once is not where it ends.
+- `xdotool search` counts a popup menu as a window.
+- `httputil.ReverseProxy` ends a stream whose client went away with a panic of `http.ErrAbortHandler`:
+  what the handler does after the copy does not run unless it is deferred.
+- `go build -C dir -o relative` writes the output relative to `dir`.
+- godbus's `Connect`, `ConnectSessionBus` included, waits with no bound of its own: `dbus.WithContext`
+  bounds it.
+- `File.Truncate(0)` keeps the file's offset: the next write lands past a hole of zeros, unless the
+  file is opened with `O_APPEND`.
+- net/http's client reads a request body past its declared length to see its end, after the answer
+  has started; net/http's server closes a handler's request body at the answer's first write. A proxy
+  that hands its incoming body to the client loses the connection of a streamed answer: read the body
+  whole first.
+- Wails fires `OnDomReady` at every load of the main frame (`WEBKIT_LOAD_FINISHED`,
+  `internal/frontend/desktop/linux/window.c:472-478`), a reload and a navigation away included.
+- Wails never cancels a request the page left: the request it hands the handler carries no context
+  (`pkg/assetserver/assetserver_webview.go:109`), and a stream lives until the handler ends it.
+- A 404 of the handler on `/` (or on a path Wails injects its runtime into) becomes Wails' own page;
+  other statuses pass through (`pkg/assetserver/assetserver.go:174-178`). Wails answers GET
+  `/wails/runtime.js` and `/wails/ipc.js` itself, before the handler, whatever the Host.
+- Wails' theme setters do nothing on Linux (`WindowSetLightTheme`, `WindowSetDarkTheme`,
+  `WindowSetSystemDefaultTheme`, `linux/frontend.go:280-290`). At `wails://` WebKitGTK answers the
+  page's `Notification` with `denied`, opens nothing for `target=_blank`, and keeps no cookie.
+- Wails hands `MessageDialog`'s message to GTK as a printf format (`linux/window.c:715-719`): a `%` is
+  written twice. Every `MessageDialog` waits on one channel (`linux/dialog.go:24`, `:69`): two
+  questions open at once can take each other's answers, and an open one cannot be withdrawn.
+- A log of level `F` from the page ends a Wails application at once: `os.Exit(1)` follows the
+  logger's `Fatal` (`internal/logger/default_logger.go:104-106`), with no `OnBeforeClose`, no
+  `OnShutdown` and no deferred call.
+- Wails' `DisableWebViewDrop` is `gtk_drag_dest_unset` on the whole webview
+  (`linux/window.c:569-572`): it ends the page's own drop of images too.
+- Wails' notifications, once something calls `InitializeNotifications`, create
+  `$XDG_CONFIG_HOME/<program>` (else `~/.config/<program>`) at 0755; `RegisterNotificationCategory`
+  before them writes `notification-categories.json` (0644) into the configuration folder itself
+  (`linux/notifications.go:56`, `:365-397`).
+- Wails' start URL is its own: `options.App` has no field for a query or a fragment.
+- `dpkg-shlibdeps` reads `debian/control` of its working directory (status 25 without it) and tells
+  the package of a program by a `DEBIAN` folder above it; on a static program it prints no
+  `shlibs:Depends` line at all, with status 0.
+
 ## Working on it
 
 - A permission decision is a pure function (`engine.ts`): add the case to `test/permission-engine.test.ts` or `test/unasked-lines.test.ts` first.
@@ -3086,3 +3228,20 @@ Known and still open:
 - Every `startGui(` of the tests names an `env` of the test's own, whose home and agent directory are throwaway: `test/gui-server.test.ts` reads the tests and fails for one that does not.
 - A route of the GUI joins the closed census of `test/gui-server.test.ts`, which reads `gui/server.ts`: an exact path, no prefix of an address read, no directory listed.
 - A field of the GUI's API across folders joins `test/fixtures/gui-l9a-api.ts` first: the server's answers are checked against it, and the page's tests are fed its examples.
+- A cost bound or ratio of a test's own thread is measured with `test/fixtures/thread-time.ts`
+  (`threadTimeOf`, `leastThreadTimeOf`), never the wall clock; the wall clock stays for waits and for
+  work another process or thread does, each said where it is used.
+- A guard of the desktop's window (what `desktop/main.go` and `desktop/app.go` wire, the page in
+  WebKit, the window against the shortcut the package installs) gets a fact in a scenario of
+  `scripts/desktop-smoke/scenarios.sh`, seen red on a defect of its own planted in a copy, the file
+  restored by sha256 and the run green again; a guard of the core gets a Go test and a mutation in
+  `test/mutations-desktop.mjs`.
+- What the carrier and the desktop both need lives in `carrier/instance`, moved there, never copied:
+  a symbol of the carrier's `package main` the desktop needs moves with its tests, and its mutations
+  are re-pointed with their `expect` unchanged.
+- The data root and the runtime folder are read in TypeScript through `extensions/shared/data-root.ts`
+  alone; a change to it or to the carrier's `DataRoot` runs `test/data-root.test.ts`.
+- A change to `scripts/deb.mjs` or `debian/` runs `task test:deb` with both binaries built (`task
+  standalone`, `task desktop`) and the mutations of those files (`test/mutations-l9b-package.mjs`, the
+  L8 ones of `test/mutations-gui-l8.mjs`); a tool of the machine the package is read with is named
+  by its path with `PATH=/usr/bin:/bin` (devbox's `ldd` and `readelf` read nix's libraries).

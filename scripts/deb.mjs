@@ -1,17 +1,21 @@
 #!/usr/bin/env node
-// Builds the Debian package of the standalone binary: the carrier at /usr/bin/sepia, the
-// desktop shortcut and its icon, the copyright and the changelog. No root is needed:
-// `dpkg-deb --root-owner-group` gives the tree its owner as it builds it.
+// Builds the Debian package of the standalone binary and of the desktop application: the
+// carrier at /usr/bin/sepia, sepia-desktop beside it, the desktop shortcut and its icon, the
+// copyright and the changelog. No root is needed: `dpkg-deb --root-owner-group` gives the tree
+// its owner as it builds it.
 //
-// Two builds of one tree give one .deb: the version and the epoch come from
-// debian/changelog (which debian/control's version is held against), every entry of the
-// tree is given that time, and the entries of the archive are in a sorted order.
+// Two builds of one tree on one machine give one .deb: the version and the epoch come from
+// debian/changelog (which debian/control's version is held against), every entry of the tree is
+// given that time, and the entries of the archive are in a sorted order. sepia-desktop is linked
+// against the WebKitGTK of the machine that builds it (`task desktop`), and Depends names the
+// packages of that machine's libraries (dpkg-shlibdeps): another machine gives another package.
 //
-// Usage: node scripts/deb.mjs build [--output DIR] [--binary PATH]
-//   --output  where the package and its tree are built (default .scratch/deb)
-//   --binary  the standalone binary (default .scratch/standalone/sepia)
+// Usage: node scripts/deb.mjs build [--output DIR] [--binary PATH] [--desktop PATH]
+//   --output   where the package and its tree are built (default .scratch/deb)
+//   --binary   the standalone binary (default .scratch/standalone/sepia)
+//   --desktop  the desktop application (default .scratch/standalone/sepia-desktop)
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import * as fs from "node:fs";
@@ -89,8 +93,40 @@ export function renderedIcon(program, svg, size, base = root) {
   }
 }
 
+/** The programs of the package, by their place under the tree: each may be run by everyone. */
+const PROGRAMS = [path.join("usr", "bin", "sepia"), path.join("usr", "bin", "sepia-desktop")];
+
+/** The control dpkg-shlibdeps reads: a source package of one binary package, the folder of which holds the program it is asked about. */
+const SHLIBS_CONTROL = "Source: sepia\n\nPackage: sepia\nArchitecture: any\n";
+
+/** The packages that give the libraries the desktop application links, as Debian writes a Depends: dpkg-shlibdeps on the program, in a scratch folder of the build's own that holds the one control it reads and the program where a source package stages it (under a folder that holds a DEBIAN, by which dpkg-shlibdeps tells the package a program is of). The machine's tools and package database answer, with nothing of the caller's environment: the program is linked against the machine's libraries. */
+export function dependsOf(program, base = root) {
+  const scratch = path.join(base, ".scratch");
+  fs.mkdirSync(scratch, { recursive: true });
+  const out = fs.mkdtempSync(path.join(scratch, "deb-shlibs-"));
+  try {
+    fs.mkdirSync(path.join(out, "debian", "sepia", "DEBIAN"), { recursive: true });
+    fs.mkdirSync(path.join(out, "debian", "sepia", "usr", "bin"), { recursive: true });
+    fs.writeFileSync(path.join(out, "debian", "control"), SHLIBS_CONTROL);
+    const staged = path.join("debian", "sepia", "usr", "bin", "sepia-desktop");
+    fs.copyFileSync(program, path.join(out, staged));
+    const run = spawnSync("/usr/bin/dpkg-shlibdeps", ["-O", staged], { cwd: out, env: { PATH: "/usr/bin:/bin" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (run.error !== undefined || run.status !== 0) {
+      throw new Error(`dpkg-shlibdeps does not name the packages of ${program} (dpkg-dev gives it): ${run.error?.message ?? `status ${run.status}: ${run.stderr.trim()}`}`);
+    }
+    if (run.stderr.trim() !== "") console.error(run.stderr.trim());
+    const line = /^shlibs:Depends=(.+)$/m.exec(run.stdout);
+    if (!line) {
+      throw new Error(`dpkg-shlibdeps names no package for ${program}: ${JSON.stringify(run.stdout)}`);
+    }
+    return line[1];
+  } finally {
+    fs.rmSync(out, { recursive: true });
+  }
+}
+
 /** Stages the tree of the package: where each entry goes, its mode, and what it holds. The modes are the ones given here, whatever the umask of the process. */
-export function stage(tree, { version, epoch, binary, arch }) {
+export function stage(tree, { version, epoch, binary, desktop, arch }) {
   const folders = [
     ["DEBIAN", 0o755],
     ["usr", 0o755],
@@ -109,6 +145,7 @@ export function stage(tree, { version, epoch, binary, arch }) {
 
   const read = (name) => fs.readFileSync(path.join(root, "debian", name));
   fs.copyFileSync(binary, place(tree, "usr", "bin", "sepia"));
+  fs.copyFileSync(desktop, place(tree, "usr", "bin", "sepia-desktop"));
   fs.writeFileSync(place(tree, "usr", "share", "applications", "sepia.desktop"), read("sepia.desktop"), { mode: 0o644 });
   fs.writeFileSync(place(tree, "usr", "share", "icons", "hicolor", "scalable", "apps", "sepia.svg"), read("sepia.svg"), { mode: 0o644 });
   fs.writeFileSync(place(tree, "usr", "share", "doc", "sepia", "copyright"), read("copyright"), { mode: 0o644 });
@@ -122,18 +159,21 @@ export function stage(tree, { version, epoch, binary, arch }) {
     fs.writeFileSync(place(tree, "usr", "share", "icons", "hicolor", `${size}x${size}`, "apps", "sepia.png"), renderedIcon(program, path.join(root, "debian", "sepia.svg"), size), { mode: 0o644 });
   }
   // The control is written once the payload is: Installed-Size is the size of what the
-  // package holds, and the sums are the sums of what is staged.
+  // package holds, the sums are the sums of what is staged, and Depends names the packages of
+  // the libraries the staged desktop application links.
   const control = read("control")
     .toString()
     .replaceAll("@VERSION@", version)
     .replaceAll("@ARCH@", arch)
+    .replaceAll("@DEPENDS@", dependsOf(place(tree, "usr", "bin", "sepia-desktop")))
     .replaceAll("@INSTALLED_SIZE@", String(Math.ceil(sizeOf(tree) / 1024)));
   fs.writeFileSync(place(tree, "DEBIAN", "control"), control, { mode: 0o644 });
   fs.writeFileSync(place(tree, "DEBIAN", "md5sums"), sumsOf(tree), { mode: 0o644 });
-  // Whatever the umask of the machine: the tree of the package is staged at its modes, so
-  // that two builds of one tree on two machines give one .deb, and dpkg-deb takes the tree.
+  // Whatever the umask of the process: the tree of the package is staged at its modes, so that
+  // two builds of one tree on one machine give one .deb, and dpkg-deb takes the tree.
   fs.chmodSync(tree, 0o755);
-  for (const walked of walk(tree)) fs.chmodSync(walked, fs.statSync(walked).isDirectory() || walked === place(tree, "usr", "bin", "sepia") ? 0o755 : 0o644);
+  const programs = PROGRAMS.map((program) => place(tree, program));
+  for (const walked of walk(tree)) fs.chmodSync(walked, fs.statSync(walked).isDirectory() || programs.includes(walked) ? 0o755 : 0o644);
   // One time for the whole tree: what the archive holds is the tree of the changelog.
   for (const walked of walk(tree)) fs.utimesSync(walked, epoch, epoch);
 }
@@ -174,7 +214,7 @@ function sizeOf(tree) {
 function main() {
   const words = process.argv.slice(2);
   if (words[0] !== "build") {
-    console.error("usage: node scripts/deb.mjs build [--output DIR] [--binary PATH]");
+    console.error("usage: node scripts/deb.mjs build [--output DIR] [--binary PATH] [--desktop PATH]");
     process.exit(2);
   }
   const option = (name, fallback) => {
@@ -188,6 +228,10 @@ function main() {
   if (!fs.statSync(binary, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`${binary} is not there: \`task standalone\` builds the binary the package carries`);
   }
+  const desktop = path.resolve(root, option("desktop", path.join(root, ".scratch", "standalone", "sepia-desktop")));
+  if (!fs.statSync(desktop, { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`${desktop} is not there: \`task desktop\` builds the desktop application the package carries`);
+  }
   const { version, epoch } = ofChangelog();
   const whole = versionOfPackage(version);
   const arch = execFileSync("dpkg", ["--print-architecture"], { encoding: "utf8" }).trim();
@@ -199,7 +243,7 @@ function main() {
     fs.rmSync(tree, { recursive: true });
   }
   fs.mkdirSync(tree, { recursive: true, mode: 0o755 });
-  stage(tree, { version: whole, epoch: epoch / 1000, binary, arch });
+  stage(tree, { version: whole, epoch: epoch / 1000, binary, desktop, arch });
   fs.mkdirSync(output, { recursive: true });
   const deb = path.join(output, `sepia_${whole}_${arch}.deb`);
   execFileSync("dpkg-deb", ["--root-owner-group", "--build", "-Zgzip", "-z6", tree, deb], {

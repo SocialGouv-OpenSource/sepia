@@ -1,3 +1,12 @@
+sepia (0.1.0-2) unstable; urgency=medium
+
+  * L'application de bureau : /usr/bin/sepia-desktop ouvre l'interface
+    locale dans sa fenêtre, avec le WebKitGTK 4.1 du système, dont le
+    paquet dépend désormais. Le raccourci la lance, et gagne l'action
+    « Ouvrir dans le navigateur » à côté de « Quitter sepia ».
+
+ -- devthejo <devthejo@protonmail.com>  Fri, 27 Nov 2026 00:00:00 +0100
+
 sepia (0.1.0-1) unstable; urgency=medium
 
   * Première version empaquetée : le binaire autonome, le raccourci de

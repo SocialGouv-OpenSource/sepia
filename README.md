@@ -25,6 +25,9 @@ inside pi, next to its credentials, so none of them comes from a third-party pac
 | Task list, questions | `todo`, `ask_user` | `extensions/todo.ts`, `extensions/ask-user.ts` |
 | Browser | the `browser` agent drives Playwright over MCP | `config/mcp.json`, `agents/browser.md` |
 | No egress | pi makes no connection of its own at an interactive start, and `task egress` counts what leaves: each start under `strace`, behind a proxy that lets nothing out | `extensions/offline.ts`, `scripts/egress.mjs` |
+| Standalone binary | `sepia`, one static binary that carries the official Node, pi, this package, ripgrep and fd in a store it verifies at every start; `sepia self gui` serves the web interface on the loopback, one for every folder of an agent directory, and `sepia self launch` opens it in the browser | `carrier/`, `scripts/payload.mjs`, `gui/`, `docs/adr/0001-self-contained-distribution.md` |
+| Desktop application | `sepia-desktop`, the same interface in a window of its own (Wails v2 on the system's WebKitGTK 4.1) and the supervisor of the one interface: the system's folder dialog, notifications, links opened outside, the theme kept | `desktop/`, `docs/adr/0002-desktop-application.md` |
+| Debian package | both binaries, the shortcut that opens the window with its actions « Quitter sepia » and « Ouvrir dans le navigateur », the icon; `Depends` computed from the libraries `sepia-desktop` links | `debian/`, `scripts/deb.mjs` |
 
 It also runs inside [pi-gui](https://github.com/minghinmatthewlam/pi-gui): the permission
 dialog, a mode per thread, subagents.
@@ -85,6 +88,22 @@ directory of its own under `.scratch/`, to try a change without touching `~/.pi`
 `task update:models` refreshes the model catalogs of the providers that have credentials
 (with none, pi contacts nobody and still answers that the catalogs were refreshed).
 
+## The standalone binary and the desktop application
+
+Two binaries are built from this repository, and one Debian package carries both:
+
+| Command | What it builds | Where it runs |
+|---|---|---|
+| `task standalone` | `sepia` under `.scratch/standalone/`: the carrier, static (`CGO_ENABLED=0`), with what `task payload` puts in it | devbox |
+| `task desktop` | `sepia-desktop` beside it, linked against the system's WebKitGTK 4.1 and GTK 3 with the tags `desktop,webkit2_41,production`, then checked by `task desktop:check` (the tags exactly, WebKitGTK 4.1 and not 4.0, nothing of `/nix/store`) | the host's tools alone (`env -i`): `libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, gcc, Go at `/usr/local/go`; the Go modules come from the module cache `task setup` fills, never the network |
+| `task deb` | the package of both under `.scratch/deb/`, after the two above; `Depends` from `dpkg-shlibdeps` on `sepia-desktop` | devbox, with the host's `dpkg-deb` and `dpkg-shlibdeps` |
+
+`sepia-desktop` finds `sepia` in its own folder, which is why the package installs both in
+`/usr/bin`. It is built against the machine's WebKitGTK: two builds of one tree give one
+`sepia-desktop` and one `.deb` on one machine, and another machine gives others. Install the
+package with `sudo apt install ./.scratch/deb/sepia_<version>_<arch>.deb`, which brings its
+dependencies; how the window behaves is in GUIDE.md, « L'application de bureau ».
+
 ## Permission modes
 
 | Mode | Behaviour |
@@ -126,6 +145,10 @@ runs what a CI would: types, the unit tests, the guarantee tests, and end-to-end
 | Mutation check | each guard has a defect planted in its place, and a test of its own must fail on it | `task mutate` |
 | Real model | seven sessions against a provider (not part of `check`; needs credentials in the environment and spends a little quota) | `task test:real` |
 | Egress | which hosts pi contacts on its own at startup: none at an interactive start; pi.dev, three times, at a bare RPC start, which pi decides before any package loads | `task egress` |
+| Desktop core | the proxy in front of the server, the server it starts, the supervisor of the interface's lock, the bindings' validators, the state file, the notifier: Go without cgo or Wails, part of `check` | `task desktop:test` |
+| Desktop window | the built `sepia-desktop` in WebKit under Xvfb, 19 scenarios each in a confinement of its own (no network but the loopback, a private session bus, fakes of the notification server, the opener and the folder picker), each fact asserted and the run red when one fails | `task desktop:smoke` |
+| Package | the `.deb` built twice and compared, its tree and fields, its `Depends` held to every library `ldd` names for `sepia-desktop`, the shortcut, both binaries answering from where it is unpacked | `task test:deb` |
+| Standalone gate | every suite with the binary as the pi under test, where the repository's pinned pi cannot start | `task check:standalone` |
 
 The guarantee tests run generated commands, so they run inside a namespace that can write
 nowhere but scratch space and has no network (`bwrap`); the runner refuses to start outside
@@ -144,6 +167,12 @@ and a run in which `pi` was started by its name alone ends with status 3.
 
 Every run of the tests gets a temporary directory of its own, removed when it ends
 (`scripts/scratch.mjs`). Run the tests through `task`, never `node --test` by itself.
+
+The desktop's core tests need `dbus-daemon` on the host. `task desktop:smoke` runs the built
+binaries (`task standalone`, `task desktop`) and needs on the host xvfb-run, dbus-run-session,
+xdotool, xprop, xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, gcc with GTK 3's
+development files and Go at `/usr/local/go`; it never touches the user's display or session.
+`task test:deb` needs both binaries built, `dpkg-shlibdeps` (dpkg-dev) and `desktop-file-validate`.
 
 ## How it was reviewed
 
@@ -164,7 +193,12 @@ pitfalls already paid for.
 | `extensions/shared/` | dialogs, modes, state shared between the extensions, the one reader of a file |
 | `agents/`, `prompts/`, `skills/` | the built-in agent definitions, `/explore` and `/review`, the skill that lets the agent change this configuration with you |
 | `config/` | the defaults `task apply` merges into the agent directory; `AGENTS.md` is pi's instructions |
-| `scripts/` | the merge, the mutation runner, the egress check, the temporary directory of a test run |
+| `scripts/` | the merge, the mutation runner, the egress check, the temporary directory of a test run, the payload and the package, the desktop's smoke |
+| `carrier/` | the standalone binary (Go, standard library); `carrier/instance/` what it shares with the desktop application |
+| `gui/` | the web interface: its server and its page |
+| `desktop/` | the desktop application (Go, Wails v2): the window, and its core tested without a window |
+| `debian/` | the Debian package's control, shortcut, icon, copyright and changelog |
+| `docs/adr/` | the decision records |
 | `test/` | unit tests, `guarantee/`, `e2e/`, `real/`, fixtures and the list of mutations |
 
 ## Documentation

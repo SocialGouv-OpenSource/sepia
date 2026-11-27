@@ -249,8 +249,8 @@ export const mutations = [
 	{
 		"name": "the binary of the package may not be run",
 		"file": "scripts/deb.mjs",
-		"find": " || walked === place(tree, \"usr\", \"bin\", \"sepia\") ? 0o755 : 0o644);",
-		"replace": " || false ? 0o755 : 0o644);",
+		"find": "const PROGRAMS = [path.join(\"usr\", \"bin\", \"sepia\"), path.join(\"usr\", \"bin\", \"sepia-desktop\")];",
+		"replace": "const PROGRAMS = [path.join(\"usr\", \"bin\", \"sepia-desktop\")];",
 		"expect": "carries the binary, the shortcut, the icon and the docs, with their modes",
 		"tests": [
 			"test/package/deb.test.ts"
@@ -279,7 +279,7 @@ export const mutations = [
 	{
 		"name": "the tree of the package is staged at the mercy of the umask",
 		"file": "scripts/deb.mjs",
-		"find": "  for (const walked of walk(tree)) fs.chmodSync(walked, fs.statSync(walked).isDirectory() || walked === place(tree, \"usr\", \"bin\", \"sepia\") ? 0o755 : 0o644);",
+		"find": "  for (const walked of walk(tree)) fs.chmodSync(walked, fs.statSync(walked).isDirectory() || programs.includes(walked) ? 0o755 : 0o644);",
 		"replace": "  for (const walked of walk(tree)) fs.statSync(walked);",
 		"expect": "stages the tree at its modes whatever the umask",
 		"tests": [
@@ -436,5 +436,5 @@ export const mutations = [
 	},
 	// scripts/deb.mjs is a program that asks whether node runs it: reached through a link it runs, and alone it says its usage.
 	{ name: "L8 the package's build runs only by its own path", file: "scripts/deb.mjs", find: "if (process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))) {", replace: "if (process.argv[1] !== undefined && process.argv[1] === fileURLToPath(import.meta.url)) {", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
-	{ name: "L8 the package's build says no usage", file: "scripts/deb.mjs", find: "    console.error(\"usage: node scripts/deb.mjs build [--output DIR] [--binary PATH]\");\n    process.exit(2);\n", replace: "    process.exit(0);\n", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
+	{ name: "L8 the package's build says no usage", file: "scripts/deb.mjs", find: "    console.error(\"usage: node scripts/deb.mjs build [--output DIR] [--binary PATH] [--desktop PATH]\");\n    process.exit(2);\n", replace: "    process.exit(0);\n", expect: "runs a script of this repository reached through a link, as it runs by its own path", tests: ["test/entry-points.test.ts"] },
 ];

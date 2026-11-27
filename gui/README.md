@@ -880,8 +880,9 @@ on the merged tree leaves those mutations out.
 ## The desktop (wave L9-B)
 
 `sepia-desktop` shows this page in a window of its own (Wails v2, the page in the main frame at
-`wails://wails/`, behind a proxy of the desktop's). The plan is `/home/jo/.claude/plans/sepia-l9b.md`;
-this section says what the server, the carrier and the page share with it, and grows with the wave.
+`wails://wails/`, behind a proxy of the desktop's). The plan is `/home/jo/.claude/plans/sepia-l9b.md`
+and the decision `docs/adr/0002-desktop-application.md`; this section says what the server, the carrier
+and the page share with it.
 
 **The shared instance code** (`carrier/instance`, imported by the carrier and the desktop, moved out
 of the carrier's `package main`, never copied). It holds the data root and the agent directory
@@ -943,6 +944,22 @@ It is in the contract (`ATTENTION_RECORD` of `test/fixtures/gui-l9a-api.ts`).
 The page is in desktop mode when `location.protocol` is `wails:` and the six bindings are there;
 `wails:` without them is said, never taken for a browser. Quit goes through `window.runtime.Quit()`.
 
+**The proxy** (`desktop/internal/proxy`) is the window's only handler (`Assets: nil`): it answers the
+page at `wails://wails/` (Host `wails`, `Origin` absent or `wails://wails`; anything else is refused
+with 403, and on `/` with the script-free view « Cette adresse n’est pas celle de sepia. »), and
+forwards to the server the routes of
+`desktop/internal/proxy/routes.json` alone: the files of `PAGE` but the document, by GET, and the API
+routes, by POST with the page's token. `test/desktop-routes.test.ts` holds that file to `PAGE` and
+`ROUTES` of `server.ts`, with two exceptions it names: `/api/key`, which the proxy answers itself for a
+token of the page's own (the server's key never reaches the page), and `/api/threads`, which the page
+never asks for; and it holds `mostBody`, the bytes of a body the proxy reads whole before it forwards
+it, to three times `COMMAND_BODY_LIMIT` (the server counts that bound in UTF-16 units). A route added
+to `PAGE` or `ROUTES` that the page reaches joins `routes.json`. The document `/` is the server's,
+read whole within 1 MiB with `<html lang="fr">` given the kept theme as `data-theme` once (the anchor
+`index.html` must keep), or one of the proxy's views (« sepia démarre… » before the server is ready,
+the ended view, a 502 view for a document of another shape). A page's second `/api/events` or
+`/api/attention` ends the one before: Wails never cancels a request the page left.
+
 **Tests.** `carrier/instance/reopen_test.go` (the grammar on a supervisor of the test's own: `window`,
 `quit`, a word without its handler, an answer that leaves before its handler goes on, `open` after
 `Clear`); `carrier/launch_test.go` (`window` and `quit` refused by the browser launcher, the socket there
@@ -991,8 +1008,8 @@ error line.
 - Notifications (`attention.js`): `Notify("sepia-<id>", "sepia · <Fil N> · <label>", <fixed text>)`,
   the tag `sepia` for an id the server would not make; the browser's `Notification` is never touched.
   The button says « Notifications par l’application », disabled. A thread on screen is one selected
-  whose window has the focus too (`onScreen()` of `desktop.js`, `windowFocused()` of `dom.js`): a
-  window behind others still counts as visible. The event `sepia:fil`, with a thread's id, selects
+  whose window has the focus too (`onScreen()` of `desktop.js`, `windowFocused()` of `dom.js`): the
+  page's visibility alone counts a window behind others as visible. The event `sepia:fil`, with a thread's id, selects
   that thread when the server lists it (`threads.js`).
 - Links: a capture-phase listener of `click` and `auxclick` on the window prevents what a click in a
   link would do and hands its href to `OpenExternal` (the main and the middle button; another button

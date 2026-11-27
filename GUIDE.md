@@ -228,7 +228,8 @@ pas lui parler.
   laisse passer. L'application de bureau `sepia-desktop` compte comme un pi (elle lance
   l'interface, qui lance un pi par fil), par son nom, son chemin (`/usr/bin/sepia-desktop
   ~/projet`) ou derrière un autre programme (`env sepia-desktop`), et `sepia-desktop --help`
-  ou `--version` aussi : rien ne dit qu'elle y répond sans s'ouvrir. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
+  ou `--version` aussi : `--version` n'est pas une de ses options et ouvre la fenêtre, et la règle
+  ne fait pas d'exception pour `--help`, qui répond sans rien ouvrir. Demander à bash ce qu'est un nom (`command -v pi`, `command -V pi`) ne
   lance rien : c'est une commande ordinaire, sauf derrière un autre programme (`env
   command -v pi`), où tout mot compte. Les lanceurs de sepia lui-même comptent aussi, où
   que soit leur dossier pourvu que son `package.json` porte le nom `sepia` : `node
@@ -1783,8 +1784,8 @@ en contient un.
 | `--` | la fin des mots du binaire : tout ce qui suit est à pi |
 | `self verify \| path \| version \| gc` | vérifier le store, dire où il est, ce que le binaire porte, retirer les stores qu'aucun pi n'utilise (`gc` nomme ceux qu'il garde, et finit alors en 1) |
 | `self gui [--port N]` | l'interface locale, une seule par dossier d'agent (donc par utilisateur, tant que `PI_CODING_AGENT_DIR` n'en nomme pas un autre), sur le port donné ou un port libre ; le dossier où elle démarre est celui que propose une nouvelle session (voir « L'interface web ») |
-| `self launch` | le raccourci de bureau : il demande un dossier au bureau, puis lance l'interface, ou transmet ce dossier à celle qui tourne déjà, dont la page le propose s'il peut servir (voir « Le paquet Debian ») |
-| `self quit` | l'action « Quitter sepia » : elle termine l'interface de l'utilisateur, lancée par le raccourci ou dans un terminal, et rien d'autre |
+| `self launch` | le lanceur du navigateur, l'action « Ouvrir dans le navigateur » du raccourci : il demande un dossier au bureau, puis lance l'interface, ou transmet ce dossier à celle qui tourne déjà, dont la page le propose s'il peut servir, et ouvre sa page dans le navigateur (voir « Le paquet Debian ») |
+| `self quit` | l'action « Quitter sepia » : elle termine l'interface de l'utilisateur, lancée par le lanceur du navigateur, par l'application de bureau ou dans un terminal, et rien d'autre |
 
 `SEPIA_ONLINE=1` rend à pi son réseau (utile pour `pi auth login`) : sans lui le binaire
 démarre hors ligne, comme le reste de sepia.
@@ -1821,66 +1822,82 @@ en 2 heures environ.
 ### Le paquet Debian
 
 ```bash
-task deb                     # construit le paquet depuis le binaire autonome
-sudo dpkg -i .scratch/deb/sepia_<version>_<arch>.deb
+task deb                     # construit le paquet depuis les deux binaires
+sudo apt install ./.scratch/deb/sepia_<version>_<arch>.deb
 ```
 
-`task deb` assemble l'arbre du paquet et le construit avec `dpkg-deb --root-owner-group`, sans
-droits de racine ; deux constructions du même arbre donnent le même fichier .deb (la version et
-l'heure viennent de `debian/changelog`, et tout l'arbre est daté par elle). `task test:deb` tient
-le paquet à tout ce qui suit, et `desktop-file-validate` passe sur le raccourci.
+`task deb` construit d'abord le binaire autonome (`task standalone`) et l'application de bureau
+(`task desktop`, sur la machine même, hors de devbox, contre son WebKitGTK 4.1 : il faut ses paquets
+de développement, `libwebkit2gtk-4.1-dev` et `libgtk-3-dev`, un compilateur C et Go dans
+`/usr/local/go`), puis assemble l'arbre du paquet et le construit avec `dpkg-deb --root-owner-group`,
+sans droits de racine. Deux constructions du même arbre sur la même machine donnent le même fichier
+.deb (la version et l'heure viennent de `debian/changelog`, et tout l'arbre est daté par elle) ; une
+autre machine, dont les bibliothèques diffèrent, en donne un autre. `task test:deb` tient le paquet à
+tout ce qui suit, et `desktop-file-validate` passe sur le raccourci.
 
 Ce que le paquet installe :
 
 - `/usr/bin/sepia` — le binaire autonome ;
-- `/usr/share/applications/sepia.desktop` — le raccourci « sepia » ;
+- `/usr/bin/sepia-desktop` — l'application de bureau (voir « L'application de bureau »), qui lance le
+  `sepia` installé à côté d'elle ;
+- `/usr/share/applications/sepia.desktop` — le raccourci « sepia », qui ouvre l'application de bureau,
+  avec deux actions : « Quitter sepia » (`sepia self quit`) et « Ouvrir dans le navigateur » (`sepia
+  self launch`) ;
 - `/usr/share/icons/hicolor/scalable/apps/sepia.svg`, et les tailles 16, 32 et 48 en PNG quand un
   moteur de rendu (rsvg-convert ou inkscape) est sur la machine — l'icône ;
 - `/usr/share/doc/sepia/` — le copyright et le journal des versions.
 
-Le paquet ne dépend de rien : le binaire est statique. Il recommande `zenity | kdialog` (le
-sélecteur de dossiers) et `xdg-utils` (l'ouverture du navigateur) ; sans sélecteur, le raccourci
-le dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
+Le binaire autonome est statique et ne demande rien ; l'application de bureau est liée au WebKitGTK
+4.1 et au GTK 3 du système : le paquet dépend des paquets de leurs bibliothèques, tels que
+`dpkg-shlibdeps` les nomme sur la machine qui construit (`libwebkit2gtk-4.1-0`, `libgtk-3-0t64`,
+`libjavascriptcoregtk-4.1-0`, `libsoup-3.0-0`, `libglib2.0-0t64`, `libgdk-pixbuf-2.0-0` et `libc6`
+sur la machine où il a été construit), et `apt` les installe avec lui. Il recommande `zenity | kdialog` (le sélecteur de
+dossiers) et `xdg-utils` (l'ouverture du navigateur) ; sans sélecteur, le lanceur du navigateur le
+dit et reprend le dernier dossier ouvert, et sans rien à reprendre il s'arrête en l'expliquant
 plutôt que de prendre le dossier maison sans demander.
 
-Le raccourci demande un dossier au bureau (zenity, puis kdialog), prérempli avec le dernier
+Le reste de cette partie dit ce que fait le lanceur du navigateur, `sepia self launch`, que lance
+l'action « Ouvrir dans le navigateur » ; ce que fait l'application de bureau quand elle tient
+l'interface est dans « L'application de bureau ». Le lanceur demande un dossier au bureau (zenity,
+puis kdialog), prérempli avec le dernier
 ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par dossier d'agent : sous
 `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
 `<data root>/run/`), un verrou (flock) dit qu'un serveur vit, et le journal (0600) garde ce que dit
 le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) : ce code est la clé
-qui répond aux dialogues de l'interface, et un agent peut lire le journal. Le premier raccourci
+qui répond aux dialogues de l'interface, et un agent peut lire le journal. Le premier lanceur
 lance l'interface dans le dossier choisi, qui devient le dossier que propose une nouvelle session.
-L'adresse courante ne vit que dans la mémoire du raccourci qui veille sur le serveur : un deuxième
-raccourci le lui demande, avec le dossier que tu viens de choisir, et c'est lui qui rouvre l'adresse
+L'adresse courante ne vit que dans la mémoire du lanceur qui veille sur le serveur : un deuxième
+lanceur le lui demande, avec le dossier que tu viens de choisir, et c'est lui qui rouvre l'adresse
 dans le navigateur, sans la dire à personne, et qui passe le dossier au serveur. Un dossier dont le
 chemin n'est pas de l'UTF-8 ou porte un caractère de contrôle n'est pas transmis, et la page n'est
-pas rouverte : le deuxième raccourci dit « une interface sepia tourne déjà, et son adresse n'a pas été
+pas rouverte : le deuxième lanceur dit « une interface sepia tourne déjà, et son adresse n'a pas été
 rouverte : dossier refusé ». Un dossier transmis est vérifié par
 le serveur comme un chemin tapé : s'il peut servir, la page le propose (« Un programme de votre
 compte (le raccourci, ou un autre) propose le dossier … », voir « Dossiers proposés ») et ne l'ajoute
 qu'à ton clic — un dossier déjà ajouté, ou le dossier de départ, n'est pas proposé ; s'il ne peut pas
-servir, le journal du serveur dit « dossier proposé par le lanceur refusé », sans le nommer. Le deuxième raccourci dit « sepia
+servir, le journal du serveur dit « dossier proposé par le lanceur refusé », sans le nommer. Le deuxième lanceur dit « sepia
 tourne déjà ; le dossier choisi est transmis à l'interface, dont la page le propose s'il peut servir,
 et j'ouvre la dernière adresse à usage unique. » Le dossier
-n'est écrit ni dans la réponse au deuxième raccourci, ni dans le journal, ni sur ses sorties : le
-raccourci qui veille y dit seulement « dossier transmis à l’interface ». Le serveur lit les dossiers
+n'est écrit ni dans la réponse au deuxième lanceur, ni dans le journal, ni sur ses sorties : le
+lanceur qui veille y dit seulement « dossier transmis à l’interface ». Le serveur lit les dossiers
 un à un et ne lit plus rien tant qu'un dossier est en cours : ce qui écrit sur son entrée attend ;
 d'un morceau déjà lu, huit lignes attendent au plus et les autres sont laissées (« lignes du lanceur
 laissées : trop de dossiers en attente »). Chacun de ces messages est dit une fois, puis au plus une
 fois toutes les dix secondes avec le nombre de lignes qu'il compte (« … (N de plus) »). Un sélecteur annulé alors qu'une interface tourne rouvre sa page
-sans rien proposer ; sans interface, il ne lance rien (« annulé. »). Si le raccourci qui veille a été
+sans rien proposer ; sans interface, il ne lance rien (« annulé. »). Si le lanceur qui veille a été
 tué, le deuxième le dit, et il faut quitter l'interface puis la relancer ; si l'interface a été
-lancée dans un terminal (`sepia self gui`), aucun raccourci ne garde son adresse, et le deuxième le
+lancée dans un terminal (`sepia self gui`), aucun lanceur ne garde son adresse, et le deuxième le
 dit par le bureau : « une interface sepia tourne déjà, lancée dans un terminal : ajoutez <dossier>
 depuis sa page (« Dossier » → tapez le chemin). » `self launch` n'écrit jamais l'adresse entière :
 lancé par le bureau, ce qu'il écrit part dans le journal de la session. Il n'écrit que sa forme, le
 code coupé, et ne transmet rien de ce que dit xdg-open, qui cite l'adresse. Si le navigateur ne peut
 pas l'ouvrir, il le dit par le bureau (une fenêtre de zenity, sinon une notification, sinon sa
 sortie d'erreur), avec le statut de xdg-open : quittez alors sepia et lancez `sepia self gui` dans
-un terminal, qui y affiche l'adresse. Le raccourci reste en attente du serveur et lui transmet ce
+un terminal, qui y affiche l'adresse. Le lanceur reste en attente du serveur et lui transmet ce
 qu'on lui donne (Ctrl+C dans un terminal, la fin de session) ; il passe son verrou au serveur, qui le
-tient tant qu'il vit, même si le raccourci est tué. L'action « Quitter sepia » termine l'interface de
-ton utilisateur, qu'elle ait été lancée par le raccourci ou dans un terminal, et celles qu'une
+tient tant qu'il vit, même si le lanceur est tué. L'action « Quitter sepia » termine l'interface de
+ton utilisateur, qu'elle ait été lancée par le lanceur du navigateur, par l'application de bureau ou dans un
+terminal, et celles qu'une
 version précédente lançait par dossier (SIGTERM, qui ferme les fils puis le serveur) ; elle ne
 touche à rien que les verrous ne nomment pas ainsi : un verrou qui nommerait autre chose est dit, et
 laissé, et un verrou que personne ne tient (un serveur tué, ou un démarrage qui a échoué) est dit
@@ -1896,15 +1913,17 @@ il n'est pas monté avec `hidepid`, et le port local de l'interface lui est joig
 lit le pid du verrou puis le signale par son numéro : un pid repris par un autre processus entre
 les deux serait signalé sans avoir été regardé.
 
-Où vivent les fichiers : le store et le dossier d'agent du binaire sous `<data root>` ; le
-verrou, le journal et la prise de réouverture (`reopen`) de l'interface sous
+Où vivent les fichiers : le store et le dossier d'agent du binaire sous `<data root>`, l'état de
+l'application de bureau sous `<data root>/desktop/` ; le verrou, le journal et la prise de
+réouverture (`reopen`) de l'interface sous
 `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` — un dossier que `$XDG_RUNTIME_DIR`
 nettoie à la fin de session. Un dossier ou un journal accessible au-delà de son propriétaire est refusé : rien
 n'est lancé, et la raison dit le `chmod` qui le rend privé.
 
-Un agent ne peut lancer ni le raccourci ni l'action : `bash(sepia self:*)` est refusée dans tous
-les modes, et une ligne qui lance sepia est celle d'un autre agent à démarrer. Le raccourci, lui,
-est lancé par le bureau, hors de toute session d'agent.
+Un agent ne peut lancer ni le lanceur du navigateur ni l'action « Quitter sepia » : `bash(sepia
+self:*)` est refusée dans tous les modes, et une ligne qui lance sepia ou sepia-desktop est celle
+d'un autre agent à démarrer. Le raccourci et ses actions, eux, sont lancés par le bureau, hors de
+toute session d'agent.
 
 Un agent n'écrit pas non plus dans les dossiers que tiennent l'interface et l'application de
 bureau : `$XDG_RUNTIME_DIR/sepia/` (le verrou, le journal et la prise de réouverture, quand
@@ -2355,11 +2374,12 @@ atteint.
 
 ### Dossiers proposés, anciens dossiers
 
-Un deuxième clic sur le raccourci, pendant que l'interface tourne, lui passe le dossier choisi (voir
-« Le paquet Debian ») : la page le propose dans une bande au-dessus du panneau, « Un programme de votre
-compte (le raccourci, ou un autre) propose le dossier ~/… — », avec « Ajouter » et « Ignorer », et ne
-l'ajoute qu'à ton clic. Le clic est nécessaire : le raccourci sait quel utilisateur se connecte à lui,
-pas quel programme, et ne distingue donc pas ton sélecteur de dossiers d'un autre programme de ton
+L'action « Ouvrir dans le navigateur » du raccourci, pendant que l'interface tourne, lui passe le
+dossier choisi (voir « Le paquet Debian »), comme un `sepia-desktop` lancé avec des dossiers (voir
+« L'application de bureau ») : la page le propose dans une bande au-dessus du panneau, « Un programme
+de votre compte (le raccourci, ou un autre) propose le dossier ~/… — », avec « Ajouter » et « Ignorer »,
+et ne l'ajoute qu'à ton clic. Le clic est nécessaire : ce qui tient l'interface (le lanceur du
+navigateur ou l'application de bureau) sait quel utilisateur se connecte à lui, pas quel programme, et ne distingue donc pas ton sélecteur de dossiers d'un autre programme de ton
 compte, un agent compris ; un dossier qui entrerait seul dans la liste pourrait venir de lui. Le
 serveur vérifie le dossier proposé comme un chemin tapé, ne propose ni un dossier déjà ajouté ni celui
 où il a démarré, garde huit propositions au plus (la plus ancienne part au-delà), et seulement en
@@ -2565,6 +2585,260 @@ répondre. Un programme qui tourne sous ton utilisateur peut prendre le code ou 
 remplacer des fichiers : le verrou empêche `self gc` de retirer le store pendant que l'interface
 tourne, pas qu'on le modifie. Hors du binaire (`node gui/server.ts`), un fil reçoit
 l'environnement du serveur tel quel.
+
+## L'application de bureau
+
+`sepia-desktop` ouvre la même page que l'interface web, dans une fenêtre à elle plutôt que dans un
+onglet du navigateur. C'est la même interface : une seule par dossier d'agent, qui sert tous tes
+dossiers (voir « Une interface pour tous les dossiers »). L'application en est le superviseur, comme
+le lanceur du navigateur (`sepia self launch`) l'est d'une interface ouverte dans le navigateur : elle
+démarre le serveur avec le binaire `sepia` installé à côté d'elle, garde sa clé et en donne une à la
+page. Aucune adresse à usage unique ne passe par la fenêtre : la page y demande son code à
+l'application à chaque chargement, et rien n'entre dans l'historique d'un navigateur. Elle a besoin
+de WebKitGTK 4.1 sur la machine, dont le paquet Debian dépend (voir « Le paquet Debian »).
+
+### La démarrer
+
+Lance-la par le raccourci « sepia » que le paquet installe, ou dans un terminal :
+
+```bash
+sepia-desktop                    # la fenêtre
+sepia-desktop ~/projet ../autre  # la fenêtre, et ces dossiers proposés
+```
+
+Chaque dossier nommé (huit au plus ; un chemin relatif se lit depuis le dossier où tu lances la
+commande) est proposé dans la page, dans la bande « Un programme de votre compte (le raccourci, ou un
+autre) propose le dossier … — », avec « Ajouter » et « Ignorer », et n'est ajouté qu'à ton clic, comme
+un dossier que passe le lanceur du navigateur (voir « Dossiers proposés, anciens dossiers ») : le
+serveur le vérifie comme un chemin tapé, et le dossier personnel demande toujours sa confirmation.
+Un mot qui commence par `-` n'est pas un dossier et n'est pas lu comme tel ; au-delà de huit dossiers,
+l'application refuse de s'ouvrir (« sepia-desktop: plus de 8 dossiers à la fois sont refusés »,
+statut 1). Un chemin qui n'est pas un dossier, ou dont le nom n'est pas de l'UTF-8 ou porte un
+caractère de contrôle, n'est pas transmis, et l'application le dit sur sa sortie d'erreur :
+« sepia-desktop: <chemin> n'est pas un dossier : il n'est pas proposé ». `sepia-desktop --help` (ou
+`-h`) affiche son usage et n'ouvre rien ; `--version` n'est pas une option : la fenêtre s'ouvre.
+
+La fenêtre s'ouvre sur « sepia démarre… » pendant que le serveur démarre, puis la page dit
+« Connexion à l’interface locale… » le temps d'échanger son code contre sa clé. La première fois, la
+fenêtre fait 1280 × 800 px ; ensuite elle reprend la taille et la place où tu l'as laissée, agrandie
+si elle l'était. Le serveur ne démarre dans aucun dossier de projet : une nouvelle session propose le
+dossier utilisé en dernier, ou « Sans dossier » s'il n'y en a pas. Il tourne dans ton dossier
+personnel ; ce dossier ne compte que pour lire un `PI_CODING_AGENT_DIR` relatif.
+
+### Quand une interface tourne déjà
+
+**Une autre fenêtre de sepia-desktop.** Un deuxième `sepia-desktop`, ou un deuxième clic sur le
+raccourci, n'ouvre pas de deuxième fenêtre : il fait revenir la première au premier plan (montrée, et
+sortie de son icône), lui passe ses dossiers à proposer, et se termine (statut 0).
+
+**Une interface dans le navigateur ou dans un terminal** (lancée par `sepia self launch`, l'action
+« Ouvrir dans le navigateur » du raccourci, ou par `sepia self gui`) : la fenêtre s'ouvre sur
+« sepia démarre… » et demande « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le
+fermer et ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent. »
+Les boutons sont ceux de GTK, dans la langue du système (« Oui » et « Non » en français).
+
+- « Non » : le lanceur qui veille sur l'interface du navigateur rouvre sa dernière adresse à usage
+  unique dans le navigateur, avec les dossiers à proposer, et l'application se ferme. Une interface
+  lancée dans un terminal n'a pas de lanceur qui veille : rien ne revient au premier plan, et un
+  dossier s'y ajoute depuis sa page.
+- « Oui » : l'application regarde d'abord de nouveau. Si l'interface s'est arrêtée entre-temps, elle
+  prend sa place sans rien arrêter ; si une autre application de bureau s'est ouverte entre-temps,
+  elle lui passe ses dossiers et se ferme. Sinon elle lance `sepia self quit`, comme l'action
+  « Quitter sepia », et attend jusqu'à 12 s que l'interface se termine, puis démarre la sienne. Les
+  fils de l'ancienne interface s'arrêtent ; leurs sessions restent enregistrées et se rouvrent depuis
+  le panneau. Un onglet du navigateur reste ouvert sur un serveur arrêté : ferme-le. Ce que dit
+  `self quit` part sur la sortie d'erreur de l'application, codes coupés.
+- Si l'interface ne s'est pas terminée en 12 s : « L’interface déjà ouverte ne s’est pas arrêtée en
+  12 s : sepia ne peut pas s’ouvrir ici. », et l'application se ferme (statut 1). Voir « Limites
+  connues » : un serveur bloqué ne répond plus au signal de `self quit`.
+
+**Pendant que la fenêtre tourne :**
+
+- `sepia self gui` dans un terminal est refusé (statut 1) avant de toucher au store, avec le message
+  de « Avec le binaire autonome » (« … dans le navigateur, un terminal ou l’application de bureau — une
+  seule par dossier d'agent. … ou fermez la fenêtre de l’application de bureau. »).
+- `sepia self launch`, l'action « Ouvrir dans le navigateur » du raccourci, ne lance pas de deuxième
+  interface : il demande un dossier comme d'habitude, l'application le propose à la page, puis ouvre
+  dans le navigateur la dernière adresse à usage unique du même serveur ; un sélecteur annulé ouvre
+  seulement la page. La page du navigateur et la fenêtre partagent alors les mêmes fils. Si le
+  serveur démarre ou s'est arrêté, l'application attend son adresse 10 s, puis le lanceur dit « une
+  interface sepia tourne déjà, et son adresse n'a pas été rouverte : le lanceur de l'interface n'a
+  encore aucune adresse à rouvrir ». La page de la fenêtre n'a pas de bouton pour s'ouvrir dans le
+  navigateur : c'est l'action du raccourci.
+- `sepia self quit`, ou l'action « Quitter sepia », ferme l'application sans rien demander : le
+  serveur reçoit SIGTERM, ferme ses fils, et la fenêtre se ferme avec lui. Si aucun serveur ne tourne
+  à ce moment (il démarre, ou s'est arrêté et la fenêtre demande s'il faut le relancer), `self quit`
+  demande à l'application de quitter, la question ouverte comprise, et dit « terminé : <dossier>
+  (son superviseur a quitté) », où le dossier est le dossier d'agent, ou le chemin du verrou tant
+  qu'aucun serveur ne l'a écrit.
+
+### Fermer la fenêtre
+
+La croix de la fenêtre et Ctrl+Q ferment l'application, et avec elle l'interface. Si une session
+travaille ou attend ta réponse, elle demande d'abord « N session(s) travaillent ou attendent votre
+réponse : quitter les arrête. Quitter ? ». Compte comme au travail : un fil qui s'ouvre, une
+exécution ou un compactage en cours, des agents lancés en arrière-plan qui peuvent encore travailler,
+une question qui attend, un message envoyé auquel pi n'a pas encore répondu. Si l'application ne peut
+pas lire cet état en 2 s, elle demande quand même : « L’état des sessions n’a pas pu être lu : quitter
+arrête celles qui tournent. Quitter ? ». « Non » garde la fenêtre ouverte. Sans session au travail, ou
+pendant que l'interface démarre ou s'est arrêtée, la fenêtre se ferme sans question ; une deuxième
+demande de fermeture pendant que la question est ouverte ne fait rien.
+
+Fermer arrête le serveur : il reçoit SIGTERM, ferme ses fils puis s'arrête ; s'il n'a pas fini en
+10 s, son groupe de processus est tué. Les sessions restent enregistrées, et une page du navigateur
+ouverte sur le même serveur le perd. L'application garde la taille et la place de la fenêtre pour la
+prochaine fois. SIGTERM ou SIGINT envoyé à l'application elle-même la ferme de la même façon, sans
+question, avec le statut 143 ou 130.
+
+### Quand l'interface s'arrête
+
+Si le serveur s'arrête de lui-même, la fenêtre affiche « L’interface s’est arrêtée. La fenêtre vous
+demande s’il faut la relancer. » et demande :
+
+> L’interface s’est arrêtée (statut N).
+>
+> Dernières lignes de son journal, sans ses codes :
+> …
+>
+> La relancer ?
+
+La raison entre parenthèses est « statut N », « arrêtée par un signal », « avant de donner son
+adresse, statut N », ou ce qui a fait échouer le démarrage (par exemple « l'interface n'a donné aucune
+adresse en 2m0s : elle est arrêtée »). Les lignes du journal sont ses cinq dernières, prises dans ses
+64 derniers Kio, chacune coupée à 512 caractères, le code de chaque adresse coupé et les caractères
+invisibles écrits en clair. « Oui » relance l'interface (« sepia démarre… », puis la page) ; « Non »
+ferme l'application. Un dossier proposé pendant ce temps attend, et le serveur suivant le lit.
+
+Un serveur qui s'arrête avec le statut 143 ou 130 (`sepia self quit`, la fin de la session de bureau,
+SIGTERM ou SIGINT envoyé au serveur) ferme l'application sans rien demander. Un serveur qui reçoit
+SIGTERM avant d'avoir donné sa première adresse est une exception : la fenêtre demande alors s'il
+faut le relancer.
+
+Deux autres vues remplacent la page quand elle ne peut pas être servie : « La page de l’interface n’a
+pas la forme attendue : fermez sepia et rouvrez-le. » quand le serveur ne la donne pas entière ou pas
+sous sa forme attendue, et « Cette adresse n’est pas celle de sepia. » pour une requête venue d'une
+autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
+
+### Ce qui change par rapport au navigateur
+
+- **La clé.** La page ne lit aucun code dans son adresse : elle le demande à l'application. Si
+  l'application n'en donne pas, la page dit « La fenêtre n’a pas reçu sa clé : fermez sepia et
+  rouvrez-le. ». Une page de la fenêtre à qui manquent les fonctions de l'application dit « La fenêtre
+  n’a pas ses liaisons : réinstallez sepia. » et ne fait rien d'autre.
+- **Les touches.** Ctrl+N ouvre aussi une nouvelle session (Alt+N reste), et la page l'écrit à côté de
+  « Nouvelle session » ; Ctrl+Q ferme l'application, avec la question de « Fermer la fenêtre ». Les deux
+  sont prises par la lettre ou par la place de la touche, sans Maj ni Alt.
+- **Les notifications** viennent de l'application, pas du navigateur : le bouton dit « Notifications
+  par l’application », grisé, et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
+  Fil N · <dossier> », « Une question attend votre réponse. »…), sous le nom et l'icône de sepia. Un
+  fil est notifié quand il n'est pas celui affiché, ou quand la fenêtre n'a pas le focus : une fenêtre
+  derrière d'autres ne compte pas comme vue. Une notification d'un fil remplace la précédente du même
+  fil. Un clic sur elle (son action « Ouvrir ») ramène la fenêtre, même réduite, et sélectionne le fil,
+  tant que l'interface le connaît. Sans bus de session, aucune notification : la page dit « les
+  notifications n'ont pas de serveur dans cette session ».
+- **Les liens** d'une réponse s'ouvrent dans le navigateur (xdg-open), au clic comme au clic du milieu,
+  jamais dans la fenêtre ; ce sont les mêmes que dans le navigateur (http ou https complet, sans nom
+  d'utilisateur). Le menu contextuel d'un lien n'offre pas de l'ouvrir dans la fenêtre.
+- **« Choisir un dossier… »**, dans le choix du dossier d'un brouillon, ouvre la fenêtre de dossiers du
+  système, « Choisir un dossier » (la ligne dit « la fenêtre du système »), une à la fois. Le chemin
+  choisi s'écrit dans le champ tel quel et le serveur le vérifie comme un chemin tapé : le dossier
+  personnel demande sa confirmation, et un dossier qui ne peut pas servir est dit. Annuler ne change
+  rien. Un chemin qui ne s'affiche pas tel quel est refusé : « le dossier choisi ne s'écrit pas tel
+  quel : tapez son chemin ».
+- **Le thème** est gardé par l'application, dans `<data root>/desktop/state.json`, et pas dans le
+  cookie du navigateur : la fenêtre et le navigateur ont chacun le leur. La fenêtre s'ouvre dans le
+  thème gardé, vues « démarre » et « arrêtée » comprises. Si l'application ne peut pas le garder, la
+  page dit « Le thème s’applique à cette fenêtre, mais l’application ne le garde pas pour la
+  prochaine : … ». « Système » suit le réglage clair ou sombre que le système donne au démarrage de
+  l'application : pour suivre un changement fait pendant qu'elle tourne, rouvre-la.
+- **Inchangé :** copier et coller, le dépôt d'images dans la zone de saisie ; un fichier ou un lien
+  déposé ailleurs, depuis le gestionnaire de fichiers aussi, reste refusé et la page ne le suit pas.
+  La fenêtre ne descend pas sous 720 × 480 px, la largeur sous laquelle la page passe à une seule
+  colonne.
+
+### Ce que l'application garde, et où
+
+- `<data root>/desktop/state.json` (0600, dans un dossier 0700) : le thème et la place de la fenêtre,
+  écrits à chaque choix du thème et quand l'application se ferme. Il n'est lu que s'il est un fichier
+  ordinaire à toi seul, de 64 Kio au plus, de la version 1 ; un champ qui n'a pas la forme attendue
+  est laissé de côté et dit une fois sur la sortie d'erreur (« sepia-desktop: le thème gardé n'a pas
+  la forme attendue : il est laissé de côté »). Il est écrit d'un bloc (un brouillon écrit en entier
+  puis renommé).
+- Le verrou, le journal et la prise de réouverture de l'interface, sous
+  `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
+  `<data root>/run/`), comme pour le lanceur du navigateur : l'application tient le verrou tant
+  qu'elle vit, même entre deux serveurs, et vide le journal à chaque démarrage du serveur. Le journal
+  coupe le code de chaque adresse.
+- En mémoire seulement : la clé du serveur et sa dernière adresse à usage unique.
+
+### Ce qu'un agent ne peut pas faire
+
+Lancer `sepia-desktop` depuis une session compte comme lancer un pi (voir « Mode auto », « Lancer un
+autre agent ») : la question revient toujours, et une règle de famille ne suffit pas. Les commandes
+propres du binaire (`sepia self gui`, `self launch`, `self quit`) sont refusées à un agent dans tous les
+modes. Un agent n'écrit pas non plus dans le dossier de l'interface ni dans `<data root>/desktop/` :
+des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian »).
+
+### Limites connues
+
+- **Un script dans la page atteindrait l'application.** La page est le cadre principal de la fenêtre,
+  et le moteur de Wails répond à tout script qui y tourne. La barrière est celle de la page : sa
+  politique de contenu, sa page fermée (aucun HTML d'une réponse n'y devient du HTML) et le Markdown lu
+  en arbre. Un script qui la passerait pourrait :
+  - écrire au journal de l'application, à tout niveau une fois qu'il a changé le niveau retenu ; un
+    message de niveau « fatal » la ferme sur-le-champ, comme si elle était tuée : aucune question de
+    « Fermer la fenêtre », l'état de la fenêtre n'est pas écrit, et le serveur s'arrête avec elle ;
+  - émettre et écouter les événements de Wails, dont celui d'une notification cliquée ;
+  - appeler les six fonctions de l'application (un code de clé, la fenêtre de dossiers, une
+    notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur), dont
+    chaque argument est revérifié par l'application ;
+  - lire et écrire le presse-papiers, lire la place, la taille et l'état de la fenêtre, les écrans et
+    l'environnement de Wails ;
+  - envoyer par Wails des notifications de n'importe quel texte, et lui faire écrire dans ton dossier
+    de configuration (`$XDG_CONFIG_HOME`, sinon `~/.config`) : le dossier `sepia-desktop` (créé en
+    0755) et `notification-categories.json` (0644), dans ce dossier, ou directement dans le dossier de
+    configuration tant que les notifications de Wails ne sont pas préparées ;
+  - déplacer, redimensionner, cacher, montrer, agrandir, mettre en plein écran ou recharger la fenêtre,
+    changer son titre ;
+  - faire ouvrir par le système une adresse de n'importe quel schéma que Wails laisse passer à
+    xdg-open (pas `javascript:`, `data:`, `file:` ni `ftp:`) ;
+  - annoncer un dépôt de fichiers avec n'importe quels chemins (l'application n'écoute pas cet
+    événement) ;
+  - quitter l'application (avec la question de « Fermer la fenêtre »).
+
+  Un tel script pourrait déjà, sans tout cela, arrêter chaque session par l'interface elle-même : la
+  question de fermeture protège ton geste, pas la page d'un script hostile.
+- **Les règles suivent l'environnement de la session.** Les dossiers que les règles intégrées
+  protègent sont lus dans l'environnement de la session (`XDG_RUNTIME_DIR`, `XDG_DATA_HOME`, `HOME`) :
+  une application lancée avec un autre environnement garde ses fichiers ailleurs, à des endroits que
+  ces règles ne nomment pas. Les dossiers de configuration que Wails écrit (ci-dessus) ne sont nommés
+  par aucune règle.
+- **Un serveur bloqué.** Un serveur dont la boucle ne répond plus ignore SIGTERM. Fermer la fenêtre le
+  tue quand même au bout de 10 s ; mais une application tuée (`kill -9`) ne lui envoie que SIGTERM, il
+  survit avec ses fils, et `sepia self quit` ne l'arrête pas non plus : c'est le message des 12 s au
+  démarrage suivant. Tue-le alors toi-même (son pid est la première ligne du verrou). Rien ne le
+  surveille.
+- **La reprise n'est pas atomique.** `sepia self quit` termine toutes les interfaces de ton
+  utilisateur, d'autres dossiers d'agent compris. Deux « Oui » répondus au même instant dans deux
+  applications lancent chacun `self quit` : celle qui prend le verrou le garde, et l'autre lui passe
+  ses dossiers et se ferme ; mais un `self quit` parti après le démarrage du premier serveur l'arrête
+  aussi.
+- **Statut 143.** `self quit`, la fin de session et tout autre SIGTERM reçu par le serveur se
+  ressemblent : la fenêtre se ferme sans question, et seul le journal dit qui l'a demandé.
+- **La prise de réouverture répond à tout programme de ton utilisateur** : il peut proposer un dossier
+  (que seul ton clic ajoute) ou faire quitter l'application, ce qu'il pourrait aussi par un signal.
+- **Une question ouverte ne se retire pas.** Si l'application quitte pendant qu'une de ses questions
+  est ouverte (`self quit`, la fin de session), elle se ferme sans attendre ta réponse, la question
+  avec elle.
+- **« Ouvrir dans le navigateur »** passe l'adresse entière à xdg-open, comme le lanceur : elle
+  figure dans sa ligne de commande (voir « Le paquet Debian », limites).
+- **L'environnement de l'application.** Elle lit `LD_*`, `GTK_*` et `WEBKIT_*` de qui la lance. Elle
+  coupe le rendu DMA-BUF de WebKit (`WEBKIT_DISABLE_DMABUF_RENDERER=1`), contre les fenêtres noires de
+  certaines cartes graphiques, et prend le thème sombre de GTK (`GTK_THEME=Adwaita:dark`) quand le
+  système préfère le sombre, chacun sauf si tu l'as réglé ; ces deux variables ne vont pas au serveur.
+  Le rendu n'a été vu que sur un écran virtuel, sans carte graphique.
+- **Le raccourci et la fenêtre.** Le bureau relie la fenêtre au raccourci par sa classe,
+  `sepia-desktop` ; vu sur un écran virtuel, pas sur un vrai GNOME.
 
 ## Maintenance
 
