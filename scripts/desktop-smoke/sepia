@@ -2,9 +2,14 @@
 # The carrier of a run of the smoke, as the desktop finds it beside itself: the real carrier, but
 # that `self gui --desktop` may wait until the smoke releases it (SMOKE_HOLD: no address, no pid in
 # the lock meanwhile; SMOKE_HOLD=forever, never) and may have its output go through the smoke's
-# test proxy (SMOKE_PLANT, desktop/smoke/smokeproxy). Each step ends in an exec: the server keeps
+# test proxy (SMOKE_PLANT, desktop/smoke/smokeproxy), or may end with 1 before any address once it
+# has written six lines of 510 characters (SMOKE_WIDE). Each step ends in an exec: the server keeps
 # this process, its group and the signal it is sent at the desktop's death.
 if [ "$*" = "self gui --desktop" ]; then
+	if [ -n "${SMOKE_WIDE:-}" ]; then
+		for i in 1 2 3 4 5 6; do printf 'ligne %d du journal : %s\n' "$i" "$(head -c 488 /dev/zero | tr '\0' x)"; done
+		exit 1
+	fi
 	if [ -n "${SMOKE_HOLD:-}" ]; then
 		echo "$$" > "$SMOKE_RUN/held.pid"
 		while [ ! -e "$SMOKE_RUN/release" ] || [ "$SMOKE_HOLD" = forever ]; do sleep 0.1; done

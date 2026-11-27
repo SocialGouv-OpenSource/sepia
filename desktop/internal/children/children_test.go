@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"sepia/carrier/instance"
+	"sepia/desktop/internal/bridge"
 	"sepia/desktop/internal/fakecarrier"
 )
 
@@ -300,6 +301,62 @@ func TestTheGroupOfTheServerIsKilledWhenItEnds(t *testing.T) {
 	waitFor(t, 2*time.Second, func() bool { return !alive(grandchild) }, fmt.Sprintf("the process %d the server left in its group ends with it", grandchild))
 }
 
+// present says whether a pid still names a process, a zombie included: one not reaped yet.
+func present(pid int) bool {
+	_, err := os.Stat(fmt.Sprintf("/proc/%d", pid))
+	return err == nil
+}
+
+func TestNoSignalReachesTheServersPidOnceItIsReaped(t *testing.T) {
+	b := newBench(t)
+	holderFile := filepath.Join(b.dir, "holder")
+	b.env = append(b.env, "FAKE_GRANDCHILD="+holderFile)
+	var mu sync.Mutex
+	var sent []string
+	var server int
+	signalled = func(pid int, signal syscall.Signal) {
+		mu.Lock()
+		defer mu.Unlock()
+		if pid == server || pid == -server {
+			sent = append(sent, fmt.Sprintf("%d %v reaped=%v", pid, signal, !present(server)))
+		}
+	}
+	t.Cleanup(func() { signalled = func(int, syscall.Signal) {} })
+	child, err := Start(spawner, b.options())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	server = child.Pid
+	mu.Unlock()
+	// The server ends while a process of a session of its own holds its outputs: its end is told
+	// once they are drained, a second later, and it is reaped before that.
+	b.tell(t, "detach")
+	waitFor(t, 5*time.Second, func() bool { return !present(child.Pid) }, "the server is reaped")
+	t.Cleanup(func() {
+		read, _ := os.ReadFile(holderFile)
+		if holder, _ := strconv.Atoi(string(read)); holder > 0 {
+			syscall.Kill(holder, syscall.SIGKILL)
+		}
+	})
+	select {
+	case <-child.Exited():
+		t.Fatal("the end is told before the outputs are drained: the test sees nothing")
+	default:
+	}
+	child.Stop()
+	mu.Lock()
+	defer mu.Unlock()
+	for _, signal := range sent {
+		if strings.HasSuffix(signal, "reaped=true") {
+			t.Errorf("a signal is sent once the server is reaped: %s (all: %q)", signal, sent)
+		}
+	}
+	if len(sent) != 1 || !strings.HasPrefix(sent[0], fmt.Sprintf("-%d killed", child.Pid)) {
+		t.Errorf("the group is not killed once, before the server is reaped: %q", sent)
+	}
+}
+
 func TestStopKillsAServerThatDoesNotEndWhenTold(t *testing.T) {
 	b := newBench(t, "FAKE_GUI=stubborn", "FAKE_NOTE="+filepath.Join(t.TempDir(), "pid"))
 	options := b.options()
@@ -384,6 +441,9 @@ func TestTheTailIsBoundedAndReadThroughTheDescriptor(t *testing.T) {
 		if count := len([]rune(line)); count > TailWidth+len(`\x1b`) || strings.Contains(line, "\x1b") {
 			t.Errorf("a line of %d characters, or not spelled out: %.80q", count, line)
 		}
+	}
+	if rows := strings.Count(bridge.DialogText(tail), "\n") + 1; rows > 15 {
+		t.Errorf("the tail takes %d rows of a dialog", rows)
 	}
 	empty, _ := os.CreateTemp(dir, "empty")
 	if Tail(empty) != "" {

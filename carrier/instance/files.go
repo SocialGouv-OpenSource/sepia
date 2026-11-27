@@ -61,6 +61,21 @@ func PrivateFolder(path string) error {
 	return privateKind(path, info, true)
 }
 
+// DataRootFolder refuses a data root that is not a private folder, as PrivateFolder does, but
+// follows a link at its place and judges what it leads to: the data root is where the user keeps
+// their data, which may be moved to another disk and linked back, and the carrier follows such a
+// link for its stores (carrier/hold.go). What is not there is nothing yet.
+func DataRootFolder(path string) error {
+	info, err := os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return privateKind(path, info, true)
+}
+
 func privateKind(path string, info fs.FileInfo, folder bool) error {
 	what := "un fichier ordinaire"
 	chmod := "chmod 600"

@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"sepia/carrier/instance"
 	"sepia/desktop/internal/bridge"
@@ -39,6 +40,9 @@ var address = regexp.MustCompile(`^(http://127\.0\.0\.1:[0-9]{1,5})/#([A-Za-z0-9
 
 // forkedFrom is told the thread each child is forked from: a test holds it.
 var forkedFrom = func(thread int) {}
+
+// signalled is told each signal sent to a server or its group, before it is sent: a test holds it.
+var signalled = func(pid int, signal syscall.Signal) {}
 
 // Spawner forks every child from one goroutine locked to its thread for the life of the process.
 type Spawner struct {
@@ -112,6 +116,10 @@ type Child struct {
 	exited    chan struct{}
 	state     *os.ProcessState
 	once      sync.Once
+	// gone is set, under mu, once the server has ended and before it is reaped: until then its pid
+	// and its group's number are its own, a zombie's at worst, and no other process's.
+	mu   sync.Mutex
+	gone bool
 }
 
 // Origin is the server's origin, `http://127.0.0.1:<port>`.
@@ -212,11 +220,23 @@ func Start(spawner *Spawner, options Options) (*Child, error) {
 		close(drained)
 	}()
 	go func() {
-		_ = command.Wait()
-		child.state = command.ProcessState
-		// Whatever its status, what the server left in its group ends with it: the group's number
-		// is not another's while a process of the group holds it, and an empty group answers ESRCH.
+		// Whatever its status, what the server left in its group ends with it, killed while the
+		// server is not reaped: its group's number is then no other process's. Every signal after
+		// that is refused (send), so that none reaches a process that was given the pid since.
+		unreaped := endedUnreaped(child.Pid)
+		if !unreaped {
+			// The wait that leaves the server unreaped failed: it is reaped first, as a wait does.
+			_ = command.Wait()
+		}
+		child.mu.Lock()
+		signalled(-child.Pid, syscall.SIGKILL)
 		_ = syscall.Kill(-child.Pid, syscall.SIGKILL)
+		child.gone = true
+		child.mu.Unlock()
+		if unreaped {
+			_ = command.Wait()
+		}
+		child.state = command.ProcessState
 		// What it printed last is read before its address is forgotten: an address read after
 		// would be a dead server's. A process that left the group may hold the outputs open.
 		select {
@@ -284,28 +304,57 @@ func trade(origin, code string, waits time.Duration) (string, error) {
 	return got.Key, nil
 }
 
+// endedUnreaped waits until the server has ended, and leaves it unreaped (waitid with WNOWAIT).
+// It answers false when that wait failed.
+func endedUnreaped(pid int) bool {
+	var info [128]byte // a siginfo_t
+	for {
+		_, _, errno := syscall.Syscall6(syscall.SYS_WAITID, 1 /* P_PID */, uintptr(pid), uintptr(unsafe.Pointer(&info[0])), syscall.WEXITED|syscall.WNOWAIT, 0, 0)
+		if errno != syscall.EINTR {
+			return errno == 0
+		}
+	}
+}
+
 // Stop ends the server: SIGTERM to it (it ends its threads, then itself), then SIGKILL to its
-// process group once StopWaits has passed. It returns once the server has ended and its group
-// been killed.
+// process group once StopWaits has passed. A server that has already ended is sent nothing. It
+// returns once the server has ended and its group been killed.
 func (child *Child) Stop() {
 	child.once.Do(func() {
-		_ = syscall.Kill(child.Pid, syscall.SIGTERM)
+		if !child.send(child.Pid, syscall.SIGTERM) {
+			return
+		}
 		select {
 		case <-child.exited:
 			return
 		case <-time.After(child.stopWaits):
 		}
-		_ = syscall.Kill(-child.Pid, syscall.SIGKILL)
-		_ = syscall.Kill(child.Pid, syscall.SIGKILL)
+		child.send(-child.Pid, syscall.SIGKILL)
+		child.send(child.Pid, syscall.SIGKILL)
 	})
 	<-child.exited
 }
 
-// The bounds of the journal's tail a question shows.
+// send signals the server (pid) or its group (-pid) while the server has not ended: it answers
+// false, and sends nothing, once it has.
+func (child *Child) send(pid int, signal syscall.Signal) bool {
+	child.mu.Lock()
+	defer child.mu.Unlock()
+	if child.gone {
+		return false
+	}
+	signalled(pid, signal)
+	_ = syscall.Kill(pid, signal)
+	return true
+}
+
+// The bounds of the journal's tail a question shows: its lines, each of three lines of a dialog
+// at most once folded (bridge.DialogText), so that the question with its tail fits a screen of 768
+// pixels.
 const (
 	TailBytes = 64 * 1024
 	TailLines = 5
-	TailWidth = 512
+	TailWidth = 3 * bridge.MostRun
 )
 
 // Tail is the end of the journal, as a question shows it: read through the descriptor the

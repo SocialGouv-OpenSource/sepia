@@ -239,7 +239,7 @@ var pickers = []struct {
 // root keeps. A link at the place of the file is not followed, and anything else it holds is
 // ignored: the file is a comfort, not a path to what a project of a session may have planted.
 func readLastProject(data string) string {
-	if err := instance.PrivateFolder(data); err != nil {
+	if err := instance.DataRootFolder(data); err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas lu : %v\n", err)
 		return ""
 	}
@@ -268,7 +268,7 @@ var beforeTheLastProjectIsWritten = func(file string) {}
 // refused, said, and left as it is — its mode included —, and the write itself does not follow
 // a link put there since the look.
 func keepLastProject(data, real string) {
-	if err := instance.PrivateFolder(data); err != nil {
+	if err := instance.DataRootFolder(data); err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
 		return
 	}
@@ -276,7 +276,7 @@ func keepLastProject(data, real string) {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
 		return
 	}
-	if err := instance.PrivateFolder(data); err != nil {
+	if err := instance.DataRootFolder(data); err != nil {
 		fmt.Fprintf(os.Stderr, "sepia: le dernier dossier utilisé n'est pas retenu : %v\n", err)
 		return
 	}

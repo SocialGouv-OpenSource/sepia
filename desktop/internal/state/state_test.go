@@ -194,3 +194,35 @@ func TestAStateOutOfShapeIsNotWritten(t *testing.T) {
 		t.Error("a state is written under a data root others may enter")
 	}
 }
+
+// TestTheStateIsKeptBehindADataRootThatIsALink: a data root moved to another disk and linked back,
+// as the carrier follows it for its stores: the file is written and read behind the link; what the
+// link leads to is judged as a data root is.
+func TestTheStateIsKeptBehindADataRootThatIsALink(t *testing.T) {
+	root := t.TempDir()
+	moved := filepath.Join(root, "disque", "sepia")
+	if err := os.MkdirAll(moved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "sepia")
+	if err := os.Symlink(moved, data); err != nil {
+		t.Fatal(err)
+	}
+	kept := State{Theme: "dark", Window: &Window{X: 10, Y: 20, Width: 800, Height: 600}}
+	if err := Write(data, kept); err != nil {
+		t.Fatalf("the state is not written behind the link: %v", err)
+	}
+	if _, err := os.Stat(Path(moved)); err != nil {
+		t.Fatalf("no file behind the link: %v", err)
+	}
+	var said bytes.Buffer
+	if got := Read(data, &said); !reflect.DeepEqual(got, kept) || said.Len() > 0 {
+		t.Fatalf("read back %+v, said %q", got, said.String())
+	}
+	if err := os.Chmod(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(data, kept); err == nil || !strings.Contains(err.Error(), "accessible au-delà de son propriétaire") {
+		t.Fatalf("a data root that leads to a folder open to others is taken: %v", err)
+	}
+}

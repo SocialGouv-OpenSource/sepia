@@ -28,35 +28,30 @@ import (
 // TakeOverQuestion is D1's question.
 const TakeOverQuestion = "sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le fermer et ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent."
 
-// takeLockOver is D1: another interface held the lock when the desktop started. « Non » brings
-// that interface's page forward where a launcher answers, and quits. « Oui » looks again first —
-// a lock freed meanwhile is taken, a desktop that now answers `window` is handed the folders —,
-// then runs the carrier's own `self quit` and waits for the lock. A lock another start took
-// meanwhile is read again; a lock still held past TakeOverWaits is said, and the desktop exits
-// with 1. It answers whether the desktop now holds the lock.
+// takeLockOver is D1: another interface held the lock when the desktop started. It looks again
+// before it asks and once « Oui » is answered: a lock freed meanwhile is taken, a desktop that now
+// answers `window` — one that took the lock and had not bound its socket yet at the first look —
+// is handed the folders, and nothing is asked or ended. « Non » brings that interface's page
+// forward where a launcher answers, and quits. « Oui » runs the carrier's own `self quit` and
+// waits for the lock. A lock another start took meanwhile is read again; a lock still held past
+// TakeOverWaits is said, and the desktop exits with 1. It answers whether the desktop now holds
+// the lock.
 func (s *Supervisor) takeLockOver() bool {
 	for {
+		if settled, holds := s.lookAgain(); settled {
+			return holds
+		}
 		yes, asked := s.ask(s.staying, TakeOverQuestion)
 		if !asked {
 			return false
 		}
 		if !yes {
-			s.dial("open")
+			s.bringForward()
 			s.quit(0, nil)
 			return false
 		}
-		lock, held, err := instance.TakeLock(s.dir, true)
-		if err != nil {
-			s.tell(s.staying, "Le verrou de l’interface ne peut pas être pris : "+err.Error())
-			s.quit(1, nil)
-			return false
-		}
-		if !held {
-			return s.holdOrQuit(lock)
-		}
-		if s.dial("window") == "ok" {
-			s.quit(0, nil)
-			return false
+		if settled, holds := s.lookAgain(); settled {
+			return holds
 		}
 		before := lockPid(s.dir)
 		said := s.selfQuit()
@@ -74,16 +69,32 @@ func (s *Supervisor) takeLockOver() bool {
 		}
 		said()
 		if again {
-			if s.dial("window") == "ok" {
-				s.quit(0, nil)
-				return false
-			}
 			continue
 		}
 		s.tell(s.staying, fmt.Sprintf("L’interface déjà ouverte ne s’est pas arrêtée en %d s : sepia ne peut pas s’ouvrir ici.", int(s.options.TakeOverWaits/time.Second)))
 		s.quit(1, nil)
 		return false
 	}
+}
+
+// lookAgain looks at the lock again: a lock freed is taken and held; a desktop that holds it is
+// handed the folders, and this desktop quits. settled says that the look decided, holds whether
+// this desktop now holds the lock.
+func (s *Supervisor) lookAgain() (settled, holds bool) {
+	lock, held, err := instance.TakeLock(s.dir, true)
+	if err != nil {
+		s.tell(s.staying, "Le verrou de l’interface ne peut pas être pris : "+err.Error())
+		s.quit(1, nil)
+		return true, false
+	}
+	if !held {
+		return true, s.holdOrQuit(lock)
+	}
+	if s.handOff() {
+		s.quit(0, nil)
+		return true, false
+	}
+	return false, false
 }
 
 // holdOrQuit holds a lock taken over, or says why it cannot and quits.

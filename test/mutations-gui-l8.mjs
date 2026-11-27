@@ -373,7 +373,7 @@ export const mutations = [
 	{
 		"name": "the last project is read from a loose folder",
 		"file": "carrier/launch.go",
-		"find": "\tif err := instance.PrivateFolder(data); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
+		"find": "\tif err := instance.DataRootFolder(data); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
 		"replace": "\tif err := error(nil); err != nil {\n\t\tfmt.Fprintf(os.Stderr, \"sepia: le dernier dossier utilisé n'est pas lu : %v\\n\", err)",
 		"expect": "TestALastProjectInALooseFolderIsNotRead",
 		"runner": "go"

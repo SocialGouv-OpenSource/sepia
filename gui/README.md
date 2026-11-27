@@ -910,6 +910,11 @@ answers a fixed text, never the folder nor the address. A request is one of:
 | `window\n`, `window\t<abs>\n` | « pas de fenêtre » (`instance.NoWindow`), before the folder is looked at | the folder to the server's input, the window raised, `ok` |
 | `quit\n` | « demande inconnue »: its lock is never held without a live server | in any state: stops its server if it has one, lets go of the lock, answers `ok`, then ends with 0 |
 
+A second desktop asks a bare `window` first: its answer alone says who holds the lock (`ok`, a
+desktop; anything else, D1), since what is answered of a folder (« dossier refusé », a folder not
+handed on) says nothing of who answers; the folders of its command line that are folders follow, one
+request each.
+
 A supervisor is an `instance.Supervisor` (`Lines`, and a handler per word: `Open`, `Window`,
 `Quit`); a word without its handler is refused before its folder is looked at. A folder is checked by
 `AskedFolder` (absolute, made real, UTF-8, no control character, 4096 bytes at most) and handed to the

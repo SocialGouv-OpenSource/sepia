@@ -136,7 +136,7 @@ func (s *Supervisor) Begin() (bool, error) {
 	if !held {
 		return true, s.hold(lock)
 	}
-	if s.dial("window") == "ok" {
+	if s.handOff() {
 		return false, nil
 	}
 	s.takeOver = true
@@ -166,16 +166,27 @@ func (s *Supervisor) hold(lock *os.File) error {
 	if s.listener != nil {
 		go instance.ServeReopens(s.listener, &instance.Supervisor{Lines: s.lines, Open: instance.OpenLatest(s.latest, s.openerFailed), Window: s.raise, Quit: s.quitAsked})
 	}
+	for _, real := range s.proposals() {
+		if err := s.lines.Send(real); err != nil {
+			fmt.Fprintf(s.options.Log, "sepia-desktop: un dossier de la ligne de commande n'a pas été transmis : %v\n", err)
+		}
+	}
+	return nil
+}
+
+// proposals are the folders of the command line a server may be handed, made real as the socket
+// of reopening checks them (instance.AskedFolder). One that is not is said on the error output
+// and left out.
+func (s *Supervisor) proposals() []string {
+	var kept []string
 	for _, folder := range s.options.Folders {
 		if real, ok := instance.AskedFolder(folder); ok {
-			if err := s.lines.Send(real); err != nil {
-				fmt.Fprintf(s.options.Log, "sepia-desktop: un dossier de la ligne de commande n'a pas été transmis : %v\n", err)
-			}
+			kept = append(kept, real)
 		} else {
 			fmt.Fprintf(s.options.Log, "sepia-desktop: %s n'est pas un dossier : il n'est pas proposé\n", bridge.Printable(folder))
 		}
 	}
-	return nil
+	return kept
 }
 
 // Run supervises, once the window is there: it asks D1 first where another interface held the
@@ -372,22 +383,47 @@ func (s *Supervisor) quit(code int, answered func()) {
 	s.options.Exit(code)
 }
 
-// dial asks the supervisor of the folder: one request for each folder of the command line, or one
-// bare. It answers the first answer that is not « ok », else « ok »; "" when nothing answers.
-func (s *Supervisor) dial(kind string) string {
-	requests := []string{kind + "\n"}
-	if len(s.options.Folders) > 0 {
-		requests = nil
-		for _, folder := range s.options.Folders {
-			requests = append(requests, kind+"\t"+folder+"\n")
-		}
+// handOff asks whoever holds the lock for its window by the bare request, whose answer says who
+// holds it whatever a folder is: « ok » is a desktop, which raised its window. The folders of the
+// command line are then handed to it, and what it answers of one other than « ok » is said: a
+// folder it refused or did not hand on leaves it the desktop that holds the lock. Anything else —
+// the browser launcher's NoWindow, no socket, a refused connection — answers false.
+func (s *Supervisor) handOff() bool {
+	if Ask(s.dir, "window\n") != "ok" {
+		return false
 	}
-	for _, request := range requests {
-		if answer := Ask(s.dir, request); answer != "ok" {
-			return answer
-		}
+	for _, real := range s.proposals() {
+		s.told(real, Ask(s.dir, "window\t"+real+"\n"))
 	}
-	return "ok"
+	return true
+}
+
+// bringForward asks a browser's launcher for its page: one `open` for each folder that may be
+// proposed, or one bare where there is none.
+func (s *Supervisor) bringForward() {
+	folders := s.proposals()
+	if len(folders) == 0 {
+		s.told("", Ask(s.dir, "open\n"))
+	}
+	for _, real := range folders {
+		s.told(real, Ask(s.dir, "open\t"+real+"\n"))
+	}
+}
+
+// told says on the error output what the interface that holds the lock answered other than « ok »
+// to a request, with the folder it named.
+func (s *Supervisor) told(folder, answer string) {
+	if answer == "ok" {
+		return
+	}
+	if answer == "" {
+		answer = "rien n'a répondu"
+	}
+	if folder == "" {
+		fmt.Fprintf(s.options.Log, "sepia-desktop: sepia déjà ouvert a répondu : %s\n", bridge.Printable(answer))
+		return
+	}
+	fmt.Fprintf(s.options.Log, "sepia-desktop: %s n'a pas été transmis à sepia déjà ouvert : %s\n", bridge.Printable(folder), bridge.Printable(answer))
 }
 
 // Ask sends one request to the socket of reopening of an instance folder and answers its answer,

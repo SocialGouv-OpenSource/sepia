@@ -9,7 +9,9 @@
 // be started in, FAKE_NOTE a file it writes its pid to, FAKE_ENV a file it writes its environment
 // and the identity of its descriptor 3 to, FAKE_LINES a file it appends each line of its input
 // to, FAKE_ATWORK the number its attention snapshot says. A line `exit\t<n>` of its input ends it
-// with n; `orphan` leaves a process in its group (its pid in FAKE_GRANDCHILD) and ends it with 1.
+// with n; `orphan` leaves a process in its group (its pid in FAKE_GRANDCHILD) and ends it with 1;
+// `detach` leaves a process of a session of its own that holds its outputs open (its pid in
+// FAKE_GRANDCHILD) and ends it with 1.
 // SIGTERM ends it with 143, as gui/shutdown.ts does.
 //
 // FAKE_QUIT_LOG is a file `self quit` appends a line to; FAKE_QUIT_MARK a file it makes, which a
@@ -171,6 +173,13 @@ func input() {
 		case strings.HasPrefix(line, "exit\t"):
 			status, _ := strconv.Atoi(strings.TrimPrefix(line, "exit\t"))
 			os.Exit(status)
+		case line == "detach":
+			holder := exec.Command("/bin/sleep", "300")
+			holder.Stdout, holder.Stderr = os.Stdout, os.Stderr
+			holder.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+			holder.Start()
+			os.WriteFile(os.Getenv("FAKE_GRANDCHILD"), []byte(strconv.Itoa(holder.Process.Pid)), 0o600)
+			os.Exit(1)
 		case line == "orphan":
 			grandchild := exec.Command("/bin/sleep", "300")
 			grandchild.Start()

@@ -260,10 +260,124 @@ func TestASecondDesktopHandsItsFolderToTheFirstAndOpensNoWindow(t *testing.T) {
 		t.Fatalf("the second desktop opens a window: %v", err)
 	}
 	waitFor(t, 5*time.Second, func() bool { read, _ := os.ReadFile(w.lines); return string(read) == "dossier\t"+project+"\n" }, "the first server is handed the folder")
-	if w.window.raised.Load() != 1 {
-		t.Errorf("the first window is raised %d times", w.window.raised.Load())
+	if w.window.raised.Load() == 0 {
+		t.Error("the first window is not raised")
 	}
 	_ = first
+}
+
+func TestASecondDesktopNamingWhatIsNoFolderAsksNothingOfTheFirst(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "quits")
+	w := newWorld(t, "FAKE_QUIT_LOG="+log)
+	w.running()
+	server := notePid(w)
+	project := filepath.Join(w.root, "projet")
+	os.Mkdir(project, 0o700)
+	self, _ := os.Executable()
+	missing := filepath.Join(w.root, "pas-là")
+	second := w.supervisor(missing, self, project)
+	window, err := second.Begin()
+	if window || err != nil {
+		t.Fatalf("the second desktop opens a window of its own: %v %v", window, err)
+	}
+	waitFor(t, 5*time.Second, func() bool { read, _ := os.ReadFile(w.lines); return string(read) == "dossier\t"+project+"\n" }, "the first server is handed the folder alone")
+	for _, refused := range []string{missing, self} {
+		if !strings.Contains(w.log.String(), refused+" n'est pas un dossier : il n'est pas proposé") {
+			t.Errorf("%s is not said refused: %q", refused, w.log.String())
+		}
+	}
+	w.noQuestion(300 * time.Millisecond)
+	if quits := quitsRun(log); quits != 0 || !alive(server) {
+		t.Errorf("self quit ran %d times, the first server lives: %v", quits, alive(server))
+	}
+}
+
+func TestADesktopThatDidNotHandAFolderOnIsStillTheDesktopThatHoldsTheLock(t *testing.T) {
+	dir := t.TempDir()
+	listener := instance.ListenForReopens(dir)
+	defer listener.Close()
+	_, full, _ := os.Pipe()
+	defer full.Close()
+	_ = full.SetWriteDeadline(time.Now().Add(time.Second))
+	for {
+		if _, err := full.Write(make([]byte, 65536)); err != nil {
+			break
+		}
+	}
+	raised := make(chan struct{}, 4)
+	go instance.ServeReopens(listener, &instance.Supervisor{Lines: &instance.LauncherLines{Pipe: full}, Window: func(answer func(string)) { raised <- struct{}{}; answer("ok") }})
+	lock, held, err := instance.TakeLock(dir, true)
+	if err != nil || held {
+		t.Fatalf("the lock is not taken: %v %v", held, err)
+	}
+	defer lock.Close()
+	log := &syncBuffer{}
+	s := &Supervisor{dir: dir, options: Options{Folders: []string{t.TempDir()}, Log: log}}
+	if window, err := s.Begin(); window || err != nil {
+		t.Fatalf("a desktop whose server's input is full is not handed off to: %v %v", window, err)
+	}
+	if !strings.Contains(log.String(), "l'interface n'a pas reçu le dossier") {
+		t.Errorf("what it answered of the folder is not said: %q", log.String())
+	}
+	if len(raised) == 0 {
+		t.Error("its window is not raised")
+	}
+}
+
+func TestATakeOverAnsweredNoBringsTheBrowserForwardWhatEverTheCommandLineNames(t *testing.T) {
+	w := newWorld(t)
+	missing := filepath.Join(w.root, "pas-là")
+	s := w.supervisor(missing)
+	b := holdAsABrowser(t, s.Dir(), "4242")
+	defer b.end(s.Dir())
+	if window, err := s.Begin(); !window || err != nil {
+		t.Fatalf("a desktop beside a browser opens no window: %v", err)
+	}
+	go s.Run()
+	w.question(5 * time.Second)
+	w.dialog.answers <- false
+	select {
+	case <-b.opened:
+	case <-time.After(5 * time.Second):
+		t.Error("the browser's page is not brought forward")
+	}
+	if code := w.exited(5 * time.Second); code != 0 {
+		t.Errorf("the desktop exits with %d", code)
+	}
+	if !strings.Contains(w.log.String(), missing+" n'est pas un dossier") {
+		t.Errorf("the path is not said refused: %q", w.log.String())
+	}
+}
+
+func TestADesktopThatAnswersOnceTheWindowIsThereIsHandedOffToWithoutAQuestion(t *testing.T) {
+	w := newWorld(t)
+	project := filepath.Join(w.root, "projet")
+	os.Mkdir(project, 0o700)
+	s := w.supervisor(project)
+	// A desktop that took the lock and has not bound its socket yet: nothing answers the first look.
+	lock, held, err := instance.TakeLock(s.Dir(), true)
+	if err != nil || held {
+		t.Fatalf("the lock is not taken: %v %v", held, err)
+	}
+	defer lock.Close()
+	if window, err := s.Begin(); !window || err != nil {
+		t.Fatalf("Begin: %v %v", window, err)
+	}
+	read, write, _ := os.Pipe()
+	defer read.Close()
+	listener := instance.ListenForReopens(s.Dir())
+	defer listener.Close()
+	go instance.ServeReopens(listener, &instance.Supervisor{Lines: &instance.LauncherLines{Pipe: write}, Window: func(answer func(string)) { answer("ok") }})
+	go s.Run()
+	if code := w.exited(5 * time.Second); code != 0 {
+		t.Errorf("the desktop exits with %d", code)
+	}
+	w.noQuestion(100 * time.Millisecond)
+	line := make([]byte, 4096)
+	n, _ := read.Read(line)
+	if string(line[:n]) != "dossier\t"+project+"\n" {
+		t.Errorf("the desktop that answers is handed %q", line[:n])
+	}
 }
 
 func TestQuitOnTheSocketWhileStartingExitsAndFreesTheLock(t *testing.T) {
@@ -760,28 +874,40 @@ func TestATakeOverWhoseInterfaceDoesNotEndIsSaidAndExitsWith1(t *testing.T) {
 	}
 }
 
+// beside is a second desktop of the same world, with a window, dialogs and an exit of its own.
+func (w *world) beside() *world {
+	other := *w
+	other.exits, other.window, other.dialog, other.log = make(chan int, 4), &fakeWindow{}, newDialog(), &syncBuffer{}
+	return &other
+}
+
 func TestTwoDesktopsInD1HandOffToTheOneThatTookTheLock(t *testing.T) {
 	log, mark := filepath.Join(t.TempDir(), "quits"), filepath.Join(t.TempDir(), "mark")
 	w := newWorld(t, "FAKE_QUIT_LOG="+log, "FAKE_QUIT_MARK="+mark)
+	w2 := w.beside()
 	first := w.supervisor()
 	b := holdAsABrowser(t, first.Dir(), "4242")
 	endsOnQuit(t, mark, first.Dir(), b, nil)
-	second := w.supervisor()
+	second := w2.supervisor()
 	first.Begin()
 	second.Begin()
 	go first.Run()
+	go second.Run()
 	w.question(5 * time.Second)
+	w2.question(5 * time.Second)
 	w.dialog.answers <- true
 	waitFor(t, 10*time.Second, func() bool { return first.options.Proxy.State() == proxy.Ready }, "the first desktop's server is ready")
 	pid := notePid(w)
-	go second.Run()
-	w.question(5 * time.Second)
-	w.dialog.answers <- true
-	if code := w.exited(5 * time.Second); code != 0 {
+	// The second « Oui » comes once the first desktop holds the lock: it looks again and hands off.
+	w2.dialog.answers <- true
+	if code := w2.exited(5 * time.Second); code != 0 {
 		t.Errorf("the second desktop exits with %d", code)
 	}
 	if quits := quitsRun(log); quits != 1 || !alive(pid) {
 		t.Errorf("self quit ran %d times, the first desktop's server lives: %v", quits, alive(pid))
+	}
+	if w.window.raised.Load() == 0 {
+		t.Error("the first desktop's window is not raised")
 	}
 }
 

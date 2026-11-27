@@ -168,14 +168,39 @@ func PickedFolder(path string) (string, error) {
 	return path, nil
 }
 
-// DialogText is a text the native dialog of the window shows: spelled out, and every `%` written
-// twice, since the dialog reads its text as a format of printf.
+// MostRun bounds a run of characters without a space that a native dialog shows on one line: GTK's
+// message dialog wraps its text at spaces alone, and grows as wide as its longest run (a path, a
+// line of a journal), past the screen.
+const MostRun = 80
+
+// DialogText is a text the native dialog of the window shows: spelled out, every run of more than
+// MostRun characters without a space broken into lines of MostRun, then every `%` written twice,
+// since the dialog reads its text as a format of printf.
 func DialogText(text string) string {
 	lines := strings.Split(text, "\n")
 	for at, line := range lines {
-		lines[at] = Printable(line)
+		lines[at] = folded(Printable(line))
 	}
 	return strings.ReplaceAll(strings.Join(lines, "\n"), "%", "%%")
+}
+
+// folded breaks every run of more than MostRun characters without a space into lines of MostRun.
+func folded(line string) string {
+	var out strings.Builder
+	run := 0
+	for _, char := range line {
+		if char == ' ' {
+			run = 0
+		} else {
+			if run == MostRun {
+				out.WriteByte('\n')
+				run = 0
+			}
+			run++
+		}
+		out.WriteRune(char)
+	}
+	return out.String()
 }
 
 // MostFolders bounds the folders one command line hands the desktop.

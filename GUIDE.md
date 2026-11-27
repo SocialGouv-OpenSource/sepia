@@ -1860,7 +1860,8 @@ Le reste de cette partie dit ce que fait le lanceur du navigateur, `sepia self l
 l'action « Ouvrir dans le navigateur » ; ce que fait l'application de bureau quand elle tient
 l'interface est dans « L'application de bureau ». Le lanceur demande un dossier au bureau (zenity,
 puis kdialog), prérempli avec le dernier
-ouvert, qu'il garde dans `<data root>/last-project`. Une seule interface par dossier d'agent : sous
+ouvert, qu'il garde dans `<data root>/last-project` (la racine des données peut être un lien
+symbolique, suivi : ce vers quoi il mène doit être un dossier à toi seul). Une seule interface par dossier d'agent : sous
 `$XDG_RUNTIME_DIR/sepia/gui-<empreinte du dossier d'agent>/` (sans `XDG_RUNTIME_DIR`, sous
 `<data root>/run/`), un verrou (flock) dit qu'un serveur vit, et le journal (0600) garde ce que dit
 le serveur, le code de chaque adresse coupé (`http://127.0.0.1:<port>/#…`) : ce code est la clé
@@ -2635,11 +2636,16 @@ personnel ; ce dossier ne compte que pour lire un `PI_CODING_AGENT_DIR` relatif.
 
 **Une autre fenêtre de sepia-desktop.** Un deuxième `sepia-desktop`, ou un deuxième clic sur le
 raccourci, n'ouvre pas de deuxième fenêtre : il fait revenir la première au premier plan (montrée, et
-sortie de son icône), lui passe ses dossiers à proposer, et se termine (statut 0).
+sortie de son icône), lui passe ses dossiers à proposer, et se termine (statut 0). Un chemin qui n'est
+pas un dossier ne lui est pas passé, et le deuxième le dit sur sa sortie d'erreur (« sepia-desktop:
+<chemin> n'est pas un dossier : il n'est pas proposé ») ; si la première ne transmet pas un dossier à
+son serveur, il le dit aussi (« sepia-desktop: <chemin> n'a pas été transmis à sepia déjà ouvert :
+… »). Rien de cela ne lui fait poser la question qui suit, ni arrêter la première.
 
 **Une interface dans le navigateur ou dans un terminal** (lancée par `sepia self launch`, l'action
 « Ouvrir dans le navigateur » du raccourci, ou par `sepia self gui`) : la fenêtre s'ouvre sur
-« sepia démarre… » et demande « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le
+« sepia démarre… », regarde de nouveau (une application de bureau qui venait de démarrer en même temps
+répond alors : elle reçoit les dossiers, et celle-ci se ferme sans rien demander), puis demande « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le
 fermer et ouvrir sepia ici ? Ses sessions en cours seront arrêtées ; leurs transcriptions restent. »
 Les boutons sont ceux de GTK, dans la langue du système (« Oui » et « Non » en français).
 
@@ -2711,8 +2717,10 @@ demande s’il faut la relancer. » et demande :
 La raison entre parenthèses est « statut N », « arrêtée par un signal », « avant de donner son
 adresse, statut N », ou ce qui a fait échouer le démarrage (par exemple « l'interface n'a donné aucune
 adresse en 2m0s : elle est arrêtée »). Les lignes du journal sont ses cinq dernières, prises dans ses
-64 derniers Kio, chacune coupée à 512 caractères, le code de chaque adresse coupé et les caractères
-invisibles écrits en clair. « Oui » relance l'interface (« sepia démarre… », puis la page) ; « Non »
+64 derniers Kio, chacune coupée à 240 caractères, le code de chaque adresse coupé et les caractères
+invisibles écrits en clair. Comme dans toute question de l'application, une suite de plus de 80
+caractères sans espace (un chemin long) passe à la ligne tous les 80 caractères, pour que la question
+et ses boutons tiennent dans l'écran. « Oui » relance l'interface (« sepia démarre… », puis la page) ; « Non »
 ferme l'application. Un dossier proposé pendant ce temps attend, et le serveur suivant le lit.
 
 Un serveur qui s'arrête avec le statut 143 ou 130 (`sepia self quit`, la fin de la session de bureau,
@@ -2776,7 +2784,9 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
 ### Ce que l'application garde, et où
 
 - `<data root>/desktop/state.json` (0600, dans un dossier 0700) : le thème et la place de la fenêtre,
-  écrits à chaque choix du thème et quand l'application se ferme. Il n'est lu que s'il est un fichier
+  écrits à chaque choix du thème et quand l'application se ferme. La racine des données peut être un
+  lien symbolique (déplacée sur un autre disque, par exemple), suivi comme pour le store : ce vers
+  quoi il mène doit être un dossier à toi seul. Il n'est lu que s'il est un fichier
   ordinaire à toi seul, de 64 Kio au plus, de la version 1 ; un champ qui n'a pas la forme attendue
   est laissé de côté et dit une fois sur la sortie d'erreur (« sepia-desktop: le thème gardé n'a pas
   la forme attendue : il est laissé de côté »). Il est écrit d'un bloc (un brouillon écrit en entier

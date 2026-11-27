@@ -228,13 +228,20 @@ s5() {
 equal_count() { [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" = "$3" ]; }
 
 s6() {
-	# (6) A second sepia-desktop hands its start to the first, opens no window and ends with 0.
+	# (6) A second sepia-desktop hands its start to the first, opens no window and ends with 0; so
+	# does one that names a path that is no folder, which it says, and asks nothing of the first.
 	start_ready one real || { fail "the first desktop is ready"; return; }
 	local server; server=$(server_pid)
 	start_desktop two real
 	fact "the second desktop ends with 0" ends_with two 15000 0
+	start_desktop missing real "$R/pas-là"
+	fact "a second desktop that names a missing path ends with 0" ends_with missing 15000 0
+	fact "it says the path is not proposed" has "$R/desktop-missing.log" "n'est pas un dossier : il n'est pas proposé"
+	start_desktop file real "$SMOKE_SESSION/bin-real/sepia-desktop"
+	fact "a second desktop that names a file ends with 0" ends_with file 15000 0
 	sleep 2
 	fact "one window stands" equal "$(window_count)" 1
+	fact "the first window asks nothing" no_dialog "$(main_window)"
 	fact "the first desktop runs on" alive "$(pid_of one)"
 	fact "its server is the same" equal "$(server_pid)" "$server"
 }
@@ -573,12 +580,32 @@ s17() {
 	fact "a dialog closed by Échap gives nothing" equal "$(json "$r" .picked)" '""'
 }
 
+# no_dialog <main>: no dialog stands over the main window.
+no_dialog() { ! has_dialog "$1"; }
+# fits <x> <y> <width> <height> <screen width> <screen height>: a window lies inside the screen.
+fits() { [ "$1" -ge 0 ] && [ "$2" -ge 0 ] && [ $(( $1 + $3 )) -le "$5" ] && [ $(( $2 + $4 )) -le "$6" ]; }
+
 s18() {
-	# (18) `self quit` where the desktop holds the lock with no live server: after the server was
-	# killed (the restart question open) and while its start is held (no pid yet). The desktop ends
-	# with 0, and a later desktop takes the lock.
+	# (18) A server that ends before its address, the last lines of its journal wider than the
+	# screen: the restart question fits the screen, and « Non » ends the desktop with 0. Then
+	# `self quit` where the desktop holds the lock with no live server: after the server was killed
+	# (the restart question open) and while its start is held (no pid yet). The desktop ends with
+	# 0, and a later desktop takes the lock. A desktop whose data root is a link writes its state
+	# behind it.
+	local main dialog X Y WIDTH HEIGHT WINDOW SCREEN
+	SMOKE_WIDE=1 start_desktop wide wrap
+	fact "a desktop whose server ends at once opens its window" within 20000 has_windows 1
+	main=$(main_window)
+	fact "it asks to start the interface again" within 15000 has_dialog "$main"
+	dialog=$(dialog_of "$main")
+	eval "$(settled "$dialog")"
+	log "the restart question with wide lines: X=$X Y=$Y WIDTH=$WIDTH HEIGHT=$HEIGHT"
+	shot restart-question-wide
+	fact "the restart question with wide lines fits the screen of 1440x900" fits "$X" "$Y" "$WIDTH" "$HEIGHT" 1440 900
+	fact "it fits a screen of 1366x768" fits 0 0 "$WIDTH" "$HEIGHT" 1366 768
+	answer "$dialog" alt+n
+	fact "« Non » ends the desktop with 0" ends_with wide 15000 0
 	start_ready ended real || { fail "the desktop is ready"; return; }
-	local main
 	main=$(main_window)
 	kill -9 "$(server_pid)"
 	fact "the desktop asks to start the interface again" within 15000 has_dialog "$main"
@@ -594,6 +621,15 @@ s18() {
 	fact "a desktop sent SIGTERM lets everything go and ends with 143" ends_with later 20000 143
 	fact "it wrote its state on its way out" test -s "$STATE"
 	fact "its server ends with it" within 5000 none_of gui/server.ts
+	mkdir -p "$R/moved"
+	ln -s "$XDG_DATA_HOME/sepia" "$R/moved/sepia"
+	rm -f "$STATE"
+	XDG_DATA_HOME=$R/moved start_ready linked real || fail "a desktop whose data root is a link is ready"
+	kill -TERM "$(pid_of linked)"
+	fact "a desktop whose data root is a link ends with 143" ends_with linked 20000 143
+	fact "it writes its state behind the link" test -s "$STATE"
+	fact "it says nothing of its state" lacks "$R/desktop-linked.log" "n'est pas écrit"
+	fact "its server ends with it too" within 5000 none_of gui/server.ts
 	rm -f "$R/release"
 	SMOKE_HOLD=forever start_desktop starting wrap
 	fact "a desktop whose start is held opens its window" within 20000 has_windows 1

@@ -141,7 +141,7 @@ What shapes the options:
   takes the lock (`:131-144`), opens the journal, makes one input pipe for every server it will
   start, binds the reopen socket, and writes the folders of its command line on that pipe
   (`:149-179`). It then starts `<the sepia beside it> self gui --desktop` in its base folder
-  (`desktop/internal/children/children.go:150-160`): the lock as descriptor 3 and
+  (`desktop/internal/children/children.go:158-168`): the lock as descriptor 3 and
   `SEPIA_GUI_LOCK_FD=3` written last, so it is the value the server reads; in a process group of its
   own; with `Pdeathsig = SIGTERM`; forked from one goroutine locked to its thread for the life of the
   process, since the kernel sends that signal when the forking thread ends (`:53-66`). The server
@@ -152,14 +152,21 @@ What shapes the options:
   (`carrier/gui.go:158-161`, `:188-206`).
 - **The server's address and key stay in the desktop's memory.** The desktop reads the server's first
   one-time address from its output, trades the code at `/api/key` with the server's exact Host and
-  Origin, and keeps the key in memory (`children.go:232-252`, `:258-285`); both outputs go to the
+  Origin, and keeps the key in memory (`children.go:252-272`, `:258-285`); both outputs go to the
   journal through the carrier's reader, every code cut (`carrier/instance/output.go:28-50`,
   `:107-118`). The journal is opened `O_RDWR|O_APPEND|O_CREATE` as a private file
-  (`supervisor.go:150`) and emptied at each start (`children.go:168-172`): `Truncate(0)` keeps the
+  (`supervisor.go:150`) and emptied at each start (`children.go:176-180`): `Truncate(0)` keeps the
   file offset, and only `O_APPEND` makes the next server write from its start. Its tail, shown in the
-  restart question, is read through that descriptor alone, 64 KiB at most, 5 lines of 512 characters,
-  spelled out (`children.go:304-353`). When the server's leader is reaped, one SIGKILL goes to its
-  group whatever its status, and the latest address is cleared (`children.go:214-228`).
+  restart question, is read through that descriptor alone, 64 KiB at most, 5 lines of 240 characters,
+  spelled out (`children.go:351-402`). Every text of a native question breaks a run of more than 80
+  characters without a space into lines of 80 (`bridge.DialogText`, `MostRun`): GTK's message dialog
+  wraps at spaces alone and grows to its longest run, so that 5 lines of 512 characters made it
+  3588 px wide on a screen of 1440, and 5 folded ones 919 px tall on a screen of 900; the question
+  with its tail now fits a screen of 1366 × 768 (smoke (18)). Once the server has ended and before
+  it is reaped (`waitid` with `WNOWAIT`), one SIGKILL goes to its group whatever its status, and no
+  signal is sent to its pid or its group after that: `Stop` sends nothing to a server that ended,
+  whose pid the kernel may have given another process; the latest address is then cleared
+  (`children.go:222-248`, `:307-349`).
 - **One instance is the lock.** Wails' own `SingleInstanceLock` is left nil and the bindings answer
   the main frame's origin alone (`BindingsAllowedOrigins` empty, `desktop/main.go:179-182`; both are
   Wails' defaults, set explicitly, and no test sees them).
@@ -168,7 +175,7 @@ What shapes the options:
   exec from another thread made that thread the leader with a `pdeath_signal` of 0, and in the spike
   the server and its pi outlived a `kill -9` of the host by 30 s; from the main thread the child was
   gone in 2 ms (`sepia-desktop.md:372-375`). It changes nothing for a caller that set no such signal.
-  `TestAServerEndsWithItsDesktop` (`children_test.go:323`) holds it with the fake carrier.
+  `TestAServerEndsWithItsDesktop` (`children_test.go:380`) holds it with the fake carrier.
 - **The reopen grammar gains `window` and `quit`** (`sepia-l9b.md:420-430`): `open`, `window` and
   `quit` alone, or `open` and `window` followed by a tab and a folder, within 4110 bytes and a second,
   from a process of the same uid (`carrier/instance/reopen.go:104-142`, `:169-205`). The browser
@@ -176,7 +183,7 @@ What shapes the options:
   « demande inconnue » (`carrier/instance/instance.go:72-74`, `reopen.go:179-183`). The desktop
   answers `open` as the browser launcher does (`OpenLatest`, `reopen.go:208-228`), `window` by
   raising its window once the folder is on the server's input, and `quit` by letting everything go,
-  answering « ok », then exiting (`supervisor.go:167`, `:313-321`, `:366-373`). `self quit` sends
+  answering « ok », then exiting (`supervisor.go:167`, `:324-332`, `:377-384`). `self quit` sends
   `quit` on the socket only where the lock is held and names no live sepia server, which happens
   while the desktop is between two servers; it then prints « terminé : <dossier> (son superviseur a
   quitté) » (`carrier/launch.go:669-712`, `:773-798`).
@@ -263,7 +270,7 @@ What shapes the options:
   dialog at a time (`bridge/picker.go:17-25`). No binding lists a folder, reads a path or reaches the
   server. A folder from the native dialog is a typed path the server checks; a folder from anywhere
   else (the command line, a second instance, `self launch`) reaches the server's input as a launcher
-  line, a proposal the user adds with a click (`supervisor.go:169-177`, `reopen.go:184-194`;
+  line, a proposal the user adds with a click (`supervisor.go:169-190`, `reopen.go:184-194`;
   `sepia-l9b.md:581-593`).
 - **The notifier** (`desktop/internal/notify/notify.go`) is the desktop's own, on godbus: the page's
   notifications go to `org.freedesktop.Notifications` as « sepia » with its icon and a
@@ -278,12 +285,18 @@ What shapes the options:
   (`desktop/internal/state/state.go:35-48`), read through a descriptor that follows no link, judged by
   that descriptor (a regular file of mode 0600 in a folder of mode 0700), within 64 KiB, a field out
   of shape dropped and said once (`:62-114`); written whole to a draft made anew (`O_EXCL`), synced,
-  then renamed (`:141-190`). The proxy writes it into the document (`proxy.go:197-206`, `:272-278`).
-  The browser's cookie is unchanged.
+  then renamed (`:141-190`). The data root itself may be a symbolic link, followed as the carrier
+  follows it for its stores, what it leads to judged a private folder (`instance.DataRootFolder`, which
+  the launcher's `last-project` goes through too). The proxy writes the theme into the document
+  (`proxy.go:197-206`, `:272-278`). The browser's cookie is unchanged.
 - **Who yields (Jo, D1).** A desktop started while another interface holds the lock first asks the
-  holder `window` (and its folders): a desktop raises its window and this one opens none
-  (`supervisor.go:131-144`). Otherwise the window opens and asks « sepia est déjà ouvert dans votre
-  navigateur (ou dans un terminal). Le fermer et ouvrir sepia ici ? Ses sessions en cours seront
+  holder a bare `window`, whose answer alone says who holds it: « ok » is a desktop, which raises its
+  window, is then handed the folders of the command line, and this one opens none
+  (`supervisor.go:131-144`, `:387-427`). A path that is not a folder is said on the error output and
+  sent nowhere, and what the desktop answers of a folder it did not take is said there too: neither
+  is read as « no desktop » (`proposals`, `:177-190`). Otherwise the window opens, looks at the lock
+  once more (a desktop that took the lock and had not bound its socket at the first look answers by
+  then), and asks « sepia est déjà ouvert dans votre navigateur (ou dans un terminal). Le fermer et ouvrir sepia ici ? Ses sessions en cours seront
   arrêtées ; leurs transcriptions restent. » (`desktop/internal/supervisor/decisions.go:29`). « Non »
   sends `open` where a launcher answers, bringing its page forward, and quits. « Oui » looks at the
   lock again (a freed lock is taken, a desktop that now answers `window` is handed the folders), runs
@@ -291,29 +304,30 @@ What shapes the options:
   out, then polls the lock for 12 s from the start of `self quit`; a pid in the lock that changes
   meanwhile is another start, read again; a lock still held is said, « L’interface déjà ouverte ne
   s’est pas arrêtée en 12 s : sepia ne peut pas s’ouvrir ici. », and the desktop exits with 1
-  (`decisions.go:37-87`, `:116-137`; `sepia-l9b.md:555-579`).
+  (`decisions.go:31-98`, `:125-148`; `sepia-l9b.md:555-579`).
 - **Restart.** A server that ends otherwise than with 143 or 130 is asked about once the page shows
   the ended view: « L’interface s’est arrêtée (…). », the journal's tail under « Dernières lignes de
-  son journal, sans ses codes : », then « La relancer ? »; « Non » quits (`supervisor.go:184-240`).
+  son journal, sans ses codes : », then « La relancer ? »; « Non » quits (`supervisor.go:195-251`).
   Every native question goes through one `ask()`, a mutex held over the whole dialog and its premise
   read again before and after, so that a quit decided meanwhile drops the answer
-  (`supervisor.go:290-310`). Every text a dialog shows is spelled out with every `%` written twice,
-  since GTK reads the message as a format (`bridge.go:173-179`;
+  (`supervisor.go:301-321`). Every text a dialog shows is spelled out, its runs of more than 80
+  characters without a space folded, then every `%` written twice, since GTK reads the message as a
+  format (`bridge.go:171-204`;
   `internal/frontend/desktop/linux/window.c:715-719`). A quit decided while a question is open ends
-  the process (`supervisor.go:366-373`, `os.Exit`) with the question still open: smoke (18) sees a
+  the process (`supervisor.go:377-384`, `os.Exit`) with the question still open: smoke (18) sees a
   desktop asked to quit under its restart question end with 0.
 - **Closing the window (Jo, D2)** asks only while a server is ready and its attention snapshot counts
   sessions at work or waiting for an answer (`atWork`, computed by the server, `gui/server.ts:292`,
   `:813`): « N session(s) travaillent ou attendent votre réponse : quitter les arrête. Quitter ? »,
   and asks anyway when the snapshot cannot be read within 2 s (« L’état des sessions n’a pas pu être
-  lu : quitter arrête celles qui tournent. Quitter ? ») (`decisions.go:157-158`, `:168-198`). The
+  lu : quitter arrête celles qui tournent. Quitter ? ») (`decisions.go:168-169`, `:168-198`). The
   snapshot is read straight from the server with the key, one deadline over the dial, the headers and
   the first line, that line alone within 16 MiB, the answer closed in every outcome (`:207-241`). One
   close decision at a time; once the desktop quits, the window goes at once (`:168-175`;
   `sepia-l9b.md:375-387`).
 - **The browser beside the window (Jo, D5).** The binding `OpenInBrowser` opens the latest address the
   server printed, a code no page used yet, in the user's browser, and nothing while no server is ready
-  (`supervisor.go:330-336`); no control of the page calls it. The desktop entry the package installs
+  (`supervisor.go:341-347`); no control of the page calls it. The desktop entry the package installs
   starts `/usr/bin/sepia-desktop`, with two actions: « Quitter sepia » (`sepia self quit`) and « Ouvrir
   dans le navigateur » (`sepia self launch`, which hands the desktop that holds the lock a folder to
   propose and has it open its latest address; smoke (8)) (`debian/sepia.desktop`).
@@ -328,7 +342,7 @@ What shapes the options:
   which would quit with 0 (`desktop/main.go:130-141`, `:210-212`; smoke (18), 143). `--help` and `-h`
   print the usage in French and end with 0 before anything is read or started (`desktop/main.go:44-50`,
   `:60-65`); any other word that starts with `-` is no folder and is passed over
-  (`desktop/internal/bridge/bridge.go:189-191`), and the window opens. The desktop finds `sepia` in the
+  (`desktop/internal/bridge/bridge.go:214-216`), and the window opens. The desktop finds `sepia` in the
   folder of its own real path (`desktop/main.go:241-252`), which is why the package puts both in
   `/usr/bin`.
 - **The build (F1).** `task desktop` runs on the host outside devbox, with `/usr/local/go`, the
@@ -390,8 +404,8 @@ What shapes the options:
 - **`self quit` ends every interface of the user**, other agent directories included
   (`carrier/launch.go:606-662`). D1's take-over is not atomic: two « Oui » in the same instant both
   run `self quit`; the desktop that takes the lock keeps it, and the other sees the pid change, hands
-  it its folders and quits (`decisions.go:61-82`, `TestTwoDesktopsInD1HandOffToTheOneThatTookTheLock`,
-  `supervisor_test.go:763`); a `self quit` that starts once the first desktop's server is up ends that
+  it its folders and quits (`decisions.go:56-73`, `:80-98`, `TestTwoDesktopsInD1HandOffToTheOneThatTookTheLock`,
+  `supervisor_test.go:884`); a `self quit` that starts once the first desktop's server is up ends that
   server too, since it ends every interface (read, not run); `self quit` signals by pid number
   (`sepia-l9b.md:989-994`).
 - **Limit (g), widened to the main frame (Jo, D6).** A script of the page posts to Wails through
@@ -455,7 +469,7 @@ What shapes the options:
   gesture, not hostile script.
 - **The desktop process reads `LD_*`, `GTK_*` and `WEBKIT_*`** from whoever starts it, within the
   same-user scope. It hands the server the environment it started with, before the window sets its
-  own variables (`children.go:81-83`; `WEBKIT_DISABLE_DMABUF_RENDERER=1` and, where the desktop portal
+  own variables (`children.go:85-87`; `WEBKIT_DISABLE_DMABUF_RENDERER=1` and, where the desktop portal
   says the system prefers dark, `GTK_THEME=Adwaita:dark`, each only where the user set nothing, as
   iterion does: `Prepare`, `desktop/internal/window/window.go:37-55`; smoke (1) sees neither in the
   server's environment and the first in WebKit's web process), and the carrier rebuilds the
@@ -475,14 +489,14 @@ What shapes the options:
   proposal, or `quit` of the desktop, which such a process can already do by a signal); a same-uid
   process reading the desktop's output pipe through `/proc/<pid>/fd`.
 - **A wedged server** ignores SIGTERM. On a quit the desktop kills its group after 10 s
-  (`children.go:290-302`, `supervisor.go:75`); after a `kill -9` of the desktop it survives with its
+  (`children.go:322-336`, `supervisor.go:75`); after a `kill -9` of the desktop it survives with its
   threads, and `self quit` cannot end it either; the next desktop's D1 then says it after 12 s. No
   watchdog (`sepia-l9b.md:996-999`).
 - **Exit 143 is ambiguous**: `self quit`, a logout and any other SIGTERM look alike to the desktop,
-  which quits without asking on 143 or 130 (`supervisor.go:209-212`; `sepia-l9b.md:1005`). A server
+  which quits without asking on 143 or 130 (`supervisor.go:220-223`; `sepia-l9b.md:1005`). A server
   that ends with 143 before it printed its first address, a `self quit` in that window included, is
   asked about instead: the branch for an end before the address takes every such end for a failure
-  and asks the restart question (`supervisor.go:216-224`).
+  and asks the restart question (`supervisor.go:227-235`).
 - **The shortcut and the window** are tied by `StartupWMClass=sepia-desktop`, the instance of the
   window's class as GTK sets it from the program's name (`desktop/main.go:204`, `ProgramName`;
   `g_set_prgname`, `linux/frontend.go:241-244`); smoke (1) reads `"sepia-desktop", "Sepia-desktop"` and
@@ -512,8 +526,10 @@ Seen in WebKit by the smoke, under Xvfb: the L9-A page in the window in both sch
 streams and a thread of the scripted model (1), (2); ten reloads with one trade each and no 429, the
 desktop's pipes back to their number (3); a notification, its click raising the window from its icon
 and selecting the thread, a click said by another process of the bus refused, D2 asked and answered
-(4); links by both buttons (5); a second desktop (6); folders of the command line and of `self
-launch` as proposals (7), (8); `self quit` (9), (18); a `kill -9` of the desktop leaving no server nor
+(4); links by both buttons (5); a second desktop, one naming a missing path and one a file among
+them (6); folders of the command line and of `self launch` as proposals (7), (8); `self quit` (9),
+(18); the restart question with the widest tail inside the screen, a data root that is a symbolic link
+(18); a `kill -9` of the desktop leaving no server nor
 pi within 1 s (10); D1 both ways (11); the theme kept and drawn at the first frame (12); an inline
 script and a `javascript:` address refused under the page's policy (13); a file and a link dropped
 on the views and the page, never followed, the navigation policy refusing the views' and the page

@@ -122,6 +122,30 @@ func TestADialogTextDoublesEveryPercent(t *testing.T) {
 	}
 }
 
+func TestADialogTextBreaksARunWiderThanADialog(t *testing.T) {
+	long := strings.Repeat("x", 3*MostRun+7)
+	percents := "a" + strings.Repeat("%", 2*MostRun+1)
+	spelled := strings.Repeat("\u202e", MostRun/2)
+	text := "ligne du journal : " + long + "\n" + percents + " é" + strings.Repeat("é", MostRun) + " " + spelled
+	got := DialogText(text)
+	for _, line := range strings.Split(got, "\n") {
+		for _, run := range strings.Split(line, " ") {
+			if width := utf8.RuneCountInString(strings.ReplaceAll(run, "%%", "%")); width > MostRun {
+				t.Errorf("a run of %d characters is shown on one line: %q", width, run)
+			}
+		}
+		if strings.Count(line, "%")%2 != 0 {
+			t.Errorf("a %% is cut from its double: %q", line)
+		}
+	}
+	if back := strings.ReplaceAll(strings.ReplaceAll(got, "%%", "%"), "\n", ""); back != Printable(strings.ReplaceAll(text, "\n", "")) {
+		t.Errorf("the text is not kept whole: %q", got)
+	}
+	if exact := DialogText(strings.Repeat("y", MostRun)); exact != strings.Repeat("y", MostRun) {
+		t.Errorf("a run of MostRun characters is broken: %q", exact)
+	}
+}
+
 func TestFoldersOfACommandLine(t *testing.T) {
 	got, err := FoldersOf([]string{"--flag", "/a/b/", "rel", ""}, "/w")
 	if err != nil || !reflect.DeepEqual(got, []string{"/a/b", "/w/rel"}) {

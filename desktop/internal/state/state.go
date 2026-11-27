@@ -142,7 +142,7 @@ func Write(data string, state State) error {
 	if state.Theme != "system" && state.Theme != "light" && state.Theme != "dark" || state.Window != nil && !placed(*state.Window) {
 		return errors.New("l'état de la fenêtre n'a pas la forme attendue")
 	}
-	if err := instance.PrivateFolder(data); err != nil {
+	if err := instance.DataRootFolder(data); err != nil {
 		return err
 	}
 	folder := Folder(data)

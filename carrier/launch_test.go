@@ -1429,6 +1429,51 @@ func TestALastProjectInALooseFolderIsNotRead(t *testing.T) {
 	}
 }
 
+// TestTheLastProjectIsKeptBehindADataRootThatIsALink: a data root moved to another disk and
+// linked back, as the carrier follows it for its stores: the last project is written and read
+// behind the link; what the link leads to is judged, a folder open to others, or no folder,
+// refused.
+func TestTheLastProjectIsKeptBehindADataRootThatIsALink(t *testing.T) {
+	root, proj := launchPlace(t)
+	moved := filepath.Join(root, "disque", "sepia")
+	if err := os.MkdirAll(moved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := filepath.Join(root, "lien-sepia")
+	if err := os.Symlink(moved, data); err != nil {
+		t.Fatal(err)
+	}
+	_, reasons := captureOutput(t, func() { keepLastProject(data, proj) })
+	if body, err := os.ReadFile(filepath.Join(moved, lastProject)); err != nil || string(body) != proj+"\n" {
+		t.Fatalf("the last project is not kept behind the link: %q, %v, said %q", body, err, reasons)
+	}
+	if got := readLastProject(data); got != proj {
+		t.Fatalf("the last project is not read behind the link: %q", got)
+	}
+	if err := os.Chmod(moved, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	_, reasons = captureOutput(t, func() { got = readLastProject(data) })
+	if got != "" || !strings.Contains(reasons, "accessible au-delà de son propriétaire") {
+		t.Fatalf("a data root that leads to a folder open to others is read: %q, said %q", got, reasons)
+	}
+	file := filepath.Join(root, "un-fichier")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, data); err != nil {
+		t.Fatal(err)
+	}
+	_, reasons = captureOutput(t, func() { keepLastProject(data, proj) })
+	if !strings.Contains(reasons, "n'est pas un dossier") {
+		t.Fatalf("a data root that leads to a file is taken: %q", reasons)
+	}
+}
+
 // TestTheLastProjectIsKeptPrivateAndWhole: a last-project file left loose is made private
 // again through its descriptor, and what it held before is gone.
 func TestTheLastProjectIsKeptPrivateAndWhole(t *testing.T) {
