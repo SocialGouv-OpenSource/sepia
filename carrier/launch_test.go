@@ -34,6 +34,14 @@ func fakeProgram(t *testing.T, bin, name, body string) {
 	}
 }
 
+// openerWroteAll ends every fake opener: one line more in the file that counts the openers
+// which wrote all they write into the folder of the test. The launcher starts an opener apart
+// and never waits for it, so the test does, before it ends (openersEnded): an opener that
+// outlives its test writes into the folder the end of that test is removing, or ends badly
+// there once its files are gone — a failure the launcher tells the desktop, that is, the
+// test after.
+const openerWroteAll = `printf 'ended\n' >> "$FAKE_OPENER_ENDED"`
+
 // launchPlace builds the place a test of the launcher runs in: a PATH that holds a picker
 // and an opener of the test's own, a throwaway runtime directory and data root, and a
 // project folder to open.
@@ -46,7 +54,8 @@ func launchPlace(t *testing.T) (root, proj string) {
 	}
 	fakeProgram(t, bin, "zenity", `printf '%s\n' "$FAKE_FOLDER"`)
 	fakeProgram(t, bin, "xdg-open", `printf '%s\n' "$@" >> "$FAKE_OPENER"
-if [ -n "$FAKE_OPENER_FDS" ]; then /bin/ls -l /proc/self/fd > "$FAKE_OPENER_FDS"; fi`)
+if [ -n "$FAKE_OPENER_FDS" ]; then /bin/ls -l /proc/self/fd > "$FAKE_OPENER_FDS"; fi
+`+openerWroteAll+"\n")
 	t.Setenv("PATH", bin)
 	t.Setenv("XDG_RUNTIME_DIR", filepath.Join(root, "run"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
@@ -57,11 +66,12 @@ if [ -n "$FAKE_OPENER_FDS" ]; then /bin/ls -l /proc/self/fd > "$FAKE_OPENER_FDS"
 	t.Setenv("FAKE_FOLDER", proj)
 	t.Setenv("FAKE_OPENER", filepath.Join(root, "opened"))
 	t.Setenv("FAKE_OPENER_FDS", filepath.Join(root, "opener-fds"))
+	t.Setenv("FAKE_OPENER_ENDED", filepath.Join(root, "opener-ended"))
 	return root, proj
 }
 
 // withFakeServer replaces the command the launcher starts with one of the test's own: a
-// script that prints an address, notes that it started, and stays until it is ended, under
+// script that notes that it started, prints an address, and stays until it is ended, under
 // the command line the real interface has — node on gui/server.ts of a store — so that quit
 // can see it. bash, since it needs `exec -a`; the file tail follows exists in the test.
 func withFakeServer(t *testing.T, root string) {
@@ -76,7 +86,10 @@ func withSilentServer(t *testing.T, root string) {
 	withServerScript(t, root, "")
 }
 
-// withServerScript puts the script of a fake server on the command the launcher starts.
+// withServerScript puts the script of a fake server on the command the launcher starts. The
+// script notes that it started before it prints anything: the launcher opens an address as
+// soon as it is printed, and a test that saw the address opened finds the line of FAKE_STARTED
+// written, whether it then counts the servers started or ends this one.
 func withServerScript(t *testing.T, root, before string) {
 	t.Helper()
 	path := filepath.Join(root, "pkg", "gui", "server.ts")
@@ -91,11 +104,11 @@ func withServerScript(t *testing.T, root, before string) {
 	// the outputs nor the lock.
 	body := "if [ -n \"$FAKE_STDIN\" ]; then /bin/cat <&0 >> \"$FAKE_STDIN\" 2>/dev/null 3>&- & fi\n"
 	body += "if [ -n \"$FAKE_STARTED\" ]; then printf '%s\\n' \"${SEPIA_GUI_LOCK_FD-unset}\" > \"$FAKE_STARTED.variable\"; fi\n"
+	body += "echo \"$(pwd)\" >> \"$FAKE_STARTED\"\n"
 	body += before
 	if before != "" && !strings.HasSuffix(body, "\n") {
 		body += "\n"
 	}
-	body += "echo \"$(pwd)\" >> \"$FAKE_STARTED\"\n"
 	body += "exec -a node /usr/bin/tail \"" + path + "\" -f\n"
 	if err := os.WriteFile(script, []byte("#!/bin/bash\n"+body), 0o755); err != nil {
 		t.Fatal(err)
@@ -121,9 +134,28 @@ func waitFor(t *testing.T, what string, until func() bool) {
 	}
 }
 
-// openedAddresses waits for the fake opener to have been called that many times, and answers
-// the last address it was handed: a test waits for what the launcher opened before it ends,
-// since what it runs apart answers after it.
+// runsAsTheInterface says whether the pid a lock names runs as the interface: its command line
+// is the one quit judges. The fake is the test binary, then the script, then tail under the
+// interface's name; while it execs, its command line reads empty. A server still starting is
+// not the interface yet.
+func runsAsTheInterface(pid int) bool {
+	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	return err == nil && looksLikeSepiaServer(strings.Split(string(cmdline), "\x00"))
+}
+
+// waitRunsAsTheInterface waits for the server a pid names to be the interface. What reads its
+// command line — a test, or quit itself — waits for it: the lock names the pid from the
+// server's start, and the program's name comes with its last exec.
+func waitRunsAsTheInterface(t *testing.T, pid int) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("pid %d to run as the interface", pid), func() bool { return runsAsTheInterface(pid) })
+}
+
+// openedAddresses waits for the fake opener to have been called that many times and for as
+// many openers to have written all they write, and answers the last address it was handed: a
+// test waits for what the launcher opened before it ends, since what it runs apart answers
+// after it. An opener started after that call — by a knock on the socket answered "ok" — is
+// waited for by openersEnded.
 func openedAddresses(t *testing.T, howMany int) string {
 	t.Helper()
 	var last string
@@ -139,7 +171,19 @@ func openedAddresses(t *testing.T, howMany int) string {
 		last = lines[len(lines)-1]
 		return true
 	})
+	openersEnded(t, howMany)
 	return last
+}
+
+// openersEnded waits for that many openers to have written all they write into the folder of
+// the test (openerWroteAll). A test ends only once every opener the launcher started for it
+// did: nothing else waits for an opener.
+func openersEnded(t *testing.T, howMany int) {
+	t.Helper()
+	waitFor(t, fmt.Sprintf("%d opener(s) to have written all they write", howMany), func() bool {
+		body, err := os.ReadFile(os.Getenv("FAKE_OPENER_ENDED"))
+		return err == nil && strings.Count(string(body), "\n") >= howMany
+	})
 }
 
 // readLock reads the pid and the folder a lock names.
@@ -306,6 +350,7 @@ func TestLaunchStartsAndOpens(t *testing.T) {
 	if !alive(pid) {
 		t.Fatalf("the lock names pid %d, which does not run", pid)
 	}
+	waitRunsAsTheInterface(t, pid)
 	if body, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err != nil || !looksLikeSepiaServer(strings.Split(string(body), "\x00")) {
 		t.Fatalf("the lock names %d, whose command line is not the interface's: %v", pid, err)
 	}
@@ -364,7 +409,9 @@ func TestLaunchReopensTheLastAddress(t *testing.T) {
 	}
 
 	// The page used the first address, and the server printed a fresh one, as it does at every
-	// trade of a code: the line goes through the pipe the launcher reads.
+	// trade of a code: the line goes through the pipe the launcher reads. A line after it says
+	// so: the journal receives an address before the launcher holds it, and that line only
+	// once the address is held.
 	apps := filepath.Join(root, "run", "sepia")
 	entries, _ := os.ReadDir(apps)
 	journal := filepath.Join(apps, entries[0].Name(), instance.JournalName)
@@ -373,13 +420,14 @@ func TestLaunchReopensTheLastAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := file.WriteString(fresh + "\n"); err != nil {
+	freshPrinted := "FRESH-ADDRESS-PRINTED"
+	if _, err := file.WriteString(fresh + "\n" + freshPrinted + "\n"); err != nil {
 		t.Fatal(err)
 	}
 	file.Close()
 	waitFor(t, "the fresh address through the pipe", func() bool {
 		body, err := os.ReadFile(journal)
-		return err == nil && strings.Contains(string(body), instance.Redacted(fresh))
+		return err == nil && strings.Contains(string(body), instance.Redacted(fresh)) && strings.Contains(string(body), freshPrinted)
 	})
 
 	if code := launchWithin(t, 15*time.Second); code != 0 {
@@ -999,6 +1047,7 @@ func TestQuitSaysWhatItMayNotSignal(t *testing.T) {
 	openedAddresses(t, 1)
 	apps := filepath.Join(root, "run", "sepia")
 	pid, _ := readLock(t, instanceFolder(t, apps, proj))
+	waitRunsAsTheInterface(t, pid)
 
 	previousProbe := signalProbe
 	previousUid := processUid
@@ -1062,6 +1111,7 @@ func TestQuitVisitsTheFolderOfTheDataRoot(t *testing.T) {
 	openedAddresses(t, 1)
 	fallback := filepath.Join(root, "data", "sepia", "run")
 	pid, _ := readLock(t, instanceFolder(t, fallback, proj))
+	waitRunsAsTheInterface(t, pid)
 	if _, err := os.Lstat(filepath.Join(root, "run", "sepia")); !os.IsNotExist(err) {
 		t.Fatalf("a runtime folder was made where none is set: %v", err)
 	}
@@ -1090,6 +1140,7 @@ func TestQuitEndsOnlyTheServersOfTheShortcut(t *testing.T) {
 	openedAddresses(t, 1)
 	apps := filepath.Join(root, "run", "sepia")
 	pid, _ := readLock(t, instanceFolder(t, apps, proj))
+	waitRunsAsTheInterface(t, pid)
 
 	// A live process that is not the interface, under a lock of the shape the shortcut
 	// writes, and a lock that names nothing that runs.
@@ -1202,6 +1253,7 @@ func TestQuitLeavesWhatIsNotItsUser(t *testing.T) {
 	openedAddresses(t, 1)
 	apps := filepath.Join(root, "run", "sepia")
 	pid, _ := readLock(t, instanceFolder(t, apps, proj))
+	waitRunsAsTheInterface(t, pid)
 
 	previous := processUid
 	processUid = func(int) (int, bool) { return 0, true }
@@ -1271,6 +1323,7 @@ func TestTheCodeIsSaidNowhere(t *testing.T) {
 	fakeProgram(t, bin, "xdg-open", `printf '%s\n' "$@" >> "$FAKE_OPENER"
 echo "xdg-open: no method available for opening '$1'" >&2
 echo "opening '$1' failed"
+`+openerWroteAll+`
 exit 4`)
 	address := "http://127.0.0.1:41111/#" + aCode
 	t.Setenv("FAKE_ADDRESS", address)
@@ -1316,8 +1369,10 @@ exit 4`)
 func TestABlockingOpenerHoldsNothing(t *testing.T) {
 	root, proj := launchPlace(t)
 	bin := filepath.Join(root, "bin")
+	// The first opener is the browser that runs in the foreground: past what it writes, it sleeps.
 	fakeProgram(t, bin, "xdg-open", `printf '%s\n' "$@" >> "$FAKE_OPENER"
 n=$(/usr/bin/wc -l < "$FAKE_OPENER")
+`+openerWroteAll+`
 if [ "$n" -eq 1 ]; then exec /usr/bin/sleep 20; fi`)
 	first := "http://127.0.0.1:41111/#FIRSTb12Cd34Ef56Gh78Ij90Kl12Mn34Op56Qr78St0"
 	t.Setenv("FAKE_ADDRESS", first)
@@ -1812,6 +1867,8 @@ func TestReopenAnswersOnlyItsUser(t *testing.T) {
 		t.Fatalf("the user is answered %q", reply)
 	}
 	waitFor(t, "the folder on the server's input", func() bool { return input() == "dossier\t"+other+"\n" })
+	// The opener of that `open` was started apart, after the one openedAddresses waited for.
+	openersEnded(t, 2)
 }
 
 // TestReopenRefusesAnUnknownRequest: anything but `open\n` and `open\t<absolute folder>\n` is a
@@ -1921,6 +1978,8 @@ func TestReopenBoundsWhatItReads(t *testing.T) {
 		t.Fatalf("a folder of %d bytes is answered %q", len(deep), reply)
 	}
 	waitFor(t, "the deep folder on the server's input", func() bool { return input() == "dossier\t"+deep+"\n" })
+	// The opener of that `open` was started apart, after the one openedAddresses waited for.
+	openersEnded(t, 2)
 }
 
 // TestTheFolderIsSaidNowhere: the folder a second shortcut hands the interface reaches the
@@ -1945,6 +2004,8 @@ func TestTheFolderIsSaidNowhere(t *testing.T) {
 			t.Fatalf("the second launch answered %d", code)
 		}
 		waitFor(t, "the folder on the server's input", func() bool { return input() == "dossier\t"+secret+"\n" })
+		// The second shortcut opened the page again: that opener is waited for before the test ends.
+		openedAddresses(t, 2)
 	})
 	_ = proj
 	journal, err := os.ReadFile(filepath.Join(dir, instance.JournalName))
@@ -2064,6 +2125,8 @@ func TestReopenQuitIsRefusedByTheBrowserLauncher(t *testing.T) {
 	if reply, _ := knock(t, dir, []byte("open\n"), false); reply != "ok" {
 		t.Fatalf("the launcher no longer answers `open` after a `quit`: %q", reply)
 	}
+	// The opener of that `open` was started apart, after the one openedAddresses waited for.
+	openersEnded(t, 2)
 }
 
 // TestTheReopenSocketIsThereBeforeTheServer: the launcher makes the socket of reopening before
