@@ -42,11 +42,17 @@ async function withPath<T>(value: string, run: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** Runs with other variables in the environment of this process, and puts the first ones back. */
-async function withEnvironment<T>(variables: Record<string, string>, run: () => Promise<T>): Promise<T> {
+/**
+ * Runs with other variables in the environment of this process, and puts the first ones back. A variable given as
+ * `undefined` is absent meanwhile, whatever this process carries: what the tests hand a program is what it reads.
+ */
+async function withEnvironment<T>(variables: Record<string, string | undefined>, run: () => Promise<T>): Promise<T> {
 	const before = Object.fromEntries(Object.keys(variables).map((name) => [name, process.env[name]]));
 	try {
-		Object.assign(process.env, variables);
+		for (const [name, value] of Object.entries(variables)) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
 		return await run();
 	} finally {
 		for (const [name, value] of Object.entries(before)) {
@@ -647,7 +653,11 @@ describe("the file bash reads before each line it runs, where the environment of
 	it("is the bashrc of the home and the system's where a connection started bash and its shell level is below 2, as the real bash reads it, and the file that bashrc sources", async () => {
 		const { project } = place();
 		files(project, { ".bashrc": ". ./dotfiles/bashrc\n", "dotfiles/bashrc": "echo read-me\n", "README.md": "readme\n" });
-		const started = (mode: string, variables: Record<string, string>) => withEnvironment({ PATH: MACHINE, HOME: project, GIT_CONFIG_NOSYSTEM: "1", ...variables }, () => load(project, mode));
+		// The engine's environment is the bash's for the three variables that decide: each is the case's, absent where
+		// the case has none, whatever the shell that started the tests carries (one that exported a level would have
+		// the engine skip a file the bash, started without it, reads).
+		const decided = ({ SHLVL, SSH_CLIENT, SSH2_CLIENT }: Record<string, string>): Record<string, string | undefined> => ({ SHLVL, SSH_CLIENT, SSH2_CLIENT });
+		const started = (mode: string, variables: Record<string, string>) => withEnvironment({ PATH: MACHINE, HOME: project, GIT_CONFIG_NOSYSTEM: "1", ...variables, ...decided(variables) }, () => load(project, mode));
 		/** Whether the bash started with these variables reads the bashrc of the home, as it prints the marker of the file it sources. */
 		const reads = (shell: string, variables: Record<string, string>): boolean | undefined => {
 			const ran = spawnSync(shell, ["-c", "true"], { cwd: project, env: { PATH: MACHINE, HOME: project, ...variables }, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" });

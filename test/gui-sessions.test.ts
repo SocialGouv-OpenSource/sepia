@@ -481,13 +481,14 @@ const PERMISSIONS = path.join(REPO_ROOT, "extensions/permissions/index.ts");
  * and from then on it holds that one (a header alone with `says.forkEmpty`); it says a notice first (`says.forkNotice`), answers late
  * (`says.forkDelayMs`) or with an error (`says.forkError`), or refuses it and holds its file still
  * (`says.forkRefused`). `says.stateFails` makes it refuse `get_state`, `says.stateFailsAfterFork`
- * once it forked, and `says.stateDelayMs` answer it late; the words `said-compacting` and
+ * once it forked, `says.stateDelayMs` answer it late and `says.stateGate` (a file) answer it once
+ * that file is there; the words `said-compacting` and
  * `said-done` make it say it compacts, and no more. It writes the project its server named to
  * `log.env`.
  */
-type Says = { id?: string; file?: string; forkFile?: string; forkCwd?: string; forkEmpty?: boolean; forkNotice?: boolean; forkDelayMs?: number; forkError?: boolean; forkRefused?: boolean; stateFails?: boolean; stateFailsAfterFork?: boolean; stateDelayMs?: number };
+type Says = { id?: string; file?: string; forkFile?: string; forkCwd?: string; forkEmpty?: boolean; forkNotice?: boolean; forkDelayMs?: number; forkError?: boolean; forkRefused?: boolean; stateFails?: boolean; stateFailsAfterFork?: boolean; stateDelayMs?: number; stateGate?: string };
 function fake(log: string, cwd: string, says: Says = {}) {
-	const script = `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { createInterface } from 'node:readline';
+	const script = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'; import { join } from 'node:path'; import { createInterface } from 'node:readline';
 const send = (record) => process.stdout.write(JSON.stringify(record) + '\\n');
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const folder = arg('--session-dir');
@@ -506,6 +507,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
 	else if (request.type === 'get_state') {
 		const state = { sessionId: says.id ?? id, sessionFile: says.file ?? file, thinkingLevel: 'off', sessionName: name, isStreaming: streaming, isCompacting: compacting };
 		if (says.stateFails || (says.stateFailsAfterFork && forkedOnce)) send({ type: 'response', id: request.id, success: false, error: 'no state' });
+		else if (says.stateGate) { const looking = setInterval(() => { if (existsSync(says.stateGate)) { clearInterval(looking); answer(state); } }, 10); }
 		else setTimeout(() => answer(state), says.stateDelayMs ?? 0);
 	}
 	else if (request.type === 'set_session_name') { name = request.name; answer(undefined); }
@@ -737,14 +739,19 @@ describe("the threads of the GUI and their sessions", () => {
 		lock.release();
 	});
 	it("counts a thread from its making until it is accepted, the check of its session included, and stops it when the server stops meanwhile", async () => {
-		const s = await served({ stateDelayMs: 1000 });
+		// The first sixteen threads hold their session's check until the test lets it go: they are still being made when the others are asked, whatever the load of the machine.
+		const p = project();
+		const gate = path.join(p.root, "session-check-released");
+		const s = await served({ stateGate: gate }, { p });
 		try {
 			for (let index = 0; index < 32; index++) write(s.file(`${index}.jsonl`), s.project, chain(2), `id-${index}`);
 			const handles = (await s.listed()).sessions.map((session) => session.handle);
 			const first = handles.slice(0, 16).map((handle) => s.post("open", { handle }));
-			await new Promise((resolve) => setTimeout(resolve, 500));
+			// A thread is counted from the moment its request is handled, and its child is started in its making: the sixteen children started say the sixteen are counted. That is waited for, not a pause: a request the client sends after a pause may still reach the server before one sent earlier. The file gives one child 5 s to start; sixteen get sixteen times that.
+			for (const deadline = Date.now() + 16 * 5000; s.pids().length < 16;) { if (Date.now() > deadline) assert.fail(`${s.pids().length} of 16 children started`); await new Promise((resolve) => setTimeout(resolve, 10)); }
 			const more = await Promise.all(handles.slice(16).map((handle) => s.post("open", { handle })));
 			assert.deepEqual(more.map((answer) => answer.status), Array(16).fill(429));
+			writeFileSync(gate, "");
 			assert.deepEqual((await Promise.all(first)).map((answer) => answer.status), Array(16).fill(201));
 		} finally { await s.gui.close(); }
 		const slow = await served({ stateDelayMs: 60_000 });
@@ -1242,11 +1249,16 @@ describe("the threads of the GUI across folders", () => {
 			const own = s.places()[0][0];
 			write(s.args()[0].at(-1)!, own, chain(2), "new");
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
-			// Enough files that the walk, which lets the server answer between its slices, takes a while.
+			// Enough files that the walk, which lets the server answer between its slices, takes a while. A
+			// folder at a time, the loop running between two: the server shares this loop, and a loop held
+			// for the whole write lets the client keep a pooled connection open past the server's keep-alive
+			// deadline (6 s), so the request that follows is sent on a connection the server then closes
+			// before it reads it: reset.
 			for (let d = 0; d < 40; d++) {
 				const dir = path.join(own, `d${d}`);
 				mkdirSync(dir);
 				for (let f = 0; f < 500; f++) writeFileSync(path.join(dir, `f${f}`), "x");
+				await new Promise((resolve) => setImmediate(resolve));
 			}
 			const [listed] = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions;
 			const deleting = s.post("sessions/delete", { handle: listed.handle, kept: false });
