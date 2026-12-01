@@ -277,8 +277,12 @@ What shapes the options:
     drop itself, `key-press-event` for a Ctrl+V a device pressed, after which the host reads the
     clipboard's image), and keep what they brought in the desktop's memory for 10 s
     (`desktop/internal/brought`: read through one descriptor opened without waiting, 50 MiB at most,
-    an image by its first bytes, 4 at most), which the composer asks for with the binding `Brought`
-    and adds as a file of the page (smoke (20), (22); Jo's decision of 2026-12-01, after a spike).
+    an image by its first bytes, 4 at most; a pipe or a terminal read for 2 s at most), which the
+    composer asks for with the binding `Brought` and adds as a file of the page (smoke (20), (22); Jo's
+    decision of 2026-12-01, after a spike). A drag whose source is the view itself (an element a script
+    of the page made draggable, offering any address) is passed over, and the context of a drag the
+    handlers keep is held by a reference, so that a later drag allocated at its address is never taken
+    for it (smoke (23); the review of the lot).
     Wails' own file drop stays off: its message `DD:` is one a script of the page forges with any
     paths, and its native drop reaches the same dispatcher (limit (g), `D`).
 - **The bindings** (`sepia-l9b.md:496-509`, Jo's D4, D5): `Code`, `PickFolder`, `Notify`,
@@ -414,7 +418,7 @@ What shapes the options:
   `dbus-daemon` on the host (`desktop/internal/notify/notify_test.go:56-58`).
 - **WebKitGTK is a second engine to audit.** Browser mode stays held by the Chromium end-to-end tests;
   the window by a WebKit smoke under Xvfb in a confinement (`env -i`, `unshare`, `dbus-run-session`,
-  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 22 scenarios each
+  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 23 scenarios each
   assert their facts and end the run non-zero when one is false, each seen red on a defect of its own
   planted in a copy (`scripts/desktop-smoke/`, `task desktop:smoke`, `Taskfile.yml:172-179`). It
   found a defect no Chromium test could: WebKitGTK gives a file dragged from a GTK program the types
@@ -481,11 +485,12 @@ What shapes the options:
     `utils/urlValidator.go:25-27`, `:45-55`);
   - `D`: `wails:file-drop` emitted with any paths (`dispatcher/draganddrop.go:9-32`); nothing of
     `desktop/` listens for it, and no listener may be added: what a drop brings is taken from the
-    window's own GTK handlers alone, which no script reaches (smoke (22): a forged `DD:` naming a
-    file brings nothing);
+    window's own GTK handlers alone, which a script reaches only by a drag it starts in the page, and
+    those handlers pass over a drag whose source is the view (smoke (22): a forged `DD:` naming a file
+    brings nothing; (23): a page's own drag of a file's address brings nothing);
   - the binding `Brought`: a script of the page takes, once and within 10 s, what a real drop or a
-    real Ctrl+V of the user brought to the window, before the composer would; it cannot make one, a key
-    it makes being no key of GTK's;
+    real Ctrl+V of the user brought to the window, before the composer would; it cannot make one: a key
+    it makes is no key of GTK's, and a drag it starts is passed over;
   - `Q`, `S` and `H`: quit (through `OnBeforeClose`, so D2), show, hide;
   - and, before the dispatcher, the five messages Wails' frontend takes itself
     (`linux/frontend.go:465-526`): `DomReady`, which runs the desktop's `OnDomReady` (the frame guard,

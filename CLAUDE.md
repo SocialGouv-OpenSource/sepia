@@ -63,7 +63,7 @@ get going. The user guide is `GUIDE.md` (French).
 | `carrier/instance/` | what the supervisors of the user's interface share, moved out of the carrier's `package main` (Jo's D3) and imported by the carrier and the desktop: the data root and the agent directory (`environment.go`, `agent.go`), the instance folder, its private files and its lock (`files.go`: `TakeLock`, `OpenPrivate`), the server's output and its redaction (`output.go`), the reopen socket, its grammar (`open`, `window`, `quit`) and the opener (`reopen.go`); built with `CGO_ENABLED=0` |
 | `extensions/shared/data-root.ts`, `test/data-root.test.ts` | the data root and the runtime folder of the user's interface as the carrier reads them (`dataRootOf`, `runtimeFolderOf`), read by the permissions (the built-in denies on `<XDG_RUNTIME_DIR>/sepia/**`, `<data root>/run/**`, `<data root>/desktop/**`) and the GUI alike, held against the carrier's own `DataRoot` built and run on 180 generated environments |
 | `test/fixtures/thread-time.ts` | the processor time of the calling thread (`process.threadCpuUsage`), what every cost bound or ratio of a test's own thread measures: the wall clock stays for what waits or runs elsewhere |
-| `scripts/desktop-smoke/`, `desktop/smoke/`, `Taskfile.yml` (`task desktop:smoke`) | the WebKit smoke of the built `sepia-desktop`, a gate: scenarios (1)–(22), each in a confinement of its own (`confine.sh`: `env -i`, `unshare -rnmpf` with the loopback, `dbus-run-session` on a private bus with no service folder, `xvfb-run` at 1440×900 drawing in software through mesa's EGL vendor where the machine has it, every XDG folder and the home under the scratch), driven by `inner.sh`, `lib.sh` and `scenarios.sh` against the real carrier with the fake model of `test/fixtures/fake-provider.ts`; each fact a line of `verdicts`, the run red when one fails; fakes of the notification server (`desktop/smoke/fakenotify`), of `xdg-open`, of `zenity`, a test proxy that relays and plants (`desktop/smoke/smokeproxy`, `SMOKE_FROM_CHECKOUT`, `SMOKE_DEFECT`), a GTK drag source (`dragsource.c`, a file or a link as `text/uri-list`), a page of another origin served on the loopback (`python3 -m http.server`), the display's keyboard layout (`setxkbmap`); needs xvfb-run with xauth, dbus-run-session, unshare, ip and ss, xdotool, xprop, xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, python3, setxkbmap, gcc with GTK 3's development files and Go at `/usr/local/go` on the host |
+| `scripts/desktop-smoke/`, `desktop/smoke/`, `Taskfile.yml` (`task desktop:smoke`) | the WebKit smoke of the built `sepia-desktop`, a gate: scenarios (1)–(23), each in a confinement of its own (`confine.sh`: `env -i`, `unshare -rnmpf` with the loopback, `dbus-run-session` on a private bus with no service folder, `xvfb-run` at 1440×900 drawing in software through mesa's EGL vendor where the machine has it, every XDG folder and the home under the scratch), driven by `inner.sh`, `lib.sh` and `scenarios.sh` against the real carrier with the fake model of `test/fixtures/fake-provider.ts`; each fact a line of `verdicts`, the run red when one fails; fakes of the notification server (`desktop/smoke/fakenotify`), of `xdg-open`, of `zenity`, a test proxy that relays and plants (`desktop/smoke/smokeproxy`, `SMOKE_FROM_CHECKOUT`, `SMOKE_DEFECT`), a GTK drag source (`dragsource.c`, a file or a link as `text/uri-list`), a page of another origin served on the loopback (`python3 -m http.server`), the display's keyboard layout (`setxkbmap`); needs xvfb-run with xauth, dbus-run-session, unshare, ip and ss, xdotool, xprop, xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, python3, setxkbmap, gcc with GTK 3's development files and Go at `/usr/local/go` on the host |
 | `carrier/launch_test.go` | the launcher driven with fakes: a picker and an opener of the test's own first on a PATH the test controls, a server of the test's own (the test binary, `TestFakeGuiProcess` of `carrier/gui_test.go`, through the real `holdGui` and the descriptor 3 handed) under the command line the real one has, in a throwaway `XDG_RUNTIME_DIR` and data root; first start, reopen of the last address, another folder handed to the running instance as a line of its input, a stale lock, what another user could read refused, no picker, a cancelled picker opening the page, the reopen socket answering its user alone, refusing an unknown request and bounding what it reads, the folder said nowhere, an interface started in a terminal said, `self quit` walking the data root's folder too, the action ending only what the locks name |
 | `test/shipped-defaults.test.ts`, `test/e2e/shipped-defaults.e2e.ts`, `test/e2e/store.e2e.ts` | the binary's shipped deny and ask rules and instructions, read from its store (`runsFromAStore` of `extensions/shared/carrier.ts`); a module of the store that loads nothing from outside it, through the binary |
 | `extensions/shared/verified-store.ts`, `test/verified-store.test.ts`, `test/fixtures/hold-a-store.ts`, `test/e2e/store-reload.e2e.ts` | the guarantee that a reload never runs on a store that changed: the package's entries kept at its first load, looked at again before a reload, `/new`, `/resume`, `/fork`, a later start and a subagent's start, a change ending the process (127); the built-in deny on writing into the folder of stores |
@@ -2895,13 +2895,14 @@ brought`, the binding `Brought` gives it once, and the composer adds it as a fil
 taught:
 
 - A message a page can forge is no witness of a gesture, whoever else sends it: Wails' native drop and
-  a script's `DD:` reach one dispatcher. What the user did is read where only the user reaches: a
-  handler of the toolkit on the view, which no script drives.
+  a script's `DD:` reach one dispatcher. What the user did is read where the user's devices reach: a
+  handler of the toolkit on the view — which a script still drives by a drag it starts in the page, as
+  the review showed (below).
 - `drag-data-received` fires while a drag passes over the view, before any drop (twice in the
-  spike): the drop itself is `drag-drop`, and the data kept is that drag's.
+  spike): the drop itself is `drag-drop`.
 - Two guards of a reader that cover each other went before they shipped: the regular-file check and
-  the size by `stat` added nothing to a read bounded by its count and opened without waiting (a pipe,
-  a folder, a terminal end in an error or at the bound); the mutation pass named them.
+  the size by `stat` added nothing to a read bounded by its count and opened without waiting; the
+  mutation pass named them.
 
 Each new fact of the smoke was seen red on a defect of its own: the composer's two asks removed
 ((20), (22) red), the native handlers of a drop and of a key not connected, Wails' `wails:file-drop`
@@ -2912,6 +2913,31 @@ vet`, gofmt; types; the window page's tests (20) and the page's (119); 24 mutati
 four older ones moved with the code; smoke (1), (20), (22) on the built desktop with the page served
 from the checkout; then the whole smoke and the unit suite on the binary built from this tree. Not
 run: the gate.
+
+Then the lot was attacked (`.scratch/rva-l9b/image/`): one reviewer, GLM 5.4 at max, confined, its probes
+under Xvfb on the lot's binaries. No critical, 2 high, 1 medium and 3 low, none refuted; both highs
+replayed here on the lot's desktop before any fix. What it taught:
+
+- A gesture a script can make on the view is a gesture of the view: an element of the page made
+  draggable, offering a `file:` address of the script's choosing, dropped on itself or the composer,
+  had the host read that file (WebKit gives the page "" for its own drag, so the page cannot tell;
+  `gtk_drag_get_source_widget` is the view). Such a drag is passed over (smoke (23), red on `34841d5`).
+- A pointer kept without a reference is no identity: after a drop of text, a file that only passed
+  over the window was read, its drag allocated where the text's had been (the review: 5 of 6 and 4 of
+  8; here 3 of 3 on `34841d5`). Each context kept is held by a reference. `drag-leave` is no place to
+  forget it: GTK emits it on the view during a hover, before the drop. The fact of smoke (23) is a
+  witness by measure: with the view's guard in place and the references removed alone it held 3 runs
+  of 3, the order of the allocations no longer meeting.
+- A key held repeats its press: a Ctrl+V held read and encoded an 18 MB clipboard 25 times a second
+  (57 s of processor, 1.76 GB); the key of a paste reads once until it is released or the view loses
+  the focus.
+- A read with no deadline waits as long as its writer: a pipe held open without data held the binding
+  for good. A file is read for 2 s at most (`ReadFor`), and none past `MostImages` images is opened.
+
+Run for it: the Go tests of `brought` and `window` (two new), go vet, gofmt; 4 mutations (two of
+them moved by the dead condition the early stop left); smoke (23) red on `34841d5`, (20), (22), (23) on
+the fixed desktop, the view's guard removed alone red on (23); then the whole smoke, the unit suite and
+`task test:deb` on binaries built from the tree. Not run: the gate.
 
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
@@ -2960,6 +2986,9 @@ Known and still open:
   of V (as the page takes its shortcuts), not seen on a real keyboard; a drop from a program that is no
   GTK one, and a paste from a Wayland client, were not run (Xvfb and `xclip` alone). A script of the
   page takes, once and within 10 s, what a real gesture brought before the composer does (limit (g)).
+  The cost of the bounds, measured by the review: four 32 MB PNG dropped at once join in 10 s with a
+  peak of 1.4 GB in the desktop and 1 GB in its web process; one Ctrl+V of an 18 MB image takes 3.9 s,
+  read and encoded on GTK's loop.
 - `StartupWMClass=sepia-desktop` is the instance of the window's class as GTK sets it from the
   program's name (`"sepia-desktop", "Sepia-desktop"`, read under Xvfb by smoke (1)), which GNOME tries
   first; not seen on a real GNOME, under X11 or Wayland.
@@ -3313,9 +3342,11 @@ Known and still open:
 - A Go test that reads `/proc/<pid>/cmdline` of a process it started reads the test binary or bash until
   that process's last exec: wait for the command line itself.
 
-- WebKitGTK fires `drag-data-received` on the view while a drag passes over it, before the drop:
-  a handler that reads a drop waits for `drag-drop` of the same context. A script of the page posts
-  `DD:x:y:paths` to Wails' dispatcher as Wails' own native drop does, with any paths.
+- WebKitGTK fires `drag-data-received` on the view while a drag passes over it, before the drop,
+  and GTK emits `drag-leave` on it during a hover too, right before the drop: a handler that reads a
+  drop waits for `drag-drop` of the same context, held by a reference (a freed context's address is
+  the next drag's). A drag a script starts in the page has the view for its source. A script of the
+  page posts `DD:x:y:paths` to Wails' dispatcher as Wails' own native drop does, with any paths.
 
 ## Working on it
 

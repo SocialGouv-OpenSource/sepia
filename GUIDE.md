@@ -2843,7 +2843,8 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
     notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur, les
     images d'un dépôt ou d'un collage), dont chaque argument est revérifié par l'application ; prendre
     ainsi, une fois et dans les 10 s, l'image d'un vrai dépôt ou d'un vrai Ctrl+V avant la zone de
-    saisie (en fabriquer un, il ne le peut pas) ;
+    saisie (en fabriquer un, il ne le peut pas : un glisser qu'il lance depuis la page est ignoré par la
+    fenêtre, et une touche qu'il fabrique n'est pas une touche du clavier) ;
   - lire et écrire le presse-papiers, lire la place, la taille et l'état de la fenêtre, les écrans et
     l'environnement de Wails ;
   - envoyer par Wails des notifications de n'importe quel texte, et lui faire écrire dans ton dossier

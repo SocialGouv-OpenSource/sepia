@@ -17,7 +17,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 4 ] || { echo "confine.sh <scratch> <sepia-desktop> <sepia> <tools> [scenario…]" >&2; exit 2; }
 S=$1; desktop=$2; carrier=$3; tools=$4; shift 4
-ALL=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22)
+ALL=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23)
 scenarios=("$@"); [ ${#scenarios[@]} -gt 0 ] || scenarios=("${ALL[@]}")
 for program in "$desktop" "$carrier" "$tools/fakenotify" "$tools/smokeproxy" "$tools/dragsource"; do
 	[ -x "$program" ] || { echo "the smoke needs $program" >&2; exit 2; }

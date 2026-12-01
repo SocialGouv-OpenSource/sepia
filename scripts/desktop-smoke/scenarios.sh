@@ -789,3 +789,64 @@ s22() {
 	fact "the image of the clipboard joins the message" within 5000 images_are 1
 	log "error after the paste: $(probe '{"do":"text","sel":"#error"}')"
 }
+
+# drag_over_and_out <address> <x> <y>: an address dragged from the smoke's source over x,y, then let go
+# on the screen's ground outside the window (the user changes their mind).
+drag_over_and_out() {
+	"$SMOKE_TOOLS/dragsource" "$1" 0 380 > "$R/dragsource.log" 2>&1 &
+	local source=$! s step
+	within 5000 source_up || { log "no drag source"; kill "$source" 2>/dev/null; return 1; }
+	s=$(xdotool search --onlyvisible --name '^source$' | head -1)
+	local X Y WIDTH HEIGHT WINDOW SCREEN
+	eval "$(settled "$s")"
+	xdotool mousemove --sync $((X + 30)) $((Y + 30)); sleep 0.3
+	xdotool mousedown 1; sleep 0.4
+	for step in 1 2 3 4 5 6 7 8; do xdotool mousemove --sync $(( X + 30 + ($2 - X - 30) * step / 8 )) $(( Y + 30 + ($3 - Y - 30) * step / 8 )); sleep 0.12; done
+	sleep 0.6
+	for step in 1 2 3 4 5 6 7 8; do xdotool mousemove --sync $(( $2 + (1435 - $2) * step / 8 )) $(( $3 + (895 - $3) * step / 8 )); sleep 0.12; done
+	sleep 0.4
+	xdotool mouseup 1
+	sleep 0.6
+	log "dragged $1 over $2,$3 and let go outside"
+	kill "$source" 2>/dev/null
+}
+
+s23() {
+	# (23) What reaches the window's handlers of a drop and is no drop of the user's brings nothing: a
+	# drag that starts in the page (an element a script made draggable, offering a file's address of
+	# its choosing, which accepts its own drop), and a file that only passes over the window after a
+	# drop of text (a drag the window kept, never dropped).
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local w r x y cx cy step i came=0
+	w=$(main_window)
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	convert -size 24x24 xc:green "$R/vert.png"
+	r=$(probe '{"do":"pagedrag","uri":"file://'"$R/vert.png"'"}'); log "pagedrag: $r"
+	read -r x y <<< "$(centre_of "$r" "$w")"
+	xdotool mousemove --sync "$x" "$y"; sleep 0.3
+	xdotool mousedown 1; sleep 0.3
+	for step in 1 2 3 4 5 6 7 8 9 10; do xdotool mousemove --sync $((x + 3 * step)) $((y + step)); sleep 0.2; done
+	sleep 0.8
+	xdotool mouseup 1
+	sleep 1.5
+	r=$(probe '{"do":"pagedropped"}' 6000); log "pagedropped: $r"
+	fact "the page's own drag was dropped on its element" equal "$(json "$r" '.dropped == null')" false
+	fact "a drag that starts in the page brings the window nothing" equal "$(json "$r" .dropped.brought)" 0
+	r=$(probe '{"do":"rect","sel":"#message"}'); read -r cx cy <<< "$(centre_of "$r" "$w")"
+	drag_uri "text:du texte déposé par la fumée" "$cx" "$cy" || fail "the text is dragged onto the composer"
+	# The drag the window kept, never dropped, may come with the next drop of text as with the hover:
+	# both takes are counted.
+	for i in 1 2 3; do
+		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) after a text drop: $r"
+		[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
+		drag_over_and_out "file://$R/vert.png" "$cx" "$cy" || fail "the file is dragged over the window"
+		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) after the file passed over: $r"
+		[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
+		drag_uri "text:encore du texte" "$cx" "$cy" > /dev/null
+	done
+	r=$(probe '{"do":"take","kind":"drop"}' 6000); log "after the last text drop: $r"
+	[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
+	fact "a file that only passed over the window brings nothing, with its hover nor with a later drop of text" equal "$came" 0
+	fact "nothing joins the message" images_are 0
+}

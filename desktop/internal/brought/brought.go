@@ -28,6 +28,10 @@ const (
 	MostPaths = 64
 )
 
+// ReadFor is how long a file a drop brought is read for: a pipe or a terminal that holds its data
+// back is not waited for past it (a variable for the tests).
+var ReadFor = 2 * time.Second
+
 // Kind is the gesture that brought something: a drop or a paste.
 type Kind string
 
@@ -142,7 +146,7 @@ func taken(paths []string, pasted []byte, ignored int) Taken {
 	out := Taken{Images: []Image{}, Ignored: ignored}
 	add := func(data []byte) {
 		mime := MimeOf(data)
-		if mime == "" || len(out.Images) == MostImages {
+		if mime == "" {
 			out.Ignored++
 			return
 		}
@@ -156,6 +160,11 @@ func taken(paths []string, pasted []byte, ignored int) Taken {
 		}
 	}
 	for _, path := range paths {
+		// Past MostImages images, no other file is opened: each would be ignored.
+		if len(out.Images) == MostImages {
+			out.Ignored++
+			continue
+		}
 		data, err := readImage(path)
 		if err != nil {
 			out.Ignored++
@@ -169,14 +178,19 @@ func taken(paths []string, pasted []byte, ignored int) Taken {
 // errTooLarge says that a file dropped holds more than MostBytes.
 var errTooLarge = errors.New("larger than an image may be")
 
-// readImage reads a file a drop brought, MostBytes at most. It is opened without waiting: a pipe, a
-// terminal or a leased file is not waited for, and a folder is no file to read.
+// readImage reads a file a drop brought, MostBytes at most, within ReadFor. It is opened without
+// waiting (a pipe with no writer, a leased file), a pipe or a terminal that holds its data back is
+// read until ReadFor alone, and a folder is no file to read.
 func readImage(path string) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
+	// A regular file has no deadline (os.ErrNoDeadline), and is read to its end or the bound.
+	if err := file.SetReadDeadline(time.Now().Add(ReadFor)); err != nil && !errors.Is(err, os.ErrNoDeadline) {
+		return nil, err
+	}
 	data, err := io.ReadAll(io.LimitReader(file, MostBytes+1))
 	if err != nil {
 		return nil, err

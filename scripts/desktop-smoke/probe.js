@@ -75,6 +75,23 @@
 			return { results };
 		},
 		logerror: async (command) => { window.runtime.LogError(command.text); return {}; },
+		// What the window says a drop or a paste brought, taken as a script of the page takes it.
+		take: async (command) => { const answer = await window.go.main.Desktop.Brought(command.kind); return { brought: answer.images.length + answer.ignored }; },
+		// An element a script made draggable, whose drag offers the address the command names and which accepts its own drop: what the window says that drop brought.
+		pagedrag: async (command) => {
+			const box = document.createElement("div");
+			box.id = "smoke-pagedrag";
+			box.draggable = true;
+			box.textContent = "Note de la fumée";
+			box.style.cssText = "position:fixed;left:40%;top:30%;z-index:2147483647;padding:24px 32px;font-size:18px;background:#eef;color:#004;user-select:none";
+			box.addEventListener("dragstart", (event) => { event.dataTransfer.setData("text/uri-list", command.uri); event.dataTransfer.effectAllowed = "all"; });
+			box.addEventListener("dragover", (event) => { event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = "copy"; });
+			box.addEventListener("drop", async (event) => { event.preventDefault(); event.stopPropagation(); const answer = await window.go.main.Desktop.Brought("drop"); window.__pagedrop = { brought: answer.images.length + answer.ignored }; });
+			document.body.append(box);
+			await later(100);
+			return { rect: rect(box) };
+		},
+		pagedropped: async () => { const dropped = window.__pagedrop ?? null; document.getElementById("smoke-pagedrag")?.remove(); return { dropped }; },
 		// A drop forged as Wails' own native drop reports one, then what the window says a drop brought.
 		forgedrop: async (command) => {
 			window.WailsInvoke(`DD:10:10:${command.path}`);

@@ -1055,7 +1055,8 @@ error line.
   asks the window with `Brought("drop")` or `Brought("paste")` (`desktop.js`, `brought`, which holds the
   answer's shape and makes each image a `File`) and adds what comes as files of the page, through
   `imageOf` as any other. A paste that holds no image is left to WebKit, its text pasted; a drop that
-  brought nothing is said (`DROPPED_ADDRESS.unread`). A browser's page asks nothing (smoke (20), (22)).
+  brought nothing is said once the window answers (`DROPPED_ADDRESS.unread`; a file whose read is held
+  back counts as ignored after 2 s). A browser's page asks nothing (smoke (20), (22), (23)).
 
 **Tests.** `test/gui-desktop.test.ts`, on the page fixture (`test/fixtures/gui-page.ts`: the scheme of
 the address, `desktopWindow()` — a double of the bindings and of the runtime that records each call

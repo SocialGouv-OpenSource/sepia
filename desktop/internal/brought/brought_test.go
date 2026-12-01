@@ -224,3 +224,63 @@ func TestAPasteWhoseImageCouldNotBeKeptIsCountedIgnored(t *testing.T) {
 		t.Fatalf("a paste of nothing: %s", said(got))
 	}
 }
+
+func TestAPipeThatHoldsItsDataBackIsReadUntilReadForAlone(t *testing.T) {
+	saved := ReadFor
+	ReadFor = 200 * time.Millisecond
+	defer func() { ReadFor = saved }()
+	fifo := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A writer that holds the pipe open and writes nothing.
+	writer, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	s := New(nil)
+	s.Dropped([]string{fifo, file(t, "a.png", pngHead)})
+	done := make(chan Taken, 1)
+	go func() { done <- s.Take(Drop, 0) }()
+	select {
+	case got := <-done:
+		if len(got.Images) != 1 || got.Ignored != 1 {
+			t.Fatalf("the image, the pipe ignored: %s", said(got))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("a pipe whose writer holds its data back is read for good")
+	}
+}
+
+func TestNoFileIsOpenedPastMostImages(t *testing.T) {
+	saved := ReadFor
+	ReadFor = time.Minute
+	defer func() { ReadFor = saved }()
+	fifo := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	var paths []string
+	for i := 0; i < MostImages; i++ {
+		paths = append(paths, file(t, "i.png", pngHead))
+	}
+	// Read, the pipe would hold the take a minute.
+	s := New(nil)
+	s.Dropped(append(paths, fifo))
+	done := make(chan Taken, 1)
+	go func() { done <- s.Take(Drop, 0) }()
+	select {
+	case got := <-done:
+		if len(got.Images) != MostImages || got.Ignored != 1 {
+			t.Fatalf("MostImages images, the pipe ignored unread: %s", said(got))
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("a path past MostImages images was opened and read")
+	}
+}

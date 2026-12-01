@@ -6,9 +6,10 @@ package main
 // an image pasted from the clipboard. WebKitGTK hands the page neither (a file of a file manager
 // comes as its hidden address, a pasted image as nothing), and Wails' own file drop is off: a script
 // of the page forges its message with any paths. The window's own GTK handlers on the webview see
-// the real gestures, which no script of the page can make, and keep what they bring in the
-// desktop's memory (internal/brought) for the page to take once through the binding Brought. Each
-// handler answers FALSE: WebKit does with the gesture what it did before.
+// the real gestures, and keep what they bring in the desktop's memory (internal/brought) for the
+// page to take once through the binding Brought. A script of the page makes no key of GTK's, and a
+// drag it starts (an element it made draggable, with any address) has the view for its source: such
+// a drag is passed over. Each handler answers FALSE: WebKit does with the gesture what it did before.
 
 /*
 #cgo linux pkg-config: gtk+-3.0 webkit2gtk-4.1
@@ -23,8 +24,26 @@ extern void sepiaGesturesHeard(int webviews);
 // over the view, before it is dropped.
 static GdkDragContext *sepia_dragged = NULL;
 static gchar **sepia_addresses = NULL;
-// The context of a drop whose data has not come yet.
+// The context of a drop whose data has not come yet. Both are HELD (a reference each): a context
+// the window keeps is never one a later drag stands at the same address.
 static GdkDragContext *sepia_dropping = NULL;
+
+// sepia_forget lets go of a context the window kept.
+static void sepia_forget(GdkDragContext **at)
+{
+	if (*at != NULL)
+	{
+		g_object_unref(*at);
+		*at = NULL;
+	}
+}
+
+// sepia_from_the_view says whether the drag started in the page itself (a link or an element a
+// script made draggable): what it carries is the page's, not a file manager's.
+static gboolean sepia_from_the_view(GdkDragContext *context, GtkWidget *view)
+{
+	return gtk_drag_get_source_widget(context) == view;
+}
 
 // sepia_deliver hands the desktop the local files of the latest drag's addresses, once.
 static void sepia_deliver(void)
@@ -42,19 +61,22 @@ static void sepia_deliver(void)
 	g_strfreev(paths);
 	g_strfreev(sepia_addresses);
 	sepia_addresses = NULL;
-	sepia_dragged = NULL;
-	sepia_dropping = NULL;
+	sepia_forget(&sepia_dragged);
+	sepia_forget(&sepia_dropping);
 }
 
 // sepia_received keeps the addresses of a drag's data, and hands them on when the drag was dropped.
 static void sepia_received(GtkWidget *view, GdkDragContext *context, gint x, gint y, GtkSelectionData *data, guint info, guint time, gpointer unused)
 {
+	if (sepia_from_the_view(context, view))
+		return;
 	gchar **addresses = gtk_selection_data_get_uris(data);
 	if (addresses == NULL)
 		return;
 	g_strfreev(sepia_addresses);
 	sepia_addresses = addresses;
-	sepia_dragged = context;
+	sepia_forget(&sepia_dragged);
+	sepia_dragged = g_object_ref(context);
 	if (sepia_dropping == context)
 		sepia_deliver();
 }
@@ -62,7 +84,10 @@ static void sepia_received(GtkWidget *view, GdkDragContext *context, gint x, gin
 // sepia_dropped marks a drop: its addresses are handed on at once when its data came already.
 static gboolean sepia_dropped(GtkWidget *view, GdkDragContext *context, gint x, gint y, guint time, gpointer unused)
 {
-	sepia_dropping = context;
+	if (sepia_from_the_view(context, view))
+		return FALSE;
+	sepia_forget(&sepia_dropping);
+	sepia_dropping = g_object_ref(context);
 	if (sepia_dragged == context && sepia_addresses != NULL)
 		sepia_deliver();
 	return FALSE;
@@ -93,12 +118,16 @@ static gboolean sepia_is_paste(GdkEventKey *event)
 	return at;
 }
 
+// The key of the latest Ctrl+V while it is held: its repeats read nothing again.
+static guint16 sepia_pasting = 0;
+
 // sepia_key hands the desktop the image of the clipboard at the user's Ctrl+V on the view: a key a
-// device pressed, never one an event was made of.
+// device pressed, never one an event was made of, once a press (a key held repeats its press).
 static gboolean sepia_key(GtkWidget *view, GdkEventKey *event, gpointer unused)
 {
-	if (event->send_event || !sepia_is_paste(event))
+	if (event->send_event || !sepia_is_paste(event) || event->hardware_keycode == sepia_pasting)
 		return FALSE;
+	sepia_pasting = event->hardware_keycode;
 	GtkClipboard *clipboard = gtk_widget_get_clipboard(view, GDK_SELECTION_CLIPBOARD);
 	if (!gtk_clipboard_wait_is_image_available(clipboard))
 		return FALSE;
@@ -114,6 +143,21 @@ static gboolean sepia_key(GtkWidget *view, GdkEventKey *event, gpointer unused)
 	return FALSE;
 }
 
+// sepia_key_up lets the key of a Ctrl+V go once it is released, or once the view loses the focus
+// (a key released elsewhere is not heard here).
+static gboolean sepia_key_up(GtkWidget *view, GdkEventKey *event, gpointer unused)
+{
+	if (event->hardware_keycode == sepia_pasting)
+		sepia_pasting = 0;
+	return FALSE;
+}
+
+static gboolean sepia_focus_out(GtkWidget *view, GdkEventFocus *event, gpointer unused)
+{
+	sepia_pasting = 0;
+	return FALSE;
+}
+
 // sepia_hear_widget connects the handlers to every webview at or below a widget, once each: the
 // number of webviews it found.
 static int sepia_hear_widget(GtkWidget *widget)
@@ -125,6 +169,8 @@ static int sepia_hear_widget(GtkWidget *widget)
 			g_signal_connect(widget, "drag-data-received", G_CALLBACK(sepia_received), NULL);
 			g_signal_connect(widget, "drag-drop", G_CALLBACK(sepia_dropped), NULL);
 			g_signal_connect(widget, "key-press-event", G_CALLBACK(sepia_key), NULL);
+			g_signal_connect(widget, "key-release-event", G_CALLBACK(sepia_key_up), NULL);
+			g_signal_connect(widget, "focus-out-event", G_CALLBACK(sepia_focus_out), NULL);
 			g_object_set_data(G_OBJECT(widget), "sepia-gestures", GINT_TO_POINTER(1));
 		}
 		return 1;
