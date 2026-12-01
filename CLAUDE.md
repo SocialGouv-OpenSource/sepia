@@ -2860,6 +2860,17 @@ of 40 to 81 and three tests of the unit suite (`ffe34e3`, `33a0c59`). What it ta
 - A fake that writes its line after the address it is opened at leaves no line when it is ended at once,
   and a command line read from /proc before the last exec is the test binary's or bash's.
 
+Verified on `580595d`, the wave and its review whole: `task check:standalone` green in 3 h 36 min under
+`env -i`, at a load of 18 to 30 from outside the run, the payload and the binary built again first
+(store `d9abe21c…`, 18 624 entries; 103 transforms asked by pi, 39 in the table): types, the carrier's
+and the desktop's Go tests, 2536 unit tests, the 48 tests of the guarantee suite, the 14 families in
+full, none broken (150 lines of `options`, 30 of `pairs` and 17 of git timed out; the 12 of `started`
+that never end), 301 sessions through the binary, 292 passed and 9 skipped; the decoy's journal empty;
+nothing written under `~/.local/share`. After it, `task egress` through that binary: no connection
+attempt at either start. Outside `task check`, on `d49076e`, whose tree differs from this one by this
+file alone: the WebKit smoke, its 21 scenarios and 233 facts, and `task test:deb` (32). Not run on this
+tree: `task test:real`, `task egress -- --online`, the comparers.
+
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
   included — is asked about with the restart question instead of quitting in silence: the branch
@@ -2916,7 +2927,7 @@ Known and still open:
 - On a Greek or a Hebrew keyboard the key at the place of Q gives a sign of ASCII (« ; », « / ») and no
   key gives q: Ctrl+Q is not taken there, and the window closes by its button (Ctrl+N, Ctrl+K and Ctrl+O
   are, their keys giving letters of the script). Taking the place of a key for a sign would have Ctrl
-  with Dvorak's « ' » quit; another rule is Jo's to choose.
+  with Dvorak's « ' » quit: Jo kept the rule (2026-12-01).
 - `sepia-desktop --version` is no option and opens the window; the engine asks about `--help` as about
   `--version` (`ANSWERS_NO_VERSION`), though `--help` answers before any window (`desktop/main.go:60-65`).
 - `dbus.ConnectSessionBus()` takes no context in `desktop/main.go:89`: a session bus that accepts the
