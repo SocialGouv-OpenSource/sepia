@@ -48,6 +48,7 @@ export class ThreadChild {
 	private emit: (record: RecordData) => void;
 	private log?: (line: string) => void;
 	private requestMs: number;
+	private commandMs: number;
 	private limits: Readonly<Record<string, number>>;
 	private running: () => boolean;
 	private compacting: () => boolean;
@@ -65,14 +66,18 @@ export class ThreadChild {
 	/**
 	 * `log` is given the child's error output, a line at a time; without it the output is drained.
 	 * `running` says whether a run goes, as the thread's state follows it, `compacting` whether pi
-	 * compacts the conversation, and `agents` the agents it may have at work in the background. `limits` replaces the longer limits of some commands
-	 * (LONGER_LIMITS). `session` is what the child is given after THREAD_ARGS: the server's
-	 * folder of sessions, and the file it resumes, which `file` holds until pi says its own.
+	 * compacts the conversation, and `agents` the agents it may have at work in the background.
+	 * `limits` replaces the longer limits of some commands (LONGER_LIMITS); `commandMs` bounds a
+	 * page's command that `limits` does not name, `requestMs` by default, which bounds the server's
+	 * own requests (the proof of the package, the state of the session). `session` is what the child
+	 * is given after THREAD_ARGS: the server's folder of sessions, and the file it resumes, which
+	 * `file` holds until pi says its own.
 	 */
-	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
+	constructor(options: { launch: Launch; cwd: string; env: NodeJS.ProcessEnv; emit: (record: RecordData) => void; log?: (line: string) => void; requestMs?: number; commandMs?: number; limits?: Readonly<Record<string, number>>; running?: () => boolean; compacting?: () => boolean; agents?: () => readonly string[]; session?: readonly string[]; file?: string }) {
 		this.emit = options.emit;
 		this.log = options.log;
 		this.requestMs = options.requestMs ?? 60_000;
+		this.commandMs = options.commandMs ?? this.requestMs;
 		this.limits = options.limits ?? LONGER_LIMITS;
 		this.running = options.running ?? (() => false);
 		this.compacting = options.compacting ?? (() => false);
@@ -244,7 +249,7 @@ export class ThreadChild {
 		}
 		if (command.type === "abort") this.dialogs.cancelAll();
 		const type = String(command.type);
-		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.requestMs));
+		return answerOf(type, await this.request(command, Object.hasOwn(this.limits, type) ? this.limits[type] : this.commandMs));
 	}
 
 	/**

@@ -7,14 +7,14 @@ import { COMPACT_DURING_A_QUESTION, COMPACT_DURING_A_RUN, LONGER_LIMITS, ThreadC
 import { type RecordData } from "../gui/dialogs.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 
-/** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes. */
-function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean) {
+/** `prelude` runs when the child starts; `logged` is what the child hands the server's console; `running` says whether a run goes; `commandMs` bounds a page's command. */
+function child(code: string, requestMs = 2000, prelude = "", running?: () => boolean, commandMs?: number) {
 	const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-child-"));
 	const seen = path.join(place, "seen.jsonl");
 	const records: RecordData[] = [];
 	const logged: string[] = [];
 	const script = `import { appendFileSync } from 'node:fs'; import { createInterface } from 'node:readline';\nconst send = (record) => process.stdout.write(JSON.stringify(record)+'\\n');\n${prelude}\ncreateInterface({input:process.stdin}).on('line', line => { const request = JSON.parse(line); appendFileSync(${JSON.stringify(seen)}, line+'\\n'); ${code} });`;
-	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs, running });
+	const process = new ThreadChild({ launch: () => ({ program: globalThis.process.execPath, args: ["--input-type=module", "-e", script] }), cwd: place, env: { PATH: globalThis.process.env.PATH, HOME: place, TMPDIR: place, LANG: "C.UTF-8", PI_OFFLINE: "1" }, emit: (record) => records.push(record), log: (line) => logged.push(line), requestMs, commandMs, running });
 	return { child: process, records, logged, read: () => readFileSync(seen, "utf8").trim().split("\n").map((line) => JSON.parse(line) as RecordData) };
 }
 /** The longest record of pi's a thread reads: four mebibytes of characters. */
@@ -172,6 +172,15 @@ describe("GUI child lifecycle", () => {
 			assert.deepEqual(await run.child.command({ type: "compact", customInstructions: "garde tout" }), { tokensBefore: 5000, estimatedTokensAfter: 300 });
 			await assert.rejects(run.child.command({ type: "get_messages" }), (error: Error & { status?: number }) => { assert.equal(error.status, 504); return true; });
 			assert.deepEqual(run.read().filter((record) => record.type === "compact").map(({ type, customInstructions }) => ({ type, customInstructions })), [{ type: "compact", customInstructions: "garde tout" }]);
+		} finally { await run.child.stop(); }
+	});
+	it("bounds a page's command by the limit of a command, and the server's own requests by theirs: the proof of the package and the state of the session wait past it", async () => {
+		// pi answers every request 800 ms after it is asked: past the 300 ms of a page's command, within the 5 s of the server's own requests.
+		const run = child(`setTimeout(() => { if(request.type==='get_commands') { ${commands} } else send({type:'response',id:request.id,success:true,data:{sessionId:'s',sessionFile:'/f.jsonl'}}); }, 800);`, 5000, "", undefined, 300);
+		try {
+			await run.child.trust(REPO_ROOT);
+			assert.deepEqual(await run.child.sessionOf(), { id: "s", file: "/f.jsonl" });
+			await assert.rejects(run.child.command({ type: "get_messages" }), (error: Error & { status?: number }) => { assert.equal(error.status, 504); return true; });
 		} finally { await run.child.stop(); }
 	});
 	it("gives a page, of pi's answer about its models, the fields it draws: no address or header of a model, which may carry a key", async () => {

@@ -312,7 +312,7 @@ export const MAX_THREADS = 16;
  * beside the one an agent directory has, for the tests that prove a session open in one live
  * thread of two servers; nothing else sets it.
  */
-export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; requestMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false } = {}) {
+export async function startGui(options: { port?: number; cwd?: string; env?: NodeJS.ProcessEnv; launch?: Launch; packageRoot?: string; commandMs?: number; announce?: (url: string) => void; secondServer?: true; start?: false } = {}) {
 	// The key never leaves the server but in the answer that trades a one-time code for it: the
 	// browser writes the address it opens, fragment included, to its history and its sessions,
 	// and a code written there has opened its page already.
@@ -731,7 +731,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// nothing there (the permission extension). Its agent directory is the server's, by its path.
 				const childEnv: NodeJS.ProcessEnv = { ...env, [ENV_GUI_PROJECT]: folder.path, PI_CODING_AGENT_DIR: agent };
 				// A child's error output is the server's own: its console, under the name of the thread.
-				try { thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, requestMs: options.requestMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
+				try { thread.child = new ThreadChild({ launch: options.launch ?? checkoutLaunch, cwd: folder.path, env: childEnv, commandMs: options.commandMs, session: folder.sessions.argsFor(file), file, agents: () => thread.state.agentsAtWork(), running: () => thread.state.runs(), compacting: () => thread.state.compacts(), log: (line) => console.error(`[${thread.name}] ${line}`), emit(record) {
 					thread.state.take(record);
 					// A child that ended writes its session no more: another thread, of this server or another, may open it.
 					if (record.type === "child_exit") {

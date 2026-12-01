@@ -559,14 +559,14 @@ function alive(pid: number): boolean {
 
 /**
  * A server of a project (a new one, or `p`) whose threads' children are `fake`, with the requests
- * of a page; `before` runs as each child is started, `requestMs` is the server's.
+ * of a page; `before` runs as each child is started, `commandMs` is the server's bound of a page's command.
  */
-async function served(says: Says = {}, { p = project(), before, requestMs, secondServer }: { p?: ReturnType<typeof project>; before?: (args: readonly string[]) => void; requestMs?: number; secondServer?: true } = {}) {
+async function served(says: Says = {}, { p = project(), before, commandMs, secondServer }: { p?: ReturnType<typeof project>; before?: (args: readonly string[]) => void; commandMs?: number; secondServer?: true } = {}) {
 	const log = path.join(p.root, `args-${randomBytes(4).toString("hex")}.jsonl`);
 	const launch = fake(log, p.project, says);
 	// The project is a folder of the list already, as one that had a session: its saved sessions are listed.
 	const folder = await added(p.env, p.cwd);
-	const gui = await startGui({ cwd: p.cwd, env: { ...p.env, PI_CODING_AGENT_SESSION_DIR: path.join(p.root, "elsewhere") }, packageRoot: REPO_ROOT, requestMs, secondServer, launch: (args) => { before?.(args); return launch(args); } });
+	const gui = await startGui({ cwd: p.cwd, env: { ...p.env, PI_CODING_AGENT_SESSION_DIR: path.join(p.root, "elsewhere") }, packageRoot: REPO_ROOT, commandMs, secondServer, launch: (args) => { before?.(args); return launch(args); } });
 	const post = async (route: string, data: unknown = {}) => {
 		const response = await fetch(`${gui.origin}/api/${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
 		return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -862,7 +862,7 @@ describe("the threads of the GUI and their sessions", () => {
 		} finally { await silent.gui.close(); }
 	});
 	it("opens no session while a thread forks, whose file pi writes before it answers past the limit of a request, nor forks it again meanwhile, and the thread then holds it", async () => {
-		const s = await served({ forkDelayMs: 1500 }, { requestMs: 500 });
+		const s = await served({ forkDelayMs: 1500 }, { commandMs: 500 });
 		try {
 			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
@@ -1272,7 +1272,7 @@ describe("the threads of the GUI across folders", () => {
 	});
 
 	it("deletes no session « Sans dossier » while a thread forks, whose new file pi writes before it answers", async () => {
-		const s = await served({ forkDelayMs: 1500 }, { requestMs: 500 });
+		const s = await served({ forkDelayMs: 1500 }, { commandMs: 500 });
 		try {
 			const made = await s.post("new", { private: true });
 			const own = s.places()[0][0];

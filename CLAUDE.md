@@ -2871,6 +2871,18 @@ attempt at either start. Outside `task check`, on `d49076e`, whose tree differs 
 file alone: the WebKit smoke, its 21 scenarios and 233 facts, and `task test:deb` (32). Not run on this
 tree: `task test:real`, `task egress -- --online`, the comparers.
 
+Then the two tests that forked slowly (Jo's decision, 2026-12-01). A bound a test shortens to show that
+one command outlives it is a bound of every request it applies to: `requestMs: 500` showed that a fork
+waits past the limit of a command, and bounded the proof of the package and the state of the session as
+well, which a starved loop answers late, so the thread was refused before its fork
+(`test/gui-sessions.test.ts:864` and `:1274`: 5 runs of 10 red under a quota of 10 % of a processor). A
+page's command has a bound of its own (`commandMs` of `ThreadChild` and of `startGui`, `requestMs` by
+default), which those tests alone shorten: none of 20 red under the same quota; the bound held apart by
+a test of `test/gui-child.test.ts` and two mutations, the four mutations of the forks killed. A quota of
+the processor (`systemd-run --user --scope -p CPUQuota=10%`) starves a test as a loaded machine does,
+without loading the machine. Run for it: types, the GUI child's and the sessions' tests, 8 mutations,
+the stale check; not the gate.
+
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
   included — is asked about with the restart question instead of quitting in silence: the branch
@@ -2939,13 +2951,9 @@ Known and still open:
   `test/gui-attention.test.ts:292`, the attention page cut once the server holds 16 MB for it: 3 of 7
   runs of the whole suite at equal priority under a load of 40 to 80; the page that reads is in the
   server's process and cannot drain while the server writes a burst of several MB in one turn, so
-  whether the queue crosses 16 MB is the load's to decide. `test/gui-sessions.test.ts:864` and `:1274`,
-  about one run in two with the test's processes at `nice 14`, never at equal priority: `requestMs: 500`
-  bounds every request to the child, its first answers too, and under a starved loop the thread is
-  refused; `ThreadChild` takes a bound per command (`limits`, `gui/child.ts:247`) that `startGui` does
-  not hand on, a product change, Jo's to decide. `:236`, 4 of 23 runs at `nice 14`, its cause not looked
-  for. `:741` under a quota of 1 % of a processor, where the server's own budgets by the wall clock
-  (`LISTING_MS`, `headersTimeout`) expire.
+  whether the queue crosses 16 MB is the load's to decide. `test/gui-sessions.test.ts:236`, 4 of 23
+  runs at `nice 14`, its cause not looked for. `:741` under a quota of 1 % of a processor, where the
+  server's own budgets by the wall clock (`LISTING_MS`, `headersTimeout`) expire.
 - Not run: rendering on a real GPU, the labels of GTK's buttons and of WebKit's menu under `fr_FR`,
   `hasFocus` in a window behind others, notification servers other than the fake one (GNOME and KDE
   treat the default action apart), the theme « Système » following a change of the system while the
