@@ -2778,8 +2778,13 @@ What it taught:
 - A mutation that survives is a hole in its test: the package's description was read line by line,
   and words a mutant wrapped across two lines escaped it.
 
-Then the review of the wave, surface « bindings » (`.scratch/rva-l9b/bindings/REPORT.md`), two highs
-fixed by a lot of their own (`l9b-fixpage`):
+Then the review of the wave (`.scratch/rva-l9b/`): four reviewers, GLM 5.4 agents of z.ai, each confined
+without network and running its probes under Xvfb, one surface each (the proxy, the supervisor, the
+bindings with the window's page, the build and the package). No critical, 2 high, 2 medium and 18 low
+findings, none refuted. Both highs were on the window's page, and both were found by running the real
+window, which the WebKit smoke its authors wrote had not exercised. Four lots written apart, each applied
+onto `selfcontained` and run there before its commit: the page (`2d3191d`), the supervisor (`e9f7d50`),
+the proxy (`6984560`), the package (`09ef72d`). What it taught:
 
 - WebKit answers each step of a drag with the event that step fires, `dragenter` where the pointer
   reaches another element and `dragover` where it stays, and follows the address where that event was
@@ -2802,6 +2807,58 @@ fixed by a lot of their own (`l9b-fixpage`):
   probe): in the window an image of the file manager cannot join a message, and the composer says so.
 - A probe's own step can be the cost it reports: the reviewer's « draft lost » was its `typed`,
   which presses Entrée and sends the draft.
+- A guard that is right and that no test holds is open to the next edit: 17 mutants of the proxy's
+  guards survived its tests (an empty code that minted a token after a trade, every route made one per
+  page, five of its six headers, the bound of the trade's body). Each guard has its test and its
+  mutation, and one proven dead went. The one client of the server follows no redirect, so the server's
+  key goes to no other address.
+- A path handed to a second desktop is read for what it is before anything is decided: one that is no
+  folder had the second desktop ask D1 of the desktop that ran for a browser's interface, and « Oui »
+  ended it. A pid is signalled only until its process is reaped; the theme and the window's place are
+  kept under a data root reached through a link.
+- One licence line is no copyright: `debian/copyright` stated MIT for 124 npm packages, Node, ripgrep,
+  fd and Go's modules, under six other licences. It is generated from what the two programs carry,
+  each file held to the payload the binary says it carries and each module to its sum. A check of the
+  build that no test sees refuse is no check: `task desktop:check` is a bash script whose refusals are
+  each held alone. The smoke runs without the graphics card's device nodes.
+
+Then the round's fixes were attacked: a bounded round, one reviewer (GLM 5.4, xhigh), on the four lots
+(`.scratch/rva-l9b/bounded/REPORT.md`). Nothing high; four lows on the product and one on the tests.
+Three accuse a fix of round 1, each closed at its class (`d49076e`); the fourth is written below as a
+limit. The guard round 1 widened, the one client of the server, was reached by no finding. What it
+taught:
+
+- A text is cut after it is spelled out, never before. The restart question cut each line of the
+  journal at 240 characters, then spelled it out, and a line of control or format characters grew four
+  to six times (60 to 90 rows where the docs said 15). `bridge.Shown` spells a line out, then cuts it
+  between two of its own characters at 120 characters as the dialog shows them, measured at 1366 × 768
+  with letters, control characters, U+202E, ideographs and emoji (smoke (18)).
+- Sepia's own is a place, not a name: a Go module replaced by a folder outside the repository was
+  passed over by the copyright as `sepia/carrier` is, and the package was built with a work it did not
+  declare. A replacement is passed over only when its folder, read from the folder of the module that
+  built the program, resolves inside the repository; any other is a module, and one with no sum stops
+  the build.
+- A rule of a shortcut is a rule over every layout: Ctrl+Q taken by the letter first is taken nowhere on
+  a Greek or a Hebrew keyboard, whose key at the place of Q gives « ; » or « / ».
+- A test suite that builds what it tests in its body proves nothing of a mutant that breaks the build:
+  the suite falls before any of its tests runs, and the runner says the mutant did not run. A test of a
+  function the build calls stands in a suite that builds nothing.
+- Every reference of ADR 0002 into this repository was read again against the code (about 170): 16 had
+  drifted with the wave's own changes. A line reference is a claim, and a change that moves code moves
+  the claims about it.
+
+And the tests the load of the machine failed, the carrier's Go suite once in two or three under a load
+of 40 to 81 and three tests of the unit suite (`ffe34e3`, `33a0c59`). What it taught:
+
+- The GUI's server of a test (`startGui`) runs in the test's own process: a synchronous loop of the test
+  holds the server's loop, and its keep-alive timer, overdue, destroys a connection on which a request
+  was just sent (`read ECONNRESET`). The test writes one item a turn of the loop.
+- A pause orders nothing between two requests under a starved loop: the fake holds its answer until a
+  file is there, and the test waits for what it reads.
+- The shell that starts a suite exports `SHLVL`, a connection `SSH_CLIENT`: a test that adds variables to
+  the process's environment without taking the others out compared bash with one more than it was given.
+- A fake that writes its line after the address it is opened at leaves no line when it is ended at once,
+  and a command line read from /proc before the last exec is the test binary's or bash's.
 
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
@@ -2866,6 +2923,18 @@ Known and still open:
   connection and never answers holds the desktop before its window (read, not run).
 - Two builds give one `.deb` on one machine only: another machine's WebKitGTK and its packages give
   another `sepia-desktop` and another `Depends`.
+- Tests of the unit suite still fail under the load of the machine, each green alone and on a calm
+  machine; the chase was stopped (the regime by perimeter, « Working on it »).
+  `test/gui-attention.test.ts:292`, the attention page cut once the server holds 16 MB for it: 3 of 7
+  runs of the whole suite at equal priority under a load of 40 to 80; the page that reads is in the
+  server's process and cannot drain while the server writes a burst of several MB in one turn, so
+  whether the queue crosses 16 MB is the load's to decide. `test/gui-sessions.test.ts:864` and `:1274`,
+  about one run in two with the test's processes at `nice 14`, never at equal priority: `requestMs: 500`
+  bounds every request to the child, its first answers too, and under a starved loop the thread is
+  refused; `ThreadChild` takes a bound per command (`limits`, `gui/child.ts:247`) that `startGui` does
+  not hand on, a product change, Jo's to decide. `:236`, 4 of 23 runs at `nice 14`, its cause not looked
+  for. `:741` under a quota of 1 % of a processor, where the server's own budgets by the wall clock
+  (`LISTING_MS`, `headersTimeout`) expire.
 - Not run: rendering on a real GPU, the labels of GTK's buttons and of WebKit's menu under `fr_FR`,
   `hasFocus` in a window behind others, notification servers other than the fake one (GNOME and KDE
   treat the default action apart), the theme « Système » following a change of the system while the
@@ -3189,8 +3258,20 @@ Known and still open:
   the package of a program by a `DEBIAN` folder above it; on a static program it prints no
   `shlibs:Depends` line at all, with status 0.
 
+- node's test runner runs the body of each `describe` to collect its tests, whatever tests a name
+  pattern selects: a build there runs for every selected test, and a throw there fails the suite with no
+  test failed.
+- A Go test that reads `/proc/<pid>/cmdline` of a process it started reads the test binary or bash until
+  that process's last exec: wait for the command line itself.
+
 ## Working on it
 
+- Tests run at the perimeter of a change (Jo, 2026-11-30). Per commit: the tests that touch it, the
+  types, the Go tests of the folders touched and the mutations of the files modified. Before `main`
+  moves: the unit suite once and the areas touched (the GUI, the desktop, the package). Once per wave or
+  review loop: the gate (`task check:standalone`), which runs the guarantee families in full; it is due
+  in full when `extensions/` changed in the wave. A loop of load hunts one named flake, once. A commit
+  message says what was run and what was not.
 - A permission decision is a pure function (`engine.ts`): add the case to `test/permission-engine.test.ts` or `test/unasked-lines.test.ts` first.
 - Adding a read-only command or option: put each option in the list that says how it takes its value; the parity test checks the "next word" ones against the installed program, and `task guarantee -- options --only <program>` runs every option of the program for real. A command is "any" only if that run is clean.
 - A change to what a shell line may do unasked is not done until `task guarantee` is clean: it runs what the engine lets through instead of trusting what the engine thinks of it.
