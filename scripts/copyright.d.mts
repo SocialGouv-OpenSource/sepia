@@ -18,9 +18,11 @@ export function storeParagraphs(given: { manifest: { pieceSize: number; carries?
 export function moduleSum(folder: string, prefix: string): string;
 /** The licence a licence text is, by its words; throws for a text none of these names. */
 export function licenceOfText(text: string, where: string): string;
-/** The Go a program was built with, and the modules it links. */
-export function goBuildOf(program: string, go?: string): { version: string; modules: { path: string; version: string; sum?: string }[] };
-/** The Files paragraphs of Go and of each module the programs link, held to its sum. */
-export function goParagraphs(given: { programs: string[]; goRoot: string; moduleCache: string; go?: string }): string[];
+/** A Go module a program links, as `go version -m` says it; `replaced` is the module it stands for when go.mod replaced that one. */
+export type GoModule = { path: string; version: string; sum?: string; replaced?: string };
+/** The Go a program was built with, and the modules it links: a module replaced by a folder of this repository is left out; a relative folder is placed from `moduleDirectory`, the folder of the module that built the program, whose go.mod names the module the program says built it (throws for another). */
+export function goBuildOf(program: string, go?: string, given?: { moduleDirectory?: string; repository?: string }): { version: string; modules: GoModule[] };
+/** The Files paragraphs of Go and of each module the programs link, held to its sum; throws for a module replaced by a folder outside the repository. A program is its path, or its path and the folder of the module that built it. */
+export function goParagraphs(given: { programs: (string | { program: string; moduleDirectory?: string })[]; goRoot: string; moduleCache: string; go?: string; repository?: string }): string[];
 /** debian/copyright with the generated paragraphs inserted before its stand-alone licences; throws for a short name with no text. */
 export function copyrightOf(template: string, generated: string[]): string;

@@ -8,7 +8,8 @@
 // a French text before any address), "bad-key" (its trade fails), "stubborn" (SIGTERM ignored). FAKE_DIR is the folder it must
 // be started in, FAKE_NOTE a file it writes its pid to, FAKE_ENV a file it writes its environment
 // and the identity of its descriptor 3 to, FAKE_LINES a file it appends each line of its input
-// to, FAKE_ATWORK the number its attention snapshot says. A line `exit\t<n>` of its input ends it
+// to, FAKE_ATWORK the number its attention snapshot says; FAKE_SAYS, in "exits", a file whose bytes
+// it writes before its own words. A line `exit\t<n>` of its input ends it
 // with n; `orphan` leaves a process in its group (its pid in FAKE_GRANDCHILD) and ends it with 1;
 // `detach` leaves a process of a session of its own that holds its outputs open (its pid in
 // FAKE_GRANDCHILD) and ends it with 1.
@@ -107,6 +108,14 @@ func server(mode string) {
 	go input()
 	switch mode {
 	case "exits":
+		// FAKE_SAYS names a file whose bytes go to its output first: a journal of the test's.
+		if says := os.Getenv("FAKE_SAYS"); says != "" {
+			said, err := os.ReadFile(says)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+			}
+			os.Stderr.Write(said)
+		}
 		fmt.Fprintln(os.Stderr, "le magasin de sepia ne s'ouvre pas : 100 % sûr")
 		os.Exit(1)
 	case "never":

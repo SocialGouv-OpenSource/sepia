@@ -203,6 +203,35 @@ func folded(line string) string {
 	return out.String()
 }
 
+// Shown is a line of someone else's output as a native dialog shows it, bounded by what it draws:
+// every character that does not show as itself spelled out (Printable), and the line cut between
+// two of its characters where it passes most characters, a spelling never cut, `…` ending a line
+// that was cut, which is most characters at most. The spelling comes before the cut: a control
+// character is four characters once spelled out and a format character six, so a line cut in the
+// characters of the journal grew four times in the dialog.
+func Shown(line string, most int) string {
+	line = strings.ToValidUTF8(line, "\uFFFD")
+	var out strings.Builder
+	used := 0
+	for len(line) > 0 {
+		char, size := utf8.DecodeRuneInString(line)
+		line = line[size:]
+		shown := Printable(string(char))
+		width := utf8.RuneCountInString(shown)
+		// The character takes its spelling, and the `…` that ends the line where others follow it.
+		follows := 0
+		if len(line) > 0 {
+			follows = 1
+		}
+		if used+width+follows > most {
+			return out.String() + "…"
+		}
+		out.WriteString(shown)
+		used += width
+	}
+	return out.String()
+}
+
 // MostFolders bounds the folders one command line hands the desktop.
 const MostFolders = 8
 

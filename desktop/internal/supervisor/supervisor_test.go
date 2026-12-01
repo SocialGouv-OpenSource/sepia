@@ -540,6 +540,47 @@ func TestAServerEndedBeforeItsAddressIsAskedAboutWithItsWords(t *testing.T) {
 	w.exited(5 * time.Second)
 }
 
+// TestTheRestartQuestionIsBoundedWhateverTheJournalHolds: the text the window is given, its tail
+// included, takes fifteen rows of a dialog at most, for a journal of lines past the bound made of
+// characters that do not show as themselves (a control or a format character, a combining mark)
+// or drawn from another script (an ideograph, an emoji), as for one of letters.
+func TestTheRestartQuestionIsBoundedWhateverTheJournalHolds(t *testing.T) {
+	for _, kind := range []struct{ name, run string }{
+		{"ASCII letters", "x"},
+		{"a control character", "\x01"},
+		{"a format character", "\u202e"},
+		{"a combining mark", "\u0301"},
+		{"CJK ideographs", "中"},
+		{"emoji", "\U0001F600"},
+	} {
+		t.Run(kind.name, func(t *testing.T) {
+			var journal strings.Builder
+			for at := 1; at <= 6; at++ {
+				fmt.Fprintf(&journal, "ligne %d du journal : %s\n", at, strings.Repeat(kind.run, 240))
+			}
+			says := filepath.Join(t.TempDir(), "says")
+			if err := os.WriteFile(says, []byte(journal.String()), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			w := newWorld(t, "FAKE_GUI=exits", "FAKE_SAYS="+says)
+			s := w.supervisor()
+			s.Begin()
+			go s.Run()
+			text := w.question(10 * time.Second)
+			if !strings.Contains(text, "La relancer ?") || !strings.Contains(text, "ligne 6 du journal : ") {
+				t.Fatalf("the question is %q", text)
+			}
+			if rows := strings.Count(text, "\n") + 1; rows > 15 {
+				t.Errorf("the question with its tail takes %d rows of a dialog:\n%s", rows, text)
+			}
+			w.dialog.answers <- false
+			if code := w.exited(5 * time.Second); code != 0 {
+				t.Errorf("the desktop exits with %d", code)
+			}
+		})
+	}
+}
+
 func TestTwoQuestionsAtOnceAreAskedOneAfterTheOtherEachWithItsAnswer(t *testing.T) {
 	w := newWorld(t, "FAKE_ATWORK=2")
 	s := w.running()

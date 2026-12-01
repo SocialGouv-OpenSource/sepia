@@ -141,32 +141,37 @@ What shapes the options:
   takes the lock (`:131-144`), opens the journal, makes one input pipe for every server it will
   start, binds the reopen socket, and writes the folders of its command line on that pipe
   (`:149-179`). It then starts `<the sepia beside it> self gui --desktop` in its base folder
-  (`desktop/internal/children/children.go:158-168`): the lock as descriptor 3 and
+  (`desktop/internal/children/children.go:157-167`): the lock as descriptor 3 and
   `SEPIA_GUI_LOCK_FD=3` written last, so it is the value the server reads; in a process group of its
   own; with `Pdeathsig = SIGTERM`; forked from one goroutine locked to its thread for the life of the
-  process, since the kernel sends that signal when the forking thread ends (`:53-66`). The server
+  process, since the kernel sends that signal when the forking thread ends (`:57-70`). The server
   stays the lock's single writer (`carrier/gui.go:210-218`). `--desktop` means port 0, the
-  launcher's lines read, and no starting folder (`carrier/gui.go:40-43`, `:62-65`, `:72-74`,
+  launcher's lines read, and no starting folder (`carrier/gui.go:40-43`, `:62-65`, `:74-75`,
   `:116-118`; `gui/launch.ts:10-11`). A lock handed otherwise than as the lock file of the folder
   `self gui` computes fails closed: `handedLock` refuses it and `self gui` ends with 2
   (`carrier/gui.go:158-161`, `:188-206`).
 - **The server's address and key stay in the desktop's memory.** The desktop reads the server's first
   one-time address from its output, trades the code at `/api/key` with the server's exact Host and
-  Origin, and keeps the key in memory (`children.go:252-272`, `:258-285`); both outputs go to the
+  Origin, and keeps the key in memory (`children.go:252-272`, `:275-301`); both outputs go to the
   journal through the carrier's reader, every code cut (`carrier/instance/output.go:28-50`,
   `:107-118`). The journal is opened `O_RDWR|O_APPEND|O_CREATE` as a private file
   (`supervisor.go:150`) and emptied at each start (`children.go:176-180`): `Truncate(0)` keeps the
   file offset, and only `O_APPEND` makes the next server write from its start. Its tail, shown in the
-  restart question, is read through that descriptor alone, 64 KiB at most, 5 lines of 240 characters,
-  spelled out (`children.go:351-402`). Every text of a native question breaks a run of more than 80
-  characters without a space into lines of 80 (`bridge.DialogText`, `MostRun`): GTK's message dialog
-  wraps at spaces alone and grows to its longest run, so that 5 lines of 512 characters made it
-  3588 px wide on a screen of 1440, and 5 folded ones 919 px tall on a screen of 900; the question
-  with its tail now fits a screen of 1366 × 768 (smoke (18)). Once the server has ended and before
+  restart question, is read through that descriptor alone, 64 KiB at most, its last 5 lines, each
+  spelled out first, then cut between two of its own characters at 120 characters as the dialog shows
+  them (`children.go:348-399`, `bridge.Shown`): a line of control or format characters, spelled out,
+  takes no more of the dialog than a line of letters. Every text of a native question breaks a run of
+  more than 80 characters without a space into lines of 80 (`bridge.DialogText`, `MostRun`): GTK's
+  message dialog wraps at spaces alone and grows to its longest run, so that 5 lines of 512 characters
+  made it 3588 px wide on a screen of 1440, and 5 folded ones 919 px tall on a screen of 900; the
+  question with its tail fits a screen of 1366 × 768 for a script drawn at most two cells a character
+  (smoke (18), with lines of letters, of control characters and of ideographs; measured at 1366 × 768:
+  letters 732 × 444, control characters 732 × 444, U+202E 770 × 444, ideographs and hangul 652 × 560,
+  emoji 648 × 604). Once the server has ended and before
   it is reaped (`waitid` with `WNOWAIT`), one SIGKILL goes to its group whatever its status, and no
   signal is sent to its pid or its group after that: `Stop` sends nothing to a server that ended,
   whose pid the kernel may have given another process; the latest address is then cleared
-  (`children.go:222-248`, `:307-349`).
+  (`children.go:221-247`, `:306-348`).
 - **One instance is the lock.** Wails' own `SingleInstanceLock` is left nil and the bindings answer
   the main frame's origin alone (`BindingsAllowedOrigins` empty, `desktop/main.go:179-182`; both are
   Wails' defaults, set explicitly, and no test sees them).
@@ -175,7 +180,7 @@ What shapes the options:
   exec from another thread made that thread the leader with a `pdeath_signal` of 0, and in the spike
   the server and its pi outlived a `kill -9` of the host by 30 s; from the main thread the child was
   gone in 2 ms (`sepia-desktop.md:372-375`). It changes nothing for a caller that set no such signal.
-  `TestAServerEndsWithItsDesktop` (`children_test.go:380`) holds it with the fake carrier.
+  `TestAServerEndsWithItsDesktop` (`children_test.go:381`) holds it with the fake carrier.
 - **The reopen grammar gains `window` and `quit`** (`sepia-l9b.md:420-430`): `open`, `window` and
   `quit` alone, or `open` and `window` followed by a tab and a folder, within 4110 bytes and a second,
   from a process of the same uid (`carrier/instance/reopen.go:104-142`, `:169-205`). The browser
@@ -266,7 +271,8 @@ What shapes the options:
     that no navigation of such a drop reaches the policy, each guard seen red without the other. The
     composer takes a file (`Files`), and refuses addresses alone with a word: a link, or a file the
     window is given by its address, which WebKitGTK gives a file of the file manager as and hides from
-    the page (`getData("text/uri-list")` answers "" at the drop, smoke (20)); the page cannot read
+    the page (`getData("text/uri-list")` answered "" at the drop, in the log of a run of smoke (20),
+    whose facts are that the composer says so and that no image joins the message); the page cannot read
     such a file, and an image of the file manager is not taken in the window.
 - **The bindings** (`sepia-l9b.md:496-509`, Jo's D4, D5): `Code`, `PickFolder`, `Notify`,
   `OpenExternal`, `SetTheme`, `OpenInBrowser` (`gui/page/desktop.js:15`; `desktop/app.go:18-38`, the
@@ -287,7 +293,7 @@ What shapes the options:
   notifications go to `org.freedesktop.Notifications` as « sepia » with its icon and a
   `desktop-entry` hint, `sepia`, the name of the entry the package installs (smoke (4)), a later
   one of a tag replacing the one before by `replaces_id`, and a click is taken only for the default
-  action of an id it sent, said by the current owner of the server's name (`:254-295`). Wails' own
+  action of an id it sent, said by the current owner of the server's name (`:63-105`). Wails' own
   notifications are never set up: they send no replaced id and no icon, and write a folder under
   `~/.config` (`notify.go:1-5`). Wails calls `InitializeNotifications` on no
   path of its own; only `runtime.InitializeNotifications` (`pkg/runtime/notifications.go:28-31`),
@@ -332,10 +338,10 @@ What shapes the options:
   sessions at work or waiting for an answer (`atWork`, computed by the server, `gui/server.ts:292`,
   `:813`): « N session(s) travaillent ou attendent votre réponse : quitter les arrête. Quitter ? »,
   and asks anyway when the snapshot cannot be read within 2 s (« L’état des sessions n’a pas pu être
-  lu : quitter arrête celles qui tournent. Quitter ? ») (`decisions.go:168-169`, `:168-198`). The
+  lu : quitter arrête celles qui tournent. Quitter ? ») (`decisions.go:169-170`, `:176-210`). The
   snapshot is read straight from the server with the key, one deadline over the dial, the headers and
-  the first line, that line alone within 16 MiB, the answer closed in every outcome (`:207-241`). One
-  close decision at a time; once the desktop quits, the window goes at once (`:168-175`;
+  the first line, that line alone within 16 MiB, the answer closed in every outcome (`:216-250`). One
+  close decision at a time; once the desktop quits, the window goes at once (`:180-187`;
   `sepia-l9b.md:375-387`).
 - **The browser beside the window (Jo, D5).** The binding `OpenInBrowser` opens the latest address the
   server printed, a code no page used yet, in the user's browser, and nothing while no server is ready
@@ -351,11 +357,11 @@ What shapes the options:
   its line written out, and no server nor pi of the run left within 1 s.
 - **Signals and its own words.** SIGTERM and SIGINT let everything go, as a quit does, and end the
   desktop with 128 and the signal's number whichever handler runs first: Wails installs one of its own,
-  which would quit with 0 (`desktop/main.go:130-141`, `:210-212`; smoke (18), 143). `--help` and `-h`
+  which would quit with 0 (`desktop/main.go:130-141`, `:213-215`; smoke (18), 143). `--help` and `-h`
   print the usage in French and end with 0 before anything is read or started (`desktop/main.go:44-50`,
   `:60-65`); any other word that starts with `-` is no folder and is passed over
-  (`desktop/internal/bridge/bridge.go:214-216`), and the window opens. The desktop finds `sepia` in the
-  folder of its own real path (`desktop/main.go:241-252`), which is why the package puts both in
+  (`desktop/internal/bridge/bridge.go:243-245`), and the window opens. The desktop finds `sepia` in the
+  folder of its own real path (`desktop/main.go:244-255`), which is why the package puts both in
   `/usr/bin`.
 - **The build (F1).** `task desktop` runs on the host outside devbox, with `/usr/local/go`, the
   system's pkg-config, the tags `desktop,webkit2_41,production` and `-trimpath -buildvcs=false`;
@@ -367,8 +373,9 @@ What shapes the options:
   Without `webkit2_41` cgo asks for WebKitGTK 4.0, whose development files this host lacks, and the
   build fails; a build without `production`, or with `debug`, links no frontend at all (no WebKitGTK in
   `ldd`); `debug` or `devtools` would turn the inspector on (`sepia-desktop.md:122-124`). Two builds,
-  and two with cold Go caches, give one file (sha256 `4c8abaf9…`, 14 669 000 bytes, the lot's report; a
-  third build here gave the same). `task setup` downloads the desktop's modules (`Taskfile.yml:47`) so
+  and two with cold Go caches, give one file (the build of the window's lot: sha256 `4c8abaf9…`,
+  14 669 000 bytes, the lot's report, a third build here the same; the binary of each later tree is
+  another, as its sources are). `task setup` downloads the desktop's modules (`Taskfile.yml:47`) so
   that `desktop:test` runs without network.
 - **The engine** (L9B-5, `37b202b`). `sepia-desktop` is an agent program that starts pi
   (`AGENT_PROGRAMS`, `extensions/permissions/engine.ts:298-325`), and asking it for `--help` or
@@ -386,10 +393,10 @@ What shapes the options:
 - **A second, dynamically linked binary**, built on the host and reproducible on that machine only:
   a WebKit upgrade on the host changes it, and the `.deb` follows the host (`sepia-l9b.md:1016`).
   The package stages `/usr/bin/sepia-desktop` beside `/usr/bin/sepia`, both 0755, and says two builds
-  of one tree give one `.deb` on one machine (`scripts/deb.mjs:7-11`, `:172-176`). Its `Depends` is
+  of one tree give one `.deb` on one machine (`scripts/deb.mjs:2-13`, `:196-200`). Its `Depends` is
   computed by `dpkg-shlibdeps` on the staged program, run in a scratch folder of the build's own that
   holds a minimal source control and the program under `debian/sepia/` beside a `DEBIAN` folder, with
-  the machine's tools alone on the PATH (`dependsOf`, `scripts/deb.mjs:96-126`): on this machine
+  the machine's tools alone on the PATH (`dependsOf`, `scripts/deb.mjs:107-134`): on this machine
   `libc6`, `libgdk-pixbuf-2.0-0`, `libglib2.0-0t64`, `libgtk-3-0t64`, `libjavascriptcoregtk-4.1-0`,
   `libsoup-3.0-0` and `libwebkit2gtk-4.1-0`. `test/package/deb.test.ts` holds it to every library the
   machine's `ldd` names for the unpacked program: what the program needs by name is of a package
@@ -419,7 +426,7 @@ What shapes the options:
   (`carrier/launch.go:606-662`). D1's take-over is not atomic: two « Oui » in the same instant both
   run `self quit`; the desktop that takes the lock keeps it, and the other sees the pid change, hands
   it its folders and quits (`decisions.go:56-73`, `:80-98`, `TestTwoDesktopsInD1HandOffToTheOneThatTookTheLock`,
-  `supervisor_test.go:884`); a `self quit` that starts once the first desktop's server is up ends that
+  `supervisor_test.go:925`); a `self quit` that starts once the first desktop's server is up ends that
   server too, since it ends every interface (read, not run); `self quit` signals by pid number
   (`sepia-l9b.md:989-994`).
 - **Limit (g), widened to the main frame (Jo, D6).** A script of the page posts to Wails through
@@ -503,7 +510,7 @@ What shapes the options:
   proposal, or `quit` of the desktop, which such a process can already do by a signal); a same-uid
   process reading the desktop's output pipe through `/proc/<pid>/fd`.
 - **A wedged server** ignores SIGTERM. On a quit the desktop kills its group after 10 s
-  (`children.go:322-336`, `supervisor.go:75`); after a `kill -9` of the desktop it survives with its
+  (`children.go:319-333`, `supervisor.go:75`); after a `kill -9` of the desktop it survives with its
   threads, and `self quit` cannot end it either; the next desktop's D1 then says it after 12 s. No
   watchdog (`sepia-l9b.md:996-999`).
 - **Exit 143 is ambiguous**: `self quit`, a logout and any other SIGTERM look alike to the desktop,
@@ -512,7 +519,7 @@ What shapes the options:
   asked about instead: the branch for an end before the address takes every such end for a failure
   and asks the restart question (`supervisor.go:227-235`).
 - **The shortcut and the window** are tied by `StartupWMClass=sepia-desktop`, the instance of the
-  window's class as GTK sets it from the program's name (`desktop/main.go:204`, `ProgramName`;
+  window's class as GTK sets it from the program's name (`desktop/main.go:207`, `ProgramName`;
   `g_set_prgname`, `linux/frontend.go:241-244`); smoke (1) reads `"sepia-desktop", "Sepia-desktop"` and
   holds the instance to the entry's `StartupWMClass` (red with another value). GNOME tries the instance
   first; not seen on a real GNOME, under X11 or Wayland.

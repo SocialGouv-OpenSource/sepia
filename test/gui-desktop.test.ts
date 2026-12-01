@@ -382,7 +382,9 @@ describe("the keys of the window", () => {
 		const quits = () => app.calls.filter((call) => call.name === "Quit").length;
 		// A French keyboard puts « a » at the place of Q and « q » at the place of A; Dvorak puts « ' »
 		// at the place of Q, « b » at the place of N, « t » at the place of K and « r » at the place of O.
-		for (const other of [{ key: "a", code: "KeyQ" }, { key: "'", code: "KeyQ" }, { key: "b", code: "KeyN" }, { key: "t", code: "KeyK" }, { key: "Dead", code: "KeyQ" }, { key: "", code: "KeyQ" }, { key: undefined, code: "KeyQ" }]) {
+		// Greek and Hebrew put a sign of ASCII at the place of Q (« ; », « / ») and q nowhere: Ctrl+Q is
+		// not taken there, a limit written in the guide (taking the place for a sign would take Dvorak's « ' »).
+		for (const other of [{ key: "a", code: "KeyQ" }, { key: "'", code: "KeyQ" }, { key: ";", code: "KeyQ" }, { key: "/", code: "KeyQ" }, { key: "b", code: "KeyN" }, { key: "t", code: "KeyK" }, { key: "Dead", code: "KeyQ" }, { key: "", code: "KeyQ" }, { key: undefined, code: "KeyQ" }]) {
 			assert.equal(key(p, { ...other, ctrlKey: true }).stopped, false, JSON.stringify(other));
 		}
 		await settled();

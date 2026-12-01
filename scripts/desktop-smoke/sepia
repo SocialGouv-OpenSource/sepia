@@ -3,11 +3,18 @@
 # that `self gui --desktop` may wait until the smoke releases it (SMOKE_HOLD: no address, no pid in
 # the lock meanwhile; SMOKE_HOLD=forever, never) and may have its output go through the smoke's
 # test proxy (SMOKE_PLANT, desktop/smoke/smokeproxy), or may end with 1 before any address once it
-# has written six lines of 510 characters (SMOKE_WIDE). Each step ends in an exec: the server keeps
-# this process, its group and the signal it is sent at the desktop's death.
+# has written six lines of 510 characters (SMOKE_WIDE: of letters; `control`, of control
+# characters, four characters each once spelled out; `wide`, of an ideograph and an emoji, drawn
+# two cells each). Each step ends in an exec: the server keeps this process, its group and the
+# signal it is sent at the desktop's death.
 if [ "$*" = "self gui --desktop" ]; then
 	if [ -n "${SMOKE_WIDE:-}" ]; then
-		for i in 1 2 3 4 5 6; do printf 'ligne %d du journal : %s\n' "$i" "$(head -c 488 /dev/zero | tr '\0' x)"; done
+		case "$SMOKE_WIDE" in
+		control) run=$(printf '\001%.0s' $(seq 244)) ;;
+		wide) run=$(printf '中😀%.0s' $(seq 122)) ;;
+		*) run=$(head -c 488 /dev/zero | tr '\0' x) ;;
+		esac
+		for i in 1 2 3 4 5 6; do printf 'ligne %d du journal : %s\n' "$i" "$run"; done
 		exit 1
 	fi
 	if [ -n "${SMOKE_HOLD:-}" ]; then

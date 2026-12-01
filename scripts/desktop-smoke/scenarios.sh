@@ -590,12 +590,14 @@ fits() { [ "$1" -ge 0 ] && [ "$2" -ge 0 ] && [ $(( $1 + $3 )) -le "$5" ] && [ $(
 
 s18() {
 	# (18) A server that ends before its address, the last lines of its journal wider than the
-	# screen: the restart question fits the screen, and « Non » ends the desktop with 0. Then
+	# screen: the restart question fits the screen, and « Non » ends the desktop with 0; the same
+	# for lines of control characters, four characters each once spelled out, and of an ideograph
+	# and an emoji, drawn two cells each (the tail is bounded by what the dialog draws). Then
 	# `self quit` where the desktop holds the lock with no live server: after the server was killed
 	# (the restart question open) and while its start is held (no pid yet). The desktop ends with
 	# 0, and a later desktop takes the lock. A desktop whose data root is a link writes its state
 	# behind it.
-	local main dialog X Y WIDTH HEIGHT WINDOW SCREEN
+	local main dialog X Y WIDTH HEIGHT WINDOW SCREEN kind
 	SMOKE_WIDE=1 start_desktop wide wrap
 	fact "a desktop whose server ends at once opens its window" within 20000 has_windows 1
 	main=$(main_window)
@@ -608,6 +610,19 @@ s18() {
 	fact "it fits a screen of 1366x768" fits 0 0 "$WIDTH" "$HEIGHT" 1366 768
 	answer "$dialog" alt+n
 	fact "« Non » ends the desktop with 0" ends_with wide 15000 0
+	for kind in control wide; do
+		SMOKE_WIDE=$kind start_desktop "j$kind" wrap
+		fact "a desktop whose server ends at once after lines of $kind characters opens its window" within 20000 has_windows 1
+		main=$(main_window)
+		fact "it asks to start the interface again" within 15000 has_dialog "$main"
+		dialog=$(dialog_of "$main")
+		eval "$(settled "$dialog")"
+		log "the restart question with lines of $kind characters: X=$X Y=$Y WIDTH=$WIDTH HEIGHT=$HEIGHT"
+		shot "restart-question-$kind"
+		fact "the restart question with lines of $kind characters fits the screen of 1366x768" fits 0 0 "$WIDTH" "$HEIGHT" 1366 768
+		answer "$dialog" alt+n
+		fact "« Non » ends the desktop with 0" ends_with "j$kind" 15000 0
+	done
 	start_ready ended real || { fail "the desktop is ready"; return; }
 	main=$(main_window)
 	kill -9 "$(server_pid)"

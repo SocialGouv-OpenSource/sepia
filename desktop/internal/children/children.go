@@ -27,7 +27,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 	"unsafe"
 
 	"sepia/carrier/instance"
@@ -346,19 +345,23 @@ func (child *Child) send(pid int, signal syscall.Signal) bool {
 	return true
 }
 
-// The bounds of the journal's tail a question shows: its lines, each of three lines of a dialog
-// at most once folded (bridge.DialogText), so that the question with its tail fits a screen of 768
-// pixels.
+// The bounds of the journal's tail a question shows: its lines, each of two rows of a dialog at
+// most once folded (bridge.DialogText), so that the question with its tail fits a screen of 768
+// pixels. TailWidth is in characters as the dialog shows them, what does not show as itself
+// spelled out (bridge.Shown): a line of control characters takes no more of the dialog than a
+// line of letters. TailLines lines take ten rows for a script of one cell a character, fifteen at
+// most for a script drawn at most two cells a character (CJK, hangul, emoji), whose rows GTK
+// breaks by itself.
 const (
 	TailBytes = 64 * 1024
 	TailLines = 5
-	TailWidth = 3 * bridge.MostRun
+	TailWidth = 3 * bridge.MostRun / 2
 )
 
 // Tail is the end of the journal, as a question shows it: read through the descriptor the
 // journal is written with, never by its name, within its last TailBytes; the text from its first
-// line end on when it was cut, its last TailLines lines, each cut at TailWidth characters and
-// spelled out. The journal is already written with every code cut.
+// line end on when it was cut, its last TailLines lines, each spelled out and cut at TailWidth
+// characters (bridge.Shown). The journal is already written with every code cut.
 func Tail(journal *os.File) string {
 	info, err := journal.Stat()
 	if err != nil {
@@ -390,11 +393,7 @@ func Tail(journal *os.File) string {
 		lines = lines[len(lines)-TailLines:]
 	}
 	for at, line := range lines {
-		line = strings.ToValidUTF8(line, "�")
-		if utf8.RuneCountInString(line) > TailWidth {
-			line = string([]rune(line)[:TailWidth-1]) + "…"
-		}
-		lines[at] = bridge.Printable(line)
+		lines[at] = bridge.Shown(line, TailWidth)
 	}
 	return strings.Join(lines, "\n")
 }

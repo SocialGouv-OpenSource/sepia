@@ -136,13 +136,15 @@ export function dependsOf(program, base = root) {
 /**
  * The copyright of the package: debian/copyright and a paragraph for each work the two programs
  * carry. The payload's files are held to the manifest of the payload the binary says it carries,
- * the Go modules to the sums the programs were linked with.
+ * the Go modules to the sums the programs were linked with (a module replaced by a folder other
+ * than one of this repository stops the build).
  */
 export function copyrightFor({ binary, desktop, tree, manifest, nodeHome, goRoot, moduleCache }) {
   const carried = carriedManifest(manifest, payloadIdOf(binary));
   return copyrightOf(fs.readFileSync(path.join(root, "debian", "copyright"), "utf8"), [
     ...storeParagraphs({ manifest: carried, tree, nodeHome }),
-    ...goParagraphs({ programs: [binary, desktop], goRoot, moduleCache }),
+    // Each program by its path and the folder of the module that built it, where a relative replacement is read from.
+    ...goParagraphs({ programs: [{ program: binary, moduleDirectory: path.join(root, "carrier") }, { program: desktop, moduleDirectory: path.join(root, "desktop") }], goRoot, moduleCache }),
   ]);
 }
 

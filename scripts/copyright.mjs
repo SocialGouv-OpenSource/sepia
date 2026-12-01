@@ -11,7 +11,9 @@
 //     version the payload carries, and refused for another;
 //   - the Go runtime and standard library both programs link, by the LICENSE and PATENTS of a Go
 //     distribution, and each Go module `go version -m` names in a program, by the licence files
-//     of the module cache, held to the module's sum.
+//     of the module cache, held to the module's sum. A module replaced by a folder of this
+//     repository is sepia's own; one replaced by any other folder has no sum and no licence read:
+//     it stops the build.
 //
 // A work whose licence cannot be named, or a licence named with no text, stops the build.
 
@@ -19,8 +21,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { idOf, piecesOf } from "./payload.mjs";
+
+/** The repository that builds: its own folders are the only ones a Go module may be replaced by without a paragraph. */
+const REPOSITORY = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** The files of a work that hold its licence, its notices and its patent grant. */
 const LICENCE_FILE = /^(?:licen[cs]e|copying|unlicense|notice|third[-_]party[-_]notices|patents)(?:[-._][^/]*)?$/i;
@@ -95,11 +101,12 @@ export function licenceOfManifest(manifest, where) {
 export function copyrightLinesOf(text) {
   const found = [];
   for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim().replace(/^[#*/\s-]+/, "").replace(/^"+|"+$/g, "").trim();
+    // The end of a comment is no more of the line than its opening.
+    const line = raw.trim().replace(/\*\/\s*$/, "").replace(/^[#*/\s-]+/, "").replace(/^"+|"+$/g, "").trim();
     // A line that opens on the sign alone states a holder only with its year: Apache's « (c) You
     // must retain » is a clause.
     if (!/^copyright\b/i.test(line) && !/^(?:\(c\)|©)\s*\d{4}/i.test(line)) continue;
-    if (/\[yyyy\]|\{yyyy\}|<year>|\[year\]|\{year\}|<copyright|\[name of|\[fullname\]/i.test(line)) continue;
+    if (/\[yyyy\]|\{yyyy\}|<year>|\[year\]|\{year\}|4-digit year|<copyright|\[name of|\[fullname\]/i.test(line)) continue;
     if (/^copyright\s+(?:notice|holder|owner|license|licence|and\b|statement|law|protection|act|to\b|of\b|in\b|is\b|on\b|or\b|\(c\)\s*$)/i.test(line)) continue;
     const holder = line.replace(/^copyright\b\s*:?\s*/i, "").replace(/^(?:\(c\)|©)\s*/i, "").trim();
     if (holder === "" || !/[\p{L}\p{N}]/u.test(holder)) continue;
@@ -310,11 +317,21 @@ export function licenceOfText(text, where) {
   throw new Error(`the licence of ${where} is none this build reads: name it in scripts/copyright.mjs`);
 }
 
-/** The Go a program was built with, and the modules it links, as `go version -m` says them. */
-export function goBuildOf(program, go = "go") {
+/**
+ * The Go a program was built with, and the modules it links, as `go version -m` says them. A
+ * module replaced by another is the one linked, kept with the module it replaces (`replaced`). A
+ * module replaced by a folder of this repository alone is left out: it is sepia's own, declared by
+ * debian/copyright itself. The folder is read as go.mod writes it, a relative one from the folder
+ * of the module that built the program (`moduleDirectory`, whose go.mod is held to the module the
+ * program says built it). Every other replacement is a module as the others are; one replaced by
+ * a folder has no sum, and goParagraphs refuses it.
+ */
+export function goBuildOf(program, go = "go", { moduleDirectory, repository = REPOSITORY } = {}) {
   const said = execFileSync(go, ["version", "-m", program], { encoding: "utf8" });
   const version = new RegExp(`^${escapeForPattern(program)}: (go\\S+)$`, "m").exec(said)?.[1];
   if (version === undefined) throw new Error(`go version -m names no Go for ${program}: ${JSON.stringify(said.slice(0, 200))}`);
+  const builtBy = /^\tmod\t(\S+)/m.exec(said)?.[1];
+  if (moduleDirectory !== undefined) heldToTheProgram(program, builtBy, moduleDirectory);
   const modules = [];
   const lines = said.split("\n");
   for (let at = 0; at < lines.length; at++) {
@@ -322,9 +339,8 @@ export function goBuildOf(program, go = "go") {
     if (dep[0] !== "" || dep[1] !== "dep") continue;
     const replaced = (lines[at + 1] ?? "").split("\t");
     if (replaced[0] === "" && replaced[1] === "=>") {
-      // A module replaced by a folder of this repository is sepia's own.
-      if (replaced[2].startsWith(".") || replaced[2].startsWith("/")) continue;
-      modules.push({ path: replaced[2], version: replaced[3], sum: replaced[4] || undefined });
+      if (replacedFromTheRepository(replaced[2], { moduleDirectory, repository })) continue;
+      modules.push({ path: replaced[2], version: replaced[3], sum: replaced[4] || undefined, replaced: dep[2] });
     } else {
       modules.push({ path: dep[2], version: dep[3], sum: dep[4] || undefined });
     }
@@ -332,13 +348,57 @@ export function goBuildOf(program, go = "go") {
   return { version, modules };
 }
 
+/**
+ * The folder of the module that built a program, held to the program: its go.mod names the module
+ * the program says built it (`mod` of `go version -m`). A folder of another module would place a
+ * relative replacement elsewhere than where go.mod wrote it from.
+ */
+function heldToTheProgram(program, builtBy, moduleDirectory) {
+  const goMod = path.join(moduleDirectory, "go.mod");
+  const stated = /^module (\S+)$/m.exec(fs.readFileSync(goMod, "utf8"))?.[1];
+  if (stated === undefined || stated !== builtBy) {
+    throw new Error(`${goMod} is the module ${stated ?? "none"}, where ${path.basename(program)} was built by ${builtBy ?? "no module"}: it cannot be the folder of the module that built it`);
+  }
+}
+
+/**
+ * Whether the folder a module is replaced by is this repository's own: an absolute path as it
+ * stands, a relative one from the folder of the module that built the program. Each is followed to
+ * where it leads, and a folder that is not there is not the repository's. A relative folder is
+ * placed nowhere when the module's folder is not known: its module is not passed over.
+ */
+function replacedFromTheRepository(folder, { moduleDirectory, repository }) {
+  if (!path.isAbsolute(folder)) {
+    if (moduleDirectory === undefined) return false;
+    folder = path.resolve(moduleDirectory, folder);
+  }
+  const leads = (file) => {
+    try {
+      return fs.realpathSync.native(file);
+    } catch {
+      return undefined;
+    }
+  };
+  const root = leads(repository);
+  const place = leads(folder);
+  return root !== undefined && place !== undefined && (place === root || place.startsWith(`${root}${path.sep}`));
+}
+
 function escapeForPattern(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** The paragraphs of what the Go programs link: Go itself, and each module of the cache, held to its sum. */
-export function goParagraphs({ programs, goRoot, moduleCache, go = "go" }) {
-  const builds = programs.map((program) => ({ program, ...goBuildOf(program, go) }));
+/**
+ * The paragraphs of what the Go programs link: Go itself, and each module of the cache, held to
+ * its sum. A program is given by its path, or by its path and the folder of the module that built
+ * it (`moduleDirectory`), without which a module replaced by a relative folder is never taken for
+ * sepia's own.
+ */
+export function goParagraphs({ programs, goRoot, moduleCache, go = "go", repository = REPOSITORY }) {
+  const builds = programs.map((given) => {
+    const { program, moduleDirectory } = typeof given === "string" ? { program: given, moduleDirectory: undefined } : given;
+    return { program, ...goBuildOf(program, go, { moduleDirectory, repository }) };
+  });
   const goTexts = ["LICENSE", "PATENTS"].filter((name) => fs.existsSync(path.join(goRoot, name))).map((name) => fs.readFileSync(path.join(goRoot, name), "utf8"));
   if (goTexts.length === 0) throw new Error(`${goRoot} holds no LICENSE of Go: the Go distribution of \`task desktop\` (/usr/local/go) gives it`);
   const paragraphs = [
@@ -362,7 +422,10 @@ export function goParagraphs({ programs, goRoot, moduleCache, go = "go" }) {
     }
   }
   for (const [key, module] of [...seen].sort(([a], [b]) => (a < b ? -1 : 1))) {
-    if (module.sum === undefined) throw new Error(`go version -m gives ${key} no sum: its files cannot be held to what was linked`);
+    if (module.sum === undefined) {
+      const replacement = module.replaced === undefined ? "" : ` (${module.replaced} is replaced by the folder ${module.path}, which is not a folder of this repository: build without that replacement)`;
+      throw new Error(`go version -m gives ${key} no sum: its files cannot be held to what was linked${replacement}`);
+    }
     const folder = path.join(moduleCache, `${escapedForCache(module.path)}@${escapedForCache(module.version)}`);
     const sum = moduleSum(folder, key);
     if (sum !== module.sum) throw new Error(`${folder} is not ${key} as it was linked: its sum is ${sum}, where the program says ${module.sum}`);

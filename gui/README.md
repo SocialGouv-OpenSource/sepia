@@ -1042,7 +1042,9 @@ error line.
   `event.key` gives, and the key's place (`event.code`) only where `event.key` gives no character of
   ASCII (`commandLetter`): Ctrl with the « a » a French keyboard puts at the place of Q selects and
   quits nothing, Ctrl with Dvorak's « t » at the place of K is no search, and a Cyrillic layout keeps
-  every shortcut at its place (smoke (21)). Alt with a letter takes the place only where the key
+  every shortcut at its place (smoke (21)). A Greek or Hebrew layout gives a sign of ASCII at the place
+  of Q (« ; », « / ») and no key gives q: Ctrl+Q quits nothing there, and the window closes by its
+  button; a rule that took the place for a sign would have Ctrl with Dvorak's « ' » quit. Alt with a letter takes the place only where the key
   names no character (`altLetter`), since what Alt writes may be the user's text.
 - A drop (`app.js`, `composer.js`): the window's navigation policy refuses whatever the page did not
   (desktop/navigation.go); the page still refuses a drop outside its composer itself, so that none

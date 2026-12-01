@@ -146,6 +146,54 @@ func TestADialogTextBreaksARunWiderThanADialog(t *testing.T) {
 	}
 }
 
+// TestShownSpellsOutThenCutsBetweenTwoCharacters: a line of someone else's output is spelled out
+// before it is cut, the cut falls between two of its characters (a spelling is never cut), and a
+// cut line is the bound's characters at most, `…` ending it.
+func TestShownSpellsOutThenCutsBetweenTwoCharacters(t *testing.T) {
+	for _, tc := range []struct{ line, want string }{
+		{"", ""},
+		{"court", "court"},
+		// At the bound a line is whole; one character more, it is cut to the bound, `…` ending it.
+		{strings.Repeat("x", 240), strings.Repeat("x", 240)},
+		{strings.Repeat("x", 241), strings.Repeat("x", 239) + "…"},
+		{strings.Repeat("x", 1<<20), strings.Repeat("x", 239) + "…"},
+		// Spelled out before the cut: 60 control characters are 240 characters, whole; one more is
+		// cut after 59, a spelling never in two. A format character is six.
+		{strings.Repeat("\x01", 60), strings.Repeat(`\x01`, 60)},
+		{strings.Repeat("\x01", 61), strings.Repeat(`\x01`, 59) + "…"},
+		{strings.Repeat("\u202e", 40), strings.Repeat("\\u202e", 40)},
+		{strings.Repeat("\u202e", 41), strings.Repeat("\\u202e", 39) + "…"},
+		{"ligne \x1b[2J " + strings.Repeat("é", 226), "ligne \\x1b[2J " + strings.Repeat("é", 226)},
+		{"ligne \x1b[2J " + strings.Repeat("é", 227), "ligne \\x1b[2J " + strings.Repeat("é", 225) + "…"},
+		// What shows as itself is cut as a letter is: an ideograph, an emoji, a combining mark.
+		{strings.Repeat("中", 241), strings.Repeat("中", 239) + "…"},
+		{strings.Repeat("\U0001F600", 241), strings.Repeat("\U0001F600", 239) + "…"},
+		{strings.Repeat("e\u0301", 200), strings.Repeat("e\u0301", 119) + "e…"},
+		// A byte that is no UTF-8 is one character, U+FFFD, as Printable reads it.
+		{"a\xff" + strings.Repeat("x", 300), "a�" + strings.Repeat("x", 237) + "…"},
+		{"a\xff\xff" + strings.Repeat("x", 300), "a�" + strings.Repeat("x", 237) + "…"},
+	} {
+		if got := Shown(tc.line, 240); got != tc.want {
+			t.Errorf("%.16q… gives %d characters ending %q: %d ending %q were looked for", tc.line, utf8.RuneCountInString(got), ending(got), utf8.RuneCountInString(tc.want), ending(tc.want))
+		}
+	}
+	// A bound of one character.
+	for _, tc := range []struct{ line, want string }{{"", ""}, {"x", "x"}, {"xy", "…"}, {"\x01", "…"}} {
+		if got := Shown(tc.line, 1); got != tc.want {
+			t.Errorf("%.8q within one character gives %q: %q were looked for", tc.line, got, tc.want)
+		}
+	}
+}
+
+// ending is how a compared text ends.
+func ending(text string) string {
+	chars := []rune(text)
+	if len(chars) > 8 {
+		return string(chars[len(chars)-8:])
+	}
+	return text
+}
+
 func TestFoldersOfACommandLine(t *testing.T) {
 	got, err := FoldersOf([]string{"--flag", "/a/b/", "rel", ""}, "/w")
 	if err != nil || !reflect.DeepEqual(got, []string{"/a/b", "/w/rel"}) {

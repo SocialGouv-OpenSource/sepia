@@ -171,7 +171,7 @@ Every run of the tests gets a temporary directory of its own, removed when it en
 The desktop's core tests need `dbus-daemon` on the host. `task desktop:smoke` runs the built
 binaries (`task standalone`, `task desktop`) and needs on the host xvfb-run with xauth,
 dbus-run-session, unshare (util-linux) and user namespaces, ip and ss (iproute2), xdotool, xprop,
-xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, gcc with GTK 3's development files and Go at
+xwininfo, ImageMagick, curl, jq, gdbus, flock, metacity, python3, setxkbmap, gcc with GTK 3's development files and Go at
 `/usr/local/go`; it never touches the user's display or session. Its virtual screen draws in
 software: where the machine has mesa's EGL vendor (`/usr/share/glvnd/egl_vendor.d/50_mesa.json`) the
 smoke names it alone (`__EGL_VENDOR_LIBRARY_FILENAMES`); without it, a machine whose GL vendor needs

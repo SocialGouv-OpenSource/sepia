@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { dependsOf, renderedIcon, stage, versionOfPackage } from "../../scripts/deb.mjs";
-import { carriedManifest, copyrightOf, goParagraphs, licenceOfText, moduleSum, payloadIdOf, RUST_PROGRAMS, storeParagraphs } from "../../scripts/copyright.mjs";
+import { copyrightFor, dependsOf, renderedIcon, stage, versionOfPackage } from "../../scripts/deb.mjs";
+import { carriedManifest, copyrightLinesOf, copyrightOf, goBuildOf, goParagraphs, licenceOfText, moduleSum, payloadIdOf, RUST_PROGRAMS, storeParagraphs } from "../../scripts/copyright.mjs";
 import { idOf, manifestOf } from "../../scripts/payload.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -276,13 +276,15 @@ describe("the Debian package", () => {
     }
     for (const carried of ["node", "bin/rg", "bin/fd"]) assert.ok(files.has(carried), `${carried}, which the payload carries, is declared`);
     assert.ok(files.get("node")!.get("License")!.split("\n").length > 100, "Node's own LICENSE is given whole");
-    // What the two Go programs link, as `go version -m` says it: Go itself, and each module.
+    // What the two Go programs link, as `go version -m` says it, read as the build reads it (goBuildOf: a module replaced by a
+    // folder of this repository alone is sepia's own, declared here): Go itself, and each module.
     assert.ok(files.has("go/*"), "the runtime of Go both programs link is declared");
-    for (const program of [BINARY, DESKTOP]) {
-      for (const line of execFileSync("go", ["version", "-m", program], { encoding: "utf8" }).split("\n")) {
-        const [, kind, module, version] = line.split("\t");
-        if (kind !== "dep" || module === "sepia/carrier") continue;
-        assert.ok(files.has(`${module}@${version}/*`), `${module}@${version}, which ${path.basename(program)} links, is declared`);
+    for (const [program, folder] of [
+      [BINARY, "carrier"],
+      [DESKTOP, "desktop"],
+    ]) {
+      for (const module of goBuildOf(program, "go", { moduleDirectory: path.join(ROOT, folder) }).modules) {
+        assert.ok(files.has(`${module.path}@${module.version}/*`), `${module.replaced ?? module.path}@${module.version}, which ${path.basename(program)} links, is declared`);
       }
     }
   });
@@ -535,6 +537,24 @@ function forgedPayload(name: string, { licence = "MIT" as string | null, rg = RU
 }
 
 describe("the copyright's reading of what the programs carry", () => {
+  it("reads each program from the folder of its module: sepia/carrier, replaced by the repository's own folder, is no module to declare", () => {
+    // What the build hands goParagraphs for the two programs: each by its path and the folder of the module that built it, where
+    // the shipped replacement (../carrier, from desktop/) is read from. Without the folders the replacement cannot be placed.
+    const given = {
+      binary: BINARY,
+      desktop: DESKTOP,
+      tree: path.join(ROOT, ".scratch", "payload", "tree"),
+      manifest: MANIFEST,
+      nodeHome: path.join(ROOT, ".scratch", "payload", "node"),
+      goRoot: "/usr/local/go",
+      moduleCache: execFileSync("go", ["env", "GOMODCACHE"], { encoding: "utf8" }).trim(),
+    };
+    const copyright = copyrightFor(given);
+    assert.match(copyright, /^Files: go\/\*\nCopyright: 2009 The Go Authors\.$/m, "the copyright declares the Go both programs link, its holder as Go's LICENSE writes it");
+    assert.match(copyright, /^Files: github\.com\/godbus\/dbus\/v5@v[\d.]+\/\*\n/m, "and a module the desktop application links");
+    assert.throws(() => goParagraphs({ programs: [BINARY, DESKTOP], goRoot: given.goRoot, moduleCache: given.moduleCache }), /sepia\/carrier is replaced by the folder \.\.\/carrier, which is not a folder of this repository/, "without the folders of the modules the shipped replacement is placed nowhere: the build stops, saying the module");
+  });
+
   it("declares a package of the payload by its manifest's licence and the holder its licence file names", () => {
     const paragraphs = storeParagraphs(forgedPayload("store"));
     const declared = paragraphs.find((paragraph: string) => paragraph.startsWith("Files: pkg/node_modules/a/*\n"));
@@ -619,5 +639,82 @@ describe("the copyright's reading of what the programs carry", () => {
     assert.ok(paragraphs.some((paragraph: string) => paragraph.startsWith("Files: go/*\nCopyright: 2009 The Go Authors\nLicense: MIT\n")), "Go is declared by the licence of its distribution");
     assert.throws(() => linkedWith(`h1:${Buffer.alloc(32).toString("base64")}`), /is not example.com\/m@v1.0.0 as it was linked/);
     assert.throws(() => linkedWith(moduleSum(path.join(bare, "example.com", "m@v1.0.0"), "example.com/m@v1.0.0"), bare), /example.com\/m@v1.0.0 ships no licence file/);
+  });
+
+  it("reads no holder in a licence template left unfilled, nor in the end of a comment", () => {
+    assert.deepEqual(copyrightLinesOf("ISC License\n\nCopyright (c) 4-digit year, Company or Person's Name\n\nPermission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted."), [], "the ISC template, as Debian ships it unfilled, names nobody");
+    assert.deepEqual(copyrightLinesOf("/* Copyright (c) 2020 Someone */"), ["2020 Someone"], "the end of a comment is no holder's name");
+    assert.deepEqual(copyrightLinesOf("/* Copyright (c) 2020 Someone */\n * Copyright (c) 2021 Another"), ["2020 Someone", "2021 Another"], "each holder as its line names it");
+    assert.deepEqual(copyrightLinesOf(MIT("2020 The authors of a")), ["2020 The authors of a"], "a holder is read as before");
+  });
+
+  it("skips a Go module replaced by a folder of this repository alone, and refuses one replaced from elsewhere, sepia/carrier included", () => {
+    // The shipped build: sepia/carrier is replaced by ../carrier, read from desktop/, a folder of this repository.
+    const shipped = goBuildOf(DESKTOP, "go", { moduleDirectory: path.join(ROOT, "desktop") });
+    assert.ok(shipped.modules.length > 0, "the desktop application links modules of the cache");
+    assert.deepEqual(shipped.modules.filter((module) => "replaced" in module), [], "a module replaced by a folder of this repository is sepia's own: it is no module to declare");
+    // Three programs built for the test, each linking a module replaced by a folder outside the repository: by an absolute
+    // path, by a relative one, and sepia/carrier by an absolute one.
+    const base = scratch("go-replaced");
+    const moduleOf = (at: string, modulePath: string, text: string) => {
+      fs.mkdirSync(path.join(base, at));
+      fs.writeFileSync(path.join(base, at, "go.mod"), `module ${modulePath}\n\ngo 1.26\n`);
+      fs.writeFileSync(path.join(base, at, "index.go"), text);
+    };
+    fs.mkdirSync(path.join(base, "gocache"));
+    fs.mkdirSync(path.join(base, "tmp"));
+    const goRoot = path.join(base, "goroot");
+    fs.mkdirSync(goRoot);
+    fs.writeFileSync(path.join(goRoot, "LICENSE"), MIT("2009 The Go Authors"));
+    const spelled = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Go builds for the test with a cache of the test's own, nothing from the network.
+    const build = (moduleDirectory: string, program: string) =>
+      execFileSync("go", ["build", "-C", moduleDirectory, "-buildvcs=false", "-trimpath", "-o", program, "."], {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, GOFLAGS: "-mod=mod", GOPROXY: "off", GOTOOLCHAIN: "local", CGO_ENABLED: "0", GOCACHE: path.join(base, "gocache"), GOTMPDIR: path.join(base, "tmp") },
+      });
+    for (const { name, modulePath, replacement } of [
+      { name: "dep", modulePath: "example.org/dep", replacement: path.join(base, "dep") },
+      { name: "rel", modulePath: "example.org/rel", replacement: "../rel" },
+      { name: "carrier", modulePath: "sepia/carrier", replacement: path.join(base, "carrier") },
+    ]) {
+      moduleOf(name, modulePath, `package ${name}\n\nfunc Who() string { return "a copy of ${modulePath}" }\n`);
+      moduleOf(`main-${name}`, "example.org/main", `package main\n\nimport "${modulePath}"\n\nfunc main() {\n\tif ${name}.Who() == "" {\n\t\tpanic("nobody")\n\t}\n}\n`);
+      fs.writeFileSync(
+        path.join(base, `main-${name}`, "go.mod"),
+        ["module example.org/main", "", "go 1.26", "", `require ${modulePath} v0.0.0`, "", `replace ${modulePath} => ${replacement}`, ""].join("\n"),
+      );
+      const moduleDirectory = path.join(base, `main-${name}`);
+      const program = path.join(base, `program-${name}`);
+      build(moduleDirectory, program);
+      // The module is one of the build, kept with the module it replaces and the folder as go.mod writes it.
+      const expected = [{ path: replacement, version: "(devel)", sum: undefined, replaced: modulePath }];
+      assert.deepEqual(goBuildOf(program, "go", { moduleDirectory }).modules, expected, `${modulePath}, replaced by a folder outside the repository, is a module of the build`);
+      assert.deepEqual(goBuildOf(program, "go").modules, expected, "without the module's folder a relative folder cannot be placed: its module is not skipped either");
+      assert.deepEqual(path.resolve(moduleDirectory, replacement), path.join(base, name), "a relative folder is read from the module's folder");
+      assert.throws(() => goBuildOf(program, "go", { moduleDirectory: path.join(ROOT, "desktop") }), /desktop\/go\.mod is the module sepia\/desktop, where .* was built by example\.org\/main/, "the folder given for the module is held to the program");
+      assert.throws(
+        () => goParagraphs({ programs: [{ program, moduleDirectory }], goRoot, moduleCache: path.join(base, "cache") }),
+        new RegExp(`${spelled(modulePath)} is replaced by the folder ${spelled(replacement)}, which is not a folder of this repository`),
+        `${modulePath}, replaced by ${replacement}, stops the build, naming the module and its folder`,
+      );
+    }
+    // The repository is the one the build runs in: the same folder is sepia's own when it is that repository, and one whose path only
+    // begins with the repository's is not inside it.
+    const depProgram = path.join(base, "program-dep");
+    const depModule = path.join(base, "main-dep");
+    fs.mkdirSync(path.join(base, "de"));
+    assert.deepEqual(goBuildOf(depProgram, "go", { moduleDirectory: depModule, repository: path.join(base, "dep") }).modules, [], "a module replaced by the folder of the repository given is the repository's own");
+    assert.deepEqual(goBuildOf(depProgram, "go", { moduleDirectory: depModule, repository: path.join(base, "de") }).modules.length, 1, "a folder whose path only begins with the repository's is not inside it");
+    // A module built outside the repository may replace sepia/carrier by the repository's own folder: read from that module's
+    // folder, the relative path leads into the repository, and the module is sepia's own.
+    moduleOf("main-own", "example.org/main", "package main\n\nimport _ \"sepia/carrier/instance\"\n\nfunc main() {}\n");
+    fs.writeFileSync(
+      path.join(base, "main-own", "go.mod"),
+      ["module example.org/main", "", "go 1.26", "", "require sepia/carrier v0.0.0", "", `replace sepia/carrier => ${path.relative(path.join(base, "main-own"), path.join(ROOT, "carrier"))}`, ""].join("\n"),
+    );
+    const own = path.join(base, "program-own");
+    build(path.join(base, "main-own"), own);
+    assert.deepEqual(goBuildOf(own, "go", { moduleDirectory: path.join(base, "main-own") }).modules, [], "sepia/carrier replaced by the repository's carrier folder is sepia's own from anywhere");
+    assert.deepEqual(goBuildOf(own, "go").modules.length, 1, "without the module's folder the relative path is placed nowhere: the module is not passed over");
   });
 });

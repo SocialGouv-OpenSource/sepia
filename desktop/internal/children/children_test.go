@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"sepia/carrier/instance"
 	"sepia/desktop/internal/bridge"
@@ -449,6 +450,64 @@ func TestTheTailIsBoundedAndReadThroughTheDescriptor(t *testing.T) {
 	if Tail(empty) != "" {
 		t.Error("an empty journal has a tail")
 	}
+}
+
+// TestTheTailIsBoundedAsADialogShowsIt: the bound of a line of the tail is on what the dialog
+// draws. A line is spelled out, then cut between two of its own characters where it passes
+// TailWidth characters, whole spellings only: a control character (four characters once spelled
+// out) and a format character (six) take no more of a dialog than a letter, and a combining mark,
+// an ideograph and an emoji, which show as themselves, are cut as a letter is. A cut line ends in
+// `…` and is TailWidth characters at most, so five lines take two rows of MostRun each at most,
+// whatever the journal holds.
+func TestTheTailIsBoundedAsADialogShowsIt(t *testing.T) {
+	for _, kind := range []struct{ name, run string }{
+		{"ASCII letters", "x"},
+		{"a control character", "\x01"},
+		{"a format character", "\u202e"},
+		{"a combining mark", "\u0301"},
+		{"CJK ideographs", "中"},
+		{"emoji", "\U0001F600"},
+	} {
+		t.Run(kind.name, func(t *testing.T) {
+			journal, err := os.OpenFile(filepath.Join(t.TempDir(), "journal"), os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer journal.Close()
+			// One line more than the tail keeps, each past the bound.
+			for at := 1; at <= TailLines+1; at++ {
+				fmt.Fprintf(journal, "ligne %d du journal : %s\n", at, strings.Repeat(kind.run, TailWidth))
+			}
+			tail := Tail(journal)
+			lines := strings.Split(tail, "\n")
+			if len(lines) != TailLines {
+				t.Fatalf("the tail is %d lines: %.60q", len(lines), tail)
+			}
+			// What one of the line's characters is once spelled out, and how many characters that takes.
+			spelled := bridge.Printable(kind.run)
+			width := utf8.RuneCountInString(spelled)
+			for at, line := range lines {
+				// The line's head, then as many characters spelled out as fit before the `…` that ends a cut line.
+				head := fmt.Sprintf("ligne %d du journal : ", at+2)
+				want := head + strings.Repeat(spelled, (TailWidth-1-utf8.RuneCountInString(head))/width) + "…"
+				if line != want {
+					t.Errorf("line %d is %d characters ending %q: %d ending %q were looked for", at+2, utf8.RuneCountInString(line), end(line), utf8.RuneCountInString(want), end(want))
+				}
+			}
+			if rows := strings.Count(bridge.DialogText(tail), "\n") + 1; rows > TailLines*((TailWidth+bridge.MostRun-1)/bridge.MostRun) {
+				t.Errorf("the tail takes %d rows of a dialog", rows)
+			}
+		})
+	}
+}
+
+// end is how a line ends, for what is said of one that is not as expected.
+func end(line string) string {
+	chars := []rune(line)
+	if len(chars) > 8 {
+		return string(chars[len(chars)-8:])
+	}
+	return line
 }
 
 func TestChildrenAreForkedFromOneThreadThatLivesOn(t *testing.T) {

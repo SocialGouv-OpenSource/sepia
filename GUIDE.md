@@ -2726,8 +2726,9 @@ demande s’il faut la relancer. » et demande :
 La raison entre parenthèses est « statut N », « arrêtée par un signal », « avant de donner son
 adresse, statut N », ou ce qui a fait échouer le démarrage (par exemple « l'interface n'a donné aucune
 adresse en 2m0s : elle est arrêtée »). Les lignes du journal sont ses cinq dernières, prises dans ses
-64 derniers Kio, chacune coupée à 240 caractères, le code de chaque adresse coupé et les caractères
-invisibles écrits en clair. Comme dans toute question de l'application, une suite de plus de 80
+64 derniers Kio, le code de chaque adresse coupé et les caractères invisibles écrits en clair, puis
+chacune coupée à 120 caractères tels qu'ils s'affichent (« … » à la fin d'une ligne coupée) : une ligne
+de caractères invisibles ne prend pas plus de place qu'une ligne de lettres. Comme dans toute question de l'application, une suite de plus de 80
 caractères sans espace (un chemin long) passe à la ligne tous les 80 caractères, pour que la question
 et ses boutons tiennent dans l'écran. « Oui » relance l'interface (« sepia démarre… », puis la page) ; « Non »
 ferme l'application. Un dossier proposé pendant ce temps attend, et le serveur suivant le lit.
@@ -2753,7 +2754,10 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   sont prises sans Maj ni Alt, par la lettre que donne la touche, et par la place de la touche
   seulement quand elle ne donne aucun caractère ASCII, comme Ctrl+K et Ctrl+O : sur un clavier
   AZERTY, Ctrl avec la touche marquée A reste à la zone de saisie et ne ferme rien, Ctrl avec la
-  touche marquée Q ferme ; sur un clavier russe, Ctrl avec la touche à la place du Q ferme.
+  touche marquée Q ferme ; sur un clavier russe, Ctrl avec la touche à la place du Q ferme. Sur un
+  clavier grec ou hébreu, la touche à la place du Q donne un signe ASCII (« ; », « / ») et aucune
+  touche ne donne q : Ctrl+Q n'y ferme rien, la fenêtre se ferme par son bouton (Ctrl+N, Ctrl+K et
+  Ctrl+O y restent, leurs touches donnant des lettres grecques ou hébraïques).
 - **Les notifications** viennent de l'application, pas du navigateur : le bouton dit « Notifications
   par l’application », grisé, et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
   Fil N · <dossier> », « Une question attend votre réponse. »…), sous le nom et l'icône de sepia. Un
