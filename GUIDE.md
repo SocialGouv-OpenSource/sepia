@@ -2793,8 +2793,9 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   navigateur.
 - **Coller une image.** Ctrl+V sur la zone de saisie, avec une image dans le presse-papiers (une
   capture d'écran, par exemple), l'ajoute au message : la fenêtre lit le presse-papiers à ton Ctrl+V,
-  la page n'en recevant rien. Le collage par le menu du clic droit n'ajoute pas d'image. Ce qu'un dépôt
-  ou un collage apporte est gardé 10 s, pour la page seule et une fois.
+  la page n'en recevant rien, une fois par appui même si tu gardes la touche enfoncée. Le collage par le
+  menu du clic droit n'ajoute pas d'image, et deux Ctrl+V rapprochés d'une grande image n'en ajoutent
+  qu'une. Ce qu'un dépôt ou un collage apporte est gardé 10 s, pour la page seule et une fois.
 - **Inchangé :** copier et coller du texte. La fenêtre ne descend pas sous 720 × 480 px, la largeur
   sous laquelle la page passe à une seule colonne.
 

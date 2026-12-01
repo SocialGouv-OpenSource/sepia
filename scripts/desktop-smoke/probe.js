@@ -75,6 +75,8 @@
 			return { results };
 		},
 		logerror: async (command) => { window.runtime.LogError(command.text); return {}; },
+		// The presses of Ctrl+V the page heard since the first call (a key held repeats its press).
+		keys: async () => { if (window.__keys === undefined) { window.__keys = 0; addEventListener("keydown", (event) => { if (event.ctrlKey && event.code === "KeyV") window.__keys++; }, true); } return { down: window.__keys }; },
 		// What the window says a drop or a paste brought, taken as a script of the page takes it.
 		take: async (command) => { const answer = await window.go.main.Desktop.Brought(command.kind); return { brought: answer.images.length + answer.ignored }; },
 		// An element a script made draggable, whose drag offers the address the command names and which accepts its own drop: what the window says that drop brought.

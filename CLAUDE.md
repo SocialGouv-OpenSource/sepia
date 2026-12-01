@@ -2925,19 +2925,28 @@ replayed here on the lot's desktop before any fix. What it taught:
 - A pointer kept without a reference is no identity: after a drop of text, a file that only passed
   over the window was read, its drag allocated where the text's had been (the review: 5 of 6 and 4 of
   8; here 3 of 3 on `34841d5`). Each context kept is held by a reference. `drag-leave` is no place to
-  forget it: GTK emits it on the view during a hover, before the drop. The fact of smoke (23) is a
-  witness by measure: with the view's guard in place and the references removed alone it held 3 runs
-  of 3, the order of the allocations no longer meeting.
+  forget it: GTK emits it on the view during a hover, before the drop. A witness of an allocator asks
+  nothing between the gestures it measures: a probe's requests took the memory a drag's context left,
+  and with the references removed alone smoke (23) held 3 runs of 6; asking only after a drop of text
+  and a hover, in both orders, 5 rounds of 6 leaked (the bounded round, here the same).
 - A key held repeats its press: a Ctrl+V held read and encoded an 18 MB clipboard 25 times a second
   (57 s of processor, 1.76 GB); the key of a paste reads once until it is released or the view loses
   the focus.
 - A read with no deadline waits as long as its writer: a pipe held open without data held the binding
-  for good. A file is read for 2 s at most (`ReadFor`), and none past `MostImages` images is opened.
+  for good. A pipe or a terminal is read for 2 s at most (`ReadFor`; a regular file takes no deadline,
+  and one on a mount whose daemon stalls holds the binding as long), and no file past `MostImages`
+  images is opened.
 
 Run for it: the Go tests of `brought` and `window` (two new), go vet, gofmt; 4 mutations (two of
 them moved by the dead condition the early stop left); smoke (23) red on `34841d5`, (20), (22), (23) on
 the fixed desktop, the view's guard removed alone red on (23); then the whole smoke, the unit suite and
 `task test:deb` on binaries built from the tree. Not run: the gate.
+
+The bounded round on those fixes (one reviewer, GLM 5.4 at xhigh, `.scratch/rva-l9b/image-bounded/`): no
+high, four lows, closed by the tests and these docs: smoke (22) holds a Ctrl+V held 2 s to one image (red
+with the repeat guard removed: 35 presses heard), smoke (23) asks nothing between its gestures (red with
+the references removed: 5 rounds of 6), two sentences said more than the code, and the window's one
+gesture is written above.
 
 Known and still open:
 - A server that ends with 143 before it printed its first address — a `self quit` in that window
@@ -2988,7 +2997,10 @@ Known and still open:
   page takes, once and within 10 s, what a real gesture brought before the composer does (limit (g)).
   The cost of the bounds, measured by the review: four 32 MB PNG dropped at once join in 10 s with a
   peak of 1.4 GB in the desktop and 1 GB in its web process; one Ctrl+V of an 18 MB image takes 3.9 s,
-  read and encoded on GTK's loop.
+  read and encoded on GTK's loop. The window keeps one gesture: two Ctrl+V of a large image in quick
+  succession join one, the second read replacing the first before the page asked for it. A release of
+  V the view does not hear (a grab while the key is held) loses the next Ctrl+V, until the key is
+  released again or the view loses the focus (read, not run).
 - `StartupWMClass=sepia-desktop` is the instance of the window's class as GTK sets it from the
   program's name (`"sepia-desktop", "Sepia-desktop"`, read under Xvfb by smoke (1)), which GNOME tries
   first; not seen on a real GNOME, under X11 or Wayland.

@@ -788,6 +788,15 @@ s22() {
 	pressed ctrl+v
 	fact "the image of the clipboard joins the message" within 5000 images_are 1
 	log "error after the paste: $(probe '{"do":"text","sel":"#error"}')"
+	# Held 2 s, the key repeats its press: the window reads the clipboard once, one image joins.
+	probe '{"do":"keys"}' > /dev/null
+	probe '{"do":"focus","sel":"#message"}' > /dev/null
+	xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.3
+	xdotool keydown ctrl; xdotool keydown v; sleep 2; xdotool keyup v; xdotool keyup ctrl
+	sleep 3
+	r=$(probe '{"do":"keys"}'); log "a Ctrl+V held 2 s: $r, images $(probe '{"do":"count","sel":"#images .image"}')"
+	fact "the page heard the held press repeated" more "$(json "$r" .down)" 5
+	fact "a Ctrl+V held 2 s joins one image" images_are 2
 }
 
 # drag_over_and_out <address> <x> <y>: an address dragged from the smoke's source over x,y, then let go
@@ -834,19 +843,21 @@ s23() {
 	fact "the page's own drag was dropped on its element" equal "$(json "$r" '.dropped == null')" false
 	fact "a drag that starts in the page brings the window nothing" equal "$(json "$r" .dropped.brought)" 0
 	r=$(probe '{"do":"rect","sel":"#message"}'); read -r cx cy <<< "$(centre_of "$r" "$w")"
-	drag_uri "text:du texte déposé par la fumée" "$cx" "$cy" || fail "the text is dragged onto the composer"
-	# The drag the window kept, never dropped, may come with the next drop of text as with the hover:
-	# both takes are counted.
+	# A drop of text, then at once a file that only passes over, and the other order: no probe goes
+	# between the two gestures (its requests would take the memory a drag's context left, and a later
+	# context would not stand where a kept one stands). Only then what the window kept is asked for.
 	for i in 1 2 3; do
-		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) after a text drop: $r"
+		drag_uri "text:du texte déposé par la fumée" "$cx" "$cy" > /dev/null
+		drag_over_and_out "file://$R/vert.png" "$cx" "$cy" > /dev/null
+		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) a text drop, then a file's hover: $r"
 		[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
-		drag_over_and_out "file://$R/vert.png" "$cx" "$cy" || fail "the file is dragged over the window"
-		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) after the file passed over: $r"
-		[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
-		drag_uri "text:encore du texte" "$cx" "$cy" > /dev/null
 	done
-	r=$(probe '{"do":"take","kind":"drop"}' 6000); log "after the last text drop: $r"
-	[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
-	fact "a file that only passed over the window brings nothing, with its hover nor with a later drop of text" equal "$came" 0
+	for i in 1 2 3; do
+		drag_over_and_out "file://$R/vert.png" "$cx" "$cy" > /dev/null
+		drag_uri "text:encore du texte" "$cx" "$cy" > /dev/null
+		r=$(probe '{"do":"take","kind":"drop"}' 6000); log "($i) a file's hover, then a text drop: $r"
+		[ "$(json "$r" .brought)" != 0 ] && came=$((came + 1))
+	done
+	fact "a file that only passed over the window brings nothing, 6 rounds of 6, in both orders" equal "$came" 0
 	fact "nothing joins the message" images_are 0
 }
