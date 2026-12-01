@@ -99,7 +99,7 @@ export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focuse
 /** A call the page made of a binding of the application or of Wails' runtime: its name and its arguments. */
 export type BindingCall = { name: string; args: unknown[] };
 /** The bindings of the desktop application, by name. */
-export const BINDING_NAMES = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser"] as const;
+export const BINDING_NAMES = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"] as const;
 /** What a binding answers a call: its value, or a promise of it, or it throws. */
 export type BindingAnswers = Partial<Record<(typeof BINDING_NAMES)[number], (...args: unknown[]) => unknown>>;
 
@@ -380,6 +380,8 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 		addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) ?? []), listener]); },
 		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } } },
 		async createImageBitmap(file) {
+			// A file the window gave of a gesture is a real File, which decodes to 16 × 12.
+			if (file instanceof Blob) return { width: 16, height: 12, close() {} };
 			if (file.unreadable) throw new Error("The source image could not be decoded.");
 			return { width: file.width, height: file.height, close() {} };
 		},

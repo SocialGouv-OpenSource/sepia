@@ -1,13 +1,15 @@
 package window
 
-// The six bindings the page calls on `window.go.main.Desktop` (gui/page/desktop.js), as
+// The seven bindings the page calls on `window.go.main.Desktop` (gui/page/desktop.js), as
 // desktop/app.go hands them to Wails. Any script of the main frame reaches them: each argument is
 // held by the bridge before anything is done with it, whatever the page checked first.
 
 import (
 	"errors"
+	"time"
 
 	"sepia/desktop/internal/bridge"
+	"sepia/desktop/internal/brought"
 )
 
 // Codes gives the one-time codes the page trades for its token: the proxy's.
@@ -31,6 +33,8 @@ type Bindings struct {
 	Kept   *Kept
 	// Browser opens the latest address of the server in the browser (D5a).
 	Browser func()
+	// Brought keeps what a native drop or paste brought to the window (desktop/bring.go).
+	Gestures *brought.Store
 }
 
 // ErrNoNotifier says that the session has no notification server the desktop reaches.
@@ -92,4 +96,18 @@ func (b *Bindings) SetTheme(theme string) error {
 // beside the window. Nothing is given back to the page.
 func (b *Bindings) OpenInBrowser() {
 	b.Browser()
+}
+
+// BroughtWait is how long the page's ask waits for the native gesture it follows: GTK's handlers on
+// the webview run before WebKit hands the page its drop or its paste.
+const BroughtWait = time.Second
+
+// Brought gives the images a native drop or paste of the user brought to the window, once: a kind
+// the page names of the two there are, and what that gesture brought within brought.Fresh of it.
+func (b *Bindings) Brought(kind string) (brought.Taken, error) {
+	held, err := brought.KindOf(kind)
+	if err != nil {
+		return brought.Taken{}, err
+	}
+	return b.Gestures.Take(held, BroughtWait), nil
 }

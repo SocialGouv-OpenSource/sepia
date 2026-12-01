@@ -950,8 +950,9 @@ It is in the contract (`ATTENTION_RECORD` of `test/fixtures/gui-l9a-api.ts`).
 | `OpenExternal(url)` | a link opened in the browser | http(s), a host, no user name, printable, ≤ 2048 characters |
 | `SetTheme(t)` | the theme kept in the desktop's state file, written into the next document as `data-theme` | `system`, `light` or `dark` |
 | `OpenInBrowser()` | the latest one-time address opened in the browser | returns nothing to the page |
+| `Brought(kind)` | the images a real drop (`drop`) or Ctrl+V (`paste`) of the user brought to the window, which WebKitGTK does not hand the page: seen by the window's own GTK handlers (`desktop/bring.go`), kept 10 s, given once (`desktop/internal/brought`), added by the composer as files of the page | `drop` or `paste`; 4 images at most, each an image by its first bytes, 50 MiB at most |
 
-The page is in desktop mode when `location.protocol` is `wails:` and the six bindings are there;
+The page is in desktop mode when `location.protocol` is `wails:` and the seven bindings are there;
 `wails:` without them is said, never taken for a browser. Quit goes through `window.runtime.Quit()`.
 
 **The proxy** (`desktop/internal/proxy`) is the window's only handler (`Assets: nil`): it answers the
@@ -1049,6 +1050,12 @@ error line.
 - A drop (`app.js`, `composer.js`): the window's navigation policy refuses whatever the page did not
   (desktop/navigation.go); the page still refuses a drop outside its composer itself, so that none
   reaches it (smoke (14), (20)).
+- An image dropped from the file manager, or pasted with Ctrl+V from the clipboard (`composer.js`,
+  `fromTheWindow`): WebKitGTK hands the page a hidden address, or nothing; in desktop mode the composer
+  asks the window with `Brought("drop")` or `Brought("paste")` (`desktop.js`, `brought`, which holds the
+  answer's shape and makes each image a `File`) and adds what comes as files of the page, through
+  `imageOf` as any other. A paste that holds no image is left to WebKit, its text pasted; a drop that
+  brought nothing is said (`DROPPED_ADDRESS.unread`). A browser's page asks nothing (smoke (20), (22)).
 
 **Tests.** `test/gui-desktop.test.ts`, on the page fixture (`test/fixtures/gui-page.ts`: the scheme of
 the address, `desktopWindow()` — a double of the bindings and of the runtime that records each call

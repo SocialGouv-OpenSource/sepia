@@ -24,7 +24,7 @@ const READY = "Serveur local prêt · ouvrez une session, ou commencez-en une.";
 const NOTICES = { input: "Une question attend votre réponse.", done: "L’exécution est terminée.", exited: "Le processus du fil s’est arrêté." };
 const EMPTY_THREAD = `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n`;
 const HTML = readFileSync(new URL("../gui/page/index.html", import.meta.url), "utf8");
-const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser"];
+const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"];
 
 /** A thread as the attention stream says it, asking nothing unless `fields` say otherwise. */
 const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
@@ -376,6 +376,61 @@ describe("the keys of the window", () => {
 		assert.match(HTML, /<span id="new-key" class="nkey">Alt\+N<\/span>/);
 		assert.deepEqual([browser.element("new-key").textContent, browser.element("rail-new").getAttribute("title")], ["", "Nouvelle session (Alt+N)"]);
 		assert.match(((await browser.module("panel.js")) as { FIRST_RUN_KEYS: string }).FIRST_RUN_KEYS, /^Alt\+N : nouvelle session · /);
+	});
+	it("takes from the window, once, the images a drop or a paste brought that WebKitGTK does not hand the page, and says a drop that brought none", async () => {
+		const png = Buffer.from("\x89PNG\r\n\x1a\nthe rest", "latin1").toString("base64");
+		const given: Record<string, unknown[]> = { drop: [{ images: [{ mimeType: "image/png", data: png }], ignored: 1 }, { images: [], ignored: 0 }, { images: [{ mimeType: "text/html", data: png }], ignored: 0 }, { images: Array.from({ length: 5 }, () => ({ mimeType: "image/png", data: png })), ignored: 0 }, { images: [], ignored: -1 }], paste: [{ images: [], ignored: 0 }, { images: [{ mimeType: "image/jpeg", data: png }], ignored: 0 }] };
+		const { p, app } = await inTheWindow({ threads: [entry("t", "Fil 1")], answers: { Brought: (kind) => given[String(kind)].shift() } });
+		await choose(p, 0);
+		const composer = p.element("composer");
+		/** A drop of a file of the file manager, as WebKitGTK hands it: an address the page cannot read. */
+		const dropped = (uris = "") => {
+			const event = { dataTransfer: { types: ["text/uri-list", "text/html"], files: [], dropEffect: "", getData: (type: string) => (type === "text/uri-list" ? uris : "") }, prevented: false, stopped: false, preventDefault() { event.prevented = true; }, stopPropagation() { event.stopped = true; } };
+			composer.ondrop!(event);
+			return event;
+		};
+		const images = () => tagged(p.element("images"), "canvas").length;
+		const { DROPPED_ADDRESS } = (await p.module("composer.js")) as { DROPPED_ADDRESS: Record<string, string> };
+		assert.equal(dropped().prevented, true);
+		await until(() => images() === 1 && !p.element("images").textContent.includes("Préparation"));
+		assert.equal(p.element("error").textContent, "1 fichier(s) ignoré(s) : seules les images s’ajoutent à un message.");
+		// A link is refused as before, and the window is not asked.
+		dropped("https://example.com/vue.png\r\n");
+		assert.equal(p.element("error").textContent, DROPPED_ADDRESS.link);
+		// A drop the window saw nothing of is said, and an answer of another shape is refused.
+		dropped();
+		await until(() => p.element("error").textContent === DROPPED_ADDRESS.unread);
+		dropped("file:///home/u/page.html");
+		await until(() => p.element("error").textContent === "La fenêtre a donné une image d’une forme inattendue.");
+		const shape = "La fenêtre a donné ce qu’un geste a apporté sous une forme inattendue.";
+		for (const _ of ["five images", "a count below zero"]) {
+			p.element("error").textContent = "";
+			dropped();
+			await until(() => p.element("error").textContent === shape);
+		}
+		assert.equal(images(), 1);
+		// A paste that holds no file asks the window for the clipboard's image, and is left to WebKit:
+		// its text is pasted. One that brought nothing says nothing.
+		const pasted = () => { let prevented = false; composer.onpaste!({ clipboardData: { files: [] }, preventDefault() { prevented = true; } }); return prevented; };
+		assert.equal(pasted(), false);
+		await until(() => bound(app.calls).filter(([name, kind]) => name === "Brought" && kind === "paste").length === 1);
+		assert.equal(pasted(), false);
+		await until(() => images() === 2 && !p.element("images").textContent.includes("Préparation"));
+		assert.deepEqual(bound(app.calls).filter(([name]) => name === "Brought"), [["Brought", "drop"], ["Brought", "drop"], ["Brought", "drop"], ["Brought", "drop"], ["Brought", "drop"], ["Brought", "paste"], ["Brought", "paste"]]);
+	});
+	it("asks nothing of a window it is not in: a browser's page refuses a file given by its address, and pastes what the browser gives", async () => {
+		const { p, app } = await inTheWindow({ protocol: "http:", plant: false, hash: "#code", threads: [entry("t", "Fil 1")] });
+		await choose(p, 0);
+		const { DROPPED_ADDRESS } = (await p.module("composer.js")) as { DROPPED_ADDRESS: Record<string, string> };
+		const event = { dataTransfer: { types: ["text/uri-list"], files: [], dropEffect: "", getData: () => "file:///home/u/vue.png" }, prevented: false, preventDefault() { event.prevented = true; }, stopPropagation() {} };
+		p.element("composer").ondrop!(event);
+		assert.equal(p.element("error").textContent, DROPPED_ADDRESS.file);
+		let prevented = false;
+		p.element("composer").onpaste!({ clipboardData: { files: [] }, preventDefault() { prevented = true; } });
+		await settled();
+		assert.equal(prevented, false);
+		assert.equal(p.element("error").textContent, DROPPED_ADDRESS.file, "a paste of no file says nothing");
+		assert.deepEqual(bound(app.calls), []);
 	});
 	it("takes the letter of Ctrl by the place of its key only where the key gives no character of ASCII: Ctrl+A of a French keyboard quits nothing", async () => {
 		const { p, app } = await inTheWindow();

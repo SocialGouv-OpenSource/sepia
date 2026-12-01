@@ -1,6 +1,6 @@
 // Package window is what the desktop's window needs that is decided without a window: the
 // variables GTK and WebKit read in the desktop's own process and never hand to the server, the
-// window's place kept from one start to the next, the guard of the main frame, and the six
+// window's place kept from one start to the next, the guard of the main frame, and the seven
 // bindings the page calls, each argument held by the bridge. Nothing of it imports Wails or needs
 // cgo: desktop/main.go and desktop/app.go hand it to Wails.
 package window
@@ -132,7 +132,7 @@ const ThreadEvent = "sepia:fil"
 
 // BindingNames are the methods the page calls on `window.go.main.Desktop` (BINDINGS of
 // gui/page/desktop.js): desktop/app.go's Desktop has these and no other.
-var BindingNames = []string{"Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser"}
+var BindingNames = []string{"Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"}
 
 // Colour is a colour of the window's ground, drawn before any document.
 type Colour struct{ R, G, B uint8 }

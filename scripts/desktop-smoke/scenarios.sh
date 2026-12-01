@@ -6,7 +6,7 @@
 # The policy of the page as the server sends it (gui/security.ts).
 page_csp() { sed -n 's/^export const CSP = "\(.*\)";$/\1/p' "$SMOKE_CHECKOUT/gui/security.ts"; }
 READY_LINE="Serveur local prêt · ouvrez une session, ou commencez-en une."
-SIX='["Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetTheme"]'
+SEVEN='["Brought","Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetTheme"]'
 
 # quit_by_keys <name>: Ctrl+Q in the window, which asks nothing while no session works (D2).
 quit_by_keys() {
@@ -67,7 +67,7 @@ s1() {
 		log "load: $r"
 		fact "($theme) the page stands at wails://wails/" equal "$(json "$r" .href)" '"wails://wails/"'
 		fact "($theme) the document carries the theme kept" equal "$(json "$r" .theme)" "\"$theme\""
-		fact "($theme) the page has the six bindings, and no other" equal "$(json "$r" .bindings)" "$SIX"
+		fact "($theme) the page has the seven bindings, and no other" equal "$(json "$r" .bindings)" "$SEVEN"
 		fact "($theme) Wails' runtime is in the page" equal "$(json "$r" .runtime)" '"object"'
 		fact "($theme) the inline script planted in the document did not run" equal "$(json "$r" .inline)" false
 		fact "($theme) the page trades its code and says the server ready" ready_page 30000
@@ -712,8 +712,8 @@ s20() {
 	fact "the draft stays in the composer" equal "$(json "$r" .value)" '"Un brouillon à garder"'
 	fact "the thread stays on screen" equal "$(json "$(probe '{"do":"text","sel":"#heading"}')" .text)" "$heading"
 	fact "the page refuses the link itself: no navigation reaches the window's policy" equal "$(refused_navigations)" "$refused"
-	# An image of the file manager dropped on the composer: the window is given its address alone,
-	# which WebKitGTK hides from the page, and the composer says so.
+	# An image of the file manager dropped on the composer: WebKitGTK gives the page its address alone,
+	# hidden; the window's own handler saw the drop, and the image joins the message.
 	convert -size 12x12 xc:red "$R/rouge.png"
 	r=$(probe '{"do":"rect","sel":"#message"}')
 	read -r x y <<< "$(centre_of "$r" "$w")"
@@ -721,12 +721,12 @@ s20() {
 	sleep 1
 	r=$(probe '{"do":"text","sel":"#error"}')
 	log "error after the image's drop: $r; drags: $(probe '{"do":"drags"}')"
-	fact "the composer says that the window is given the file's address alone" equal "$(json "$r" .text)" "$(jq -cn --arg t "$(file_dropped)" '$t')"
-	fact "no image joins the message from the file manager" equal "$(json "$(probe '{"do":"count","sel":"#images .image"}')" .count)" 0
+	fact "the image of the file manager joins the message" within 5000 images_are 1
+	fact "the composer says nothing of the drop" equal "$(json "$(probe '{"do":"text","sel":"#error"}')" .text)" '""'
 	fact "the draft stays after the image's drop" equal "$(json "$(probe '{"do":"value","sel":"#message"}')" .value)" '"Un brouillon à garder"'
 }
-# file_dropped: what the composer says of a file of the file manager dropped on it (gui/page/composer.js).
-file_dropped() { sed -n 's/^\tfile: "\(.*\)",$/\1/p' "$SMOKE_CHECKOUT/gui/page/composer.js"; }
+# images_are <n>: the composer's draft holds n images.
+images_are() { [ "$(json "$(probe '{"do":"count","sel":"#images .image"}' 3000)" .count)" = "$1" ]; }
 
 # pressed <combo>: the combo pressed in the window as the user presses it, under the display's layout.
 pressed() {
@@ -763,4 +763,29 @@ s21() {
 	pressed ctrl+Cyrillic_shorti
 	fact "(ЙЦУКЕН) Ctrl and the key at the place of Q quit the application" ends_with two 20000 0
 	setxkbmap -layout us
+}
+
+s22() {
+	# (22) An image of the clipboard pasted with Ctrl+V on the composer joins the message: WebKitGTK
+	# hands the page nothing of it, the window's own handler of the key read the clipboard. What a
+	# script of the page forges brings nothing: a drop through Wails' own message, keys made as events.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local w r
+	w=$(main_window)
+	new_session
+	within 20000 composer_ready || fail "the composer takes the focus"
+	convert -size 12x12 xc:blue "$R/bleu.png"
+	echo "Un texte à ne pas lire" > "$R/texte.txt"
+	r=$(probe '{"do":"forgedrop","path":"'"$R/bleu.png"'"}' 6000); log "forgedrop: $r"
+	fact "a drop a script of the page forges through Wails brings the window nothing" equal "$(json "$r" .brought)" 0
+	# A key a script makes is no key of GTK's: what holds here is the platform's, and the binding,
+	# which reads only what a gesture kept, has its Go test.
+	r=$(probe '{"do":"forgepaste"}' 6000); log "forgepaste (brought $(json "$r" .brought)): $r"
+	fact "nothing forged joins the message" images_are 0
+	xclip -selection clipboard -t image/png -i "$R/bleu.png" &
+	sleep 0.5
+	probe '{"do":"focus","sel":"#message"}' > /dev/null
+	pressed ctrl+v
+	fact "the image of the clipboard joins the message" within 5000 images_are 1
+	log "error after the paste: $(probe '{"do":"text","sel":"#error"}')"
 }

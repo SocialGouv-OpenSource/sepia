@@ -18,6 +18,7 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"sepia/desktop/internal/bridge"
+	"sepia/desktop/internal/brought"
 	"sepia/desktop/internal/proxy"
 	"sepia/desktop/internal/state"
 )
@@ -424,6 +425,28 @@ func TestAFolderOfTheDialogIsHeldAndTheBrowserOpened(t *testing.T) {
 	(&Bindings{Browser: func() { opened++ }}).OpenInBrowser()
 	if opened != 1 {
 		t.Fatalf("the browser is opened %d times", opened)
+	}
+}
+
+func TestBroughtGivesTheGestureThePageNamesOnceAndRefusesAnyOtherName(t *testing.T) {
+	gestures := brought.New(nil)
+	b := &Bindings{Gestures: gestures}
+	gestures.Pasted([]byte("\x89PNG\r\n\x1a\n…"))
+	for _, name := range []string{"", "Paste", "clipboard", "paste\x00"} {
+		if _, err := b.Brought(name); err == nil {
+			t.Fatalf("%q is taken for a gesture", name)
+		}
+	}
+	got, err := b.Brought("paste")
+	if err != nil || len(got.Images) != 1 || got.Images[0].MimeType != "image/png" {
+		t.Fatalf("the paste, after names that are no gesture took nothing: %+v %v", got, err)
+	}
+	start := time.Now()
+	if again, err := b.Brought("paste"); err != nil || len(again.Images) != 0 {
+		t.Fatalf("the paste is given once: %+v %v", again, err)
+	}
+	if waited := time.Since(start); waited < BroughtWait {
+		t.Fatalf("an ask waits %v for the gesture it follows, not %v", BroughtWait, waited)
 	}
 }
 

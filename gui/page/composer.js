@@ -7,10 +7,11 @@
 // that a message sent as a run ends is not lost. Out of a run a message is a plain prompt.
 // Escape interrupts the run, unless a question waits: interrupting cancels every question, and no
 // key of the composer answers one. Up on an empty composer gives back the last text sent to the
-// thread. An image is pasted or dropped on the composer; addresses dropped on it alone (a link, or a
-// file the desktop application's window is given by its address) are refused and said; a file or
-// an address dropped anywhere else is refused, since the browser would open it in place of the
-// page, which would lose its key. An `@` typed at
+// thread. An image is pasted or dropped on the composer; in the desktop application's window, an
+// image of the file manager dropped there, or of the clipboard pasted there, which WebKitGTK does not
+// hand the page, comes from the window's own handlers (desktop.js, brought). A link dropped on it is
+// refused and said; a file or an address dropped anywhere else is refused, since the browser would
+// open it in place of the page, which would lose its key. An `@` typed at
 // the start of a word offers the paths the thread has already shown (mentions.js): Up and Down
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
@@ -24,6 +25,7 @@ import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
 import { editableText, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
+import { brought, DESKTOP } from "/desktop.js";
 import { DRAFT_LINE, select, startThread } from "/threads.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
@@ -307,14 +309,15 @@ export function onKey(event) {
  * Adds files to the draft of the selected thread, one at a time: its images, as many as the
  * message has room for, each made ready by images.js. What is not taken is said, and why.
  */
-async function add(files) {
+async function add(files, ignored = 0) {
 	const id = thread;
 	if (id === undefined) return;
 	const draft = draftOf(id);
 	const images = files.filter(isImage);
 	const taken = images.slice(0, Math.max(0, MAX_IMAGES - draft.images.length - draft.preparing));
 	const said = [];
-	if (images.length < files.length) said.push(`${files.length - images.length} fichier(s) ignoré(s) : seules les images s’ajoutent à un message.`);
+	const notImages = files.length - images.length + ignored;
+	if (notImages > 0) said.push(`${notImages} fichier(s) ignoré(s) : seules les images s’ajoutent à un message.`);
 	if (taken.length < images.length) said.push(`Un message porte ${MAX_IMAGES} images au plus : ${images.length - taken.length} non ajoutée(s).`);
 	draft.preparing += taken.length;
 	if (thread === id) showImages();
@@ -340,14 +343,36 @@ const addressesAlone = (event) => { const types = [...(event.dataTransfer?.types
 export const DROPPED_ADDRESS = Object.freeze({
 	file: "Un fichier déposé ici n’arrive que par son adresse, que la page ne peut pas lire : déposez l’image dans sepia ouvert dans le navigateur (« Ouvrir dans le navigateur » du raccourci).",
 	link: "Un lien déposé ne s’ajoute pas au message : collez son adresse.",
+	unread: "La fenêtre n’a reçu de ce dépôt aucune image qu’elle puisse lire.",
 });
 /** The addresses of a list of them (text/uri-list), its comments left out. */
 const addressesOf = (event) => String(event.dataTransfer?.getData?.("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line !== "" && !line.startsWith("#"));
 
-/** A paste on the composer: the images it holds join the message, and nothing else of it is pasted. */
+/**
+ * The images a gesture brought to the window, which WebKitGTK did not hand the page, join the
+ * message as a file of the page would; a drop that brought nothing is said, a paste that brought no
+ * image is a paste of text.
+ */
+async function fromTheWindow(kind) {
+	const { files, ignored } = await brought(kind);
+	if (files.length === 0 && ignored === 0) {
+		if (kind === "drop") error(DROPPED_ADDRESS.unread);
+		return;
+	}
+	await add(files, ignored);
+}
+
+/**
+ * A paste on the composer: the images it holds join the message, and nothing else of it is pasted.
+ * In the window, a paste that holds none asks the window for the image of the clipboard its own
+ * handler saw at the user's Ctrl+V, and the text is pasted as it is.
+ */
 export function onPaste(event) {
 	const files = [...(event.clipboardData?.files ?? [])];
-	if (!files.some(isImage)) return;
+	if (!files.some(isImage)) {
+		if (DESKTOP) void fromTheWindow("paste").catch(error);
+		return;
+	}
 	event.preventDefault();
 	void add(files).catch(error);
 }
@@ -377,7 +402,11 @@ export function onDrop(event) {
 	event.preventDefault();
 	event.stopPropagation();
 	const addresses = addressesOf(event);
-	error(addresses.length > 0 && addresses.every((address) => !/^file:/i.test(address)) ? DROPPED_ADDRESS.link : DROPPED_ADDRESS.file);
+	if (addresses.length > 0 && addresses.every((address) => !/^file:/i.test(address))) { error(DROPPED_ADDRESS.link); return; }
+	// In the window, a file of the file manager comes by its hidden address: the window's own handler
+	// saw the drop, and gives its images.
+	if (DESKTOP) { void fromTheWindow("drop").catch(error); return; }
+	error(DROPPED_ADDRESS.file);
 }
 
 /**

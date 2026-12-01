@@ -2,7 +2,7 @@
 
 package main
 
-// What the page and the supervisor reach of the window: the six bindings the page calls on
+// What the page and the supervisor reach of the window: the seven bindings the page calls on
 // `window.go.main.Desktop`, and the window and its native dialogs as the supervisor asks them.
 
 import (
@@ -12,10 +12,11 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"sepia/desktop/internal/brought"
 	"sepia/desktop/internal/window"
 )
 
-// Desktop is the struct Wails binds: its exported methods are the page's bindings, these six and
+// Desktop is the struct Wails binds: its exported methods are the page's bindings, these seven and
 // no other, each handed to the core that holds its arguments (internal/window).
 type Desktop struct{ core *window.Bindings }
 
@@ -36,6 +37,9 @@ func (d *Desktop) SetTheme(theme string) error { return d.core.SetTheme(theme) }
 
 // OpenInBrowser opens the latest address of the server in the browser.
 func (d *Desktop) OpenInBrowser() { d.core.OpenInBrowser() }
+
+// Brought gives the images a native drop or paste of the user brought to the window, once.
+func (d *Desktop) Brought(kind string) (brought.Taken, error) { return d.core.Brought(kind) }
 
 // host is the window as the supervisor and the bindings ask it, once Wails has started it: before
 // that, nothing is drawn and nothing is asked.

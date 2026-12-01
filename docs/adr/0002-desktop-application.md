@@ -127,7 +127,7 @@ What shapes the options:
   mutation runner runs a Go mutation in the module its file is in, the same way
   (`scripts/mutate.mjs:20-22`, `:76`, `:84`). The Wails glue is a thin `main` built with the tag
   `desktop` (`desktop/main.go`, `desktop/app.go`), and what the window decides without Wails (its
-  environment, the system's dark preference, its place, the six bindings over the core's validators)
+  environment, the system's dark preference, its place, the seven bindings over the core's validators)
   is `desktop/internal/window`, tested without cgo.
 - **The shared instance code (Jo, D3).** What both binaries need of L9-A is moved, not rewritten,
   from the carrier's `package main` into `carrier/instance`, which the desktop imports: the data root
@@ -269,15 +269,23 @@ What shapes the options:
     event was not refused (with `dragover` alone, a link dropped on the heading, the panel, the
     transcript or « Nouvelle session » loaded in the main frame on `e689f0f`). Smoke (14) and (20) hold
     that no navigation of such a drop reaches the policy, each guard seen red without the other. The
-    composer takes a file (`Files`), and refuses addresses alone with a word: a link, or a file the
-    window is given by its address, which WebKitGTK gives a file of the file manager as and hides from
-    the page (`getData("text/uri-list")` answered "" at the drop, in the log of a run of smoke (20),
-    whose facts are that the composer says so and that no image joins the message); the page cannot read
-    such a file, and an image of the file manager is not taken in the window.
+    composer takes a file (`Files`), and refuses a link alone with a word. WebKitGTK gives the page a
+    file of the file manager by its address alone, which it hides (`getData("text/uri-list")` answered
+    "", in the log of a run of smoke (20)), and an image pasted from the clipboard as nothing at all:
+    the window's own GTK handlers on the webview see the real gestures (`desktop/bring.go`, on the
+    webview `navigation.go` finds: `drag-data-received` with the drag's addresses, `drag-drop` for the
+    drop itself, `key-press-event` for a Ctrl+V a device pressed, after which the host reads the
+    clipboard's image), and keep what they brought in the desktop's memory for 10 s
+    (`desktop/internal/brought`: read through one descriptor opened without waiting, 50 MiB at most,
+    an image by its first bytes, 4 at most), which the composer asks for with the binding `Brought`
+    and adds as a file of the page (smoke (20), (22); Jo's decision of 2026-12-01, after a spike).
+    Wails' own file drop stays off: its message `DD:` is one a script of the page forges with any
+    paths, and its native drop reaches the same dispatcher (limit (g), `D`).
 - **The bindings** (`sepia-l9b.md:496-509`, Jo's D4, D5): `Code`, `PickFolder`, `Notify`,
-  `OpenExternal`, `SetTheme`, `OpenInBrowser` (`gui/page/desktop.js:15`; `desktop/app.go:18-38`, the
-  struct Wails binds having these six methods and no other, each handing its arguments to
-  `desktop/internal/window/bindings.go`; smoke (1) reads the six on the page). Each
+  `OpenExternal`, `SetTheme`, `OpenInBrowser`, and `Brought` since the image lot
+  (`gui/page/desktop.js:15`; `desktop/app.go`, the struct Wails binds having these seven methods and no
+  other, each handing its arguments to `desktop/internal/window/bindings.go`; smoke (1) reads the seven
+  on the page). Each
   argument is checked by the page before the call (`gui/page/desktop.js:19`, `:56-98`) and again in Go
   as hostile, to the same bounds: tag 80, title 120, body 300, URL 2048, path 4096, code 512
   characters (`desktop/internal/bridge/bridge.go:20-27`). `OpenExternal` takes http or https with a
@@ -406,7 +414,7 @@ What shapes the options:
   `dbus-daemon` on the host (`desktop/internal/notify/notify_test.go:56-58`).
 - **WebKitGTK is a second engine to audit.** Browser mode stays held by the Chromium end-to-end tests;
   the window by a WebKit smoke under Xvfb in a confinement (`env -i`, `unshare`, `dbus-run-session`,
-  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 21 scenarios each
+  `xvfb-run` at 1440×900, a fake notification server and a fake `xdg-open`), whose 22 scenarios each
   assert their facts and end the run non-zero when one is false, each seen red on a defect of its own
   planted in a copy (`scripts/desktop-smoke/`, `task desktop:smoke`, `Taskfile.yml:172-179`). It
   found a defect no Chromium test could: WebKitGTK gives a file dragged from a GTK program the types
@@ -472,7 +480,12 @@ What shapes the options:
     through, with `xdg-open` (`dispatcher/browser.go:14-17`, `linux/browser.go:12-22`,
     `utils/urlValidator.go:25-27`, `:45-55`);
   - `D`: `wails:file-drop` emitted with any paths (`dispatcher/draganddrop.go:9-32`); nothing of
-    `desktop/` listens for it, and no listener may be added;
+    `desktop/` listens for it, and no listener may be added: what a drop brings is taken from the
+    window's own GTK handlers alone, which no script reaches (smoke (22): a forged `DD:` naming a
+    file brings nothing);
+  - the binding `Brought`: a script of the page takes, once and within 10 s, what a real drop or a
+    real Ctrl+V of the user brought to the window, before the composer would; it cannot make one, a key
+    it makes being no key of GTK's;
   - `Q`, `S` and `H`: quit (through `OnBeforeClose`, so D2), show, hide;
   - and, before the dispatcher, the five messages Wails' frontend takes itself
     (`linux/frontend.go:465-526`): `DomReady`, which runs the desktop's `OnDomReady` (the frame guard,

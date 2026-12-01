@@ -157,9 +157,10 @@ func run() int {
 				fmt.Fprintf(os.Stderr, "sepia-desktop: le lien n'a pas été ouvert (%s)\n", status)
 			})
 		},
-		Themes:  pages,
-		Kept:    kept,
-		Browser: sup.OpenInBrowser,
+		Themes:   pages,
+		Kept:     kept,
+		Browser:  sup.OpenInBrowser,
+		Gestures: broughtStore,
 	}}
 
 	ground := window.GroundOf(read.Theme, systemDark)
@@ -187,6 +188,8 @@ func run() int {
 			host.started(ctx)
 			// Every navigation of the webview is asked of window.MayNavigate (navigation.go).
 			guardNavigation()
+			// What a native drop or paste brings the window (bring.go).
+			listenForGestures()
 			go sup.Run()
 		},
 		OnDomReady: func(ctx context.Context) {

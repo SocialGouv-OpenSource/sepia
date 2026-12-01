@@ -12,7 +12,7 @@ import { $, onScreen as tabOnScreen, set, THEMES, windowFocused } from "/dom.js"
 import { putText, showsAsItself } from "/text.js";
 
 /** The bindings the application gives the page: all of them, or the page is not in desktop mode. */
-export const BINDINGS = Object.freeze(["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser"]);
+export const BINDINGS = Object.freeze(["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"]);
 /** The functions of Wails' runtime the page uses: the event of a notification clicked, and the quit. */
 const RUNTIME = Object.freeze(["EventsOn", "Quit"]);
 /** The longest text of each kind a binding is handed or gives back, in characters. */
@@ -89,6 +89,37 @@ function external(url) {
 export async function openExternal(url) {
 	if (!external(url)) throw new Error("La page n’ouvre pas cette adresse.");
 	await binding("OpenExternal")(url);
+}
+
+/** The types of the images the window gives back of a gesture, as their first bytes say them (internal/brought). */
+const BROUGHT_TYPES = Object.freeze(["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp"]);
+/** The images a gesture gives back at most: MAX_IMAGES of bounds.js, MostImages of internal/brought. */
+const MOST_BROUGHT = 4;
+
+/** The bytes of a base64 text. */
+function bytesOf(text) {
+	const binary = atob(text);
+	const bytes = new Uint8Array(binary.length);
+	for (let at = 0; at < binary.length; at++) bytes[at] = binary.charCodeAt(at);
+	return bytes;
+}
+
+/**
+ * What a drop or a paste of the user brought to the window that WebKitGTK does not hand the page
+ * (a file of the file manager, an image of the clipboard), which the window's own handlers saw:
+ * its images as files, each of a type the window read in its bytes, and how many of the things it
+ * brought are none. The window gives a gesture once.
+ */
+export async function brought(kind) {
+	if (kind !== "drop" && kind !== "paste") throw new Error("La page ne demande à la fenêtre que ce qu’un dépôt ou un collage a apporté.");
+	const answer = await binding("Brought")(kind);
+	const images = answer?.images;
+	if (answer === null || typeof answer !== "object" || !Array.isArray(images) || images.length > MOST_BROUGHT || !Number.isSafeInteger(answer.ignored) || answer.ignored < 0) throw new Error("La fenêtre a donné ce qu’un geste a apporté sous une forme inattendue.");
+	const files = images.map((image, at) => {
+		if (image === null || typeof image !== "object" || !BROUGHT_TYPES.includes(image.mimeType) || typeof image.data !== "string") throw new Error("La fenêtre a donné une image d’une forme inattendue.");
+		return new File([bytesOf(image.data)], `image-${at + 1}`, { type: image.mimeType });
+	});
+	return { files, ignored: answer.ignored };
 }
 
 /** The application keeps a theme for the next start of the window. */

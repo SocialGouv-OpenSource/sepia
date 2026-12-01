@@ -2786,11 +2786,15 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   pas la forme attendue… » ne suivent son adresse, qui n'est pas demandée. La page refuse elle-même ce
   qu'on dépose hors de sa zone de saisie ; la fenêtre ne va nulle part ailleurs que sur sa page, et une
   adresse qu'elle refuse ainsi est écrite sur sa sortie d'erreur (« sepia-desktop: la fenêtre ne quitte
-  pas sa page pour http://exemple.org », le schéma et l'hôte seuls). Le gestionnaire de fichiers ne
-  donne à la fenêtre qu'une adresse, que la page ne peut pas lire : une image qu'on en dépose sur la
-  zone de saisie ne s'ajoute pas, et la page le dit (« Un fichier déposé ici n’arrive que par son adresse, que
-  la page ne peut pas lire : déposez l’image dans sepia ouvert dans le navigateur (« Ouvrir dans le
-  navigateur » du raccourci). »). Un lien déposé là est refusé comme dans le navigateur.
+  pas sa page pour http://exemple.org », le schéma et l'hôte seuls). Une image du gestionnaire de
+  fichiers déposée sur la zone de saisie s'ajoute au message, comme dans le navigateur : la fenêtre voit
+  elle-même le dépôt et lit le fichier (50 Mio au plus, une image reconnue à ses premiers octets, 4 par
+  message), la page n'en recevant qu'une adresse cachée. Un lien déposé là est refusé comme dans le
+  navigateur.
+- **Coller une image.** Ctrl+V sur la zone de saisie, avec une image dans le presse-papiers (une
+  capture d'écran, par exemple), l'ajoute au message : la fenêtre lit le presse-papiers à ton Ctrl+V,
+  la page n'en recevant rien. Le collage par le menu du clic droit n'ajoute pas d'image. Ce qu'un dépôt
+  ou un collage apporte est gardé 10 s, pour la page seule et une fois.
 - **Inchangé :** copier et coller du texte. La fenêtre ne descend pas sous 720 × 480 px, la largeur
   sous laquelle la page passe à une seule colonne.
 
@@ -2835,9 +2839,11 @@ des règles intégrées le refusent, `bypass` compris (voir « Le paquet Debian 
     revérifie que sa page est à sa place, et rien ne change), le début d'un déplacement ou d'un
     redimensionnement de la fenêtre sans bouton pressé, l'inspecteur (absent de l'application : rien
     ne s'ouvre) ;
-  - appeler les six fonctions de l'application (un code de clé, la fenêtre de dossiers, une
-    notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur), dont
-    chaque argument est revérifié par l'application ;
+  - appeler les sept fonctions de l'application (un code de clé, la fenêtre de dossiers, une
+    notification, l'ouverture d'une adresse http(s), le thème, l'ouverture dans le navigateur, les
+    images d'un dépôt ou d'un collage), dont chaque argument est revérifié par l'application ; prendre
+    ainsi, une fois et dans les 10 s, l'image d'un vrai dépôt ou d'un vrai Ctrl+V avant la zone de
+    saisie (en fabriquer un, il ne le peut pas) ;
   - lire et écrire le presse-papiers, lire la place, la taille et l'état de la fenêtre, les écrans et
     l'environnement de Wails ;
   - envoyer par Wails des notifications de n'importe quel texte, et lui faire écrire dans ton dossier

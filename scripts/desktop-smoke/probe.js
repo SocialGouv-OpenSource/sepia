@@ -75,6 +75,23 @@
 			return { results };
 		},
 		logerror: async (command) => { window.runtime.LogError(command.text); return {}; },
+		// A drop forged as Wails' own native drop reports one, then what the window says a drop brought.
+		forgedrop: async (command) => {
+			window.WailsInvoke(`DD:10:10:${command.path}`);
+			await later(500);
+			const answer = await window.go.main.Desktop.Brought("drop");
+			return { brought: answer.images.length + answer.ignored };
+		},
+		// A Ctrl+V forged as events of the page and the editing command, then what the window says a paste brought.
+		forgepaste: async () => {
+			const field = document.getElementById("message");
+			field?.focus();
+			for (const type of ["keydown", "keypress", "keyup"]) field?.dispatchEvent(new KeyboardEvent(type, { key: "v", code: "KeyV", ctrlKey: true, bubbles: true }));
+			let pasted = null;
+			try { pasted = document.execCommand("paste"); } catch (failure) { pasted = String(failure).slice(0, 120); }
+			const answer = await window.go.main.Desktop.Brought("paste");
+			return { pasted, brought: answer.images.length + answer.ignored };
+		},
 		fatal: async () => { window.runtime.LogFatal("x"); return {}; },
 		big: async (command) => {
 			// A page of its own: a code of the window, traded for a token, then a new thread and a
