@@ -258,7 +258,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const thread = await f.newThread(); const stream = await events(f, thread);
 			try {
 				const refused = await f.api("command", { thread, command: { type: "prompt", message: "faux", images: [{ type: "image", data, mimeType: "image/jpeg" }] } });
-				assert.deepEqual([refused.status, await refused.json()], [400, { error: "Image invalide : son contenu n’est pas du type annoncé." }]);
+				assert.deepEqual([refused.status, await refused.json()], [400, { error: "image.notOfType", params: {} }]);
 				const other = png(2, 2).toString("base64");
 				await f.command(thread, { type: "prompt", message: "regarde", images: [{ type: "image", data, mimeType: "image/png" }, { type: "image", data: other, mimeType: "image/png" }] });
 				const reply = await stream.until((record) => record.type === "message_end" && (record.message as RecordData)?.role === "assistant");
@@ -520,15 +520,15 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 			const page = await events(f, shown);
 			try {
 				const snapshot = await attention.until((record) => record.type === "snapshot");
-				assert.deepEqual((snapshot.threads as RecordData[]).map((thread) => [thread.id, thread.name, thread.input, thread.working, thread.done, thread.exited]), [[shown, "Fil 1", false, false, false, false], [hidden, "Fil 2", false, false, false, false]]);
+				assert.deepEqual((snapshot.threads as RecordData[]).map((thread) => [thread.id, thread.name, thread.input, thread.working, thread.done, thread.exited]), [[shown, { code: "thread.name", params: { number: 1 } }, false, false, false, false], [hidden, { code: "thread.name", params: { number: 2 } }, false, false, false, false]]);
 				// The thread no page shows asks the package's question about its write.
 				await f.command(hidden, { type: "prompt", message: "go" });
 				const asking = await attention.until((record) => of(record, hidden)?.input === true);
-				assert.deepEqual(asks(of(asking, hidden)), { id: hidden, name: "Fil 2", input: true, working: true, done: false, exited: false, code: null, signal: null });
+				assert.deepEqual(asks(of(asking, hidden)), { id: hidden, name: { code: "thread.name", params: { number: 2 } }, input: true, working: true, done: false, exited: false, code: null, signal: null });
 				// Interrupted, its question is cancelled and its run ends: unseen.
 				await f.command(hidden, { type: "abort" });
 				const unseen = await attention.until((record) => of(record, hidden)?.done === true);
-				assert.deepEqual(asks(of(unseen, hidden)), { id: hidden, name: "Fil 2", input: false, working: false, done: true, exited: false, code: null, signal: null });
+				assert.deepEqual(asks(of(unseen, hidden)), { id: hidden, name: { code: "thread.name", params: { number: 2 } }, input: false, working: false, done: true, exited: false, code: null, signal: null });
 				// A page that opens it sees it.
 				const opening = await events(f, hidden);
 				try { await attention.until((record) => of(record, hidden)?.done === false, attention.records.indexOf(unseen) + 1); } finally { await opening.close(); }
@@ -574,7 +574,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		try {
 			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
-			assert.deepEqual(await response.json(), { error: "Pi n’a pas chargé les permissions de ce paquet." });
+			assert.deepEqual(await response.json(), { error: "pi.noPermissions", params: {} });
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });
 			assert.equal(existsSync(path.join(f.sandbox.project, "unguarded.txt")), false);
 			await reaped(f.pids);
@@ -589,7 +589,7 @@ describe("GUI with real pi children", { timeout: 120_000 }, () => {
 		try {
 			const response = await f.api("new", { path: f.sandbox.project });
 			assert.equal(response.status, 502, await response.clone().text());
-			assert.deepEqual(await response.json(), { error: "Pi s’est arrêté : rien ne montre qu’il a chargé les permissions de ce paquet." });
+			assert.deepEqual(await response.json(), { error: "pi.unprovenStopped", params: {} });
 			// What pi said of it went to the server's console, under the thread, and not to the page.
 			assert.deepEqual(logged.mock.calls.map((call) => call.arguments), [[`[Fil 1] Error: Unknown option: ${UNKNOWN_FLAG}`]]);
 			assert.deepEqual(await (await f.api("threads")).json(), { threads: [] });

@@ -53,7 +53,7 @@ export const mutations = [
 	{ name: "L9-A R-page Alt+N and Alt+O take any key at their place", file: KEYSJS, find: "key === letter || (event.code === code && namesNoCharacter(event.key))", replace: "key === letter || event.code === code", expect: OPTION, tests: panelTests },
 	{ name: "L9-A R-page a dead key at N is Alt+N", file: KEYSJS, find: " && value !== \"Dead\";", replace: ";", expect: OPTION, tests: panelTests },
 	// The home folder is asked about wherever it comes from (known).
-	{ name: "L9-A R-page a refusal does not carry its status", file: API, find: "\t\trefusal.status = response.status;\n", replace: "", expect: HOME, tests: panelTests },
+	{ name: "L9-A R-page a refusal does not carry its status", file: API, find: "\trefusal.status = response.status;\n", replace: "", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page the server's question is an error", file: PANEL, find: "\t\tif (cause?.status !== 428) throw cause;\n", replace: "\t\tthrow cause;\n", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page a proposal is not asked about", file: PANEL, find: "\treturn askedFirst(`p:${id}`, sent, () => answerProposal(id, true, true));", replace: "\treturn sent();", expect: HOME, tests: panelTests },
 	{ name: "L9-A R-page the old folders are not asked about", file: PANEL, find: "\treturn askedFirst(\"migration\", sent, () => answerMigration({ ...what, confirmed: true }));", replace: "\treturn sent();", expect: HOME, tests: panelTests },

@@ -2,7 +2,7 @@
 // shape it illustrates, and the checker refuses what the contract does not hold.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answers, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
+import { answers, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, ERROR, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, notices, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
 
 describe("the contract of the GUI across folders", () => {
 	it("holds every example to its shape", () => {
@@ -19,6 +19,8 @@ describe("the contract of the GUI across folders", () => {
 			[DELETED, answers.deleted, "deleted"],
 			[MADE, answers.made, "made"],
 			[EVENTS_SNAPSHOT_GAINS, answers.eventsSnapshot, "eventsSnapshot"],
+			[ERROR, answers.error, "error"],
+			[FOLDERS, { ...folders, notice: notices }, "notices"],
 		] as const;
 		for (const [shape, value, name] of pairs) assert.deepEqual(check(shape, value), [], name);
 		for (const [index, thread] of threads.entries()) assert.deepEqual(check(ENTRY, thread), [], `thread ${index}`);
@@ -33,7 +35,16 @@ describe("the contract of the GUI across folders", () => {
 		assert.deepEqual(check(ENTRY, { ...entry, input: 1 }), ["$.input: number where boolean is expected"]);
 		assert.deepEqual(check(ENTRY, { ...entry, session: 7 }), ["$.session: 7 matches none of its shapes"]);
 		assert.deepEqual(check(ENTRY, { ...entry, lastActivity: Number.NaN }), ["$.lastActivity: NaN matches none of its shapes"]);
-		assert.deepEqual(check(FOLDERS, { ...folders, private: { ...folders.private, label: "Privé" } }), ['$.private.label: "Privé" where "Sans dossier" is expected']);
+		// « Sans dossier » is named by the page: a label of the server's is a key the contract does not have.
+		assert.deepEqual(check(FOLDERS, { ...folders, private: { ...folders.private, label: "Privé" } }), ["$.private.label: a key the contract does not have"]);
+		// A text the server makes is a said text: the words of one are no said text, nor is a said text without its parameters or with a parameter of another kind.
+		assert.deepEqual(check(ENTRY, { ...entry, name: "Fil 1" }), ["$.name: not an object"]);
+		assert.deepEqual(check(ENTRY, { ...entry, name: { code: "thread.name" } }), ["$.name.params: missing"]);
+		assert.deepEqual(check(ENTRY, { ...entry, name: { code: "thread.name", params: { number: true } } }), ["$.name.params.number: not an object"]);
+		assert.deepEqual(check(ENTRY, { ...entry, name: { code: "thread.name", params: { number: Number.NaN } } }), ["$.name.params.number: not an object"]);
+		assert.deepEqual(check(FOLDERS, { ...folders, notice: "Le fichier de vos dossiers…" }), ['$.notice: "Le fichier de vos dossiers…" matches none of its shapes']);
+		assert.deepEqual(check(ERROR, { error: "Accès refusé." }), ["$.params: missing"]);
+		assert.deepEqual(check(ERROR, { error: "request.denied", params: { list: ["a", 1] } }), ["$.params.list[1]: not an object"]);
 		assert.deepEqual(check(ATTENTION_RECORD, { type: "folders" }), ['$: {"type":"folders"} matches none of its shapes']);
 		// The snapshot carries how many threads work or wait (wave L9-B): one without it, or with it as no number, is no snapshot.
 		const { atWork: _atWork, ...unweighed } = attention[0];

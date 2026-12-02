@@ -12,6 +12,7 @@ import { putDraft } from "/composer.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { refreshSessions } from "/panel.js";
+import { said } from "/said.js";
 import { closePicker, openPicker, rowThread, sessionName } from "/settings.js";
 import { select } from "/threads.js";
 
@@ -25,11 +26,11 @@ const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 /** Opens a saved session: the thread that holds it, or a thread of its own. */
 export async function openSession(session) {
 	if (typeof session.thread?.id === "string") {
-		await select(session.thread.id, session.thread.name);
+		await select(session.thread.id, said(session.thread.name));
 		return;
 	}
 	const thread = await (await api("open", { handle: session.handle })).json();
-	await select(thread.id, thread.name);
+	await select(thread.id, said(thread.name));
 	await refreshSessions();
 }
 

@@ -55,7 +55,7 @@ export function launchOptions(args: readonly string[], packageRoot: string, chec
 		try {
 			const current = statSync(launcher);
 			if (current.dev !== identity.dev || current.ino !== identity.ino || current.size !== identity.size || current.mtimeMs !== identity.mtimeMs || current.ctimeMs !== identity.ctimeMs) throw new Error("changed");
-		} catch { throw new GuiError(502, "Le lanceur a changé ou a été déplacé. Redémarrez l’interface avec sepia self gui."); }
+		} catch { throw new GuiError(502, "launch.changed"); }
 		return { program: launcher, args: ["--pi=embedded", "--", ...threadArgs] };
 	};
 	return { port: Number(port), packageRoot: pkg, launch, launched, ...(desktop ? { start: false as const } : {}) };

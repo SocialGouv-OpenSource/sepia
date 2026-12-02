@@ -267,16 +267,22 @@ func headers(w http.ResponseWriter) {
 	w.Header().Set("X-Frame-Options", "DENY")
 }
 
-// refuse answers an error the page reads, `{error}`, in French; on `/`, a view.
-func (p *Proxy) refuse(w http.ResponseWriter, document bool, status int, message string) {
+// refuse answers an error the page reads, `{error, params}`: the code of what it says and the
+// code's parameters, which the page draws in its own words (gui/said.ts, gui/page/said.js); on
+// `/`, a view.
+func (p *Proxy) refuse(w http.ResponseWriter, document bool, status int, code string, params ...map[string]any) {
 	if document {
 		p.view(w, status, "refused.html")
 		return
 	}
+	said := map[string]any{}
+	if len(params) > 0 {
+		said = params[0]
+	}
 	headers(w)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	body, _ := json.Marshal(map[string]string{"error": message})
+	body, _ := json.Marshal(map[string]any{"error": code, "params": said})
 	w.Write(body)
 }
 
@@ -312,19 +318,19 @@ func (p *Proxy) view(w http.ResponseWriter, status int, name string) {
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	document := r.URL.Path == "/"
 	if r.Host != Host {
-		p.refuse(w, document, http.StatusForbidden, "Accès refusé.")
+		p.refuse(w, document, http.StatusForbidden, "request.denied")
 		return
 	}
 	// WebKit sends no Origin on a request of the page's own origin but a module's, and its own
 	// on another origin's: anything else is another page's.
 	if origins := r.Header.Values("Origin"); len(origins) > 1 || len(origins) == 1 && origins[0] != PageOrigin {
-		p.refuse(w, document, http.StatusForbidden, "Accès refusé.")
+		p.refuse(w, document, http.StatusForbidden, "request.denied")
 		return
 	}
 	// Wails puts its runtime into an HTML answer whose path ends in `/` or `/index.html`: the
 	// document is the one path that may carry it.
 	if !document && (r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") || strings.HasSuffix(r.URL.Path, "/index.html")) {
-		p.refuse(w, false, http.StatusForbidden, "Adresse refusée.")
+		p.refuse(w, false, http.StatusForbidden, "proxy.address")
 		return
 	}
 	route := path.Clean("/" + r.URL.Path)
@@ -333,13 +339,13 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.trade(w, r)
 	case document:
 		if r.Method != http.MethodGet {
-			p.refuse(w, true, http.StatusMethodNotAllowed, "Utilisez GET.")
+			p.refuse(w, true, http.StatusMethodNotAllowed, "request.get")
 			return
 		}
 		p.document(w)
 	case route == StyleRoute:
 		if r.Method != http.MethodGet {
-			p.refuse(w, false, http.StatusMethodNotAllowed, "Utilisez GET.")
+			p.refuse(w, false, http.StatusMethodNotAllowed, "request.get")
 			return
 		}
 		style, _ := views.ReadFile("views/sepia-desktop.css")
@@ -349,23 +355,23 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(style)
 	case contains(routes.Page, route):
 		if r.Method != http.MethodGet {
-			p.refuse(w, false, http.StatusMethodNotAllowed, "Utilisez GET.")
+			p.refuse(w, false, http.StatusMethodNotAllowed, "request.get")
 			return
 		}
 		p.forward(w, r, nil, route)
 	case contains(routes.API, route):
 		if r.Method != http.MethodPost {
-			p.refuse(w, false, http.StatusMethodNotAllowed, "Utilisez POST.")
+			p.refuse(w, false, http.StatusMethodNotAllowed, "request.post")
 			return
 		}
 		held := p.pageOf(r)
 		if held == nil {
-			p.refuse(w, false, http.StatusForbidden, "Accès refusé.")
+			p.refuse(w, false, http.StatusForbidden, "request.denied")
 			return
 		}
 		p.forward(w, r, held, route)
 	default:
-		p.refuse(w, false, http.StatusNotFound, "Adresse introuvable.")
+		p.refuse(w, false, http.StatusNotFound, "address.notFound")
 	}
 }
 
@@ -460,36 +466,36 @@ func (p *Proxy) pageOf(r *http.Request) *page {
 // key is never in the answer, and the request never reaches the server.
 func (p *Proxy) trade(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		p.refuse(w, false, http.StatusMethodNotAllowed, "Utilisez POST.")
+		p.refuse(w, false, http.StatusMethodNotAllowed, "request.post")
 		return
 	}
 	if r.Header.Get("Content-Type") != "application/json" {
-		p.refuse(w, false, http.StatusUnsupportedMediaType, "JSON requis.")
+		p.refuse(w, false, http.StatusUnsupportedMediaType, "request.jsonRequired")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, keyBody+1))
 	if err != nil {
-		p.refuse(w, false, http.StatusBadRequest, "Requête illisible.")
+		p.refuse(w, false, http.StatusBadRequest, "request.unreadable")
 		return
 	}
 	if len(body) > keyBody {
-		p.refuse(w, false, http.StatusRequestEntityTooLarge, "Requête trop volumineuse.")
+		p.refuse(w, false, http.StatusRequestEntityTooLarge, "request.tooLarge")
 		return
 	}
 	var asked map[string]any
 	if json.Unmarshal(body, &asked) != nil || len(asked) != 1 {
-		p.refuse(w, false, http.StatusBadRequest, "Code requis.")
+		p.refuse(w, false, http.StatusBadRequest, "key.codeRequired")
 		return
 	}
 	code, ok := asked["code"].(string)
 	if !ok {
-		p.refuse(w, false, http.StatusBadRequest, "Code requis.")
+		p.refuse(w, false, http.StatusBadRequest, "key.codeRequired")
 		return
 	}
 	p.mu.Lock()
 	if !sameSecret(code, p.code) {
 		p.mu.Unlock()
-		p.refuse(w, false, http.StatusForbidden, "Ce code a déjà servi : rechargez la fenêtre.")
+		p.refuse(w, false, http.StatusForbidden, "proxy.codeSpent")
 		return
 	}
 	p.code = ""
@@ -524,11 +530,11 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 	if r.Method == http.MethodPost {
 		whole, err := io.ReadAll(io.LimitReader(r.Body, routes.MostBody+1))
 		if err != nil {
-			p.refuse(w, false, http.StatusBadRequest, "Requête illisible.")
+			p.refuse(w, false, http.StatusBadRequest, "request.unreadable")
 			return
 		}
 		if int64(len(whole)) > routes.MostBody {
-			p.refuse(w, false, http.StatusRequestEntityTooLarge, "Requête trop volumineuse.")
+			p.refuse(w, false, http.StatusRequestEntityTooLarge, "request.tooLarge")
 			return
 		}
 		body = bytes.NewReader(whole)
@@ -539,7 +545,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 	p.mu.Lock()
 	if p.state != Ready || held != nil && p.current != held {
 		p.mu.Unlock()
-		p.refuse(w, false, http.StatusServiceUnavailable, "L'interface n'est pas prête.")
+		p.refuse(w, false, http.StatusServiceUnavailable, "proxy.notReady")
 		return
 	}
 	origin, key := p.origin, p.key
@@ -561,7 +567,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 	}()
 	up, err := http.NewRequestWithContext(ctx, r.Method, origin+route, body)
 	if err != nil {
-		p.refuse(w, false, http.StatusBadGateway, "Serveur injoignable.")
+		p.refuse(w, false, http.StatusBadGateway, "proxy.unreachable")
 		return
 	}
 	for _, name := range forwarded {
@@ -578,14 +584,14 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return
 		}
-		p.refuse(w, false, http.StatusBadGateway, "Le serveur de l'interface ne répond pas.")
+		p.refuse(w, false, http.StatusBadGateway, "proxy.silent")
 		return
 	}
 	defer answer.Body.Close()
 	// None of the server's routes redirects: a redirect is not handed to the page, whose fetch
 	// follows one by default.
 	if answer.StatusCode >= 300 && answer.StatusCode < 400 {
-		p.refuse(w, false, http.StatusBadGateway, "Le serveur de l'interface a répondu par une redirection.")
+		p.refuse(w, false, http.StatusBadGateway, "proxy.redirect")
 		return
 	}
 	// An answer no handler of the server made carries none of its headers and no `{error}`: the
@@ -595,7 +601,7 @@ func (p *Proxy) forward(w http.ResponseWriter, r *http.Request, held *page, rout
 		if status < 400 || status > 599 {
 			status = http.StatusBadGateway
 		}
-		p.refuse(w, false, status, fmt.Sprintf("Le serveur de l'interface a refusé la requête (statut %d).", answer.StatusCode))
+		p.refuse(w, false, status, "proxy.refused", map[string]any{"status": answer.StatusCode})
 		return
 	}
 	for name, values := range answer.Header {

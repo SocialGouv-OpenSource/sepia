@@ -10,6 +10,7 @@
 import { error } from "/controls.js";
 import { DESKTOP, notifyApp } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
+import { said } from "/said.js";
 import { showsAsItself } from "/text.js";
 import { stateOf, wordsOf } from "/triage.js";
 
@@ -30,7 +31,8 @@ const NOTICES = Object.freeze({
 	exited: "Le processus du fil s’est arrêté.",
 });
 /** A thread's name as the server makes it: a notification names a thread by it, and by no other text. */
-const SERVER_NAME = /^Fil [1-9][0-9]{0,5}$/;
+/** Whether a thread's name is the server's own, by its number: a notification names no other. */
+const serversName = (name) => name?.code === "thread.name" && Number.isSafeInteger(name.params?.number) && name.params.number >= 1 && name.params.number <= 999_999;
 /** What the button says of the browser's permission to notify, by the state the browser gives. */
 const PERMISSION = Object.freeze({
 	default: "Activer les notifications",
@@ -70,7 +72,7 @@ export function labelNotified(label) {
  * application: the thread's name, its folder's label and a fixed text.
  */
 export function notify(entry, notice, label) {
-	const name = SERVER_NAME.test(String(entry.name)) ? entry.name : "un fil";
+	const name = serversName(entry.name) ? said({ code: "thread.name", params: { number: entry.name.params.number } }) : "un fil";
 	const title = `sepia · ${name} · ${labelNotified(label)}`;
 	// The tag puts it in the place of the thread's notification before, whichever page made it.
 	if (DESKTOP) { notifyApp(SERVER_ID.test(String(entry.id)) ? `sepia-${entry.id}` : "sepia", title, NOTICES[notice]).catch(error); return; }

@@ -11,6 +11,7 @@ import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
 import { IMAGES_BASE64, MAX_IMAGES } from "./page/bounds.js";
 import { GuiError, object } from "./protocol.ts";
+import { detailOf, french, type Said, said } from "./said.ts";
 import { allowedRequest, CSP, sameSecret } from "./security.ts";
 import { launchOptions, readLauncherLines } from "./launch.ts";
 import { ERRORS, Folders, PRIVATE } from "./folders.ts";
@@ -20,17 +21,15 @@ import { ThreadState } from "./thread-state.ts";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("../", import.meta.url));
 const SCRIPT = "text/javascript; charset=utf-8";
-const STOPPING = "Le serveur s’arrête.";
+const STOPPING = "server.stopping";
 /** Why a session is not opened while a thread forks: pi writes the fork's file before the server knows it. */
-export const OPEN_DURING_A_FORK = "Un fil repart d’un message en ce moment : rouvrez la session dans un instant.";
+export const OPEN_DURING_A_FORK = "session.openDuringFork";
 /** Why a session is not opened while another server of the user's holds it. */
-export const HELD_BY_ANOTHER_SERVER = "Un autre programme tient cette session (une autre interface sepia de ce dossier d’agent) : une session ne s’ouvre que dans un fil à la fois.";
+export const HELD_BY_ANOTHER_SERVER = "session.heldElsewhere";
 /** Why a session « Sans dossier » is not deleted while a thread holds it. */
-export const DELETE_WHILE_OPEN = "Cette session est ouverte dans un fil : terminez-le avant de la supprimer.";
+export const DELETE_WHILE_OPEN = "session.deleteWhileOpen";
 /** Why a session is not opened, measured or deleted while this server deletes it. */
-export const BEING_DELETED = "Cette session est en cours de suppression.";
-/** The title of a thread whose session has neither a name nor a message of the user's yet. */
-export const NEW_SESSION = "Nouvelle session";
+export const BEING_DELETED = "session.beingDeleted";
 /**
  * The files the page is made of, by the path the page asks for them at; `strip` is a TypeScript
  * module served as JavaScript. The page's modules import each other by these paths (`/dom.js`),
@@ -62,6 +61,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/prose.js", { file: new URL("./page/prose.js", import.meta.url), type: SCRIPT }],
 	["/sessions.js", { file: new URL("./page/sessions.js", import.meta.url), type: SCRIPT }],
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
+	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
@@ -96,7 +96,10 @@ type ThreadFolder = { key: string | undefined; path: string; private: boolean; s
 
 interface Thread {
 	id: string;
+	/** The thread's name on the server's console (`Fil N`). */
 	name: string;
+	/** The number of its name, which the page draws. */
+	number: number;
 	/** The folder the thread works in, which its child is started in and told, and the folder of its sessions. */
 	folder: ThreadFolder;
 	/** The thread's child, once the thread holds its session file. */
@@ -163,9 +166,9 @@ async function body(request: IncomingMessage, limit: number): Promise<{ data: un
 	request.setEncoding("utf8");
 	for await (const chunk of request) {
 		text += chunk;
-		if (text.length > limit) throw new GuiError(413, "Requête trop volumineuse.");
+		if (text.length > limit) throw new GuiError(413, "request.tooLarge");
 	}
-	try { return { data: JSON.parse(text), length: text.length }; } catch { throw new GuiError(400, "JSON invalide."); }
+	try { return { data: JSON.parse(text), length: text.length }; } catch { throw new GuiError(400, "request.json"); }
 }
 
 /**
@@ -206,6 +209,11 @@ function json(response: ServerResponse, status: number, value: unknown): void {
 	response.end(JSON.stringify(value));
 }
 
+/** A refusal, as the page reads it: its status, its code and the code's parameters (`ERROR` of the contract), which the page draws. */
+function refuse(response: ServerResponse, error: GuiError): void {
+	json(response, error.status, { error: error.said.code, params: error.said.params });
+}
+
 /**
  * The history a resumed thread starts with, read from its session file by the server (historyOf):
  * what the server says of it, then its messages as pi's own records.
@@ -216,7 +224,7 @@ function historyRecords(file: string): RecordData[] {
 }
 
 /** A thread as a page that joins it is sent it first. */
-function snapshotOf(thread: Thread, folder: { id: string; label: string; path: string; private: boolean }): RecordData {
+function snapshotOf(thread: Thread, folder: FolderShown): RecordData {
 	const snapshot = { type: "snapshot", folder, session: sessionOf(thread), title: titleOf(thread), events: [] as RecordData[], active: thread.preview.snapshot(), dialogs: thread.child.dialogs.replay(), state: thread.state.snapshot(), exited: thread.child.exited, code: thread.child.exitCode, signal: thread.child.exitSignal, permissionCommand: thread.child.permissionCommand, truncated: false };
 	// Each record kept takes its bytes and a comma; `false` is the longer value `truncated` may take.
 	let room = SNAPSHOT_LIMIT - Buffer.byteLength(JSON.stringify(snapshot));
@@ -260,10 +268,16 @@ function stream(response: ServerResponse, record: RecordData): void {
 	response.write(`${JSON.stringify(record)}\n`);
 }
 
-/** The title a thread is shown by, the server's own: never longer than MAX_TITLE. */
-function titleOf(thread: Thread): string {
-	return titled(thread.named ?? thread.firstMessage ?? thread.listedTitle ?? "") || NEW_SESSION;
+/** The title a thread is shown by, the server's own: never longer than MAX_TITLE; null while its session has neither a name nor a message of the user's, which the page draws as a new session. */
+function titleOf(thread: Thread): string | null {
+	return titled(thread.named ?? thread.firstMessage ?? thread.listedTitle ?? "") || null;
 }
+
+/** The name a page is shown of a thread: the server's own, by its number. */
+const nameOf = (thread: Thread): Said => said("thread.name", { number: thread.number });
+
+/** A thread's folder as its page is shown it: « Sans dossier » by its id alone, which the page names. */
+type FolderShown = { id: string; label?: string; path: string; private: boolean };
 
 /** The handle of the session file a live thread holds, which joins it to its saved row; none once its child ended. */
 function sessionOf(thread: Thread): string | null {
@@ -279,7 +293,7 @@ function sessionOf(thread: Thread): string | null {
  * the server's (MAX_TITLE characters at most), its folder an id and its session a handle: no path.
  */
 function attentionOf(thread: Thread): RecordData {
-	return { id: thread.id, name: thread.name, folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
+	return { id: thread.id, name: nameOf(thread), folder: thread.folder.key ?? PRIVATE, session: sessionOf(thread), title: titleOf(thread), lastActivity: thread.lastActivity, input: thread.child.dialogs.waiting > 0, working: thread.state.runs(), done: thread.unseen, endedAt: thread.unseen ? thread.endedAt : null, exited: thread.child.exited, exitSeen: thread.exitSeen, code: thread.child.exitCode, signal: thread.child.exitSignal };
 }
 
 /**
@@ -346,7 +360,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	const sessionsOf = (dir: string, key: string | undefined, accepts: (cwd: string) => boolean): SessionFolder => {
 		let sessions = made.get(dir);
 		if (sessions === undefined) {
-			try { makeSessionFolder(agent, dir); } catch (error) { throw new GuiError(500, error instanceof Error ? error.message : String(error)); }
+			try { makeSessionFolder(agent, dir); } catch (error) { throw error instanceof GuiError ? error : new GuiError(500, "sessions.notMade", { detail: detailOf(error) }); }
 			sessions = new SessionFolder(dir, key ?? "", accepts, handles);
 			made.set(dir, sessions);
 		}
@@ -365,8 +379,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		return folders.view().folders.find((folder) => folders.sessionFolderFor(folder.id).dir === dir)?.id;
 	};
 	/** The label and the path a page is shown of a thread's folder. */
-	const folderOf = (thread: Thread): { id: string; label: string; path: string; private: boolean } => {
-		if (thread.folder.private) return { id: PRIVATE, label: "Sans dossier", path: thread.folder.path, private: true };
+	const folderOf = (thread: Thread): FolderShown => {
+		if (thread.folder.private) return { id: PRIVATE, path: thread.folder.path, private: true };
 		const shown = folders.view().folders.find((folder) => folder.id === thread.folder.key);
 		return { id: thread.folder.key ?? "", label: shown?.label ?? (basename(thread.folder.path) || thread.folder.path), path: thread.folder.path, private: false };
 	};
@@ -422,8 +436,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	/** The session file a thread holds: the one it was made for, then the one its child says, none once its child ended. */
 	const fileOf = (thread: Thread): string | undefined => (thread.child === undefined ? thread.file : thread.child.exited ? undefined : thread.child.file);
 	/** The live thread that holds a session file, accepted or not, of every folder: a file is open in one live thread at a time. */
-	const holder = (file: string): { id: string; name: string } | undefined => {
-		for (const thread of [...pending, ...threads.values()]) if (fileOf(thread) === file) return { id: thread.id, name: thread.name };
+	const holder = (file: string): { id: string; name: Said } | undefined => {
+		for (const thread of [...pending, ...threads.values()]) if (fileOf(thread) === file) return { id: thread.id, name: nameOf(thread) };
 		return undefined;
 	};
 	/** Whether a thread, accepted or not, works in an added folder: by its id, or by its path while it is added. */
@@ -440,7 +454,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 	 */
 	const heldSession = async (thread: Thread, opened: Opened): Promise<void> => {
 		const held = await thread.child.sessionOf().catch(() => undefined);
-		if (held === undefined || held.id !== opened.id || held.file !== opened.file || !thread.folder.sessions.stillOpened(opened, thread.folder.path)) throw new GuiError(502, "Pi ne tient pas la session demandée : le fil est arrêté.");
+		if (held === undefined || held.id !== opened.id || held.file !== opened.file || !thread.folder.sessions.stillOpened(opened, thread.folder.path)) throw new GuiError(502, "pi.sessionNotHeld");
 		thread.child.replay(historyRecords(opened.file));
 	};
 	/**
@@ -459,19 +473,19 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		const held = await thread.child.sessionOf().catch(() => undefined);
 		if (held === undefined) {
 			await thread.child.stop();
-			throw new GuiError(502, "Pi n’a pas dit quelle session il tient après avoir repris d’un message : le fil est arrêté.");
+			throw new GuiError(502, "pi.forkUnsaid");
 		}
 		const before = thread.child.file;
 		if (held.file === before) return;
 		const { sessions, path: folderPath } = thread.folder;
 		if (held.file === undefined || !sessions.holds(held.file) || !sessions.ofTheFolder(held.file, folderPath) || (before !== undefined && !sessions.ofTheFolder(before, folderPath))) {
 			await thread.child.stop();
-			throw new GuiError(502, "Pi ne tient pas une session de ce dossier dans le dossier du serveur après avoir repris d’un message : le fil est arrêté.");
+			throw new GuiError(502, "pi.forkOtherFolder");
 		}
 		const lock = await holdSession(agent, held.file);
 		if (lock === undefined) {
 			await thread.child.stop();
-			throw new GuiError(502, `${HELD_BY_ANOTHER_SERVER} Le fil est arrêté.`);
+			throw new GuiError(502, "session.heldElsewhereStopped");
 		}
 		thread.lock?.release();
 		thread.lock = lock;
@@ -527,20 +541,20 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 		try {
 			const route = request.url ?? "";
 			const api = route.startsWith("/api/");
-			if (!allowedRequest(request, origin, route === "/api/key" ? undefined : key, api)) throw new GuiError(403, "Accès refusé.");
+			if (!allowedRequest(request, origin, route === "/api/key" ? undefined : key, api)) throw new GuiError(403, "request.denied");
 			if (ending) throw new GuiError(503, STOPPING);
 			if (!api) {
 				const asset = PAGE.get(route);
-				if (request.method !== "GET" || !asset) throw new GuiError(404, "Page introuvable.");
+				if (request.method !== "GET" || !asset) throw new GuiError(404, "page.notFound");
 				const read = readRegularFile(fileURLToPath(asset.file), 512_000);
-				if (!("text" in read)) throw new GuiError(500, "Page indisponible.");
+				if (!("text" in read)) throw new GuiError(500, "page.unavailable");
 				response.writeHead(200, { "Content-Type": asset.type }); response.end(asset.strip ? stripTypeScriptTypes(read.text) : read.text); return;
 			}
-			if (!ROUTES.has(route)) throw new GuiError(404, "Adresse introuvable.");
+			if (!ROUTES.has(route)) throw new GuiError(404, "address.notFound");
 			// POST makes browsers send Origin even for the event stream. EventSource cannot
 			// carry our header; fetch reads these newline-delimited JSON records instead.
-			if (request.method !== "POST") throw new GuiError(405, "Utilisez POST.");
-			if (request.headers["content-type"] !== "application/json") throw new GuiError(415, "JSON requis.");
+			if (request.method !== "POST") throw new GuiError(405, "request.post");
+			if (request.headers["content-type"] !== "application/json") throw new GuiError(415, "request.jsonRequired");
 			const { data, length } = await body(request, route === "/api/command" ? COMMAND_BODY_LIMIT : BODY_LIMIT);
 			// Nothing begins once the server stops: a body that arrives meanwhile starts no thread.
 			if (ending) throw new GuiError(503, STOPPING);
@@ -548,18 +562,18 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			const answering = new Promise<void>((resolve) => { settle = resolve; });
 			acting.add(answering);
 			answered = () => { acting.delete(answering); settle(); };
-			if (!object(data)) throw new GuiError(400, "Objet JSON requis.");
+			if (!object(data)) throw new GuiError(400, "request.object");
 			// Only a command that carries images takes their room: body() gave it to /api/command alone.
-			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "Requête trop volumineuse.");
+			if (length > BODY_LIMIT && !(object(data.command) && Object.hasOwn(data.command, "images"))) throw new GuiError(413, "request.tooLarge");
 			if (route === "/api/key") {
-				if (Object.keys(data).join(",") !== "code") throw new GuiError(400, "Code requis.");
-				if (!sameSecret(data.code, code)) throw new GuiError(403, "Cette adresse a déjà servi : ouvrez la dernière adresse à usage unique que le serveur a affichée.");
+				if (Object.keys(data).join(",") !== "code") throw new GuiError(400, "key.codeRequired");
+				if (!sameSecret(data.code, code)) throw new GuiError(403, "key.spent");
 				code = secret();
 				options.announce?.(`${origin}/#${code}`);
 				json(response, 200, { key }); return;
 			}
 			if (route === "/api/threads") {
-				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: thread.name, exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;
+				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: nameOf(thread), exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;
 			}
 			if (route === "/api/folders") {
 				exactly(data);
@@ -597,8 +611,8 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			if (route === "/api/sessions") {
 				const query = data.query ?? "";
 				const limit = data.limit ?? MAX_LISTED;
-				if (Object.keys(data).some((name) => !["query", "folder", "limit"].includes(name)) || typeof query !== "string" || query.length > MAX_QUERY) throw new GuiError(400, "Recherche invalide.");
-				if (data.folder === undefined ? data.limit !== undefined : typeof data.folder !== "string" || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LISTED) throw new GuiError(400, "Recherche invalide.");
+				if (Object.keys(data).some((name) => !["query", "folder", "limit"].includes(name)) || typeof query !== "string" || query.length > MAX_QUERY) throw new GuiError(400, "search.invalid");
+				if (data.folder === undefined ? data.limit !== undefined : typeof data.folder !== "string" || !Number.isSafeInteger(limit) || (limit as number) < 1 || (limit as number) > MAX_LISTED) throw new GuiError(400, "search.invalid");
 				const wanted = query.trim();
 				let listing: Awaited<ReturnType<typeof listAcross>>;
 				if (typeof data.folder === "string") {
@@ -611,7 +625,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					const lower = wanted.toLowerCase();
 					const view = folders.view();
 					const groups = ordered().map((id) => {
-						const label = id === PRIVATE ? view.private.label : view.folders.find((folder) => folder.id === id)!.label;
+						const label = id === PRIVATE ? french(said("folder.private")) : view.folders.find((folder) => folder.id === id)!.label;
 						const folded = id === PRIVATE ? view.private.folded : view.folders.find((folder) => folder.id === id)!.folded;
 						return { sessions: groupSessions(id), heads: !folded, pinned: new Set(folders.pinnedOf(id)), label: lower !== "" && label.toLowerCase().includes(lower) };
 					});
@@ -668,7 +682,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			if (route === "/api/new" || route === "/api/open") {
 				// A thread counts from its making until it is accepted or refused, its session's check included.
-				if (threads.size + pending.size + choosing >= MAX_THREADS) throw new GuiError(429, `Terminez un fil avant d’en créer un autre (limite : ${MAX_THREADS}).`);
+				if (threads.size + pending.size + choosing >= MAX_THREADS) throw new GuiError(429, "threads.tooMany", { max: MAX_THREADS });
 				if (route === "/api/open" && forking.size > 0) throw new GuiError(409, OPEN_DURING_A_FORK);
 				// The thread counts while its folder is chosen too, which may wait on a look at the disk.
 				choosing++;
@@ -705,7 +719,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 					} else {
 						if (Object.keys(data).some((name) => name !== "path" && name !== "confirmed") || !Object.hasOwn(data, "path") || (data.confirmed !== undefined && typeof data.confirmed !== "boolean")) throw new GuiError(400, ERRORS.badRequest);
 						const checked = await folders.check(data.path);
-						if (checked.confirm !== null && data.confirmed !== true) throw new GuiError(428, checked.confirm);
+						if (checked.confirm !== null && data.confirmed !== true) throw GuiError.saying(428, checked.confirm);
 						if (checked.known !== null) {
 							const usable = await folders.usable(checked.known);
 							folder = { key: usable.id, path: usable.path, private: false, sessions: groupSessions(usable.id) };
@@ -719,7 +733,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				// A saved session opens by the handle the server gave it, in one live thread at a time; a new
 				// thread's session is a new file of its folder of sessions, which the thread holds from the start.
 				const file = opened?.file ?? folder.sessions.newFile();
-				const thread = { id: randomUUID(), name: `Fil ${++count}`, folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
+				const thread = { id: randomUUID(), number: ++count, name: `Fil ${count}`, folder, file, events: [], bytes: 0, truncated: false, state: new ThreadState(), preview: new AssistantPreview(), clients: new Set<ServerResponse>(), unseen: false, endedAt: null, exitSeen: false, lastActivity: Date.now(), listedTitle } as unknown as Thread;
 				pending.add(thread);
 				const refused = (): void => { if (madePrivate !== undefined) folders.dropPrivateFolder(madePrivate); };
 				// The file is the thread's for the other servers of the user's too, before a child may write it.
@@ -803,12 +817,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				threads.set(thread.id, thread);
 				if (folder.key !== undefined) folders.used(folder.key);
 				noticed(thread);
-				json(response, 201, { id: thread.id, name: thread.name, permissionCommand: thread.child.permissionCommand, folder: folder.key ?? PRIVATE, session: sessionOf(thread) }); return;
+				json(response, 201, { id: thread.id, name: nameOf(thread), permissionCommand: thread.child.permissionCommand, folder: folder.key ?? PRIVATE, session: sessionOf(thread) }); return;
 			}
 			// A page's one stream carries every thread: a stream for each thread would take the
 			// browser's six connections to the server, and its requests would wait behind them.
 			if (route === "/api/attention") {
-				if (attention.size >= MAX_PAGES) throw new GuiError(429, "Trop de pages ouvertes : fermez-en une.");
+				if (attention.size >= MAX_PAGES) throw new GuiError(429, "pages.tooMany");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				attention.add(response);
 				stream(response, { type: "snapshot", threads: [...threads.values()].map(attentionOf), folders: folders.view(), atWork: atWorkOf(threads.values(), pending) });
@@ -818,9 +832,9 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				return;
 			}
 			const thread = typeof data.thread === "string" ? threads.get(data.thread) : undefined;
-			if (!thread) throw new GuiError(404, "Fil introuvable.");
+			if (!thread) throw new GuiError(404, "thread.notFound");
 			if (route === "/api/events") {
-				if (thread.clients.size >= MAX_PAGES) throw new GuiError(429, "Trop de pages ouvertes pour ce fil.");
+				if (thread.clients.size >= MAX_PAGES) throw new GuiError(429, "thread.tooManyPages");
 				response.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8" });
 				thread.clients.add(response);
 				// A page that opens the thread shows it: a run that ended unseen is seen now, and so is the end of its child.
@@ -835,7 +849,7 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 			}
 			if (route === "/api/command") {
 				const fork = object(data.command) && data.command.type === "fork";
-				if (fork && forking.has(thread)) throw new GuiError(409, "Ce fil repart déjà d’un message : attendez la fin de ce départ.");
+				if (fork && forking.has(thread)) throw new GuiError(409, "fork.already");
 				if (fork) { forking.add(thread); thread.forkKept = []; }
 				try {
 					const sent = thread.child.forksSent;
@@ -854,12 +868,12 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				toAttention({ type: "gone", id: thread.id });
 				json(response, 200, {}); return;
 			}
-			throw new GuiError(404, "Adresse introuvable.");
+			throw new GuiError(404, "address.notFound");
 		} catch (error) {
 			if (response.headersSent || response.destroyed) { response.destroy(); return; }
 			// What fails while the server stops fails because it stops: the children it waited for are the ones it ended.
-			if (ending && answered !== undefined) { json(response, 503, { error: STOPPING }); return; }
-			json(response, error instanceof GuiError ? error.status : 500, { error: error instanceof GuiError ? error.message : "Erreur du serveur." });
+			if (ending && answered !== undefined) { refuse(response, new GuiError(503, STOPPING)); return; }
+			refuse(response, error instanceof GuiError ? error : new GuiError(500, "server.error"));
 		} finally { answered?.(); }
 	});
 	server.requestTimeout = 30_000;

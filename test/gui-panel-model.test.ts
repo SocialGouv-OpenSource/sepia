@@ -26,6 +26,14 @@ const listed = (handle: string, folder: string, modified: number, change: Record
 const group = (folder: string, list: object[], more = 0) => ({ folder, sessions: list, more, unread: more, ignored: 0, unlooked: 0, unsure: 0 });
 
 describe("« À traiter »", () => {
+	it("names a thread by the server's said text, and a thread the server says has no title yet a new session, in the card as in the panel", () => {
+		// In « Sans dossier », a group the contract does not fold.
+		const untitled = entry(5, { input: true, folder: "private" });
+		const card = triage([entry(0), untitled], folders);
+		assert.deepEqual(card.rows.map((row) => [row.id, row.name, row.title]).sort(), [["t1", "Fil 1", "Cartes par type d’outil"], ["t6", "Fil 6", "Nouvelle session"]]);
+		const rows = panel({ folders, threads: [untitled], sessions, now: at }).groups.flatMap((each) => each.rows).filter((row) => row.thread === "t6");
+		assert.deepEqual(rows.map((row) => [row.name, row.title]), [["Fil 6", "Nouvelle session"]]);
+	});
 	it("orders the questions, then the stopped not seen, then the ended not seen, each the longest waiting first, whatever the order of the entries", () => {
 		// Two ended runs: the one that ended first waits longest, whatever its last activity says.
 		const ended = [entry(3, { id: "t8", endedAt: at - 20 * minute, lastActivity: at - minute }), entry(3, { id: "t9", endedAt: at - 30 * minute, lastActivity: at - 40 * minute })];
@@ -140,7 +148,7 @@ describe("the groups of the panel", () => {
 	it("joins a live thread to its saved session in one row, in its group, by the handle or by the thread the listing names", () => {
 		const given = { ...sessions, groups: [
 			group(A, [listed("h5", A, at - 30 * minute, { title: "Ancien titre" }), ...sessions.groups[0].sessions]),
-			group(B, [...sessions.groups[1].sessions, listed("h99", B, at - 50 * minute, { thread: { id: "t6", name: "Fil 6" } })]),
+			group(B, [...sessions.groups[1].sessions, listed("h99", B, at - 50 * minute, { thread: { id: "t6", name: { code: "thread.name", params: { number: 6 } } } })]),
 			sessions.groups[2],
 		], } as unknown as typeof sessions;
 		for (const list of [threads, reversed(threads)]) {
@@ -237,11 +245,12 @@ describe("the views, the filter and the search", () => {
 		const given = { ...sessions, groups: [group(A, [listed("a", A, local(0, 9)), listed("b", A, local(1, 18), { pinned: true })]), group(B, [listed("c", B, local(3, 10)), listed("d", B, local(30, 10)), listed("e", B, local(0, 12))])] } as unknown as typeof sessions;
 		for (const list of [given, { ...given, groups: reversed(given.groups) }]) {
 			const model = panel({ folders, threads: [entry(5, { lastActivity: local(0, 14) })], sessions: list as unknown as typeof sessions, view: "chrono", now });
-			assert.deepEqual(model.days.map((day) => [day.day, keys(day.rows)]), [[DAYS[0], ["t:t6", "s:e", "s:a"]], [DAYS[1], ["s:b"]], [DAYS[2], ["s:c"]], [DAYS[3], ["s:d"]]]);
+			// A day is grouped by its id, and its head says its words.
+			assert.deepEqual(model.days.map((day) => [day.day, day.label, keys(day.rows)]), [["today", "Aujourd’hui", ["t:t6", "s:e", "s:a"]], ["yesterday", "Hier", ["s:b"]], ["week", "Cette semaine", ["s:c"]], ["earlier", "Plus tôt", ["s:d"]]]);
 			assert.deepEqual(model.days[1].rows.map((row) => [row.folder.label, row.pinned]), [["sepia", true]]);
 			assert.deepEqual([model.pinned, model.groups], [[], []]);
 		}
-		assert.equal(dayOf(undefined), DAYS[3]);
+		assert.deepEqual([dayOf(undefined), DAYS], ["earlier", ["today", "yesterday", "week", "earlier"]]);
 		assert.equal(whenText(local(0, 9), now), "09:00");
 		assert.equal(whenText(local(1, 18), now), "hier 18:00");
 		assert.equal(whenText(new Date(2026, 10, 3, 8, 0).getTime(), now), "3 nov.");

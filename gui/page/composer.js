@@ -23,6 +23,7 @@ import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
 import { closePaths, completes, completesChoice, forgetPaths, mentionAt, mentionOf, moveChoice, offerPaths, offersAPath, pathsShown } from "/mentions.js";
+import { said as drawn } from "/said.js";
 import { editableText, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
@@ -231,7 +232,7 @@ async function firstSend(message, images) {
 	try {
 		drafts.set(made.id, { text: message, images: [...images], preparing: 0 });
 		drafts.delete(DRAFT);
-		await select(made.id, made.name);
+		await select(made.id, drawn(made.name));
 		await api("command", { thread: made.id, command: promptOf(message, images) });
 	} finally { sending.delete(made.id); }
 	sent.set(made.id, message);

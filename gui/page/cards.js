@@ -58,9 +58,11 @@ export const QUIET = 60_000;
 /**
  * The openings of the reasons the permission extension gives a call it does not let run: such a
  * call is refused, not failed. The reason comes in the result of a call that never ran (no
- * update came), which no command it runs can write.
+ * update came), which no command it runs can write. These are the model's own texts, in English
+ * whatever the page's language: the result a card reads is what the model reads, so they stay the
+ * card's keys (`test/gui-said.test.ts` finds each in the extension's sources or in pi's).
  */
-const REFUSALS = ["The user refused this action", "Denied by rule", "Read-only mode", "Blocked by the auto-mode classifier", "The question was closed without an answer", "sepia's permission checks did not start", "The user interrupted the agent before", "Tool execution was blocked"];
+export const REFUSALS = ["The user refused this action", "Denied by rule", "Read-only mode", "Blocked by the auto-mode classifier", "The question was closed without an answer", "sepia's permission checks did not start", "The user interrupted the agent before", "Tool execution was blocked"];
 /** What the hintline of an edit or a write that awaits a decision says: where the change to approve is. */
 export const IN_THE_QUESTION = "le changement à approuver est dans la question, sous le fil";
 

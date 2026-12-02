@@ -62,7 +62,15 @@ is drawn in,
 `markdown.js` the tree an answer's Markdown is read into, `prose.js` the drawing of that tree,
 `bounds.js` the head of a message, the tail of a running output, pi's queue as it is shown, the
 rows of the agents a call started and the bounds of a message's images, `dialogs.js` the question,
-`controls.js` the buttons and the copy of a text, `text.js` the spelling of text. Two files of the
+`controls.js` the buttons and the copy of a text, `text.js` the spelling of text, `said.js` what the
+server and the desktop's proxy say, drawn in the page's words: the server cannot know the page's
+language, so every text it makes reaches the page as a code with named parameters (`gui/said.ts`,
+the closed list, held to `said.js`'s table by `test/gui-said.test.ts`), a refusal as `{ error:
+<code>, params }` with its status, a field of an answer as `{ code, params }` (a thread's name, the
+question about the home folder, the folders' notices); « Sans dossier » comes without a label and
+an untitled thread with a `null` title, which the page names; what someone else wrote (a path, a
+folder's name, a title, what pi or the system said) stays a parameter as it was written, and a code
+the table does not hold is drawn « Erreur inconnue (code) ». Two files of the
 package are served beside them at the URL their specifier resolves to, types stripped:
 `extensions/shared/visible.ts`, which `text.js` imports, and `extensions/shared/change.ts`, which
 `review.js` imports. `dom.js` is
@@ -719,7 +727,8 @@ tapez …), ou quittez-la d’abord. », which `server.ts` ends with 1. The carr
 own before (`carrier/gui.go`, below).
 
 **The folders** (`gui/folders.ts`, the only reader and writer of `<agent directory>/sepia/
-gui-folders.json`; no HTTP: an error is a `GuiError` with its status and its French text). Schema
+gui-folders.json`; no HTTP: an error is a `GuiError` with its status and its code, and a notice or
+a question a said text of `gui/said.ts`). Schema
 version 1: `{ version, folders: [{ id, path, name, pinned, order, folded, added, lastActivity, lastUsed
 }], private: { pinned, order, folded, lastActivity, lastUsed }, pinnedSessions: [{ folder, file }],
 migrated }`. Read once, at the start, through `readRegularBytes` (no link followed, `FOLDERS_BYTES` =
@@ -977,7 +986,8 @@ net/http would carry the key or the code to the address a redirect names. No rou
 redirects: the proxy answers a 3xx with a 502 of its own, never its `Location`. An answer without the
 server's `Content-Security-Policy`, which its handler sets first on every answer, is node's own parser's
 (431, 400, 408, with no header but `Connection: close`) or no server's: the proxy answers it with a
-refusal of its own, its headers and `{error}`, the status kept when it is an error and 502 otherwise;
+refusal of its own, its headers and `{error, params}` (a code of `gui/said.ts`, `proxy.refused` with
+the server's status), the status kept when it is an error and 502 otherwise;
 on `/` it is the 502 view.
 
 **Tests.** `carrier/instance/reopen_test.go` (the grammar on a supervisor of the test's own: `window`,

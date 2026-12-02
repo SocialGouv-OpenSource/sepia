@@ -17,6 +17,7 @@ import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { changeIs, changesFromRecent, isChange } from "/review.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
 import { childExitText, putText } from "/text.js";
+import { nameOf, NEW_SESSION, privateLabel } from "/triage.js";
 import { clearPreview, clearTranscript, drawHistory, drawMessage, drawNested, drawPreview, drawQueue, drawSkipped, drawSummary, placeAlone, runEnds, runGoes, runStartedAt, runStarts, statusesOf, takeStatus } from "/transcript.js";
 
 /** How often what time changes is said again (how long a run and a command have gone, how long a command has been silent), in milliseconds. */
@@ -73,7 +74,7 @@ function attended(record) {
 }
 
 // A notification the user clicked in the application brings its thread forward, while the server still lists it.
-onNotificationClicked((id) => { const thread = threads.get(id); if (thread !== undefined) select(id, thread.name).catch(error); });
+onNotificationClicked((id) => { const thread = threads.get(id); if (thread !== undefined) select(id, nameOf(thread)).catch(error); });
 
 /**
  * Follows the attention of every thread on one stream for as long as the page is open,
@@ -125,7 +126,8 @@ async function drawSnapshot(record) {
 	try {
 		clearTranscript(); forgetQuestion();
 		permissionCommand = record.permissionCommand;
-		if (record.folder !== null && typeof record.folder === "object") { crumb(record.folder.label, typeof record.title === "string" && record.title !== "" ? record.title : selectedName); worksIn(record.folder); }
+		// « Sans dossier » comes without a label, which the page names; a thread without a title is a new session.
+		if (record.folder !== null && typeof record.folder === "object") { crumb(record.folder.private === true ? privateLabel() : record.folder.label, record.title === null ? NEW_SESSION : typeof record.title === "string" && record.title !== "" ? record.title : selectedName); worksIn(record.folder); }
 		// The change published beside the question, before the question it is drawn in.
 		changeIs(record.state.change);
 		showQuestion(record.dialogs);

@@ -4,7 +4,8 @@
  * program of the user's account proposes, the old per-project folders found once, and the file
  * that keeps them, `<agent directory>/sepia/gui-folders.json`. This module is that file's only
  * reader and writer; it answers in the shapes of `test/fixtures/gui-l9a-api.ts` and knows nothing
- * of HTTP: an error is a `GuiError` with its status and its French text.
+ * of HTTP: an error is a `GuiError` with its status and its code (`gui/said.ts`), and what the
+ * server makes of a text, a notice or a question, a said text the page draws.
  *
  * The file is read once, at the start, through the one reader of a file (a regular file of
  * FOLDERS_BYTES at most, no link followed, no lease waited for), every field checked and bounded:
@@ -36,6 +37,7 @@ import { folderEntries } from "../extensions/shared/folder-entries.ts";
 import { folderReader, readRegularBytes, withNoLeaseWait } from "../extensions/shared/regular-file.ts";
 import { deletePrivateSession, ENTRIES_PER_YIELD, measurePrivate, PRIVATE_ID, removeSessionFile, SESSION_NAME, type Walk } from "./private-removal.ts";
 import { GuiError, object } from "./protocol.ts";
+import { detailOf, french, type Said, said } from "./said.ts";
 import { headerFolderOf, makeSessionFolder } from "./sessions.ts";
 
 /** The folders the list holds at most. */
@@ -72,31 +74,32 @@ export const FOLDERS_FILE = "gui-folders.json";
 /** The private group's id, the same in every answer. */
 export const PRIVATE = "private";
 
+/** What a folder's refusals say, by their code (`gui/said.ts`). */
 export const ERRORS = {
-	invalid: "Chemin invalide : donnez un chemin absolu, qui commence par / ou ~.",
-	tooLong: "Chemin trop long (4 096 octets au plus).",
-	missing: "Ce chemin n’existe pas.",
-	notAFolder: "Ce chemin n’est pas un dossier.",
-	unreadable: "Ce dossier ne vous est pas lisible.",
-	internal: "Ce dossier est un dossier interne de sepia : il ne peut pas servir de dossier de session.",
-	tooWide: "Ce dossier est trop large pour une session : choisissez le dossier d’un projet.",
-	unknownFolder: "Dossier introuvable.",
-	badName: "Nom invalide (80 caractères au plus, sans caractère de contrôle).",
-	privateName: "« Sans dossier » ne se renomme pas.",
-	privateForget: "« Sans dossier » ne se retire pas de la liste.",
-	open: "Une session de ce dossier est ouverte : terminez-la avant de retirer le dossier.",
-	noProposal: "Proposition introuvable.",
-	tooManyPins: "Trop de sessions épinglées (64 au plus).",
-	tooManyFolders: "Trop de dossiers (256 au plus) : retirez-en un de la liste d’abord.",
-	badRequest: "Demande invalide.",
-	badSession: "Session invalide.",
-	gone: "Ce dossier n’existe plus là, ou son chemin mène maintenant ailleurs (un lien) : retirez-le de la liste et ajoutez-le à nouveau.",
-	notPrivate: "Seule une session sans dossier se supprime ici.",
-	deletionChanged: "Ce que cette suppression emporte a changé depuis sa confirmation (son dossier privé reste, ou part avec elle) : rien n’a été supprimé.",
+	invalid: "folder.invalid",
+	tooLong: "folder.tooLong",
+	missing: "folder.missing",
+	notAFolder: "folder.notAFolder",
+	unreadable: "folder.unreadable",
+	internal: "folder.internal",
+	tooWide: "folder.tooWide",
+	unknownFolder: "folder.unknown",
+	badName: "folder.badName",
+	privateName: "folder.privateName",
+	privateForget: "folder.privateForget",
+	open: "folder.open",
+	noProposal: "folder.noProposal",
+	tooManyPins: "folder.tooManyPins",
+	tooManyFolders: "folder.tooManyFolders",
+	badRequest: "folder.badRequest",
+	badSession: "session.invalid",
+	gone: "folder.gone",
+	notPrivate: "session.notPrivate",
+	deletionChanged: "folder.deletionChanged",
 } as const;
 
 /** The question put before the home folder serves a session. */
-export const homeQuestion = (home: string): string => `Ouvrir une session dans tout votre dossier personnel (${home}) ?`;
+export const homeQuestion = (home: string): Said => said("folder.home", { home });
 
 const FOLDER_ID = /^f_[A-Za-z0-9_-]{22}$/;
 const PROPOSAL_ID = /^p_[A-Za-z0-9_-]{22}$/;
@@ -119,13 +122,13 @@ type State = { folders: Folder[]; private: Group; pinnedSessions: Pin[]; migrate
 /** A folder as the page is shown it (`FOLDER` of the contract). */
 export type FolderView = Omit<Folder, "added"> & { label: string; exists: boolean | null; private: false };
 /** « Sans dossier » as the page is shown it (`PRIVATE_GROUP`). */
-export type PrivateView = Group & { id: typeof PRIVATE; label: "Sans dossier"; private: true };
+export type PrivateView = Group & { id: typeof PRIVATE; private: true };
 export type ProposalView = { id: string; path: string; label: string };
 export type MigrationView = { folders: { id: string; path: string; label: string; sessions: number }[]; more: number } | null;
 /** `/api/folders` (`FOLDERS`). */
-export type FoldersView = { folders: FolderView[]; private: PrivateView; home: string; start: { path: string; label: string } | null; proposals: ProposalView[]; migration: MigrationView; notice: string | null };
+export type FoldersView = { folders: FolderView[]; private: PrivateView; home: string; start: { path: string; label: string } | null; proposals: ProposalView[]; migration: MigrationView; notice: Said[] | null };
 /** `/api/folders/check` (`CHECKED`). */
-export type Checked = { path: string; label: string; known: string | null; confirm: string | null };
+export type Checked = { path: string; label: string; known: string | null; confirm: Said | null };
 /** The folder of a group's saved sessions, and which folder a session's header must name to be one of the group's. */
 export type GroupSessions = { dir: string; path: string | null; accepts: (cwd: string) => boolean };
 
@@ -238,7 +241,7 @@ export class Folders {
 	private state: State = { folders: [], private: { pinned: false, order: null, folded: false, lastActivity: null, lastUsed: null }, pinnedSessions: [], migrated: false };
 	private writable = true;
 	/** What the answers say, one text per cause: a later text of a cause replaces the one before. */
-	private readonly notices = new Map<string, string>();
+	private readonly notices = new Map<string, Said>();
 	private start: { path: string; label: string } | null = null;
 	private proposals: ProposalView[] = [];
 	private migration: Found[] = [];
@@ -285,7 +288,7 @@ export class Folders {
 			if (checked.known === null) folders.start = { path: checked.path, label: checked.label };
 		} catch (error) {
 			if (!(error instanceof GuiError)) throw error;
-			folders.say(`Le dossier de départ (${start}) ne peut pas servir de dossier de session : ${error.message}`);
+			folders.say(said("notice.startRefused", { start, why: error.said }));
 		}
 		return folders;
 	}
@@ -295,17 +298,17 @@ export class Folders {
 	 * or a folder that holds one (`internal`), but the home folder, which holds them and is asked
 	 * about; `/`, a folder of the system, or a folder that holds the home folder (`tooWide`).
 	 */
-	private refusal(path: string): string | undefined {
+	private refusal(path: string): typeof ERRORS.internal | typeof ERRORS.tooWide | undefined {
 		if (this.refusedRoots.some((root) => under(path, root))) return ERRORS.internal;
 		if (tooWide(path) || (path !== this.home && under(this.home, path))) return ERRORS.tooWide;
 		if (path !== this.home && this.refusedRoots.some((root) => under(root, path))) return ERRORS.internal;
 		return undefined;
 	}
 
-	/** Says a text on the console and in the answers, under its cause: a cause says one text at a time. */
-	private say(text: string, cause: string = text): void {
+	/** Says a text on the console, in French, and in the answers, under its cause: a cause says one text at a time. */
+	private say(text: Said, cause: string = JSON.stringify(text)): void {
 		this.notices.set(cause, text);
-		this.log(text);
+		this.log(french(text));
 	}
 
 	private read(): void {
@@ -313,40 +316,41 @@ export class Folders {
 		if ("missing" in read) return;
 		if (!("bytes" in read)) {
 			this.writable = false;
-			const why = read.problem === "not a regular file" ? "ce n’est pas un fichier ordinaire (un lien, un tube…)" : read.problem === "too large" ? `il dépasse ${FOLDERS_BYTES} octets` : read.problem === "held" ? "un autre programme le tient" : `il ne peut pas être lu (${read.detail})`;
-			this.say(`Le fichier de vos dossiers (${this.file}) n’est pas lu : ${why}. La liste repart du dossier de départ, et rien n’y sera écrit tant que l’interface tourne.`);
+			const file = this.file;
+			this.say(read.problem === "not a regular file" ? said("notice.fileNotRegular", { file }) : read.problem === "too large" ? said("notice.fileTooLarge", { file, bytes: FOLDERS_BYTES }) : read.problem === "held" ? said("notice.fileHeld", { file }) : said("notice.fileUnreadable", { file, detail: read.detail }));
 			return;
 		}
 		let value: unknown;
 		try {
 			value = JSON.parse(read.bytes.toString("utf8"));
 		} catch {
-			this.setAside("ce n’est pas du JSON");
+			this.setAside("notJson");
 			return;
 		}
 		const parsed = parsedState(value, (path) => this.refusal(path) !== undefined);
 		if (parsed === undefined) {
-			this.setAside("ce n’est pas un fichier de dossiers de cette version");
+			this.setAside("otherSchema");
 			return;
 		}
 		this.state = parsed.state;
 		if (parsed.newer) {
 			this.writable = false;
-			this.say("Le fichier de vos dossiers vient d’une version plus récente de sepia : il est lu, et rien n’y sera écrit.");
+			this.say(said("notice.newer"));
 		}
-		if (parsed.dropped > 0) this.say(`${parsed.dropped} entrée${parsed.dropped > 1 ? "s" : ""} du fichier de vos dossiers n’étai${parsed.dropped > 1 ? "ent" : "t"} pas valide${parsed.dropped > 1 ? "s" : ""} : elle${parsed.dropped > 1 ? "s ont" : " a"} été écartée${parsed.dropped > 1 ? "s" : ""}.`);
+		if (parsed.dropped > 0) this.say(said("notice.dropped", { count: parsed.dropped }));
 	}
 
-	private setAside(reason: string): void {
+	private setAside(reason: "notJson" | "otherSchema"): void {
 		const aside = `${this.file}.illisible-${new Date(this.now()).toISOString().replace(/[:.]/g, "-")}`;
 		try {
 			renameSync(this.file, aside);
 		} catch (error) {
 			this.writable = false;
-			this.say(`Le fichier de vos dossiers était illisible (${reason}) et n’a pas pu être mis de côté (${code(error) ?? String(error)}) : la liste repart de zéro, et rien n’y sera écrit tant que l’interface tourne.`);
+			const detail = code(error) ?? String(error);
+			this.say(reason === "notJson" ? said("notice.notJsonKept", { detail }) : said("notice.otherSchemaKept", { detail }));
 			return;
 		}
-		this.say(`Le fichier de vos dossiers était illisible (${reason}) : il a été mis de côté sous ${basename(aside)} et la liste repart de zéro.`);
+		this.say(reason === "notJson" ? said("notice.notJsonSetAside", { aside: basename(aside) }) : said("notice.otherSchemaSetAside", { aside: basename(aside) }));
 	}
 
 	/**
@@ -414,7 +418,7 @@ export class Folders {
 	}
 
 	private privateView(): PrivateView {
-		return { id: PRIVATE, label: "Sans dossier", ...this.state.private, private: true };
+		return { id: PRIVATE, ...this.state.private, private: true };
 	}
 
 	/** The folders as `/api/folders` answers them, and as the stream's `folders` record carries them. */
@@ -427,7 +431,7 @@ export class Folders {
 			start: this.start !== null && this.byPath(this.start.path) === undefined ? { ...this.start } : null,
 			proposals: this.proposals.map((proposal) => ({ ...proposal })),
 			migration: migration.length > 0 || (this.migrationMore > 0 && !this.state.migrated) ? { folders: migration.map(({ id, path, label, sessions }) => ({ id, path, label, sessions })), more: this.migrationMore } : null,
-			notice: this.notices.size > 0 ? [...this.notices.values()].join(" ") : null,
+			notice: this.notices.size > 0 ? [...this.notices.values()] : null,
 		};
 	}
 
@@ -501,7 +505,7 @@ export class Folders {
 		if (!pathShape(path)) throw new GuiError(400, ERRORS.invalid);
 		const refused = this.refusal(path);
 		if (refused !== undefined) throw new GuiError(422, refused);
-		if (path === this.home && confirmed !== true) throw new GuiError(428, homeQuestion(this.home));
+		if (path === this.home && confirmed !== true) throw new GuiError(428, "folder.home", { home: this.home });
 		if ((await stillThere(path)) !== true) throw new GuiError(409, ERRORS.gone);
 		// Looked at again after the wait: another add of the same folder may have come in between.
 		const known = this.byPath(path);
@@ -641,14 +645,14 @@ export class Folders {
 			});
 		} else throw new GuiError(400, ERRORS.badRequest);
 		// The home folder is asked about before anything is added.
-		if (!confirmed && chosen.some((found) => found.path === this.home)) throw new GuiError(428, homeQuestion(this.home));
-		const left: string[] = [];
+		if (!confirmed && chosen.some((found) => found.path === this.home)) throw new GuiError(428, "folder.home", { home: this.home });
+		const left: Said[] = [];
 		for (const found of chosen) {
 			try {
 				await this.addReal(found.path, { confirmed });
 			} catch (error) {
 				if (!(error instanceof GuiError)) throw error;
-				left.push(`${found.path} (${error.message})`);
+				left.push(said("notice.migrationItem", { path: found.path, why: error.said }));
 			}
 			this.migration = this.migration.filter((each) => each !== found);
 		}
@@ -656,7 +660,7 @@ export class Folders {
 			this.commit(() => { this.state.migrated = true; });
 			this.migrationMore = 0;
 		}
-		if (left.length > 0) this.say(`Des anciens dossiers n’ont pas été ajoutés : ${left.join(" ; ")}.`, "migration");
+		if (left.length > 0) this.say(said("notice.migrationLeft", { left }), "migration");
 		return this.view();
 	}
 
@@ -670,7 +674,7 @@ export class Folders {
 		try {
 			makeSessionFolder(dirname(this.guiPrivate), this.guiPrivate);
 		} catch (error) {
-			throw new GuiError(500, `Le dossier des dossiers privés n’est pas pris : ${error instanceof Error ? error.message : String(error)}`);
+			throw new GuiError(500, "folder.privateRootNotTaken", { detail: detailOf(error) });
 		}
 	}
 
@@ -681,7 +685,7 @@ export class Folders {
 	 */
 	private checkPrivate(path: string): void {
 		const stats = lstatSync(path, { throwIfNoEntry: false });
-		if (stats === undefined || !stats.isDirectory()) throw new GuiError(500, `Le dossier privé ${path} n’est pas un dossier (un lien ou un fichier s’y tient) : il n’est pas pris.`);
+		if (stats === undefined || !stats.isDirectory()) throw new GuiError(500, "folder.privateNotAFolder", { path });
 	}
 
 	/**
@@ -695,7 +699,7 @@ export class Folders {
 		try {
 			mkdirSync(path, { mode: 0o700 });
 		} catch (error) {
-			throw new GuiError(500, `Le dossier privé n’a pas pu être fait (${code(error) ?? String(error)}).`);
+			throw new GuiError(500, "folder.privateNotMade", { detail: code(error) ?? String(error) });
 		}
 		this.checkPrivate(path);
 		return path;
@@ -708,7 +712,7 @@ export class Folders {
 		try {
 			mkdirSync(cwd, { mode: 0o700 });
 		} catch (error) {
-			if (code(error) !== "EEXIST") throw new GuiError(500, `Le dossier privé n’a pas pu être refait (${code(error) ?? String(error)}).`);
+			if (code(error) !== "EEXIST") throw new GuiError(500, "folder.privateNotRemade", { detail: code(error) ?? String(error) });
 		}
 		this.checkPrivate(cwd);
 		return cwd;
@@ -829,7 +833,7 @@ export class Folders {
 			try {
 				this.write();
 			} catch (error) {
-				this.say(`Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? (error instanceof Error ? error.message : String(error))}) : une session supprimée y reste épinglée jusqu’à la prochaine écriture.`, "write");
+				this.say(said("notice.pinNotWritten", { detail: detailOf(error) }), "write");
 			}
 		}
 		return { ...removed, kept };
@@ -843,7 +847,7 @@ export class Folders {
 			this.write();
 		} catch (error) {
 			this.state = before;
-			throw new GuiError(500, `Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? (error instanceof Error ? error.message : String(error))}) : rien n’a changé.`);
+			throw new GuiError(500, "folders.notWritten", { detail: detailOf(error) });
 		}
 	}
 
@@ -855,7 +859,7 @@ export class Folders {
 			try {
 				this.write();
 			} catch (error) {
-				this.say(`Le fichier de vos dossiers n’a pas pu être écrit (${code(error) ?? String(error)}) : les dernières activités ne sont pas gardées.`, "write");
+				this.say(said("notice.activityNotWritten", { detail: code(error) ?? String(error) }), "write");
 			}
 		}, COALESCE_MS);
 		this.timer.unref();

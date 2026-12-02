@@ -9,7 +9,9 @@
 //
 // The state of a live thread and the order of the folders are said here, once: the panel's
 // listing (`listing.js`) reads them from this module. Nothing here makes markup: every text that
-// comes from someone else (a label, a title, a thread's name) is handed on as data.
+// comes from someone else (a label, a title) is handed on as data. What the server names itself
+// (« Sans dossier », a thread's name) it sends as a said text, drawn here once (said.js).
+import { said } from "./said.js";
 
 /** The words of a live thread's state, as a row says it beside its sign. */
 export const STATES = Object.freeze({
@@ -23,6 +25,15 @@ export const STATES = Object.freeze({
 export const TRIAGE = Object.freeze(["question", "stopped", "done"]);
 /** The label of a folder the `folders` record does not name. */
 export const UNKNOWN_FOLDER = "Dossier inconnu";
+/** The title of a thread whose session has neither a name nor a message of the user's yet: the server sends none. */
+export const NEW_SESSION = "Nouvelle session";
+
+/** « Sans dossier », as the page names it: the server sends its group without a label. */
+export const privateLabel = () => said({ code: "folder.private", params: {} });
+/** A thread's name, the server's said text drawn. */
+export const nameOf = (entry) => (entry?.name === undefined ? "" : said(entry.name));
+/** A thread's title, or NEW_SESSION while the server says it has none. */
+export const titleOf = (entry) => (typeof entry?.title === "string" ? entry.title : NEW_SESSION);
 
 const finite = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -80,7 +91,7 @@ export function compareGroups(a, b) {
 /** The groups of a `folders` answer or record, every added folder and « Sans dossier », in the panel's order. */
 export function groupsOf(folders) {
 	const added = Array.isArray(folders?.folders) ? folders.folders.filter((folder) => typeof folder?.id === "string") : [];
-	const own = folders?.private !== null && typeof folders?.private === "object" ? [folders.private] : [];
+	const own = folders?.private !== null && typeof folders?.private === "object" ? [{ ...folders.private, label: privateLabel() }] : [];
 	return [...added, ...own].sort(compareGroups);
 }
 
@@ -105,7 +116,7 @@ export function triage(threads, folders, current = null) {
 	for (const entry of entriesOf(threads)) {
 		const kind = triageKindOf(entry);
 		if (kind !== undefined) {
-			rows.push({ id: entry.id, name: String(entry.name ?? ""), title: String(entry.title ?? ""), session: typeof entry.session === "string" ? entry.session : null, kind, words: wordsOf(entry), since: waitingSince(entry, kind), folder: folderOf(groups, entry.folder), current: entry.id === current });
+			rows.push({ id: entry.id, name: nameOf(entry), title: titleOf(entry), session: typeof entry.session === "string" ? entry.session : null, kind, words: wordsOf(entry), since: waitingSince(entry, kind), folder: folderOf(groups, entry.folder), current: entry.id === current });
 		} else if (stateOf(entry) === "running") running.push(entry);
 	}
 	rows.sort((a, b) => TRIAGE.indexOf(a.kind) - TRIAGE.indexOf(b.kind) || ascending(a.since, b.since) || compareText(a.id, b.id));

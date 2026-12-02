@@ -12,7 +12,7 @@ export type Panel = {
 	triage: Triage;
 	pinned: Row[];
 	groups: PanelGroup[];
-	days: { day: string; rows: Row[] }[];
+	days: { day: Day; label: string; rows: Row[] }[];
 	chips: { kind: Kind; words: string; count: number; on: boolean }[];
 	filter: { kinds: string[]; hidden: number; hiddenLabels: string[]; hiddenText: string } | null;
 	search: { query: string; found: number; folders: number; text: string; counted: string } | null;
@@ -23,13 +23,15 @@ export type Panel = {
 	notice: string | null;
 };
 export type Followed = { threads: Map<string, Entry>; folders: Folders };
-export const DAYS: readonly string[];
+export type Day = "today" | "yesterday" | "week" | "earlier";
+export const DAYS: readonly Day[];
+export const DAY_LABELS: Readonly<Record<Day, string>>;
 export const PER_GROUP: number;
 export const FILTERS: readonly (readonly [Kind, string])[];
 export const EMPTY_GROUP: string;
 export const SKIPPED_GROUP: string;
 export const UNKNOWN_DRAFT: string;
-export function dayOf(when: Date | undefined, now?: Date): string;
+export function dayOf(when: Date | undefined, now?: Date): Day;
 export function whenText(when: number | null | undefined, now?: Date | number): string;
 export function whereOf(path: string, home: string | null | undefined): string;
 export function whereOf(path: unknown, home: string | null | undefined): string | null;

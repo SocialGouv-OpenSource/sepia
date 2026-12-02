@@ -54,18 +54,18 @@ export class DialogQueue {
 	get waiting(): number { return this.pending.size; }
 
 	answer(value: unknown): void {
-		if (!object(value) || value.type !== "extension_ui_response" || typeof value.id !== "string") throw new GuiError(400, "Réponse invalide.");
+		if (!object(value) || value.type !== "extension_ui_response" || typeof value.id !== "string") throw new GuiError(400, "answer.invalid");
 		const first = this.pending.values().next().value;
-		if (!first || first.request.id !== value.id) throw new GuiError(409, "Cette question n’est plus la première en attente.");
+		if (!first || first.request.id !== value.id) throw new GuiError(409, "answer.notFirst");
 		const request = first.request;
 		const keys = Object.keys(value).sort().join(",");
 		let response: RecordData;
 		if (keys === "cancelled,id,type" && value.cancelled === true) response = { type: value.type, id: value.id, cancelled: true };
 		else if (keys === "confirmed,id,type" && request.method === "confirm" && typeof value.confirmed === "boolean") response = { type: value.type, id: value.id, confirmed: value.confirmed };
 		else if (keys === "id,type,value" && request.method !== "confirm" && typeof value.value === "string" && value.value.length <= 128_000) {
-			if (request.method === "select" && (!Array.isArray(request.options) || !request.options.includes(value.value))) throw new GuiError(400, "Choix inconnu.");
+			if (request.method === "select" && (!Array.isArray(request.options) || !request.options.includes(value.value))) throw new GuiError(400, "answer.unknownChoice");
 			response = { type: value.type, id: value.id, value: value.value };
-		} else throw new GuiError(400, "Réponse incompatible avec la question.");
+		} else throw new GuiError(400, "answer.mismatch");
 		this.remove(value.id, response);
 	}
 

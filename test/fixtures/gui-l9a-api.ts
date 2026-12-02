@@ -6,7 +6,10 @@
  * with its example, and `test/gui-l9a-api.test.ts` holds the two together.
  *
  * Every route is POST with a JSON body, on the raw path; no id and no path ever stands in an
- * address. An error is `{ error: <French text> }` with its status.
+ * address. An error is `{ error: <code>, params }` with its status (`ERROR`), and every text the
+ * server makes is a said text (`SAID`: `{ code, params }`): a code of `gui/said.ts` the page draws
+ * in its own words (`gui/page/said.js`). What someone else wrote (a path, a folder's name, a
+ * session's title) comes as it was written.
  */
 
 /** A shape: a type name, a literal, a union of shapes, an array of one shape, or an object with exactly its keys. */
@@ -15,6 +18,8 @@ export type Shape =
 	| "number"
 	| "boolean"
 	| "null"
+	| "said"
+	| "params"
 	| { literal: string | number | boolean }
 	| { oneOf: Shape[] }
 	| { array: Shape }
@@ -23,8 +28,23 @@ export type Shape =
 /** A value as a difference names it: JSON, but a number JSON cannot spell (NaN, an infinity) as itself. */
 const said = (value: unknown): string => (typeof value === "number" && !Number.isFinite(value) ? String(value) : JSON.stringify(value));
 
+/**
+ * What does not match the parameters of a said text: an object whose every value is text, a finite
+ * number, another said text, or a list of texts and said texts.
+ */
+function checkParams(value: unknown, at: string): string[] {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) return [`${at}: not an object`];
+	return Object.entries(value).flatMap(([name, param]) => {
+		if (typeof param === "string" || (typeof param === "number" && Number.isFinite(param))) return [];
+		if (Array.isArray(param)) return param.flatMap((item, index) => (typeof item === "string" ? [] : check("said", item, `${at}.${name}[${index}]`)));
+		return check("said", param, `${at}.${name}`);
+	});
+}
+
 /** What does not match a shape, each difference with its place; nothing when it matches. */
 export function check(shape: Shape, value: unknown, at = "$"): string[] {
+	if (shape === "params") return checkParams(value, at);
+	if (shape === "said") return check({ object: { code: "string", params: "params" } }, value, at);
 	if (typeof shape === "string") {
 		const kind = value === null ? "null" : typeof value;
 		if (kind !== shape) return [`${at}: ${kind} where ${shape} is expected`];
@@ -59,8 +79,8 @@ const GROUP_ID: Shape = "string";
 
 /** A folder the user added. `exists` is null until the server has looked, without blocking (F6). */
 export const FOLDER: Shape = { object: { id: FOLDER_ID, path: "string", name: maybe("string"), label: "string", pinned: "boolean", order: maybe("number"), folded: "boolean", exists: maybe("boolean"), lastActivity: maybe("number"), lastUsed: maybe("number"), private: { literal: false } } };
-/** « Sans dossier »: the sessions in private folders, one group. */
-export const PRIVATE_GROUP: Shape = { object: { id: { literal: "private" }, label: { literal: "Sans dossier" }, pinned: "boolean", order: maybe("number"), folded: "boolean", lastActivity: maybe("number"), lastUsed: maybe("number"), private: { literal: true } } };
+/** « Sans dossier »: the sessions in private folders, one group, which the page names (`folder.private`). */
+export const PRIVATE_GROUP: Shape = { object: { id: { literal: "private" }, pinned: "boolean", order: maybe("number"), folded: "boolean", lastActivity: maybe("number"), lastUsed: maybe("number"), private: { literal: true } } };
 /** A folder a program of the user's account proposes (the launcher's second click): added only by the user's click. */
 export const PROPOSAL: Shape = { object: { id: "string", path: "string", label: "string" } };
 /** The old per-project folders the one-time scan found (F8): a card of its own until « Tout ajouter » or « Ignorer ». */
@@ -69,9 +89,9 @@ export const MIGRATION: Shape = maybe({ object: { folders: { array: { object: { 
 export const START: Shape = maybe({ object: { path: "string", label: "string" } });
 
 /** `/api/folders` `{}`, and the body of the stream's `folders` record. */
-export const FOLDERS: Shape = { object: { folders: { array: FOLDER }, private: PRIVATE_GROUP, home: "string", start: START, proposals: { array: PROPOSAL }, migration: MIGRATION, notice: maybe("string") } };
+export const FOLDERS: Shape = { object: { folders: { array: FOLDER }, private: PRIVATE_GROUP, home: "string", start: START, proposals: { array: PROPOSAL }, migration: MIGRATION, notice: maybe({ array: "said" }) } };
 /** `/api/folders/check` `{ path }`: one path, real, checked; `confirm` is the question to put before using it (the home folder, F12). */
-export const CHECKED: Shape = { object: { path: "string", label: "string", known: maybe(FOLDER_ID), confirm: maybe("string") } };
+export const CHECKED: Shape = { object: { path: "string", label: "string", known: maybe(FOLDER_ID), confirm: maybe("said") } };
 /** `/api/folders/change` `{ id, name }` | `{ id, pinned }` | `{ id, order }` | `{ id, folded }` (exactly one besides the id). */
 export const CHANGED: Shape = { object: { folder: { oneOf: [FOLDER, PRIVATE_GROUP] } } };
 /** `/api/folders/forget` `{ id }`, `/api/sessions/pin` `{ handle, pinned }`. */
@@ -82,7 +102,7 @@ export const PROPOSAL_ANSWERED: Shape = { object: { folder: maybe(FOLDER) } };
 export const MIGRATED: Shape = FOLDERS;
 
 /** A saved session of a group: today's `Listed` (`gui/sessions.ts:68`) with its group and its pin. */
-export const LISTED: Shape = { object: { handle: "string", title: "string", named: "boolean", modified: "number", created: maybe("string"), folder: GROUP_ID, pinned: "boolean", thread: { object: { id: "string", name: "string" } } }, optional: ["thread"] };
+export const LISTED: Shape = { object: { handle: "string", title: "string", named: "boolean", modified: "number", created: maybe("string"), folder: GROUP_ID, pinned: "boolean", thread: { object: { id: "string", name: "said" } } }, optional: ["thread"] };
 /** The saved sessions of one group and what was not read there (`gui/sessions.ts:74`). */
 export const GROUP: Shape = { object: { folder: GROUP_ID, sessions: { array: LISTED }, more: "number", unread: "number", ignored: "number", unlooked: "number", unsure: "number" } };
 /** `/api/sessions` `{ query?, folder?, limit? }`: the groups read, the groups past the budget, and what a search searched. */
@@ -100,10 +120,10 @@ export const MEASURED: Shape = { object: { files: "number", bytes: "number", bou
 export const DELETED: Shape = { object: { files: "number", bytes: "number", kept: "boolean" } };
 
 /** `/api/new` `{ folder }` | `{ private: true }` | `{ path, confirmed? }` and `/api/open` `{ handle }` (201). */
-export const MADE: Shape = { object: { id: "string", name: "string", permissionCommand: "string", folder: GROUP_ID, session: maybe("string") } };
+export const MADE: Shape = { object: { id: "string", name: "said", permissionCommand: "string", folder: GROUP_ID, session: maybe("string") } };
 
-/** A thread as the attention stream says it: no path in it (F5 of the plan's security table). */
-export const ENTRY: Shape = { object: { id: "string", name: "string", folder: GROUP_ID, session: maybe("string"), title: "string", lastActivity: maybe("number"), input: "boolean", working: "boolean", done: "boolean", endedAt: maybe("number"), exited: "boolean", exitSeen: "boolean", code: maybe("number"), signal: maybe("string") } };
+/** A thread as the attention stream says it: no path in it (F5 of the plan's security table). Its name is the server's (`thread.name`), its title null while its session has none. */
+export const ENTRY: Shape = { object: { id: "string", name: "said", folder: GROUP_ID, session: maybe("string"), title: maybe("string"), lastActivity: maybe("number"), input: "boolean", working: "boolean", done: "boolean", endedAt: maybe("number"), exited: "boolean", exitSeen: "boolean", code: maybe("number"), signal: maybe("string") } };
 /**
  * The records of `/api/attention`, one JSON object a line. `folders` comes on a change of structure alone, `folder_activity` at most once a second a folder (F7).
  * The snapshot's `atWork` (wave L9-B) is how many threads work or wait for an answer, as the server counts them: the desktop reads it before its window closes, and the page ignores it.
@@ -118,8 +138,10 @@ export const ATTENTION_RECORD: Shape = {
 		{ object: { type: { literal: "heartbeat" } } },
 	],
 };
-/** What the snapshot of `/api/events` gains: the thread's folder, its session handle and its title. */
-export const EVENTS_SNAPSHOT_GAINS: Shape = { object: { folder: { object: { id: GROUP_ID, label: "string", path: "string", private: "boolean" } }, session: maybe("string"), title: "string" } };
+/** What the snapshot of `/api/events` gains: the thread's folder (« Sans dossier » without a label), its session handle and its title. */
+export const EVENTS_SNAPSHOT_GAINS: Shape = { object: { folder: { object: { id: GROUP_ID, label: "string", path: "string", private: "boolean" }, optional: ["label"] }, session: maybe("string"), title: maybe("string") } };
+/** A refusal of any route, with its status: the code of what it says and the code's parameters. */
+export const ERROR: Shape = { object: { error: "string", params: "params" } };
 
 const minute = 60_000;
 const at = Date.UTC(2026, 10, 25, 14, 0, 0);
@@ -131,13 +153,19 @@ export const folders = {
 		{ id: "f_BBBBBBBBBBBBBBBBBBBBBB", path: "/home/jo/lab/ai/iterion", name: null, label: "iterion", pinned: false, order: null, folded: true, exists: true, lastActivity: at - 9 * minute, lastUsed: at - 60 * minute, private: false },
 		{ id: "f_CCCCCCCCCCCCCCCCCCCCCC", path: "/home/jo/notes", name: "Notes", label: "Notes", pinned: false, order: null, folded: false, exists: null, lastActivity: at - 3 * 24 * 60 * minute, lastUsed: null, private: false },
 	],
-	private: { id: "private", label: "Sans dossier", pinned: false, order: null, folded: false, lastActivity: at - minute, lastUsed: at - minute, private: true },
+	private: { id: "private", pinned: false, order: null, folded: false, lastActivity: at - minute, lastUsed: at - minute, private: true },
 	home: "/home/jo",
 	start: null,
 	proposals: [{ id: "p_DDDDDDDDDDDDDDDDDDDDDD", path: "/home/jo/lab/ai/docs", label: "docs" }],
 	migration: { folders: [{ id: "m_EEEEEEEEEEEEEEEEEEEEEE", path: "/home/jo/lab/old", label: "old", sessions: 4 }], more: 0 },
 	notice: null,
 } as const;
+
+/** A notice of the folders: what the server says of the file that keeps them, one said text each. */
+export const notices = [
+	{ code: "notice.dropped", params: { count: 2 } },
+	{ code: "notice.migrationLeft", params: { left: [{ code: "notice.migrationItem", params: { path: "/home/jo/lab/old", why: { code: "folder.missing", params: {} } } }] } },
+] as const;
 
 /** The saved sessions of each group, the first page of each. */
 export const sessions = {
@@ -159,12 +187,12 @@ export const sessions = {
 
 /** One thread of each kind « À traiter » orders, and two that run. */
 export const threads = [
-	{ id: "t1", name: "Fil 1", folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h5", title: "Cartes par type d’outil", lastActivity: at - 2 * minute, input: true, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
-	{ id: "t2", name: "Fil 2", folder: "private", session: "h6", title: "Question rapide sur jq", lastActivity: at - minute, input: true, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
-	{ id: "t3", name: "Fil 3", folder: "f_BBBBBBBBBBBBBBBBBBBBBB", session: "h7", title: "Migration des clés LiteLLM", lastActivity: at - 9 * minute, input: false, working: false, done: false, endedAt: null, exited: true, exitSeen: false, code: 1, signal: null },
-	{ id: "t4", name: "Fil 4", folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h8", title: "Contraste des jetons du thème", lastActivity: at - 6 * minute, input: false, working: false, done: true, endedAt: at - 6 * minute, exited: false, exitSeen: false, code: null, signal: null },
-	{ id: "t5", name: "Fil 5", folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h9", title: "Relecture de la vague L9", lastActivity: at - 14 * minute, input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
-	{ id: "t6", name: "Fil 6", folder: "f_BBBBBBBBBBBBBBBBBBBBBB", session: null, title: "Nouvelle session", lastActivity: at - 3 * minute, input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
+	{ id: "t1", name: { code: "thread.name", params: { number: 1 } }, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h5", title: "Cartes par type d’outil", lastActivity: at - 2 * minute, input: true, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
+	{ id: "t2", name: { code: "thread.name", params: { number: 2 } }, folder: "private", session: "h6", title: "Question rapide sur jq", lastActivity: at - minute, input: true, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
+	{ id: "t3", name: { code: "thread.name", params: { number: 3 } }, folder: "f_BBBBBBBBBBBBBBBBBBBBBB", session: "h7", title: "Migration des clés LiteLLM", lastActivity: at - 9 * minute, input: false, working: false, done: false, endedAt: null, exited: true, exitSeen: false, code: 1, signal: null },
+	{ id: "t4", name: { code: "thread.name", params: { number: 4 } }, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h8", title: "Contraste des jetons du thème", lastActivity: at - 6 * minute, input: false, working: false, done: true, endedAt: at - 6 * minute, exited: false, exitSeen: false, code: null, signal: null },
+	{ id: "t5", name: { code: "thread.name", params: { number: 5 } }, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: "h9", title: "Relecture de la vague L9", lastActivity: at - 14 * minute, input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
+	{ id: "t6", name: { code: "thread.name", params: { number: 6 } }, folder: "f_BBBBBBBBBBBBBBBBBBBBBB", session: null, title: null, lastActivity: at - 3 * minute, input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null },
 ] as const;
 
 /** The records of the attention stream, in the order a page may see them. */
@@ -180,13 +208,14 @@ export const attention = [
 /** The other answers, one example each. */
 export const answers = {
 	checked: { path: "/home/jo/lab/ai/docs", label: "docs", known: null, confirm: null },
-	checkedHome: { path: "/home/jo", label: "jo", known: null, confirm: "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?" },
+	checkedHome: { path: "/home/jo", label: "jo", known: null, confirm: { code: "folder.home", params: { home: "/home/jo" } } },
 	changed: { folder: { ...folders.folders[1], folded: false } },
 	nothing: {},
 	proposal: { folder: { ...folders.folders[0], id: "f_DDDDDDDDDDDDDDDDDDDDDD", path: "/home/jo/lab/ai/docs", name: null, label: "docs", pinned: false, order: null } },
 	measured: { files: 3, bytes: 18_432, bounded: false, kept: false },
 	measuredKept: { files: 0, bytes: 0, bounded: false, kept: true },
 	deleted: { files: 3, bytes: 18_432, kept: false },
-	made: { id: "t7", name: "Fil 7", permissionCommand: "permissions", folder: "private", session: null },
-	eventsSnapshot: { folder: { id: "private", label: "Sans dossier", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
+	error: { error: "removal.stopped", params: { reason: { code: "removal.whyEnding", params: {} }, left: { code: "removal.leftPartial", params: { name: "notes", where: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA" } } } },
+	made: { id: "t7", name: { code: "thread.name", params: { number: 7 } }, permissionCommand: "permissions", folder: "private", session: null },
+	eventsSnapshot: { folder: { id: "private", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
 } as const;

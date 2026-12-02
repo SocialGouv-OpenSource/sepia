@@ -17,6 +17,7 @@ import { mutations as lotL9bCarrier } from "./mutations-gui-l9b-carrier.mjs";
 import { mutations as lotL9bPage } from "./mutations-gui-l9b-page.mjs";
 import { mutations as lotL9bReady } from "./mutations-gui-l9b-ready.mjs";
 import { mutations as lotL9bBindings } from "./mutations-gui-l9b-bindings.mjs";
+import { mutations as lotU0Ids } from "./mutations-gui-u0.mjs";
 export const guiMutations = [
 	...lotL8,
 	{
@@ -437,16 +438,16 @@ export const guiMutations = [
 	{
 		name: "GUI allows RPC bash through the command list",
 		file: "gui/protocol.ts",
-		find: 'if (value.type === "bash") throw new GuiError(403, "Le shell RPC est interdit.");',
-		replace: 'if (value.type === "bash") return value;',
+		find: "if (value.type === \"bash\") throw new GuiError(403, \"command.shell\");",
+		replace: "if (value.type === \"bash\") return value;",
 		expect: "refuses bash, unknown commands and fields that pi would interpret",
 		tests: ["test/gui-protocol.test.ts"],
 	},
 	{
 		name: "GUI forwards unknown RPC commands",
 		file: "gui/protocol.ts",
-		find: 'if (!Object.hasOwn(COMMANDS, value.type)) throw new GuiError(403, "Commande RPC interdite.");',
-		replace: 'if (false) throw new GuiError(403, "Commande RPC interdite.");',
+		find: "if (!Object.hasOwn(COMMANDS, value.type)) throw new GuiError(403, \"command.forbidden\");",
+		replace: "if (false) throw new GuiError(403, \"command.forbidden\");",
 		expect: "refuses bash, unknown commands and fields that pi would interpret",
 		tests: ["test/gui-protocol.test.ts"],
 	},
@@ -565,8 +566,8 @@ export const guiMutations = [
 	{
 		name: "GUI prompts before the trust proof",
 		file: "gui/child.ts",
-		find: 'if (!this.ready) throw new GuiError(409, "Les permissions de ce fil ne sont pas vérifiées.");',
-		replace: 'if (false) throw new GuiError(409, "Les permissions de ce fil ne sont pas vérifiées.");',
+		find: "if (!this.ready) throw new GuiError(409, \"thread.unchecked\");",
+		replace: "if (false) throw new GuiError(409, \"thread.unchecked\");",
 		expect: "gates commands on the shared permissions proof before forwarding them",
 		tests: ["test/gui-child.test.ts"],
 	},
@@ -725,7 +726,7 @@ export const guiMutations = [
 	{
 		name: "GUI leaves the command waiting on a response it passes over",
 		file: "gui/child.ts",
-		find: "if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, \"La réponse de pi dépasse ce qu’un fil lit : elle est ignorée.\")); }",
+		find: "if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, \"pi.answerTooLarge\")); }",
 		replace: "",
 		expect: "passes over a record longer than a thread reads, refuses its question, rejects the command waiting on it, and keeps the thread",
 		tests: ["test/gui-child.test.ts"],
@@ -773,7 +774,7 @@ export const guiMutations = [
 	{
 		name: "GUI ends a thread whose pi answers later than a request waits",
 		file: "gui/child.ts",
-		find: "if (this.ready) { reject(new GuiError(504, \"Pi n’a pas encore répondu ; le fil continue, et ce qu’il fait s’affiche ici.\")); return; }",
+		find: "if (this.ready) { reject(new GuiError(504, \"pi.late\")); return; }",
 		replace: "",
 		expect: "keeps a thread whose pi answers a command later than a request waits",
 		tests: ["test/gui-child.test.ts"],
@@ -997,7 +998,7 @@ export const guiMutations = [
 	{
 		name: "what fails while the GUI server stops is answered with its own status",
 		file: "gui/server.ts",
-		find: "\t\t\tif (ending && answered !== undefined) { json(response, 503, { error: STOPPING }); return; }\n",
+		find: "\t\t\tif (ending && answered !== undefined) { refuse(response, new GuiError(503, STOPPING)); return; }\n",
 		replace: "",
 		expect: "answers a command in flight with 503 before it closes the connections",
 		tests: ["test/gui-limits.test.ts"],
@@ -1466,7 +1467,7 @@ export const guiMutations = [
 	{"name": "a message carries more than MAX_IMAGES images", "file": "gui/protocol.ts", "find": "if (value.length > MAX_IMAGES) throw", "replace": "if (false) throw", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "an image carries fields of its own", "file": "gui/protocol.ts", "find": "Object.keys(image).sort().join(\",\") !== \"data,mimeType,type\" || ", "replace": "", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "a block of any type is taken for an image", "file": "gui/protocol.ts", "find": "image.type !== \"image\" || ", "replace": "", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
-	{"name": "an image's data is of any kind", "file": "gui/protocol.ts", "find": " || typeof image.data !== \"string\") throw new GuiError(400, \"Image invalide.\");", "replace": ") throw new GuiError(400, \"Image invalide.\");", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
+	{"name": "an image's data is of any kind", "file": "gui/protocol.ts", "find": " || typeof image.data !== \"string\") throw new GuiError(400, \"image.invalid\");", "replace": ") throw new GuiError(400, \"image.invalid\");", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "the images of a message hold more than IMAGES_BASE64 characters", "file": "gui/protocol.ts", "find": "if (total > IMAGES_BASE64) throw", "replace": "if (false) throw", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "an image is of any kind it says", "file": "gui/protocol.ts", "find": "const magic = IMAGE_TYPES.get(image.mimeType as string);", "replace": "const magic = IMAGE_TYPES.get(\"image/png\");", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "an image's data is any text", "file": "gui/protocol.ts", "find": "image.data.length === 0 || !BASE64.test(image.data)", "replace": "image.data.length === 0", "expect": "refuses each field of a command that is not as pi takes it: another field, a way of sending, images and their kind, bytes, number and size", "tests": ["test/gui-protocol.test.ts"]},
@@ -1556,8 +1557,8 @@ export const guiMutations = [
 	{"name": "a text dragged is taken for files", "file": "gui/page/composer.js", "find": "const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes(\"Files\");", "replace": "const hasFiles = (event) => event.dataTransfer !== undefined;", "expect": "takes the files dropped on the composer, and refuses a file dragged or dropped anywhere else, which would open in place of the page", "tests": ["test/gui-page.test.ts"]},
 	{"name": "the composer takes no paste", "file": "gui/page/app.js", "find": "$(\"composer\").onpaste = onPaste;\n", "replace": "", "expect": "makes a pasted image a canvas of 2000 pixels at most, sends it by Enter under its share of a message, which pi is handed whole, and refuses a file dropped outside the composer", "tests": ["test/e2e/gui-browser.e2e.ts"]},
 	{"name": "the composer takes no key", "file": "gui/page/app.js", "find": "$(\"message\").onkeydown = onKey;\n", "replace": "", "expect": "makes a pasted image a canvas of 2000 pixels at most, sends it by Enter under its share of a message, which pi is handed whole, and refuses a file dropped outside the composer", "tests": ["test/e2e/gui-browser.e2e.ts"]},
-	{"name": "a page names any provider", "file": "gui/protocol.ts", "find": "\t\tif (!modelName(value.provider)) throw new GuiError(400, \"Fournisseur invalide.\");\n", "replace": "", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
-	{"name": "a page names any model id", "file": "gui/protocol.ts", "find": "\t\tif (!modelName(value.modelId)) throw new GuiError(400, \"Modèle invalide.\");\n", "replace": "", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
+	{"name": "a page names any provider", "file": "gui/protocol.ts", "find": "\t\tif (!modelName(value.provider)) throw new GuiError(400, \"model.provider\");\n", "replace": "", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
+	{"name": "a page names any model id", "file": "gui/protocol.ts", "find": "\t\tif (!modelName(value.modelId)) throw new GuiError(400, \"model.id\");\n", "replace": "", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "a provider or a model id of a page has no bound", "file": "gui/protocol.ts", "find": "typeof value === \"string\" && value.length > 0 && value.length <= MAX_MODEL_NAME;", "replace": "typeof value === \"string\" && value.length > 0;", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "a page names an empty provider or model id", "file": "gui/protocol.ts", "find": "typeof value === \"string\" && value.length > 0 && value.length <= MAX_MODEL_NAME;", "replace": "typeof value === \"string\" && value.length <= MAX_MODEL_NAME;", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
 	{"name": "a page sets any thinking level", "file": "gui/protocol.ts", "find": "if (typeof value.level !== \"string\" || !THINKING_LEVELS.includes(value.level)) throw", "replace": "if (typeof value.level !== \"string\") throw", "expect": "refuses each field of the commands of the model, of the thinking level, of the session and of a compaction that is not as pi takes it", "tests": ["test/gui-protocol.test.ts"]},
@@ -1681,7 +1682,7 @@ export const guiMutations = [
 	{"name": "the page notifies without the user's permission", "file": "gui/page/attention.js", "find": "if (typeof Notification === \"undefined\" || Notification.permission !== \"granted\") return;", "replace": "if (typeof Notification === \"undefined\") return;", "expect": "makes no notification while the browser does not let the page, nor in a browser without them", "tests": ["test/gui-page.test.ts"]},
 	{"name": "the page notifies of the thread it shows", "file": "gui/page/threads.js", "find": "if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));", "replace": "if (notice !== undefined) notify(thread, notice, labelOf(thread.folder));", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a hidden tab is on screen", "file": "gui/page/dom.js", "find": "return document.visibilityState === \"visible\";", "replace": "return true;", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
-	{"name": "a notification names a thread by any name", "file": "gui/page/attention.js", "find": "const name = SERVER_NAME.test(String(entry.name)) ? entry.name : \"un fil\";", "replace": "const name = entry.name;", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
+	{"name": "a notification names a thread by any name", "file": "gui/page/attention.js", "find": "const name = serversName(entry.name) ? said({ code: \"thread.name\", params: { number: entry.name.params.number } }) : \"un fil\";", "replace": "const name = said(entry.name);", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a thread first told of is a change from nothing", "file": "gui/page/attention.js", "find": "\tif (before === undefined) return undefined;\n", "replace": "\tif (before === undefined) before = {};\n", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a question is not notified", "file": "gui/page/attention.js", "find": "\tif (entry.input === true && before.input !== true) return \"input\";\n", "replace": "", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a run that ended is not notified", "file": "gui/page/attention.js", "find": "\tif (before.working === true && entry.working !== true) return entry.exited === true ? \"exited\" : \"done\";\n", "replace": "", "expect": "notifies, with a fixed text and the server's name of the thread alone, when a thread the page does not show asks a question or ends a run, and never for the one it shows", "tests": ["test/gui-page.test.ts"]},
@@ -1694,4 +1695,4 @@ export const guiMutations = [
 	{"name": "the button stays enabled once the browser answered", "file": "gui/page/attention.js", "find": "set(control, \"disabled\", state !== \"default\");", "replace": "set(control, \"disabled\", false);", "expect": "asks the browser whether it may notify on a click of the user's alone, never as the page opens, and says on its button what the browser answered", "tests": ["test/gui-page.test.ts"]},
 	{"name": "the page notifies of the thread it shows, in the browser", "file": "gui/page/threads.js", "find": "if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));", "replace": "if (notice !== undefined) notify(thread, notice, labelOf(thread.folder));", "expect": "notifies of a thread the page does not show that asks a question or ends a run, and of none it shows, under the page's own stub of the notifications, asked for on a click alone; and marks the list", "tests": ["test/e2e/gui-browser.e2e.ts"]},
 ];
-guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer, ...lotL9aPage, ...lotL9aLaunch, ...lotL9aPanel, ...lotL9aRs, ...lotL9aRp, ...lotL9aHold, ...lotL9aR2, ...lotL9bCarrier, ...lotL9bPage, ...lotL9bReady, ...lotL9bBindings);
+guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer, ...lotL9aPage, ...lotL9aLaunch, ...lotL9aPanel, ...lotL9aRs, ...lotL9aRp, ...lotL9aHold, ...lotL9aR2, ...lotL9bCarrier, ...lotL9bPage, ...lotL9bReady, ...lotL9bBindings, ...lotU0Ids);

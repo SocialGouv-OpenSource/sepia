@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 import { MAX_FOLDER_NAME, MAX_FOLDERS, MAX_PATH } from "../gui/folders.ts";
 import { MAX_PAGES, startGui } from "../gui/server.ts";
+import { type Said, said } from "../gui/said.ts";
 import { ATTENTION_RECORD, check } from "./fixtures/gui-l9a-api.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
@@ -77,9 +78,9 @@ function withApi(where: string, started: Awaited<ReturnType<typeof startGui>>) {
 }
 type Gui = ReturnType<typeof withApi>;
 
-type Entry = { id: string; name: string; input: boolean; working: boolean; done: boolean; exited: boolean; code: number | null; signal: string | null };
+type Entry = { id: string; name: Said; input: boolean; working: boolean; done: boolean; exited: boolean; code: number | null; signal: string | null };
 /** A thread as the attention stream says it, asking nothing unless `fields` say otherwise. */
-const entry = (id: string, name: string, fields: Partial<Entry> = {}): Entry => ({ id, name, input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
+const entry = (id: string, number: number, fields: Partial<Entry> = {}): Entry => ({ id, name: said("thread.name", { number }), input: false, working: false, done: false, exited: false, code: null, signal: null, ...fields });
 
 /** What a thread's entry says of what it asks of the user, the fields that do not move with the clock and the session. */
 const asks = (thread: unknown): Entry => {
@@ -170,24 +171,24 @@ describe("the attention stream of the GUI's server", () => {
 			const second = await g.made();
 			const third = await g.made();
 			await g.prompt(second, "ask");
-			await page.until(says(entry(second, "Fil 2", { input: true })));
+			await page.until(says(entry(second, 2, { input: true })));
 			await g.prompt(third, "settle");
-			await page.until(says(entry(third, "Fil 3", { done: true })));
+			await page.until(says(entry(third, 3, { done: true })));
 			await g.prompt(first, "run");
-			await page.until(says(entry(first, "Fil 1", { working: true })));
+			await page.until(says(entry(first, 1, { working: true })));
 			assert.equal((await g.post("end", { thread: second })).status, 200);
 			await page.until((record) => record.type === "gone");
 			assert.deepEqual(page.seen, [
-				{ type: "snapshot", threads: [entry(first, "Fil 1")] },
-				{ type: "thread", thread: entry(second, "Fil 2") },
-				{ type: "thread", thread: entry(third, "Fil 3") },
-				{ type: "thread", thread: entry(second, "Fil 2", { input: true }) },
-				{ type: "thread", thread: entry(third, "Fil 3", { working: true }) },
-				{ type: "thread", thread: entry(third, "Fil 3", { done: true }) },
-				{ type: "thread", thread: entry(first, "Fil 1", { working: true }) },
+				{ type: "snapshot", threads: [entry(first, 1)] },
+				{ type: "thread", thread: entry(second, 2) },
+				{ type: "thread", thread: entry(third, 3) },
+				{ type: "thread", thread: entry(second, 2, { input: true }) },
+				{ type: "thread", thread: entry(third, 3, { working: true }) },
+				{ type: "thread", thread: entry(third, 3, { done: true }) },
+				{ type: "thread", thread: entry(first, 1, { working: true }) },
 				// Ended, a thread's question is cancelled and its process ends before it leaves the list.
-				{ type: "thread", thread: entry(second, "Fil 2") },
-				{ type: "thread", thread: entry(second, "Fil 2", { exited: true, code: 0 }) },
+				{ type: "thread", thread: entry(second, 2) },
+				{ type: "thread", thread: entry(second, 2, { exited: true, code: 0 }) },
 				{ type: "gone", id: second },
 			]);
 		} finally { await g.close(); }
@@ -199,10 +200,10 @@ describe("the attention stream of the GUI's server", () => {
 		try {
 			const page = await attention(g);
 			const refused = await g.post("new", { path: g.where });
-			assert.deepEqual([refused.status, await refused.json()], [502, { error: "Pi n’a pas chargé les permissions de ce paquet." }]);
+			assert.deepEqual([refused.status, await refused.json()], [502, { error: "pi.noPermissions", params: {} }]);
 			const id = await g.made();
-			await page.until(says(entry(id, "Fil 2")));
-			assert.deepEqual(page.seen, [{ type: "snapshot", threads: [] }, { type: "thread", thread: entry(id, "Fil 2") }]);
+			await page.until(says(entry(id, 2)));
+			assert.deepEqual(page.seen, [{ type: "snapshot", threads: [] }, { type: "thread", thread: entry(id, 2) }]);
 		} finally { await g.close(); }
 	});
 
@@ -210,7 +211,7 @@ describe("the attention stream of the GUI's server", () => {
 		const words = ["", "ask", "run", "settle", "exit"];
 		const expected = (id: string, index: number): Entry => {
 			const word = words[index % words.length];
-			return entry(id, `Fil ${index + 1}`, { input: word === "ask", working: word === "run", done: word === "settle", exited: word === "exit", code: word === "exit" ? 3 : null });
+			return entry(id, index + 1, { input: word === "ask", working: word === "run", done: word === "settle", exited: word === "exit", code: word === "exit" ? 3 : null });
 		};
 		for (const count of [1, words.length, 16]) {
 			const g = await gui();
@@ -237,18 +238,18 @@ describe("the attention stream of the GUI's server", () => {
 			const opened = await g.post("events", { thread: shown }, controller.signal);
 			assert.equal(opened.status, 200);
 			await g.prompt(shown, "settle");
-			const running = await page.until(says(entry(shown, "Fil 1", { working: true })));
-			await page.until(says(entry(shown, "Fil 1")), page.seen.indexOf(running) + 1);
+			const running = await page.until(says(entry(shown, 1, { working: true })));
+			await page.until(says(entry(shown, 1)), page.seen.indexOf(running) + 1);
 			await g.prompt(hidden, "settle");
-			const unseen = await page.until(says(entry(hidden, "Fil 2", { done: true })));
+			const unseen = await page.until(says(entry(hidden, 2, { done: true })));
 			const opening = await g.post("events", { thread: hidden }, controller.signal);
 			assert.equal(opening.status, 200);
-			await page.until(says(entry(hidden, "Fil 2")), page.seen.indexOf(unseen) + 1);
+			await page.until(says(entry(hidden, 2)), page.seen.indexOf(unseen) + 1);
 			assert.deepEqual(page.seen.slice(1).map((record) => record.thread), [
-				entry(shown, "Fil 1"), entry(hidden, "Fil 2"),
-				entry(shown, "Fil 1", { working: true }), entry(shown, "Fil 1"),
-				entry(hidden, "Fil 2", { working: true }), entry(hidden, "Fil 2", { done: true }),
-				entry(hidden, "Fil 2"),
+				entry(shown, 1), entry(hidden, 2),
+				entry(shown, 1, { working: true }), entry(shown, 1),
+				entry(hidden, 2, { working: true }), entry(hidden, 2, { done: true }),
+				entry(hidden, 2),
 			]);
 		} finally { controller.abort(); await g.close(); }
 	});
@@ -259,11 +260,11 @@ describe("the attention stream of the GUI's server", () => {
 			const page = await attention(g);
 			const id = await g.made();
 			await g.prompt(id, "stream");
-			await page.until(says(entry(id, "Fil 1", { done: true })));
+			await page.until(says(entry(id, 1, { done: true })));
 			assert.deepEqual(page.seen.slice(1), [
-				{ type: "thread", thread: entry(id, "Fil 1") },
-				{ type: "thread", thread: entry(id, "Fil 1", { working: true }) },
-				{ type: "thread", thread: entry(id, "Fil 1", { done: true }) },
+				{ type: "thread", thread: entry(id, 1) },
+				{ type: "thread", thread: entry(id, 1, { working: true }) },
+				{ type: "thread", thread: entry(id, 1, { done: true }) },
 			]);
 		} finally { await g.close(); }
 	});
@@ -275,7 +276,7 @@ describe("the attention stream of the GUI's server", () => {
 			const open = async () => {
 				const controller = new AbortController();
 				const answer = await g.post("attention", {}, controller.signal);
-				if (answer.status === 200) { pages.push(controller); await answer.body!.getReader().read(); } else assert.deepEqual(await answer.json(), { error: "Trop de pages ouvertes : fermez-en une." });
+				if (answer.status === 200) { pages.push(controller); await answer.body!.getReader().read(); } else assert.deepEqual(await answer.json(), { error: "pages.tooMany", params: {} });
 				return answer.status;
 			};
 			assert.equal(MAX_PAGES, 8);

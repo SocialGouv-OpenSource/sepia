@@ -5,20 +5,34 @@
 // desktop application's window the page asks the window for a code instead (desktop.js), at each
 // load: no code is ever in an address there.
 import { IN_THE_WINDOW } from "/desktop.js";
+import { refusalOf, said } from "/said.js";
 
 let key = "";
 export const NO_KEY = IN_THE_WINDOW
 	? "La fenêtre n’a pas reçu sa clé : fermez sepia et rouvrez-le."
 	: "Cette page n’a pas de clé : une page rechargée la perd. Ouvrez la dernière adresse à usage unique que le serveur a affichée ; il en affiche une nouvelle chaque fois qu’une adresse a servi.";
 
-/** A request of the API, with the key; a refusal throws the server's reason, its status beside it (428: a question the user answers first). */
+/** What a body that holds no refusal the page can read is drawn as. */
+export const REFUSED = "Requête refusée.";
+
+/**
+ * The error a refusal throws: what the server or the desktop's proxy says, drawn in the page's
+ * words (said.js), with its status (428: a question the user answers first) and its code beside it.
+ */
+async function refused(response) {
+	let body;
+	try { body = await response.json(); } catch { body = undefined; }
+	const text = refusalOf(body);
+	const refusal = new Error(text === undefined ? REFUSED : said(text));
+	refusal.status = response.status;
+	refusal.code = text?.code;
+	return refusal;
+}
+
+/** A request of the API, with the key; a refusal throws what the server says, drawn, its status and its code beside it. */
 export async function api(route, data = {}, signal) {
 	const response = await fetch(`/api/${route}`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", "X-Sepia-Key": key }, body: JSON.stringify(data), signal, cache: "no-store" });
-	if (!response.ok) {
-		const refusal = new Error((await response.json()).error ?? "Requête refusée.");
-		refusal.status = response.status;
-		throw refusal;
-	}
+	if (!response.ok) throw await refused(response);
 	return response;
 }
 
@@ -35,6 +49,6 @@ export function codeOfTheAddress() {
 /** The key, for a one-time code. */
 export async function open(code) {
 	const response = await fetch("/api/key", { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }), cache: "no-store" });
-	if (!response.ok) throw new Error((await response.json()).error ?? "Requête refusée.");
+	if (!response.ok) throw await refused(response);
 	({ key } = await response.json());
 }

@@ -12,10 +12,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
-import { COALESCE_MS, ERRORS, FOLDERS_BYTES, Folders, homeQuestion, MAX_FOLDERS, MAX_MIGRATION, MAX_PATH, MAX_PINNED_SESSIONS, MAX_PROPOSALS, MAX_SHARING_LOOK } from "../gui/folders.ts";
+import { COALESCE_MS, ERRORS, FOLDERS_BYTES, type FolderView, Folders, homeQuestion, MAX_FOLDERS, MAX_MIGRATION, MAX_PATH, MAX_PINNED_SESSIONS, MAX_PROPOSALS, MAX_SHARING_LOOK } from "../gui/folders.ts";
 import { ENTRIES_PER_YIELD, MAX_MEASURED, measurePrivate, removePrivate } from "../gui/private-removal.ts";
 import { draftOf } from "../gui/page/listing.js";
 import { GuiError } from "../gui/protocol.ts";
+import { type Said, said } from "../gui/said.ts";
 import { makeSessionFolder } from "../gui/sessions.ts";
 import { CHANGED, CHECKED, check, DELETED, FOLDERS, MEASURED, MIGRATED, NOTHING, PROPOSAL, PROPOSAL_ANSWERED, type Shape } from "./fixtures/gui-l9a-api.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
@@ -32,26 +33,36 @@ function world() {
 	const start = path.join(home, "start");
 	mkdirSync(start, { recursive: true });
 	const env: NodeJS.ProcessEnv = { HOME: home, XDG_DATA_HOME: xdg };
-	const said: string[] = [];
+	const logged: string[] = [];
 	const file = path.join(agent, "sepia", "gui-folders.json");
 	const folder = (name: string): string => {
 		const at = path.join(home, name);
 		mkdirSync(at, { recursive: true });
 		return at;
 	};
-	return { root, home, agent, data, start, env, said, file, folder, open: (now?: () => number) => Folders.open({ agent, env, start, log: (text) => said.push(text), ...(now ? { now } : {}) }) };
+	return { root, home, agent, data, start, env, said: logged, file, folder, open: (now?: () => number) => Folders.open({ agent, env, start, log: (text) => logged.push(text), ...(now ? { now } : {}) }) };
 }
 
-/** The status and the text a promise or a call is refused with. */
-async function refused(run: () => unknown): Promise<{ status: number; message: string }> {
+/** The status and the code a promise or a call is refused with, and the said text whole. */
+async function refused(run: () => unknown): Promise<{ status: number; code: string; said?: Said }> {
 	try {
 		await run();
 	} catch (error) {
 		assert.ok(error instanceof GuiError, `not a GuiError: ${String(error)}`);
-		return { status: error.status, message: error.message };
+		const caught = { status: error.status, code: error.said.code };
+		Object.defineProperty(caught, "said", { value: error.said, enumerable: false });
+		return caught;
 	}
 	assert.fail("not refused");
 }
+
+/** The codes of what the folders' notice says, in order. */
+/** The code of why a deletion stopped. */
+const reasonOf = (stopped: { code: string; said?: Said }): string => {
+	assert.equal(stopped.code, "removal.stopped");
+	return (stopped.said!.params.reason as Said).code;
+};
+const noticed = (folders: { view(): { notice: Said[] | null } }): string[] => (folders.view().notice ?? []).map((text) => text.code);
 
 const writeFile = (w: ReturnType<typeof world>, value: unknown): void => {
 	mkdirSync(path.dirname(w.file), { recursive: true });
@@ -147,7 +158,7 @@ describe("the file of the GUI's folders", () => {
 		const view = folders.view();
 		shaped(FOLDERS, view);
 		assert.deepEqual(view.folders.map((each) => [each.id, each.path, each.name]), [[ID("A"), good, "Bon"], [ID("O"), other, null]]);
-		assert.ok(view.notice?.includes("19 entrées du fichier de vos dossiers n’étaient pas valides"), view.notice ?? "");
+		assert.deepEqual(view.notice, [said("notice.dropped", { count: 19 })]);
 		assert.deepEqual(folders.pinnedOf(ID("A")), ["a.jsonl"]);
 		assert.deepEqual(folders.pinnedOf("private"), ["d.jsonl"]);
 		assert.equal(view.private.pinned, false);
@@ -175,7 +186,7 @@ describe("the file of the GUI's folders", () => {
 		});
 		const folders = await w.open();
 		assert.equal(folders.view().folders.length, MAX_FOLDERS);
-		assert.ok(folders.view().notice?.includes("1 entrée du fichier"), folders.view().notice ?? "");
+		assert.deepEqual(folders.view().notice, [said("notice.dropped", { count: 1 })]);
 		folders.change({ id: "private", folded: false });
 		const size = statSync(w.file).size;
 		assert.ok(size <= FOLDERS_BYTES && size > 2 * 1024 * 1024, `${size}`);
@@ -183,7 +194,7 @@ describe("the file of the GUI's folders", () => {
 		assert.equal(again.view().notice, null);
 		assert.deepEqual(again.view(), { ...folders.view(), notice: null });
 		assert.equal(again.pinnedOf(`f_${"0".padStart(22, "x")}`).length, 1);
-		await assert.rejects(() => again.add(w.folder("one-more")), (error: GuiError) => error.status === 409 && error.message === ERRORS.tooManyFolders);
+		await assert.rejects(() => again.add(w.folder("one-more")), (error: GuiError) => error.status === 409 && error.said.code === ERRORS.tooManyFolders);
 	});
 
 	for (const [what, text] of [
@@ -202,7 +213,7 @@ describe("the file of the GUI's folders", () => {
 			assert.equal(existsSync(w.file), false);
 			const aside = path.join(path.dirname(w.file), "gui-folders.json.illisible-2026-11-25T14-00-00-000Z");
 			assert.equal(readFileSync(aside, "utf8"), text);
-			assert.match(view.notice ?? "", /^Le fichier de vos dossiers était illisible \(.+\) : il a été mis de côté sous gui-folders\.json\.illisible-2026-11-25T14-00-00-000Z et la liste repart de zéro\.$/);
+			assert.deepEqual(view.notice, [said(what === "no JSON" ? "notice.notJsonSetAside" : "notice.otherSchemaSetAside", { aside: "gui-folders.json.illisible-2026-11-25T14-00-00-000Z" })]);
 			await folders.add(w.folder("a"));
 			assert.equal(JSON.parse(readFileSync(w.file, "utf8")).folders.length, 1);
 		});
@@ -215,7 +226,7 @@ describe("the file of the GUI's folders", () => {
 		const folders = await w.open();
 		assert.equal(folders.view().folders.length, 1);
 		assert.equal(folders.writes, false);
-		assert.match(folders.view().notice ?? "", /version plus récente/);
+		assert.deepEqual(noticed(folders), ["notice.newer"]);
 		folders.change({ id: ID("A"), name: "Nouveau" });
 		await folders.add(w.folder("b"));
 		assert.equal(folders.view().folders.length, 2);
@@ -238,7 +249,8 @@ describe("the file of the GUI's folders", () => {
 			const folders = await w.open();
 			assert.ok(Date.now() - began < 5000, kind);
 			assert.deepEqual(folders.view().folders, [], kind);
-			assert.match(folders.view().notice ?? "", kind === "large" ? /dépasse 3145728 octets/ : /pas un fichier ordinaire/, kind);
+			assert.deepEqual(folders.view().notice, [kind === "large" ? said("notice.fileTooLarge", { file: w.file, bytes: FOLDERS_BYTES }) : said("notice.fileNotRegular", { file: w.file })], kind);
+			assert.equal(FOLDERS_BYTES, 3145728);
 			await folders.add(w.folder("b"));
 			const stats = lstatSync(w.file);
 			if (kind === "link") assert.ok(stats.isSymbolicLink());
@@ -257,7 +269,7 @@ describe("the file of the GUI's folders", () => {
 			const began = Date.now();
 			const folders = await w.open();
 			assert.ok(Date.now() - began < 5000);
-			assert.match(folders.view().notice ?? "", /un autre programme le tient/);
+			assert.deepEqual(folders.view().notice, [said("notice.fileHeld", { file: w.file })]);
 			assert.equal(folders.writes, false);
 		} finally {
 			holder.end();
@@ -270,27 +282,27 @@ describe("a typed path", () => {
 	it("is refused, with its status and its text, when it is no absolute path, too long, holds a NUL or a control character, or names another user's home", async () => {
 		const w = world();
 		const folders = await w.open();
-		for (const typed of ["relative/x", "", "~root", "~root/x", "./x", 42, null, "/a\0b", "/a\u0007b", "/a\nb"]) assert.deepEqual(await refused(() => folders.check(typed)), { status: 400, message: ERRORS.invalid }, JSON.stringify(typed));
-		assert.deepEqual(await refused(() => folders.check(`/${"a".repeat(MAX_PATH)}`)), { status: 400, message: ERRORS.tooLong });
-		assert.deepEqual(await refused(() => folders.check(`~/${"a".repeat(MAX_PATH - 2)}`)), { status: 400, message: ERRORS.tooLong });
+		for (const typed of ["relative/x", "", "~root", "~root/x", "./x", 42, null, "/a\0b", "/a\u0007b", "/a\nb"]) assert.deepEqual(await refused(() => folders.check(typed)), { status: 400, code: ERRORS.invalid }, JSON.stringify(typed));
+		assert.deepEqual(await refused(() => folders.check(`/${"a".repeat(MAX_PATH)}`)), { status: 400, code: ERRORS.tooLong });
+		assert.deepEqual(await refused(() => folders.check(`~/${"a".repeat(MAX_PATH - 2)}`)), { status: 400, code: ERRORS.tooLong });
 	});
 
 	it("is refused when it is not there, no folder, a pipe, or a folder the user cannot read or enter", async () => {
 		const w = world();
 		const folders = await w.open();
-		assert.deepEqual(await refused(() => folders.check(path.join(w.home, "none"))), { status: 404, message: ERRORS.missing });
+		assert.deepEqual(await refused(() => folders.check(path.join(w.home, "none"))), { status: 404, code: ERRORS.missing });
 		writeFileSync(path.join(w.home, "file"), "x");
 		symlinkSync(path.join(w.home, "file"), path.join(w.home, "to-file"));
 		assert.equal(spawnSync("mkfifo", [path.join(w.home, "fifo")]).status, 0);
-		for (const name of ["file", "to-file", "fifo"]) assert.deepEqual(await refused(() => folders.check(path.join(w.home, name))), { status: 422, message: ERRORS.notAFolder }, name);
+		for (const name of ["file", "to-file", "fifo"]) assert.deepEqual(await refused(() => folders.check(path.join(w.home, name))), { status: 422, code: ERRORS.notAFolder }, name);
 		const closed = w.folder("closed");
 		mkdirSync(path.join(closed, "inner"));
 		chmodSync(closed, 0o000);
-		assert.deepEqual(await refused(() => folders.check(closed)), { status: 403, message: ERRORS.unreadable });
-		assert.deepEqual(await refused(() => folders.check(path.join(closed, "inner"))), { status: 403, message: ERRORS.unreadable });
+		assert.deepEqual(await refused(() => folders.check(closed)), { status: 403, code: ERRORS.unreadable });
+		assert.deepEqual(await refused(() => folders.check(path.join(closed, "inner"))), { status: 403, code: ERRORS.unreadable });
 		const readOnly = w.folder("not-enterable");
 		chmodSync(readOnly, 0o600);
-		assert.deepEqual(await refused(() => folders.check(readOnly)), { status: 403, message: ERRORS.unreadable });
+		assert.deepEqual(await refused(() => folders.check(readOnly)), { status: 403, code: ERRORS.unreadable });
 		chmodSync(closed, 0o700);
 		chmodSync(readOnly, 0o700);
 	});
@@ -300,32 +312,32 @@ describe("a typed path", () => {
 		const folders = await w.open();
 		for (const at of [w.agent, path.join(w.agent, "sepia", "gui-sessions"), path.join(w.data, "store", "x"), path.join(w.data, "gui-private"), path.join(w.data, "gui-private", "A".repeat(22)), w.data, path.join(w.data, "run"), path.dirname(w.data), path.join(w.home, ".pi"), path.dirname(w.agent)]) {
 			mkdirSync(at, { recursive: true });
-			assert.deepEqual(await refused(() => folders.check(at)), { status: 422, message: ERRORS.internal }, at);
+			assert.deepEqual(await refused(() => folders.check(at)), { status: 422, code: ERRORS.internal }, at);
 		}
 		// Reached through a link, the folder is the one the link leads to.
 		symlinkSync(w.agent, path.join(w.home, "agent-link"));
-		assert.deepEqual(await refused(() => folders.check(path.join(w.home, "agent-link"))), { status: 422, message: ERRORS.internal });
-		assert.deepEqual(await refused(() => folders.check("~/.pi/agent")), { status: 422, message: ERRORS.internal });
-		assert.deepEqual(await refused(() => folders.check("~/.pi")), { status: 422, message: ERRORS.internal });
+		assert.deepEqual(await refused(() => folders.check(path.join(w.home, "agent-link"))), { status: 422, code: ERRORS.internal });
+		assert.deepEqual(await refused(() => folders.check("~/.pi/agent")), { status: 422, code: ERRORS.internal });
+		assert.deepEqual(await refused(() => folders.check("~/.pi")), { status: 422, code: ERRORS.internal });
 		// The default data root, under the home folder, and the folders above it.
 		const local = world();
 		const byDefault = await Folders.open({ agent: local.agent, env: { HOME: local.home }, start: local.start, log: () => {} });
 		for (const at of [path.join(local.home, ".local", "share", "sepia"), path.join(local.home, ".local", "share"), path.join(local.home, ".local")]) {
 			mkdirSync(at, { recursive: true });
-			assert.deepEqual(await refused(() => byDefault.check(at)), { status: 422, message: ERRORS.internal }, at);
-			assert.deepEqual(await refused(() => byDefault.add(at)), { status: 422, message: ERRORS.internal }, at);
+			assert.deepEqual(await refused(() => byDefault.check(at)), { status: 422, code: ERRORS.internal }, at);
+			assert.deepEqual(await refused(() => byDefault.add(at)), { status: 422, code: ERRORS.internal }, at);
 		}
 		mkdirSync(path.join(local.home, ".local", "state"), { recursive: true });
 		assert.equal((await byDefault.check(path.join(local.home, ".local", "state"))).confirm, null, "a folder beside them is no folder of sepia's");
 		// The home folder holds them, and is asked about.
-		assert.equal((await folders.check("~")).confirm, homeQuestion(w.home));
+		assert.deepEqual((await folders.check("~")).confirm, homeQuestion(w.home));
 		// The launcher's files under XDG_RUNTIME_DIR, and the folders that hold them.
 		const run = world();
 		const runtime = path.join(run.root, "run-user");
 		const withRuntime = await Folders.open({ agent: run.agent, env: { ...run.env, XDG_RUNTIME_DIR: runtime }, start: run.start, log: () => {} });
 		for (const at of [path.join(runtime, "sepia", "gui-0000"), path.join(runtime, "sepia"), runtime]) {
 			mkdirSync(at, { recursive: true });
-			assert.deepEqual(await refused(() => withRuntime.check(at)), { status: 422, message: ERRORS.internal }, at);
+			assert.deepEqual(await refused(() => withRuntime.check(at)), { status: 422, code: ERRORS.internal }, at);
 		}
 		mkdirSync(path.join(runtime, "other"), { recursive: true });
 		assert.equal((await withRuntime.check(path.join(runtime, "other"))).confirm, null, "a folder beside it is no folder of sepia's");
@@ -334,12 +346,12 @@ describe("a typed path", () => {
 	it("is refused when it is too wide for a session: / and the system's folders, and a folder that holds the home folder", async () => {
 		const w = world();
 		const folders = await w.open();
-		for (const at of [w.root, path.join(w.home, "..")]) assert.deepEqual(await refused(() => folders.check(at)), { status: 422, message: ERRORS.tooWide }, at);
+		for (const at of [w.root, path.join(w.home, "..")]) assert.deepEqual(await refused(() => folders.check(at)), { status: 422, code: ERRORS.tooWide }, at);
 		for (const at of ["/", "/etc", "/usr", "/var", "/proc", "/dev", "/bin", "/sbin", "/lib", "/usr/bin", "/usr/lib"]) {
 			if (!existsSync(at)) continue;
-			assert.deepEqual(await refused(() => folders.check(at)), { status: 422, message: ERRORS.tooWide }, at);
+			assert.deepEqual(await refused(() => folders.check(at)), { status: 422, code: ERRORS.tooWide }, at);
 		}
-		assert.deepEqual(await refused(() => folders.check("/etc/..")), { status: 422, message: ERRORS.tooWide });
+		assert.deepEqual(await refused(() => folders.check("/etc/..")), { status: 422, code: ERRORS.tooWide });
 	});
 
 	it("is answered by its real path and its label alone, the home folder with the question to put first", async () => {
@@ -354,7 +366,7 @@ describe("a typed path", () => {
 		const home = await folders.check("~");
 		shaped(CHECKED, home);
 		assert.deepEqual(home, { path: w.home, label: "home", known: null, confirm: homeQuestion(w.home) });
-		assert.equal(homeQuestion("/home/jo"), "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?");
+		assert.deepEqual(homeQuestion("/home/jo"), { code: "folder.home", params: { home: "/home/jo" } });
 		const added = await folders.add(path.join(w.home, "through"));
 		assert.equal(added.path, real, "the real path is kept, never the typed one");
 		assert.equal(JSON.parse(readFileSync(w.file, "utf8")).folders[0].path, real);
@@ -381,19 +393,19 @@ describe("the folders added", () => {
 		const elsewhere = w.folder("y");
 		renameSync(checked.path, path.join(w.home, "x.moved"));
 		symlinkSync(elsewhere, checked.path);
-		assert.deepEqual(await refused(() => folders.addReal(checked.path)), { status: 409, message: ERRORS.gone });
+		assert.deepEqual(await refused(() => folders.addReal(checked.path)), { status: 409, code: ERRORS.gone });
 		assert.deepEqual(folders.view().folders, []);
 		rmdirSync(path.join(w.home, "x.moved"));
-		assert.deepEqual(await refused(() => folders.addReal(w.agent)), { status: 422, message: ERRORS.internal });
-		assert.deepEqual(await refused(() => folders.addReal("relative")), { status: 400, message: ERRORS.invalid });
-		assert.deepEqual(await refused(() => folders.addReal(w.home)), { status: 428, message: homeQuestion(w.home) });
+		assert.deepEqual(await refused(() => folders.addReal(w.agent)), { status: 422, code: ERRORS.internal });
+		assert.deepEqual(await refused(() => folders.addReal("relative")), { status: 400, code: ERRORS.invalid });
+		assert.deepEqual(await refused(() => folders.addReal(w.home)), { status: 428, code: "folder.home" });
 		assert.equal((await folders.addReal(elsewhere)).path, elsewhere);
 	});
 
 	it("add the home folder only once confirmed", async () => {
 		const w = world();
 		const folders = await w.open();
-		assert.deepEqual(await refused(() => folders.add("~")), { status: 428, message: homeQuestion(w.home) });
+		assert.deepEqual(await refused(() => folders.add("~")), { status: 428, code: "folder.home" });
 		assert.equal(folders.view().folders.length, 0);
 		assert.equal((await folders.add("~", { confirmed: true })).path, w.home);
 	});
@@ -410,9 +422,7 @@ describe("the folders added", () => {
 				t.mock.timers.tick(COALESCE_MS);
 			}
 		} finally { chmodSync(path.dirname(w.file), 0o700); }
-		const said = folders.view().notice ?? "";
-		assert.equal(said.split("n’a pas pu être écrit").length - 1, 1, said);
-		assert.match(said, /^Le fichier de vos dossiers n’a pas pu être écrit \(EACCES\) : les dernières activités ne sont pas gardées\.$/);
+		assert.deepEqual(folders.view().notice, [said("notice.activityNotWritten", { detail: "EACCES" })]);
 		folders.change({ id: added.id, folded: true });
 		assert.equal(folders.view().notice, null);
 	});
@@ -421,14 +431,14 @@ describe("the folders added", () => {
 		const w = world();
 		const folders = await w.open();
 		const added = await folders.add(w.folder("a"));
-		for (const name of ["x".repeat(81), "a\u0007b", 3]) assert.deepEqual(await refused(() => folders.change({ id: added.id, name })), { status: 400, message: ERRORS.badName }, String(name));
-		assert.equal(folders.change({ id: added.id, name: "𝄞".repeat(80) }).folder.label, "𝄞".repeat(80));
+		for (const name of ["x".repeat(81), "a\u0007b", 3]) assert.deepEqual(await refused(() => folders.change({ id: added.id, name })), { status: 400, code: ERRORS.badName }, String(name));
+		assert.equal((folders.change({ id: added.id, name: "𝄞".repeat(80) }).folder as FolderView).label, "𝄞".repeat(80));
 		const restored = folders.change({ id: added.id, name: null });
 		shaped(CHANGED, restored);
-		assert.equal(restored.folder.label, "a");
-		assert.equal(folders.change({ id: added.id, name: "   " }).folder.label, "a");
-		assert.deepEqual(await refused(() => folders.change({ id: "private", name: "Privé" })), { status: 400, message: ERRORS.privateName });
-		assert.deepEqual(await refused(() => folders.change({ id: ID("Q"), pinned: true })), { status: 404, message: ERRORS.unknownFolder });
+		assert.equal((restored.folder as FolderView).label, "a");
+		assert.equal((folders.change({ id: added.id, name: "   " }).folder as FolderView).label, "a");
+		assert.deepEqual(await refused(() => folders.change({ id: "private", name: "Privé" })), { status: 400, code: ERRORS.privateName });
+		assert.deepEqual(await refused(() => folders.change({ id: ID("Q"), pinned: true })), { status: 404, code: ERRORS.unknownFolder });
 		for (const body of [{ id: added.id, pinned: true, folded: true }, { id: added.id }, { id: added.id, path: "/x" }, { id: added.id, pinned: "yes" }, { id: added.id, order: 1.5 }, "x"]) assert.equal((await refused(() => folders.change(body))).status, 400, JSON.stringify(body));
 		const changed = folders.change({ id: "private", pinned: true });
 		shaped(CHANGED, changed);
@@ -442,9 +452,9 @@ describe("the folders added", () => {
 		writeFileSync(path.join(at, "keep.txt"), "x");
 		const added = await folders.add(at);
 		folders.pinSession(added.id, "s.jsonl", true);
-		assert.deepEqual(await refused(() => folders.forget({ id: "private" }, () => false)), { status: 400, message: ERRORS.privateForget });
-		assert.deepEqual(await refused(() => folders.forget({ id: added.id }, (id) => id === added.id)), { status: 409, message: ERRORS.open });
-		assert.deepEqual(await refused(() => folders.forget({ id: ID("Q") }, () => false)), { status: 404, message: ERRORS.unknownFolder });
+		assert.deepEqual(await refused(() => folders.forget({ id: "private" }, () => false)), { status: 400, code: ERRORS.privateForget });
+		assert.deepEqual(await refused(() => folders.forget({ id: added.id }, (id) => id === added.id)), { status: 409, code: ERRORS.open });
+		assert.deepEqual(await refused(() => folders.forget({ id: ID("Q") }, () => false)), { status: 404, code: ERRORS.unknownFolder });
 		shaped(NOTHING, folders.forget({ id: added.id }, () => false));
 		assert.deepEqual(folders.view().folders, []);
 		assert.deepEqual(JSON.parse(readFileSync(w.file, "utf8")).pinnedSessions, []);
@@ -456,9 +466,9 @@ describe("the folders added", () => {
 		const folders = await w.open();
 		const added = await folders.add(w.folder("a"));
 		for (let index = 0; index < MAX_PINNED_SESSIONS; index++) shaped(NOTHING, folders.pinSession(index % 2 ? "private" : added.id, `${index}.jsonl`, true));
-		assert.deepEqual(await refused(() => folders.pinSession(added.id, "one-more.jsonl", true)), { status: 409, message: ERRORS.tooManyPins });
+		assert.deepEqual(await refused(() => folders.pinSession(added.id, "one-more.jsonl", true)), { status: 409, code: ERRORS.tooManyPins });
 		for (const name of ["../x.jsonl", "x.txt", "a/b.jsonl", ".jsonl", `${"x".repeat(250)}.jsonl`]) assert.equal((await refused(() => folders.pinSession(added.id, name, false))).status, 400, name);
-		assert.deepEqual(await refused(() => folders.pinSession(ID("Q"), "x.jsonl", true)), { status: 404, message: ERRORS.unknownFolder });
+		assert.deepEqual(await refused(() => folders.pinSession(ID("Q"), "x.jsonl", true)), { status: 404, code: ERRORS.unknownFolder });
 		folders.pinSession(added.id, "0.jsonl", false);
 		folders.pinSession(added.id, "one-more.jsonl", true);
 		assert.equal(JSON.parse(readFileSync(w.file, "utf8")).pinnedSessions.length, MAX_PINNED_SESSIONS);
@@ -476,14 +486,14 @@ describe("the folders added", () => {
 		shaped(FOLDERS, reopened.view());
 		renameSync(at, path.join(w.home, "moved"));
 		symlinkSync(path.join(w.home, "moved"), at);
-		assert.deepEqual(await refused(() => reopened.usable(added.id)), { status: 409, message: ERRORS.gone });
+		assert.deepEqual(await refused(() => reopened.usable(added.id)), { status: 409, code: ERRORS.gone });
 		assert.equal(reopened.view().folders[0].exists, false);
-		assert.deepEqual(await refused(() => reopened.usable(ID("Q"))), { status: 404, message: ERRORS.unknownFolder });
+		assert.deepEqual(await refused(() => reopened.usable(ID("Q"))), { status: 404, code: ERRORS.unknownFolder });
 		// A folder taken out of the list during the look serves no session.
 		const b = await reopened.add(w.folder("b"));
 		const looking = reopened.usable(b.id);
 		reopened.forget({ id: b.id }, () => false);
-		assert.deepEqual(await refused(() => looking), { status: 404, message: ERRORS.unknownFolder });
+		assert.deepEqual(await refused(() => looking), { status: 404, code: ERRORS.unknownFolder });
 	});
 
 	it("keep their sessions where L4 kept them, by the digest of the real path, a header accepted by its folder alone", async () => {
@@ -560,16 +570,16 @@ describe("the folders proposed", () => {
 		shaped(PROPOSAL_ANSWERED, dropped);
 		assert.deepEqual(dropped, { folder: null });
 		assert.deepEqual(folders.view().proposals, []);
-		assert.deepEqual(await refused(() => folders.acceptProposal({ id: one.id, accept: true })), { status: 404, message: ERRORS.noProposal });
+		assert.deepEqual(await refused(() => folders.acceptProposal({ id: one.id, accept: true })), { status: 404, code: ERRORS.noProposal });
 		const gone = (await folders.propose(w.folder("gone")))!;
 		rmdirSync(gone.path);
-		assert.deepEqual(await refused(() => folders.acceptProposal({ id: gone.id, accept: true })), { status: 409, message: ERRORS.gone });
+		assert.deepEqual(await refused(() => folders.acceptProposal({ id: gone.id, accept: true })), { status: 409, code: ERRORS.gone });
 		// The folder shown is the one added, or none: a link put in its place leads elsewhere.
 		const swapped = (await folders.propose(w.folder("shown")))!;
 		const elsewhere = w.folder("elsewhere");
 		renameSync(swapped.path, path.join(w.home, "shown.moved"));
 		symlinkSync(elsewhere, swapped.path);
-		assert.deepEqual(await refused(() => folders.acceptProposal({ id: swapped.id, accept: true })), { status: 409, message: ERRORS.gone });
+		assert.deepEqual(await refused(() => folders.acceptProposal({ id: swapped.id, accept: true })), { status: 409, code: ERRORS.gone });
 		assert.ok(!folders.view().folders.some((folder) => folder.path === elsewhere));
 		const home = (await folders.propose("~"))!;
 		assert.equal((await refused(() => folders.acceptProposal({ id: home.id, accept: true }))).status, 428);
@@ -666,7 +676,7 @@ describe("the old folders of the GUI's sessions", () => {
 		mkdirSync(sessions, { recursive: true });
 		writeFileSync(path.join(sessions, "a.jsonl"), header(w.home));
 		const folders = await w.open();
-		assert.deepEqual(await refused(() => folders.answerMigration({ all: true })), { status: 428, message: homeQuestion(w.home) });
+		assert.deepEqual(await refused(() => folders.answerMigration({ all: true })), { status: 428, code: "folder.home" });
 		assert.equal((await folders.answerMigration({ all: true, confirmed: true })).folders[0].path, w.home);
 	});
 
@@ -680,7 +690,7 @@ describe("the old folders of the GUI's sessions", () => {
 		symlinkSync(elsewhere, old);
 		const view = await folders.answerMigration({ add: [found.id] });
 		assert.deepEqual(view.folders, []);
-		assert.ok(view.notice?.includes(`${old} (${ERRORS.gone})`), view.notice ?? "");
+		assert.deepEqual(view.notice, [said("notice.migrationLeft", { left: [said("notice.migrationItem", { path: old, why: said(ERRORS.gone) })] })]);
 	});
 });
 
@@ -696,7 +706,7 @@ describe("the private folders of « Sans dossier »", () => {
 		for (const at of [made, path.join(w.data, "gui-private")]) assert.equal(statSync(at).mode & 0o777, 0o700, at);
 		assert.equal(folders.isPrivateFolder(made), true);
 		assert.notEqual(folders.privateFolder(), made);
-		assert.deepEqual(await refused(() => folders.check(made)), { status: 422, message: ERRORS.internal });
+		assert.deepEqual(await refused(() => folders.check(made)), { status: 422, code: ERRORS.internal });
 	});
 
 	it("are refused when a link stands in the place of their folder, and nothing is made where it leads", async () => {
@@ -721,7 +731,7 @@ describe("the private folders of « Sans dossier »", () => {
 		assert.equal(folders.isPrivateFolder(made), true);
 		assert.equal(folders.privateFolderAgain(made), made);
 		assert.equal(statSync(made).mode & 0o777, 0o700);
-		assert.deepEqual(await refused(() => folders.privateFolderAgain(w.start)), { status: 409, message: ERRORS.notPrivate });
+		assert.deepEqual(await refused(() => folders.privateFolderAgain(w.start)), { status: 409, code: ERRORS.notPrivate });
 		rmdirSync(made);
 		symlinkSync(w.start, made);
 		assert.equal((await refused(() => folders.privateFolderAgain(made))).status, 500);
@@ -800,14 +810,13 @@ describe("the deletion of a session « Sans dossier »", () => {
 		symlinkSync(p.outside, p.made);
 		const stopped = await refused(() => p.folders.deletePrivate(p.made, p.file));
 		assert.equal(stopped.status, 409);
-		assert.match(stopped.message, /^La suppression s’est arrêtée \(un lien ou un fichier se tient à la place du dossier privé \(ENOTDIR\)\) : rien n’est supprimé/);
+		assert.deepEqual(stopped.said, said("removal.stopped", { reason: said("removal.whyPrivateNotAFolder", { detail: "ENOTDIR" }), left: said("removal.leftNothing", { where: p.made }) }));
 		assert.ok(p.outsideKept());
 		assert.ok(existsSync(p.file), "the session stays while its folder is not removed");
 		const guiPrivate = p.folders.guiPrivate;
 		renameSync(guiPrivate, path.join(p.w.root, "gui-private-away"));
 		symlinkSync(path.join(p.w.root, "gui-private-away"), guiPrivate);
-		assert.match((await refused(() => p.folders.deletePrivate(p.made, p.file))).message, /le dossier des dossiers privés n’est pas un dossier, ou un lien s’y tient/);
-		assert.match((await refused(() => p.folders.measurePrivate(p.made, p.file))).message, /le dossier des dossiers privés n’est pas un dossier, ou un lien s’y tient/);
+		for (const run of [() => p.folders.deletePrivate(p.made, p.file), () => p.folders.measurePrivate(p.made, p.file)]) assert.equal(reasonOf(await refused(run)), "removal.whyRootNotAFolder");
 		assert.ok(existsSync(path.join(real, "kept.txt")));
 	});
 
@@ -822,7 +831,7 @@ describe("the deletion of a session « Sans dossier »", () => {
 			writeFileSync(path.join(p.w.root, "marker"), "");
 		} }));
 		assert.equal(stopped.status, 409);
-		assert.match(stopped.message, /un autre dossier a été mis à la place du dossier privé/);
+		assert.equal(reasonOf(stopped), "removal.whyReplaced");
 		assert.ok(statSync(p.made).isDirectory(), "the folder put there stays");
 		assert.deepEqual(readdirSync(away), [], "what the held folder held is removed");
 		assert.ok(existsSync(p.file));
@@ -834,7 +843,7 @@ describe("the deletion of a session « Sans dossier »", () => {
 		symlinkSync(path.join(p.outside, "keep.txt"), p.file);
 		const stopped = await refused(() => p.folders.deletePrivate(p.made, p.file));
 		assert.equal(stopped.status, 409);
-		assert.match(stopped.message, /la session n’est pas un fichier ordinaire/);
+		assert.equal(reasonOf(stopped), "removal.whySessionNotRegular");
 		assert.ok(lstatSync(p.file).isSymbolicLink());
 		assert.ok(p.outsideKept());
 	});
@@ -842,7 +851,7 @@ describe("the deletion of a session « Sans dossier »", () => {
 	it("stops when the folder of private folders is another user's", async () => {
 		assert.ok(statSync("/usr").uid !== process.getuid?.());
 		const stopped = await refused(() => removePrivate({ guiPrivate: "/usr", id: "A".repeat(22) }));
-		assert.match(stopped.message, /appartient à un autre utilisateur/);
+		assert.equal(reasonOf(stopped), "removal.whyRootOtherUser");
 	});
 
 	it("is refused for a session of an added folder, and for a private session whose header names another folder", async () => {
@@ -853,8 +862,8 @@ describe("the deletion of a session « Sans dossier »", () => {
 		const theirs = path.join(group.dir, "a.jsonl");
 		writeFileSync(theirs, header(added.path));
 		for (const [cwd, file] of [[added.path, theirs], [added.path, p.file], [p.made, theirs], [path.join(p.w.home, path.basename(p.made)), p.file]]) {
-			assert.deepEqual(await refused(() => p.folders.deletePrivate(cwd, file)), { status: 400, message: ERRORS.notPrivate }, `${cwd} ${file}`);
-			assert.deepEqual(await refused(() => p.folders.measurePrivate(cwd, file)), { status: 400, message: ERRORS.notPrivate });
+			assert.deepEqual(await refused(() => p.folders.deletePrivate(cwd, file)), { status: 400, code: ERRORS.notPrivate }, `${cwd} ${file}`);
+			assert.deepEqual(await refused(() => p.folders.measurePrivate(cwd, file)), { status: 400, code: ERRORS.notPrivate });
 		}
 		assert.ok(existsSync(theirs) && existsSync(p.file) && existsSync(p.made) && existsSync(added.path));
 	});
@@ -885,10 +894,10 @@ describe("the deletion of a session « Sans dossier »", () => {
 		const place = { guiPrivate: p.folders.guiPrivate, id: path.basename(p.made) };
 		const cut = await refused(() => removePrivate(place, { most: ENTRIES_PER_YIELD }));
 		assert.equal(cut.status, 409);
-		assert.match(cut.message, new RegExp(`^La suppression s’est arrêtée \\(plus de ${ENTRIES_PER_YIELD} entrées\\) : `));
+		assert.deepEqual((cut.said!.params.reason as Said), said("removal.whyTooMany", { most: ENTRIES_PER_YIELD }));
 		assert.equal(readdirSync(p.made).length, 2 * ENTRIES_PER_YIELD);
 		const stopped = await refused(() => removePrivate(place, { ending: () => true }));
-		assert.match(stopped.message, /^La suppression s’est arrêtée \(l’interface s’arrête\) : /);
+		assert.equal(reasonOf(stopped), "removal.whyEnding");
 		assert.equal(readdirSync(p.made).length, ENTRIES_PER_YIELD + 1);
 		assert.ok(existsSync(p.file), "the session stays while its folder is not removed");
 	});
@@ -955,7 +964,7 @@ describe("the deletion of a session « Sans dossier »", () => {
 		} finally { chmodSync(sepia, 0o700); }
 		assert.deepEqual(deleted, { files: 0, bytes: 0, kept: false });
 		assert.deepEqual([existsSync(p.made), existsSync(p.file), p.folders.pinnedOf("private")], [false, false, []]);
-		assert.match(p.folders.view().notice ?? "", /n’a pas pu être écrit \(EACCES\) : une session supprimée y reste épinglée jusqu’à la prochaine écriture/);
+		assert.deepEqual(p.folders.view().notice, [said("notice.pinNotWritten", { detail: "EACCES" })]);
 		p.folders.change({ id: "private", folded: true });
 		assert.equal(p.folders.view().notice, null);
 		assert.deepEqual(JSON.parse(readFileSync(p.w.file, "utf8")).pinnedSessions, []);

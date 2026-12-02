@@ -27,7 +27,9 @@ const HTML = readFileSync(new URL("../gui/page/index.html", import.meta.url), "u
 const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought"];
 
 /** A thread as the attention stream says it, asking nothing unless `fields` say otherwise. */
-const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name, folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
+/** A thread's name as the server sends it: `Fil N` its said text, any other a text no server sends. */
+const named = (name: string): unknown => (/^Fil [1-9][0-9]*$/.test(name) ? { code: "thread.name", params: { number: Number(name.slice(4)) } } : name);
+const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name: named(name), folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
 
 type Options = { answers?: BindingAnswers; without?: string[]; threads?: unknown[]; answer?: (url: string, body: Record<string, unknown>) => Answer | undefined; protocol?: string; plant?: boolean; theme?: string; focused?: boolean; notifications?: Notifications; jar?: Jar; hash?: string };
 
@@ -138,8 +140,9 @@ describe("the key of the window", () => {
 		}
 		const { p: failed } = await inTheWindow({ answers: { Code: () => { throw new Error("binding failed"); } } });
 		assert.deepEqual([failed.element("connection").textContent, failed.element("error").textContent, routes(failed)], [NO_KEY, "binding failed", []]);
-		const { p: spent } = await inTheWindow({ answer: (url) => (url === "/api/key" ? { status: 403, body: { error: "Ce code a déjà servi." } } : undefined) });
-		assert.deepEqual([spent.element("connection").textContent, spent.element("error").textContent], [NO_KEY, "Ce code a déjà servi."]);
+		// The proxy's refusal is its code, drawn in the page's words.
+		const { p: spent } = await inTheWindow({ answer: (url) => (url === "/api/key" ? { status: 403, body: { error: "proxy.codeSpent", params: {} } } : undefined) });
+		assert.deepEqual([spent.element("connection").textContent, spent.element("error").textContent], [NO_KEY, "Ce code a déjà servi : rechargez la fenêtre."]);
 	});
 });
 

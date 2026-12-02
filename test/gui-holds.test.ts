@@ -11,6 +11,8 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import * as os from "node:os";
 import * as path from "node:path";
 import { it } from "node:test";
+import { GuiError } from "../gui/protocol.ts";
+import type { Said } from "../gui/said.ts";
 import { startGui } from "../gui/server.ts";
 import { holdServer, holdSession, HOLDS, STALE_CLEANING_MS } from "../gui/sessions.ts";
 
@@ -159,7 +161,7 @@ it("refuses a folder of holds open to others, a link in its place, a file in the
 		const { agent, holds } = agentDirectory();
 		mkdirSync(holds, { recursive: true });
 		chmodSync(holds, 0o755);
-		await assert.rejects(holdServer(agent), (error: Error) => { assert.match(error.message, /n’est pas un dossier à vous seul \(mode 755\)/); return true; });
+		await assert.rejects(holdServer(agent), (error: GuiError) => { assert.deepEqual([error.said.code, error.said.params.mode, (error.said.params.what as Said).code], ["hold.notYours", "755", "hold.whatServer"]); return true; });
 		assert.deepEqual(readdirSync(holds), []);
 	}
 	{
@@ -168,14 +170,14 @@ it("refuses a folder of holds open to others, a link in its place, a file in the
 		mkdirSync(elsewhere, { mode: 0o700 });
 		mkdirSync(path.dirname(holds), { recursive: true });
 		symlinkSync(elsewhere, holds);
-		await assert.rejects(holdServer(agent), (error: Error) => { assert.match(error.message, /n’est pas un dossier \(un lien ou un fichier s’y tient\)/); return true; });
+		await assert.rejects(holdServer(agent), (error: GuiError) => { assert.deepEqual([error.said.code, (error.said.params.detail as Said).code], ["hold.made", "sessions.wayNotAFolder"]); return true; });
 		assert.deepEqual(readdirSync(elsewhere), []);
 	}
 	{
 		const { agent, holds } = agentDirectory();
 		mkdirSync(holds, { recursive: true, mode: 0o700 });
 		writeFileSync(path.join(holds, "server"), "");
-		await assert.rejects(holdServer(agent), (error: Error) => { assert.match(error.message, /n’est pas un socket/); return true; });
+		await assert.rejects(holdServer(agent), (error: GuiError) => { assert.equal(error.said.code, "hold.notSocket"); return true; });
 		assert.ok(existsSync(path.join(holds, "server")));
 	}
 	{
@@ -187,7 +189,7 @@ it("refuses a folder of holds open to others, a link in its place, a file in the
 		const { agent, holds } = agentDirectory();
 		mkdirSync(holds, { recursive: true, mode: 0o700 });
 		chmodSync(holds, 0o500);
-		await assert.rejects(holdServer(agent), (error: Error) => { assert.match(error.message, /\(EACCES\)/); return true; });
+		await assert.rejects(holdServer(agent), (error: GuiError) => { assert.deepEqual([error.said.code, error.said.params.detail], ["hold.bind", "EACCES"]); return true; });
 		chmodSync(holds, 0o700);
 	}
 });

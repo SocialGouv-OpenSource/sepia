@@ -17,7 +17,8 @@ import { ERRORS, Folders } from "../gui/folders.ts";
 import { readLauncherLines } from "../gui/launch.ts";
 import { BEING_DELETED, DELETE_WHILE_OPEN, HELD_BY_ANOTHER_SERVER, OPEN_DURING_A_FORK, startGui } from "../gui/server.ts";
 import { CHANGED, check, CHECKED, DELETED, FOLDERS, MADE, MEASURED, MIGRATED, PROPOSAL_ANSWERED, SESSIONS } from "./fixtures/gui-l9a-api.ts";
-import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
+import { Handles, HEAD_BYTES, HISTORY_BYTES, historyOf, type Holder, holdSession, listAcross, makeSessionFolder, MAX_ENTRIES, MAX_HISTORY, MAX_LISTED, MAX_TOTAL_READ, MAX_TOTAL_SEARCHED, PER_FOLDER, MAX_NESTING, MAX_QUERY, MAX_SEARCHED, MAX_SESSION_BYTES, MAX_SUMMARY, MAX_TITLE, NAME_BUDGET, NAME_BYTES, NOT_FOUND, SessionFolder, sessionFolderOf, TAIL_BYTES } from "../gui/sessions.ts";
+import { type Said, said } from "../gui/said.ts";
 import { LEASES, leased } from "./fixtures/lease-holder.ts";
 import "./fixtures/own-agent-directory.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -59,7 +60,7 @@ function aged(...files: string[]): void {
 	files.forEach((file, index) => utimesSync(file, 1_000_000 + index, 1_000_000 + index));
 }
 /** What a refusal of the server is, by its status and its message. */
-const refused = (status: number, message?: RegExp) => (error: Error & { status?: number }) => { assert.equal(error.status, status, error.message); if (message) assert.match(error.message, message); return true; };
+const refused = (status: number, code?: string) => (error: Error & { status?: number; said?: Said }) => { assert.equal(error.status, status, error.message); if (code) assert.equal(error.said?.code, code); return true; };
 
 describe("the folder of a project's GUI sessions", () => {
 	it("is the agent directory's sepia/gui-sessions/<digest of the project's real path>, whatever path leads to the project, for the agent directory pi reads in the child's environment", () => {
@@ -108,13 +109,13 @@ describe("the folder the server makes for them", () => {
 		renameSync(folder, path.join(root, "moved"));
 		symlinkSync(outside, folder);
 		// A listing reads no folder a link leads to, whatever it holds.
-		await assert.rejects(folderOf(folder, real).list({ query: "", reads: MAX_LISTED }, nobody, () => false), refused(500, /lien ou un fichier/));
+		await assert.rejects(folderOf(folder, real).list({ query: "", reads: MAX_LISTED }, nobody, () => false), refused(500, "sessions.notAFolder"));
 		// A link in the place of a folder's own is refused where it is made, and nothing is listed through it.
 		const again = await startGui({ cwd, env, launch });
 		try {
 			const answer = await fetch(`${again.origin}/api/sessions`, { method: "POST", headers: { Origin: again.origin, "X-Sepia-Key": again.key, "Content-Type": "application/json" }, body: JSON.stringify({ folder: id, limit: 5 }) });
 			assert.equal(answer.status, 500);
-			assert.match(((await answer.json()) as { error: string }).error, /n’est pas un dossier/);
+			assert.equal(((await answer.json()) as { error: string }).error, "sessions.wayNotAFolder");
 		} finally { await again.close(); }
 		const { folder: other } = sessionFolderOf(cwd, { ...env, PI_CODING_AGENT_DIR: path.join(root, "agent2") });
 		mkdirSync(path.dirname(path.dirname(other)), { recursive: true });
@@ -176,7 +177,7 @@ describe("the listing of a project's GUI sessions", () => {
 		assert.ok((used.user + used.system) / 1000 < 2000, `${(used.user + used.system) / 1000} ms`);
 		// Listed, the file of 2 GB still does not open: pi would read it whole.
 		const handle = listing.sessions.find((session) => session.title === "énorme")!.handle;
-		assert.throws(() => opens(p.sessions, handle), refused(413, new RegExp(`${MAX_SESSION_BYTES / 1024 / 1024} Mio`)));
+		assert.throws(() => opens(p.sessions, handle), refused(413, "session.tooLarge"));
 	});
 	it("lists MAX_LISTED sessions at most, the others counted as not read, and searches the titles of MAX_SEARCHED files at most whatever their case, the others counted, at several counts", async () => {
 		for (const count of [3, MAX_LISTED, MAX_LISTED + 1, MAX_SEARCHED + 10]) {
@@ -293,9 +294,9 @@ describe("a session opened by its handle", () => {
 		const p = project();
 		write(p.file("x.jsonl"), p.project, chain(2));
 		const [listed] = (await list(p.sessions)).sessions;
-		assert.throws(() => opens(p.sessions, listed.handle, (file) => (file === p.file("x.jsonl") ? { id: "t", name: "Fil 3" } : undefined)), refused(409, /déjà ouverte dans un fil de cette interface/));
+		assert.throws(() => opens(p.sessions, listed.handle, (file) => (file === p.file("x.jsonl") ? { id: "t", name: said("thread.name", { number: 3 }) } : undefined)), refused(409, "session.alreadyOpen"));
 		write(p.file("x.jsonl"), path.join(p.root, "elsewhere"), chain(2));
-		assert.throws(() => opens(p.sessions, listed.handle), refused(409, /enregistrée pour un autre dossier/));
+		assert.throws(() => opens(p.sessions, listed.handle), refused(409, "session.otherFolder"));
 		writeFileSync(p.file("x.jsonl"), "\n\n{ pas du JSON\n[1]\n");
 		assert.throws(() => opens(p.sessions, listed.handle), refused(422));
 		write(p.file("x.jsonl"), p.project, chain(2));
@@ -314,7 +315,7 @@ describe("a session opened by its handle", () => {
 		const holder = await leased(p.file("held.jsonl"), 120);
 		try {
 			const began = Date.now();
-			assert.throws(() => opens(p.sessions, listed.handle), refused(409, /Un autre programme tient ce fichier/));
+			assert.throws(() => opens(p.sessions, listed.handle), refused(409, "session.held"));
 			assert.ok(Date.now() - began < 10_000, `${Date.now() - began} ms`);
 		} finally { holder.end(); }
 	});
@@ -647,7 +648,7 @@ describe("the threads of the GUI and their sessions", () => {
 			const both = await Promise.all([s.post("open", { handle: listed.handle }), s.post("open", { handle: listed.handle })]);
 			assert.deepEqual(both.map((answer) => answer.status).sort(), [201, 409], JSON.stringify(both));
 			const thread = both.find((answer) => answer.status === 201)!.body;
-			assert.match(String(both.find((answer) => answer.status === 409)!.body.error), /déjà ouverte dans un fil de cette interface/);
+			assert.equal(both.find((answer) => answer.status === 409)!.body.error, "session.alreadyOpen");
 			assert.deepEqual((await s.listed()).sessions.map((session) => session.thread), [{ id: thread.id, name: thread.name }]);
 			assert.equal((await s.post("open", { handle: listed.handle })).status, 409);
 			// A new thread holds the file it was given from its start: once pi has written it, the list says so.
@@ -671,7 +672,7 @@ describe("the threads of the GUI and their sessions", () => {
 		const s = await served();
 		try {
 			assert.equal((await s.post("sessions", { query: "q".repeat(MAX_QUERY) })).status, 200);
-			for (const data of [{ query: "q".repeat(MAX_QUERY + 1) }, { query: 7 }, { query: "x", limit: 3 }, { folder: 7 }, { folder: "private", limit: MAX_LISTED + 1 }, { folder: "private", limit: 0 }, { folder: "private", limit: 1.5 }, { path: "/etc" }]) assert.deepEqual((await s.post("sessions", data)), { status: 400, body: { error: "Recherche invalide." } }, JSON.stringify(data).slice(0, 60));
+			for (const data of [{ query: "q".repeat(MAX_QUERY + 1) }, { query: 7 }, { query: "x", limit: 3 }, { folder: 7 }, { folder: "private", limit: MAX_LISTED + 1 }, { folder: "private", limit: 0 }, { folder: "private", limit: 1.5 }, { path: "/etc" }]) assert.deepEqual((await s.post("sessions", data)), { status: 400, body: { error: "search.invalid", params: {} } }, JSON.stringify(data).slice(0, 60));
 		} finally { await s.gui.close(); }
 	});
 	it("stops a child that says it holds another session than the one opened, or says nothing of it, and refuses its thread", async () => {
@@ -681,7 +682,7 @@ describe("the threads of the GUI and their sessions", () => {
 				write(s.file("saved.jsonl"), s.project, chain(2), "saved-id");
 				const [listed] = (await s.listed()).sessions;
 				const opened = await s.post("open", { handle: listed.handle });
-				assert.deepEqual([opened.status, opened.body.error], [502, "Pi ne tient pas la session demandée : le fil est arrêté."], JSON.stringify(says));
+				assert.deepEqual([opened.status, opened.body.error], [502, "pi.sessionNotHeld"], JSON.stringify(says));
 				assert.deepEqual((await s.post("threads")).body.threads, []);
 				assert.equal((await s.listed()).sessions[0].thread, undefined);
 				// The child is no orphan: it ended with its thread.
@@ -721,7 +722,7 @@ describe("the threads of the GUI and their sessions", () => {
 			const [seen] = (await second.listed()).sessions;
 			const held = await first.post("open", { handle: listed.handle });
 			assert.equal(held.status, 201);
-			assert.deepEqual(await second.post("open", { handle: seen.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } });
+			assert.deepEqual(await second.post("open", { handle: seen.handle }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER, params: {} } });
 			// A new thread's file is held from its start, once pi has written it too.
 			const made = await first.post("new", { path: first.cwd });
 			write(first.args().at(-1)!.at(-1)!, p.project, chain(1), "new");
@@ -803,7 +804,7 @@ describe("the threads of the GUI and their sessions", () => {
 			await page.until((record) => record.type === "tool_execution_end");
 			const busy = await fork();
 			assert.equal(busy.status, 409);
-			assert.match(String(busy.body.error), /arrière-plan .*\(scout\)/);
+			assert.deepEqual([busy.body.error, busy.body.params], ["fork.withAgents", { names: ["scout"] }]);
 			await command({ type: "prompt", message: "stop" });
 			await page.until((record) => record.type === "tool_execution_end" && record.toolName === "stop_agent");
 			const from = page.records.length;
@@ -845,7 +846,7 @@ describe("the threads of the GUI and their sessions", () => {
 		try {
 			const { body: thread } = await s.post("new", { path: s.cwd });
 			write(s.args()[0].at(-1)!, s.project, chain(2), "new");
-			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 400, body: { error: "Invalid entry ID for forking" } });
+			assert.deepEqual(await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } }), { status: 400, body: { error: "pi.refused", params: { detail: "Invalid entry ID for forking" } } });
 			const page = await s.stream(String(thread.id));
 			const snapshot = await page.until((record) => record.type === "snapshot");
 			assert.deepEqual(snapshot.events, []);
@@ -870,7 +871,7 @@ describe("the threads of the GUI and their sessions", () => {
 			for (const deadline = Date.now() + 5000; !existsSync(s.file("forked.jsonl"));) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			const written = (await s.listed()).sessions.find((session) => session.title === "avant le fork")!;
 			assert.equal(written.thread, undefined);
-			assert.deepEqual(await s.post("open", { handle: written.handle }), { status: 409, body: { error: OPEN_DURING_A_FORK } });
+			assert.deepEqual(await s.post("open", { handle: written.handle }), { status: 409, body: { error: OPEN_DURING_A_FORK, params: {} } });
 			assert.equal((await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } })).status, 409);
 			assert.equal((await forking).status, 200);
 			assert.deepEqual((await s.listed()).sessions.find((session) => session.handle === written.handle)?.thread?.id, thread.id);
@@ -885,7 +886,7 @@ describe("the threads of the GUI and their sessions", () => {
 			await page.until((record) => record.type === "snapshot");
 			const from = page.records.length;
 			const forked = await s.post("command", { thread: thread.id, command: { type: "fork", entryId: "u1" } });
-			assert.deepEqual(forked, { status: 400, body: { error: "fork failed late" } });
+			assert.deepEqual(forked, { status: 400, body: { error: "pi.refused", params: { detail: "fork failed late" } } });
 			const drawn = await page.until((record) => record.type === "snapshot", from);
 			assert.deepEqual((drawn.events as Entry[]).map((record) => record.type === "extension_ui_request" ? record.message : record.type === "session_history" ? record.type : (record.message as Entry).content), ["session_history", "avant le fork", "Permissions : le contrôle des actions n’a pas pu démarrer."]);
 			assert.deepEqual((await s.listed()).sessions.find((session) => session.title === "avant le fork")?.thread?.id, thread.id);
@@ -903,15 +904,15 @@ describe("the threads of the GUI and their sessions", () => {
 			const fork = () => command({ type: "fork", entryId: "u1" });
 			await command({ type: "prompt", message: "compacting" });
 			await page.until((record) => record.type === "compaction_start");
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {} } });
 			await command({ type: "prompt", message: "compacted" });
 			await page.until((record) => record.type === "compaction_end");
 			// pi says it compacts, or streams, before the thread saw it start: a prompt's preflight compacts before its run starts.
 			await command({ type: "prompt", message: "said-compacting" });
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_COMPACTION, params: {} } });
 			await command({ type: "prompt", message: "said-done" });
 			await command({ type: "prompt", message: "streaming" });
-			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_RUN } });
+			assert.deepEqual(await fork(), { status: 409, body: { error: FORK_DURING_A_RUN, params: {} } });
 			await command({ type: "prompt", message: "still" });
 			assert.equal((await fork()).status, 200);
 			await page.close();
@@ -1155,16 +1156,16 @@ describe("the threads of the GUI across folders", () => {
 			assert.equal(measured.status, 200, JSON.stringify(measured.body));
 			assert.deepEqual(check(MEASURED, measured.body), []);
 			assert.deepEqual([measured.body.files, measured.body.bounded, measured.body.kept], [2, false, false]);
-			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: DELETE_WHILE_OPEN, params: {} } });
 			assert.equal((await s.post("end", { thread: made.body.id })).status, 200);
 			// Another server of the user's holds it.
 			const other = await holdSession(s.agent, file);
 			assert.ok(other);
-			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER } }); } finally { other.release(); }
+			try { assert.deepEqual(await s.post("sessions/delete", { handle: listed.handle, kept: false }), { status: 409, body: { error: HELD_BY_ANOTHER_SERVER, params: {} } }); } finally { other.release(); }
 			// An added folder's session is not deleted here.
 			write(s.file("added.jsonl"), s.project, chain(1));
 			const [ofA] = (await s.listed()).sessions;
-			assert.deepEqual(await s.post("sessions/delete", { handle: ofA.handle, kept: false }), { status: 400, body: { error: "Seule une session sans dossier se supprime ici." } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: ofA.handle, kept: false }), { status: 400, body: { error: "session.notPrivate", params: {} } });
 			for (const data of [{}, { handle: listed.handle }, { handle: listed.handle, kept: "no" }, { handle: listed.handle, kept: false, more: 1 }, { handle: "x", kept: false }]) assert.equal((await s.post("sessions/delete", data)).status, 400, JSON.stringify(data));
 			// A header rewritten for an added folder: nothing removed.
 			write(file, s.project, chain(2), "new");
@@ -1231,7 +1232,7 @@ describe("the threads of the GUI across folders", () => {
 			// Meanwhile, from another page, that other session is deleted.
 			assert.deepEqual(await s.post("sessions/delete", { handle: second.handle, kept: true }), { status: 200, body: { files: 0, bytes: 0, kept: true } });
 			// The confirmed deletion now would take the folder: refused, nothing removed.
-			assert.deepEqual(await s.post("sessions/delete", { handle: first.handle, kept: true }), { status: 409, body: { error: ERRORS.deletionChanged } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: first.handle, kept: true }), { status: 409, body: { error: ERRORS.deletionChanged, params: {} } });
 			assert.equal(readFileSync(path.join(own, "work.txt"), "utf8"), "le travail");
 			assert.deepEqual((await groups(s)).groups.find((group) => group.folder === "private")!.sessions.map((session) => session.title), [first.title]);
 			// Measured again, it says the folder goes, and a deletion that says so takes it.
@@ -1265,7 +1266,7 @@ describe("the threads of the GUI across folders", () => {
 			// The walk took its first folder: the deletion is under way.
 			while (readdirSync(own).length === 40) await new Promise((resolve) => setTimeout(resolve, 1));
 			const during = await Promise.all([s.post("open", { handle: listed.handle }), s.post("sessions/measure", { handle: listed.handle }), s.post("sessions/delete", { handle: listed.handle, kept: false })]);
-			assert.deepEqual(during, [0, 1, 2].map(() => ({ status: 409, body: { error: BEING_DELETED } })));
+			assert.deepEqual(during, [0, 1, 2].map(() => ({ status: 409, body: { error: BEING_DELETED, params: {} } })));
 			assert.equal((await deleting).status, 200);
 			assert.equal(existsSync(own), false);
 		} finally { await s.gui.close(); }
@@ -1282,7 +1283,7 @@ describe("the threads of the GUI across folders", () => {
 			for (const deadline = Date.now() + 5000; !existsSync(fork);) { if (Date.now() > deadline) assert.fail("no fork written"); await new Promise((resolve) => setTimeout(resolve, 20)); }
 			const written = (await groups(s)).groups.find((group) => group.folder === "private")!.sessions.find((session) => session.title === "avant le fork")!;
 			assert.equal(written.thread, undefined);
-			assert.deepEqual(await s.post("sessions/delete", { handle: written.handle, kept: true }), { status: 409, body: { error: DELETE_WHILE_OPEN } });
+			assert.deepEqual(await s.post("sessions/delete", { handle: written.handle, kept: true }), { status: 409, body: { error: DELETE_WHILE_OPEN, params: {} } });
 			assert.equal((await forking).status, 200);
 			assert.ok(existsSync(fork));
 		} finally { await s.gui.close(); }
@@ -1324,7 +1325,7 @@ describe("the threads of the GUI across folders", () => {
 			assert.equal((await s.post("folders/change", { id: s.id, folded: true })).status, 200);
 			const folded = (await groups(s)).groups.find((group) => group.folder === s.id)!;
 			assert.deepEqual([folded.sessions.map((session) => session.title), folded.more], [["session 0"], 7]);
-			assert.deepEqual(await s.post("sessions/pin", { handle: "A".repeat(43), pinned: true }), { status: 404, body: { error: "Session introuvable : elle a été déplacée ou retirée. Actualisez la liste." } });
+			assert.deepEqual(await s.post("sessions/pin", { handle: "A".repeat(43), pinned: true }), { status: 404, body: { error: NOT_FOUND, params: {} } });
 			for (const data of [{ handle: oldest.handle }, { handle: oldest.handle, pinned: "oui" }, { handle: 7, pinned: true }]) assert.equal((await s.post("sessions/pin", data)).status, 400, JSON.stringify(data));
 		} finally { await s.gui.close(); }
 	});
@@ -1339,7 +1340,7 @@ describe("the threads of the GUI across folders", () => {
 			write(path.join(sessionsDir(p, b), "kept.jsonl"), b, chain(1, () => "dans B"));
 			const [listed] = (await groups(s)).groups.find((group) => group.folder === bId)!.sessions;
 			const thread = await s.post("new", { folder: bId });
-			assert.deepEqual(await s.post("folders/forget", { id: bId }), { status: 409, body: { error: "Une session de ce dossier est ouverte : terminez-la avant de retirer le dossier." } });
+			assert.deepEqual(await s.post("folders/forget", { id: bId }), { status: 409, body: { error: ERRORS.open, params: {} } });
 			assert.equal((await s.post("end", { thread: thread.body.id })).status, 200);
 			assert.deepEqual(await s.post("folders/forget", { id: bId }), { status: 200, body: {} });
 			assert.equal((await s.post("open", { handle: listed.handle })).status, 404);
@@ -1386,7 +1387,7 @@ describe("the threads of the GUI across folders", () => {
 			for (const folder of ["f_AAAAAAAAAAAAAAAAAAAAAA", 7]) assert.equal((await post("new", { folder })).status, 404, String(folder));
 			// The home folder is asked about first.
 			const home = await post("new", { path: "~" });
-			assert.deepEqual([home.status, home.body.error], [428, `Ouvrir une session dans tout votre dossier personnel (${p.root}) ?`]);
+			assert.deepEqual([home.status, home.body], [428, { error: "folder.home", params: { home: p.root } }]);
 		} finally { await gui.close(); }
 	});
 });
@@ -1404,7 +1405,7 @@ describe("the routes of the folders", () => {
 			assert.equal((await s.post("folders", { all: true })).status, 400);
 			const checked = await s.post("folders/check", { path: b });
 			assert.deepEqual([checked.status, check(CHECKED, checked.body), checked.body.path, checked.body.known], [200, [], b, null]);
-			assert.deepEqual(await s.post("folders/check", { path: "relatif" }), { status: 400, body: { error: "Chemin invalide : donnez un chemin absolu, qui commence par / ou ~." } });
+			assert.deepEqual(await s.post("folders/check", { path: "relatif" }), { status: 400, body: { error: ERRORS.invalid, params: {} } });
 			assert.equal((await s.post("folders/check", { path: b, more: 1 })).status, 400);
 			const changed = await s.post("folders/change", { id: s.id, name: "Projet" });
 			assert.deepEqual([changed.status, check(CHANGED, changed.body), (changed.body.folder as { label: string }).label], [200, [], "Projet"]);

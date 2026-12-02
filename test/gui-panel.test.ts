@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { FRENCH, said } from "../gui/page/said.js";
 import * as contract from "./fixtures/gui-l9a-api.ts";
 import { type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
 
@@ -12,6 +13,12 @@ const within = (root: ElementDouble): ElementDouble[] => [root, ...root.children
 const classed = (root: ElementDouble, name: string) => within(root).filter((element) => element.className.split(" ").includes(name));
 const tagged = (root: ElementDouble, tag: string) => within(root).filter((element) => element.localName === tag);
 const text = (root: ElementDouble | undefined) => root?.textContent ?? "";
+/** The body of a refusal as the server sends it, for the French text the page draws of it: the code the table draws so, without parameters. */
+function refusing(text: string): { error: string; params: Record<string, never> } {
+	const code = Object.keys(FRENCH).find((each) => { try { return FRENCH[each]({}) === text; } catch { return false; } });
+	assert.ok(code !== undefined, `no code reads ${text}`);
+	return { error: code, params: {} };
+}
 type Page = Awaited<ReturnType<typeof page>>;
 type Answer = { status: number; body: unknown };
 
@@ -19,8 +26,9 @@ type Answer = { status: number; body: unknown };
 function eventsOf(id: string): string {
 	const thread = contract.threads.find((each) => each.id === id);
 	const group = [...contract.folders.folders, contract.folders.private].find((folder) => folder.id === thread?.folder);
-	const folder = group === undefined ? { id: "private", label: "Sans dossier", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true } : { id: group.id, label: group.label, path: "path" in group ? group.path : "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: group.private };
-	return `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false, folder, session: thread?.session ?? null, title: thread?.title ?? "Nouvelle session" })}\n`;
+	// « Sans dossier » comes without a label, and a thread without a title with none: the page names both.
+	const folder = group === undefined || group.private ? { id: "private", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true } : { id: group.id, label: group.label, path: group.path, private: false };
+	return `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false, folder, session: thread?.session ?? null, title: thread?.title ?? null })}\n`;
 }
 
 /**
@@ -100,6 +108,12 @@ describe("the panel of sessions across folders", () => {
 		await until(() => p.element("heading").textContent === "iterion › Migration des clés LiteLLM");
 		assert.equal(p.element("where").textContent, "Travaille dans ~/lab/ai/iterion");
 		assert.equal(classed(p.element("where"), "path")[0].className, "path literal");
+		// A thread of « Sans dossier »: the server sends its folder without a label, which the page names.
+		classed(p.element("triage"), "srow")[1].onclick!();
+		await until(() => bodies(p, "/api/events").length === 2);
+		assert.deepEqual(bodies(p, "/api/events")[1], { thread: "t2" });
+		await until(() => p.element("heading").textContent === "Sans dossier › Question rapide sur jq");
+		assert.equal(p.element("where").textContent, "Travaille dans un dossier privé");
 	});
 	it("draws the folders in their order, pinned ones first and « Sans dossier » last, « Épinglées » apart, a folded group's summary, a path where it helps, and what a group did not read", async () => {
 		const { p } = await panelPage();
@@ -147,7 +161,7 @@ describe("the panel of sessions across folders", () => {
 		let refusal: string | undefined;
 		const { p, feed } = await panelPage({ answer: (url, body) => {
 			if (url === "/api/folders/change") return { status: 200, body: { folder: { ...contract.folders.folders[1], ...body, label: typeof body.name === "string" ? body.name : contract.folders.folders[1].label } } };
-			if (url === "/api/folders/forget" && refusal) return { status: 409, body: { error: refusal } };
+			if (url === "/api/folders/forget" && refusal) return { status: 409, body: refusing(refusal) };
 			return undefined;
 		} });
 		const menuOf = async (label: string) => { buttonNamed(groupOf(p, label), `Actions du dossier ${label}`)!.onclick!(); await settled(); return classed(groupOf(p, label), "menu")[0]; };
@@ -322,7 +336,7 @@ describe("the panel of sessions across folders", () => {
 	});
 	it("chooses the draft's folder in the popover: a typed path checked by the server, its refusal said, the home folder once confirmed, « Sans dossier », and Échap closes it without interrupting", async () => {
 		const checks: Record<string, Answer> = {
-			"/nulle/part": { status: 404, body: { error: "Ce chemin n’existe pas." } },
+			"/nulle/part": { status: 404, body: { error: "folder.missing", params: {} } },
 			"~/lab/ai/docs": { status: 200, body: contract.answers.checked },
 			"~": { status: 200, body: contract.answers.checkedHome },
 		};
@@ -352,7 +366,7 @@ describe("the panel of sessions across folders", () => {
 		await type("/nulle/part");
 		assert.equal(text(classed(p.element("folder-popover"), "fp-error")[0]), "Ce chemin n’existe pas.");
 		await type("~");
-		assert.equal(text(classed(classed(p.element("folder-popover"), "fp-confirm")[0], "fp-confirm")[0].children[0]), contract.answers.checkedHome.confirm);
+		assert.equal(text(classed(classed(p.element("folder-popover"), "fp-confirm")[0], "fp-confirm")[0].children[0]), said(contract.answers.checkedHome.confirm));
 		buttonNamed(p.element("folder-popover"), "Oui, commencer ici")!.onclick!();
 		await settled();
 		assert.equal(p.element("folder-chosen").textContent, "jo");
@@ -410,7 +424,7 @@ describe("the panel of sessions across folders", () => {
 		let refusal: string | undefined;
 		const { p } = await panelPage({ answer: (url) => {
 			if (url === "/api/sessions/measure") return { status: 200, body: contract.answers.measured };
-			if (url === "/api/sessions/delete") return refusal ? { status: 409, body: { error: refusal } } : { status: 200, body: contract.answers.deleted };
+			if (url === "/api/sessions/delete") return refusal ? { status: 409, body: refusing(refusal) } : { status: 200, body: contract.answers.deleted };
 			return undefined;
 		} });
 		// An added folder's session has no « Supprimer… ».
@@ -456,7 +470,7 @@ describe("the panel of sessions across folders", () => {
 		const { p } = await panelPage({ answer: (url, body) => {
 			// The first measure says the folder stays; meanwhile the other session that named it is deleted.
 			if (url === "/api/sessions/measure") return { status: 200, body: measures++ === 0 ? contract.answers.measuredKept : contract.answers.measured };
-			if (url === "/api/sessions/delete") return (body as { kept: boolean }).kept ? { status: 409, body: { error: changed } } : { status: 200, body: contract.answers.deleted };
+			if (url === "/api/sessions/delete") return (body as { kept: boolean }).kept ? { status: 409, body: refusing(changed) } : { status: 200, body: contract.answers.deleted };
 			return undefined;
 		} });
 		const itemOf = () => classed(groupOf(p, "Sans dossier"), "srowi").find((item) => text(classed(item, "sname")[0]) === "Une question sur jq")!;
@@ -520,6 +534,8 @@ describe("the panel of sessions across folders", () => {
 		await settled();
 		assert.deepEqual([p.element("view-folders").getAttribute("aria-pressed"), p.element("view-chrono").getAttribute("aria-pressed")], ["false", "true"]);
 		assert.ok(classed(p.element("groups"), "day").length > 0);
+		// Each day's head says its words, never its id; its list is named the same.
+		for (const day of classed(p.element("groups"), "day")) assert.ok(["Aujourd’hui", "Hier", "Cette semaine", "Plus tôt"].includes(text(day)), text(day));
 		assert.ok(classed(p.element("groups"), "srow").every((row) => classed(row, "fname").length === 1));
 		assert.equal(classed(p.element("groups"), "fgroup").length, 0);
 	});
@@ -649,7 +665,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		};
 		await ask();
 		// Another page opens the session: a thread holds it, and the agent writes in its folder.
-		feed.push({ type: "thread", thread: { id: "t20", name: "Fil 20", folder: "private", session: "h4", title: "Une question sur jq", lastActivity: Date.now(), input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null } });
+		feed.push({ type: "thread", thread: { id: "t20", name: { code: "thread.name", params: { number: 20 } }, folder: "private", session: "h4", title: "Une question sur jq", lastActivity: Date.now(), input: false, working: true, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null } });
 		await settled();
 		assert.equal(classed(p.element("groups"), "confirm").length, 0);
 		feed.push({ type: "gone", id: "t20" });
@@ -711,9 +727,9 @@ describe("the panel and the composer, held to what the user did last", () => {
 		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";
 		const folders = { ...contract.folders, start: { path: "/home/jo", label: "jo" } };
 		const { p } = await panelPage({ folders, answer: (url, body) => {
-			if ((url === "/api/folders/proposal" || url === "/api/folders/migration") && body.confirmed !== true) return { status: 428, body: { error: home } };
+			if ((url === "/api/folders/proposal" || url === "/api/folders/migration") && body.confirmed !== true) return { status: 428, body: { error: "folder.home", params: { home: "/home/jo" } } };
 			if (url === "/api/folders/migration") return { status: 200, body: { ...folders, migration: null } };
-			if (url === "/api/new" && body.confirmed !== true) return { status: 428, body: { error: home } };
+			if (url === "/api/new" && body.confirmed !== true) return { status: 428, body: { error: "folder.home", params: { home: "/home/jo" } } };
 			return undefined;
 		} });
 		buttonNamed(p.element("proposals"), "Ajouter")!.onclick!();
@@ -748,7 +764,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 	});
 	it("lets the question about the home folder go with the proposal it was asked about", async () => {
 		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";
-		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/folders/proposal" ? { status: 428, body: { error: home } } : undefined) });
+		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/folders/proposal" ? { status: 428, body: { error: "folder.home", params: { home: "/home/jo" } } } : undefined) });
 		buttonNamed(p.element("proposals"), "Ajouter")!.onclick!();
 		await until(() => classed(p.element("proposals"), "confirm").length === 1);
 		// Another page answered the proposal: it goes, and its question with it, for good.

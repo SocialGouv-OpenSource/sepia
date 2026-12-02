@@ -13,6 +13,7 @@ import { DESKTOP, pickFolder } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
 import { draftOf, whereOf } from "/listing.js";
 import { draw, foldersNow } from "/panel.js";
+import { said as drawn } from "/said.js";
 import { putText } from "/text.js";
 import { draftShown } from "/threads.js";
 import { compareGroups, groupsOf } from "/triage.js";
@@ -182,7 +183,8 @@ async function check(text) {
 	try {
 		const checked = await (await api("folders/check", { path: text })).json();
 		if (mine !== asking) return;
-		if (typeof checked.confirm === "string" && checked.confirm !== "") { confirming = checked; drawList(); return; }
+		// The server's question for the home folder, drawn in the page's words.
+		if (checked.confirm !== null && typeof checked.confirm === "object") { confirming = { ...checked, confirm: drawn(checked.confirm) }; drawList(); return; }
 		choose(typedDraft(checked, false));
 	} catch (cause) {
 		if (mine !== asking) return;

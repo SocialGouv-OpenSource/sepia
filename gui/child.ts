@@ -27,15 +27,15 @@ const MAX_LOG_LINE = 4096;
  */
 export const LONGER_LIMITS: Readonly<Record<string, number>> = Object.freeze({ compact: 10 * 60_000, fork: 3 * 60_000 });
 /** Why a compaction is refused: pi interrupts a run before it compacts, and a question waits on that run. */
-export const COMPACT_DURING_A_RUN = "Compacter interromprait l’exécution en cours : attendez qu’elle s’achève, ou interrompez-la d’abord.";
-export const COMPACT_DURING_A_QUESTION = "Une question attend votre réponse : compacter interromprait ce qui l’a posée. Répondez-y d’abord.";
+export const COMPACT_DURING_A_RUN = "compact.duringRun";
+export const COMPACT_DURING_A_QUESTION = "compact.duringQuestion";
 /** Why a fork is refused: pi replaces the session, which ends its run, its question and its agents. */
-export const FORK_DURING_A_RUN = "Repartir d’un message remplace la session : attendez la fin de l’exécution en cours, ou interrompez-la d’abord.";
-export const FORK_DURING_A_QUESTION = "Une question attend votre réponse : repartir d’un message l’annulerait. Répondez-y d’abord.";
-export const FORK_DURING_A_COMPACTION = "Pi compacte la conversation : repartir d’un message interromprait le résumé. Attendez qu’il s’achève.";
-/** Why a fork is refused while agents of the thread may be at work in the background, which pi would stop. */
-export function forkWithAgents(names: readonly string[]): string {
-	return `Des agents lancés en arrière-plan par ce fil sont peut-être encore actifs (${names.map((name) => printable(name)).join(", ")}) : repartir d’un message les arrêterait. Demandez à l’agent de les arrêter (stop_agent), ou de lister les agents (list_agents) s’ils ont fini, puis recommencez.`;
+export const FORK_DURING_A_RUN = "fork.duringRun";
+export const FORK_DURING_A_QUESTION = "fork.duringQuestion";
+export const FORK_DURING_A_COMPACTION = "fork.duringCompaction";
+/** Why a fork is refused while agents of the thread may be at work in the background, which pi would stop: their names spelled out. */
+export function forkWithAgents(names: readonly string[]): GuiError {
+	return new GuiError(409, "fork.withAgents", { names: names.map((name) => printable(name)) });
 }
 
 export class ThreadChild {
@@ -84,7 +84,7 @@ export class ThreadChild {
 		this.agents = options.agents ?? (() => []);
 		this.file = options.file;
 		const invocation = options.launch([...THREAD_ARGS, ...(options.session ?? [])]);
-		if (!isAbsolute(invocation.program)) throw new GuiError(500, "Le lanceur doit être un chemin absolu.");
+		if (!isAbsolute(invocation.program)) throw new GuiError(500, "launch.notAbsolute");
 		this.child = spawn(invocation.program, invocation.args, { cwd: options.cwd, env: { ...options.env, PI_OFFLINE: "1" }, shell: false, stdio: ["pipe", "pipe", "pipe"] });
 		this.dialogs = new DialogQueue((response) => this.write(response), () => this.emit({ type: "dialogs", dialogs: this.dialogs.replay() }), (request) => {
 			const length = JSON.stringify(request).length;
@@ -136,7 +136,7 @@ export class ThreadChild {
 		this.exitSignal = signal;
 		this.exited = true;
 		this.ready = false;
-		for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "Le processus pi s’est arrêté.")); }
+		for (const waiter of this.pending.values()) { clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "pi.stopped")); }
 		this.pending.clear();
 		this.dialogs.cancelAll();
 		this.emit({ type: "child_exit", code: this.exitCode, signal: this.exitSignal });
@@ -154,7 +154,7 @@ export class ThreadChild {
 			if (!waiter) return;
 			this.pending.delete(id); clearTimeout(waiter.timer);
 			if (record.success === true) waiter.resolve(record.data);
-			else waiter.reject(new GuiError(400, typeof record.error === "string" ? record.error : "Commande refusée par pi."));
+			else waiter.reject(typeof record.error === "string" ? new GuiError(400, "pi.refused", { detail: record.error }) : new GuiError(400, "pi.refusedPlain"));
 		} else if (record.type === "extension_ui_request" && this.dialogs.add(record)) {
 			// Questions are delivered by the queue, including on reconnection.
 		} else this.emit(record);
@@ -172,15 +172,15 @@ export class ThreadChild {
 		this.log?.(`Pi a écrit un enregistrement de ${length} caractères (${printable(kind.slice(0, 80))}), plus qu’un fil n’en lit (${MAX_RECORD}) : il est ignoré${refused ? ", et sa question refusée" : ""}.`);
 		if (type === "response" && typeof id === "string") {
 			const waiter = this.pending.get(id);
-			if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "La réponse de pi dépasse ce qu’un fil lit : elle est ignorée.")); }
+			if (waiter) { this.pending.delete(id); clearTimeout(waiter.timer); waiter.reject(new GuiError(502, "pi.answerTooLarge")); }
 		} else if (refused) this.write({ type: "extension_ui_response", id, cancelled: true });
 		this.emit({ type: "record_skipped", recordType: kind, length, ...(refused ? { refused: true } : {}) });
 	}
 
 	/** A command sent to pi, answered within `limit` milliseconds of the last time it could be. */
 	private request(command: RecordData, limit = this.requestMs): Promise<unknown> {
-		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "Ce fil est terminé."));
-		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "Trop de commandes en attente."));
+		if (this.exited || this.stopping) return Promise.reject(new GuiError(410, "thread.ended"));
+		if (this.pending.size >= 32) return Promise.reject(new GuiError(429, "thread.tooManyCommands"));
 		const id = `gui-${++this.sequence}`;
 		return new Promise((resolve, reject) => {
 			const expire = () => {
@@ -192,8 +192,8 @@ export class ThreadChild {
 				// Before its proof a silent child proved nothing, and goes. After it, pi may be at
 				// work before it answers (it compacts the conversation before a prompt runs): the
 				// request fails, the thread lives, and a late answer is passed over.
-				if (this.ready) { reject(new GuiError(504, "Pi n’a pas encore répondu ; le fil continue, et ce qu’il fait s’affiche ici.")); return; }
-				reject(new GuiError(504, "Pi ne répond plus ; le fil est arrêté."));
+				if (this.ready) { reject(new GuiError(504, "pi.late")); return; }
+				reject(new GuiError(504, "pi.silent"));
 				void this.stop();
 			};
 			this.pending.set(id, { type: String(command.type), resolve, reject, timer: setTimeout(expire, limit) }); this.write({ ...command, id });
@@ -208,8 +208,7 @@ export class ThreadChild {
 	 * at its start, ends it so).
 	 */
 	private unproven(error: unknown): GuiError {
-		const why = error instanceof GuiError && error.status === 504 ? "Pi ne répond plus" : this.exited ? "Pi s’est arrêté" : "Pi n’a pas listé ses commandes";
-		return new GuiError(502, `${why} : rien ne montre qu’il a chargé les permissions de ce paquet.`);
+		return new GuiError(502, error instanceof GuiError && error.status === 504 ? "pi.unprovenSilent" : this.exited ? "pi.unprovenStopped" : "pi.unprovenNoCommands");
 	}
 
 	async trust(packageRoot: string): Promise<void> {
@@ -218,9 +217,9 @@ export class ThreadChild {
 			const commands = object(result) && Array.isArray(result.commands) ? result.commands.flatMap((command) => object(command) && typeof command.name === "string" && object(command.sourceInfo) && typeof command.sourceInfo.path === "string" ? [{ name: command.name, path: command.sourceInfo.path }] : []) : [];
 			// The same proof selects the command: pi numbers one that two extensions register.
 			const permissions = commands.find((command) => loadedPermissions([command], packageRoot));
-			if (!permissions) throw new GuiError(502, "Pi n’a pas chargé les permissions de ce paquet.");
+			if (!permissions) throw new GuiError(502, "pi.noPermissions");
 			this.permissionCommand = permissions.name;
-			if (this.exited || this.stopping) throw new GuiError(502, "Pi s’est arrêté pendant la vérification.");
+			if (this.exited || this.stopping) throw new GuiError(502, "pi.stoppedWhileChecking");
 			this.ready = true;
 		} catch (error) { await this.stop(); throw error; }
 	}
@@ -235,12 +234,12 @@ export class ThreadChild {
 	 */
 	async command(value: unknown): Promise<unknown> {
 		const command = forwardedCommand(value, this.permissionCommand);
-		if (!this.ready) throw new GuiError(409, "Les permissions de ce fil ne sont pas vérifiées.");
+		if (!this.ready) throw new GuiError(409, "thread.unchecked");
 		if (command.type === "compact" && this.running()) throw new GuiError(409, COMPACT_DURING_A_RUN);
 		if (command.type === "compact" && this.dialogs.replay().length > 0) throw new GuiError(409, COMPACT_DURING_A_QUESTION);
 		if (command.type === "fork" && this.running()) throw new GuiError(409, FORK_DURING_A_RUN);
 		if (command.type === "fork" && this.dialogs.replay().length > 0) throw new GuiError(409, FORK_DURING_A_QUESTION);
-		if (command.type === "fork" && this.agents().length > 0) throw new GuiError(409, forkWithAgents(this.agents()));
+		if (command.type === "fork" && this.agents().length > 0) throw forkWithAgents(this.agents());
 		if (command.type === "fork" && this.compacting()) throw new GuiError(409, FORK_DURING_A_COMPACTION);
 		if (command.type === "fork") {
 			const state = await this.request({ type: "get_state" });

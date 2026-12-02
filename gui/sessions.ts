@@ -26,6 +26,7 @@ import { sameSecret } from "./security.ts";
 import type { RecordData } from "./dialogs.ts";
 import { withoutImageData } from "./images.ts";
 import { GuiError, object } from "./protocol.ts";
+import { detailOf, type Said, said } from "./said.ts";
 
 /** The sessions a listing gives at most, the most recently changed first. */
 export const MAX_LISTED = 200;
@@ -74,12 +75,12 @@ export const MAX_HANDLES = 10_000;
 /** The characters of the id a session's header gives at most. */
 const MAX_ID = 256;
 /** Why a session a handle names is not opened: the server gave no such handle, or its file is gone. */
-export const NOT_FOUND = "Session introuvable : elle a été déplacée ou retirée. Actualisez la liste.";
+export const NOT_FOUND = "session.notFound";
 /** A handle as the server makes it: a sha256 in base64url. */
 const HANDLE = /^[A-Za-z0-9_-]{43}$/;
 
 /** What a listing says of a session: its handle, its title, whether that is the name it was given, when its file last changed, its group and whether it is pinned. */
-export type Listed = { handle: string; title: string; named: boolean; modified: number; created: string | null; folder: string; pinned: boolean; thread?: { id: string; name: string } };
+export type Listed = { handle: string; title: string; named: boolean; modified: number; created: string | null; folder: string; pinned: boolean; thread?: { id: string; name: Said } };
 /**
  * A listing of one group: the sessions, the files of the folder not read (older than those read,
  * or past the listing's bounds), the entries that are no session of this group, the entries of
@@ -92,7 +93,7 @@ type Candidate = { name: Buffer; file: string; modified: number; size: number };
 /** A session a thread opens: its file, the id its header gives, the folder it names, and the file as `lstat` saw it (device and inode). */
 export type Opened = { file: string; id: string; cwd: string; dev: number; ino: number };
 /** Who holds a session file: the live thread, by its id and its name. */
-export type Holder = (file: string) => { id: string; name: string } | undefined;
+export type Holder = (file: string) => { id: string; name: Said } | undefined;
 /**
  * What a listing of several folders shares: what is left of the heads it reads, of the entries it
  * looks at, of the titles it searches and of the ends of files it reads for a name, and when it began.
@@ -127,7 +128,7 @@ export class Handles {
 
 	/** What a handle of the page names: undefined for one the server did not give, or no longer keeps. 400 for one that is no handle. */
 	find(handle: unknown): { dir: string; name: Buffer; title?: string } | undefined {
-		if (typeof handle !== "string" || !HANDLE.test(handle)) throw new GuiError(400, "Session invalide.");
+		if (typeof handle !== "string" || !HANDLE.test(handle)) throw new GuiError(400, "session.invalid");
 		const found = [...this.given].find(([given]) => sameSecret(handle, given));
 		return found === undefined ? undefined : found[1];
 	}
@@ -180,8 +181,8 @@ export function makeSessionFolder(agent: string, folder: string): void {
 		at = join(at, part);
 		try { mkdirSync(at, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
 		const stats = lstatSync(at);
-		if (!stats.isDirectory()) throw new Error(`${at} n’est pas un dossier (un lien ou un fichier s’y tient) : le dossier des sessions de l’interface n’est pas pris.`);
-		if (user !== undefined && stats.uid !== user) throw new Error(`${at} appartient à un autre utilisateur : le dossier des sessions de l’interface n’est pas pris.`);
+		if (!stats.isDirectory()) throw new GuiError(500, "sessions.wayNotAFolder", { at });
+		if (user !== undefined && stats.uid !== user) throw new GuiError(500, "sessions.wayNotYours", { at });
 	}
 }
 
@@ -198,8 +199,8 @@ export const HOLDS = join("sepia", "holds");
  */
 export async function holdSession(agent: string, file: string): Promise<Hold | undefined> {
 	const under = relative(agent, file);
-	if (under === "" || under.startsWith("..") || resolve(agent, under) !== resolve(file)) throw new GuiError(500, "La session ne peut pas être réservée : son fichier n’est pas sous le dossier d’agent.");
-	return holdIn(agent, `session-${createHash("sha256").update(under).digest("hex")}`, "La session ne peut pas être réservée pour ce fil");
+	if (under === "" || under.startsWith("..") || resolve(agent, under) !== resolve(file)) throw new GuiError(500, "hold.notUnder");
+	return holdIn(agent, `session-${createHash("sha256").update(under).digest("hex")}`, said("hold.whatSession"));
 }
 
 /**
@@ -208,7 +209,7 @@ export async function holdSession(agent: string, file: string): Promise<Hold | u
  * live server of the user's holds it.
  */
 export async function holdServer(agent: string): Promise<Hold | undefined> {
-	return holdIn(agent, "server", "L’interface ne peut pas être réservée pour ce dossier d’agent");
+	return holdIn(agent, "server", said("hold.whatServer"));
 }
 
 /** How long a `name.clean` that takes no connection stands before it is taken for one a killed process left (a live one stands for one connect). */
@@ -234,14 +235,14 @@ const HOLD_MS = 10_000;
  * once it has stood STALE_CLEANING_MS unchanged; the one a live process binds takes connections,
  * and stands for one.
  */
-async function holdIn(agent: string, name: string, what: string): Promise<Hold | undefined> {
+async function holdIn(agent: string, name: string, what: Said): Promise<Hold | undefined> {
 	const folder = join(agent, HOLDS);
-	try { makeSessionFolder(agent, folder); } catch (error) { throw new GuiError(500, `${what} : ${error instanceof Error ? error.message : String(error)}`); }
+	try { makeSessionFolder(agent, folder); } catch (error) { throw new GuiError(500, "hold.made", { what, detail: detailOf(error) }); }
 	let descriptor: number;
-	try { descriptor = holdFolder(folder); } catch (error) { throw new GuiError(500, `${what} : ${folder} ne s’ouvre pas comme un dossier (${(error as NodeJS.ErrnoException).code ?? String(error)}).`); }
+	try { descriptor = holdFolder(folder); } catch (error) { throw new GuiError(500, "hold.notOpened", { what, folder, detail: (error as NodeJS.ErrnoException).code ?? String(error) }); }
 	try {
 		const stats = fstatSync(descriptor);
-		if (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0) throw new GuiError(500, `${what} : ${folder} n’est pas un dossier à vous seul (mode ${(stats.mode & 0o777).toString(8)}) ; retirez-le, l’interface le refait.`);
+		if (stats.uid !== process.getuid?.() || (stats.mode & 0o077) !== 0) throw new GuiError(500, "hold.notYours", { what, folder, mode: (stats.mode & 0o777).toString(8) });
 		const at = (entry: string) => `/proc/self/fd/${descriptor}/${entry}`;
 		const cleaning = at(`${name}.clean`);
 		const kept = (socket: Server): Hold => {
@@ -273,7 +274,7 @@ async function holdIn(agent: string, name: string, what: string): Promise<Hold |
 			if (!(replaced instanceof Promise)) return kept(replaced);
 			taken(await replaced, what);
 		}
-		throw new GuiError(500, `${what} : le nom ${name} de ${folder} change sans cesse de mains.`);
+		throw new GuiError(500, "hold.churn", { what, name, folder });
 	} finally { if (descriptor !== -1) closeSync(descriptor); }
 }
 
@@ -294,8 +295,8 @@ function bound(path: string): Server | Promise<NodeJS.ErrnoException> {
 }
 
 /** Goes on when the address was taken; any other reason a bind failed is said. */
-function taken(error: NodeJS.ErrnoException, what: string): void {
-	if (error.code !== "EADDRINUSE") throw new GuiError(500, `${what} (${error.code ?? error.message}).`);
+function taken(error: NodeJS.ErrnoException, what: Said): void {
+	if (error.code !== "EADDRINUSE") throw new GuiError(500, "hold.bind", { what, detail: error.code ?? error.message });
 }
 
 /** Removes the socket at `path`; one its holder let go meanwhile is gone already. */
@@ -307,7 +308,7 @@ function removed(path: string): void {
 function changedAt(path: string): number | undefined {
 	const stats = lstatSync(path, { throwIfNoEntry: false });
 	if (stats === undefined) return undefined;
-	if (!stats.isSocket()) throw new GuiError(500, `Une réservation de l’interface n’est pas un socket (${path}) : retirez-la.`);
+	if (!stats.isSocket()) throw new GuiError(500, "hold.notSocket", { path });
 	return stats.mtimeMs;
 }
 
@@ -322,7 +323,7 @@ function knocked(path: string): Promise<"live" | "refused" | "gone"> {
 			else if (error.code === "ENOENT") done("gone");
 			// A listener whose queue is full is a live one.
 			else if (error.code === "EAGAIN") done("live");
-			else failed(new GuiError(500, `Une réservation de l’interface ne répond pas (${error.code ?? error.message}).`));
+			else failed(new GuiError(500, "hold.noAnswer", { detail: error.code ?? error.message }));
 		});
 	});
 }
@@ -563,8 +564,8 @@ export class SessionFolder {
 	/** The folder, as a folder of the user's that is no link: what the server made of it. */
 	private folderStats(): Stats | undefined {
 		let stats: Stats | undefined;
-		try { stats = lstatSync(this.folder, { throwIfNoEntry: false }); } catch { throw new GuiError(500, "Le dossier des sessions ne peut pas être lu."); }
-		if (stats !== undefined && !stats.isDirectory()) throw new GuiError(500, "Un lien ou un fichier se tient à la place du dossier des sessions : il n’est pas lu. Redémarrez l’interface, qui le refait.");
+		try { stats = lstatSync(this.folder, { throwIfNoEntry: false }); } catch { throw new GuiError(500, "sessions.unreadable"); }
+		if (stats !== undefined && !stats.isDirectory()) throw new GuiError(500, "sessions.notAFolder");
 		return stats;
 	}
 
@@ -583,7 +584,7 @@ export class SessionFolder {
 			entries = folderEntries(this.folder);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code === "ENOENT") return { files: [], ignored: 0, unlooked: 0 };
-			throw new GuiError(500, "Le dossier des sessions ne peut pas être lu.");
+			throw new GuiError(500, "sessions.unreadable");
 		}
 		const looked = Math.min(entries.length, MAX_ENTRIES, budget === undefined ? Infinity : Math.max(0, budget.entries));
 		if (budget !== undefined) budget.entries -= looked;
@@ -719,12 +720,12 @@ export class SessionFolder {
 		try { stats = lstatSync(file, { throwIfNoEntry: false }); } catch { stats = undefined; }
 		if (stats === undefined || !stats.isFile()) throw new GuiError(404, NOT_FOUND);
 		const head = withNoLeaseWait(() => readRegularBytes(file, HEAD_BYTES, { follow: false, cut: true }));
-		if ("problem" in head && head.problem === "held") throw new GuiError(409, "Un autre programme tient ce fichier de session en ce moment : réessayez dans un instant.");
+		if ("problem" in head && head.problem === "held") throw new GuiError(409, "session.held");
 		const lines = "bytes" in head ? wholeLines(head.bytes, false, head.bytes.length >= HEAD_BYTES) : [];
 		const first = lines.map(parsed).find((entry) => entry !== undefined);
 		const header = headerOf(first);
-		if (header === undefined) throw new GuiError(422, "Ce fichier n’est pas une session lisible : il n’est pas repris.");
-		if (!this.accepts(header.cwd)) throw new GuiError(409, "Cette session a été enregistrée pour un autre dossier : elle n’est pas reprise ici.");
+		if (header === undefined) throw new GuiError(422, "session.unreadable");
+		if (!this.accepts(header.cwd)) throw new GuiError(409, "session.otherFolder");
 		return { opened: { file, id: header.id, cwd: header.cwd, dev: stats.dev, ino: stats.ino }, size: stats.size };
 	}
 
@@ -736,9 +737,9 @@ export class SessionFolder {
 	toOpen(name: Buffer, holder: Holder): Opened {
 		const file = join(this.folder, name.toString("utf8"));
 		const thread = holder(file);
-		if (thread !== undefined) throw new GuiError(409, "Cette session est déjà ouverte dans un fil de cette interface : une session ne s’ouvre que dans un fil à la fois.");
+		if (thread !== undefined) throw new GuiError(409, "session.alreadyOpen");
 		const { opened, size } = this.located(name);
-		if (size > MAX_SESSION_BYTES) throw new GuiError(413, `Cette session pèse plus de ${MAX_SESSION_BYTES / 1024 / 1024} Mio : elle n’est pas reprise ici.`);
+		if (size > MAX_SESSION_BYTES) throw new GuiError(413, "session.tooLarge", { mib: MAX_SESSION_BYTES / 1024 / 1024 });
 		return opened;
 	}
 }

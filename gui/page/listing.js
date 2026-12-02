@@ -12,10 +12,13 @@
 // comes from someone else (a folder's label or path, a session's title, a thread's name) is handed
 // on as it came, for `make()` to draw as text.
 import { grouped } from "./bounds.js";
-import { compareGroups, entriesOf, folderOf, groupsOf, stateOf, triage, UNKNOWN_FOLDER, wordsOf } from "./triage.js";
+import { said } from "./said.js";
+import { compareGroups, entriesOf, folderOf, groupsOf, nameOf, NEW_SESSION, privateLabel, stateOf, triage, UNKNOWN_FOLDER, wordsOf } from "./triage.js";
 
-/** The days the chronological view groups the sessions by, the one changed last first: today, yesterday, the six days before, then earlier. */
-export const DAYS = Object.freeze(["Aujourd’hui", "Hier", "Cette semaine", "Plus tôt"]);
+/** The days the chronological view groups the sessions by, by their ids, the one changed last first: today, yesterday, the six days before, then earlier. */
+export const DAYS = Object.freeze(["today", "yesterday", "week", "earlier"]);
+/** What the head of each day says: words alone, never a key. */
+export const DAY_LABELS = Object.freeze({ today: "Aujourd’hui", yesterday: "Hier", week: "Cette semaine", earlier: "Plus tôt" });
 const DAY = 24 * 60 * 60 * 1000;
 /** The saved sessions a group shows before « Afficher N de plus ». */
 export const PER_GROUP = 5;
@@ -41,7 +44,7 @@ const plural = (count, one, many) => `${grouped(count)} ${count === 1 ? one : ma
 /** The newest first, a row whose time is unknown after the others, then by key: one order whatever the order given. */
 const newestFirst = (a, b) => (a.when === null ? (b.when === null ? 0 : 1) : b.when === null ? -1 : b.when - a.when) || compareText(a.key, b.key);
 
-/** The group of a date: how many days before today it is, by the page's clock. */
+/** The id of the group of a date: how many days before today it is, by the page's clock. */
 export function dayOf(when, now = new Date()) {
 	if (when === undefined) return DAYS[3];
 	const today = new Date(now);
@@ -171,8 +174,9 @@ function rowsOf(entries, listing, groups, current) {
 	for (const entry of entries) {
 		const saved = (typeof entry.session === "string" ? byHandle.get(entry.session) : undefined) ?? listed.find((session) => session.thread?.id === entry.id);
 		if (saved !== undefined) joined.add(saved.handle);
-		const title = typeof entry.title === "string" && entry.title !== "" ? entry.title : typeof saved?.title === "string" && saved.title !== "" ? saved.title : "Session sans titre";
-		rows.push({ key: `t:${entry.id}`, live: true, thread: entry.id, name: String(entry.name ?? ""), session: typeof entry.session === "string" ? entry.session : (saved?.handle ?? null), title, folder: folderOf(groups, entry.folder), state: stateOf(entry), words: wordsOf(entry), exitSeen: entry.exitSeen === true, when: finite(entry.lastActivity), pinned: saved?.pinned === true, current: entry.id === current, saved: saved ?? null, listed: saved !== undefined, match: null });
+		// A thread the server says has no title yet is a new session; one whose title is empty takes its saved session's.
+		const title = entry.title === null ? NEW_SESSION : typeof entry.title === "string" && entry.title !== "" ? entry.title : typeof saved?.title === "string" && saved.title !== "" ? saved.title : "Session sans titre";
+		rows.push({ key: `t:${entry.id}`, live: true, thread: entry.id, name: nameOf(entry), session: typeof entry.session === "string" ? entry.session : (saved?.handle ?? null), title, folder: folderOf(groups, entry.folder), state: stateOf(entry), words: wordsOf(entry), exitSeen: entry.exitSeen === true, when: finite(entry.lastActivity), pinned: saved?.pinned === true, current: entry.id === current, saved: saved ?? null, listed: saved !== undefined, match: null });
 	}
 	for (const session of listed) {
 		if (joined.has(session.handle)) continue;
@@ -278,7 +282,7 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 	}
 	if (chrono) hidden = [];
 
-	const days = chrono ? DAYS.map((day) => ({ day, rows: kept.filter((row) => dayOf(row.when === null ? undefined : new Date(row.when), new Date(now)) === day).sort(newestFirst) })).filter((day) => day.rows.length > 0) : [];
+	const days = chrono ? DAYS.map((day) => ({ day, label: DAY_LABELS[day], rows: kept.filter((row) => dayOf(row.when === null ? undefined : new Date(row.when), new Date(now)) === day).sort(newestFirst) })).filter((day) => day.rows.length > 0) : [];
 
 	const counted = (kind) => all.filter((row) => filterKindOf(row) === kind).length;
 	const groupsWithHits = chrono ? new Set(kept.map((row) => row.folder.id)).size : groups.length;
@@ -307,7 +311,7 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 		draft,
 		proposals: (Array.isArray(folders?.proposals) ? folders.proposals : []).map((proposal) => ({ ...proposal, where: whereOf(proposal.path, home) })),
 		migration: folders?.migration === null || typeof folders?.migration !== "object" ? null : { ...folders.migration, folders: (folders.migration.folders ?? []).map((folder) => ({ ...folder, where: whereOf(folder.path, home) })) },
-		notice: typeof folders?.notice === "string" ? folders.notice : null,
+		notice: Array.isArray(folders?.notice) && folders.notice.length > 0 ? folders.notice.map(said).join(" ") : null,
 	};
 }
 
@@ -323,7 +327,7 @@ export const UNKNOWN_DRAFT = "Travaillera dans un dossier que la page ne connaî
 export function draftOf(folders, folder) {
 	const groups = groupsOf(folders);
 	const home = typeof folders?.home === "string" ? folders.home : null;
-	const privately = { choice: { private: true }, label: "Sans dossier", where: null, works: "Travaillera dans un dossier privé, créé à l’envoi" };
+	const privately = { choice: { private: true }, label: privateLabel(), where: null, works: "Travaillera dans un dossier privé, créé à l’envoi" };
 	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), works: `Travaillera dans ${whereOf(group.path, home)}` });
 	const chosen = groups.find((group) => group.id === folder);
 	if (chosen !== undefined) return chosen.private === true ? privately : added(chosen);

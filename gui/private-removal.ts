@@ -23,6 +23,7 @@ import { chmodSync, closeSync, type Dirent, fstatSync, lstatSync, readlinkSync, 
 import { isAbsolute } from "node:path";
 import { folderReader, holdFolder, readRegularBytes } from "../extensions/shared/regular-file.ts";
 import { GuiError } from "./protocol.ts";
+import { type Said, said } from "./said.ts";
 
 /** The name of a private folder: 16 random bytes in base64url. */
 export const PRIVATE_ID = /^[A-Za-z0-9_-]{22}$/;
@@ -42,9 +43,9 @@ const BATCH = 1024;
 const MOUNTS_BYTES = 16 << 20;
 
 /** A deletion that stopped: what is left is said, and nothing more is removed. */
-export class RemovalStopped extends GuiError {
-	constructor(reason: string, left: string) {
-		super(409, `La suppression s’est arrêtée (${reason}) : ${left}`);
+export class RemovalStopped extends GuiError<"removal.stopped"> {
+	constructor(reason: Said, left: Said) {
+		super(409, "removal.stopped", { reason, left });
 	}
 }
 
@@ -61,17 +62,17 @@ export type Walk = { between?: (name: Buffer) => void; ending?: () => boolean; m
 
 /** The folder of private folders and the private folder, held; the private folder undefined when it is not there. */
 function held(place: PrivatePlace): { parent: number; folder: number | undefined } {
-	if (!isAbsolute(place.guiPrivate) || !PRIVATE_ID.test(place.id)) throw new GuiError(400, "Ce n’est pas un dossier privé de l’interface : rien n’est supprimé.");
+	if (!isAbsolute(place.guiPrivate) || !PRIVATE_ID.test(place.id)) throw new GuiError(400, "removal.notPrivate");
 	const where = `${place.guiPrivate}/${place.id}`;
 	let parent: number;
 	try {
 		parent = holdFolder(place.guiPrivate);
 	} catch (error) {
-		throw new RemovalStopped(`le dossier des dossiers privés n’est pas un dossier, ou un lien s’y tient (${code(error) ?? "?"})`, `rien n’est supprimé, ${where} reste`);
+		throw new RemovalStopped(said("removal.whyRootNotAFolder", { detail: code(error) ?? "?" }), said("removal.leftNothing", { where }));
 	}
 	if (fstatSync(parent).uid !== process.getuid?.()) {
 		closeSync(parent);
-		throw new RemovalStopped("le dossier des dossiers privés appartient à un autre utilisateur", `rien n’est supprimé, ${where} reste`);
+		throw new RemovalStopped(said("removal.whyRootOtherUser"), said("removal.leftNothing", { where }));
 	}
 	let folder: number | undefined;
 	try {
@@ -79,7 +80,7 @@ function held(place: PrivatePlace): { parent: number; folder: number | undefined
 	} catch (error) {
 		if (code(error) !== "ENOENT") {
 			closeSync(parent);
-			throw new RemovalStopped(`un lien ou un fichier se tient à la place du dossier privé (${code(error) ?? "?"})`, `rien n’est supprimé, ${where} reste`);
+			throw new RemovalStopped(said("removal.whyPrivateNotAFolder", { detail: code(error) ?? "?" }), said("removal.leftNothing", { where }));
 		}
 	}
 	return { parent, folder };
@@ -172,18 +173,18 @@ export async function removePrivate(place: PrivatePlace, walk: Walk = {}): Promi
 		if (folder === undefined) return { files: 0, bytes: 0 };
 		const real = readlinkSync(through(folder), "latin1");
 		const mounts = mountsAt(real);
-		if (mounts === undefined) throw new RemovalStopped("la liste des points de montage ne peut pas être lue", `rien n’est supprimé, ${where} reste`);
-		if (mounts.length > 0) throw new RemovalStopped(`un point de montage se tient dans le dossier privé (${JSON.stringify(mounts[0])})`, `rien n’est supprimé, ${where} reste`);
+		if (mounts === undefined) throw new RemovalStopped(said("removal.whyMountsUnreadable"), said("removal.leftNothing", { where }));
+		if (mounts.length > 0) throw new RemovalStopped(said("removal.whyMountInside", { mount: JSON.stringify(mounts[0]) }), said("removal.leftNothing", { where }));
 		const kept = fstatSync(folder);
 		await removeBelow(folder, kept.dev, [], removed, where, walk);
 		// The folder has no other handle than its name: what stands there is removed only while it is the folder held, and rmdir removes nothing but an empty folder.
 		const there = lstatSync(`${through(parent)}/${place.id}`, { throwIfNoEntry: false });
 		if (there !== undefined) {
-			if (there.ino !== kept.ino || there.dev !== kept.dev) throw new RemovalStopped("un autre dossier a été mis à la place du dossier privé", `ce qu’il tenait est supprimé ; ${where} reste, tel qu’il est`);
+			if (there.ino !== kept.ino || there.dev !== kept.dev) throw new RemovalStopped(said("removal.whyReplaced"), said("removal.leftReplaced", { where }));
 			try {
 				rmdirSync(`${through(parent)}/${place.id}`);
 			} catch (error) {
-				if (code(error) !== "ENOENT") throw new RemovalStopped(`le dossier privé n’a pas pu être retiré (${code(error) ?? "?"})`, `${where} reste, avec ce qui y a été mis pendant la suppression`);
+				if (code(error) !== "ENOENT") throw new RemovalStopped(said("removal.whyNotRemoved", { detail: code(error) ?? "?" }), said("removal.leftWithAdded", { where }));
 			}
 		}
 		return { files: removed.files, bytes: removed.bytes };
@@ -207,15 +208,15 @@ function nextEntries(fd: number): Dirent<Buffer>[] {
 
 async function removeBelow(fd: number, device: number, names: string[], removed: { files: number; bytes: number; entries: number }, where: string, walk: Walk): Promise<void> {
 	const shown = (name?: Buffer): string => [...names, ...(name === undefined ? [] : [name.toString("utf8")])].join("/") || ".";
-	const stop = (reason: string, name?: Buffer): never => {
-		throw new RemovalStopped(reason, `« ${shown(name)} » et ce qui n’a pas encore été supprimé restent dans ${where}`);
+	const stop = (reason: Said, name?: Buffer): never => {
+		throw new RemovalStopped(reason, said("removal.leftPartial", { name: shown(name), where }));
 	};
-	if (names.length >= MAX_DEPTH) stop(`plus de ${MAX_DEPTH} niveaux de dossiers`);
+	if (names.length >= MAX_DEPTH) stop(said("removal.whyTooDeep", { most: MAX_DEPTH }));
 	try {
 		// A folder the agent closed to its owner is opened again: it is the user's, below a folder of the user's.
 		chmodSync(through(fd), 0o700);
 	} catch (error) {
-		return stop(`un dossier ne peut pas être lu (${code(error) ?? "?"})`);
+		return stop(said("removal.whyFolderUnreadable", { detail: code(error) ?? "?" }));
 	}
 	// The folder is read a batch at a time, and read again once that batch is removed, until it is empty.
 	for (;;) {
@@ -223,22 +224,22 @@ async function removeBelow(fd: number, device: number, names: string[], removed:
 		try {
 			entries = nextEntries(fd);
 		} catch (error) {
-			return stop(`un dossier ne peut pas être lu (${code(error) ?? "?"})`);
+			return stop(said("removal.whyFolderUnreadable", { detail: code(error) ?? "?" }));
 		}
 		if (entries.length === 0) return;
 		for (const entry of entries) {
 			const most = walk.most ?? MAX_REMOVED;
-			if (++removed.entries > most) stop(`plus de ${most.toLocaleString("fr-FR")} entrées`);
+			if (++removed.entries > most) stop(said("removal.whyTooMany", { most }));
 			if (removed.entries % ENTRIES_PER_YIELD === 0) {
 				await yielded();
-				if (walk.ending?.()) stop("l’interface s’arrête");
+				if (walk.ending?.()) stop(said("removal.whyEnding"));
 			}
 			await removeEntry(fd, device, names, entry.name, removed, where, walk, stop);
 		}
 	}
 }
 
-async function removeEntry(fd: number, device: number, names: string[], name: Buffer, removed: { files: number; bytes: number; entries: number }, where: string, walk: Walk, stop: (reason: string, name?: Buffer) => never): Promise<void> {
+async function removeEntry(fd: number, device: number, names: string[], name: Buffer, removed: { files: number; bytes: number; entries: number }, where: string, walk: Walk, stop: (reason: Said, name?: Buffer) => never): Promise<void> {
 	walk.between?.(name);
 	const at = inside(fd, name);
 	let child: number | undefined;
@@ -247,7 +248,7 @@ async function removeEntry(fd: number, device: number, names: string[], name: Bu
 	} catch (error) {
 		const why = code(error);
 		if (why === "ENOENT") return;
-		if (why !== "ENOTDIR") stop(`une entrée ne peut pas être ouverte (${why ?? "?"})`, name);
+		if (why !== "ENOTDIR") stop(said("removal.whyEntryNotOpened", { detail: why ?? "?" }), name);
 	}
 	if (child === undefined) {
 		// No folder there: a file, or a link (one put in the place of a folder too, which is held as no folder), is removed as the entry it is.
@@ -258,14 +259,14 @@ async function removeEntry(fd: number, device: number, names: string[], name: Bu
 			unlinkSync(at);
 		} catch (error) {
 			if (code(error) === "ENOENT") return;
-			stop(`une entrée n’a pas pu être retirée (${code(error) ?? "?"})`, name);
+			stop(said("removal.whyEntryNotRemoved", { detail: code(error) ?? "?" }), name);
 		}
 		removed.files++;
 		if (stats!.isFile()) removed.bytes += stats!.size;
 		return;
 	}
 	try {
-		if (fstatSync(child).dev !== device) stop("un point de montage", name);
+		if (fstatSync(child).dev !== device) stop(said("removal.whyMount"), name);
 		await removeBelow(child, device, [...names, name.toString("utf8")], removed, where, walk);
 	} finally {
 		closeSync(child);
@@ -274,29 +275,29 @@ async function removeEntry(fd: number, device: number, names: string[], name: Bu
 		// Empty by now: rmdir removes nothing but an empty folder, whatever stands under the name, and no link.
 		rmdirSync(at);
 	} catch (error) {
-		if (code(error) !== "ENOENT") stop(`un dossier n’a pas pu être retiré (${code(error) ?? "?"})`, name);
+		if (code(error) !== "ENOENT") stop(said("removal.whyFolderNotRemoved", { detail: code(error) ?? "?" }), name);
 	}
 }
 
 /** Unlinks a session file of « Sans dossier » from the descriptor of its folder: a regular file only; one not there is gone already. */
 export function removeSessionFile(sessions: string, name: string): void {
-	if (!isAbsolute(sessions) || !SESSION_NAME.test(name)) throw new GuiError(400, "Session invalide.");
+	if (!isAbsolute(sessions) || !SESSION_NAME.test(name)) throw new GuiError(400, "session.invalid");
 	let fd: number;
 	try {
 		fd = holdFolder(sessions);
 	} catch (error) {
-		throw new RemovalStopped(`le dossier des sessions sans dossier n’est pas un dossier, ou un lien s’y tient (${code(error) ?? "?"})`, `la session ${name} reste`);
+		throw new RemovalStopped(said("removal.whySessionsNotAFolder", { detail: code(error) ?? "?" }), said("removal.leftSession", { name }));
 	}
 	try {
-		if (fstatSync(fd).uid !== process.getuid?.()) throw new RemovalStopped("le dossier des sessions appartient à un autre utilisateur", `la session ${name} reste`);
+		if (fstatSync(fd).uid !== process.getuid?.()) throw new RemovalStopped(said("removal.whySessionsOtherUser"), said("removal.leftSession", { name }));
 		const at = `${through(fd)}/${name}`;
 		const stats = lstatSync(at, { throwIfNoEntry: false });
 		if (stats === undefined) return;
-		if (!stats.isFile()) throw new RemovalStopped("la session n’est pas un fichier ordinaire", `${name} reste`);
+		if (!stats.isFile()) throw new RemovalStopped(said("removal.whySessionNotRegular"), said("removal.leftFile", { name }));
 		try {
 			unlinkSync(at);
 		} catch (error) {
-			if (code(error) !== "ENOENT") throw new RemovalStopped(`la session n’a pas pu être retirée (${code(error) ?? "?"})`, `${name} reste`);
+			if (code(error) !== "ENOENT") throw new RemovalStopped(said("removal.whySessionNotRemoved", { detail: code(error) ?? "?" }), said("removal.leftFile", { name }));
 		}
 	} finally {
 		closeSync(fd);
@@ -308,7 +309,7 @@ export function removeSessionFile(sessions: string, name: string): void {
  * stops in the folder leaves the session, which lists it and can be asked to go again.
  */
 export async function deletePrivateSession(place: PrivatePlace, sessions: string, name: string, walk: Walk = {}): Promise<{ files: number; bytes: number }> {
-	if (!isAbsolute(sessions) || !SESSION_NAME.test(name)) throw new GuiError(400, "Session invalide.");
+	if (!isAbsolute(sessions) || !SESSION_NAME.test(name)) throw new GuiError(400, "session.invalid");
 	const removed = await removePrivate(place, walk);
 	removeSessionFile(sessions, name);
 	return removed;

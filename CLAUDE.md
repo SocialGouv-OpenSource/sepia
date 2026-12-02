@@ -3387,6 +3387,10 @@ Known and still open:
 - Wails' start URL is its own: `options.App` has no field for a query or a fragment.
 - dpkg-deb under `SOURCE_DATE_EPOCH` brings back an entry dated after it and leaves one dated before:
   a tree whose root keeps the time of the build is reproducible only while the changelog is older.
+- devbox's launcher (`/usr/local/bin/devbox`) looks for a newer devbox over the network about once a day:
+  run where that look is due and the network is not there (`unshare -rn`), it falls back to the
+  version written in its script (0.8.3) and fails trying to download it. Running `devbox version` once
+  outside the namespace makes the look, and the confined runs find 0.23.0 again.
 - Ubuntu's and Debian's archives hold a package named `sepia` (an Emacs mode for Perl, 0.992-8 on noble):
   a local package of that name with a lower version is replaced by `apt upgrade`. `apt-cache policy
   <name>` says whether the archive gives a name before a package takes it.
@@ -3510,6 +3514,10 @@ Known and still open:
 - Every `startGui(` of the tests names an `env` of the test's own, whose home and agent directory are throwaway: `test/gui-server.test.ts` reads the tests and fails for one that does not.
 - A route of the GUI joins the closed census of `test/gui-server.test.ts`, which reads `gui/server.ts`: an exact path, no prefix of an address read, no directory listed.
 - A field of the GUI's API across folders joins `test/fixtures/gui-l9a-api.ts` first: the server's answers are checked against it, and the page's tests are fed its examples.
+- A text the GUI server or the desktop proxy makes for the page is a code: its name and parameter names
+  in `CODES` of `gui/said.ts`, how the page draws it in `gui/page/said.js`, the one place that does;
+  `test/gui-said.test.ts` holds both lists equal and every code the proxy refuses with. Text someone
+  else wrote (a path, a name the user gave, what a model wrote) is a parameter, drawn as written.
 - A cost bound or ratio of a test's own thread is measured with `test/fixtures/thread-time.ts`
   (`threadTimeOf`, `leastThreadTimeOf`), never the wall clock; the wall clock stays for waits and for
   work another process or thread does, each said where it is used.

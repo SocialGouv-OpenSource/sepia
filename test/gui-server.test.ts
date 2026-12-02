@@ -270,7 +270,7 @@ describe("the routes of the GUI server", () => {
 		try {
 			for (const route of ["/api/folders/complete", "/api/folders/", "/api/sessions/pin/x", "/api/folders?x=1"]) {
 				const answer = await fetch(`${gui.origin}${route}`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "text/plain" }, body: "not json" });
-				assert.deepEqual([answer.status, await answer.json()], [404, { error: "Adresse introuvable." }], route);
+				assert.deepEqual([answer.status, await answer.json()], [404, { error: "address.notFound", params: {} }], route);
 			}
 		} finally { await gui.close(); }
 	});

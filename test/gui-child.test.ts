@@ -47,11 +47,11 @@ describe("GUI child lifecycle", () => {
 		} finally { await run.child.stop(); }
 	});
 	it("reports a child that ends or refuses before its proof as one without this package", async () => {
-		for (const [code, why] of [["process.exit(1);", /^Pi s’est arrêté : /], ["send({type:'response',id:request.id,success:false,error:'<b>refused</b>'});", /^Pi n’a pas listé ses commandes : /]] as const) {
+		for (const [code, why] of [["process.exit(1);", "pi.unprovenStopped"], ["send({type:'response',id:request.id,success:false,error:'<b>refused</b>'});", "pi.unprovenNoCommands"]] as const) {
 			const run = child(code);
 			try {
-				await assert.rejects(run.child.trust(REPO_ROOT), (error: Error & { status?: number }) => {
-					assert.match(error.message, why); assert.match(error.message, /rien ne montre qu’il a chargé les permissions de ce paquet\.$/); assert.equal(error.status, 502);
+				await assert.rejects(run.child.trust(REPO_ROOT), (error: Error & { status?: number; said?: unknown }) => {
+					assert.deepEqual(error.said, { code: why, params: {} }); assert.equal(error.status, 502);
 					return true;
 				});
 				await assert.rejects(run.child.command({ type: "prompt", message: "forbidden" }));
@@ -90,8 +90,8 @@ describe("GUI child lifecycle", () => {
 		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='prompt') { ${big} } else if(request.type==='get_messages') { send({type:'response',id:request.id,success:true,data:{messages:[]}}); }`);
 		try {
 			await run.child.trust(REPO_ROOT);
-			await assert.rejects(run.child.command({ type: "prompt", message: "go" }), (error: Error & { status?: number }) => {
-				assert.equal(error.status, 502); assert.match(error.message, /^La réponse de pi dépasse ce qu’un fil lit/);
+			await assert.rejects(run.child.command({ type: "prompt", message: "go" }), (error: Error & { status?: number; said?: unknown }) => {
+				assert.equal(error.status, 502); assert.deepEqual(error.said, { code: "pi.answerTooLarge", params: {} });
 				return true;
 			});
 			const deadline = Date.now() + 10_000;
@@ -119,8 +119,8 @@ describe("GUI child lifecycle", () => {
 		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='prompt') { setTimeout(() => send({type:'response',id:request.id,success:true}), 900); } else { send({type:'response',id:request.id,success:true,data:{messages:[]}}); }`, 300);
 		try {
 			await run.child.trust(REPO_ROOT);
-			await assert.rejects(run.child.command({ type: "prompt", message: "go" }), (error: Error & { status?: number }) => {
-				assert.equal(error.status, 504); assert.equal(error.message, "Pi n’a pas encore répondu ; le fil continue, et ce qu’il fait s’affiche ici.");
+			await assert.rejects(run.child.command({ type: "prompt", message: "go" }), (error: Error & { status?: number; said?: unknown }) => {
+				assert.equal(error.status, 504); assert.deepEqual(error.said, { code: "pi.late", params: {} });
 				return true;
 			});
 			await new Promise((resolve) => setTimeout(resolve, 900));
@@ -154,7 +154,7 @@ describe("GUI child lifecycle", () => {
 		let running = false;
 		// pi asks a question at a prompt, and answers a compaction and a reading of the conversation 900 ms after it is asked.
 		const run = child(`if(request.type==='get_commands') { ${commands} } else if(request.type==='prompt') { send({type:'extension_ui_request',id:'q',method:'confirm',title:'Continuer ?',message:'?'}); send({type:'response',id:request.id,success:true}); } else if(request.type==='compact'||request.type==='get_messages') { setTimeout(() => send({type:'response',id:request.id,success:true,data:{summary:'résumé',firstKeptEntryId:'e',tokensBefore:5000,estimatedTokensAfter:300,messages:[]}}), 900); }`, 300, "", () => running);
-		const refused = (why: string) => (error: Error & { status?: number }) => { assert.equal(error.status, 409); assert.equal(error.message, why); return true; };
+		const refused = (why: string) => (error: Error & { status?: number; said?: { code: string } }) => { assert.equal(error.status, 409); assert.equal(error.said?.code, why); return true; };
 		try {
 			await run.child.trust(REPO_ROOT);
 			running = true;

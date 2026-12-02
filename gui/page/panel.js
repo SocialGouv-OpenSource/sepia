@@ -18,6 +18,7 @@ import { $, icon, make, set } from "/dom.js";
 import { draftChoice } from "/folders.js";
 import { draftOf, follow, panel, whereOf, whenText } from "/listing.js";
 import { putText } from "/text.js";
+import { privateLabel } from "/triage.js";
 import { markOf } from "/attention.js";
 import { closeSheet, toggleSheet } from "/atelier.js";
 import { openSession, renameSession } from "/sessions.js";
@@ -111,7 +112,7 @@ export function rowOfThread(id) { return [...items.values()].find((each) => each
 /** The label of a folder by its id, as the panel names it. */
 export function labelOf(id) {
 	const folders = followed.folders;
-	if (folders?.private?.id === id) return folders.private.label;
+	if (folders?.private?.id === id) return privateLabel();
 	return (folders?.folders ?? []).find((folder) => folder.id === id)?.label;
 }
 
@@ -771,8 +772,8 @@ export function draw() {
 	if (model.view === "chrono") {
 		const head = make("h2", {}, "Toutes les sessions");
 		for (const day of model.days) {
-			body.append(make("p", { class: "day" }, day.day));
-			const list = make("ul", { class: "rows", role: "group", "aria-label": day.day });
+			body.append(make("p", { class: "day" }, day.label));
+			const list = make("ul", { class: "rows", role: "group", "aria-label": day.label });
 			for (const row of day.rows) { const { item, node } = rowItem(row, true, "tree"); list.append(item); tree.push({ key: row.key, element: node, kind: "row", row }); }
 			body.append(list);
 		}

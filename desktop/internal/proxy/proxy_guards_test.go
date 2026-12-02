@@ -40,10 +40,22 @@ func hasOwnHeaders(t *testing.T, what string, answer *httptest.ResponseRecorder,
 }
 
 // refusal is the `{error}` of a refusal of the proxy's own.
-func refusal(answer *httptest.ResponseRecorder) string {
-	var got struct{ Error string }
+// refusedStatus is the status a refusal of the server's answer names, as its parameter says it.
+func refusedStatus(answer *httptest.ResponseRecorder) string {
+	var got struct{ Params struct{ Status json.Number } }
 	json.Unmarshal(answer.Body.Bytes(), &got)
-	return got.Error
+	return got.Params.Status.String()
+}
+
+// refusal is the code of what a refusal says; its body holds the code and the code's parameters, nothing else.
+func refusal(answer *httptest.ResponseRecorder) string {
+	var got map[string]json.RawMessage
+	json.Unmarshal(answer.Body.Bytes(), &got)
+	var code string
+	if json.Unmarshal(got["error"], &code) != nil || got["params"] == nil || len(got) != 2 {
+		return ""
+	}
+	return code
 }
 
 func TestEveryAnswerOfTheProxysOwnCarriesTheServersSixHeaders(t *testing.T) {
@@ -106,19 +118,19 @@ func TestATradeIsOnePostOfJSONHoldingTheCodeAlone(t *testing.T) {
 	}{
 		{"by GET", func(code string) *httptest.ResponseRecorder {
 			return ask(p, "GET", KeyRoute, fmt.Sprintf(`{"code":%q}`, code), json)
-		}, 405, "Utilisez POST."},
+		}, 405, "request.post"},
 		{"as text", func(code string) *httptest.ResponseRecorder {
 			return ask(p, "POST", KeyRoute, fmt.Sprintf(`{"code":%q}`, code), map[string]string{"Content-Type": "text/plain"})
-		}, 415, "JSON requis."},
+		}, 415, "request.jsonRequired"},
 		{"with another key", func(code string) *httptest.ResponseRecorder {
 			return ask(p, "POST", KeyRoute, fmt.Sprintf(`{"code":%q,"other":1}`, code), json)
-		}, 400, "Code requis."},
+		}, 400, "key.codeRequired"},
 		{"with a code that is no text", func(string) *httptest.ResponseRecorder {
 			return ask(p, "POST", KeyRoute, `{"code":1}`, json)
-		}, 400, "Code requis."},
+		}, 400, "key.codeRequired"},
 		{"past its bound", func(code string) *httptest.ResponseRecorder {
 			return ask(p, "POST", KeyRoute, padded(code, keyBody+1), json)
-		}, 413, "Requête trop volumineuse."},
+		}, 413, "request.tooLarge"},
 		{"whose read fails", func(code string) *httptest.ResponseRecorder {
 			request := httptest.NewRequest("POST", "http://wails"+KeyRoute, &failingBody{data: fmt.Sprintf(`{"code":%q}`, code)})
 			request.Host = Host
@@ -126,7 +138,7 @@ func TestATradeIsOnePostOfJSONHoldingTheCodeAlone(t *testing.T) {
 			recorder := httptest.NewRecorder()
 			p.ServeHTTP(recorder, request)
 			return recorder
-		}, 400, "Requête illisible."},
+		}, 400, "request.unreadable"},
 	} {
 		code := p.Code()
 		answer := variant.send(code)
@@ -276,7 +288,7 @@ func TestCodesAndTokensAre32RandomBytes(t *testing.T) {
 
 func TestTheStyleIsGivenByGetAlone(t *testing.T) {
 	p, _ := readyProxy(t)
-	if answer := ask(p, "POST", StyleRoute, "{}", map[string]string{"Content-Type": "application/json"}); answer.Code != 405 || refusal(answer) != "Utilisez GET." {
+	if answer := ask(p, "POST", StyleRoute, "{}", map[string]string{"Content-Type": "application/json"}); answer.Code != 405 || refusal(answer) != "request.get" {
 		t.Errorf("a POST of the style answers %d %s", answer.Code, answer.Body)
 	}
 }
@@ -323,7 +335,7 @@ func TestAServerThatIsGoneIsSaid(t *testing.T) {
 	if document := ask(p, "GET", "/", "", nil); document.Code != 502 || !strings.Contains(document.Body.String(), "forme attendue") {
 		t.Errorf("the document of a server that is gone is %d %s", document.Code, document.Body)
 	}
-	if call := ask(p, "POST", "/api/answer", "{}", api(token)); call.Code != 502 || refusal(call) != "Le serveur de l'interface ne répond pas." {
+	if call := ask(p, "POST", "/api/answer", "{}", api(token)); call.Code != 502 || refusal(call) != "proxy.silent" {
 		t.Errorf("a call to a server that is gone is %d %s", call.Code, call.Body)
 	}
 }
@@ -358,7 +370,7 @@ func TestARedirectOfTheServerIsNeitherFollowedNorHandedToThePage(t *testing.T) {
 		}
 		token := traded(t, p)
 		for _, call := range []*httptest.ResponseRecorder{ask(p, "POST", "/api/answer", "{}", api(token)), ask(p, "GET", "/app.js", "", nil)} {
-			if call.Code != 502 || call.Header().Get("Location") != "" || refusal(call) != "Le serveur de l'interface a répondu par une redirection." {
+			if call.Code != 502 || call.Header().Get("Location") != "" || refusal(call) != "proxy.redirect" {
 				t.Errorf("a redirect %d answers the page %d, Location %q: %s", status, call.Code, call.Header().Get("Location"), call.Body)
 			}
 		}
@@ -419,7 +431,7 @@ func TestAnAnswerNoHandlerOfTheServerMadeIsTheProxysOwn(t *testing.T) {
 		}
 		token := traded(t, p)
 		for what, call := range map[string]*httptest.ResponseRecorder{"a call": ask(p, "POST", "/api/answer", "{}", api(token)), "a file": ask(p, "GET", "/app.js", "", nil)} {
-			if call.Code != answer.status || !strings.HasPrefix(refusal(call), "Le serveur de l'interface a refusé la requête") {
+			if call.Code != answer.status || refusal(call) != "proxy.refused" || refusedStatus(call) != strings.Fields(answer.raw)[1] {
 				t.Errorf("%s: %s answers %d %s", name, what, call.Code, call.Body)
 			}
 			hasOwnHeaders(t, name+": "+what, call, "default-src 'none'; frame-ancestors 'none'")
