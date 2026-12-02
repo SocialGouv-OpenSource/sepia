@@ -399,7 +399,8 @@ keep it is said, in the language chosen; a part of the page that fails to draw i
 neither the choice from being kept nor the rest from being drawn, and is said once the choice is
 kept. The window is handed a theme or a language once the one chosen before was handed, failed or
 not (`inTurn()` of `desktop.js`): the application may run two calls in either order, and the last
-chosen is the one it keeps. `test/gui-live.test.ts` reads every text the page shows
+chosen is the one it keeps; a call the application never ends (its state file on a disk that stalls)
+holds the ones after it. `test/gui-live.test.ts` reads every text the page shows
 after a switch, both ways, and finds no word of the language left (`test/e2e/gui-browser.e2e.ts`
 does the same in Chromium). A search across folders
 sends the page's word for « Sans dossier » (`privateLabel`), which the server matches the query
