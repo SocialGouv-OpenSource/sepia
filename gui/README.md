@@ -46,7 +46,9 @@ the sending), `mentions.js` the paths the composer offers after an `@`, `images.
 image made from the user's file on a canvas,
 `sessions.js` the opening of a saved session, its renaming and the fork of one, `triage.js` and
 `listing.js` the panel's model (pure: no markup, no request), `panel.js` the panel drawn from it,
-`folders.js` the folder control of a draft and its popover, `keys.js` the keys of the panel,
+`folders.js` the folder control of a draft and its popover, `keys.js` the table of the page's keys
+(`SHORTCUTS`) and the keys the window hears first, `settings-modal.js` the settings (below, « The
+settings, the page's keys and the opening »),
 `transcript.js` the messages, the preview, the statuses, the turns and their digest, the groups of
 ended reads, pi's queue and the way back to the end, `cards.js` a ledger line per tool call (its
 state, its peek while it runs, the calls of a script nested under it, a row per agent of an `agent`
@@ -274,7 +276,8 @@ at most (`NOTIFIED_LABEL`), « un dossier » otherwise; its text one of three fi
 the thread's id (a later notification of the thread takes the place of the one before, whichever page
 made it); a thread the page is told of for the first time, by a snapshot or a change, notifies
 nothing. The page asks the browser for the permission on a click of « Activer les notifications »
-alone, never as it opens, and says on that button what the browser answered. The title of the tab
+alone, never as it opens, and says on that button what the browser answered; the button stands in
+the Notifications tab of the settings, which the desktop application's window does not have. The title of the tab
 says nothing new. `/api/threads` stays, for other clients.
 
 Reviewing changes (`review.js`). The GUI's server marks the pi of each thread (`SEPIA_GUI_HOST=1`,
@@ -374,8 +377,8 @@ of `index.html` from its table `OF_THE_HTML` (an element's text or one of its at
 a text imports its words from `i18n.js`, so that the language is set before any of them asks; a
 module the server's node loads too (`said.js`, `bounds.js`, `text.js`, `listing.js`, `triage.js`)
 imports `words.js` by a relative specifier, and a test that imports one in node first imports
-`test/fixtures/in-french.ts`. The selector « Système », « English », « Français » stands beside the
-theme in the panel's foot. A choice is live: `speak()` of `i18n.js` says the new language on the
+`test/fixtures/in-french.ts`. The selector « Système », « English », « Français » stands in the
+Language tab of the settings. A choice is live: `speak()` of `i18n.js` says the new language on the
 root and hands it to `useLanguage()` of `words.js`, which computes again every text a module keeps
 (each one registered with `onLanguage()`: a module's texts are `let` bindings its importers read
 live), then has each module draw anew what it shows (`onLanguageChange()`, every part drawn even
@@ -419,8 +422,8 @@ The theme (`theme.js`). The page's colours are the tokens of `style.css`, each w
 `light-dark(<light>, <dark>)`: ivory paper and a soft golden accent, warm charcoal and a soft amber
 accent; no rule writes a colour of its own. Which of the two is drawn is the page's
 `color-scheme`: the system's by default (`light dark` on `:root`), `light` or `dark` when the page's
-root holds `data-theme="light"` or `"dark"`. Three buttons of the side bar, « Système », « Clair »
-and « Sombre », set it through `applyTheme()` of `dom.js` (the root takes that attribute alone,
+root holds `data-theme="light"` or `"dark"`. Three buttons of the settings' Appearance tab,
+« Système », « Clair » and « Sombre », set it through `applyTheme()` of `dom.js` (the root takes that attribute alone,
 one of `THEMES`, and `make()` builds no root), press the one chosen (`aria-pressed`), and keep it
 through `keepTheme()`: one cookie, `sepia-theme=<system|light|dark>; Path=/; Max-Age=31536000;
 SameSite=Strict`. A cookie of 127.0.0.1 is the same for every port, so that the choice outlives
@@ -762,6 +765,64 @@ mandatory in the standalone gate. Its disposable stores cover GC, tampering and 
 replacement. Its reload test explicitly controls a real GUI child from the host through a
 test-owned command; production HTTP still refuses reload. The older `gui.e2e.ts` sessions
 import the checkout server even when their children use the binary.
+
+## The settings, the page's keys and the opening (chantier UX, lot U2A)
+
+The settings (`settings-modal.js`, in `index.html` as `#settings-modal`, its texts drawn by
+`OF_THE_HTML`). A gear stands in the panel's foot in place of the theme's buttons and the
+notifications' bell, and at the bottom of the rail of a middle-sized window; it, and Ctrl+, from
+anywhere on the page (the composer included), opens a modal dialog (`role=dialog`, `aria-modal`,
+titled by its heading) over the page. Its tabs are a vertical list (`role=tablist`,
+`aria-orientation=vertical`, each a `role=tab` with its `role=tabpanel`, the tab shown alone
+`aria-selected="true"` and in the tab order): Appearance (the theme's three buttons), Language (the
+selector), Notifications (the button that asks the browser and says its answer; absent from the
+desktop application's window, whose notifications are the application's), Keyboard shortcuts and
+About. Providers & models comes with lot U3. ↑ ↓ Début Fin on a tab move between the tabs (round the
+list, the window's absent tab passed over), a click shows one; the settings open again on the tab
+shown last. As they open the focus goes to the tab shown; Tab and Maj+Tab go round the close button,
+the tab shown and its panel's controls that take the focus (a panel with none, or whose button is
+disabled, is a stop of its own), from wherever the focus is; Échap, the close button and a click on
+the backdrop itself close them, and the focus goes back to the element that held it. While they are
+open the three columns of the page are `inert` (`set(…, "inert")`: `aside` and `main` take it in
+`dom.js`'s table), so that no click, focus or reader reaches the page behind, whatever the page draws
+there meanwhile (a thread opened, a question asked, a draft whose field would take the focus). A
+change of language draws them anew where they stand: open, on their tab, the focus where it was.
+
+The Keyboard shortcuts tab draws `SHORTCUTS` of `keys.js`, the one table the page's keys are read
+from: each shortcut has the keys it says and what it does (two keys of the catalogs), a `matches`
+of a key event, and is heard by the window first (keys.js) or by the composer's field
+(`heard: "composer"`, which `composer.js` asks through `isShortcut()`); the window's own (`where:
+"desktop"`, Ctrl+N and Ctrl+Q) are said in the window alone. While the settings are open, the window
+hears every key first: Ctrl+Q of the window still quits (asking first when a session works), Échap
+closes them and does nothing else (no run is interrupted), Tab and the arrows are theirs, and any
+other shortcut of the page — Ctrl+N, Ctrl+K, Ctrl+O, Alt+N, Alt+O, Alt+Maj+↓ ↑, F2, Maj+F10, Ctrl+,
+— is taken and acts on nothing; a key pressed on an element behind them (the composer's ↑ or Entrée)
+is taken too. A key of their own controls (Espace on a theme) goes on to it.
+
+About asks `/api/about` once, when its tab is first shown with the page's key: the version and the
+licence of this package's `package.json` and the version of pi's own manifest
+(`node_modules/@earendil-works/pi-coding-agent/package.json` under the package root), each `null`
+where it cannot be read, said « inconnue » / « unknown ». A route of its own rather than a field of
+another answer: the versions belong to no folder nor key, are read only when asked, and the key's
+trade is the desktop proxy's own in the window. It joins `ROUTES`, the contract
+(`ABOUT` of `test/fixtures/gui-l9a-api.ts`) and the proxy's `routes.json`. The tab also says where the
+notices of the works sepia carries are (`/usr/share/doc/sepia-code/copyright`, `debian/copyright`).
+
+The opening (`openAtStart` of `threads.js`). At its first load only — not at a reconnection of the
+attention stream, nor when a page that already has its key is given another address — once the page
+knows the folders and has had its first look at the threads (the attention stream's first snapshot),
+and only when nothing is shown yet, the page opens: a session the user opened meanwhile (a row of the
+panel, a result of the search) stays on screen, and so does a notification's thread the user clicked
+in the window (one clicked before the stream listed its thread is kept until it does); else the first
+session of « À traiter » whose question waits is opened, so that its question is seen (the bar's pill
+says it) rather than hidden behind a draft; else a new session's draft (`openingDraft` of `panel.js`)
+in the folder the rule gives (`draftOf`: the folder the interface was started for, else the one used
+last, else « Sans dossier »), changeable in the draft (Ctrl+O). On a first run the panel keeps saying
+what a session's folder is beside that draft, until the user opens another. The draft takes the focus
+only where no element holds it: a search typed during the start keeps it, and the settings, open
+during it, keep theirs and their tab. The page keeps no selection across a reload (a browser's reload
+loses the key; the window's asks the application for a code again and opens anew). The quick
+switcher's Entrée opens the first session found, never the draft's own row.
 
 ## Across folders (wave L9-A)
 
@@ -1134,7 +1195,9 @@ error line.
   every shortcut at its place (smoke (21)). A Greek or Hebrew layout gives a sign of ASCII at the place
   of Q (« ; », « / ») and no key gives q: Ctrl+Q quits nothing there, and the window closes by its
   button; a rule that took the place for a sign would have Ctrl with Dvorak's « ' » quit. Alt with a letter takes the place only where the key
-  names no character (`altLetter`), since what Alt writes may be the user's text.
+  names no character (`altLetter`), since what Alt writes may be the user's text. Ctrl+, opens the
+  settings in the window as in a browser (its place, `Comma`, as Ctrl's letters); while they are open
+  Ctrl+N, Ctrl+K and Ctrl+O act on nothing and Ctrl+Q still quits (smoke (25)).
 - A drop (`app.js`, `composer.js`): the window's navigation policy refuses whatever the page did not
   (desktop/navigation.go); the page still refuses a drop outside its composer itself, so that none
   reaches it (smoke (14), (20)).

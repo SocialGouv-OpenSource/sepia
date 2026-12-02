@@ -11,9 +11,9 @@ import { ended, fromState, interrupted, started, tick, updated } from "/cards.js
 import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
 import { changeCame, dialogs, drawQuestionAnew, forgetQuestion } from "/dialogs.js";
 import { onNotificationClicked, onScreen } from "/desktop.js";
-import { $, make, set } from "/dom.js";
+import { $, focusedNowhere, make, set } from "/dom.js";
 import { draftChoice, draftIs } from "/folders.js";
-import { attentionIs, currentIs, labelOf, whereIs } from "/panel.js";
+import { attentionIs, currentIs, labelOf, triageRows, whereIs } from "/panel.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { changeIs, changesFromRecent, isChange } from "/review.js";
 import { closePicker, compactingIs, sessionIs, settingsFor } from "/settings.js";
@@ -67,6 +67,7 @@ function attended(record) {
 		const before = threads;
 		threads = new Map(record.threads.map((thread) => [thread.id, thread]));
 		for (const thread of threads.values()) noticed(before.get(thread.id), thread);
+		looked();
 	} else if (record.type === "thread") {
 		const before = threads.get(record.thread.id);
 		threads.set(record.thread.id, record.thread);
@@ -74,8 +75,38 @@ function attended(record) {
 	} else if (record.type === "gone") threads.delete(record.id);
 }
 
-// A notification the user clicked in the application brings its thread forward, while the server still lists it.
-onNotificationClicked((id) => { const thread = threads.get(id); if (thread !== undefined) select(id, nameOf(thread)).catch(error); });
+/** Settles at the first snapshot of the attention stream: the page's first look at the threads. */
+let looked;
+const firstLook = new Promise((resolve) => { looked = resolve; });
+/** A notification clicked before that first look, by its thread: brought forward once the stream lists it. */
+let clickedEarly;
+
+// A notification the user clicked in the application brings its thread forward, while the server
+// still lists it; one clicked before the page's first look at the threads waits for it.
+onNotificationClicked((id) => {
+	const thread = threads.get(id);
+	if (thread !== undefined) select(id, nameOf(thread)).catch(error);
+	else clickedEarly = id;
+});
+
+/**
+ * What the page shows as it opens, once it knows the folders and has had its first look at the
+ * threads, and only when nothing is shown yet: a choice made meanwhile (a session clicked in the
+ * panel, one the search found, a notification clicked) stands. A notification clicked before that
+ * look brings its thread; else the first session of « À traiter » whose question waits, so that the
+ * question is seen; else a new session's draft in the folder the rule gives (draftOf of
+ * listing.js), which `opening` opens. The draft takes the focus only where nothing holds it: a
+ * search typed meanwhile, or the settings open, keep it.
+ */
+export async function openAtStart(opening) {
+	await firstLook;
+	if (selected !== undefined) return;
+	const clicked = clickedEarly === undefined ? undefined : threads.get(clickedEarly);
+	if (clicked !== undefined) return select(clicked.id, nameOf(clicked));
+	const waiting = triageRows().map((row) => threads.get(row.id)).find((thread) => thread?.input === true);
+	if (waiting !== undefined) return select(waiting.id, nameOf(waiting));
+	opening(focusedNowhere());
+}
 
 /**
  * Follows the attention of every thread on one stream for as long as the page is open,
@@ -266,7 +297,7 @@ export function draftShown(draft) {
  * (`startThread`). The thread before stops being followed, the composer writes the draft, and its
  * folder control is shown.
  */
-export function openDraft(draft, firstRun = false) {
+export function openDraft(draft, firstRun = false, focus = true) {
 	controller?.abort(); controller = undefined;
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
@@ -275,7 +306,7 @@ export function openDraft(draft, firstRun = false) {
 	enabledDraft(); set($("end"), "disabled", true);
 	connectionSays(() => DRAFT_LINE);
 	draftIs(draft, firstRun); draftShown(draft); currentIs(DRAFT);
-	$("message").focus();
+	if (focus) $("message").focus();
 }
 
 /** What the line under the bar says of a draft. */

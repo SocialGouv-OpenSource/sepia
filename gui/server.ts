@@ -5,7 +5,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { basename, join, resolve } from "node:path";
 import { ENV_GUI_HOST, ENV_GUI_PROJECT } from "../extensions/shared/env.ts";
-import { readRegularFile } from "../extensions/shared/regular-file.ts";
+import { readRegularFile, textOfRegularFile } from "../extensions/shared/regular-file.ts";
 import { AssistantPreview } from "./assistant-preview.ts";
 import { ThreadChild, type Launch } from "./child.ts";
 import { type RecordData } from "./dialogs.ts";
@@ -66,6 +66,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/review.js", { file: new URL("./page/review.js", import.meta.url), type: SCRIPT }],
 	["/said.js", { file: new URL("./page/said.js", import.meta.url), type: SCRIPT }],
 	["/settings.js", { file: new URL("./page/settings.js", import.meta.url), type: SCRIPT }],
+	["/settings-modal.js", { file: new URL("./page/settings-modal.js", import.meta.url), type: SCRIPT }],
 	["/threads.js", { file: new URL("./page/threads.js", import.meta.url), type: SCRIPT }],
 	["/transcript.js", { file: new URL("./page/transcript.js", import.meta.url), type: SCRIPT }],
 	["/text.js", { file: new URL("./page/text.js", import.meta.url), type: SCRIPT }],
@@ -88,9 +89,37 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
  * the address to this list.
  */
 export const ROUTES: ReadonlySet<string> = new Set([
-	"/api/key", "/api/threads", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
+	"/api/key", "/api/threads", "/api/about", "/api/folders", "/api/folders/check", "/api/folders/change", "/api/folders/forget", "/api/folders/proposal", "/api/folders/migration",
 	"/api/sessions", "/api/sessions/pin", "/api/sessions/measure", "/api/sessions/delete", "/api/new", "/api/open", "/api/attention", "/api/events", "/api/command", "/api/answer", "/api/end",
 ]);
+
+/** The largest manifest the About tab reads a version from. */
+const LARGEST_MANIFEST = 256 * 1024;
+/** pi's npm package, whose manifest says the version of the pi a thread runs. */
+const PI_PACKAGE = "@earendil-works/pi-coding-agent";
+
+/** A text field of a manifest as it says it, or null where the manifest cannot be read or says none. */
+function manifestField(file: string, field: string): string | null {
+	const text = textOfRegularFile(file, LARGEST_MANIFEST);
+	if (text === undefined) return null;
+	let manifest: unknown;
+	try { manifest = JSON.parse(text); } catch { return null; }
+	const value = object(manifest) ? manifest[field] : undefined;
+	return typeof value === "string" && value !== "" && value.length <= 200 ? value : null;
+}
+
+/**
+ * What the About tab of the settings says (`/api/about`): the version and the licence this
+ * package's manifest gives, and the version of the pi its threads run, read from pi's own
+ * manifest where node finds it from the package; null where one cannot be read.
+ */
+export function aboutThePackage(root: string): { sepia: string | null; pi: string | null; license: string | null } {
+	return {
+		sepia: manifestField(join(root, "package.json"), "version"),
+		pi: manifestField(join(root, "node_modules", PI_PACKAGE, "package.json"), "version"),
+		license: manifestField(join(root, "package.json"), "license"),
+	};
+}
 
 /** The checkout's launcher is absolute, and Node is the current runtime, never a PATH name. */
 export const checkoutLaunch: Launch = (args) => ({ program: process.execPath, args: [resolve(PACKAGE_ROOT, "bin/pi"), "-e", PACKAGE_ROOT, ...args] });
@@ -575,6 +604,10 @@ export async function startGui(options: { port?: number; cwd?: string; env?: Nod
 				code = secret();
 				options.announce?.(`${origin}/#${code}`);
 				json(response, 200, { key }); return;
+			}
+			if (route === "/api/about") {
+				exactly(data);
+				json(response, 200, aboutThePackage(options.packageRoot ?? PACKAGE_ROOT)); return;
 			}
 			if (route === "/api/threads") {
 				json(response, 200, { threads: [...threads.values()].map((thread) => ({ id: thread.id, name: nameOf(thread), exited: thread.child.exited, questions: thread.child.dialogs.replay().length })) }); return;

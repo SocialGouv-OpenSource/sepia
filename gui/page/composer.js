@@ -27,6 +27,7 @@ import { editableText, putText } from "/text.js";
 import { askConfirmation, draftChoice } from "/folders.js";
 import { brought, DESKTOP } from "/desktop.js";
 import { DRAFT_LINE, select, startThread } from "/threads.js";
+import { isShortcut } from "/keys.js";
 
 /** The id the composer writes to while a new session is a draft: no thread holds it before its first send. */
 export const DRAFT = "draft";
@@ -294,16 +295,16 @@ export function onKey(event) {
 	if (event.isComposing || event.keyCode === 229) return;
 	if (event.shiftKey || event.ctrlKey || event.metaKey) return;
 	if (choosing(event)) return;
-	if (event.key === "Enter") {
+	if (isShortcut("send", event) || isShortcut("queue", event)) {
 		event.preventDefault();
-		action(() => send(event.altKey ? "followUp" : "steer"))();
-	} else if (event.key === "Escape" && !event.altKey) {
+		action(() => send(isShortcut("queue", event) ? "followUp" : "steer"))();
+	} else if (isShortcut("interrupt", event)) {
 		event.preventDefault();
 		action(() => {
 			if (hasQuestion()) throw new Error(QUESTION_WAITS);
 			return abortRun();
 		})();
-	} else if (event.key === "ArrowUp" && !event.altKey && $("message").value === "" && sent.has(thread)) {
+	} else if (isShortcut("recall", event) && $("message").value === "" && sent.has(thread)) {
 		event.preventDefault();
 		$("message").value = sent.get(thread);
 		keepDraft();

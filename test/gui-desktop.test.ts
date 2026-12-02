@@ -21,6 +21,8 @@ const UNBOUND = "La fenêtre n’a pas ses liaisons : réinstallez sepia.";
 const NO_KEY = "La fenêtre n’a pas reçu sa clé : fermez sepia et rouvrez-le.";
 const CONNECTING = "Connexion à l’interface locale…";
 const READY = "Serveur local prêt · ouvrez une session, ou commencez-en une.";
+/** What the line of the connection says once the page opened on a new session's draft (openAtStart of threads.js). */
+const OPENED_ON_A_DRAFT = "Nouvelle session : rien n’est créé avant le premier envoi.";
 const NOTICES = { input: "Une question attend votre réponse.", done: "L’exécution est terminée.", exited: "Le processus du fil s’est arrêté." };
 const EMPTY_THREAD = `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n`;
 const HTML = readFileSync(new URL("../gui/page/index.html", import.meta.url), "utf8");
@@ -30,6 +32,8 @@ const BINDINGS = ["Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "O
 /** A thread's name as the server sends it: `Fil N` its said text, any other a text no server sends. */
 const named = (name: string): unknown => (/^Fil [1-9][0-9]*$/.test(name) ? { code: "thread.name", params: { number: Number(name.slice(4)) } } : name);
 const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name: named(name), folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
+/** A thread whose question waits: the page opens on it rather than on a draft, which leaves the keys that open one to be seen opening it. */
+const WAITING = [entry("w", "Fil 1", { input: true })];
 
 type Options = { answers?: BindingAnswers; without?: string[]; threads?: unknown[]; answer?: (url: string, body: Record<string, unknown>) => Answer | undefined; protocol?: string; plant?: boolean; theme?: string; focused?: boolean; notifications?: Notifications; jar?: Jar; hash?: string };
 
@@ -117,7 +121,7 @@ describe("the key of the window", () => {
 		assert.equal(p.element("connection").textContent, CONNECTING);
 		assert.deepEqual(routes(p), []);
 		give("Ab0_-z");
-		await until(() => p.element("connection").textContent === READY);
+		await until(() => p.element("connection").textContent === OPENED_ON_A_DRAFT);
 		assert.deepEqual(JSON.parse(JSON.stringify(p.seen.slice(0, 2))), [
 			{ fetch: { url: "/api/key", headers: { "Content-Type": "application/json" }, body: { code: "Ab0_-z" } } },
 			{ fetch: { url: "/api/attention", headers: { "Content-Type": "application/json", "X-Sepia-Key": "k" }, body: {} } },
@@ -372,7 +376,8 @@ describe("the folder chosen in the system's dialog", () => {
 
 describe("the keys of the window", () => {
 	it("makes Ctrl+N a new session and Ctrl+Q a quit in the window alone, keeps Alt+N, and says Ctrl+N where the page says its key", async () => {
-		const { p, app } = await inTheWindow();
+		const { p, app } = await inTheWindow({ threads: WAITING });
+		await until(() => p.element("heading").textContent !== "" && p.element("folder-control").hidden);
 		assert.deepEqual([p.element("new-key").textContent, p.element("rail-new").getAttribute("title")], ["Ctrl+N", "Nouvelle session (Ctrl+N)"]);
 		assert.match(((await p.module("panel.js")) as { FIRST_RUN_KEYS: string }).FIRST_RUN_KEYS, /^Ctrl\+N : nouvelle session · /);
 		assert.equal(key(p, { key: "n", ctrlKey: true }).stopped, true);
@@ -386,12 +391,12 @@ describe("the keys of the window", () => {
 		assert.equal(key(p, { key: "Unidentified", code: "KeyQ", ctrlKey: true }).stopped, true);
 		await settled();
 		assert.deepEqual(app.calls.filter((call) => call.name === "Quit").length, 2);
-		const { p: alt } = await inTheWindow();
+		const { p: alt } = await inTheWindow({ threads: WAITING });
 		assert.equal(key(alt, { key: "n", altKey: true }).stopped, true);
 		await settled();
 		assert.equal(alt.element("folder-control").hidden, false, "Alt+N opens a draft");
 		// A browser keeps Ctrl+N and Ctrl+Q for its own window, and the page says Alt+N.
-		const { p: browser, app: planted } = await inTheWindow({ protocol: "http:", hash: "#c" });
+		const { p: browser, app: planted } = await inTheWindow({ protocol: "http:", hash: "#c", threads: WAITING });
 		assert.deepEqual([key(browser, { key: "n", ctrlKey: true }).stopped, key(browser, { key: "q", ctrlKey: true }).stopped], [false, false]);
 		await settled();
 		assert.deepEqual([browser.element("folder-control").hidden, planted.calls], [true, []]);
@@ -456,7 +461,7 @@ describe("the keys of the window", () => {
 		assert.deepEqual(bound(app.calls), []);
 	});
 	it("takes the letter of Ctrl by the place of its key only where the key gives no character of ASCII: Ctrl+A of a French keyboard quits nothing", async () => {
-		const { p, app } = await inTheWindow();
+		const { p, app } = await inTheWindow({ threads: WAITING });
 		const quits = () => app.calls.filter((call) => call.name === "Quit").length;
 		// A French keyboard puts « a » at the place of Q and « q » at the place of A; Dvorak puts « ' »
 		// at the place of Q, « b » at the place of N, « t » at the place of K and « r » at the place of O.

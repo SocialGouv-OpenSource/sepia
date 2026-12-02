@@ -43,6 +43,9 @@ function refusing(text: string): { error: string; params: Record<string, never> 
 const named = (name: string): unknown => (/^Fil [1-9][0-9]*$/.test(name) ? { code: "thread.name", params: { number: Number(name.slice(4)) } } : name);
 const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name: named(name), folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
 
+/** What the line of the connection says once the page opened on a new session's draft. */
+const OPENED_ON_A_DRAFT = "Nouvelle session : rien n’est créé avant le premier envoi.";
+
 describe("GUI page and its key", () => {
 	it("takes the one-time code out of its tab's URL, trades it for the key, and sends the key alone", async () => {
 		const p = await page("#one-time-code", (url) => url === "/api/key" ? { status: 200, body: { key: "the-key" } } : { status: 200, body: attentionOf() });
@@ -55,7 +58,8 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
-		assert.equal(p.element("connection").textContent, "Serveur local prêt · ouvrez une session, ou commencez-en une.");
+		// The page opens on a new session's draft (openAtStart of threads.js).
+		assert.equal(p.element("connection").textContent, OPENED_ON_A_DRAFT);
 		assert.equal(p.element("new").disabled, false);
 	});
 	it("says that a page opened without a code, a reloaded one, has no key, and asks nothing", async () => {
@@ -78,7 +82,7 @@ describe("GUI page and its key", () => {
 			{ fetch: { url: "/api/folders", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 			{ fetch: { url: "/api/sessions", headers: { "Content-Type": "application/json", "X-Sepia-Key": "the-key" }, body: {} } },
 		]);
-		assert.equal(p.element("connection").textContent, "Serveur local prêt · ouvrez une session, ou commencez-en une.");
+		assert.equal(p.element("connection").textContent, OPENED_ON_A_DRAFT);
 		// A page that has its key spends another code as well, and stays as it is.
 		p.open("#third-code");
 		await settled();
@@ -240,7 +244,7 @@ describe("dom.js, the closed builder of the page", () => {
 		for (const set of p.sets) assert.ok(ofTheTable(p, set), `set ${set.name} on ${set.tag}`);
 		// The panel and its tree, every kind of question, the controls, the Markdown, the cards, the folds, the texts of index.html and the theme and the language of the page's root were among them.
 		assert.deepEqual([...new Set(p.sets.map(({ tag, name }) => `${tag} ${name}`))].sort(), [
-			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
+			"a href", "a rel", "a target", "article class", "aside aria-label", "button aria-current", "button aria-expanded", "button aria-level", "button aria-pressed", "button class", "button disabled", "button hidden", "button role", "button tabindex", "button title", "button type", "code class", "details class", "details open",
 			"div aria-label", "div class", "div role", "html data-theme", "html lang", "input aria-label", "input disabled", "input placeholder", "li class", "li role", "ol start", "p class", "path d", "pre class", "section aria-label", "section hidden", "span class", "svg aria-hidden", "svg class", "svg viewBox",
 			"textarea aria-label", "textarea disabled", "textarea placeholder", "th class", "td class", "ul aria-label", "ul class", "ul role",
 		].sort());
@@ -970,7 +974,10 @@ async function composing(state: unknown = NO_STATE, command: (body: { command: R
 	}, encode);
 	await settled();
 	p.threadRow(0).onclick!();
-	await until(() => p.element("message").disabled === false);
+	// The page opened on a new session's draft, whose field takes input: the thread's must.
+	await until(() => p.element("message").disabled === false && p.threadRow(0).getAttribute("aria-current") === "true");
+	// The draft's field took the focus as the page opened: what a test of the thread sees of the focus comes after.
+	p.focused.splice(0);
 	return p;
 }
 /** The commands the page sent, in order. */
@@ -1336,7 +1343,10 @@ async function mentioning(records: Record<string, unknown[]>, state: unknown = N
 	});
 	await settled();
 	p.threadRow(0).onclick!();
-	await until(() => p.element("message").disabled === false);
+	// The page opened on a new session's draft, whose field takes input: the thread's must.
+	await until(() => p.element("message").disabled === false && p.threadRow(0).getAttribute("aria-current") === "true");
+	// The draft's field took the focus as the page opened: what a test of the thread sees of the focus comes after.
+	p.focused.splice(0);
 	return p;
 }
 

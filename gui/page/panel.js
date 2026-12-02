@@ -70,6 +70,8 @@ let filtering = false;
 const shown = {};
 /** The thread on screen, or the draft. */
 let current = null;
+/** Whether the draft on screen is the one the page opened as it opened: the first run says what it is beside it. */
+let opensAtStart = false;
 /** The listing asked last: an answer to one asked before it is not drawn. */
 let asked = 0;
 /** The query the listing drawn answers ("" for the overview). */
@@ -154,8 +156,21 @@ export function newSession(folder) {
 	// A draft starts in one of the folders the server keeps: one opened before the page knows them
 	// would start « Sans dossier », and stay there once they come.
 	if (!hasKey() || !knowsFolders()) return;
+	opensAtStart = false;
 	// On the first run the folder control is marked, so that it is seen before the first send.
 	openDraft(draftOf(followed.folders, folder ?? currentFolder()), model?.firstRun === true);
+}
+
+/**
+ * The draft the page opens as it opens (openAtStart of threads.js), in the folder the rule gives:
+ * the folder the interface was started for, else the one used last, else « Sans dossier ». On the
+ * first run what a session's folder is stays said beside it, in the panel, until the user opens
+ * another draft. It takes the focus when `focus` says nothing else holds it. The page calls it
+ * once it knows the folders and has its key.
+ */
+export function openingDraft(focus) {
+	opensAtStart = true;
+	openDraft(draftOf(followed.folders, null), model?.firstRun === true, focus);
 }
 
 /** The page's first look, once it has its key: the folders, then the sessions. */
@@ -189,7 +204,8 @@ async function openFirstFound() {
 	searching = undefined;
 	if (waiting || listedFor !== query || listing === null) await refreshSessions();
 	if ($("search").value.trim() !== query || listedFor !== query) return undefined;
-	const first = model?.view === "chrono" ? model.days[0]?.rows[0] : model?.pinned[0] ?? withDraft(model?.groups ?? []).find((group) => group.rows.length > 0)?.rows[0];
+	// The draft's row, drawn first in its group, is the session on screen already: the first found is the first session.
+	const first = model?.view === "chrono" ? model.days[0]?.rows[0] : model?.pinned[0] ?? withDraft(model?.groups ?? []).flatMap((group) => group.rows).find((row) => row.draft !== true);
 	return first === undefined ? undefined : openRow(first);
 }
 
@@ -747,7 +763,7 @@ export function draw() {
 	renameInput = null; renameFocused = false;
 	deletionDrawn = false; askedDrawn = false;
 	items = new Map();
-	const first = model.firstRun && current !== DRAFT;
+	const first = model.firstRun && (current !== DRAFT || opensAtStart);
 	putText($("sheet-mark"), model.triage.rows.length === 0 ? "" : count(model.triage.rows.length));
 	set($("view-folders"), "aria-pressed", String(model.view === "folders"));
 	set($("view-chrono"), "aria-pressed", String(model.view === "chrono"));

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
@@ -8,6 +8,7 @@ import { editable, printable } from "../extensions/shared/visible.ts";
 import { ROUTES, startGui } from "../gui/server.ts";
 import { REPO_ROOT } from "./pi-under-test.ts";
 import { homeBeside } from "./fixtures/gui-home.ts";
+import { ABOUT, check } from "./fixtures/gui-l9a-api.ts";
 
 const permissions = path.join(REPO_ROOT, "extensions/permissions/index.ts");
 /** A child that proves this package, writes to its error output at its start, for a prompt and when its input ends, and answers any other command with nothing. */
@@ -243,7 +244,7 @@ describe("the routes of the GUI server", () => {
 	it("are a closed list of exact paths: no route takes a prefix of an address or lists a folder", () => {
 		const source = readFileSync(path.join(REPO_ROOT, "gui/server.ts"), "utf8");
 		assert.deepEqual([...ROUTES].sort(), [
-			"/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
+			"/api/about", "/api/answer", "/api/attention", "/api/command", "/api/end", "/api/events", "/api/folders", "/api/folders/change", "/api/folders/check",
 			"/api/folders/forget", "/api/folders/migration", "/api/folders/proposal", "/api/key", "/api/new", "/api/open", "/api/sessions", "/api/sessions/delete",
 			"/api/sessions/measure", "/api/sessions/pin", "/api/threads",
 		]);
@@ -347,5 +348,41 @@ describe("the tests that start a GUI server", () => {
 		assert.equal(read(`${call}{ cwd, env: { HOME: x }, launch });`), true);
 		assert.equal(read(`${call}{ ...f.serving, secondServer: true });`), true);
 		assert.equal(read(`${call}f.serving);`), true);
+	});
+});
+
+describe("the About tab's route", () => {
+	it("answers the version and the licence of the package's manifest and the version of pi's, each null where its manifest cannot be read, and refuses a body that is not empty", async (t) => {
+		t.mock.method(console, "error", () => {});
+		const place = mkdtempSync(path.join(os.tmpdir(), "sepia-gui-about-"));
+		const own = path.join(place, "package");
+		mkdirSync(path.join(own, "node_modules", "@earendil-works", "pi-coding-agent"), { recursive: true });
+		writeFileSync(path.join(own, "package.json"), JSON.stringify({ name: "sepia", version: "7.8.9", license: "MIT" }));
+		// pi's manifest that is no JSON, and a version that is no text: each says nothing.
+		writeFileSync(path.join(own, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), "{ not json");
+		const bare = path.join(place, "bare");
+		mkdirSync(bare);
+		writeFileSync(path.join(bare, "package.json"), JSON.stringify({ version: 3, license: "" }));
+		const answers: unknown[] = [];
+		for (const packageRoot of [REPO_ROOT, own, bare]) {
+			const gui = await startGui({ cwd: place, env: { PATH: process.env.PATH, ...homeBeside(place), TMPDIR: place, LANG: "C.UTF-8" }, packageRoot, launch: () => ({ program: process.execPath, args: ["-e", ""] }) });
+			try {
+				const ask = async (data: unknown) => {
+					const response = await fetch(`${gui.origin}/api/about`, { method: "POST", headers: { Origin: gui.origin, "X-Sepia-Key": gui.key, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+					return { status: response.status, body: await response.json() };
+				};
+				const about = await ask({});
+				assert.deepEqual([about.status, check(ABOUT, about.body)], [200, []]);
+				answers.push(about.body);
+				assert.equal((await ask({ more: 1 })).status, 400);
+			} finally { await gui.close(); }
+		}
+		const manifest = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"));
+		const pi = JSON.parse(readFileSync(path.join(REPO_ROOT, "node_modules", "@earendil-works", "pi-coding-agent", "package.json"), "utf8"));
+		assert.deepEqual(answers, [
+			{ sepia: manifest.version, pi: pi.version, license: manifest.license },
+			{ sepia: "7.8.9", pi: null, license: "MIT" },
+			{ sepia: null, pi: null, license: null },
+		]);
 	});
 });

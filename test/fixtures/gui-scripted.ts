@@ -164,6 +164,7 @@ export function serve(empty: boolean): Promise<{ url: string; close(): void }> {
 			else if (route === "/api/folders") send(empty ? none : folders);
 			else if (route === "/api/sessions") send(empty ? { groups: [], skipped: [], searched: null } : typeof asked.query === "string" && asked.query !== "" ? found : sessions);
 			else if (route === "/api/sessions/measure") send({ files: 3, bytes: 18_432, bounded: false, kept: false });
+			else if (route === "/api/about") send({ sepia: "0.1.0", pi: "1.5.2", license: "MIT" });
 			else if (route === "/api/events") send(empty
 				? { type: "snapshot", dialogs: [], events: [], state: { ...state, statuses: [], widgets: [], change: null, running: false, calls: [], queue: { steering: [], followUp: [], hidden: 0 }, session: { state: null, stats: null } }, permissionCommand: "permissions", exited: false, ...ofTheThread }
 				: { type: "snapshot", dialogs: [permission, second], events, state, permissionCommand: "permissions", exited: false, ...ofTheThread }, true);

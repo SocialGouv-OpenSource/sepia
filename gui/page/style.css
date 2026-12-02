@@ -237,7 +237,29 @@ aside, .scroll, #question, .diffs, #todo, #changes, .file pre { scrollbar-width:
 .theme3 { display: flex; gap: 4px; }
 .theme3 button { flex: 1; padding: 5px 4px; text-align: center; }
 .theme3 button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-quiet); }
-.bell { background: var(--bg-side); border-color: var(--bg-side); color: var(--fg-dim); padding: 2px; }
+.bell { padding: 5px 10px; }
+.gear { display: flex; align-items: center; background: var(--bg-side); border-color: var(--bg-side); color: var(--fg-dim); padding: 4px 6px; }
+.gear:hover:enabled { color: var(--fg); }
+
+/* The settings: a box over the page, which stays drawn behind it, blurred and inert; their tabs in a column on the left. */
+.modal { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; backdrop-filter: blur(2px); }
+.modal[hidden] { display: none; }
+.mbox { width: min(720px, 100%); max-height: min(560px, calc(100dvh - 32px)); display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-card); color: var(--fg); border: 1px solid var(--edge); border-radius: 12px; box-shadow: 0 12px 40px var(--line); overflow: hidden; }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+.mhead h2 { margin: 0; font-size: 17px; }
+.mclose { padding: 4px 10px; }
+.mbody { display: grid; grid-template-columns: 184px minmax(0, 1fr); min-height: 0; }
+.mtabs { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; border-right: 1px solid var(--line-soft); background: var(--bg-side); overflow-y: auto; }
+.mtabs button { background: var(--bg-side); border-color: var(--bg-side); color: var(--fg-dim); padding: 6px 10px; }
+.mtabs button[aria-selected="true"] { background: var(--accent-quiet); border-color: var(--accent); color: var(--fg); font-weight: 600; }
+.mpanel { padding: 16px; overflow-y: auto; display: grid; align-content: start; gap: 12px; }
+.mpanel[hidden] { display: none; }
+.mpanel h3 { margin: 0; font-size: 15px; }
+.mpanel .note { margin: 0; font-size: 13px; color: var(--fg-dim); line-height: 1.5; }
+.mpanel .theme3 { max-width: 360px; }
+.shortcuts table { border-collapse: collapse; font-size: 13px; }
+.shortcuts th, .shortcuts td { text-align: left; padding: 4px 12px 4px 0; vertical-align: baseline; font-weight: 400; }
+.about p { margin: 0 0 6px; font-size: 13px; }
 
 /* The middle: the bar, the chips of a narrow window, the transcript that scrolls alone and the dock that never does. */
 .maincol { display: flex; flex-direction: column; min-width: 0; height: 100dvh; }
@@ -512,10 +534,7 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 	body:has(#rail-toggle[aria-pressed="false"]) { grid-template-columns: 64px minmax(0, 1fr) 60px; }
 	.pfull { display: none; }
 	.prail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; }
-	.theme3 { flex-direction: column; }
-	.theme3 button { font-size: 10px; padding: 4px 2px; }
-	.bell { text-align: center; }
-	.bell svg.ic { margin: 0; }
+	.rgear { margin-top: auto; }
 	.sheet { display: inline-flex; }
 	.triage .blabel, .barbtn .blabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.triage svg.ic, .barbtn svg.ic { margin: 0; }
@@ -532,13 +551,16 @@ body:has(#rail-toggle[aria-pressed="false"]) .rail-chips { display: grid; gap: 8
 	body:has(#sheet[aria-pressed="true"]) .fils { position: fixed; left: 0; top: 52px; bottom: 0; width: 320px; z-index: 3; border-right: 1px solid var(--line); }
 	body:has(#sheet[aria-pressed="true"]) .pfull { display: flex; }
 	body:has(#sheet[aria-pressed="true"]) .prail { display: none; }
-	body:has(#sheet[aria-pressed="true"]) .theme3 { flex-direction: row; }
-	body:has(#sheet[aria-pressed="true"]) .theme3 button { font-size: 13px; padding: 5px 4px; }
 }
 
 /* Under 720 px: one column; the threads and the workshop in a sheet over the thread, the workshop's counts a strip of chips under the bar. */
 @media (max-width: 719px) {
 	body, body:has(#rail-toggle[aria-pressed="false"]) { grid-template-columns: minmax(0, 1fr); }
+	.modal { padding: 8px; }
+	.mbox { max-height: calc(100dvh - 16px); }
+	.mbody { grid-template-columns: 124px minmax(0, 1fr); }
+	.mtabs button { padding: 6px; font-size: 12px; }
+	.mpanel { padding: 12px; }
 	.fils, .atelier { display: none; }
 	.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--bg); }
 	.chip { border: 1px solid var(--line); }

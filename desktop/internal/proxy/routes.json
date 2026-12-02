@@ -29,6 +29,7 @@
 		"/review.js",
 		"/said.js",
 		"/settings.js",
+		"/settings-modal.js",
 		"/threads.js",
 		"/transcript.js",
 		"/text.js",
@@ -40,6 +41,7 @@
 		"/extensions/shared/change.ts"
 	],
 	"api": [
+		"/api/about",
 		"/api/folders",
 		"/api/folders/check",
 		"/api/folders/change",

@@ -140,6 +140,8 @@ export const ATTENTION_RECORD: Shape = {
 };
 /** What the snapshot of `/api/events` gains: the thread's folder (« Sans dossier » without a label), its session handle and its title. */
 export const EVENTS_SNAPSHOT_GAINS: Shape = { object: { folder: { object: { id: GROUP_ID, label: "string", path: "string", private: "boolean" }, optional: ["label"] }, session: maybe("string"), title: maybe("string") } };
+/** What `/api/about` answers, for the About tab of the settings: the versions of sepia and of its pi, and sepia's licence, each null where it cannot be read. */
+export const ABOUT: Shape = { object: { sepia: maybe("string"), pi: maybe("string"), license: maybe("string") } };
 /** A refusal of any route, with its status: the code of what it says and the code's parameters. */
 export const ERROR: Shape = { object: { error: "string", params: "params" } };
 
@@ -217,5 +219,6 @@ export const answers = {
 	deleted: { files: 3, bytes: 18_432, kept: false },
 	error: { error: "removal.stopped", params: { reason: { code: "removal.whyEnding", params: {} }, left: { code: "removal.leftPartial", params: { name: "notes", where: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA" } } } },
 	made: { id: "t7", name: { code: "thread.name", params: { number: 7 } }, permissionCommand: "permissions", folder: "private", session: null },
+	about: { sepia: "0.1.0", pi: "1.5.2", license: "MIT" },
 	eventsSnapshot: { folder: { id: "private", path: "/home/jo/.local/share/sepia/gui-private/AAAAAAAAAAAAAAAAAAAAAA", private: true }, session: "h6", title: "Question rapide sur jq" },
 } as const;

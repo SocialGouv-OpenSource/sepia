@@ -2002,7 +2002,8 @@ copie est refusée, avec sa raison, quand le texte contient un caractère que la
 est lu.
 
 La page tient en trois colonnes. À gauche, le panneau des sessions de tous les dossiers (voir « Le
-panneau des sessions » plus bas), le thème et les notifications ; au centre, le fil, sous une barre
+panneau des sessions » plus bas) et, à son pied, la roue des réglages (voir « Les réglages » plus
+bas) ; au centre, le fil, sous une barre
 dont le titre dit le dossier et la session (« sepia › Titre ») et une ligne où elle travaille
 (« Travaille dans ~/… », ou « un dossier privé ») ; à droite, « l'atelier » : ce qui tourne en arrière-plan (les
 agents lancés en arrière-plan, avec ce qu'ils font en dernier, et « Commandes qui tournent », dont
@@ -2167,7 +2168,8 @@ de ce que le serveur sait du fil (une question en attente, une exécution en cou
 processus), jamais du texte du modèle ; la page les suit pour tous les fils de tous les dossiers sur
 une seule connexion au serveur, quel que soit leur nombre, et huit pages au plus peuvent les suivre
 à la fois.
-« Activer les notifications » demande au navigateur s'il laisse la page notifier : seulement quand tu
+Dans les réglages, l'onglet « Notifications » porte le bouton « Activer les notifications », qui
+demande au navigateur s'il laisse la page notifier : seulement quand tu
 cliques, jamais à l'ouverture de la page, et le bouton dit ensuite sa réponse. Une fois permis, le
 navigateur affiche une notification quand un fil que la page n'affiche pas (un autre fil est
 sélectionné, ou l'onglet est caché) pose une question, termine une exécution ou voit son processus
@@ -2179,7 +2181,7 @@ et rien n'est notifié pour le fil affiché dans un onglet visible. Un onglet ca
 compte comme l'affichant : sa fin d'exécution n'y laisse pas la marque « fini, non vu », mais la
 notification la signale. Le titre de l'onglet ne change pas.
 
-Sous « Activer les notifications », trois boutons choisissent le thème : « Système » suit le réglage
+Dans les réglages, l'onglet « Apparence » porte trois boutons qui choisissent le thème : « Système » suit le réglage
 clair ou sombre du système (c'est le choix par défaut), « Clair » et « Sombre » s'y tiennent quel
 que soit ce réglage. Le navigateur garde ce choix un an, dans un cookie `sepia-theme` de
 l'adresse 127.0.0.1, le même pour tous ses ports : la page s'ouvre ensuite dans ce thème, rechargée
@@ -2194,6 +2196,22 @@ et or doux en clair, anthracite chaud et ambre doux en sombre, gardent pour chaq
 contraste d'au moins 4,5:1 sur chacun de ses fonds, bouton survolé ou pressé et fil affiché compris,
 et pour le bord d'un champ de saisie 3:1 (le niveau AA des règles d'accessibilité WCAG). La réponse
 en cours d'écriture se distingue par une bordure en pointillés, sans être pâlie.
+
+### Les réglages
+
+La roue au pied du panneau (en bas de la colonne d'icônes dans une fenêtre moyenne), ou Ctrl+, de
+partout dans la page, ouvre les réglages par-dessus la page. Leurs onglets sont en colonne :
+« Apparence » (le thème, ci-dessus), « Langue » (« Système », « English », « Français » : la page
+parle aussitôt la langue choisie, sans être rechargée, et le choix est gardé comme le thème),
+« Notifications » (dans un navigateur seulement : dans la fenêtre de l'application, c'est elle qui
+notifie), « Raccourcis clavier » (chaque raccourci que la page entend, et ce qu'il fait) et « À
+propos » (les versions de sepia et de pi, la licence MIT, et où lire les mentions des œuvres que sepia
+embarque : `/usr/share/doc/sepia-code/copyright` une fois le paquet installé). « Fournisseurs et
+modèles » viendra avec l'assistant de fournisseurs. Les flèches ↑ ↓, Début et Fin passent d'un onglet
+à l'autre, Tab fait le tour de leurs boutons sans en sortir ; Échap, « Fermer » ou un clic à côté les
+ferment, et le focus revient où il était. Tant qu'ils sont ouverts, la page derrière eux ne prend ni
+clic ni focus, et aucune de ses touches n'y agit ; ce qui arrive entre-temps (une session qui pose
+une question, une session ouverte au démarrage) s'y affiche sans les fermer.
 
 ### Une interface pour tous les dossiers
 
@@ -2279,6 +2297,16 @@ et « Afficher N de plus » lit un dossier seul, jusqu'à 200 sessions. La liste
 (voir « Sessions enregistrées »).
 
 ### Une nouvelle session, et son dossier
+
+À l'ouverture de la page (la première fois qu'elle reçoit sa clé, pas à une reconnexion), une fois les
+dossiers et les fils connus, la page s'ouvre sur un brouillon de nouvelle session, dans le dossier
+pour lequel l'interface a été lancée, sinon dans le dernier dossier utilisé, sinon dans « Sans
+dossier » ; Ctrl+O en change. Ce qui a déjà été choisi l'emporte : une session ouverte dans le panneau
+ou par la recherche pendant le démarrage, ou, dans la fenêtre de l'application, une notification
+cliquée. Si une session de « À traiter » attend ta réponse à une question, la page s'ouvre sur elle
+plutôt que sur un brouillon, pour que la question se voie. Le brouillon de l'ouverture ne prend pas
+le focus à une recherche tapée entre-temps, ni aux réglages s'ils sont ouverts. Au tout premier
+démarrage, le panneau dit à côté de ce brouillon ce qu'est le dossier d'une session.
 
 « Nouvelle session » (Alt+N) ouvre un brouillon dans le dossier de la session affichée, ou dans celui
 dont tu as pressé le « + », même quand la page ne le connaît pas encore (le groupe « Dossier inconnu » :
@@ -2421,6 +2449,7 @@ loin :
 
 | Touche | Effet |
 |---|---|
+| Ctrl+, | les réglages |
 | Alt+N | une nouvelle session (le navigateur garde Ctrl+N pour ses fenêtres) |
 | Ctrl+K | la recherche dans tous les dossiers ; Entrée y ouvre le premier résultat |
 | Alt+Maj+↓, Alt+Maj+↑ | la session suivante ou précédente de « À traiter », en boucle |
@@ -2429,6 +2458,10 @@ loin :
 | Ctrl+O, Alt+O | le choix du dossier d'un brouillon |
 | Échap | ferme le choix du dossier ; hors de la zone de saisie, ferme un menu, un renommage ou une confirmation du panneau ; dans la recherche, l'efface, ou, déjà vide, rend la main à la zone de saisie ; il n'interrompt alors rien |
 | ↑ ↓ Début Fin | dans le panneau ou dans « À traiter », d'une ligne à l'autre ; → et ← déplient et replient un dossier, ← sur une session remonte à son dossier, Entrée ouvre |
+
+Ctrl+, ouvre les réglages de partout dans la page, zone de saisie comprise. Tant qu'ils sont ouverts,
+aucune touche de la page n'agit derrière eux : Ctrl+K, Ctrl+O, Alt+N, Alt+Maj+↓, F2… ne font rien,
+Échap les ferme sans rien interrompre, et dans la fenêtre de l'application Ctrl+Q quitte toujours.
 
 Dans la zone de saisie, Échap interrompt l'exécution comme avant, quand ni le choix du dossier ni une
 question ne sont ouverts.
@@ -2766,8 +2799,8 @@ autre origine. Ces vues n'ont aucun script et suivent le thème gardé.
   clavier grec ou hébreu, la touche à la place du Q donne un signe ASCII (« ; », « / ») et aucune
   touche ne donne q : Ctrl+Q n'y ferme rien, la fenêtre se ferme par son bouton (Ctrl+N, Ctrl+K et
   Ctrl+O y restent, leurs touches donnant des lettres grecques ou hébraïques).
-- **Les notifications** viennent de l'application, pas du navigateur : le bouton dit « Notifications
-  par l’application », grisé, et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
+- **Les notifications** viennent de l'application, pas du navigateur : les réglages n'y ont pas
+  d'onglet « Notifications », et rien n'est demandé. Titres et textes sont ceux du navigateur (« sepia ·
   Fil N · <dossier> », « Une question attend votre réponse. »…), sous le nom et l'icône de sepia. Un
   fil est notifié quand il n'est pas celui affiché, ou quand la fenêtre n'a pas le focus : une fenêtre
   derrière d'autres ne compte pas comme vue. Une notification d'un fil remplace la précédente du même

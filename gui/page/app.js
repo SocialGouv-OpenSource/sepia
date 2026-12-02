@@ -15,9 +15,10 @@ import { abortRun, onDragOver, onDrop, onKey, onPaste, queued, refuseDrag, refus
 import { askCompact, chooseLevel, chooseModel, settingsFor, toggleRow } from "/settings.js";
 import { togglePopover } from "/folders.js";
 import { listenKeys } from "/keys.js";
-import { begin as beginPanel, foldersKnown, newSession, refreshSessions, wirePanel } from "/panel.js";
+import { wireSettings } from "/settings-modal.js";
+import { begin as beginPanel, foldersKnown, newSession, openingDraft, refreshSessions, wirePanel } from "/panel.js";
 import { forkFrom, renameSession } from "/sessions.js";
-import { askMode, endThread, followAttention } from "/threads.js";
+import { askMode, endThread, followAttention, openAtStart } from "/threads.js";
 import { chooseLanguage, chooseTheme, languageButtons, themeButtons } from "/theme.js";
 import { scrolled, toEnd } from "/transcript.js";
 
@@ -26,7 +27,7 @@ const ICONS_OF_THE_PAGE = Object.freeze([
 	["new", "plus"], ["search-icon", "search"], ["sheet", "folder"], ["folder-control", "folder"], ["goto-question", "question"], ["next-error", "failed"], ["next-wait", "ring"], ["details", "details"], ["rail-toggle", "rail"],
 ["backto", "down"], ["queue-send", "queue"], ["send", "up"], ["abort", "stopped"],
 	["h-background", "half"], ["h-todo", "tasks"], ["h-changes", "edit"], ["h-context", "gauge"],
-	["panel-filter", "filter"], ["rail-new", "plus"], ["rail-search", "search"], ["rail-all", "details"],
+	["panel-filter", "filter"], ["rail-new", "plus"], ["rail-search", "search"], ["rail-all", "details"], ["gear", "gear"], ["rail-gear", "gear"],
 ]);
 for (const [id, name] of ICONS_OF_THE_PAGE) $(id).prepend(icon(name));
 
@@ -74,6 +75,7 @@ addEventListener("drop", refuseDrop);
 // The keys of the panel are heard before any element's.
 listenKeys();
 wirePanel();
+wireSettings();
 /** Trades a code; a page that had no key yet then follows the attention of the threads, which lists them, and is ready once it knows the folders. */
 function begin(code) {
 	const first = !hasKey();
@@ -85,6 +87,8 @@ function begin(code) {
 		await foldersKnown();
 		set($("new"), "disabled", false);
 		connectionSays(() => t("app.ready"));
+		// The page opens on a new session, unless something else is to be shown first.
+		await openAtStart(openingDraft);
 	}).catch((cause) => { if (!hasKey()) connectionSays(() => NO_KEY); error(cause); });
 }
 /** What the page says while it waits for the window's code. */

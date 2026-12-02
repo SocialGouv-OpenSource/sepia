@@ -102,18 +102,19 @@ describe("the panel of sessions across folders", () => {
 		buttonNamed(p.element("filter-line"), "Effacer")!.onclick!();
 		await settled();
 		assert.equal(p.element("filter-line").hidden, true);
-		// A row of « À traiter » opens its thread.
+		// The page opened on the first session of « À traiter » whose question waits; a row of « À traiter » opens its thread.
+		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t1" }]);
 		classed(p.element("triage"), "srow")[2].onclick!();
-		await until(() => bodies(p, "/api/events").length === 1);
-		assert.deepEqual(bodies(p, "/api/events"), [{ thread: "t3" }]);
+		await until(() => bodies(p, "/api/events").length === 2);
+		assert.deepEqual(bodies(p, "/api/events").slice(1), [{ thread: "t3" }]);
 		// The bar names the session's folder and its title, and where it works, its path in a run of its own.
 		await until(() => p.element("heading").textContent === "iterion › Migration des clés LiteLLM");
 		assert.equal(p.element("where").textContent, "Travaille dans ~/lab/ai/iterion");
 		assert.equal(classed(p.element("where"), "path")[0].className, "path literal");
 		// A thread of « Sans dossier »: the server sends its folder without a label, which the page names.
 		classed(p.element("triage"), "srow")[1].onclick!();
-		await until(() => bodies(p, "/api/events").length === 2);
-		assert.deepEqual(bodies(p, "/api/events")[1], { thread: "t2" });
+		await until(() => bodies(p, "/api/events").length === 3);
+		assert.deepEqual(bodies(p, "/api/events")[2], { thread: "t2" });
 		await until(() => p.element("heading").textContent === "Sans dossier › Question rapide sur jq");
 		assert.equal(p.element("where").textContent, "Travaille dans un dossier privé");
 	});
@@ -202,10 +203,15 @@ describe("the panel of sessions across folders", () => {
 		const stops = () => items().filter((item) => item.getAttribute("tabindex") === "0");
 		assert.equal(stops().length, 1);
 		assert.equal(items().filter((item) => item.getAttribute("tabindex") !== "0").every((item) => item.getAttribute("tabindex") === "-1"), true);
+		// The tab stop is on the row of the thread the page opened on.
 		const first = stops()[0];
+		const at = items().indexOf(first);
 		first.onkeydown!({ key: "ArrowDown", preventDefault() {} });
+		assert.ok(p.focusedElements.at(-1) === items()[at + 1], "the focus is on the next item");
+		assert.ok(stops()[0] === items()[at + 1], "the tab stop moved");
+		items()[at + 1].onkeydown!({ key: "Home", preventDefault() {} });
+		items()[0].onkeydown!({ key: "ArrowDown", preventDefault() {} });
 		assert.ok(p.focusedElements.at(-1) === items()[1], "the focus is on items()[1]");
-		assert.ok(stops()[0] === items()[1], "the tab stop moved");
 		items()[1].onkeydown!({ key: "End", preventDefault() {} });
 		assert.ok(p.focusedElements.at(-1) === items().at(-1), "the focus is on items().at(-1)");
 		items().at(-1)!.onkeydown!({ key: "Home", preventDefault() {} });
@@ -223,15 +229,16 @@ describe("the panel of sessions across folders", () => {
 	});
 	it("hears its keys first: Alt+N a draft, Ctrl+K the search, Alt+Maj+↓ and ↑ round « À traiter », F2 and Maj+F10 only on an item of the tree, Échap closing without interrupting", async () => {
 		const { p } = await panelPage();
-		// Alt+Maj+↓ from no thread on screen opens the first of « À traiter », then the next.
+		// The page opened on the first of « À traiter », whose question waits; Alt+Maj+↓ opens the next, then the one after, and Alt+Maj+↑ the one before.
+		await until(() => bodies(p, "/api/events").length === 1);
 		const down = key(p, { key: "ArrowDown", altKey: true, shiftKey: true });
 		assert.deepEqual([down.prevented, down.stopped], [true, true]);
-		await until(() => bodies(p, "/api/events").length === 1);
-		key(p, { key: "ArrowDown", altKey: true, shiftKey: true });
 		await until(() => bodies(p, "/api/events").length === 2);
-		key(p, { key: "ArrowUp", altKey: true, shiftKey: true });
+		key(p, { key: "ArrowDown", altKey: true, shiftKey: true });
 		await until(() => bodies(p, "/api/events").length === 3);
-		assert.deepEqual(bodies(p, "/api/events").map((body) => body.thread), ["t1", "t2", "t1"]);
+		key(p, { key: "ArrowUp", altKey: true, shiftKey: true });
+		await until(() => bodies(p, "/api/events").length === 4);
+		assert.deepEqual(bodies(p, "/api/events").map((body) => body.thread), ["t1", "t2", "t3", "t2"]);
 		// Ctrl+K gives the search the focus.
 		key(p, { key: "k", ctrlKey: true });
 		await settled();
@@ -282,7 +289,8 @@ describe("the panel of sessions across folders", () => {
 			assert.ok(!classed(p.element("groups"), "sname").map(text).includes("Nouvelle session — brouillon, pas encore envoyée"), "no draft's row");
 		};
 		const ready = async (p: Page) => {
-			await until(() => p.element("connection").textContent === READY);
+			// Ready, the page opens on the session whose question waits.
+			await until(() => p.element("new").disabled === false && p.element("heading").textContent !== "");
 			assert.equal(p.element("new").disabled, false);
 			key(p, { key: "n", altKey: true });
 			await settled();
@@ -310,7 +318,7 @@ describe("the panel of sessions across folders", () => {
 		const { p } = await panelPage();
 		// The thread on screen is in sepia: a draft starts there.
 		classed(groupOf(p, "sepia"), "srow")[0].onclick!();
-		await until(() => p.element("message").disabled === false);
+		await until(() => p.element("message").disabled === false && p.element("heading").textContent !== "" && classed(groupOf(p, "sepia"), "srow")[0].getAttribute("aria-current") === "true");
 		const before = routes(p).length;
 		p.element("new").onclick!();
 		await settled();
@@ -589,7 +597,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		const prompt = held({ status: 200, body: {} });
 		const { p } = await panelPage({ answer: (url) => (url === "/api/command" ? prompt.answer : undefined) });
 		classed(groupOf(p, "sepia"), "srow")[0].onclick!();
-		await until(() => p.element("message").disabled === false);
+		await until(() => p.element("message").disabled === false && p.element("heading").textContent !== "" && classed(groupOf(p, "sepia"), "srow")[0].getAttribute("aria-current") === "true");
 		p.element("message").value = "Relance la suite";
 		enter(p);
 		await until(() => bodies(p, "/api/command").length === 1);
@@ -642,9 +650,9 @@ describe("the panel and the composer, held to what the user did last", () => {
 			search.oninput!();
 			await waited(delay);
 			search.onkeydown!({ key: "Enter", isComposing: false, preventDefault() {} });
-			await until(() => bodies(p, "/api/events").length > 0);
+			await until(() => bodies(p, "/api/events").at(-1)?.thread !== "t1");
 			// The answer to « jq » holds its live thread first, then its saved session: never the pinned session of iterion.
-			assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events").map((body) => body.thread)], [[], ["t2"]], String(delay));
+			assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events").map((body) => body.thread)], [[], ["t1", "t2"]], String(delay));
 		}
 		// The text changed while the answer was awaited: Entrée opens nothing.
 		const { p } = await panelPage({ answer: (url, body) => (url === "/api/sessions" && body.query === "jq" ? waited(100).then(() => ({ status: 200, body: found })) as unknown as Answer : undefined) });
@@ -654,7 +662,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		await until(() => bodies(p, "/api/sessions").some((body) => body.query === "jq"));
 		search.value = "jq et yq";
 		await waited(250);
-		assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events")], [[], []]);
+		assert.deepEqual([bodies(p, "/api/open"), bodies(p, "/api/events")], [[], [{ thread: "t1" }]]);
 	});
 	it("lets a deletion's confirmation go once its saved row is no longer drawn, and measures again a deletion asked again", async () => {
 		const { p, feed } = await panelPage({ answer: (url) => (url === "/api/sessions/measure" ? { status: 200, body: contract.answers.measured } : undefined) });
@@ -728,7 +736,8 @@ describe("the panel and the composer, held to what the user did last", () => {
 	it("asks before the home folder wherever it comes from — a proposal, the old folders found, the starting folder — and sends it confirmed on « Oui »", async () => {
 		const home = "Ouvrir une session dans tout votre dossier personnel (/home/jo) ?";
 		const folders = { ...contract.folders, start: { path: "/home/jo", label: "jo" } };
-		const { p } = await panelPage({ folders, answer: (url, body) => {
+		// No question waits: the page opens on a draft in the folder it was started for.
+		const { p } = await panelPage({ folders, threads: [], answer: (url, body) => {
 			if ((url === "/api/folders/proposal" || url === "/api/folders/migration") && body.confirmed !== true) return { status: 428, body: { error: "folder.home", params: { home: "/home/jo" } } };
 			if (url === "/api/folders/migration") return { status: 200, body: { ...folders, migration: null } };
 			if (url === "/api/new" && body.confirmed !== true) return { status: 428, body: { error: "folder.home", params: { home: "/home/jo" } } };
@@ -750,9 +759,7 @@ describe("the panel and the composer, held to what the user did last", () => {
 		buttonNamed(p.element("migration"), "Oui, ajouter")!.onclick!();
 		await until(() => p.element("migration").hidden);
 		assert.deepEqual(bodies(p, "/api/folders/migration"), [{ all: true }, { all: true }, { all: true, confirmed: true }]);
-		// The starting folder is the home folder: the first send is asked about in the folder's popover, then sent confirmed.
-		p.element("new").onclick!();
-		await settled();
+		// The starting folder is the home folder, the draft's: the first send is asked about in the folder's popover, then sent confirmed.
 		assert.equal(p.element("folder-chosen").textContent, "jo");
 		p.element("message").value = "go";
 		enter(p);

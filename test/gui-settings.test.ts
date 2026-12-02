@@ -1,0 +1,402 @@
+/**
+ * The settings of the page (gui/page/settings-modal.js): a modal dialog opened by the gear of the
+ * panel's foot, of its rail, or Ctrl+, from anywhere; its vertical tabs, the focus moved into it,
+ * kept in it and given back; the page behind it inert, and no key of the page acting there; its
+ * tables drawn anew by a change of language where it stands. And how the page opens (openAtStart of
+ * threads.js): a new session's draft, unless a choice made during the start, a notification
+ * clicked or a question that waits comes first.
+ */
+import "./fixtures/in-french.ts";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { EN } from "../gui/page/en.js";
+import { FR } from "../gui/page/fr.js";
+import * as contract from "./fixtures/gui-l9a-api.ts";
+import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+async function until(holds: () => boolean, what = "the page never got there"): Promise<void> {
+	for (const deadline = Date.now() + 5000; !holds(); await new Promise((resolve) => setTimeout(resolve, 5))) if (Date.now() > deadline) assert.fail(what);
+}
+const within = (root: ElementDouble): ElementDouble[] => [root, ...root.children.flatMap(within)];
+const tagged = (root: ElementDouble, tag: string) => within(root).filter((element) => element.localName === tag);
+const text = (root: ElementDouble | undefined) => root?.textContent ?? "";
+type Page = Awaited<ReturnType<typeof page>>;
+type Answer = { status: number; body: unknown };
+
+const named = (name: string): unknown => (/^Fil [1-9][0-9]*$/.test(name) ? { code: "thread.name", params: { number: Number(name.slice(4)) } } : name);
+const entry = (id: string, name: string, fields: Record<string, unknown> = {}) => ({ id, name: named(name), folder: "f_AAAAAAAAAAAAAAAAAAAAAA", session: null, title: name, lastActivity: null, input: false, working: false, done: false, endedAt: null, exited: false, exitSeen: false, code: null, signal: null, ...fields });
+const EMPTY_THREAD = `${JSON.stringify({ type: "snapshot", dialogs: [], events: [], state: NO_STATE, permissionCommand: "permissions", exited: false })}\n`;
+const bodies = (p: Page, route: string) => p.seen.flatMap((step) => (step.fetch?.url === route ? [JSON.parse(JSON.stringify(step.fetch.body))] : []));
+
+/** A key the window hears, as a browser hands it: `stopped` and `prevented` tell what the page did with it. */
+function key(p: Page, fields: Record<string, unknown>) {
+	const event = { key: "", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false, target: undefined as unknown, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, ...fields };
+	p.window("keydown", event);
+	return event;
+}
+
+type Options = { threads?: unknown[]; window?: boolean; attention?: Feed; folders?: () => Answer | Promise<Answer>; answer?: (url: string, body: Record<string, unknown>) => Answer | Promise<Answer> | undefined; languages?: string[] };
+
+/**
+ * A page of a server that keeps the contract's folders and sessions and the threads given, in a
+ * browser or in the window; the attention stream says its snapshot at once unless the test gives
+ * the stream (`attention`) and writes it itself.
+ */
+async function settingsPage({ threads = [], window = false, attention, folders = () => ({ status: 200, body: contract.folders }), answer = () => undefined, languages = ["fr-FR"] }: Options = {}) {
+	const app = desktopWindow();
+	const p = await page(window ? "" : "#code", (url, body) => {
+		const given = answer(url, body as Record<string, unknown>);
+		if (given !== undefined) return given;
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/attention") {
+			if (attention !== undefined) return { status: 200, body: attention };
+			const feed = new Feed(); feed.push({ type: "snapshot", threads, folders: contract.folders }); return { status: 200, body: feed };
+		}
+		if (url === "/api/folders") return folders();
+		if (url === "/api/sessions") return { status: 200, body: contract.sessions };
+		if (url === "/api/events") return { status: 200, body: EMPTY_THREAD };
+		if (url === "/api/about") return { status: 200, body: contract.answers.about };
+		if (url === "/api/open") return { status: 200, body: { ...contract.answers.made, id: "opened", name: named("Fil 8") } };
+		return { status: 200, body: {} };
+	}, undefined, { permission: "default" }, cookieJar(), window ? { protocol: "wails:", go: app.go, runtime: app.runtime, languages } : { languages });
+	await settled();
+	return { p, app };
+}
+
+/** Whether the settings are open, on which tab, and what is inert behind them. */
+const shown = (p: Page) => ({
+	open: !p.element("settings-modal").hidden,
+	tab: ["appearance", "language", "notifications", "shortcuts", "about"].filter((name) => p.element(`tab-${name}`).getAttribute("aria-selected") === "true"),
+	panels: ["appearance", "language", "notifications", "shortcuts", "about"].filter((name) => !p.element(`panel-${name}`).hidden),
+	inert: ["fils", "main", "atelier"].filter((id) => p.element(id).hasAttribute("inert")),
+});
+const focusedNow = (p: Page) => p.focusedElements.at(-1);
+/** The backdrop clicked, at `target`. */
+const backdropClick = (p: Page, target: ElementDouble) => (p.element("settings-modal").onclick as unknown as (event: unknown) => void)({ target });
+
+describe("the settings of the page", () => {
+	it("are a modal dialog with a title, vertical tabs, opened by the gear, the rail's gear or Ctrl+, from the composer, the focus on the tab shown, and the page behind inert; Échap, the close button and the backdrop close them, the focus given back", async () => {
+		const { p } = await settingsPage();
+		const box = p.element("settings-box");
+		assert.deepEqual([box.getAttribute("role"), box.getAttribute("aria-modal"), box.getAttribute("aria-labelledby"), text(p.element("settings-title"))], ["dialog", "true", "settings-title", "Réglages"]);
+		assert.deepEqual([p.element("settings-tabs").getAttribute("role"), p.element("settings-tabs").getAttribute("aria-orientation")], ["tablist", "vertical"]);
+		for (const name of ["appearance", "language", "notifications", "shortcuts", "about"]) {
+			assert.deepEqual([p.element(`tab-${name}`).getAttribute("role"), p.element(`tab-${name}`).getAttribute("aria-controls"), p.element(`panel-${name}`).getAttribute("role"), p.element(`panel-${name}`).getAttribute("aria-labelledby")], ["tab", `panel-${name}`, "tabpanel", `tab-${name}`], name);
+		}
+		assert.deepEqual(shown(p), { open: false, tab: ["appearance"], panels: ["appearance"], inert: [] });
+		// The page opened on a draft, its field focused: the gear opens the settings, which give it back.
+		assert.ok(focusedNow(p) === p.element("message"), "the draft's field has the focus");
+		p.element("gear").onclick!();
+		await settled();
+		assert.deepEqual(shown(p), { open: true, tab: ["appearance"], panels: ["appearance"], inert: ["fils", "main", "atelier"] });
+		assert.ok(focusedNow(p) === p.element("tab-appearance"), "the focus is on the tab shown");
+		const escape = key(p, { key: "Escape", target: p.element("tab-appearance") });
+		assert.deepEqual([escape.prevented, escape.stopped], [true, true]);
+		await settled();
+		assert.deepEqual(shown(p), { open: false, tab: ["appearance"], panels: ["appearance"], inert: [] });
+		assert.ok(focusedNow(p) === p.element("message"), "the focus is back on the field");
+		// Ctrl+, from the composer, then the close button.
+		const opened = key(p, { key: ",", ctrlKey: true, target: p.element("message") });
+		assert.deepEqual([opened.prevented, opened.stopped], [true, true]);
+		await settled();
+		assert.equal(shown(p).open, true);
+		p.element("settings-close").onclick!();
+		await settled();
+		assert.equal(shown(p).open, false);
+		assert.ok(focusedNow(p) === p.element("message"));
+		// The rail's gear, then a click on the box, which keeps them open, and one on the backdrop.
+		p.element("rail-gear").onclick!();
+		await settled();
+		backdropClick(p, p.element("settings-box"));
+		backdropClick(p, p.element("theme-dark"));
+		await settled();
+		assert.equal(shown(p).open, true);
+		backdropClick(p, p.element("settings-modal"));
+		await settled();
+		assert.equal(shown(p).open, false);
+		// Ctrl+, by the place of the key, on a layout whose key there gives no character of ASCII; never with Alt or Maj.
+		for (const other of [{ key: ",", ctrlKey: true, altKey: true }, { key: ",", ctrlKey: true, shiftKey: true }, { key: ",", altKey: true }, { key: "," }]) assert.equal(key(p, { ...other, target: p.element("message") }).stopped, false, JSON.stringify(other));
+		key(p, { key: "б", code: "Comma", ctrlKey: true });
+		await settled();
+		assert.equal(shown(p).open, true);
+	});
+
+	it("show one tab at a time, by a click or by ↑ ↓ Début Fin on a tab, which takes the focus; and come back on the tab shown last", async () => {
+		const { p } = await settingsPage();
+		key(p, { key: ",", ctrlKey: true });
+		await settled();
+		p.element("tab-shortcuts").onclick!();
+		await settled();
+		assert.deepEqual(shown(p).tab, ["shortcuts"]);
+		assert.deepEqual(shown(p).panels, ["shortcuts"]);
+		assert.deepEqual(["appearance", "language", "notifications", "shortcuts", "about"].map((name) => p.element(`tab-${name}`).getAttribute("tabindex")), ["-1", "-1", "-1", "0", "-1"]);
+		const down = key(p, { key: "ArrowDown", target: p.element("tab-shortcuts") });
+		assert.deepEqual([down.prevented, down.stopped], [true, true]);
+		await settled();
+		assert.deepEqual([shown(p).tab, focusedNow(p) === p.element("tab-about")], [["about"], true]);
+		// Round the list, both ways.
+		key(p, { key: "ArrowDown", target: p.element("tab-about") });
+		await settled();
+		assert.deepEqual(shown(p).tab, ["appearance"]);
+		key(p, { key: "ArrowUp", target: p.element("tab-appearance") });
+		await settled();
+		assert.deepEqual(shown(p).tab, ["about"]);
+		key(p, { key: "Home", target: p.element("tab-about") });
+		await settled();
+		assert.deepEqual([shown(p).tab, focusedNow(p) === p.element("tab-appearance")], [["appearance"], true]);
+		key(p, { key: "End", target: p.element("tab-appearance") });
+		await settled();
+		assert.deepEqual(shown(p).tab, ["about"]);
+		// An arrow on a control of a panel is that control's.
+		p.element("tab-language").onclick!();
+		await settled();
+		assert.equal(key(p, { key: "ArrowDown", target: p.element("language-en") }).stopped, false);
+		assert.deepEqual(shown(p).tab, ["language"]);
+		key(p, { key: "Escape", target: p.element("tab-language") });
+		await settled();
+		key(p, { key: ",", ctrlKey: true });
+		await settled();
+		assert.deepEqual([shown(p).tab, focusedNow(p) === p.element("tab-language")], [["language"], true]);
+	});
+
+	it("keep the focus round their controls with Tab and Maj+Tab, the tab shown and its panel's controls that take it", async () => {
+		const { p } = await settingsPage();
+		p.element("gear").onclick!();
+		await settled();
+		const round: string[] = [];
+		for (let step = 0; step < 6; step++) {
+			const tab = key(p, { key: "Tab", target: focusedNow(p) });
+			assert.deepEqual([tab.prevented, tab.stopped], [true, true]);
+			await settled();
+			round.push(focusedNow(p)!.getAttribute("id")!);
+		}
+		assert.deepEqual(round, ["theme-system", "theme-light", "theme-dark", "settings-close", "tab-appearance", "theme-system"]);
+		key(p, { key: "Tab", shiftKey: true, target: focusedNow(p) });
+		key(p, { key: "Tab", shiftKey: true, target: focusedNow(p) });
+		await settled();
+		assert.equal(focusedNow(p)!.getAttribute("id"), "settings-close");
+		key(p, { key: "Tab", shiftKey: true, target: focusedNow(p) });
+		await settled();
+		assert.equal(focusedNow(p)!.getAttribute("id"), "theme-dark");
+		// A panel whose control is disabled is a stop of its own: the notifications' button, once the browser answered.
+		p.element("tab-notifications").onclick!();
+		p.element("notify").onclick!();
+		await until(() => p.element("notify").disabled);
+		p.element("tab-notifications").focus();
+		const stops: string[] = [];
+		for (let step = 0; step < 3; step++) { key(p, { key: "Tab", target: focusedNow(p) }); await settled(); stops.push(focusedNow(p)!.getAttribute("id")!); }
+		assert.deepEqual(stops, ["panel-notifications", "settings-close", "tab-notifications"]);
+	});
+
+	it("take every shortcut of the page while open, acting on nothing behind them, and no key pressed on what stands behind them; Échap closes them alone", async () => {
+		const { p, app } = await settingsPage({ window: true, threads: [entry("t1", "Fil 1"), entry("t2", "Fil 2", { input: true })] });
+		await until(() => bodies(p, "/api/events").length === 1, "the waiting thread opened");
+		// A draft open, so that Ctrl+O and Alt+O are the page's.
+		key(p, { key: "n", altKey: true });
+		await until(() => !p.element("folder-control").hidden);
+		p.element("gear").onclick!();
+		await settled();
+		const requests = p.seen.length;
+		const draft = p.element("folder-control").hidden;
+		for (const fields of [
+			{ key: "n", ctrlKey: true }, { key: "k", ctrlKey: true }, { key: "o", ctrlKey: true }, { key: "n", altKey: true }, { key: "o", altKey: true },
+			{ key: "ArrowDown", altKey: true, shiftKey: true }, { key: "ArrowUp", altKey: true, shiftKey: true }, { key: ",", ctrlKey: true },
+			{ key: "F2", target: p.threadRow(0) }, { key: "F10", shiftKey: true, target: p.threadRow(0) }, { key: "ContextMenu", target: p.threadRow(0) },
+			// What the composer hears, on its field behind them: Up recalls nothing, Entrée sends nothing.
+			{ key: "ArrowUp", target: p.element("message") }, { key: "Enter", target: p.element("message") }, { key: "a", target: p.element("message") },
+		]) {
+			const heard = key(p, { target: p.element("tab-appearance"), ...fields });
+			assert.deepEqual([heard.prevented, heard.stopped], [true, true], `${fields.key} ${JSON.stringify({ ...fields, target: undefined })}`);
+		}
+		await settled();
+		assert.deepEqual([shown(p).open, p.seen.length, p.element("folder-control").hidden, p.element("search").getAttribute("disabled")], [true, requests, draft, null]);
+		assert.ok(focusedNow(p) === p.element("tab-appearance"), "the focus stayed on the tab");
+		assert.equal(tagged(p.element("groups"), "input").length, 0, "no renaming");
+		// A key of their own control goes on to it: Espace on a theme.
+		assert.equal(key(p, { key: " ", target: p.element("theme-dark") }).stopped, false);
+		// Ctrl+Q of the window still quits; Échap closes them and interrupts nothing.
+		assert.equal(key(p, { key: "q", ctrlKey: true, target: p.element("tab-appearance") }).stopped, true);
+		await settled();
+		assert.equal(app.calls.filter((call) => call.name === "Quit").length, 1);
+		key(p, { key: "Escape", target: p.element("tab-appearance") });
+		await settled();
+		assert.deepEqual([shown(p).open, bodies(p, "/api/command")], [false, []]);
+		// Closed, the keys are the page's again.
+		assert.equal(key(p, { key: "k", ctrlKey: true }).stopped, true);
+	});
+
+	it("have no Notifications tab in the window, which the arrows pass over; a browser's tab holds the button that asks the browser, which says its answer", async () => {
+		const { p } = await settingsPage({ window: true });
+		assert.equal(p.element("tab-notifications").hidden, true);
+		p.element("gear").onclick!();
+		await settled();
+		p.element("tab-language").onclick!();
+		await settled();
+		key(p, { key: "ArrowDown", target: p.element("tab-language") });
+		await settled();
+		assert.deepEqual(shown(p).tab, ["shortcuts"]);
+		const { p: browser } = await settingsPage();
+		assert.equal(browser.element("tab-notifications").hidden, false);
+		browser.element("gear").onclick!();
+		browser.element("tab-notifications").onclick!();
+		await settled();
+		assert.deepEqual(shown(browser).panels, ["notifications"]);
+		assert.deepEqual([text(browser.element("notify")), browser.element("notify").disabled], ["Activer les notifications", false]);
+		browser.element("notify").onclick!();
+		await until(() => browser.element("notify").disabled);
+		assert.equal(text(browser.element("notify")), "Notifications activées");
+	});
+
+	it("say every shortcut keys.js answers where the page is drawn, from its table, each with what it does, in the page's language", async () => {
+		const { p } = await settingsPage();
+		const keys = await p.module("keys.js") as { SHORTCUTS: readonly { keys: string; does: string; where?: string }[] };
+		const rows = () => tagged(p.element("shortcut-list"), "tr").map((row) => [text(tagged(row, "th")[0]), text(tagged(row, "td")[0])]);
+		const inTheBrowser = keys.SHORTCUTS.filter((shortcut) => shortcut.where !== "desktop");
+		assert.ok(inTheBrowser.length >= 13, `${inTheBrowser.length} shortcuts`);
+		assert.deepEqual(rows(), inTheBrowser.map((shortcut) => [FR[shortcut.keys], FR[shortcut.does]]));
+		assert.ok(rows().some(([keysSaid]) => keysSaid === "Ctrl+,"));
+		const { p: window } = await settingsPage({ window: true });
+		const windowRows = tagged(window.element("shortcut-list"), "tr").map((row) => text(tagged(row, "th")[0]));
+		assert.deepEqual(windowRows, keys.SHORTCUTS.map((shortcut) => FR[shortcut.keys]));
+		assert.ok(windowRows.includes("Ctrl+Q") && windowRows.includes("Ctrl+N"));
+		// In English, at once.
+		p.element("gear").onclick!();
+		p.element("tab-shortcuts").onclick!();
+		await settled();
+		p.element("language-en").onclick!();
+		await settled();
+		assert.deepEqual(rows(), inTheBrowser.map((shortcut) => [EN[shortcut.keys], EN[shortcut.does]]));
+	});
+
+	it("say the versions of sepia and of pi the server gives, once asked, with the licence and where the notices are", async () => {
+		const { p } = await settingsPage();
+		const lines = () => tagged(p.element("about"), "p").map(text);
+		assert.equal(bodies(p, "/api/about").length, 0, "nothing is asked before the tab is shown");
+		p.element("gear").onclick!();
+		p.element("tab-about").onclick!();
+		await until(() => lines()[0] === "sepia 0.1.0");
+		assert.deepEqual(lines(), ["sepia 0.1.0", "pi 1.5.2", "Licence : MIT", FR["about.notices"]]);
+		p.element("tab-language").onclick!();
+		p.element("tab-about").onclick!();
+		await settled();
+		assert.equal(bodies(p, "/api/about").length, 1, "asked once");
+		// A version the server cannot read is said unknown; a page without its key asks nothing.
+		const { p: unread } = await settingsPage({ answer: (url) => (url === "/api/about" ? { status: 200, body: { sepia: null, pi: null, license: null } } : undefined) });
+		unread.element("gear").onclick!();
+		unread.element("tab-about").onclick!();
+		await until(() => tagged(unread.element("about"), "p").map(text)[0] === "sepia inconnue");
+		// A page opened without a code has no key: a server would refuse it, and it asks nothing.
+		const keyless = await page("", () => ({ status: 403, body: { error: "request.denied", params: {} } }));
+		keyless.element("gear").onclick!();
+		keyless.element("tab-about").onclick!();
+		await settled();
+		assert.deepEqual([tagged(keyless.element("about"), "p").map(text)[0], keyless.seen], [FR["about.noKey"], []]);
+	});
+
+	it("stay open on their tab, the focus where it was, when the language is changed in them, every text of theirs in the new one", async () => {
+		const { p } = await settingsPage();
+		p.element("gear").onclick!();
+		p.element("tab-language").onclick!();
+		await settled();
+		p.element("language-en").focus();
+		p.element("language-en").onclick!();
+		await until(() => p.root.getAttribute("lang") === "en");
+		await settled();
+		assert.deepEqual([shown(p).open, shown(p).tab], [true, ["language"]]);
+		assert.ok(focusedNow(p) === p.element("language-en"), "the focus stayed on English");
+		assert.deepEqual([text(p.element("settings-title")), text(p.element("tab-language")), text(p.element("tab-shortcuts")), text(p.element("settings-close")), p.element("settings-tabs").getAttribute("aria-label")], ["Settings", "Language", "Keyboard shortcuts", "Close", "Sections of the settings"]);
+		assert.equal(text(p.element("gear-label")), "Settings");
+	});
+});
+
+describe("the page as it opens", () => {
+	it("opens a new session's draft in the folder it was started for, else the one used last, else « Sans dossier », the field focused, and says what a first run says beside it", async () => {
+		const start = { ...contract.folders, start: { path: "/home/jo/lab/ai/new", label: "new" } };
+		const { p } = await settingsPage({ folders: () => ({ status: 200, body: start }), answer: (url) => (url === "/api/attention" ? (() => { const feed = new Feed(); feed.push({ type: "snapshot", threads: [], folders: start }); return { status: 200, body: feed }; })() : undefined) });
+		await until(() => !p.element("folder-control").hidden);
+		assert.deepEqual([text(p.element("folder-chosen")), focusedNow(p) === p.element("message"), bodies(p, "/api/events")], ["new", true, []]);
+		const { p: last } = await settingsPage();
+		await until(() => !last.element("folder-control").hidden);
+		assert.equal(text(last.element("folder-chosen")), [...contract.folders.folders].sort((a, b) => (b.lastUsed ?? -Infinity) - (a.lastUsed ?? -Infinity))[0].label);
+		// A first run: no folder added, no session. The draft is « Sans dossier », and the panel says what a session's folder is beside it.
+		const empty = { ...contract.folders, folders: [], proposals: [], migration: null, start: null };
+		const nothing = { groups: [], skipped: [], searched: null };
+		const { p: first } = await settingsPage({ folders: () => ({ status: 200, body: empty }), answer: (url) => (url === "/api/sessions" ? { status: 200, body: nothing } : url === "/api/attention" ? (() => { const feed = new Feed(); feed.push({ type: "snapshot", threads: [], folders: empty }); return { status: 200, body: feed }; })() : undefined) });
+		await until(() => !first.element("folder-control").hidden);
+		assert.equal(text(first.element("folder-chosen")), "Sans dossier");
+		assert.equal(first.element("firstrun").hidden, false, "the first run is said beside the draft");
+		// A draft the user opens afterwards is no longer the opening's: the panel's first run goes, as before.
+		first.element("new").onclick!();
+		await settled();
+		assert.equal(first.element("firstrun").hidden, true);
+	});
+
+	it("opens on the first session of « À traiter » whose question waits, rather than on a draft, its question told", async () => {
+		const { p } = await settingsPage({ threads: [entry("t1", "Fil 1"), entry("t2", "Fil 2", { input: true, lastActivity: 2 }), entry("t3", "Fil 3", { input: true, lastActivity: 1 })] });
+		await until(() => bodies(p, "/api/events").length === 1);
+		await settled();
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "t3" }], true]);
+	});
+
+	it("leaves a session the user opened during the start, and a notification clicked during it, on screen: the draft is not opened, nor the waiting session", async () => {
+		// The attention stream says nothing until the test writes it: a saved session is opened from the panel meanwhile.
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		await until(() => tagged(p.element("groups"), "button").some((button) => button.className.includes("saved")), "the saved sessions listed");
+		tagged(p.element("groups"), "button").find((button) => button.className.includes("saved"))!.onclick!();
+		await until(() => bodies(p, "/api/events").length === 1);
+		attention.push({ type: "snapshot", threads: [entry("opened", "Fil 8"), entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await settled(); await settled();
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden], [[{ thread: "opened" }], true]);
+		// In the window, a notification clicked before the stream listed its thread brings it once listed.
+		const late = new Feed();
+		const { p: window, app } = await settingsPage({ window: true, attention: late });
+		app.emit("sepia:fil", "n");
+		late.push({ type: "snapshot", threads: [entry("n", "Fil 3"), entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await until(() => bodies(window, "/api/events").length === 1);
+		await settled();
+		assert.deepEqual([bodies(window, "/api/events"), window.element("folder-control").hidden], [[{ thread: "n" }], true]);
+	});
+
+	it("keeps the settings open, their focus and their tab, whatever the opening shows behind them, and opens the draft without taking the focus from the search typed in", async () => {
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		key(p, { key: ",", ctrlKey: true });
+		await settled();
+		p.element("tab-language").onclick!();
+		p.element("language-fr").focus();
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await until(() => bodies(p, "/api/events").length === 1);
+		await settled();
+		assert.deepEqual([shown(p).open, shown(p).tab, shown(p).inert.length], [true, ["language"], 3]);
+		assert.ok(focusedNow(p) === p.element("language-fr"), "the focus stayed in the settings");
+		// The same with a draft behind them: its field takes no focus through the inert page.
+		const quiet = new Feed();
+		const { p: drafted } = await settingsPage({ attention: quiet });
+		drafted.element("gear").onclick!();
+		await settled();
+		quiet.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !drafted.element("folder-control").hidden);
+		assert.ok(focusedNow(drafted) === drafted.element("tab-appearance"), "the focus stayed on the tab");
+		// Ctrl+K during the start: the search keeps the focus, the draft opens behind it.
+		const searching = new Feed();
+		const { p: search } = await settingsPage({ attention: searching });
+		key(search, { key: "k", ctrlKey: true });
+		await settled();
+		searching.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !search.element("folder-control").hidden);
+		assert.ok(focusedNow(search) === search.element("search"), "the search kept the focus");
+	});
+
+	it("opens once: a snapshot again, after a cut of the attention stream, changes nothing of what is shown", async () => {
+		const attention = new Feed();
+		const { p } = await settingsPage({ attention });
+		attention.push({ type: "snapshot", threads: [], folders: contract.folders });
+		await until(() => !p.element("folder-control").hidden);
+		p.element("message").value = "brouillon";
+		attention.push({ type: "snapshot", threads: [entry("w", "Fil 1", { input: true })], folders: contract.folders });
+		await settled(); await settled();
+		assert.deepEqual([bodies(p, "/api/events"), p.element("folder-control").hidden, p.element("message").value], [[], false, "brouillon"]);
+	});
+});

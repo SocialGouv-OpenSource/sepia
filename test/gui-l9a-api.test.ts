@@ -2,7 +2,7 @@
 // shape it illustrates, and the checker refuses what the contract does not hold.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { answers, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, ERROR, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, notices, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
+import { ABOUT, answers, attention, ATTENTION_RECORD, check, CHANGED, CHECKED, DELETED, ENTRY, ERROR, EVENTS_SNAPSHOT_GAINS, FOLDERS, folders, MADE, MEASURED, notices, NOTHING, PROPOSAL_ANSWERED, SESSIONS, sessions, threads } from "./fixtures/gui-l9a-api.ts";
 
 describe("the contract of the GUI across folders", () => {
 	it("holds every example to its shape", () => {
@@ -19,6 +19,7 @@ describe("the contract of the GUI across folders", () => {
 			[DELETED, answers.deleted, "deleted"],
 			[MADE, answers.made, "made"],
 			[EVENTS_SNAPSHOT_GAINS, answers.eventsSnapshot, "eventsSnapshot"],
+			[ABOUT, answers.about, "about"],
 			[ERROR, answers.error, "error"],
 			[FOLDERS, { ...folders, notice: notices }, "notices"],
 		] as const;

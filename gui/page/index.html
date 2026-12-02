@@ -26,12 +26,10 @@
  <section id="pinned" hidden></section>
  <section id="groups"></section>
  <div class="foot">
-  <div id="theme" class="theme3" role="group"><button id="theme-system" type="button" aria-pressed="true"></button><button id="theme-light" type="button" aria-pressed="false"></button><button id="theme-dark" type="button" aria-pressed="false"></button></div>
-  <div id="language" class="theme3" role="group"><button id="language-system" type="button" aria-pressed="true"></button><button id="language-en" type="button" aria-pressed="false" lang="en"></button><button id="language-fr" type="button" aria-pressed="false" lang="fr"></button></div>
-  <button id="notify" type="button" class="bell"></button>
+  <button id="gear" type="button" class="gear" aria-haspopup="dialog"><span id="gear-label"></span></button>
  </div>
  </div>
- <div class="prail"><button id="rail-new" type="button" class="rbtn rnew"><span id="rail-new-label" class="visually-hidden"></span></button><button id="rail-search" type="button" class="rbtn"><span id="rail-search-label" class="visually-hidden"></span></button><p id="rail-label" class="rlabel"></p><section id="rail-triage"></section><button id="rail-all" type="button" class="rbtn rall"><span id="rail-all-label" class="rword"></span></button></div>
+ <div class="prail"><button id="rail-new" type="button" class="rbtn rnew"><span id="rail-new-label" class="visually-hidden"></span></button><button id="rail-search" type="button" class="rbtn"><span id="rail-search-label" class="visually-hidden"></span></button><p id="rail-label" class="rlabel"></p><section id="rail-triage"></section><button id="rail-all" type="button" class="rbtn rall"><span id="rail-all-label" class="rword"></span></button><button id="rail-gear" type="button" class="rbtn rgear" aria-haspopup="dialog"><span id="rail-gear-label" class="visually-hidden"></span></button></div>
 </aside>
 <main id="main" class="maincol">
  <header class="bar">
@@ -75,5 +73,39 @@
   <details id="p-context" class="panel" open><summary id="h-context"><span id="name-context" class="pname"></span><span id="count-context" class="count"></span></summary><div class="pbody"><div id="context-panel"></div><p id="note-context" class="pnote"></p></div></details>
  </div>
 </aside>
+<section id="settings-modal" class="modal" hidden>
+ <div id="settings-box" class="mbox" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="mhead"><h2 id="settings-title"></h2><button id="settings-close" type="button" class="quiet mclose"></button></div>
+  <div class="mbody">
+   <div id="settings-tabs" class="mtabs" role="tablist" aria-orientation="vertical">
+    <button id="tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="panel-appearance" tabindex="0"></button>
+    <button id="tab-language" type="button" role="tab" aria-selected="false" aria-controls="panel-language" tabindex="-1"></button>
+    <button id="tab-notifications" type="button" role="tab" aria-selected="false" aria-controls="panel-notifications" tabindex="-1"></button>
+    <button id="tab-shortcuts" type="button" role="tab" aria-selected="false" aria-controls="panel-shortcuts" tabindex="-1"></button>
+    <button id="tab-about" type="button" role="tab" aria-selected="false" aria-controls="panel-about" tabindex="-1"></button>
+   </div>
+   <section id="panel-appearance" class="mpanel" role="tabpanel" aria-labelledby="tab-appearance">
+    <h3 id="appearance-title"></h3><p id="appearance-note" class="note"></p>
+    <div id="theme" class="theme3" role="group"><button id="theme-system" type="button" aria-pressed="true"></button><button id="theme-light" type="button" aria-pressed="false"></button><button id="theme-dark" type="button" aria-pressed="false"></button></div>
+   </section>
+   <section id="panel-language" class="mpanel" role="tabpanel" aria-labelledby="tab-language" hidden>
+    <h3 id="language-title"></h3><p id="language-note" class="note"></p>
+    <div id="language" class="theme3" role="group"><button id="language-system" type="button" aria-pressed="true"></button><button id="language-en" type="button" aria-pressed="false" lang="en"></button><button id="language-fr" type="button" aria-pressed="false" lang="fr"></button></div>
+   </section>
+   <section id="panel-notifications" class="mpanel" role="tabpanel" aria-labelledby="tab-notifications" tabindex="0" hidden>
+    <h3 id="notifications-title"></h3><p id="notifications-note" class="note"></p>
+    <button id="notify" type="button" class="bell"></button>
+   </section>
+   <section id="panel-shortcuts" class="mpanel" role="tabpanel" aria-labelledby="tab-shortcuts" tabindex="0" hidden>
+    <h3 id="shortcuts-title"></h3>
+    <div id="shortcut-list" class="shortcuts"></div>
+   </section>
+   <section id="panel-about" class="mpanel" role="tabpanel" aria-labelledby="tab-about" tabindex="0" hidden>
+    <h3 id="about-title"></h3>
+    <div id="about" class="about"></div>
+   </section>
+  </div>
+ </div>
+</section>
 </body>
 </html>

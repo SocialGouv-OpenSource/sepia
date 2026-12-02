@@ -3519,6 +3519,11 @@ Known and still open:
   in `CODES` of `gui/said.ts`, how the page draws it in `gui/page/said.js`, the one place that does;
   `test/gui-said.test.ts` holds both lists equal and every code the proxy refuses with. Text someone
   else wrote (a path, a name the user gave, what a model wrote) is a parameter, drawn as written.
+- A shortcut of the page (a key that acts from anywhere, or the composer's own) is an entry of
+  `SHORTCUTS` of `gui/page/keys.js` (its keys and what it does as keys of the catalogs, its
+  `matches`), which the window's capture handler and the composer (`isShortcut`) read and the
+  settings' « Raccourcis clavier » draws; the keys that move in a list or a field (the tree's arrows,
+  the mentions' list, the settings' Tab and arrows) stay their element's.
 - A cost bound or ratio of a test's own thread is measured with `test/fixtures/thread-time.ts`
   (`threadTimeOf`, `leastThreadTimeOf`), never the wall clock; the wall clock stays for waits and for
   work another process or thread does, each said where it is used.

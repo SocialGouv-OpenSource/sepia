@@ -89,9 +89,8 @@ async function livePage(languages: string[], where: { window?: boolean; jar?: Re
 		if (url === "/api/events") return { status: 200, body: snapshot() };
 		return { status: 200, body: {} };
 	}, undefined, undefined, where.jar ?? cookieJar(), where.window ? { protocol: "wails:", go: w.go, runtime: w.runtime, language: "system", languages } : { languages });
-	await until(() => p.threadRows().length > 0, "the threads listed");
-	// The first thread opened: its question waits, an answer and a draft are being typed.
-	p.threadRow(0).onclick!();
+	// The page opens on the first thread, whose question waits: an answer and a draft are being typed.
+	await until(() => p.threadRows().length > 0 && p.threadRow(0).getAttribute("aria-current") === "true", "the first thread opened");
 	await until(() => within(p.element("question")).some((element) => element.localName === "input") && within(p.element("messages")).some((element) => element.className.includes("card")), "the thread drawn");
 	const answer = within(p.element("question")).find((element) => element.localName === "input")!;
 	answer.value = "rezrov";
@@ -130,8 +129,8 @@ async function questionPage(events: (at: number, stream: (dialogs: unknown[]) =>
 		if (url === "/api/events") return events(asked++, stream);
 		return { status: 200, body: {} };
 	}, undefined, undefined, cookieJar(), { languages: ["fr-FR"] });
-	await until(() => p.threadRows().length > 0, "the threads listed");
-	p.threadRow(0).onclick!();
+	// The page opens on the first thread, whose question waits.
+	await until(() => p.threadRows().length > 0 && p.threadRow(0).getAttribute("aria-current") === "true", "the first thread opened");
 	await until(() => within(p.element("question")).some((element) => element.localName === "input"), "the question drawn");
 	return { p, streams };
 }

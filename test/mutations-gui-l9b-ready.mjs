@@ -4,7 +4,7 @@ const READY = "is ready once it knows the folders, from their route or from the 
 
 export const mutations = [
 	{ name: "L9B the page is ready before it knows the folders", file: "gui/page/app.js", find: "\t\tawait foldersKnown();\n", replace: "", expect: READY, tests: panelTests },
-	{ name: "L9B a draft opens before the page knows the folders", file: "gui/page/panel.js", find: "if (!hasKey() || !knowsFolders()) return;", replace: "if (!hasKey()) return;", expect: READY, tests: panelTests },
+	{ name: "L9B a draft opens before the page knows the folders", file: "gui/page/panel.js", find: "\tif (!hasKey() || !knowsFolders()) return;\n\topensAtStart = false;", replace: "\tif (!hasKey()) return;\n\topensAtStart = false;", expect: READY, tests: panelTests },
 	{ name: "L9B the folders of the attention stream make the page ready no more", file: "gui/page/panel.js", find: "\tif (knowsFolders()) foldersCame();\n\t// A thread gone", replace: "\t// A thread gone", expect: READY, tests: panelTests },
 	{ name: "L9B the folders of their route make the page ready no more", file: "gui/page/panel.js", find: "\tif (!knowsFolders()) followed = { ...followed, folders };\n\tif (knowsFolders()) foldersCame();\n", replace: "\tif (!knowsFolders()) followed = { ...followed, folders };\n", expect: READY, tests: panelTests },
 ];

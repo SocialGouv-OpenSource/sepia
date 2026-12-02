@@ -58,7 +58,7 @@ export const mutations = [
 	{ name: "L9-A the search asks the server at each key", file: PANEL, find: "\tsearching = setTimeout(() => { searching = undefined; void refreshSessions().catch(error); }, SEARCH_DELAY);", replace: "\tvoid refreshSessions().catch(error);", expect: "searches the titles once the typing pauses, and says when no session holds the search, or that there is none", tests: pageTests },
 	{ name: "L9-A a proposal is refused by « Ajouter »", file: PANEL, find: "const add = button(t(\"panel.add\"), () => answerProposal(proposal.id, true));", replace: "const add = button(t(\"panel.add\"), () => answerProposal(proposal.id, false));", expect: OFFERED, tests: panelTests },
 	{ name: "L9-A « Tout ajouter » ignores the old folders", file: PANEL, find: "button(t(\"panel.addAll\"), () => answerMigration({ all: true }))", replace: "button(t(\"panel.addAll\"), () => answerMigration({ ignore: true }))", expect: OFFERED, tests: panelTests },
-	{ name: "L9-A the first run says nothing", file: PANEL, find: "const first = model.firstRun && current !== DRAFT;", replace: "const first = false;", expect: OFFERED, tests: panelTests },
+	{ name: "L9-A the first run says nothing", file: PANEL, find: "const first = model.firstRun && (current !== DRAFT || opensAtStart);", replace: "const first = false;", expect: OFFERED, tests: panelTests },
 	{ name: "L9-A a gone thread's session is not listed again", file: PANEL, find: "if (listing !== null && (record?.type === \"gone\" || record?.type === \"folders\" || again))", replace: "if (listing !== null && (record?.type === \"folders\" || again))", expect: FOLLOW, tests: pageTests },
 	// The draft and its first send.
 	{ name: "L9-A the draft has no row", file: PANEL, find: "const draft = current === DRAFT ? draftChoice() : null;", replace: "const draft = null;", expect: DRAFT, tests: panelTests },
@@ -75,11 +75,11 @@ export const mutations = [
 	{ name: "L9-A a typed path's late answer is taken", file: FOLDER, find: "\t\tif (mine !== asking) return;\n\t\t// The server's question for the home folder, drawn in the page's words.", replace: "\t\t// The server's question for the home folder, drawn in the page's words.", expect: RACE, tests: panelTests },
 	// The keys (F15).
 	{ name: "L9-A a key of the panel goes on to the page", file: KEYSJS, find: "\tevent.preventDefault();\n\tevent.stopPropagation();\n", replace: "\tevent.preventDefault();\n", expect: KEYS, tests: panelTests },
-	{ name: "L9-A F2 is the panel's anywhere", file: KEYSJS, find: "if (item !== undefined && plain && key === \"F2\") return () => renameItem(item);", replace: "if (plain && key === \"F2\") return () => renameItem(item);", expect: KEYS, tests: panelTests },
-	{ name: "L9-A Échap in the popover goes on to the composer", file: KEYSJS, find: "\t\tif (popoverOpen()) return closePopover;\n", replace: "", expect: POPOVER, tests: panelTests },
+	{ name: "L9-A F2 is the panel's anywhere", file: KEYSJS, find: "matches: (event, key, item) => item !== undefined && plain(event) && key === \"F2\"", replace: "matches: (event, key, item) => plain(event) && key === \"F2\"", expect: KEYS, tests: panelTests },
+	{ name: "L9-A Échap in the popover goes on to the composer", file: KEYSJS, find: "\tif (popoverOpen()) return closePopover;\n", replace: "", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A Échap in the composer closes the panel's menu", file: KEYSJS, find: "if (event.target !== $(\"message\") && closeOpen())", replace: "if (closeOpen())", expect: KEYS, tests: panelTests },
-	{ name: "L9-A Alt+Maj+↑ goes forward", file: KEYSJS, find: "nextOf(rows, selectedThread(), key === \"ArrowDown\" ? 1 : -1)", replace: "nextOf(rows, selectedThread(), 1)", expect: KEYS, tests: panelTests },
-	{ name: "L9-A Ctrl+O is taken without a draft", file: KEYSJS, find: "if (draftChoice() !== null && !event.shiftKey && ((command", replace: "if (!event.shiftKey && ((command", expect: KEYS, tests: panelTests },
+	{ name: "L9-A Alt+Maj+↑ goes forward", file: KEYSJS, find: "run: () => () => toTheNextToHandle(-1)", replace: "run: () => () => toTheNextToHandle(1)", expect: KEYS, tests: panelTests },
+	{ name: "L9-A Ctrl+O is taken without a draft", file: KEYSJS, find: "matches: (event, key) => draftChoice() !== null && !event.shiftKey && ((command", replace: "matches: (event, key) => !event.shiftKey && ((command", expect: KEYS, tests: panelTests },
 	// A notification names a folder only by a label that shows as itself, 80 characters at most (§5.4).
 	{ name: "L9-A a notification names a folder by any label", file: "gui/page/attention.js", find: "label.length <= NOTIFIED_LABEL && showsAsItself(label)", replace: "label.length <= NOTIFIED_LABEL", expect: LABEL, tests: pageTests },
 	{ name: "L9-A a notification names a folder by a label of any length", file: "gui/page/attention.js", find: "label.length <= NOTIFIED_LABEL && showsAsItself(label)", replace: "showsAsItself(label)", expect: LABEL, tests: pageTests },

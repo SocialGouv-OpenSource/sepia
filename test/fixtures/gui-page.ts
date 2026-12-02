@@ -230,8 +230,17 @@ export class ElementDouble {
 	}
 	getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
 	hasAttribute(name: string): boolean { return this.attributes.has(name); }
-	/** The focus given, as a browser gives it: the element before loses it, this one has it. */
+	/** Whether `other` is this element or stands in it. */
+	contains(other: unknown): boolean {
+		for (let node = other instanceof ElementDouble ? other : null; node !== null; node = node.parentElement) if (node === this) return true;
+		return false;
+	}
+	/**
+	 * The focus given, as a browser gives it: the element before loses it, this one has it; but an
+	 * element that stands in an inert one takes no focus, and nothing changes.
+	 */
 	focus(): void {
+		for (let node: ElementDouble | null = this; node !== null; node = node.parentElement) if (node.hasAttribute("inert")) return;
 		const before = this.records.focusedElements.at(-1);
 		this.records.focused.push(this.localName);
 		this.records.focusedElements.push(this);
@@ -301,6 +310,8 @@ class DocumentDouble {
 		if (!element) throw new Error(`index.html has no element #${id}`);
 		return element;
 	}
+	/** The element that has the focus: the one given it last, or none. */
+	get activeElement(): ElementDouble | null { return this.records.focusedElements.at(-1) ?? null; }
 	/** Whether the tab of the page is on screen: a test hides it. */
 	visibilityState: "visible" | "hidden" = "visible";
 	/** Whether the page's window has the focus: a test takes it away. */
@@ -317,11 +328,21 @@ class DocumentDouble {
 	writeln(): never { throw new Error("HTML sink: document.writeln"); }
 }
 
-/** The elements of index.html that have an id, with the attributes it writes them with. */
+/** The elements HTML writes with no end tag. */
+const VOID = new Set(["meta", "link", "input", "br", "img", "hr"]);
+
+/** The elements of index.html that have an id, with the attributes it writes them with, each knowing the element it stands in. */
 function elementsOfTheHtml(records: Records): Map<string, ElementDouble> {
 	const byId = new Map<string, ElementDouble>();
-	for (const [, tag, attributes] of HTML.matchAll(/<([a-z][a-z0-9]*)\b([^>]*)>/g)) {
+	const open: ElementDouble[] = [];
+	for (const [, closing, tag, attributes] of HTML.matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>/g)) {
+		if (closing === "/") {
+			while (open.length > 0 && open.pop()!.localName !== tag);
+			continue;
+		}
 		const element = new ElementDouble(records, tag);
+		element.parentElement = open.at(-1) ?? null;
+		if (!VOID.has(tag)) open.push(element);
 		for (const [, name, value] of attributes.matchAll(/\s([a-z-]+)(?:="([^"]*)")?/g)) element.attributes.set(name, value ?? "");
 		const id = element.attributes.get("id");
 		if (id !== undefined) byId.set(id, element);

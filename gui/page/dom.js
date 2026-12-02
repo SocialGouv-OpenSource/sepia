@@ -37,12 +37,14 @@ export const TAGS = Object.freeze({
 	a: Object.freeze(["href", "rel", "target"]),
 	details: Object.freeze(["class", "open"]),
 	summary: Object.freeze([]),
-	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex"]),
+	button: Object.freeze(["type", "class", "title", "aria-current", "aria-pressed", "disabled", "hidden", "role", "aria-expanded", "aria-level", "aria-label", "tabindex", "aria-selected"]),
 	input: Object.freeze(["aria-label", "placeholder", "class", "maxlength", "disabled"]),
 	textarea: Object.freeze(["aria-label", "placeholder", "disabled"]),
 	section: Object.freeze(["hidden", "aria-label"]),
-	// The panels of index.html, named in the page's language as it loads (i18n.js).
-	aside: Object.freeze(["aria-label"]),
+	// The panels of index.html, named in the page's language as it loads (i18n.js), and made inert
+	// behind the settings while they are open (settings-modal.js), as the thread's column is.
+	aside: Object.freeze(["aria-label", "inert"]),
+	main: Object.freeze(["inert"]),
 	// An image of the user's own file, drawn at its size (images.js): no address is ever given it.
 	canvas: Object.freeze(["width", "height"]),
 	// An icon of the page's own table, drawn by icon() alone: the shape of its paths is never anyone else's text.
@@ -91,6 +93,7 @@ export const ICONS = Object.freeze({
 	lock: Object.freeze({ kind: "line", d: Object.freeze(["M4 7.5h8v6H4zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"]) }),
 	filter: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 3.5h11l-4.2 5v4l-2.6 1.2V8.5z"]) }),
 	clock: Object.freeze({ kind: "line", d: Object.freeze(["M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M8 5v3.2l2.2 1.4"]) }),
+	gear: Object.freeze({ kind: "line", d: Object.freeze(["M5.5 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"]) }),
 	// The signs of a state: a static shape beside words, never colour alone.
 	planned: Object.freeze({ kind: "line", d: Object.freeze(["M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0"]) }),
 	ring: Object.freeze({ kind: "thick", d: Object.freeze(["M3.5 8a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0"]) }),
@@ -102,7 +105,7 @@ export const ICONS = Object.freeze({
 	dot: Object.freeze({ kind: "fill", d: Object.freeze(["M4 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0"]) }),
 });
 /** The attributes that are there or not: given `true` or `false`, never a text. */
-const BOOLEAN = new Set(["disabled", "hidden", "open"]);
+const BOOLEAN = new Set(["disabled", "hidden", "open", "inert"]);
 /** The schemes a link of the page may lead to. */
 const WEB = new Set(["http:", "https:"]);
 
@@ -111,6 +114,12 @@ export const $ = (id) => document.getElementById(id);
 
 /** Whether the page is on screen: its tab is not hidden, nor its window minimized. */
 export function onScreen() { return document.visibilityState === "visible"; }
+
+/** The element of the page that has the focus, the body's when none has it. */
+export function focused() { return document.activeElement; }
+
+/** Whether no element of the page holds the focus: the body has it, or nothing. */
+export function focusedNowhere() { const element = document.activeElement; return element === null || element === undefined || element === document.body; }
 
 /** Whether the page's window has the focus: one behind others is still visible. */
 export function windowFocused() { return document.hasFocus(); }

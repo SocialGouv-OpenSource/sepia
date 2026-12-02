@@ -5,8 +5,10 @@
 
 # The policy of the page as the server sends it (gui/security.ts).
 page_csp() { sed -n 's/^export const CSP = "\(.*\)";$/\1/p' "$SMOKE_CHECKOUT/gui/security.ts"; }
-READY_LINE="Serveur local prêt · ouvrez une session, ou commencez-en une."
-READY_LINE_EN="Local server ready · open a session, or start one."
+# The page is ready once it opened on a new session's draft (openAtStart of gui/page/threads.js): the
+# line of its connection says the draft's, in French and in English.
+READY_LINE="Nouvelle session : rien n’est créé avant le premier envoi."
+READY_LINE_EN="New session: nothing is made before the first send."
 EIGHT='["Brought","Code","Notify","OpenExternal","OpenInBrowser","PickFolder","SetLanguage","SetTheme"]'
 
 # quit_by_keys <name>: Ctrl+Q in the window, which asks nothing while no session works (D2).
@@ -167,7 +169,11 @@ s4() {
 	echo '{"lead":[{"tool":"bash","args":{"command":"touch fait-par-le-fil.txt"}}]}' > "$R/script.json"
 	ready_wrapped one || { fail "the page is ready in the window"; return; }
 	fact "the smoke has a key of the server" with_key
-	local thread id r w
+	local thread id r w opened
+	# What the window shows at its opening (its new session's draft): a thread made beside it is not
+	# shown until its notification is clicked.
+	opened=$(json "$(probe '{"do":"report"}')" .heading)
+	fact "the window opens on a new session's draft" grep -q "Nouvelle session" <<< "$opened"
 	thread=$(new_thread)
 	fact "a thread is made beside the window" test -n "$thread"
 	prompt "$thread" "Fais-le." > /dev/null
@@ -180,11 +186,11 @@ s4() {
 	fact "it has its default action" equal "$(jq -c .args.actions <<< "$r")" '["default","Ouvrir"]'
 	id=$(jq -r .args.id <<< "$r")
 	r=$(probe '{"do":"report"}')
-	fact "the window shows no thread before the click" equal "$(json "$r" .heading)" '"Conversations"'
+	fact "the window shows no thread before the click" equal "$(json "$r" .heading)" "$opened"
 	gdbus emit --session --object-path /org/freedesktop/Notifications --signal org.freedesktop.Notifications.ActionInvoked "uint32 $id" "'default'" > "$R/forged.log" 2>&1 || fail "the forged click is said on the bus"
 	sleep 2
 	r=$(probe '{"do":"report"}')
-	fact "a click said by another process of the bus is not taken" equal "$(json "$r" .heading)" '"Conversations"'
+	fact "a click said by another process of the bus is not taken" equal "$(json "$r" .heading)" "$opened"
 	metacity --display="$DISPLAY" --replace > "$R/metacity.log" 2>&1 &
 	sleep 2
 	w=$(main_window)
@@ -192,7 +198,7 @@ s4() {
 	fact "the window is minimised before the click" within 5000 is_iconic "$w"
 	gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.sepia.Smoke.Click "$id" > /dev/null
 	fact "the click brings the window back" within 5000 is_viewable "$w"
-	fact "the click selects the thread" within 10000 heading_is_not "Conversations"
+	fact "the click selects the thread" within 10000 heading_is_not "$(jq -r . <<< "$opened")"
 	shot selected
 	# D2: a question waits in a session, so closing the window asks first.
 	quit_by_keys
@@ -351,6 +357,12 @@ s12() {
 	kept_theme none
 	ready_wrapped one || { fail "the page is ready in the window"; return; }
 	local r w X Y WIDTH HEIGHT WINDOW SCREEN
+	# « Sombre » is in the settings, which the gear of the panel's foot opens on their Appearance tab.
+	r=$(probe '{"do":"click","sel":"#gear"}')
+	fact "the gear of the panel's foot is clicked" equal "$(json "$r" .clicked)" true
+	fact "the gear opens the settings" within 5000 settings_open
+	probe '{"do":"click","sel":"#tab-appearance"}' > /dev/null
+	fact "« Sombre » is drawn in the settings" more "$(json "$(probe '{"do":"rect","sel":"#theme-dark"}')" .rect.w)" 0
 	r=$(probe '{"do":"click","sel":"#theme-dark"}')
 	fact "the page's « Sombre » is clicked" equal "$(json "$r" .clicked)" true
 	fact "the state file keeps the theme" within 5000 state_theme_is dark
@@ -377,6 +389,10 @@ new_session() { local w; w=$(main_window); xdotool windowfocus --sync "$w" 2>/de
 composer_ready() { local r; r=$(probe '{"do":"focus","sel":"#message"}' 3000) && [ "$(json "$r" .active)" = '"message"' ] && [ "$(json "$r" .disabled)" = false ]; }
 proposed() { local f; f=$(api /api/folders); log "folders: $(jq -c '{proposals, folders: [.folders[].path], notice}' <<< "$f" 2>/dev/null || head -c 300 <<< "$f")"; [ "$(jq -r --arg p "$1" '[.proposals[].path] | index($p) != null' <<< "$f")" = true ]; }
 state_theme_is() { [ "$(jq -r .theme "$STATE" 2>/dev/null)" = "$1" ]; }
+# settings_open: the settings of the page are open over it.
+settings_open() { local r; r=$(probe '{"do":"text","sel":"#settings-modal"}' 3000) && [ "$(json "$r" .hidden)" = false ]; }
+# a_draft: a new session's draft is on screen, its folder's control shown.
+a_draft() { local r; r=$(probe '{"do":"text","sel":"#folder-control"}' 3000) && [ "$(json "$r" .hidden)" = false ]; }
 
 s13() {
 	# (13) Under the page's policy, an inline script and a `javascript:` address do not run.
@@ -937,8 +953,16 @@ s24() {
 	fact "after a restart the page's root speaks the choice kept, en, from its first load" equal "$(json "$r" .lang) $(json "$r" .language)" '"en" "en"'
 	fact "after a restart the page draws its English ready line" within 30000 ready_in "$READY_LINE_EN"
 	# The switch is live: the page draws French at once, keeps its key and does not load again.
+	# The selector is in the settings' Language tab.
+	probe '{"do":"click","sel":"#gear"}' > /dev/null
+	fact "the gear opens the settings" within 5000 settings_open
+	probe '{"do":"click","sel":"#tab-language"}' > /dev/null
+	fact "« Français » is drawn in the settings" more "$(json "$(probe '{"do":"rect","sel":"#language-fr"}')" .rect.w)" 0
 	r=$(probe '{"do":"click","sel":"#language-fr"}')
 	fact "the selector's « Français » is clicked" equal "$(json "$r" .clicked)" true
+	fact "the settings stay open once the language is chosen" settings_open
+	fact "their Language tab speaks French" equal "$(json "$(probe '{"do":"text","sel":"#tab-language"}')" .text)" '"Langue"'
+	probe '{"do":"click","sel":"#settings-close"}' > /dev/null
 	fact "the page chosen French draws its French ready line" within 30000 ready_in "$READY_LINE"
 	fact "its root says French" equal "$(json "$(probe '{"do":"report"}')" .lang)" '"fr"'
 	sleep 2
@@ -947,3 +971,41 @@ s24() {
 	quit_by_keys
 	fact "the window started again quits with 0" ends_with again 20000 0
 }
+
+s25() {
+	# (25) The settings in the window: Ctrl+, opens them, the focus on their first tab. While they are
+	# open, the page's Ctrl+N and Ctrl+K act on nothing behind them (a thread on screen: no draft
+	# opens), nor its Ctrl+O (a draft on screen: no choice of its folder opens); Ctrl+Q, the
+	# window's, still quits.
+	ready_wrapped one || { fail "the page is ready in the window"; return; }
+	local r w
+	new_session
+	fact "the composer takes the focus" within 20000 composer_ready
+	typed "Bonjour de la fumée"
+	fact "a thread is on screen, its answer drawn" within 30000 messages_hold "Réponse : Bonjour de la fumée"
+	w=$(main_window); xdotool windowfocus --sync "$w" 2>/dev/null; sleep 0.3
+	xdotool key ctrl+comma; log "ctrl+comma"
+	fact "Ctrl+, opens the settings in the window" within 5000 settings_open
+	fact "the settings take the focus on their first tab" equal "$(json "$(probe '{"do":"report"}')" .active)" '"tab-appearance"'
+	fact "only the panel of their first tab is drawn" equal "$(json "$(probe '{"do":"rect","sel":"#panel-appearance"}')" .rect.w | awk '$1 > 0 {print "drawn"}') $(json "$(probe '{"do":"rect","sel":"#panel-language"}')" .rect.w)" "drawn 0"
+	xdotool key ctrl+n; xdotool key ctrl+k; log "ctrl+n ctrl+k under the settings"
+	sleep 1
+	r=$(probe '{"do":"report"}')
+	fact "an open modal takes Ctrl+N and Ctrl+K: the settings stay open" settings_open
+	fact "an open modal takes Ctrl+N: no draft opens behind it" equal "$(json "$(probe '{"do":"text","sel":"#folder-control"}')" .hidden)" true
+	fact "an open modal takes Ctrl+K: the focus stays on its tab" equal "$(json "$r" .active)" '"tab-appearance"'
+	shot settings
+	xdotool key Escape; log "escape"
+	fact "Échap closes the settings" within 5000 settings_closed
+	xdotool key ctrl+n
+	fact "Ctrl+N, the settings closed, opens a draft" within 10000 a_draft
+	xdotool key ctrl+comma
+	fact "Ctrl+, opens the settings over the draft" within 5000 settings_open
+	xdotool key ctrl+o; log "ctrl+o under the settings"
+	sleep 1
+	fact "an open modal takes Ctrl+O: no choice of the draft's folder opens" equal "$(json "$(probe '{"do":"text","sel":"#folder-popover"}')" .hidden)" true
+	xdotool key ctrl+q; log "ctrl+q under the settings"
+	fact "an open modal does not take Ctrl+Q: the window quits with 0" ends_with one 20000 0
+}
+# settings_closed: the settings of the page are closed.
+settings_closed() { local r; r=$(probe '{"do":"text","sel":"#settings-modal"}' 3000) && [ "$(json "$r" .hidden)" = true ]; }

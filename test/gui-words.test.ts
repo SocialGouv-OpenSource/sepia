@@ -109,7 +109,7 @@ describe("the texts of the page outside the catalogs", () => {
 	const CLASSES = new Set([...read("style.css").matchAll(/\.([a-zA-Z][\w-]*)/g)].map((match) => match[1]).concat(["noopener", "noreferrer"]));
 	const isClassList = (text: string) => text.trim().split(/\s+/).every((word) => CLASSES.has(word));
 	/** Texts of a module that are no words of the page: a class, an event's key or type, a name of a binding, a type of a file, a refusal the model reads. */
-	const NOT_WORDS = new Set(["Enter", "Escape", "Tab", "Home", "End", "Dead", "Files", "PNG", "JPEG", "Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought", "SetLanguage", "EventsOn", "Quit", "ContextMenu", "Unidentified"]);
+	const NOT_WORDS = new Set(["Enter", "Escape", "Tab", "Home", "End", "Comma", "ArrowDown", "ArrowUp", "Dead", "Files", "PNG", "JPEG", "Code", "PickFolder", "Notify", "OpenExternal", "SetTheme", "OpenInBrowser", "Brought", "SetLanguage", "EventsOn", "Quit", "ContextMenu", "Unidentified"]);
 	/** A module's texts, but its classes, its developer's errors of an invariant no user reaches, and the refusals cards.js reads in the model's English. */
 	function textsOf(name: string): string[] {
 		let source = code(name)
@@ -263,7 +263,8 @@ describe("the language of the page", () => {
 		assert.equal(p.element("session").textContent, "Session: unnamed");
 		assert.equal(p.element("notify").textContent, "Turn on notifications");
 		await settled();
-		assert.equal(p.element("connection").textContent, "Local server ready · open a session, or start one.");
+		// The page opened on a new session's draft, and says so in English.
+		assert.equal(p.element("connection").textContent, "New session: nothing is made before the first send.");
 		assert.deepEqual((await p.module("words.js") as { missed(): string[] }).missed(), []);
 	});
 
