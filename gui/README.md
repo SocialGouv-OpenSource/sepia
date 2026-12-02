@@ -384,15 +384,22 @@ owns, `DRAWN_BY_A_MODULE`, by their module), the line of the connection (`connec
 `controls.js` keeps what computes it), the panel from its model, the draft's folder control and
 its popover, the workshop, the row under the composer and a choice open under it (opened again by
 what opened it, `keepPicker()`, what is typed in its fields kept), the composer's keys and button,
-the list of paths after an @, the notifications' button, and the thread on screen, which is
-followed anew: its snapshot draws every record in the new language, a question that waits keeping
-what is typed in it (`keepTypedAnswer()` of `dialogs.js`) and the transcript where the reader had
-it. A refusal the page keeps (a confirmation, a deletion refused) is kept as the server said it
+the list of paths after an @, the notifications' button, the question that waits (at once, by
+`dialogs.js`), and the thread on screen, which is followed anew: its snapshot draws every record in
+the new language and the transcript where the reader had it; until it comes, what the transcript
+drew stays in the language it was drawn in. Whenever a thread's question is drawn anew (a change of
+language, any snapshot of its stream), what is typed in it, as it stands then, is written back in
+its field when the same question is drawn (`drawQuestionAnew()` of `dialogs.js`), and in no other
+question. A refusal the page keeps (a confirmation, a deletion refused) is kept as the server said it
 (`.said` of the error `api.js` throws) and drawn when shown; a draft's label and words are computed
 when read. The page is never loaded again for a language, which would lose its key in a browser;
 the choice is kept for the next load, by the browser in its cookie, by the application in its
 window (the binding `SetLanguage`, and the root of the page it serves next), and what does not
-keep it is said, in the language chosen. `test/gui-live.test.ts` reads every text the page shows
+keep it is said, in the language chosen; a part of the page that fails to draw itself anew keeps
+neither the choice from being kept nor the rest from being drawn, and is said once the choice is
+kept. The window is handed a theme or a language once the one chosen before was handed, failed or
+not (`inTurn()` of `desktop.js`): the application may run two calls in either order, and the last
+chosen is the one it keeps. `test/gui-live.test.ts` reads every text the page shows
 after a switch, both ways, and finds no word of the language left (`test/e2e/gui-browser.e2e.ts`
 does the same in Chromium). A search across folders
 sends the page's word for « Sans dossier » (`privateLabel`), which the server matches the query
@@ -555,7 +562,9 @@ picker are refused, in every command that carries a message, one sent during a r
 images included (pi runs an extension's command during a run too).
 Arguments to that picker are refused too: `/mode acceptEdits` would otherwise loosen the
 mode without asking. Responses to dialogs use a separate endpoint and must match the first
-pending question, its method and one of its offered choices. Duplicate/stale answers fail.
+pending question, its method and one of its offered choices. Duplicate/stale answers fail. The
+page's control that answers nothing (« Annuler ») reads unlike every choice of the question: where a
+choice is named so, it says « Annuler sans répondre », numbered further where a choice reads so too.
 Timeouts cancel questions; a disconnect does not. Reconnecting gets every pending question.
 Notifications, statuses, widgets, titles and editor text are relayed without an answer; the
 latest status and widget of each key are also held in the thread's state.

@@ -884,6 +884,22 @@ describe("a choice of the package's dialogs, under labels a translation may give
 		}
 	});
 
+	it("of ask_user tells the model the option of its place by its number and what the user read of it, two options of one label apart", async () => {
+		const { default: askUser } = await import("../extensions/ask-user.ts");
+		let tool: { execute: (...args: unknown[]) => Promise<{ content: { text: string }[]; details: unknown }> } | undefined;
+		askUser(new Proxy({}, { get: (_target, name) => (name === "registerTool" ? (given: typeof tool) => { tool = given; } : () => undefined) }) as never);
+		const options = [{ label: "Yes", description: "allow the file write" }, { label: "Yes", description: "refuse the file write" }, { label: "Yes" }];
+		const answered = async (place: number) => {
+			const ui = { select: async (_title: string, shown: string[]) => shown[place], input: async () => "typed", notify: () => undefined };
+			const result = await tool!.execute("ask-2", { question: "Write it?", options }, undefined, undefined, { hasUI: true, ui, mode: "rpc", sessionManager: {} });
+			return [result.content[0].text, result.details];
+		};
+		assert.deepEqual(await answered(0), ["The user chose option 1 of 3: Yes — allow the file write", { answered: true, answer: "Yes", option: 0 }]);
+		assert.deepEqual(await answered(1), ["The user chose option 2 of 3: Yes — refuse the file write", { answered: true, answer: "Yes", option: 1 }]);
+		assert.deepEqual(await answered(2), ["The user chose option 3 of 3: Yes", { answered: true, answer: "Yes", option: 2 }]);
+		assert.deepEqual(await answered(3), ["The user answered in their own words: typed", { answered: true, answer: "typed" }]);
+	});
+
 	it("of /provider add writes the protocol and the source of the key of its place", async () => {
 		const { PROVIDER_LABELS, default: providers } = await import("../extensions/providers.ts");
 		const kept = { apis: { ...PROVIDER_LABELS.apis }, keys: { ...PROVIDER_LABELS.keys } };

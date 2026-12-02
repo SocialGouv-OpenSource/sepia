@@ -15,7 +15,7 @@ import { describe, it } from "node:test";
 import { EN } from "../gui/page/en.js";
 import { FR } from "../gui/page/fr.js";
 import * as contract from "./fixtures/gui-l9a-api.ts";
-import { cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
+import { type Answer, cookieJar, desktopWindow, type ElementDouble, Feed, NO_STATE, page } from "./fixtures/gui-page.ts";
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
 async function until(holds: () => boolean, what: string): Promise<void> {
@@ -107,6 +107,35 @@ async function livePage(languages: string[], where: { window?: boolean; jar?: Re
 	return { p, w };
 }
 
+/** A thread's snapshot that asks `dialogs` and holds no record. */
+const snapshotOf = (dialogs: unknown[]) => ({ type: "snapshot", permissionCommand: "permissions", exited: false, folder: null, title: "xyzzy 0", dialogs, events: [], state: NO_STATE });
+/** The field of the question drawn. */
+const typedIn = (p: Page) => within(p.element("question")).find((element) => element.localName === "input")!;
+
+/**
+ * A page in French with the first thread open, its question drawn; `events` answers each request of
+ * the thread's stream by its rank, `stream` making a stream that starts with a snapshot asking
+ * `dialogs`, which the test may write to (`streams`, in the order made).
+ */
+async function questionPage(events: (at: number, stream: (dialogs: unknown[]) => Feed) => ReturnType<Answer>) {
+	const streams: Feed[] = [];
+	const stream = (dialogs: unknown[]) => { const feed = new Feed(); feed.push(snapshotOf(dialogs)); streams.push(feed); return feed; };
+	const attention = new Feed();
+	let asked = 0;
+	const p = await page("#code", (url) => {
+		if (url === "/api/key") return { status: 200, body: { key: "k" } };
+		if (url === "/api/attention") { attention.push({ type: "snapshot", threads, folders, atWork: 0 }); return { status: 200, body: attention }; }
+		if (url === "/api/folders") return { status: 200, body: folders };
+		if (url === "/api/sessions") return { status: 200, body: sessions };
+		if (url === "/api/events") return events(asked++, stream);
+		return { status: 200, body: {} };
+	}, undefined, undefined, cookieJar(), { languages: ["fr-FR"] });
+	await until(() => p.threadRows().length > 0, "the threads listed");
+	p.threadRow(0).onclick!();
+	await until(() => within(p.element("question")).some((element) => element.localName === "input"), "the question drawn");
+	return { p, streams };
+}
+
 /** A click of the button of a language choice, and the page settled. */
 async function choose(p: Page, choice: "en" | "fr" | "system") {
 	p.element(`language-${choice}`).onclick!();
@@ -171,6 +200,56 @@ describe("the language switched live", () => {
 		assert.equal(p.seen.some((seen) => seen.reloaded), false);
 		assert.deepEqual(leftIn(p, "fr"), []);
 		assert.equal(within(p.element("question")).find((element) => element.localName === "input")?.value, "rezrov");
+	});
+
+	it("keeps what is typed in a question as it stands each time the question is drawn anew, by a change of language or a snapshot, and gives it to no other question", async () => {
+		const q = { id: "q1", method: "input", title: "quux" };
+		const { p, streams } = await questionPage((_, stream) => ({ status: 200, body: stream([q]) }));
+		typedIn(p).value = "rezrov";
+		await choose(p, "en");
+		await until(() => p.root.getAttribute("lang") === "en" && streams.length === 2, "English, the thread followed anew");
+		assert.equal(typedIn(p).value, "rezrov");
+		// Typed on after the switch, then the thread's stream sends a snapshot again, as at a reconnection.
+		typedIn(p).value = "plugh";
+		streams[1].push(snapshotOf([q]));
+		await settled();
+		assert.equal(typedIn(p).value, "plugh");
+		within(p.element("question")).find((element) => element.localName === "button")!.onclick!();
+		await settled();
+		assert.deepEqual(p.seen.filter((seen) => seen.fetch?.url === "/api/answer").map((seen) => (seen.fetch!.body as { response: unknown }).response), [{ type: "extension_ui_response", id: "q1", value: "plugh" }]);
+		streams[1].push(snapshotOf([{ ...q, id: "q2" }]));
+		await settled();
+		assert.equal(typedIn(p).value, "");
+	});
+
+	it("draws the question in the language chosen at once, what is typed in it kept, while the thread's snapshot is late", async () => {
+		const { p, streams } = await questionPage((at, stream) => (at === 0 ? { status: 200, body: stream([{ id: "q1", method: "input", title: "quux" }]) } : new Promise<never>(() => {})));
+		typedIn(p).value = "rezrov";
+		await choose(p, "en");
+		await until(() => p.root.getAttribute("lang") === "en" && streams.length === 1 && p.seen.filter((seen) => seen.fetch?.url === "/api/events").length === 2, "English, the thread's snapshot asked for");
+		assert.deepEqual(leftIn(p, "fr"), []);
+		assert.equal(typedIn(p).value, "rezrov");
+		assert.equal(p.element("question").hidden, false);
+	});
+
+	it("keeps the choice when a part of the page fails to draw itself anew, draws the rest and says the failure, in a browser and in the window", async () => {
+		const jar = cookieJar();
+		const p = await page("", undefined, undefined, undefined, jar, { languages: ["fr-FR"] });
+		const words = await p.module("words.js") as { onLanguageChange(redraw: () => void): void };
+		let drawn = false;
+		words.onLanguageChange(() => { throw new Error("zork"); });
+		words.onLanguageChange(() => { drawn = true; });
+		await choose(p, "en");
+		assert.equal(p.root.getAttribute("lang"), "en");
+		assert.equal(drawn, true);
+		assert.equal(p.element("error").textContent, "zork");
+		assert.equal((await page("", undefined, undefined, undefined, jar, { languages: ["fr-FR"] })).root.getAttribute("lang"), "en");
+		const w = desktopWindow();
+		const inWindow = await page("", (url) => (url === "/api/key" ? { status: 200, body: { key: "k" } } : url === "/api/attention" ? { status: 200, body: new Feed() } : { status: 200, body: {} }), undefined, undefined, cookieJar(), { protocol: "wails:", go: w.go, runtime: w.runtime, language: "system", languageSystem: "fr", languages: ["fr-FR"] });
+		(await inWindow.module("words.js") as { onLanguageChange(redraw: () => void): void }).onLanguageChange(() => { throw new Error("zork"); });
+		await choose(inWindow, "en");
+		assert.deepEqual(w.calls.filter((call) => call.name === "SetLanguage"), [{ name: "SetLanguage", args: ["en"] }]);
+		assert.equal(inWindow.element("error").textContent, "zork");
 	});
 
 	it("keeps the panel's state: a folded group, the search, the view", async () => {

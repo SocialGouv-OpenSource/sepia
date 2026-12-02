@@ -332,6 +332,7 @@ export const EN = Object.freeze({
 	"dialogs.yourAnswer": "Your answer",
 	"dialogs.submit": "Submit",
 	"dialogs.cancel": "Cancel",
+	"dialogs.cancelWithoutAnswer": "Cancel without answering",
 	"images.notEncoded": "The browser could not encode the image.",
 	"images.tooLarge": "Image refused: it is larger than {mib} MiB.",
 	"images.unreadable": "Image refused: the browser cannot read it.",

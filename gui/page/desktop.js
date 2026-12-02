@@ -128,13 +128,26 @@ export async function brought(kind) {
 /** The application keeps a theme for the next start of the window. */
 export async function setTheme(theme) {
 	if (!THEMES.includes(theme)) throw new Error(t("desktop.badTheme"));
-	await binding("SetTheme")(theme);
+	await inTurn("SetTheme", theme);
 }
 
 /** The application keeps a language choice for the next load of the page, which it writes on the page's root. */
 export async function setLanguage(choice) {
 	if (!LANGUAGE_CHOICES.includes(choice)) throw new Error(t("desktop.badLanguage"));
-	await binding("SetLanguage")(choice);
+	await inTurn("SetLanguage", choice);
+}
+
+/** The last call of each binding that keeps a choice: the next waits for it to end, failed or not. */
+const handing = new Map();
+
+/**
+ * A choice handed to the application by `name`, once the one chosen before has been: the
+ * application may run two calls in either order, and the last chosen is then the one kept.
+ */
+function inTurn(name, value) {
+	const kept = (handing.get(name) ?? Promise.resolve()).then(() => binding(name)(value));
+	handing.set(name, kept.catch(() => {}));
+	return kept;
 }
 
 /** Quits the application: Ctrl+Q, which asks first when a session works or waits for an answer. */

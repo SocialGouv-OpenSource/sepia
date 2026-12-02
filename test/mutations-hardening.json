@@ -1495,8 +1495,8 @@
 	{
 		"name": "a module calls a dialog of pi by itself",
 		"file": "extensions/ask-user.ts",
-		"find": "\t\t\t\tif (options.length === 0) return ui.input(title);",
-		"replace": "\t\t\t\tif (options.length === 0) return ctx.ui.input(title);",
+		"find": "\t\t\t\tif (options.length === 0) return { typed: await ui.input(title) };",
+		"replace": "\t\t\t\tif (options.length === 0) return { typed: await ctx.ui.input(title) };",
 		"expect": "are called by no module but the one that gives each question its turn"
 	},
 	{

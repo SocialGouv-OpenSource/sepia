@@ -9,7 +9,7 @@ import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
-import { changeCame, dialogs, forgetQuestion, keepTypedAnswer } from "/dialogs.js";
+import { changeCame, dialogs, drawQuestionAnew, forgetQuestion } from "/dialogs.js";
 import { onNotificationClicked, onScreen } from "/desktop.js";
 import { $, make, set } from "/dom.js";
 import { draftChoice, draftIs } from "/folders.js";
@@ -125,7 +125,7 @@ async function drawSnapshot(record) {
 	const mine = drawing;
 	held = [];
 	try {
-		clearTranscript(); forgetQuestion();
+		clearTranscript(); drawQuestionAnew();
 		permissionCommand = record.permissionCommand;
 		// « Sans dossier » comes without a label, which the page names; a thread without a title is a new session.
 		if (record.folder !== null && typeof record.folder === "object") { crumb(record.folder.private === true ? privateLabel() : record.folder.label, record.title === null ? NEW_SESSION : typeof record.title === "string" && record.title !== "" ? record.title : selectedName); worksIn(record.folder); }
@@ -225,7 +225,9 @@ function follow(id) {
 /**
  * A change of language: the bar says the page's own title, a draft's folder, or the thread on
  * screen, which is followed anew, so that its snapshot draws every record in the new language —
- * the question it asks keeping what is typed in it, the transcript where the reader left it.
+ * the question it asks keeping what is typed in it, the transcript where the reader left it. The
+ * question is drawn at once (dialogs.js); what the transcript drew stays in the language it was
+ * drawn in until the snapshot comes.
  */
 onLanguageChange(() => {
 	if (selected === undefined) { putText($("heading"), t("html.heading")); return; }
@@ -233,7 +235,6 @@ onLanguageChange(() => {
 	const thread = threads.get(selected);
 	if (thread !== undefined) selectedName = nameOf(thread);
 	putText($("heading"), selectedName);
-	keepTypedAnswer();
 	scrolledTo = $("scroll").scrollTop;
 	stopDrawing();
 	follow(selected);

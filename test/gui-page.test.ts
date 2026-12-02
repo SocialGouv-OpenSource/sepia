@@ -2841,6 +2841,19 @@ describe("the turns of the transcript, the atelier and the bar", () => {
 		p.event({ type: "dialogs", dialogs: [{ id: "q2", method: "confirm", title: "Encore ?" }] });
 		assert.deepEqual(classed(question, "qhead")[0].children.map((child) => child.textContent), ["", "Question en attente", "Question 1 sur 1"]);
 	});
+	it("names the control that answers nothing unlike every choice of the question, whatever a model calls its choices", async () => {
+		const p = await composing(NO_STATE);
+		const buttons = () => tagged(classed(p.element("question"), "choices")[0], "button");
+		for (const [at, options, cancel] of [[1, ["Annuler", "Oui"], "Annuler sans répondre"], [2, ["Annuler", "Annuler sans répondre", "Annuler sans répondre (2)"], "Annuler sans répondre (3)"], [3, ["Oui"], "Annuler"]] as const) {
+			p.event({ type: "dialogs", dialogs: [{ id: `q${at}`, method: "select", title: "Lequel ?", options }] });
+			assert.deepEqual(buttons().map((button) => button.textContent), [...options, cancel]);
+		}
+		p.event({ type: "dialogs", dialogs: [{ id: "q4", method: "select", title: "Lequel ?", options: ["Annuler", "Oui"] }] });
+		buttons()[0].onclick!();
+		buttons()[2].onclick!();
+		await until(() => answers(p).length === 2);
+		assert.deepEqual(answers(p).map((step) => (step.fetch!.body as { response: unknown }).response), [{ type: "extension_ui_response", id: "q4", value: "Annuler" }, { type: "extension_ui_response", id: "q4", cancelled: true }]);
+	});
 	it("counts what comes while the reader is away from the end of the transcript, and brings them back to it", async () => {
 		const p = await page();
 		p.snapshot();

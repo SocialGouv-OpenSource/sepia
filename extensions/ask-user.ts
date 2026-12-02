@@ -16,6 +16,9 @@ import { holdSessionsToTheVerifiedStore } from "./shared/verified-store.ts";
  */
 export const ASK_USER_LABELS = { other: "Autre réponse…", freeText: " (saisie libre)" };
 
+/** An option as the dialog shows it: its label, and what choosing it means after a dash. */
+const shownAs = (option: { label: string; description?: string }): string => (option.description ? `${option.label} — ${option.description}` : option.label);
+
 export default function (pi: ExtensionAPI) {
 	holdSessionsToTheVerifiedStore(pi);
 	pi.registerTool({
@@ -47,21 +50,28 @@ export default function (pi: ExtensionAPI) {
 			const title = printable(params.question);
 			const options = params.options ?? [];
 			// One question at a time: a permission dialog or another agent's question may be open.
-			const answer = await ask(ctx, async (ui): Promise<string | undefined> => {
-				if (options.length === 0) return ui.input(title);
-				const labels = options.map((option) => visible(option.description ? `${option.label} — ${option.description}` : option.label));
+			const answer = await ask(ctx, async (ui): Promise<{ option: number } | { typed: string | undefined } | undefined> => {
+				if (options.length === 0) return { typed: await ui.input(title) };
+				const labels = options.map((option) => visible(shownAs(option)));
 				// The choice of a free answer comes after the model's options, and is known by that
 				// place. It reads unlike any of them, so that the user tells it apart.
 				let other = ASK_USER_LABELS.other;
 				while (labels.includes(other) && ASK_USER_LABELS.freeText !== "") other = `${other}${ASK_USER_LABELS.freeText}`;
 				const place = await ui.choose(title, [...labels, other]);
 				if (place === undefined) return undefined;
-				return place < options.length ? options[place].label : ui.input(title);
+				return place < options.length ? { option: place } : { typed: await ui.input(title) };
 			});
-			if (!answer?.trim()) {
+			// An option is told by its place and what the user read of it: two options may share a
+			// label, and only their descriptions tell them apart.
+			if (answer !== undefined && "option" in answer) {
+				const chosen = options[answer.option];
+				return { content: [{ type: "text", text: `The user chose option ${answer.option + 1} of ${options.length}: ${shownAs(chosen)}` }], details: { answered: true, answer: chosen.label, option: answer.option } };
+			}
+			const typed = answer?.typed?.trim();
+			if (!typed) {
 				return { content: [{ type: "text", text: "The user dismissed the question without answering." }], details: { answered: false } };
 			}
-			return { content: [{ type: "text", text: `The user answered: ${answer.trim()}` }], details: { answered: true, answer: answer.trim() } };
+			return { content: [{ type: "text", text: options.length === 0 ? `The user answered: ${typed}` : `The user answered in their own words: ${typed}` }], details: { answered: true, answer: typed } };
 		},
 	});
 }

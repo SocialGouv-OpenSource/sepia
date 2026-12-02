@@ -367,7 +367,7 @@ describe("harness tools in a session", () => {
 		});
 		assert.equal(run.dialogs[0].title, "Which database?");
 		assert.deepEqual(run.dialogs[0].options, ["Postgres — what the project uses", "SQLite", "Autre réponse…"]);
-		assert.equal(run.toolResults[0].text, "The user answered: SQLite");
+		assert.equal(run.toolResults[0].text, "The user chose option 2 of 2: SQLite");
 	});
 
 	it("ask_user takes a free-text answer", async () => {

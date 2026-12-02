@@ -75,8 +75,17 @@ export const languageButtons = () => LANGUAGE_CHOICES.map((choice) => [$(LANGUAG
  */
 export async function chooseLanguage(choice) {
 	if (!LANGUAGE_CHOICES.includes(choice)) throw new Error(t("desktop.badLanguage"));
-	speak(choice);
+	// A part of the page that fails to draw itself anew keeps neither the choice from being kept
+	// nor the rest from being drawn: it is said once the choice is kept.
+	let undrawn;
+	try { speak(choice); } catch (cause) { undrawn = cause; }
 	showLanguage(choice);
+	await keepLanguageChoice(choice);
+	if (undrawn !== undefined) throw undrawn;
+}
+
+/** Keeps a language choice for the next load, or throws what did not keep it. */
+async function keepLanguageChoice(choice) {
 	if (IN_THE_WINDOW) {
 		try { await setLanguage(choice); }
 		catch (cause) { throw new Error(t("language.notKeptByTheWindow", { why: said(cause) })); }

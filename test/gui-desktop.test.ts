@@ -178,6 +178,26 @@ describe("the theme of the window", () => {
 		assert.deepEqual(themeShown(refused), ["dark", ["theme-dark"]]);
 		assert.equal(refused.element("error").textContent, "Le thème s’applique à cette fenêtre, mais l’application ne le garde pas pour la prochaine : state file not written");
 	});
+	it("hands the application a theme or a language once the one chosen before was handed, failed or not, so the last chosen is the one kept", async () => {
+		for (const [binding, prefix, choices] of [["SetTheme", "theme-", ["dark", "light", "system"]], ["SetLanguage", "language-", ["en", "fr", "system"]]] as const) {
+			// The application runs the calls in whatever order: here each waits until the test ends it, the first failing.
+			const pending: { choice: string; end: () => void }[] = [];
+			let kept = "";
+			const answer = (choice: unknown) => new Promise<void>((resolve, reject) => {
+				pending.push({ choice: String(choice), end: () => { if (pending.length === 1) { reject(new Error("zz")); return; } kept = String(choice); resolve(); } });
+			});
+			const { p } = await inTheWindow({ answers: { [binding]: answer } });
+			for (const choice of choices) p.element(`${prefix}${choice}`).onclick!();
+			await settled();
+			assert.deepEqual(pending.map(({ choice }) => choice), [choices[0]], `${binding}: one call at a time`);
+			for (let at = 0; at < choices.length; at++) {
+				pending[at].end();
+				await settled();
+				assert.deepEqual(pending.map(({ choice }) => choice), choices.slice(0, Math.min(at + 2, choices.length)), `${binding}: the next once the one before ended`);
+			}
+			assert.equal(kept, choices.at(-1), binding);
+		}
+	});
 });
 
 describe("the notifications of the window", () => {

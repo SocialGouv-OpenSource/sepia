@@ -4,7 +4,7 @@
 // authorization, when the change is published for it), and how many questions wait behind it.
 // Its choices carry numbers drawn by the style, to find one's way in the list: no key answers a
 // question, a click alone does.
-import { onLanguage, t } from "/i18n.js";
+import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { questionsAre } from "/atelier.js";
 import { button } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
@@ -17,7 +17,10 @@ export let NUMBERS_NOTE;
 onLanguage(() => { NUMBERS_NOTE = t("dialogs.numbersNote"); });
 
 let currentQuestion;
-/** The field of the question drawn that takes a text, and what was typed in a question before the page drew it anew. */
+/** The queue the question drawn is the first of, and what sends an answer to it. */
+let shownQueue;
+let shownAnswer;
+/** The field of the question drawn that takes a text, and what was typed in it when the page drew it anew: written back when the same question is drawn next. */
 let shownInput;
 let typedBefore;
 /** The element that holds the text of the question drawn, its head, and how many questions wait. */
@@ -27,16 +30,18 @@ let waiting = 0;
 /** The first choice of the question drawn, which the bar's pill focuses. */
 let firstChoice;
 
-/**
- * The question drawn will be drawn anew, in another language: what is typed in it is kept, and
- * written back in its field when the same question is drawn next.
- */
-export function keepTypedAnswer() {
-	typedBefore = currentQuestion !== undefined && shownInput !== undefined ? { id: currentQuestion.id, value: shownInput.value } : undefined;
-}
-
 /** Forgets the question drawn: the next queue draws its first question anew. */
 export function forgetQuestion() { currentQuestion = undefined; firstChoice = undefined; }
+
+/**
+ * The thread's question will be drawn anew (a snapshot, a change of language): the next queue
+ * draws its first question anew, and what is typed in the question drawn now, as it stands now, is
+ * written back in its field if that question is the one drawn.
+ */
+export function drawQuestionAnew() {
+	typedBefore = currentQuestion !== undefined && shownInput !== undefined ? { id: currentQuestion.id, value: shownInput.value } : undefined;
+	forgetQuestion();
+}
 
 /** Whether a question of the selected thread is drawn, waiting for an answer. */
 export function hasQuestion() { return currentQuestion !== undefined; }
@@ -53,12 +58,21 @@ function headOf(request) {
 	return head;
 }
 
+/** The text of the control that answers nothing: unlike every choice of the question, which a model may name as it likes. */
+function cancelText(options) {
+	let text = t("dialogs.cancel");
+	if (options.includes(text)) text = t("dialogs.cancelWithoutAnswer");
+	for (let n = 2; options.includes(text); n++) text = `${t("dialogs.cancelWithoutAnswer")} (${n})`;
+	return text;
+}
+
 /**
  * Draws the first question of `queue`; `answer` sends the response the user gives it. A question
  * takes no focus: the composer's Enter goes on sending, and only a click answers.
  */
 export function dialogs(queue, answer) {
 	const request = queue[0];
+	shownQueue = queue; shownAnswer = answer;
 	waiting = queue.length;
 	questionsAre(queue.length);
 	// Heartbeats and updates do not discard an answer the user is typing.
@@ -85,10 +99,17 @@ export function dialogs(queue, answer) {
 		shownInput = input;
 		question.append(input); choices.append(button(t("dialogs.submit"), () => reply({ value: input.value })));
 	}
-	choices.append(button(t("dialogs.cancel"), () => reply({ cancelled: true })));
+	choices.append(button(cancelText(request.method === "select" ? request.options : []), () => reply({ cancelled: true })));
 	firstChoice = choices.children[0];
 	question.append(choices, make("p", { class: "qnote" }, NUMBERS_NOTE));
 }
+
+/** A change of language draws the question at once, what is typed in it kept: its thread's snapshot, which draws it again, may come late. */
+onLanguageChange(() => {
+	if (currentQuestion === undefined) return;
+	drawQuestionAnew();
+	dialogs(shownQueue, shownAnswer);
+});
 
 /** The change published for the question drawn came or went: its text and its head are drawn anew, and nothing typed in it is lost. */
 export function changeCame() {
