@@ -83,6 +83,8 @@ describe("GUI page and its key", () => {
 
 /** The routes of PAGE, each with the file it serves. */
 const ROUTES = new Map([...PAGE].map(([route, { file }]) => [route, fileURLToPath(file)]));
+/** The routes of PAGE that no module imports yet, each with the lot that wires it: served, and reached from index.html once that lot lands. */
+const NOT_YET_IMPORTED = new Map([["/language.js", "U1, whose i18n.js imports it"]]);
 const FOLDER = fileURLToPath(new URL("../gui/page/", import.meta.url));
 /** The page's code without its comments, which may name what the code must not do. */
 const code = (file: string): string => readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -110,7 +112,8 @@ describe("the page's modules", () => {
 				pending.push(asked);
 			}
 		}
-		assert.deepEqual([...reached].sort(), [...ROUTES.keys()].sort(), "every route of PAGE is reached from index.html");
+		for (const [route, lot] of NOT_YET_IMPORTED) assert.ok(ROUTES.has(route) && !reached.has(route), `${route} is reached from index.html: ${lot} wired it, and it leaves NOT_YET_IMPORTED`);
+		assert.deepEqual([...reached, ...NOT_YET_IMPORTED.keys()].sort(), [...ROUTES.keys()].sort(), "every route of PAGE is reached from index.html");
 		// A file of the page's folder is a route of PAGE, but the declarations the server's TypeScript reads.
 		for (const name of readdirSync(FOLDER).filter((name) => !name.endsWith(".d.ts"))) assert.ok([...ROUTES.values()].includes(path.join(FOLDER, name)), `${name} is in the page's folder and PAGE does not serve it`);
 	});

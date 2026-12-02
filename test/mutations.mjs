@@ -8,6 +8,7 @@ import { mutations as desktopMutations } from "./mutations-desktop.mjs";
 import { mutations as packageMutations } from "./mutations-l9b-package.mjs";
 import { guiMutations } from "./mutations-gui.mjs";
 import { reviewMutations } from "./mutations-review.mjs";
+import { languageMutations } from "./mutations-language.mjs";
 
 /** Defects planted for the guards of the second review round, kept as data: each `find` is exact text. */
 const hardeningMutations = JSON.parse(readFileSync(new URL("./mutations-hardening.json", import.meta.url), "utf8"));
@@ -39,6 +40,7 @@ export const mutations = [
 	...guiMutations,
 	...desktopMutations,
 	...packageMutations,
+	...languageMutations,
 	{
 		name: "RPC reader decodes each stdout chunk separately",
 		file: "extensions/shared/record-reader.ts",

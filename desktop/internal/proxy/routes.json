@@ -16,6 +16,7 @@
 		"/images.js",
 		"/keys.js",
 		"/kinds.js",
+		"/language.js",
 		"/listing.js",
 		"/markdown.js",
 		"/mentions.js",

@@ -54,6 +54,7 @@ export const PAGE: ReadonlyMap<string, { file: URL; type: string; strip?: true }
 	["/images.js", { file: new URL("./page/images.js", import.meta.url), type: SCRIPT }],
 	["/keys.js", { file: new URL("./page/keys.js", import.meta.url), type: SCRIPT }],
 	["/kinds.js", { file: new URL("./page/kinds.js", import.meta.url), type: SCRIPT }],
+	["/language.js", { file: new URL("./page/language.js", import.meta.url), type: SCRIPT }],
 	["/listing.js", { file: new URL("./page/listing.js", import.meta.url), type: SCRIPT }],
 	["/markdown.js", { file: new URL("./page/markdown.js", import.meta.url), type: SCRIPT }],
 	["/mentions.js", { file: new URL("./page/mentions.js", import.meta.url), type: SCRIPT }],

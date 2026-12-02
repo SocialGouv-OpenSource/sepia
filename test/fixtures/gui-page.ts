@@ -87,15 +87,17 @@ registerHooks({
 	},
 });
 
-type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> } }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
+type Environment = { document: DocumentDouble; location: { hash: string; pathname: string; protocol: string }; history: { replaceState(...args: unknown[]): void }; fetch(url: string, init: { headers: Record<string, string>; body: string }): Promise<unknown>; addEventListener(name: string, listener: (event?: unknown) => void, capture?: boolean): void; navigator: { clipboard: { writeText(text: string): Promise<void> }; languages?: readonly string[] }; createImageBitmap(file: ImageFile): Promise<{ width: number; height: number; close(): void }>; Notification: unknown; window: Record<string, unknown> };
 
 /**
  * Where the page is drawn: the scheme of its address (`http:` unless told), what its window holds
  * besides (`go` and `runtime`, as the desktop application's window gives them), whether that
  * window has the focus (it has unless told), and the theme the document's root is served with
- * (`data-theme` on `<html>`, as the application writes it; none unless told).
+ * (`data-theme` on `<html>`, as the application writes it; none unless told), and the languages
+ * the browser says the user prefers (`navigator.languages`; `["fr-FR", "fr"]` unless told, none at
+ * all when told `"absent"`).
  */
-export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string };
+export type Where = { protocol?: string; go?: unknown; runtime?: unknown; focused?: boolean; theme?: string; languages?: readonly string[] | "absent" };
 /** A call the page made of a binding of the application or of Wails' runtime: its name and its arguments. */
 export type BindingCall = { name: string; args: unknown[] };
 /** The bindings of the desktop application, by name. */
@@ -378,7 +380,7 @@ export async function page(hash = "", answer?: Answer, encode: Encode = ENCODE, 
 			return { ok: status === 200, status, json: async () => body, body: stream };
 		},
 		addEventListener(name, listener) { listeners.set(name, [...(listeners.get(name) ?? []), listener]); },
-		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } } },
+		navigator: { clipboard: { async writeText(text) { seen.push({ copied: text }); } }, ...(where.languages === "absent" ? {} : { languages: Object.freeze([...(where.languages ?? ["fr-FR", "fr"])]) }) },
 		async createImageBitmap(file) {
 			// A file the window gave of a gesture is a real File, which decodes to 16 × 12.
 			if (file instanceof Blob) return { width: 16, height: 12, close() {} };
