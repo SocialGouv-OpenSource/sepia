@@ -12,22 +12,25 @@
 // comes from someone else (a label, a title) is handed on as data. What the server names itself
 // (« Sans dossier », a thread's name) it sends as a said text, drawn here once (said.js).
 import { said } from "./said.js";
-import { t } from "./words.js";
+import { onLanguage, t } from "./words.js";
 
 /** The words of a live thread's state, as a row says it beside its sign. */
-export const STATES = Object.freeze({
+export let STATES;
+onLanguage(() => { STATES = Object.freeze({
 	question: t("triage.question"),
 	running: t("triage.running"),
 	done: t("triage.done"),
 	stopped: t("triage.stopped"),
 	open: t("triage.open"),
-});
+}); });
 /** The kinds of « À traiter », in the order the card draws them. */
 export const TRIAGE = Object.freeze(["question", "stopped", "done"]);
 /** The label of a folder the `folders` record does not name. */
-export const UNKNOWN_FOLDER = t("triage.unknownFolder");
+export let UNKNOWN_FOLDER;
+onLanguage(() => { UNKNOWN_FOLDER = t("triage.unknownFolder"); });
 /** The title of a thread whose session has neither a name nor a message of the user's yet: the server sends none. */
-export const NEW_SESSION = t("html.newSession");
+export let NEW_SESSION;
+onLanguage(() => { NEW_SESSION = t("html.newSession"); });
 
 /** « Sans dossier », as the page names it: the server sends its group without a label. */
 export const privateLabel = () => said({ code: "folder.private", params: {} });

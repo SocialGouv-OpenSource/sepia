@@ -14,7 +14,7 @@
 //
 // The transcript scrolls alone. While the reader is at its end, what comes is kept in view; once
 // they scrolled up, what comes is counted, and « Revenir à la fin » brings them back.
-import { count, t } from "/i18n.js";
+import { count, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
 import { reported, tasksAre, todosAre } from "/atelier.js";
 import { callCard, cardInfo, forgetCards, onCardChange, resulted } from "/cards.js";
@@ -27,16 +27,20 @@ import { called, changed, changeUnread, forgetChanges } from "/review.js";
 import { modeIs } from "/settings.js";
 import { messageBlocks, putText, withoutColours } from "/text.js";
 
-const LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") };
+let LABELS;
+onLanguage(() => { LABELS = { user: t("transcript.user"), assistant: t("transcript.assistant"), toolResult: t("transcript.toolResult"), custom: t("transcript.custom") }; });
 /** What the page calls the messages the package's agents send (subagents/index.ts), by their kind: a background agent's report, a message of the team. */
-const CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage") });
+let CUSTOM;
+onLanguage(() => { CUSTOM = Object.freeze({ "sepia-agent-result": t("transcript.agentResult"), "sepia-team-message": t("transcript.teamMessage") }); });
 /** The package's mode by its name, a status of the permission extension, and its task list, a widget of the todo extension: each drawn in a place of its own. */
 const MODE = "setStatus:sepia-mode-id";
 const TODO = "setWidget:sepia-todo";
 /** Each kind of pi's queue, by when pi delivers its messages. */
-const QUEUED = { steering: t("transcript.steering"), followUp: t("transcript.followUp") };
+let QUEUED;
+onLanguage(() => { QUEUED = { steering: t("transcript.steering"), followUp: t("transcript.followUp") }; });
 /** What the page says of pi's queue, which it shows and never changes. */
-export const QUEUE_NOTE = t("transcript.queueNote");
+export let QUEUE_NOTE;
+onLanguage(() => { QUEUE_NOTE = t("transcript.queueNote"); });
 /** The kinds of activity a turn's digest counts, each a key `transcript.activity.<kind>` of the catalogs; any other is `other`. */
 const ACTIVITIES = new Set(["read", "grep", "find", "ls", "bash", "edit", "write", "thought", "agent", "codemode", "web_fetch", "web_search", "report", "other"]);
 /** The statuses and widgets of the thread, by method and key, in the order each was first set. */
@@ -128,7 +132,8 @@ export function runEnds() {
 }
 
 /** The calls that only read, which a ledger folds into one line once several of them in a row have ended. */
-export const READS = Object.freeze({ read: t("transcript.read"), grep: t("transcript.grep"), find: t("transcript.find"), ls: t("transcript.ls") });
+export let READS;
+onLanguage(() => { READS = Object.freeze({ read: t("transcript.read"), grep: t("transcript.grep"), find: t("transcript.find"), ls: t("transcript.ls") }); });
 /** The lines of each ledger, in their order, whatever line of grouped reads holds some of them. */
 const entries = new Map();
 /** The line of grouped reads of each run, by the first line it holds: made once, so that it stays open or closed. */
@@ -349,10 +354,11 @@ export function drawHistory(record) {
 }
 
 /** What the page says of the summaries a resumed history holds, by their kind: the model reads them in the place of what they sum up. */
-export const SUMMARY_NOTES = Object.freeze({
+export let SUMMARY_NOTES;
+onLanguage(() => { SUMMARY_NOTES = Object.freeze({
 	compaction: t("transcript.compactionNote"),
 	branch: t("transcript.branchNote"),
-});
+}); });
 
 /** A summary of a resumed history (a compaction's, an abandoned branch's), as text, with what it stands for and how much of it was cut. */
 export function drawSummary(record) {
@@ -487,3 +493,6 @@ export function clearTranscript() {
 	forgetCards(); forgetFolds(); forgetChanges();
 	toEnd();
 }
+
+// A change of language: the way back to the end says it in the new words.
+onLanguageChange(showBack);

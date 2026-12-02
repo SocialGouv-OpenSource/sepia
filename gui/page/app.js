@@ -1,12 +1,12 @@
 // The page's wiring: what each control of index.html runs, the icons of its own controls, and how
 // the page opens: with the code of its address in a browser, with a code the window gives in the
 // desktop application (desktop.js).
-import { t } from "/i18n.js";
+import { onLanguage, t } from "/i18n.js";
 import { codeOfTheAddress, hasKey, NO_KEY, open } from "/api.js";
 import { code as codeOfTheWindow, DESKTOP, IN_THE_WINDOW, UNBOUND } from "/desktop.js";
 import { askPermission, showPermission } from "/attention.js";
 import { nextFailed, nextWaiting, toggleRail, toggleSheet } from "/atelier.js";
-import { action, enabled, error } from "/controls.js";
+import { action, connectionSays, enabled, error } from "/controls.js";
 import { toQuestion } from "/dialogs.js";
 import { $, icon, set } from "/dom.js";
 import { toggleDetails } from "/fold.js";
@@ -84,19 +84,20 @@ function begin(code) {
 		// The page is ready once it knows the folders the server keeps: a new session's draft starts in one of them.
 		await foldersKnown();
 		set($("new"), "disabled", false);
-		putText($("connection"), t("app.ready"));
-	}).catch((cause) => { if (!hasKey()) putText($("connection"), NO_KEY); error(cause); });
+		connectionSays(() => t("app.ready"));
+	}).catch((cause) => { if (!hasKey()) connectionSays(() => NO_KEY); error(cause); });
 }
 /** What the page says while it waits for the window's code. */
-export const CONNECTING = t("app.connecting");
+export let CONNECTING;
+onLanguage(() => { CONNECTING = t("app.connecting"); });
 /** The window's code, traded for the key; a page of the window without its bindings says so, and asks nothing. */
 async function openedByTheWindow() {
-	if (!DESKTOP) { putText($("connection"), UNBOUND); return; }
-	putText($("connection"), CONNECTING);
+	if (!DESKTOP) { connectionSays(() => UNBOUND); return; }
+	connectionSays(() => CONNECTING);
 	let given;
 	try { given = await codeOfTheWindow(); }
-	catch (cause) { putText($("connection"), NO_KEY); error(cause); return; }
-	if (given === "") putText($("connection"), NO_KEY); else begin(given);
+	catch (cause) { connectionSays(() => NO_KEY); error(cause); return; }
+	if (given === "") connectionSays(() => NO_KEY); else begin(given);
 }
 enabled(false); set($("new"), "disabled", true); showPermission(); settingsFor(undefined);
 if (IN_THE_WINDOW) void openedByTheWindow();
@@ -105,5 +106,5 @@ else {
 	// loaded again, and takes the code from there.
 	addEventListener("hashchange", () => { const code = codeOfTheAddress(); if (code) begin(code); });
 	const opening = codeOfTheAddress();
-	if (opening) begin(opening); else putText($("connection"), NO_KEY);
+	if (opening) begin(opening); else connectionSays(() => NO_KEY);
 }

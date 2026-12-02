@@ -9,11 +9,11 @@
 // application keeps the theme and the language: it serves the page with them on its root, a choice
 // is drawn then handed to the application, and no cookie is read or written.
 //
-// The language (System, English, Français): the choice is kept, as the theme is, and applies at the
-// next load of the page, which draws every text in it (i18n.js). The window loads the page again at
-// once; a browser does not, since a page loaded again has lost its key: the page says the choice
-// applies at the next opening.
-import { CHOICE, t } from "/i18n.js";
+// The language (System, English, Français): a choice applies at once, every text of the page drawn
+// anew in it (speak() of i18n.js), and is kept, as the theme is, for the next load: by the browser
+// in its cookie, by the application in its window. The page is never loaded again for it, which
+// would lose its key in a browser.
+import { CHOICE, speak, t } from "/i18n.js";
 import { IN_THE_WINDOW, setLanguage, setTheme } from "/desktop.js";
 import { $, applyTheme, keepLanguage, keepTheme, keptTheme, LANGUAGE_CHOICES, onVisibility, rootTheme, set, THEMES } from "/dom.js";
 import { putText } from "/text.js";
@@ -68,26 +68,24 @@ export const themeButtons = () => THEMES.map((theme) => [$(BUTTONS[theme]), them
 export const languageButtons = () => LANGUAGE_CHOICES.map((choice) => [$(LANGUAGE_BUTTONS[choice]), choice]);
 
 /**
- * A click of the button of a language choice: the choice is kept, its button pressed, and it
- * applies at the next load. The window keeps it and loads the page again at once, through the
- * application, which writes it on the root; a browser keeps it in its cookie, and the page says
- * it applies at the next opening (a page loaded again would lose its key). A choice the page
- * opened with says nothing.
+ * A click of the button of a language choice: the page speaks it at once, its button pressed,
+ * then the choice is kept for the next load, by the application in its window (which writes it on
+ * the root of the page it serves next), by the browser in its cookie elsewhere; what does not keep
+ * it is said, in the language chosen.
  */
 export async function chooseLanguage(choice) {
+	if (!LANGUAGE_CHOICES.includes(choice)) throw new Error(t("desktop.badLanguage"));
+	speak(choice);
+	showLanguage(choice);
 	if (IN_THE_WINDOW) {
 		try { await setLanguage(choice); }
 		catch (cause) { throw new Error(t("language.notKeptByTheWindow", { why: said(cause) })); }
-		showLanguage(choice);
-		location.reload();
 		return;
 	}
 	let kept;
 	try { kept = keepLanguage(choice); }
 	catch (cause) { throw new Error(t("language.notKeptBecause", { why: said(cause) })); }
 	if (!kept) throw new Error(t("language.notKept"));
-	showLanguage(choice);
-	putText($("error"), choice === CHOICE ? "" : t("language.nextOpening"));
 }
 
 /** The page in the theme the browser keeps; in Système, said once, when the browser refuses the page to read it: it has none to follow then. */

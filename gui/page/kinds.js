@@ -5,7 +5,7 @@
 // result); every text reaches the page through putText() or putCode(), never as Markdown and
 // never as a link. A path, a command, a pattern, an address and code are marked `literal`: they
 // are drawn in the order of their text.
-import { count as counted, t } from "/i18n.js";
+import { count as counted, onLanguage, t } from "/i18n.js";
 import { headOf, MESSAGE_LIMIT, outputOf } from "/bounds.js";
 import { copyButton } from "/controls.js";
 import { make } from "/dom.js";
@@ -85,7 +85,8 @@ function firstText(args) {
  * (`key(args)`): pi's own tools, then the package's. A tool of an MCP server, and a tool no
  * entry names, are drawn by kindOf() from the generic ones.
  */
-export const KINDS = Object.freeze({
+export let KINDS;
+onLanguage(() => { KINDS = Object.freeze({
 	bash: Object.freeze({ label: t("kinds.bash"), icon: "command", prefix: "$ ", key: (args) => firstLine(args?.command) }),
 	read: Object.freeze({
 		label: t("kinds.read"), icon: "read", key: (args) => {
@@ -120,10 +121,11 @@ export const KINDS = Object.freeze({
 	list_agents: Object.freeze({ label: t("kinds.listAgents"), icon: "agents", key: () => t("kinds.listAgentsKey") }),
 	stop_agent: Object.freeze({ label: t("kinds.stopAgent"), icon: "stopped", key: (args) => firstLine(args?.name) }),
 	codemode: Object.freeze({ label: t("kinds.codemode"), icon: "script", key: (args) => firstLine(args?.code) }),
-});
+}); });
 /** A tool of an MCP server, and a tool the table does not name. */
 const MCP_KIND = Object.freeze({ label: "MCP", icon: "plug" });
-const OTHER_KIND = Object.freeze({ label: t("kinds.other"), icon: "plug" });
+let OTHER_KIND;
+onLanguage(() => { OTHER_KIND = Object.freeze({ label: t("kinds.other"), icon: "plug" }); });
 
 /**
  * The kind of a call by its tool's name, as pi names it: its label, its icon, the prefix of its

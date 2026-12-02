@@ -360,7 +360,7 @@ code, drawn by `said.js` from the keys `said.<code>`, which `test/gui-said.test.
 server's list in both languages; the server's console draws the French ones (`french` of
 `gui/said.ts`, and the server's own words are French, `useLanguage("fr")` there).
 
-The language the page speaks is decided once, as it loads: `theme.js`, which `index.html` loads
+The language the page speaks is decided as it loads: `theme.js`, which `index.html` loads
 first and lets nothing be drawn before it ran, imports `i18n.js` first, which reads the choice —
 in the desktop application's window the one the application writes on the root (`data-language`,
 with, for Système, the language the application resolved from the system, `data-language-system`,
@@ -375,10 +375,26 @@ a text imports its words from `i18n.js`, so that the language is set before any 
 module the server's node loads too (`said.js`, `bounds.js`, `text.js`, `listing.js`, `triage.js`)
 imports `words.js` by a relative specifier, and a test that imports one in node first imports
 `test/fixtures/in-french.ts`. The selector « Système », « English », « Français » stands beside the
-theme in the panel's foot: a choice is kept (the cookie, or the binding `SetLanguage` in the window)
-and applies at the next load, which draws every text in it. The window loads the page again at
-once (it asks the window for a code at each load); a browser does not, since a page loaded again
-has lost its key: the page says the choice applies at its next opening. A search across folders
+theme in the panel's foot. A choice is live: `speak()` of `i18n.js` says the new language on the
+root and hands it to `useLanguage()` of `words.js`, which computes again every text a module keeps
+(each one registered with `onLanguage()`: a module's texts are `let` bindings its importers read
+live), then has each module draw anew what it shows (`onLanguageChange()`, every part drawn even
+when one fails, the first failure then said): the static texts of `index.html` (the ones a module
+owns, `DRAWN_BY_A_MODULE`, by their module), the line of the connection (`connectionSays()` of
+`controls.js` keeps what computes it), the panel from its model, the draft's folder control and
+its popover, the workshop, the row under the composer and a choice open under it (opened again by
+what opened it, `keepPicker()`, what is typed in its fields kept), the composer's keys and button,
+the list of paths after an @, the notifications' button, and the thread on screen, which is
+followed anew: its snapshot draws every record in the new language, a question that waits keeping
+what is typed in it (`keepTypedAnswer()` of `dialogs.js`) and the transcript where the reader had
+it. A refusal the page keeps (a confirmation, a deletion refused) is kept as the server said it
+(`.said` of the error `api.js` throws) and drawn when shown; a draft's label and words are computed
+when read. The page is never loaded again for a language, which would lose its key in a browser;
+the choice is kept for the next load, by the browser in its cookie, by the application in its
+window (the binding `SetLanguage`, and the root of the page it serves next), and what does not
+keep it is said, in the language chosen. `test/gui-live.test.ts` reads every text the page shows
+after a switch, both ways, and finds no word of the language left (`test/e2e/gui-browser.e2e.ts`
+does the same in Chromium). A search across folders
 sends the page's word for « Sans dossier » (`privateLabel`), which the server matches the query
 against.
 

@@ -7,7 +7,7 @@
 // before a binding is handed it, and each value a binding gives back before the page uses it; the
 // application checks every argument again. A page served over http is never in desktop mode,
 // whatever `window.go` holds; a page of the window without its bindings says so and stays inert.
-import { newSessionTitle, t } from "/i18n.js";
+import { newSessionTitle, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { error } from "/controls.js";
 import { $, LANGUAGE_CHOICES, onScreen as tabOnScreen, set, THEMES, windowFocused } from "/dom.js";
 import { putText, showsAsItself } from "/text.js";
@@ -19,9 +19,11 @@ const RUNTIME = Object.freeze(["EventsOn", "Quit"]);
 /** The longest text of each kind a binding is handed or gives back, in characters. */
 export const BOUNDS = Object.freeze({ tag: 80, title: 120, body: 300, url: 2048, path: 4096, code: 512 });
 /** What a page of the window without its bindings says, in place of the connection's line. */
-export const UNBOUND = t("desktop.unbound");
+export let UNBOUND;
+onLanguage(() => { UNBOUND = t("desktop.unbound"); });
 /** What a page of a browser is told when it asks for what the window alone gives. */
-const NOT_IN_THE_WINDOW = t("desktop.notInTheWindow");
+let NOT_IN_THE_WINDOW;
+onLanguage(() => { NOT_IN_THE_WINDOW = t("desktop.notInTheWindow"); });
 /** The event the application emits when a notification is clicked, with the id of its thread. */
 export const FIL_EVENT = "sepia:fil";
 /** A code the window gives for the key: the characters of base64url alone. */
@@ -174,4 +176,5 @@ if (DESKTOP) {
 	addEventListener("auxclick", clicked, true);
 	putText($("new-key"), NEW_KEY);
 	set($("rail-new"), "title", newSessionTitle(NEW_KEY));
+	onLanguageChange(() => set($("rail-new"), "title", newSessionTitle(NEW_KEY)));
 }

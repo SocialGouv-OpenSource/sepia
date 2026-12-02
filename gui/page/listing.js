@@ -12,28 +12,32 @@
 // comes from someone else (a folder's label or path, a session's title, a thread's name) is handed
 // on as it came, for `make()` to draw as text.
 import { said } from "./said.js";
-import { dayOfMonth, t, timeOfDay, weekday } from "./words.js";
+import { dayOfMonth, onLanguage, t, timeOfDay, weekday } from "./words.js";
 import { compareGroups, entriesOf, folderOf, groupsOf, nameOf, NEW_SESSION, privateLabel, stateOf, triage, UNKNOWN_FOLDER, wordsOf } from "./triage.js";
 
 /** The days the chronological view groups the sessions by, by their ids, the one changed last first: today, yesterday, the six days before, then earlier. */
 export const DAYS = Object.freeze(["today", "yesterday", "week", "earlier"]);
 /** What the head of each day says: words alone, never a key. */
-export const DAY_LABELS = Object.freeze({ today: t("listing.today"), yesterday: t("listing.yesterday"), week: t("listing.week"), earlier: t("listing.earlier") });
+export let DAY_LABELS;
+onLanguage(() => { DAY_LABELS = Object.freeze({ today: t("listing.today"), yesterday: t("listing.yesterday"), week: t("listing.week"), earlier: t("listing.earlier") }); });
 const DAY = 24 * 60 * 60 * 1000;
 /** The saved sessions a group shows before « Afficher N de plus ». */
 export const PER_GROUP = 5;
 /** The kinds a filter keeps, each with its words, in the order of its chips. */
-export const FILTERS = Object.freeze([
+export let FILTERS;
+onLanguage(() => { FILTERS = Object.freeze([
 	Object.freeze(["question", t("listing.filterQuestion")]),
 	Object.freeze(["running", t("listing.filterRunning")]),
 	Object.freeze(["done", t("listing.filterDone")]),
 	Object.freeze(["stopped", t("listing.filterStopped")]),
-]);
+]); });
 const KINDS = FILTERS.map(([kind]) => kind);
 /** What a group with no session says. */
-export const EMPTY_GROUP = t("listing.emptyGroup");
+export let EMPTY_GROUP;
+onLanguage(() => { EMPTY_GROUP = t("listing.emptyGroup"); });
 /** What a group past the server's reading budget says. */
-export const SKIPPED_GROUP = t("listing.skippedGroup");
+export let SKIPPED_GROUP;
+onLanguage(() => { SKIPPED_GROUP = t("listing.skippedGroup"); });
 
 const finite = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const compareText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -312,7 +316,8 @@ export function panel({ folders, threads = [], sessions = null, view = "folders"
 }
 
 /** What the bar says of a draft's folder the page has no record of yet: the server checks it at the first send. */
-export const UNKNOWN_DRAFT = t("listing.unknownDraft");
+export let UNKNOWN_DRAFT;
+onLanguage(() => { UNKNOWN_DRAFT = t("listing.unknownDraft"); });
 
 /**
  * The folder a new session's draft starts in, as `/api/new` takes it: the folder given (the
@@ -323,14 +328,14 @@ export const UNKNOWN_DRAFT = t("listing.unknownDraft");
 export function draftOf(folders, folder) {
 	const groups = groupsOf(folders);
 	const home = typeof folders?.home === "string" ? folders.home : null;
-	const privately = { choice: { private: true }, label: privateLabel(), where: null, works: t("listing.worksPrivately") };
-	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), works: t("folders.worksIn", { where: whereOf(group.path, home) }) });
+	const privately = { choice: { private: true }, get label() { return privateLabel(); }, where: null, get works() { return t("listing.worksPrivately"); } };
+	const added = (group) => ({ choice: { folder: group.id }, label: group.label, where: whereOf(group.path, home), get works() { return t("folders.worksIn", { where: whereOf(group.path, home) }); } });
 	const chosen = groups.find((group) => group.id === folder);
 	if (chosen !== undefined) return chosen.private === true ? privately : added(chosen);
 	if (folder === "private") return privately;
-	if (typeof folder === "string" && folder !== "") return { choice: { folder }, label: UNKNOWN_FOLDER, where: null, works: UNKNOWN_DRAFT };
+	if (typeof folder === "string" && folder !== "") return { choice: { folder }, get label() { return UNKNOWN_FOLDER; }, where: null, get works() { return UNKNOWN_DRAFT; } };
 	const start = folders?.start;
-	if (start !== null && typeof start === "object" && typeof start.path === "string") return { choice: { path: start.path }, label: start.label, where: whereOf(start.path, home), works: t("folders.worksIn", { where: whereOf(start.path, home) }) };
+	if (start !== null && typeof start === "object" && typeof start.path === "string") return { choice: { path: start.path }, label: start.label, where: whereOf(start.path, home), get works() { return t("folders.worksIn", { where: whereOf(start.path, home) }); } };
 	const recent = groups.filter((group) => group.private !== true && finite(group.lastUsed) !== null).sort((a, b) => b.lastUsed - a.lastUsed || compareGroups(a, b))[0];
 	return recent === undefined ? privately : added(recent);
 }

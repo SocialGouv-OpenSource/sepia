@@ -1,18 +1,18 @@
 // The threads of the server, as its one attention stream says them; the one selected, its stream
 // of records and what the page does with each record. In the desktop application's window, a
 // notification clicked selects its thread.
-import { t } from "/i18n.js";
+import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { api } from "/api.js";
 import { noticeOf, notify } from "/attention.js";
 import { queueOf } from "/bounds.js";
-import { enabled, enabledDraft, error } from "/controls.js";
+import { connectionSays, enabled, enabledDraft, error } from "/controls.js";
 import { closeSheet, exitedIs, forgetCalls, questionsAre, retell, runIs } from "/atelier.js";
 import { ended, fromState, interrupted, started, tick, updated } from "/cards.js";
 import { composeFor, DRAFT, forget, putDraft, runningIs } from "/composer.js";
-import { changeCame, dialogs, forgetQuestion } from "/dialogs.js";
+import { changeCame, dialogs, forgetQuestion, keepTypedAnswer } from "/dialogs.js";
 import { onNotificationClicked, onScreen } from "/desktop.js";
 import { $, make, set } from "/dom.js";
-import { draftIs } from "/folders.js";
+import { draftChoice, draftIs } from "/folders.js";
 import { attentionIs, currentIs, labelOf, whereIs } from "/panel.js";
 import { closePaths, seenIn, seenInCall } from "/mentions.js";
 import { changeIs, changesFromRecent, isChange } from "/review.js";
@@ -139,8 +139,8 @@ async function drawSnapshot(record) {
 		drawQueue(queueOf(record.state.queue));
 		enabled(!record.exited); if (record.exited) closePaths(); set($("end"), "disabled", false);
 		exitedIs(record.exited === true);
-		if (record.truncated) { putText($("connection"), t("threads.connectedRecent")); changesFromRecent(); }
-		if (record.exited) putText($("connection"), childExitText(record.code, record.signal));
+		if (record.truncated) { connectionSays(() => t("threads.connectedRecent")); changesFromRecent(); }
+		if (record.exited) connectionSays(() => childExitText(record.code, record.signal));
 		for (let from = 0; from < record.events.length; from += SLICE) {
 			if (from > 0) {
 				await new Promise((resolve) => setTimeout(resolve, 0));
@@ -156,12 +156,17 @@ async function drawSnapshot(record) {
 	const later = held;
 	held = undefined;
 	for (const item of later) apply(item);
+	// A snapshot drawn for a change of language leaves the transcript where the reader had it.
+	if (scrolledTo !== undefined && mine === drawing) { $("scroll").scrollTop = scrolledTo; scrolledTo = undefined; }
 }
+
+/** Where the transcript was scrolled to when a change of language drew it anew. */
+let scrolledTo;
 
 function apply(record) {
 	if (record.type === "dialogs") { showQuestion(record.dialogs); return; }
 	if (record.type === "child_exit" || record.type === "agent_settled" || (record.type === "record_skipped" && record.recordType === "message_end")) clearPreview();
-	if (record.type === "child_exit") { interrupted(); runEnds(); runIs(false); exitedIs(true); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); putText($("connection"), childExitText(record.code, record.signal)); return; }
+	if (record.type === "child_exit") { interrupted(); runEnds(); runIs(false); exitedIs(true); runningIs(false); drawQueue(queueOf(undefined)); compactingIs(false); closePicker(); enabled(false); closePaths(); set($("end"), "disabled", false); connectionSays(() => childExitText(record.code, record.signal)); return; }
 	if (record.type === "agent_start") { runStarts(); runIs(true); runningIs(true); }
 	if (record.type === "agent_settled") { runEnds(); runIs(false); runningIs(false); }
 	if (record.type === "session_state") sessionIs(record.session);
@@ -190,26 +195,49 @@ function apply(record) {
 
 /** Selects a thread and follows its stream, reconnecting to a snapshot until another is selected. */
 export async function select(id, name) {
-	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
+	controller?.abort();
 	stopDrawing();
 	clearPreview(); drawQueue(queueOf(undefined));
 	selected = id; forgetQuestion(); composeFor(id); settingsFor(id); set($("question"), "hidden", true);
 	closeSheet(); questionsAre(0); runIs(false); exitedIs(false); forgetCalls();
 	selectedName = String(name ?? ""); putText($("heading"), name); putText($("where"), ""); enabled(false); draftIs(null); currentIs(id);
+	follow(id);
+}
+
+/** Follows a thread's stream, reconnecting to a snapshot, until another thread is followed. */
+function follow(id) {
+	controller?.abort(); controller = new AbortController(); const signal = controller.signal;
 	void (async () => {
 		while (!signal.aborted) {
 			try {
-				putText($("connection"), t("threads.connecting"));
+				connectionSays(() => t("threads.connecting"));
 				const response = await api("events", { thread: id }, signal);
-				putText($("connection"), t("threads.connected"));
+				connectionSays(() => t("threads.connected"));
 				await records(response, signal, event);
 			} catch (cause) { if (signal.aborted) return; error(cause); }
 			if (signal.aborted) return;
-			closePaths(); enabled(false); putText($("connection"), t("threads.reconnecting"));
+			closePaths(); enabled(false); connectionSays(() => t("threads.reconnecting"));
 			await new Promise((resolve) => setTimeout(resolve, 1500));
 		}
 	})();
 }
+
+/**
+ * A change of language: the bar says the page's own title, a draft's folder, or the thread on
+ * screen, which is followed anew, so that its snapshot draws every record in the new language —
+ * the question it asks keeping what is typed in it, the transcript where the reader left it.
+ */
+onLanguageChange(() => {
+	if (selected === undefined) { putText($("heading"), t("html.heading")); return; }
+	if (selected === DRAFT) { const draft = draftChoice(); if (draft !== null && draft !== undefined) draftShown(draft); return; }
+	const thread = threads.get(selected);
+	if (thread !== undefined) selectedName = nameOf(thread);
+	putText($("heading"), selectedName);
+	keepTypedAnswer();
+	scrolledTo = $("scroll").scrollTop;
+	stopDrawing();
+	follow(selected);
+});
 
 /** The thread on screen, or the draft. */
 export function selectedThread() { return selected; }
@@ -244,13 +272,14 @@ export function openDraft(draft, firstRun = false) {
 	selected = DRAFT; forgetQuestion(); composeFor(DRAFT); settingsFor(undefined); set($("question"), "hidden", true);
 	closeSheet(); forgetCalls(); questionsAre(0); runIs(false); exitedIs(false); clearTranscript();
 	enabledDraft(); set($("end"), "disabled", true);
-	putText($("connection"), DRAFT_LINE);
+	connectionSays(() => DRAFT_LINE);
 	draftIs(draft, firstRun); draftShown(draft); currentIs(DRAFT);
 	$("message").focus();
 }
 
 /** What the line under the bar says of a draft. */
-export const DRAFT_LINE = t("threads.draftLine");
+export let DRAFT_LINE;
+onLanguage(() => { DRAFT_LINE = t("threads.draftLine"); });
 
 /** The draft's first send: its thread, made in the folder chosen (`{ folder }`, `{ private: true }` or `{ path }`). */
 export async function startThread(choice) {
@@ -261,7 +290,7 @@ export async function endThread() {
 	const id = selected;
 	await api("end", { thread: id });
 	forget(id);
-	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); putText($("connection"), t("threads.ended")); currentIs(undefined); }
+	if (selected === id) { controller?.abort(); stopDrawing(); selected = undefined; clearPreview(); drawQueue(queueOf(undefined)); settingsFor(undefined); enabled(false); showQuestion([]); runIs(false); connectionSays(() => t("threads.ended")); currentIs(undefined); }
 }
 
 /** The package's own question for the permission mode: the one way the page changes it. */

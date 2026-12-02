@@ -1,13 +1,20 @@
 // The controls of the page: its buttons, what a click does when it fails, which of the
 // controls of a thread take input, and the copy of a text.
-import { t } from "/i18n.js";
+import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { $, make, set } from "/dom.js";
 import { copiedAsDrawn, putText } from "/text.js";
 
 /** The controls that act on the selected thread. */
 const OF_A_THREAD = ["permissions", "model", "level", "compact", "end", "message", "send", "queue-send", "abort", "rename", "fork"];
 /** Why a text is not copied: what is pasted would not be what is read. */
-export const NOT_COPIED = t("controls.notCopied");
+export let NOT_COPIED;
+onLanguage(() => { NOT_COPIED = t("controls.notCopied"); });
+
+/** What the line of the connection says, kept as what computes it, so that a change of language draws it anew. */
+let connectionWords = () => t("html.connecting");
+/** The line of the connection says something: its words, computed now and at each change of language. */
+export function connectionSays(words) { connectionWords = words; putText($("connection"), words()); }
+onLanguageChange(() => putText($("connection"), connectionWords()));
 
 export function error(cause) { putText($("error"), cause.message ?? cause); }
 

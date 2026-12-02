@@ -6,19 +6,21 @@
 // (`get_fork_messages`, `fork`): pi replaces the session in the same thread by a new one that holds
 // the conversation up to that message, the one before stays saved, and the message's text comes
 // back to the composer.
-import { said, t } from "/i18n.js";
+import { onLanguage, said, t } from "/i18n.js";
 import { api } from "/api.js";
 import { putDraft } from "/composer.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { refreshSessions } from "/panel.js";
-import { closePicker, openPicker, rowThread, sessionName } from "/settings.js";
+import { closePicker, keepPicker, openPicker, rowThread, sessionName } from "/settings.js";
 import { select } from "/threads.js";
 
 /** What the fork's choice says before the user picks a message. */
-export const FORK_NOTE = t("sessions.forkNote");
+export let FORK_NOTE;
+onLanguage(() => { FORK_NOTE = t("sessions.forkNote"); });
 /** What the rename panel says. */
-export const RENAME_NOTE = t("sessions.renameNote");
+export let RENAME_NOTE;
+onLanguage(() => { RENAME_NOTE = t("sessions.renameNote"); });
 
 const isCount = (value) => Number.isSafeInteger(value) && value > 0;
 
@@ -48,6 +50,7 @@ export function renameSession() {
 	const picker = $("picker");
 	picker.replaceChildren(make("h3", {}, t("sessions.renameTitle")), make("p", { class: "note" }, RENAME_NOTE), field, actions);
 	set(picker, "hidden", false);
+	keepPicker(renameSession);
 }
 
 /** The user's messages of the selected thread's session, the last first, to start it again from one of them. */
@@ -69,4 +72,5 @@ export async function forkFrom() {
 			await refreshSessions();
 		},
 	})), [FORK_NOTE, ...(messages.length === 0 ? [t("sessions.noMessage")] : []), ...(isCount(answer?.hidden) ? [t("sessions.olderHidden", { count: answer.hidden })] : [])]);
+	keepPicker(forkFrom);
 }

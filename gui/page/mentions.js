@@ -10,7 +10,7 @@
 // one mention; the others are counted, and never written. The page keeps MAX_PATHS names, the ones
 // seen last, and offers MAX_SHOWN at a time: the one that is what is typed first, then the ones seen
 // last. A list drawn does not change under a key: what a key writes is the name drawn as chosen.
-import { t } from "/i18n.js";
+import { onLanguage, onLanguageChange, t } from "/i18n.js";
 import { button } from "/controls.js";
 import { $, make, set } from "/dom.js";
 import { messageBlocks, showsAsItself } from "/text.js";
@@ -31,13 +31,17 @@ const QUOTED = /\s|(?=\p{Punctuation})[\p{Script_Extensions=Han}\p{Script_Extens
 const NOT_DRAWN = /[\p{Cs}\p{Cn}\p{Co}]/u;
 
 /** What the list says before its choices. */
-export const PATH_KEYS = t("mentions.pathKeys");
+export let PATH_KEYS;
+onLanguage(() => { PATH_KEYS = t("mentions.pathKeys"); });
 /** What the list says of its keys when it offers no name. */
-export const CLOSE_KEYS = t("mentions.closeKeys");
+export let CLOSE_KEYS;
+onLanguage(() => { CLOSE_KEYS = t("mentions.closeKeys"); });
 /** What the list says when the thread has shown no path. */
-export const NO_PATH_SEEN = t("mentions.noPathSeen");
+export let NO_PATH_SEEN;
+onLanguage(() => { NO_PATH_SEEN = t("mentions.noPathSeen"); });
 /** Why some of the names seen are not offered. */
-export const NOT_OFFERED = t("mentions.notOffered");
+export let NOT_OFFERED;
+onLanguage(() => { NOT_OFFERED = t("mentions.notOffered"); });
 
 /** The names seen, the one seen last at the end, each with whether it is offered and its text in small letters, which the list is filtered on. */
 const names = new Map();
@@ -226,3 +230,6 @@ export function closePaths() {
 	list.replaceChildren();
 	set(list, "hidden", true);
 }
+
+// A change of language: the list of paths, when it is on screen, says its keys and notes in the new words.
+onLanguageChange(() => { if (open !== undefined) draw(); });

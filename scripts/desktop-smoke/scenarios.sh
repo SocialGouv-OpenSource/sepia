@@ -30,6 +30,7 @@ webkit_has() {
 ready_page() { within "$1" ready_now; }
 ready_now() { ready_in "$READY_LINE"; }
 # ready_in <line>: the probe of the page reports that ready line.
+equal_file_language() { [ "$(jq -r .language "$STATE" 2>/dev/null)" = "$1" ]; }
 ready_in() { local r; r=$(probe '{"do":"report"}' 3000) && [ "$(json "$r" .connection)" = "$(jq -cn --arg l "$1" '$l')" ]; }
 
 s1() {
@@ -924,11 +925,14 @@ s24() {
 	log "the first load after the restart: $r"
 	fact "after a restart the page's root speaks the choice kept, en, from its first load" equal "$(json "$r" .lang) $(json "$r" .language)" '"en" "en"'
 	fact "after a restart the page draws its English ready line" within 30000 ready_in "$READY_LINE_EN"
-	# The click reloads the page at once: its result may not reach the smoke, the next load does.
-	command_probe '{"do":"click","sel":"#language-fr"}' > /dev/null
-	fact "the page loads again in French" within 30000 loaded 2
+	# The switch is live: the page draws French at once, keeps its key and does not load again.
+	r=$(probe '{"do":"click","sel":"#language-fr"}')
+	fact "the selector's « Français » is clicked" equal "$(json "$r" .clicked)" true
 	fact "the page chosen French draws its French ready line" within 30000 ready_in "$READY_LINE"
-	fact "the state file keeps the choice the selector made" equal "$(jq -r .language "$STATE")" fr
+	fact "its root says French" equal "$(json "$(probe '{"do":"report"}')" .lang)" '"fr"'
+	sleep 2
+	fact "the switch does not load the page again" equal "$(loads)" 1
+	fact "the state file keeps the choice the selector made" within 10000 equal_file_language fr
 	quit_by_keys
 	fact "the window started again quits with 0" ends_with again 20000 0
 }

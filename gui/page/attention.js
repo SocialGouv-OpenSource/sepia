@@ -7,7 +7,7 @@
 // click of the user's alone, never as the page opens. In the desktop application's window
 // (desktop.js) the browser's notifications are not touched: the application is handed each one,
 // and notifies.
-import { said, t } from "/i18n.js";
+import { onLanguage, onLanguageChange, said, t } from "/i18n.js";
 import { error } from "/controls.js";
 import { DESKTOP, notifyApp } from "/desktop.js";
 import { $, icon, make, set } from "/dom.js";
@@ -25,23 +25,27 @@ const MARKS = Object.freeze({
 /** The longest folder label a notification names. */
 export const NOTIFIED_LABEL = 80;
 /** What a notification says of a thread, by what it did. */
-const NOTICES = Object.freeze({
+let NOTICES;
+onLanguage(() => { NOTICES = Object.freeze({
 	input: t("attention.input"),
 	done: t("attention.done"),
 	exited: t("attention.exited"),
-});
+}); });
 /** A thread's name as the server makes it: a notification names a thread by it, and by no other text. */
 /** Whether a thread's name is the server's own, by its number: a notification names no other. */
 const serversName = (name) => name?.code === "thread.name" && Number.isSafeInteger(name.params?.number) && name.params.number >= 1 && name.params.number <= 999_999;
 /** What the button says of the browser's permission to notify, by the state the browser gives. */
-const PERMISSION = Object.freeze({
+let PERMISSION;
+onLanguage(() => { PERMISSION = Object.freeze({
 	default: t("attention.permissionDefault"),
 	granted: t("attention.permissionGranted"),
 	denied: t("attention.permissionDenied"),
-});
-const UNAVAILABLE = t("attention.unavailable");
+}); });
+let UNAVAILABLE;
+onLanguage(() => { UNAVAILABLE = t("attention.unavailable"); });
 /** What the button says in the desktop application's window, which notifies in the page's place. */
-export const BY_THE_APPLICATION = t("attention.byTheApplication");
+export let BY_THE_APPLICATION;
+onLanguage(() => { BY_THE_APPLICATION = t("attention.byTheApplication"); });
 /** A thread's id as the server makes it, which a notification's tag carries: the tag of any other is the page's alone. */
 const SERVER_ID = /^[0-9A-Za-z-]{1,64}$/;
 
@@ -100,3 +104,6 @@ export async function askPermission() {
 	await Notification.requestPermission();
 	showPermission();
 }
+
+// A change of language: the button says the permission to notify in the new words.
+onLanguageChange(showPermission);

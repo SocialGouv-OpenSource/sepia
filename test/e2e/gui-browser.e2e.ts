@@ -521,7 +521,7 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 		} finally { await browser.close(); await gui.close(); }
 	});
 
-	it("speaks the browser's language when the user chose none, keeps a choice for the next opening without loading the page again, and opens in it after a reload, from its first frame", async () => {
+	it("speaks the browser's language when the user chose none, speaks a choice at once without loading the page again, and opens in it after a reload, from its first frame", async () => {
 		const sandbox = createSandbox({ script: { lead: [{ text: "fini" }] } });
 		const gui = await startGui({ cwd: sandbox.project, env: childEnvironment(sandbox), launch: () => { throw new Error("no thread is made"); } });
 		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser"), "en").catch(async (error: unknown) => { await gui.close(); throw error; });
@@ -538,18 +538,65 @@ describe("the GUI in a real browser", { timeout: 180_000 }, () => {
 			const inNode = new Function("w", SAMPLES)(await import("../../gui/page/words.js")) as string[];
 			assert.equal(inNode.length, 32);
 			assert.deepEqual(inChromium, inNode);
-			// Français, chosen: kept in the browser, the page not loaded again, its key kept.
+			// Français, chosen: spoken at once and kept in the browser, the page not loaded again, its key kept.
 			const href = await browser.evaluate<string>(`location.href`);
 			await browser.evaluate(`window.notReloaded = true; document.getElementById("language-fr").click(); true`);
 			await browser.until(`document.getElementById("language-fr").getAttribute("aria-pressed") === "true"`);
-			assert.deepEqual(await browser.evaluate(`[window.notReloaded, location.href, document.cookie, document.getElementById("error").textContent]`), [true, href, "sepia-language=fr", "The language is kept: it applies the next time the page is opened (reloading the page now would lose its key)."]);
-			assert.deepEqual((await spoken())[0], "en");
+			assert.deepEqual(await browser.evaluate(`[window.notReloaded, location.href, document.cookie, document.getElementById("error").textContent, document.getElementById("connection").textContent]`), [true, href, "sepia-language=fr", "", "Serveur local prêt · ouvrez une session, ou commencez-en une."]);
+			assert.deepEqual(await spoken(), ["fr", ["fr"], "Envoyer", "Mode : inconnu", "sepia · Conversations"]);
 			// Opened again, the page speaks French from its first frame, the browser's English aside.
 			await browser.beforeEachDocument(`requestAnimationFrame(() => { window.firstFrame = [document.documentElement.lang, document.getElementById("send-label").textContent]; })`);
 			await browser.reload();
 			await browser.until(`window.firstFrame !== undefined && document.getElementById("connection").textContent.startsWith("Cette page n’a pas de clé")`);
 			assert.deepEqual(await browser.evaluate(`window.firstFrame`), ["fr", "Envoyer"], "the first frame");
 			assert.deepEqual(await spoken(), ["fr", ["fr"], "Envoyer", "Mode : inconnu", "sepia · Conversations"]);
+		} finally { await browser.close(); await gui.close(); }
+	});
+
+	it("switches a page with a thread live, French to English and back: no word of the language left on screen, the thread, the draft and the key kept", async () => {
+		const sandbox = createSandbox({ script: { lead: [{ text: "plover" }, { text: "xyzzy" }] } });
+		const env = childEnvironment(sandbox);
+		const gui = await startGui({ cwd: sandbox.project, env, packageRoot: packageUnderTest(env), launch: (args) => { const pi = piStart([...args, "--model", "fake/main"]); return { program: pi.program, args: pi.args }; } });
+		const browser = await startBrowser(path.join(path.dirname(sandbox.project), "browser")).catch(async (error: unknown) => { await gui.close(); throw error; });
+		/** The words of each language alone, from its catalog: a text that holds one is that language's. */
+		const wordsOf = (catalog: Record<string, unknown>) => new Set(Object.values(catalog).flatMap((entry) => (typeof entry === "string" ? [entry] : Object.values(entry as Record<string, string>))).flatMap((text) => String(text).replace(/\{\w+\}/g, " ").toLowerCase().match(/[\p{L}’']{3,}/gu) ?? []));
+		const { EN } = await import("../../gui/page/en.js");
+		const { FR } = await import("../../gui/page/fr.js");
+		const [english, french] = [wordsOf(EN), wordsOf(FR)];
+		const only = { fr: [...french].filter((word) => !english.has(word)), en: [...english].filter((word) => !french.has(word)) };
+		/** Every text the page shows, and the attributes a reader is shown, but what the user, the model and the extensions wrote, and the names of the languages. */
+		const left = (language: "fr" | "en") => browser.evaluate<string[]>(`(() => {
+			const only = new Set(${JSON.stringify(only.fr)}.concat([])); const words = ${JSON.stringify(language)} === "fr" ? new Set(${JSON.stringify(only.fr)}) : new Set(${JSON.stringify(only.en)});
+			const theirs = (element) => element.closest(".msg-user, .prose, .literal, pre, #status, #language-en, #language-fr, .ctitle, .crumb, .sname, .gname, .fname");
+			const hold = (text) => (text.toLowerCase().match(/[\\p{L}’']{3,}/gu) ?? []).some((word) => words.has(word));
+			const found = [];
+			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) if (node.parentElement.getClientRects().length > 0 && !theirs(node.parentElement) && hold(node.textContent)) found.push(node.textContent);
+			for (const element of document.querySelectorAll("[title], [aria-label], [placeholder]")) for (const name of ["title", "aria-label", "placeholder"]) { const value = element.getAttribute(name); if (value && !theirs(element) && hold(value)) found.push(name + ": " + value); }
+			if (hold(document.title)) found.push("title: " + document.title);
+			return found;
+		})()`);
+		try {
+			await browser.navigate(gui.url);
+			await browser.until(`document.getElementById("connection").textContent.includes("prêt")`);
+			await browser.evaluate(`document.getElementById("new").click()`);
+			await browser.until(`!document.getElementById("message").disabled`);
+			await browser.evaluate(`document.getElementById("message").value = "frotz"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`document.getElementById("messages").textContent.includes("plover") && document.getElementById("connection").textContent === "Connecté à ce fil"`);
+			// A draft being typed.
+			await browser.evaluate(`const message = document.getElementById("message"); message.value = "blorb"; message.dispatchEvent(new Event("input")); window.notReloaded = true; true`);
+			assert.deepEqual(await left("en"), [], "the French page holds no English word");
+			for (const [choice, word, ready] of [["en", "fr", "Connected to this thread"], ["fr", "en", "Connecté à ce fil"]] as const) {
+				await browser.evaluate(`document.getElementById("language-${choice}").click(); true`);
+				await browser.until(`document.documentElement.lang === "${choice}"`);
+				assert.equal(await browser.evaluate(`document.getElementById("error").textContent`), "", `the switch to ${choice} said nothing`);
+				await browser.until(`document.documentElement.lang === "${choice}" && document.getElementById("connection").textContent === ${JSON.stringify(ready)} && document.getElementById("messages").textContent.includes("plover")`);
+				assert.deepEqual(await left(word), [], `no word of ${word} left after ${choice}`);
+				assert.deepEqual(await browser.evaluate(`[window.notReloaded, document.getElementById("message").value]`), [true, "blorb"]);
+			}
+			// The key is the one traded: the thread still answers what is sent.
+			await browser.evaluate(`document.getElementById("message").value = "gnusto"; document.getElementById("composer").requestSubmit(); true`);
+			await browser.until(`document.getElementById("messages").textContent.includes("xyzzy")`);
 		} finally { await browser.close(); await gui.close(); }
 	});
 

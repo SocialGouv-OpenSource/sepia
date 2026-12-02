@@ -50,7 +50,7 @@ export const mutations = [
 	// Deleting a session « Sans dossier » (Jo's decision on §7.5).
 	{ name: "L9-A a session of an added folder is offered to delete", file: PANEL, find: "\tif (row.folder.private && !row.live && typeof row.session === \"string\") box.append(entry(t(\"panel.deleteEllipsis\")", replace: "\tif (!row.live && typeof row.session === \"string\") box.append(entry(t(\"panel.deleteEllipsis\")", expect: DELETE, tests: panelTests },
 	{ name: "L9-A a deletion does not say what goes", file: PANEL, find: "\tif (deleting.measured !== null) box.append(make(\"p\", {}, DELETE_ASKED(deleting.measured)));\n", replace: "", expect: DELETE, tests: panelTests },
-	{ name: "L9-A a deletion refused is not said", file: PANEL, find: "\t\tdeleting = { ...asking, measured: null, said: cause.message ?? String(cause) };\n", replace: "\t\tdeleting = null;\n", expect: DELETE, tests: panelTests },
+	{ name: "L9-A a deletion refused is not said", file: PANEL, find: "\t\tdeleting = { ...asking, measured: null, said: cause.said ?? cause.message ?? String(cause) };\n", replace: "\t\tdeleting = null;\n", expect: DELETE, tests: panelTests },
 	// The search, the proposals, the old folders, the first run.
 	{ name: "L9-A a search does not say what it searched", file: PANEL, find: "make(\"p\", { class: \"found\" }, `${search.text} · ${search.counted}`)", replace: "make(\"p\", { class: \"found\" }, search.text)", expect: SEARCH, tests: pageTests },
 	{ name: "L9-A a search hit is not marked", file: PANEL, find: "make(\"span\", { class: \"hit\" }, row.title.slice(row.match[0], row.match[1]))", replace: "make(\"span\", {}, row.title.slice(row.match[0], row.match[1]))", expect: SEARCH, tests: pageTests },
@@ -69,9 +69,9 @@ export const mutations = [
 	{ name: "L9-A the folder control outlives its draft", file: FOLDER, find: "\tset(control, \"hidden\", draft === null);", replace: "\tset(control, \"hidden\", false);", expect: DRAFT, tests: panelTests },
 	{ name: "L9-A the first run does not mark the folder control", file: FOLDER, find: "\tset(control, \"class\", `fbtn${first ? \" first\" : \"\"}`);", replace: "\tset(control, \"class\", \"fbtn\");", expect: OFFERED, tests: panelTests },
 	// The popover: a typed path checked, the home folder confirmed (F12), an answer that came late.
-	{ name: "L9-A the home folder is used unasked", file: FOLDER, find: "\t\tif (checked.confirm !== null && typeof checked.confirm === \"object\") { confirming = { ...checked, confirm: drawn(checked.confirm) }; drawList(); return; }\n", replace: "", expect: POPOVER, tests: panelTests },
+	{ name: "L9-A the home folder is used unasked", file: FOLDER, find: "\t\tif (checked.confirm !== null && typeof checked.confirm === \"object\") { confirming = { ...checked, confirm: () => drawn(checked.confirm) }; drawList(); return; }\n", replace: "", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A the home folder confirmed is sent unconfirmed", file: FOLDER, find: ": confirmed ? { path: checked.path, confirmed: true } : { path: checked.path };", replace: ": { path: checked.path };", expect: POPOVER, tests: panelTests },
-	{ name: "L9-A a refused path is not said", file: FOLDER, find: "\t\tsaid = cause.message ?? String(cause);\n", replace: "\t\tsaid = \"\";\n", expect: POPOVER, tests: panelTests },
+	{ name: "L9-A a refused path is not said", file: FOLDER, find: "\t\tsaid = cause.said ?? cause.message ?? String(cause);\n", replace: "\t\tsaid = \"\";\n", expect: POPOVER, tests: panelTests },
 	{ name: "L9-A a typed path's late answer is taken", file: FOLDER, find: "\t\tif (mine !== asking) return;\n\t\t// The server's question for the home folder, drawn in the page's words.", replace: "\t\t// The server's question for the home folder, drawn in the page's words.", expect: RACE, tests: panelTests },
 	// The keys (F15).
 	{ name: "L9-A a key of the panel goes on to the page", file: KEYSJS, find: "\tevent.preventDefault();\n\tevent.stopPropagation();\n", replace: "\tevent.preventDefault();\n", expect: KEYS, tests: panelTests },

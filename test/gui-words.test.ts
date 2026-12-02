@@ -119,8 +119,18 @@ describe("the texts of the page outside the catalogs", () => {
 		if (["dom.js", "prose.js", "language.js", "words.js"].includes(name)) source = source.replace(/new Error\(`[^`]*`\)|new Error\("[^"]*"\)/g, "");
 		return [...source.matchAll(/"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\]|\\.)*)`|'((?:[^'\\\n]|\\.)*)'/g)].map((match) => (match[1] ?? match[2] ?? match[3]).replace(/\$\{[^}]*\}/g, " "));
 	}
+	/** The words of the French catalog that the English one does not hold: a text of a module that holds one is French, however short. */
+	const words = (texts: string[]) => new Set(texts.flatMap((text) => text.replace(/\{\w+\}/g, " ").toLowerCase().match(/[\p{L}’']{3,}/gu) ?? []));
+	const textsOfCatalog = (catalog: typeof EN) => Object.values(catalog).flatMap((entry) => (typeof entry === "string" ? [entry] : Object.values(entry)));
+	const ENGLISH = words(textsOfCatalog(EN));
+	const FRENCH_ONLY = new Set([...words(textsOfCatalog(FR))].filter((word) => !ENGLISH.has(word)));
+	/** The ids of index.html: names of elements, not words. */
+	const IDS = new Set([...read("index.html").matchAll(/\sid="([^"]+)"/g)].map((match) => match[1]));
+	/** A key of the catalogs, an event of the application, a module's route and the name of an icon are names, not words. */
+	const isName = (text: string) => /^[a-z]+(\.[A-Za-z0-9_]+)+$/.test(text) || /^[\w-]+:[\w-]+$/.test(text) || /^\/[\w-]+\.js$/.test(text) || [...read("dom.js").matchAll(/^\t(\w+): Object\.freeze\(\{ kind:/gm)].some((match) => match[1] === text);
+	const holdsFrench = (text: string) => !IDS.has(text.trim()) && !isClassList(text) && !isName(text.trim()) && (text.toLowerCase().match(/[\p{L}’']{3,}/gu) ?? []).some((word) => FRENCH_ONLY.has(word));
 	it("are none: every module writes its words as keys of the catalogs", () => {
-		const found = MODULES.flatMap((name) => textsOf(name).filter((text) => readsAsWords(text.trim()) && !NOT_WORDS.has(text.trim())).map((text) => `${name}: ${text}`));
+		const found = MODULES.flatMap((name) => textsOf(name).filter((text) => (readsAsWords(text.trim()) && !NOT_WORDS.has(text.trim())) || holdsFrench(text)).map((text) => `${name}: ${text}`));
 		assert.deepEqual(found, [], found.join("\n"));
 	});
 	it("are none in index.html: its elements are empty, their texts and attributes drawn as the page loads", () => {
@@ -165,7 +175,7 @@ describe("the language of the page", () => {
 		assert.equal(p.root.getAttribute("lang"), "fr");
 	});
 
-	it("keeps a choice made in a browser for the next opening, and does not load the page again, which would lose its key", async () => {
+	it("speaks a choice made in a browser at once and keeps it for the next opening, without loading the page again, which would lose its key", async () => {
 		const jar = cookieJar([["autre", "x"]]);
 		const p = await page("", undefined, undefined, undefined, jar);
 		p.element("language-en").onclick!();
@@ -173,13 +183,16 @@ describe("the language of the page", () => {
 		assert.deepEqual(cookiesOf(jar), ["autre=x", "sepia-language=en"]);
 		assert.equal(writtenTo(jar).at(-1), "sepia-language=en; Path=/; Max-Age=31536000; SameSite=Strict");
 		assert.deepEqual(pressed(p), ["language-en"]);
-		assert.equal(p.root.getAttribute("lang"), "fr", "the page speaks its language until it is opened again");
-		assert.match(p.element("error").textContent, /^La langue est gardée : elle s’applique à la prochaine ouverture/);
+		assert.deepEqual([p.root.getAttribute("lang"), p.element("send-label").textContent], ["en", "Send"]);
+		assert.equal(p.element("error").textContent, "");
 		assert.equal(p.seen.some((seen) => seen.reloaded), false);
-		// The choice the page opened with says nothing.
+		// Système follows the browser's languages again.
 		p.element("language-system").onclick!();
 		await settled();
-		assert.equal(p.element("error").textContent, "");
+		assert.deepEqual([p.root.getAttribute("lang"), p.element("send-label").textContent, p.element("error").textContent], ["fr", "Envoyer", ""]);
+		assert.deepEqual(cookiesOf(jar), ["autre=x", "sepia-language=system"]);
+		p.element("language-en").onclick!();
+		await settled();
 		// The page opened next speaks the choice.
 		const next = await page("", undefined, undefined, undefined, cookieJar([["sepia-language", "en"]]));
 		assert.equal(next.element("send-label").textContent, "Send");
@@ -189,13 +202,15 @@ describe("the language of the page", () => {
 		const ignored = await page("", undefined, undefined, undefined, "ignored");
 		ignored.element("language-en").onclick!();
 		await settled();
-		assert.equal(ignored.element("error").textContent, "Le navigateur ne garde pas la langue : la page reste dans la sienne.");
-		assert.deepEqual(pressed(ignored), ["language-system"]);
+		// The page speaks the choice all the same, and says, in it, that the browser does not keep it.
+		assert.equal(ignored.element("error").textContent, "The language applies to this page, but the browser does not keep it for the next one.");
+		assert.deepEqual([pressed(ignored), ignored.root.getAttribute("lang")], [["language-en"], "en"]);
 		const refused = await page("", undefined, undefined, undefined, "refused", { languages: ["en-US"] });
 		assert.equal(refused.root.getAttribute("lang"), "en");
 		refused.element("language-fr").onclick!();
 		await settled();
-		assert.equal(refused.element("error").textContent, "The browser does not keep the language, the page stays in its own: The operation is insecure.");
+		assert.equal(refused.element("error").textContent, "La langue s’applique à cette page, mais le navigateur ne la garde pas pour la prochaine : The operation is insecure.");
+		assert.equal(refused.root.getAttribute("lang"), "fr");
 	});
 
 	it("speaks, in the window, the choice the application wrote on the root; for Système the system's language it resolved, when it is one", async () => {
@@ -220,14 +235,14 @@ describe("the language of the page", () => {
 		assert.equal(browser.root.getAttribute("lang"), "fr");
 	});
 
-	it("hands a choice made in the window to the application, which keeps it, then loads the page again; a choice it does not keep changes nothing", async () => {
+	it("speaks a choice made in the window at once and hands it to the application, which keeps it, the page not loaded again; a choice it does not keep is said", async () => {
 		const w = desktopWindow();
 		const p = await page("", undefined, undefined, undefined, cookieJar(), { protocol: "wails:", go: w.go, runtime: w.runtime, language: "system" });
 		p.element("language-fr").onclick!();
 		await settled();
 		assert.deepEqual(w.calls.filter((call) => call.name === "SetLanguage"), [{ name: "SetLanguage", args: ["fr"] }]);
-		assert.deepEqual(p.seen.filter((seen) => seen.reloaded), [{ reloaded: true }]);
-		assert.deepEqual(pressed(p), ["language-fr"]);
+		assert.deepEqual(p.seen.filter((seen) => seen.reloaded), []);
+		assert.deepEqual([pressed(p), p.root.getAttribute("lang")], [["language-fr"], "fr"]);
 		// No other value reaches the binding.
 		const desktop = await p.module("desktop.js") as { setLanguage(choice: unknown): Promise<void> };
 		for (const forged of ["de", "FR", "", null, "system "]) await assert.rejects(desktop.setLanguage(forged), /^Error: La page n’a pas ce choix de langue\.$/, String(forged));
@@ -236,9 +251,9 @@ describe("the language of the page", () => {
 		const q = await page("", undefined, undefined, undefined, cookieJar(), { protocol: "wails:", go: refusing.go, runtime: refusing.runtime, language: "en" });
 		q.element("language-fr").onclick!();
 		await settled();
-		assert.equal(q.element("error").textContent, "The application does not keep the language, the page stays in its own: state.json");
+		assert.equal(q.element("error").textContent, "La langue s’applique à cette fenêtre, mais l’application ne la garde pas pour la prochaine : state.json");
 		assert.equal(q.seen.some((seen) => seen.reloaded), false);
-		assert.deepEqual(pressed(q), ["language-en"]);
+		assert.deepEqual([pressed(q), q.root.getAttribute("lang")], [["language-fr"], "fr"]);
 	});
 
 	it("draws an English page in English: its row, its panel and what the server says", async () => {

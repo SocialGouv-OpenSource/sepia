@@ -16,9 +16,9 @@
 // choose, Enter or Tab writes the one chosen as text, a click too. While the list is on screen,
 // Escape closes it and interrupts nothing, and Enter writes the one chosen as text, or sends the
 // message as typed when it writes none (the name typed whole, or nothing offered).
-import { said as drawn, t } from "/i18n.js";
+import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
-import { action, button, error } from "/controls.js";
+import { action, button, connectionSays, error } from "/controls.js";
 import { hasQuestion } from "/dialogs.js";
 import { $, make, set } from "/dom.js";
 import { imageOf, isImage, MAX_IMAGES } from "/images.js";
@@ -32,19 +32,24 @@ import { DRAFT_LINE, select, startThread } from "/threads.js";
 export const DRAFT = "draft";
 
 /** What the line under the composer says of its keys, out of a run and during one. */
-export const KEYS = Object.freeze({
+export let KEYS;
+onLanguage(() => { KEYS = Object.freeze({
 	idle: t("composer.keysIdle"),
 	running: t("composer.keysRunning"),
-});
+}); });
 /** What the main button of the composer says: it sends out of a run, and orients the run during one. */
-export const SEND = Object.freeze({ idle: t("html.send"), running: t("composer.steer") });
+export let SEND;
+onLanguage(() => { SEND = Object.freeze({ idle: t("html.send"), running: t("composer.steer") }); });
 /** Why Escape interrupts nothing while a question waits. */
-export const QUESTION_WAITS = t("composer.questionWaits");
+export let QUESTION_WAITS;
+onLanguage(() => { QUESTION_WAITS = t("composer.questionWaits"); });
 
 /** Why a send is refused while the one before it to the same thread has not been taken: the same text would go twice. */
-export const SENDING = t("composer.sending");
+export let SENDING;
+onLanguage(() => { SENDING = t("composer.sending"); });
 /** What the line under the bar says while a draft's first send makes its thread, and why a second send waits. */
-export const STARTING = t("composer.starting");
+export let STARTING;
+onLanguage(() => { STARTING = t("composer.starting"); });
 
 /** The draft of each thread: its text, the images it carries, and how many are being made. */
 const drafts = new Map();
@@ -218,12 +223,12 @@ async function firstSend(message, images) {
 	if (chosen === null) throw new Error(t("composer.chooseFolder"));
 	set($("send"), "disabled", true);
 	sending.add(DRAFT);
-	putText($("connection"), STARTING);
+	connectionSays(() => STARTING);
 	let made;
 	try { made = await startThread(chosen.choice); } catch (cause) {
-		if (thread === DRAFT) putText($("connection"), DRAFT_LINE);
+		if (thread === DRAFT) connectionSays(() => DRAFT_LINE);
 		// The home folder, or another the server asks about, waits for the user's word in the folder's popover.
-		if (cause?.status === 428 && typeof chosen.choice.path === "string") askConfirmation(chosen, cause.message);
+		if (cause?.status === 428 && typeof chosen.choice.path === "string") askConfirmation(chosen, cause.said ?? cause.message);
 		throw cause;
 	} finally { sending.delete(DRAFT); if (thread === DRAFT) set($("send"), "disabled", false); }
 	// The thread made holds the draft's text until pi took it: a send to it meanwhile would send it again.
@@ -340,11 +345,12 @@ const addressesAlone = (event) => { const types = [...(event.dataTransfer?.types
  * the page cannot read (WebKitGTK gives the window a file of the file manager so, and hides its
  * address from the page).
  */
-export const DROPPED_ADDRESS = Object.freeze({
+export let DROPPED_ADDRESS;
+onLanguage(() => { DROPPED_ADDRESS = Object.freeze({
 	file: t("composer.dropFile"),
 	link: t("composer.dropLink"),
 	unread: t("composer.dropUnread"),
-});
+}); });
 /** The addresses of a list of them (text/uri-list), its comments left out. */
 const addressesOf = (event) => String(event.dataTransfer?.getData?.("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line !== "" && !line.startsWith("#"));
 
@@ -424,3 +430,6 @@ export function refuseDrag(event) {
 
 /** A file or an address dropped anywhere else is not opened. */
 export function refuseDrop(event) { if (bringsAPlace(event)) event.preventDefault(); }
+
+// A change of language: the keys, the main button and the images of the draft say it in the new words; the draft is kept as typed.
+onLanguageChange(() => { showKeys(); showImages(); });

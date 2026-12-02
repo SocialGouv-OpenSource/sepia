@@ -19,6 +19,7 @@ import { mutations as lotL9bReady } from "./mutations-gui-l9b-ready.mjs";
 import { mutations as lotL9bBindings } from "./mutations-gui-l9b-bindings.mjs";
 import { mutations as lotU0Ids } from "./mutations-gui-u0.mjs";
 import { mutations as lotU1Page } from "./mutations-gui-u1.mjs";
+import { mutations as lotU1Live } from "./mutations-gui-u1-live.mjs";
 export const guiMutations = [
 	...lotL8,
 	{
@@ -86,7 +87,7 @@ export const guiMutations = [
 {
   "name": "GUI integration: reconnection loses exit status",
   "file": "gui/page/threads.js",
-  "find": "if (record.exited) putText($(\"connection\"), childExitText(record.code, record.signal));",
+  "find": "if (record.exited) connectionSays(() => childExitText(record.code, record.signal));",
   "replace": "",
   "expect": "shows the child status and disables prompts on exit and reconnection",
   "tests": [
@@ -96,8 +97,8 @@ export const guiMutations = [
 {
   "name": "GUI integration: live exit loses numeric status",
   "file": "gui/page/threads.js",
-  "find": "set($(\"end\"), \"disabled\", false); putText($(\"connection\"), childExitText(record.code, record.signal)); return; }",
-  "replace": "set($(\"end\"), \"disabled\", false); putText($(\"connection\"), \"Terminé.\"); return; }",
+  "find": "set($(\"end\"), \"disabled\", false); connectionSays(() => childExitText(record.code, record.signal)); return; }",
+  "replace": "set($(\"end\"), \"disabled\", false); connectionSays(() => \"Terminé.\"); return; }",
   "expect": "shows the child status and disables prompts on exit and reconnection",
   "tests": [
     "test/gui-page.test.ts"
@@ -559,8 +560,8 @@ export const guiMutations = [
 	{
 		name: "GUI spells out the tabs of a prefill",
 		file: "gui/page/dialogs.js",
-		find: "input.value = editableText(request.prefill ?? \"\");",
-		replace: "input.value = editableText(request.prefill ?? \"\").replaceAll(\"\\t\", \"\\\\x09\");",
+		find: "input.value = typedBefore?.id === request.id ? typedBefore.value : editableText(request.prefill ?? \"\");",
+		replace: "input.value = typedBefore?.id === request.id ? typedBefore.value : editableText(request.prefill ?? \"\").replaceAll(\"\\t\", \"\\\\x09\");",
 		expect: "gives a question's prefill and the editor's text with their tabs, and every other such character spelled out",
 		tests: ["test/gui-page.test.ts"],
 	},
@@ -1143,16 +1144,16 @@ export const guiMutations = [
 	{
 		name: "the page does not name the signal of a thread that ends while it is open",
 		file: "gui/page/threads.js",
-		find: "putText($(\"connection\"), childExitText(record.code, record.signal)); return; }",
-		replace: "putText($(\"connection\"), childExitText(record.code)); return; }",
+		find: "connectionSays(() => childExitText(record.code, record.signal)); return; }",
+		replace: "connectionSays(() => childExitText(record.code)); return; }",
 		expect: "names the signal that ended a thread, on its end and on reconnection",
 		tests: ["test/gui-page.test.ts"],
 	},
 	{
 		name: "the page does not name the signal of a thread that ended before it opened",
 		file: "gui/page/threads.js",
-		find: "if (record.exited) putText($(\"connection\"), childExitText(record.code, record.signal));",
-		replace: "if (record.exited) putText($(\"connection\"), childExitText(record.code));",
+		find: "if (record.exited) connectionSays(() => childExitText(record.code, record.signal));",
+		replace: "if (record.exited) connectionSays(() => childExitText(record.code));",
 		expect: "names the signal that ended a thread, on its end and on reconnection",
 		tests: ["test/gui-page.test.ts"],
 	},
@@ -1451,7 +1452,7 @@ export const guiMutations = [
 	{"name": "a snapshot is drawn whole at once", "file": "gui/page/threads.js", "find": "\t\tif (from > 0) {", "replace": "\t\tif (false) {", "expect": "draws a long snapshot in slices, yielding between two, the records that come meanwhile after it, and stops for a snapshot drawn anew", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a record that comes while a snapshot is drawn is drawn before the rest of it", "file": "gui/page/threads.js", "find": "\tif (held) { held.push(record); return; }\n", "replace": "", "expect": "draws a long snapshot in slices, yielding between two, the records that come meanwhile after it, and stops for a snapshot drawn anew", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a snapshot drawn anew lets the one before go on", "file": "gui/page/threads.js", "find": "\t\t\tif (mine !== drawing) return;\n", "replace": "", "expect": "draws a long snapshot in slices, yielding between two, the records that come meanwhile after it, and stops for a snapshot drawn anew", "tests": ["test/gui-page.test.ts"]},
-	{"name": "another thread selected lets a snapshot go on", "file": "gui/page/threads.js", "find": "\tcontroller?.abort(); controller = new AbortController(); const signal = controller.signal;\n\tstopDrawing();\n", "replace": "\tcontroller?.abort(); controller = new AbortController(); const signal = controller.signal;\n", "expect": "stops drawing a snapshot once another thread is selected, or its thread is ended", "tests": ["test/gui-page.test.ts"]},
+	{"name": "another thread selected lets a snapshot go on", "file": "gui/page/threads.js", "find": "\tcontroller?.abort();\n\tstopDrawing();\n", "replace": "\tcontroller?.abort();\n", "expect": "stops drawing a snapshot once another thread is selected, or its thread is ended", "tests": ["test/gui-page.test.ts"]},
 	{"name": "a thread ended lets its snapshot go on", "file": "gui/page/threads.js", "find": "controller?.abort(); stopDrawing(); selected = undefined;", "replace": "controller?.abort(); selected = undefined;", "expect": "stops drawing a snapshot once another thread is selected, or its thread is ended", "tests": ["test/gui-page.test.ts"]},
 	{"name": "GUI state holds a running output whole", "file": "gui/thread-state.ts", "find": "const output = tailOf(outputOf(record.partialResult));", "replace": "const output = { text: outputOf(record.partialResult), hidden: 0 };", "expect": "holds the end of a running call's output, TAIL_BYTES of it, and how many bytes before it are not held, at several sizes", "tests": ["test/gui-state.test.ts"]},
 	{"name": "GUI state holds the output of every running call", "file": "gui/thread-state.ts", "find": "\t\t\t\t\twhile (this.tails.length > MAX_TAILS) {", "replace": "\t\t\t\t\twhile (false) {", "expect": "holds the output of the MAX_TAILS calls updated last, and lets it go when its call ends, the run settles or the child ends", "tests": ["test/gui-state.test.ts"]},
@@ -1696,4 +1697,4 @@ export const guiMutations = [
 	{"name": "the button stays enabled once the browser answered", "file": "gui/page/attention.js", "find": "set(control, \"disabled\", state !== \"default\");", "replace": "set(control, \"disabled\", false);", "expect": "asks the browser whether it may notify on a click of the user's alone, never as the page opens, and says on its button what the browser answered", "tests": ["test/gui-page.test.ts"]},
 	{"name": "the page notifies of the thread it shows, in the browser", "file": "gui/page/threads.js", "find": "if (notice !== undefined && !(thread.id === selected && onScreen())) notify(thread, notice, labelOf(thread.folder));", "replace": "if (notice !== undefined) notify(thread, notice, labelOf(thread.folder));", "expect": "notifies of a thread the page does not show that asks a question or ends a run, and of none it shows, under the page's own stub of the notifications, asked for on a click alone; and marks the list", "tests": ["test/e2e/gui-browser.e2e.ts"]},
 ];
-guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer, ...lotL9aPage, ...lotL9aLaunch, ...lotL9aPanel, ...lotL9aRs, ...lotL9aRp, ...lotL9aHold, ...lotL9aR2, ...lotL9bCarrier, ...lotL9bPage, ...lotL9bReady, ...lotL9bBindings, ...lotU0Ids, ...lotU1Page);
+guiMutations.push(...lotD1, ...lotD2, ...lotL4, ...lotL5, ...lotL7, ...lotL9aServer, ...lotL9aPage, ...lotL9aLaunch, ...lotL9aPanel, ...lotL9aRs, ...lotL9aRp, ...lotL9aHold, ...lotL9aR2, ...lotL9bCarrier, ...lotL9bPage, ...lotL9bReady, ...lotL9bBindings, ...lotU0Ids, ...lotU1Page, ...lotU1Live);

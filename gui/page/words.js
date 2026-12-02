@@ -18,12 +18,30 @@ export const CATEGORIES = Object.freeze(["zero", "one", "two", "few", "many", "o
 let current = "en";
 /** The keys asked for that no catalog holds, in order: drawn as themselves, and a test fails on any. */
 const missing = [];
+/** What computes the texts a module keeps (onLanguage), then what draws anew what the page shows (onLanguageChange), in the order each was given. */
+const relabels = [];
+const redraws = [];
 
-/** The language the page speaks from now on: `en` or `fr`, or throws. */
+/**
+ * The language the page speaks from now on: `en` or `fr`, or throws. A change computes again every
+ * text a module keeps, then draws anew what the page shows: a change of language is live.
+ */
 export function useLanguage(language) {
 	if (!Object.hasOwn(CATALOGS, language)) throw new Error(`sepia speaks no language ${JSON.stringify(language)}`);
+	if (current === language) return;
 	current = language;
+	for (const relabel of relabels) relabel();
+	// Every part is drawn anew even when one fails, and the first failure is then said.
+	const failed = [];
+	for (const redraw of redraws) { try { redraw(); } catch (cause) { failed.push(cause); } }
+	if (failed.length > 0) throw failed[0];
 }
+
+/** Computes the texts a module keeps, now and at each change of language, before anything is drawn anew. */
+export function onLanguage(relabel) { relabels.push(relabel); relabel(); }
+
+/** Draws anew, at each change of language, what a module shows: once every text was computed again. */
+export function onLanguageChange(redraw) { redraws.push(redraw); }
 /** The language the page speaks. */
 export const language = () => current;
 /** The keys asked for that the catalogs lack. */

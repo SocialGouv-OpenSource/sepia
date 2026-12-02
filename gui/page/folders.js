@@ -7,7 +7,7 @@
 // the server on Entrée (`/api/folders/check`), which answers its real path and label, or why it is
 // refused; the home folder is used only once the user confirmed it. Nothing is made on the server before the
 // first send (threads.js `startThread`); once the thread exists, the control is gone.
-import { said as drawn, t } from "/i18n.js";
+import { onLanguage, onLanguageChange, said as drawn, t } from "/i18n.js";
 import { api } from "/api.js";
 import { action, button } from "/controls.js";
 import { DESKTOP, pickFolder } from "/desktop.js";
@@ -19,11 +19,14 @@ import { draftShown } from "/threads.js";
 import { compareGroups, groupsOf } from "/triage.js";
 
 /** What the popover says once: where a session works. */
-export const RULE = t("folders.rule");
+export let RULE;
+onLanguage(() => { RULE = t("folders.rule"); });
 /** The choice of « Sans dossier » in the popover. */
-export const PRIVATE_CHOICE = t("folders.privateChoice");
+export let PRIVATE_CHOICE;
+onLanguage(() => { PRIVATE_CHOICE = t("folders.privateChoice"); });
 /** What the field says before anything is typed. */
-export const FIELD = t("folders.field");
+export let FIELD;
+onLanguage(() => { FIELD = t("folders.field"); });
 /** The longest path the field takes, in characters (the server bounds it in bytes). */
 export const MAX_TYPED = 4096;
 
@@ -87,10 +90,10 @@ function drawList() {
 	const parts = [];
 	const text = typed.trim();
 	if (isPath(text)) parts.push(make("p", { class: "fp-typed" }, t("folders.typed")));
-	if (said !== "") parts.push(make("p", { class: "fp-error" }, said));
+	if (said !== "") parts.push(make("p", { class: "fp-error" }, drawn(said)));
 	if (confirming !== null) {
 		const box = make("div", { class: "fp-confirm" });
-		box.append(make("p", {}, confirming.confirm));
+		box.append(make("p", {}, confirming.confirm()));
 		const yes = button(t("folders.yes"), () => choose(typedDraft(confirming, true)));
 		set(yes, "class", "primary");
 		box.append(yes, button(t("folders.no"), () => { confirming = null; drawList(); }));
@@ -138,7 +141,7 @@ function drawList() {
 function typedDraft(checked, confirmed) {
 	const where = whereOf(checked.path, foldersNow()?.home);
 	const choice = typeof checked.known === "string" ? { folder: checked.known } : confirmed ? { path: checked.path, confirmed: true } : { path: checked.path };
-	return { choice, label: checked.label, where, works: t("folders.worksIn", { where }) };
+	return { choice, label: checked.label, where, get works() { return t("folders.worksIn", { where }); } };
 }
 
 /**
@@ -149,7 +152,7 @@ function typedDraft(checked, confirmed) {
 export function askConfirmation(chosen, question) {
 	if (draft === null || draft.choice.path !== chosen.choice.path) return;
 	open = true; typed = ""; said = ""; asking++;
-	confirming = { path: chosen.choice.path, label: chosen.label, known: null, confirm: t("folders.confirm", { question }) };
+	confirming = { path: chosen.choice.path, label: chosen.label, known: null, confirm: () => t("folders.confirm", { question: drawn(question) }) };
 	drawControl();
 }
 
@@ -184,11 +187,11 @@ async function check(text) {
 		const checked = await (await api("folders/check", { path: text })).json();
 		if (mine !== asking) return;
 		// The server's question for the home folder, drawn in the page's words.
-		if (checked.confirm !== null && typeof checked.confirm === "object") { confirming = { ...checked, confirm: drawn(checked.confirm) }; drawList(); return; }
+		if (checked.confirm !== null && typeof checked.confirm === "object") { confirming = { ...checked, confirm: () => drawn(checked.confirm) }; drawList(); return; }
 		choose(typedDraft(checked, false));
 	} catch (cause) {
 		if (mine !== asking) return;
-		said = cause.message ?? String(cause);
+		said = cause.said ?? cause.message ?? String(cause);
 		drawList();
 	}
 }
@@ -219,3 +222,6 @@ export function closePopover() {
 	$("folder-control").focus();
 	return true;
 }
+
+// A change of language: the control and its popover are drawn anew, what is typed in the field kept.
+onLanguageChange(drawControl);

@@ -9,7 +9,7 @@
 // the messages (transcript.js), the changes (review.js), pi's session (settings.js), the
 // questions (dialogs.js) and the run (threads.js). Nothing is asked of the server. What a model
 // wrote reaches the page through putText(); a name, a command and a path are `literal`.
-import { cost, count as counted, t } from "/i18n.js";
+import { cost, count as counted, onLanguage, onLanguageChange, t } from "/i18n.js";
 import { headOf } from "/bounds.js";
 import { button } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
@@ -26,12 +26,13 @@ const QUIET = 60_000;
 const CELLS = 10;
 const TASK_CELLS = 5;
 /** What the panels say when they hold nothing: the place where things will appear stays. */
-export const EMPTY = Object.freeze({
+export let EMPTY;
+onLanguage(() => { EMPTY = Object.freeze({
 	agents: t("atelier.noAgent"),
 	commands: t("atelier.noCommand"),
 	tasks: t("html.noTask"),
 	changes: t("html.noChange"),
-});
+}); });
 /** What a sign of the task list says: the mark the todo extension writes in front of each task. */
 const TASK_MARKS = Object.freeze({ "☑": "done", "▶": "cur", "☐": "todo" });
 
@@ -405,3 +406,6 @@ export function toggleSheet() {
 	set(sheet, "aria-pressed", String(sheet.getAttribute("aria-pressed") !== "true"));
 }
 export function closeSheet() { set($("sheet"), "aria-pressed", "false"); }
+
+// A change of language: every part of the workshop is drawn anew, though what it says did not change.
+onLanguageChange(() => { drawnFrom.clear(); schedule(); });

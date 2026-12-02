@@ -4,7 +4,7 @@
 // authorization, when the change is published for it), and how many questions wait behind it.
 // Its choices carry numbers drawn by the style, to find one's way in the list: no key answers a
 // question, a click alone does.
-import { t } from "/i18n.js";
+import { onLanguage, t } from "/i18n.js";
 import { questionsAre } from "/atelier.js";
 import { button } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
@@ -13,15 +13,27 @@ import { changeDelta, questionText } from "/review.js";
 import { editableText } from "/text.js";
 
 /** What the page says under the choices: their numbers orient the list, and answer nothing. */
-export const NUMBERS_NOTE = t("dialogs.numbersNote");
+export let NUMBERS_NOTE;
+onLanguage(() => { NUMBERS_NOTE = t("dialogs.numbersNote"); });
 
 let currentQuestion;
+/** The field of the question drawn that takes a text, and what was typed in a question before the page drew it anew. */
+let shownInput;
+let typedBefore;
 /** The element that holds the text of the question drawn, its head, and how many questions wait. */
 let shownText;
 let shownHead;
 let waiting = 0;
 /** The first choice of the question drawn, which the bar's pill focuses. */
 let firstChoice;
+
+/**
+ * The question drawn will be drawn anew, in another language: what is typed in it is kept, and
+ * written back in its field when the same question is drawn next.
+ */
+export function keepTypedAnswer() {
+	typedBefore = currentQuestion !== undefined && shownInput !== undefined ? { id: currentQuestion.id, value: shownInput.value } : undefined;
+}
 
 /** Forgets the question drawn: the next queue draws its first question anew. */
 export function forgetQuestion() { currentQuestion = undefined; firstChoice = undefined; }
@@ -53,6 +65,7 @@ export function dialogs(queue, answer) {
 	if (request && request.id === currentQuestion?.id) { shownHead.replaceChildren(headOf(request)); return; }
 	currentQuestion = request;
 	firstChoice = undefined;
+	shownInput = undefined;
 	const question = $("question");
 	question.replaceChildren(); set(question, "hidden", !request);
 	if (!request) return;
@@ -68,7 +81,8 @@ export function dialogs(queue, answer) {
 	else if (request.method === "confirm") choices.append(button(t("dialogs.confirm"), () => reply({ confirmed: true })), button(t("dialogs.refuse"), () => reply({ confirmed: false })));
 	else {
 		const input = make(request.method === "editor" ? "textarea" : "input", { placeholder: request.placeholder ?? t("dialogs.yourAnswer"), "aria-label": t("dialogs.yourAnswer") });
-		input.value = editableText(request.prefill ?? "");
+		input.value = typedBefore?.id === request.id ? typedBefore.value : editableText(request.prefill ?? "");
+		shownInput = input;
 		question.append(input); choices.append(button(t("dialogs.submit"), () => reply({ value: input.value })));
 	}
 	choices.append(button(t("dialogs.cancel"), () => reply({ cancelled: true })));

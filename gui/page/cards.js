@@ -20,7 +20,7 @@
 // (bounds.js cuts them as the thread's state does), what it did last while it runs, and its
 // error. A background agent's report comes later as a message of its own (transcript.js). The
 // page stops no agent.
-import { t } from "/i18n.js";
+import { onLanguage, t } from "/i18n.js";
 import { agentRowsOf, outputOf, tailOf } from "/bounds.js";
 import { callIs, agentsFrom, forgetCalls } from "/atelier.js";
 import { icon, make, set } from "/dom.js";
@@ -29,7 +29,8 @@ import { argumentsOf, duration, kindOf, measureOf, minutesOf, note, resultOf } f
 import { putText } from "/text.js";
 
 /** What the page says of each state of a call, beside its sign. */
-export const STATES = Object.freeze({
+export let STATES;
+onLanguage(() => { STATES = Object.freeze({
 	planned: t("cards.planned"),
 	awaiting: t("cards.awaiting"),
 	running: t("cards.running"),
@@ -39,21 +40,23 @@ export const STATES = Object.freeze({
 	refused: t("cards.refused"),
 	stopped: t("cards.stopped"),
 	cancelled: t("cards.cancelled"),
-});
+}); });
 /** The sign of each state: a static shape, never colour alone. */
 const SIGNS = Object.freeze({ planned: "planned", awaiting: "ring", running: "half", waiting: "ring", ended: "tick", failed: "failed", refused: "refused", stopped: "stopped", cancelled: "stopped" });
 /** The states a call does not leave once it is in one. */
 const FINAL = new Set(["ended", "failed", "refused", "stopped", "cancelled"]);
 /** What the page says of the state of an agent's run. */
-export const AGENT_STATES = Object.freeze({
+export let AGENT_STATES;
+onLanguage(() => { AGENT_STATES = Object.freeze({
 	running: t("cards.agentRunning"),
 	completed: t("cards.agentCompleted"),
 	failed: t("cards.agentFailed"),
 	aborted: t("cards.agentAborted"),
 	unknown: t("cards.agentUnknown"),
-});
+}); });
 /** What the row of an agent in the background says while it runs. */
-export const IN_THE_BACKGROUND = t("cards.inTheBackground");
+export let IN_THE_BACKGROUND;
+onLanguage(() => { IN_THE_BACKGROUND = t("cards.inTheBackground"); });
 /** How long a running command stays silent before its line says it waits, in milliseconds. */
 export const QUIET = 60_000;
 /**
@@ -65,7 +68,8 @@ export const QUIET = 60_000;
  */
 export const REFUSALS = ["The user refused this action", "Denied by rule", "Read-only mode", "Blocked by the auto-mode classifier", "The question was closed without an answer", "sepia's permission checks did not start", "The user interrupted the agent before", "Tool execution was blocked"];
 /** What the hintline of an edit or a write that awaits a decision says: where the change to approve is. */
-export const IN_THE_QUESTION = t("cards.inTheQuestion");
+export let IN_THE_QUESTION;
+onLanguage(() => { IN_THE_QUESTION = t("cards.inTheQuestion"); });
 
 /** The cards of the transcript drawn now, by the id of their call, and by their element. */
 const cards = new Map();

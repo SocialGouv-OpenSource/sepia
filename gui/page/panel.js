@@ -11,7 +11,7 @@
 // move in it, → and ← unfold and fold a head (← on a row goes to its head), Entrée opens. Every
 // text that comes from someone else — a folder's label or path, a title, a thread's name — is
 // drawn as text by make(); a path stands in its own isolated run, left to right.
-import { count, size, t } from "/i18n.js";
+import { count, onLanguage, onLanguageChange, said, size, t } from "/i18n.js";
 import { api, hasKey } from "/api.js";
 import { action, button, error } from "/controls.js";
 import { $, icon, make, set } from "/dom.js";
@@ -31,27 +31,34 @@ export const SEARCH_DELAY = 250;
 /** The saved sessions « Afficher N de plus » asks the server for at most, a folder alone. */
 export const MORE_AT_ONCE = 200;
 /** What the draft's row says, on top of its group. */
-export const DRAFT_ROW = t("panel.draftRow");
+export let DRAFT_ROW;
+onLanguage(() => { DRAFT_ROW = t("panel.draftRow"); });
 /** What a proposal says of the folder it brings: a program of the user's account, which the page cannot tell apart. */
-export const PROPOSED = t("panel.proposed");
+export let PROPOSED;
+onLanguage(() => { PROPOSED = t("panel.proposed"); });
 /** The confirmation of a deletion of a session « Sans dossier », with what goes. */
 export const DELETE_ASKED = (measured) => (measured?.kept === true ? DELETE_KEPT : t("panel.deleteAsked", { files: filesText(measured) }));
 /** The confirmation of a deletion whose private folder stays: a thread or another session works in it, and the session alone goes. */
-export const DELETE_KEPT = t("panel.deleteKept");
+export let DELETE_KEPT;
+onLanguage(() => { DELETE_KEPT = t("panel.deleteKept"); });
 /** What the panel says once a session « Sans dossier » is deleted: what went with it, or that its private folder stayed. */
 export const DELETED_SAID = (deleted) => (deleted?.kept === true ? t("panel.deletedKept") : t("panel.deleted", { files: filesText(deleted) }));
 /** What « Sans dossier » says under its head. */
-export const PRIVATE_NOTE = t("panel.privateNote");
+export let PRIVATE_NOTE;
+onLanguage(() => { PRIVATE_NOTE = t("panel.privateNote"); });
 /** A folder whose path no longer leads to it. */
-export const GONE_FOLDER = t("panel.goneFolder");
+export let GONE_FOLDER;
+onLanguage(() => { GONE_FOLDER = t("panel.goneFolder"); });
 /** What the first run says: what a session's folder is, what « Sans dossier » does, what « À traiter » gathers, and the keys. */
-export const FIRST_RUN = Object.freeze([
+export let FIRST_RUN;
+onLanguage(() => { FIRST_RUN = Object.freeze([
 	t("panel.firstRunFolder"),
 	t("panel.firstRunPrivate"),
 	t("panel.firstRunTriage"),
-]);
+]); });
 /** The keys the first run says: Ctrl+N for a new session in the desktop application's window, Alt+N in a browser. */
-export const FIRST_RUN_KEYS = t("panel.firstRunKeys", { key: NEW_KEY });
+export let FIRST_RUN_KEYS;
+onLanguage(() => { FIRST_RUN_KEYS = t("panel.firstRunKeys", { key: NEW_KEY }); });
 
 let followed = { threads: new Map(), folders: null };
 /** The `/api/sessions` answer drawn: the overview, or what the search found. */
@@ -269,7 +276,7 @@ async function measureDeletion(key, handle) {
 	try {
 		const measured = await (await api("sessions/measure", { handle })).json();
 		if (deleting?.key === key) deleting = { ...deleting, measured };
-	} catch (cause) { if (deleting?.key === key) deleting = { ...deleting, said: cause.message ?? String(cause) }; }
+	} catch (cause) { if (deleting?.key === key) deleting = { ...deleting, said: cause.said ?? cause.message ?? String(cause) }; }
 	draw();
 }
 /** The « Garder » of the confirmation drawn last. */
@@ -290,11 +297,11 @@ async function confirmDelete() {
 	try {
 		const deleted = await (await api("sessions/delete", { handle: asking.handle, kept: asking.measured.kept === true })).json();
 		if (deleting === asking) deleting = null;
-		deletedSaid = DELETED_SAID(deleted);
+		deletedSaid = () => DELETED_SAID(deleted);
 		await refreshSessions();
 	} catch (cause) {
 		if (deleting !== asking) return;
-		deleting = { ...asking, measured: null, said: cause.message ?? String(cause) };
+		deleting = { ...asking, measured: null, said: cause.said ?? cause.message ?? String(cause) };
 		draw();
 		await measureDeletion(asking.key, asking.handle);
 	}
@@ -314,7 +321,7 @@ async function pinSession(row, pinned) {
 async function askedFirst(where, request, again) {
 	try { await request(); } catch (cause) {
 		if (cause?.status !== 428) throw cause;
-		asked428 = { where, question: cause.message, again };
+		asked428 = { where, question: cause.said ?? cause.message, again };
 		draw();
 	}
 }
@@ -329,7 +336,7 @@ function confirmation(where) {
 	const yes = button(t("panel.yesAdd"), async () => { asked428 = null; await again(); });
 	set(yes, "class", "primary");
 	actions.append(yes, button(t("folders.no"), () => { asked428 = null; draw(); }));
-	box.append(make("p", {}, question), actions);
+	box.append(make("p", {}, said(question)), actions);
 	return [box];
 }
 
@@ -389,7 +396,7 @@ function rowNode(row, mixed, role) {
 	if (mark !== null && !row.draft) second.append(make("span", { class: "visually-hidden" }, " · "), make("span", { class: `word ${mark.kind}` }, row.words ?? mark.text));
 	if (mixed) {
 		const tag = make("span", { class: "ftag" });
-		tag.append(icon(row.folder.private ? "lock" : "folder"), make("span", { class: "visually-hidden" }, " · dossier "), make("span", { class: "fname" }, row.folder.label));
+		tag.append(icon(row.folder.private ? "lock" : "folder"), make("span", { class: "visually-hidden" }, ` · ${t("panel.folderWord")} `), make("span", { class: "fname" }, row.folder.label));
 		second.append(tag);
 	}
 	if (second.children.length > 0) node.append(second);
@@ -429,7 +436,7 @@ function deletion() {
 	const box = make("div", { class: "confirm", role: "alertdialog", "aria-label": t("panel.deleteSession") });
 	if (deleting.measured === null && deleting.said === "") { box.append(make("p", {}, t("panel.measuring"))); return box; }
 	if (deleting.measured !== null) box.append(make("p", {}, DELETE_ASKED(deleting.measured)));
-	if (deleting.said !== "") box.append(make("p", { class: "said" }, deleting.said));
+	if (deleting.said !== "") box.append(make("p", { class: "said" }, said(deleting.said)));
 	const actions = make("div", { class: "actions" });
 	const yes = button(t("panel.delete"), confirmDelete);
 	set(yes, "class", "dang");
@@ -748,7 +755,7 @@ export function draw() {
 	drawSearch(model.search);
 	const notice = $("notice");
 	set(notice, "hidden", model.notice === null && deletedSaid === null);
-	notice.replaceChildren(...[model.notice, deletedSaid].filter((said) => said !== null).map((said) => make("p", { class: "note" }, said)));
+	notice.replaceChildren(...[model.notice, deletedSaid?.() ?? null].filter((text) => text !== null).map((text) => make("p", { class: "note" }, text)));
 	drawProposals(model.proposals);
 	drawMigration(model.migration);
 	drawFirstRun(first);
@@ -829,3 +836,6 @@ export function wirePanel() {
 
 /** The whereabouts of a folder, as the bar says them: `~` for the home folder. */
 export function whereIs(path) { return whereOf(path, followed.folders?.home); }
+
+// A change of language: the panel is drawn anew from its model, in the new words, its state kept.
+onLanguageChange(() => { if (knowsFolders()) draw(); });

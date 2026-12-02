@@ -4,15 +4,17 @@
 // reloaded page has no key, and is opened again at the next address the server prints. In the
 // desktop application's window the page asks the window for a code instead (desktop.js), at each
 // load: no code is ever in an address there.
-import { said, t } from "/i18n.js";
+import { onLanguage, said, t } from "/i18n.js";
 import { IN_THE_WINDOW } from "/desktop.js";
 import { refusalOf } from "/said.js";
 
 let key = "";
-export const NO_KEY = t(IN_THE_WINDOW ? "api.noKeyWindow" : "api.noKey");
+export let NO_KEY;
+onLanguage(() => { NO_KEY = t(IN_THE_WINDOW ? "api.noKeyWindow" : "api.noKey"); });
 
 /** What a body that holds no refusal the page can read is drawn as. */
-export const REFUSED = t("api.refused");
+export let REFUSED;
+onLanguage(() => { REFUSED = t("api.refused"); });
 
 /**
  * The error a refusal throws: what the server or the desktop's proxy says, drawn in the page's
@@ -25,6 +27,8 @@ async function refused(response) {
 	const refusal = new Error(text === undefined ? REFUSED : said(text));
 	refusal.status = response.status;
 	refusal.code = text?.code;
+	// What the server said, as it said it: a part of the page that keeps it draws it again in another language.
+	refusal.said = text;
 	return refusal;
 }
 

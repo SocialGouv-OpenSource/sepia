@@ -6,14 +6,15 @@
 // theme.js, which index.html loads first and lets nothing be drawn before it ran, imports this
 // module first, and every module of the page that draws a text imports its words from here, so
 // that this module has run before any of them asks for one. A change of the choice (theme.js) is
-// kept for the next load: the window loads the page again at once, a browser does not, since a
-// page loaded again has lost its key.
+// live (speak()): every text a module keeps is computed again, then each module draws anew what it
+// shows (onLanguage and onLanguageChange of words.js); the page is not loaded again, which would
+// lose its key.
 import { $, applyLanguage, keptLanguage, rootLanguage, rootSystemLanguage, set } from "/dom.js";
 import { pageLanguage } from "/language.js";
 import { putText } from "/text.js";
-import { t, useLanguage } from "/words.js";
+import { onLanguageChange, t, useLanguage } from "/words.js";
 
-export { cost, count, dayOfMonth, language, size, t, tenths, timeOfDay, weekday } from "/words.js";
+export { cost, count, dayOfMonth, language, onLanguage, onLanguageChange, size, t, tenths, timeOfDay, weekday } from "/words.js";
 export { said } from "/said.js";
 
 /**
@@ -31,21 +32,33 @@ function opening() {
 	try { return keptLanguage(); } catch { return "system"; }
 }
 
-/** The choice the page opened with: `system`, `en` or `fr`. */
-export const CHOICE = opening();
 /**
- * The language the page speaks: the choice's, resolved by the browser's languages; in the window,
- * Système is the language the application resolved from the system and wrote on the root, when it
- * did, since WebKitGTK's list follows LC_ALL and LANG alone.
+ * The language of a choice: resolved by the browser's languages; in the window, Système is the
+ * language the application resolved from the system and wrote on the root, when it did, since
+ * WebKitGTK's list follows LC_ALL and LANG alone.
  */
-export const LANGUAGE = BY_THE_WINDOW && CHOICE === "system" && rootSystemLanguage() !== undefined ? rootSystemLanguage() : pageLanguage(CHOICE);
+const languageOfChoice = (choice) => (BY_THE_WINDOW && choice === "system" && rootSystemLanguage() !== undefined ? rootSystemLanguage() : pageLanguage(choice));
+
+/** The choice the page speaks: `system`, `en` or `fr`; the one it opened with until the selector changes it. */
+export let CHOICE = opening();
+/** The language the page speaks. */
+export let LANGUAGE = languageOfChoice(CHOICE);
 useLanguage(LANGUAGE);
 applyLanguage(LANGUAGE);
+
+/** The page speaks a choice from now on: its root says the language, and every text is drawn in it at once. */
+export function speak(choice) {
+	CHOICE = choice;
+	LANGUAGE = languageOfChoice(choice);
+	applyLanguage(LANGUAGE);
+	useLanguage(LANGUAGE);
+}
 
 /**
  * The texts of index.html, each by the id of the element that holds it: its text, or one of its
  * attributes. An element whose text the page draws later (the connection's line, the row under
- * the composer, the notifications' button) is drawn there.
+ * the composer, the notifications' button) is drawn there; the ones of DRAWN_BY_A_MODULE are drawn
+ * here as the page loads, and by their module once it runs, a change of language included.
  */
 export const OF_THE_HTML = Object.freeze([
 	["page-title", "html.title"],
@@ -147,8 +160,20 @@ export const OF_THE_HTML = Object.freeze([
 /** The new session's buttons name their key: Alt+N, which desktop.js makes Ctrl+N in the window. */
 export const newSessionTitle = (key) => t("html.newSessionKey", { key });
 
-for (const [id, key, attribute] of OF_THE_HTML) {
-	if (attribute === undefined) putText($(id), t(key));
-	else set($(id), attribute, t(key));
+/** The texts of index.html a module draws once the page runs: the line of the connection, the bar's title, the way back to the end, the composer's main button. */
+export const DRAWN_BY_A_MODULE = Object.freeze(["connection", "heading", "backto-text", "send-label"]);
+
+/** Draws the texts of index.html: every one as the page loads, the ones no module draws at a change of language. */
+function drawTheHtml(loading) {
+	for (const [id, key, attribute] of OF_THE_HTML) {
+		if (!loading && attribute === undefined && DRAWN_BY_A_MODULE.includes(id)) continue;
+		const element = $(id);
+		// An element a module took out of the page (the transcript's first line, once a thread is drawn) has nothing left to say.
+		if (element === null) continue;
+		if (attribute === undefined) putText(element, t(key));
+		else set(element, attribute, t(key));
+	}
+	set($("rail-new"), "title", newSessionTitle("Alt+N"));
 }
-set($("rail-new"), "title", newSessionTitle("Alt+N"));
+drawTheHtml(true);
+onLanguageChange(() => drawTheHtml(false));
